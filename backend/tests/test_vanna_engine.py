@@ -494,6 +494,145 @@ async def test_single_tanpa_skema_fallback_ast_paritas():
         fake_conn.fetch.assert_called()
 
 
+def test_tampaknya_kueri_data():
+    from app.services.vanna_engine import _tampaknya_kueri_data
+    assert _tampaknya_kueri_data("Berapa total revenue penjualan unit tahun 2025?") is True
+    assert _tampaknya_kueri_data("tampilkan 5 mobil terlaris") is True
+    assert _tampaknya_kueri_data("sisa stok saat ini") is True
+    assert _tampaknya_kueri_data("halo") is False
+    assert _tampaknya_kueri_data("apa itu PKB?") is False
+    assert _tampaknya_kueri_data("terima kasih banyak") is False
+    assert _tampaknya_kueri_data("") is False
+
+
+def _mock_klasifikasi_tembus():
+    return [
+        patch("app.services.vanna_engine._is_explanatory_question", return_value=False),
+        patch("app.services.vanna_engine._is_conversational_question", return_value=False),
+        patch("app.services.vanna_engine._is_data_cutoff_question", return_value=None),
+        patch("app.services.vanna_engine.is_schema_map_question", return_value=False),
+        patch("app.services.vanna_engine.deteksi_topik_eksplisit", return_value=None),
+        patch("app.services.vanna_engine.deteksi_topik_riwayat_percakapan", new=AsyncMock(return_value=None)),
+    ]
+
+
+def _pool_tenant_isi(rows):
+    fake_conn = AsyncMock()
+    fake_conn.execute = AsyncMock()
+    fake_conn.fetch = AsyncMock(return_value=rows)
+    pool = MagicMock()
+    pool.acquire.return_value = _AsyncContextManager(fake_conn)
+    tpm = AsyncMock()
+    tpm.get_pool = AsyncMock(return_value=pool)
+    return tpm, fake_conn
+
+
+@pytest.mark.anyio
+async def test_llm_ngocek_lalu_sukses_setelah_retry_tegas():
+    """Anti-ngawur: ngoceh dulu -> retry tegas -> SQL -> sukses (2 panggil)."""
+    from contextlib import ExitStack
+    calls = []
+
+    async def fake_llm(sys_msg, prompt, cfg):
+        calls.append(sys_msg)
+        if len(calls) == 1:
+            return "The user is asking about revenue. An example query was given."
+        return "```sql\nSELECT tahun FROM untt_penjualan;\n```"
+
+    fake_core_pool = AsyncMock()
+    fake_core_pool.fetchrow = AsyncMock(return_value=None)
+    fake_core_pool.fetch = AsyncMock(return_value=[])
+    fake_core_pool.execute = AsyncMock()
+    tpm, _ = _pool_tenant_isi([{"tahun": 2025}])
+    tenant = {"tenant_id": 1, "branch_code": "TST_01",
+              "schema_config_json": {"tables": {
+                  "untt_penjualan": {"columns": [{"name": "tahun"}]}}}}
+    with ExitStack() as st:
+        for p in _mock_klasifikasi_tembus():
+            st.enter_context(p)
+        st.enter_context(patch("app.services.vanna_engine.resolve_tenant", return_value=tenant))
+        st.enter_context(patch("app.services.vanna_engine.resolve_ai_config", return_value={"model": "t"}))
+        st.enter_context(patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])))
+        st.enter_context(patch("app.services.vanna_engine.muat_kb_gabungan", return_value={"tabel_dilarang": []}))
+        st.enter_context(patch("app.services.vanna_engine.verify_and_execute", return_value={
+            "verdict": {"ok": True, "gate": None, "reason": "lolos", "detail": {}},
+            "result": {"columns": ["tahun"], "rows": [[2025]],
+                       "row_count": 1, "duration_ms": 1, "truncated": False}}))
+        res = await jalankan_mode_vanna(
+            fake_core_pool, tpm, {"user_id": 1, "username": "t"},
+            "berapa total penjualan unit tahun 2025?", "TST_01",
+            llm_call_fn=fake_llm)
+    assert res["source"] == "vanna"
+    assert len(calls) == 2
+    assert "HANYA" in calls[1]
+
+
+@pytest.mark.anyio
+async def test_llm_ngocek_dua_kali_jatuh_percakapan():
+    """Ngoceh persisten -> fallback percakapan, tanpa crash."""
+    from contextlib import ExitStack
+    calls = []
+
+    async def fake_llm(sys_msg, prompt, cfg):
+        calls.append(1)
+        return "The user is asking about stuff, examples exist."
+
+    fake_core_pool = AsyncMock()
+    fake_core_pool.fetchrow = AsyncMock(return_value=None)
+    fake_core_pool.fetch = AsyncMock(return_value=[])
+    fake_core_pool.fetchval = AsyncMock(return_value=7)
+    fake_core_pool.execute = AsyncMock()
+    tpm, _ = _pool_tenant_isi([{"a": 1}])
+    tenant = {"tenant_id": 1, "branch_code": "TST_01",
+              "schema_config_json": {"tables": {
+                  "untt_penjualan": {"columns": [{"name": "tahun"}]}}}}
+    with ExitStack() as st:
+        for p in _mock_klasifikasi_tembus():
+            st.enter_context(p)
+        st.enter_context(patch("app.services.vanna_engine.resolve_tenant", return_value=tenant))
+        st.enter_context(patch("app.services.vanna_engine.resolve_ai_config", return_value={"model": "t"}))
+        st.enter_context(patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])))
+        res = await jalankan_mode_vanna(
+            fake_core_pool, tpm, {"user_id": 1, "username": "t"},
+            "berapa total penjualan unit tahun 2025?", "TST_01",
+            llm_call_fn=fake_llm)
+    assert res["source"] == "conversational"
+    assert len(calls) == 2
+
+
+@pytest.mark.anyio
+async def test_bukan_data_tanpa_retry_hemat_token():
+    """Pertanyaan non-data yang lolos ke jalur single: 1 panggil, tanpa retry."""
+    from contextlib import ExitStack
+    calls = []
+
+    async def fake_llm(sys_msg, prompt, cfg):
+        calls.append(1)
+        return "Halo, ada yang bisa dibantu?"
+
+    fake_core_pool = AsyncMock()
+    fake_core_pool.fetchrow = AsyncMock(return_value=None)
+    fake_core_pool.fetch = AsyncMock(return_value=[])
+    fake_core_pool.fetchval = AsyncMock(return_value=7)
+    fake_core_pool.execute = AsyncMock()
+    tpm, _ = _pool_tenant_isi([{"a": 1}])
+    tenant = {"tenant_id": 1, "branch_code": "TST_01",
+              "schema_config_json": {"tables": {
+                  "untt_penjualan": {"columns": [{"name": "tahun"}]}}}}
+    with ExitStack() as st:
+        for p in _mock_klasifikasi_tembus():
+            st.enter_context(p)
+        st.enter_context(patch("app.services.vanna_engine.resolve_tenant", return_value=tenant))
+        st.enter_context(patch("app.services.vanna_engine.resolve_ai_config", return_value={"model": "t"}))
+        st.enter_context(patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])))
+        res = await jalankan_mode_vanna(
+            fake_core_pool, tpm, {"user_id": 1, "username": "t"},
+            "xyz abcdef", "TST_01",
+            llm_call_fn=fake_llm)
+    assert res["source"] == "conversational"
+    assert len(calls) == 1
+
+
 def test_annual_comparison_anti_inversion():
     from app.services.vanna_engine import _format_ringkasan_otomatis
     cols = ['tahun', 'omzet_penjualan_unit', 'volume_unit_terjual', 'omzet_servis_bengkel', 'volume_unit_entry', 'omzet_sparepart_bengkel']

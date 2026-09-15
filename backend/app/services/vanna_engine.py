@@ -777,6 +777,30 @@ def deteksi_topik_eksplisit(question: str) -> str | None:
     return None
 
 
+def _tampaknya_kueri_data(question: str) -> bool:
+    """Heuristik murah: apakah pertanyaan meminta DATA (layak retry tegas).
+
+    Dipakai HANYA setelah seluruh gerbang percakapan/eksplanatori/cutoff
+    dilewati dan LLM malah ngoceh — bukan klasifikasi primer. Syarat:
+    ada tahun 4-digit ATAU kata kunci data/bisnis. Sapaan ("halo"),
+    konsep ("apa itu PKB?"), dan apresiasi tak lolos -> tanpa LLM ekstra.
+    """
+    if not question:
+        return False
+    q = question.lower()
+    if re.search(r"\b(20\d{2})\b", q):
+        return True
+    kata_data = [
+        "jual", "beli", "penjualan", "pembelian", "omzet", "omset",
+        "servis", "service", "bengkel", "part", "sparepart", "suku cadang",
+        "unit", "mobil", "motor", "transaksi", "total", "berapa",
+        "tampilkan", "bandingkan", "tren", "stok", "stock", "customer",
+        "pelanggan", "revenue", "laporan", "daftar", "hitung", "jumlah",
+        "rekap", "faktur", "invoice", "hutang", "piutang", "gudang",
+    ]
+    return any(w in q for w in kata_data)
+
+
 def validasi_readonly_ast_vanna(sql: str) -> None:
     """Gerbang Pengaman AST Vanna: Memastikan query read-only aman (SELECT/WITH tunggal)
     tanpa mutasi data (INSERT/UPDATE/DELETE/DROP/ALTER/SELECT INTO) dan tanpa fungsi berbahaya.
@@ -3441,6 +3465,26 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 is_sql = bool(sql.lower().startswith("select") or sql.lower().startswith("with"))
                 sql_clean = re.sub(r'--.*', '', sql).strip() if is_sql else ""
                 has_from_table = bool(re.search(r'\bfrom\s+[a-zA-Z0-9_"]+', sql_clean, re.IGNORECASE)) if is_sql else False
+
+                # 4b. Anti-ngawur: pertanyaan jelas-jelas data TAPI LLM malah
+                # ngoceh meta (insiden live: model lemah mendeskripsikan contoh
+                # few-shot alih-alih menulis SQL) -> 1x percobaan ulang dengan
+                # instruksi tegas. Tetap gagal -> fallback percakapan (bukan
+                # vonis mati; fleksibilitas dipertahankan).
+                if (not is_sql or not has_from_table) and _tampaknya_kueri_data(question):
+                    logger.warning("LLM ngoceh untuk kueri data, retry tegas 1x: %s", raw_output[:120])
+                    raw_output = await panggil_fn(
+                        system_msg + " PENTING: output HANYA blok kode SQL, "
+                        "tanpa penjelasan, tanpa menyebut contoh. "
+                        "Jika tidak butuh database, jawab 'BUKAN_DATA'.",
+                        vanna_prompt, ai_config)
+                    if raw_output.strip() == "BUKAN_DATA":
+                        is_sql, has_from_table, sql = False, False, ""
+                    else:
+                        sql = ekstrak_sql(raw_output)
+                        is_sql = bool(sql.lower().startswith("select") or sql.lower().startswith("with"))
+                        sql_clean = re.sub(r'--.*', '', sql).strip() if is_sql else ""
+                        has_from_table = bool(re.search(r'\bfrom\s+[a-zA-Z0-9_"]+', sql_clean, re.IGNORECASE)) if is_sql else False
 
             if not is_sql or not has_from_table:
                 # LLM memilih merespons secara percakapan / naratif murni (0 SQL, 0 Database)

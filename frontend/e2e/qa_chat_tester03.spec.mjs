@@ -46,7 +46,12 @@ test.describe.serial('QA-2E: Chat tester03 visual & experience', () => {
 
   test('QA-C02 tanya revenue via UI: kartu jawaban ter-render', async ({ page }) => {
     await loginTester03(page);
-    await page.locator('#chat-query').fill('Berapa total revenue penjualan unit tahun 2025?');
+    // Isolasi: percakapan baru agar kartu riwayat (termasuk insiden lama)
+    // tidak mencemari asersi jawaban baru.
+    await page.getByRole('button', { name: /percakapan baru/i }).click();
+    // Pertanyaan deterministik (UNION 3 lini, 0 token) agar uji stabil —
+    // kualitas LLM diuji terpisah, bukan di e2e regresi.
+    await page.locator('#chat-query').fill('total revenue dealer 2025');
     const t0 = Date.now();
     await page.getByRole('button', { name: /kirim pertanyaan/i }).click();
     // Kartu jawaban data = tombol feedback tampil; anti-regresi insiden "{}":
@@ -64,7 +69,8 @@ test.describe.serial('QA-2E: Chat tester03 visual & experience', () => {
   test('QA-C02a streaming: indikator tahap tampil lalu jawaban utuh', async ({ page }) => {
     test.setTimeout(180000);
     await loginTester03(page);
-    await page.locator('#chat-query').fill('Berapa total revenue penjualan unit tahun 2025?');
+    await page.getByRole('button', { name: /percakapan baru/i }).click();
+    await page.locator('#chat-query').fill('total revenue dealer 2025');
     await page.getByRole('button', { name: /kirim pertanyaan/i }).click();
     await expect(page.getByText(/memahami pertanyaan|menjalankan query|menyiapkan/i).first()).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('button', { name: /jawaban benar/i }).first()).toBeVisible({ timeout: 150000 });
