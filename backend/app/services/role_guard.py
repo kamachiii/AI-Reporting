@@ -127,3 +127,44 @@ def komposisikan_izin(kb_allow: list[str], kb_deny: list[str],
     dikecualikan = kb_deny + perluas_denied(
         role_perms.get("denied_columns") or [], schema_tables or {})
     return diizinkan, dikecualikan, True
+
+
+def saring_konteks_untuk_role(teks: str, tabel_boleh: set[str],
+                              semua_tabel: set[str]) -> str:
+    """Buang paragraf konteks yang menyebut tabel di luar izin role.
+
+    Konteks Vanna disusun per paragraf (DDL "Table x ...", contoh SQL,
+    instruksi domain). Paragraf yang menyebut SATU SAJA tabel terlarang
+    dibuang utuh — contoh campuran (allowed+forbidden) ikut dibuang
+    (strict: kebocoran nama dianggap lebih buruk dari contoh hilang).
+    Pencocokan: header "Table <nama>" (panjang apa pun) ATAU sebutan
+    bebas untuk nama >= 4 huruf (anti tabrakan kata umum seperti "wo").
+    Tanpa pemangkasan (boleh == semua / teks kosong) -> teks apa adanya.
+    Hasil kosong -> "" (LLM tetap jalan tanpa konteks, bukan error).
+    """
+    import re as _re
+    if not teks:
+        return ""
+    boleh = {t.lower() for t in (tabel_boleh or set())}
+    semua = {t.lower() for t in (semua_tabel or set())}
+    terlarang = semua - boleh
+    if not terlarang:
+        return teks
+    pendek = {t for t in terlarang if len(t) < 4}
+    panjang = terlarang - pendek
+    kept = []
+    for para in teks.split("\n\n"):
+        pl = para.lower()
+        buang = False
+        for t in terlarang:
+            if _re.search(r"\btable\s+" + _re.escape(t) + r"\b", pl):
+                buang = True
+                break
+        if not buang:
+            for t in panjang:
+                if _re.search(r"\b" + _re.escape(t) + r"\b", pl):
+                    buang = True
+                    break
+        if not buang:
+            kept.append(para)
+    return "\n\n".join(kept)

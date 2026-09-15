@@ -10,6 +10,7 @@ from app.services.role_guard import (
     bisnis_role_user,
     komposisikan_izin,
     perluas_denied,
+    saring_konteks_untuk_role,
 )
 
 SKEMA = {
@@ -113,3 +114,35 @@ def test_komposisi_role_tak_cocok_skema_ditolak():
             "denied_columns": [], "allowed_branches_mode": "own"}
     with pytest.raises(RoleDitolak):
         komposisikan_izin([], [], role, SKEMA)
+
+
+CTX_CAMPUR = (
+    "Table untt_penjualan columns: nomor, hjakhir.\n\n"
+    "Table srvt_wo columns: nomor, totalestimasibiaya.\n\n"
+    "Example question: wo hari ini\nExample SQL: SELECT nomor FROM srvt_wo.\n\n"
+    "Gunakan tabel untt_penjualan untuk omzet."
+)
+
+
+def test_saring_buang_ddl_dan_contoh_terlarang():
+    out = saring_konteks_untuk_role(
+        CTX_CAMPUR, {"untt_penjualan"},
+        {"untt_penjualan", "srvt_wo"})
+    assert "untt_penjualan" in out
+    assert "srvt_wo" not in out
+    assert "Example SQL" not in out
+
+
+def test_saring_tanpa_batas_paritas():
+    assert saring_konteks_untuk_role(
+        CTX_CAMPUR, {"untt_penjualan", "srvt_wo"},
+        {"untt_penjualan", "srvt_wo"}) == CTX_CAMPUR
+    assert saring_konteks_untuk_role("", {"a"}, {"a", "b"}) == ""
+
+
+def test_saring_header_case_insensitive():
+    teks = "TABLE SRVT_WO COLUMNS: nomor.\n\nTable untt_penjualan columns: nomor."
+    out = saring_konteks_untuk_role(
+        teks, {"untt_penjualan"}, {"untt_penjualan", "srvt_wo"})
+    assert "SRVT_WO" not in out
+    assert "untt_penjualan" in out

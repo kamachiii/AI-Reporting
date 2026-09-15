@@ -295,7 +295,7 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - K2: `require_roles(*roles)` generik + `require_user_role` = user + 7 bisnis (admin tetap 403, klaim role disegarkan dari DB); Tier1 + vanna (replay/single/fanout) pakai skema-efektif-role; replay lintas-role MISS tanpa stale (anti-poison); auth mode `all` bawa semua cabang di token; users API 9 role + tutup demote-admin-terakhir ke role bisnis.
 - K3: endpoint `GET/PUT /admin/roles` (validasi pola + audit) + `RolesTab` di tab Pengguna & Izin + dropdown 9 role di UserModal.
 - Bukti: suite **681 passed**; PoC live (017 applied via runner): sales_manager baca untt (5 baris) + srvt_wo DITOLAK whitelist pasca-repair + legacy tanpa role tetap lolos (paritas); residu 0.
-- Sisa sadar: DDL tabel terlarang masih terlihat di prompt konteks (bukan data) — dicatat, bukan diklaim selesai.
+- Saring konteks prompt (tindak lanjut residual): `role_guard.saring_konteks_untuk_role` membuang paragraf DDL/contoh tabel terlarang dari prompt LLM (single + fanout, hanya bila dibatasi; legacy paritas). Bukti: 5 test + PoC live pgvector nyata (prompt: 2 DDL, srvt_wo nihil, untt ada, query 5 baris); suite **688 passed**; residu 0.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.
