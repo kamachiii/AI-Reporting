@@ -5,11 +5,14 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, hash_password
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/users", tags=["Admin - Users"])
 
-VALID_ROLES = ("admin", "user")
+from app.services.role_guard import CHAT_ROLES
+
+VALID_ROLES = ("admin",) + CHAT_ROLES
 
 
 # ==========================================
@@ -100,6 +103,7 @@ async def get_users(user: dict = Depends(require_admin_role)):
 
 
 @router.post("")
+@audit_admin("user-create", target="payload.username")
 async def create_user(payload: UserCreate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -126,6 +130,7 @@ async def create_user(payload: UserCreate, user: dict = Depends(require_admin_ro
 
 
 @router.put("/{user_id}")
+@audit_admin("user-update", target="user_id")
 async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -143,8 +148,8 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
                 # current_role dibutuhkan JUGA oleh safety-net branch (baris bawah)
                 # saat payload tanpa role — ambil SELALU, bukan hanya saat demote.
                 current_role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
-                # Demote admin terakhir? Tolak.
-                if new_role == "user":
+                # Demote admin terakhir (ke role APAPUN non-admin)? Tolak.
+                if new_role is not None and new_role != "admin":
                     if current_role == "admin":
                         active_admins = await _count_active_admins(pool)
                         if active_admins <= 1:
@@ -186,6 +191,7 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
 
 
 @router.put("/{user_id}/status")
+@audit_admin("user-status", target="user_id")
 async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = Depends(require_admin_role)):
     """Aktifkan/nonaktifkan user (lebih aman daripada hapus permanen)."""
     try:
@@ -213,6 +219,7 @@ async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = 
 
 
 @router.delete("/{user_id}")
+@audit_admin("user-delete", target="user_id")
 async def delete_user(user_id: int, user: dict = Depends(require_admin_role)):
     """
     Hapus user permanen.

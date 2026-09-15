@@ -21,6 +21,14 @@ from app.services.chat_pipeline import (
     normalisasi_pertanyaan,
     tandai_memory_dipakai,
     tandai_memory_stale,
+    _siapkan_skema_efektif,
+    VerifierDitolak,
+)
+from app.services.role_guard import (
+    RoleDitolak,
+    ambil_izin_role,
+    bisnis_role_user,
+    komposisikan_izin,
 )
 from app.services.knowledge_base import muat_kb_gabungan
 from app.services.query_executor import _konversi_nilai, verify_and_execute
@@ -54,8 +62,52 @@ class _ReplayMemoryMiss(Exception):
     """Replay memory tidak dapat dipakai (stale/MISS) — lanjut ke LLM/fanout."""
 
 
+async def _sc_berperan(core_pool, tenant, user):
+    """Skema + KB terlarang untuk jalur vanna dengan batasan role (Fase C).
+
+    Returns (sc, kb_forbidden, dibatasi). Tanpa role bisnis = skema penuh
+    tenant + kb_forbidden (paritas penuh perilaku lama; KB allowlist TIDAK
+    diterapkan di jalur vanna, seperti semula). Dengan role = skema efektif
+    hasil _siapkan_skema_efektif; konfigurasi role rusak -> SqlGuardError
+    (fail-closed keras, bukan akses diam-diam).
+    """
+    sc_full = tenant.get("schema_config_json") or {}
+    if isinstance(sc_full, str):
+        try:
+            sc_full = json.loads(sc_full)
+        except Exception:
+            sc_full = {}
+    if not isinstance(sc_full, dict):
+        sc_full = {}
+    schema_tables = set((sc_full.get("tables") or {}).keys())
+    try:
+        kb = await muat_kb_gabungan(core_pool, tenant.get("knowledge_base"),
+                                    schema_tables)
+        kb_forbidden = kb.get("tabel_dilarang") or []
+    except Exception:
+        kb_forbidden = []
+    role = bisnis_role_user(user)
+    if not role:
+        return sc_full, kb_forbidden, False
+    role_perms = await ambil_izin_role(core_pool, role)
+    if not role_perms:
+        return sc_full, kb_forbidden, False
+    try:
+        diizinkan, dikecualikan, _ = komposisikan_izin(
+            [], [],
+            role_perms,
+            {t: [c.get("name", "") for c in (info.get("columns") or [])]
+             for t, info in (sc_full.get("tables") or {}).items()})
+        sc_eff, _ = _siapkan_skema_efektif(
+            sc_full, kb_forbidden, diizinkan, dikecualikan)
+    except (RoleDitolak, VerifierDitolak) as e:
+        raise SqlGuardError(f"izin role '{role}': {e}")
+    return sc_eff, kb_forbidden, True
+
+
 async def _replay_memory_terverifikasi(core_pool, pool_tenant, tenant,
-                                       entri_id: int, sql_mem: str):
+                                       entri_id: int, sql_mem: str,
+                                       user: dict | None = None):
     """Replay entri memory approved lewat gerbang penuh (K1 — tutup eksekusi mentah).
 
     Returns dict result (`columns/rows/row_count/duration_ms/truncated`) atau
@@ -64,28 +116,32 @@ async def _replay_memory_terverifikasi(core_pool, pool_tenant, tenant,
       tandai `stale` + MISS (pola Tier1 `chat_pipeline`);
     - transient (timeout/executor/asyncpg, mis. `$n` tanpa params) ->
       MISS TANPA menyentuh status (anti false-stale).
+    - Fase C anti-poison: bila user dibatasi role DAN verdict gagal pada
+      skema-efektif-role TAPI lolos pada skema penuh -> MISS TANPA stale
+      (memori milik scope lain, bukan SQL basi; role lain tak boleh
+      menginvalidasi memori bersama).
     """
-    sc = tenant.get("schema_config_json") or {}
-    if isinstance(sc, str):
-        try:
-            sc = json.loads(sc)
-        except Exception:
-            sc = {}
+    sc, kb_forbidden, dibatasi = await _sc_berperan(core_pool, tenant, user)
     if not isinstance(sc, dict) or "tables" not in sc:
         return None
-    schema_tables = set((sc.get("tables") or {}).keys())
-    try:
-        kb = await muat_kb_gabungan(core_pool, tenant.get("knowledge_base"),
-                                    schema_tables)
-        kb_forbidden = kb.get("tabel_dilarang") or []
-    except Exception:
-        kb_forbidden = []
     try:
         hasil = await verify_and_execute(pool_tenant, sql_mem, sc, params=None,
                                          kb_forbidden=kb_forbidden, row_cap=500)
     except Exception:
         return None
     if not hasil["verdict"]["ok"]:
+        if dibatasi:
+            try:
+                sc_full = tenant.get("schema_config_json") or {}
+                if isinstance(sc_full, str):
+                    sc_full = json.loads(sc_full)
+                ulang = await verify_and_execute(
+                    pool_tenant, sql_mem, sc_full, params=None,
+                    kb_forbidden=kb_forbidden, row_cap=500)
+                if ulang["verdict"]["ok"]:
+                    return None  # MISS lintas-role, jangan stale-kan
+            except Exception:
+                pass
         try:
             await tandai_memory_stale(core_pool, entri_id)
         except Exception:
@@ -3006,7 +3062,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     pool_tenant = await tenant_pool_manager.get_pool(tenant)
                     hasil_replay = await _replay_memory_terverifikasi(
                         core_pool, pool_tenant, tenant,
-                        entri_memori["id"], sql_mem)
+                        entri_memori["id"], sql_mem, user)
                     if hasil_replay is None:
                         raise _ReplayMemoryMiss()
                     columns = list(hasil_replay.get("columns") or [])
@@ -3116,19 +3172,8 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 # = tak tepercaya -> gerbang penuh.
                 sql_deterministik = all(
                     "sql" in d and d["sql"] for d in fanout_info["domains"])
-                sc_fanout = tenant.get("schema_config_json") or {}
-                if isinstance(sc_fanout, str):
-                    try:
-                        sc_fanout = json.loads(sc_fanout)
-                    except Exception:
-                        sc_fanout = {}
-                try:
-                    kb_fanout = await muat_kb_gabungan(
-                        core_pool, tenant.get("knowledge_base"),
-                        set((sc_fanout.get("tables") or {}).keys()))
-                    kb_forbidden_fanout = kb_fanout.get("tabel_dilarang") or []
-                except Exception:
-                    kb_forbidden_fanout = []
+                sc_fanout, kb_forbidden_fanout, _ = await _sc_berperan(
+                    core_pool, tenant, user)
 
                 async def _eksekusi_subdomain(domain_def, sql_query):
                     return await eksekusi_subdomain_fanout(
@@ -3440,24 +3485,11 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
             #    jalur AST-only seperti semula)
             is_sql_internal = bool(sql_revenue or deterministic_comp_sql)
             pool_tenant = await tenant_pool_manager.get_pool(tenant)
-            sc_vanna = tenant.get("schema_config_json") or {}
-            if isinstance(sc_vanna, str):
-                try:
-                    sc_vanna = json.loads(sc_vanna)
-                except Exception:
-                    sc_vanna = {}
+            sc_vanna, kb_forbidden_vanna, _ = await _sc_berperan(
+                core_pool, tenant, user)
             # Tenant tanpa introspeksi skema = verifier tak bisa menilai ->
             # fallback AST-only (paritas perilaku lama, bukan fail-closed).
             verifier_siap = isinstance(sc_vanna, dict) and "tables" in sc_vanna
-            kb_forbidden_vanna = []
-            if verifier_siap:
-                try:
-                    kb_v = await muat_kb_gabungan(
-                        core_pool, tenant.get("knowledge_base"),
-                        set(sc_vanna.get("tables", {}).keys()))
-                    kb_forbidden_vanna = kb_v.get("tabel_dilarang") or []
-                except Exception:
-                    pass
             pakai_verifier = verifier_siap and not is_sql_internal
 
             async def _eksekusi_tunggal(sql_eks):

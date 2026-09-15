@@ -28,6 +28,51 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 oauth2_scheme = HTTPBearer()
 
+
+def require_roles(*roles):
+    """Factory guard generik (Fase C RBAC, Revisi v3): JWT -> verifikasi
+    ulang ke DB (role + is_active segar, bukan klaim token basi) -> role
+    harus anggota yang diizinkan.
+
+    Klaim "role" payload disegarkan dari DB agar demosi/promosi berlaku
+    seketika tanpa menunggu token 24 jam kedaluwarsa.
+    """
+    diizinkan = frozenset(roles)
+
+    async def _guard(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
+        token = credentials.credentials
+        try:
+            payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        except ExpiredSignatureError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token sudah kadaluarsa. Silakan login ulang."
+            )
+        except JWTError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token tidak valid. Silakan login ulang."
+            )
+        user_id = payload.get("user_id")
+        if user_id is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token tidak valid.")
+        try:
+            from app.core.database import get_core_pool
+            pool = await get_core_pool()
+            row = await pool.fetchrow("SELECT role, is_active FROM users WHERE id = $1", user_id)
+        except Exception:
+            raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
+        if not row or not row["is_active"] or row["role"] not in diizinkan:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
+            )
+        segar = dict(payload)
+        segar["role"] = row["role"]
+        return segar
+
+    return _guard
+
 async def require_admin_role(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
     token = credentials.credentials
     try:
@@ -65,37 +110,10 @@ async def require_admin_role(credentials: HTTPAuthorizationCredentials = Depends
     return payload
 
 
-async def require_user_role(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
-    # Guard chat (F3): kebalikan require_admin_role — admin TIDAK punya akses
-    # chat (keputusan domain 2026-08-31: admin = pengatur sistem, tanpa cabang).
-    # Pola sama persis: token -> cek user masih ada & aktif di DB.
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-    except ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token sudah kadaluarsa. Silakan login ulang."
-        )
-    except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token tidak valid. Silakan login ulang."
-        )
+# Guard chat (Fase C): user legacy + 7 role bisnis BOLEH chat; admin tetap
+# TIDAK punya akses chat (keputusan domain 2026-08-31: admin = pengatur
+# sistem, tanpa cabang). Dibangun di atas factory generik — pola
+# Depends(require_user_role) di seluruh router tetap jalan tanpa ubahan.
+from app.services.role_guard import CHAT_ROLES as _CHAT_ROLES
 
-    user_id = payload.get("user_id")
-    if user_id is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token tidak valid.")
-    try:
-        from app.core.database import get_core_pool
-        pool = await get_core_pool()
-        row = await pool.fetchrow("SELECT role, is_active FROM users WHERE id = $1", user_id)
-    except Exception:
-        # DB bermasalah: jangan biarkan request lewat hanya berdasarkan klaim token
-        raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
-    if not row or not row["is_active"] or row["role"] != "user":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Akses ditolak: fitur chat hanya untuk role 'user'."
-        )
-    return payload
+require_user_role = require_roles(*_CHAT_ROLES)

@@ -93,6 +93,20 @@ async def login(req: LoginRequest, request: Request):
         logger.error(f"Failed to fetch allowed branches: {e}")
         allowed_branches = []
 
+    # Fase C RBAC: role mode 'all' (direksi) membawa SELURUH cabang aktif
+    # di token — cek cabang downstream (allowed_branches) jalan tanpa ubahan.
+    # Tabel 017 belum ada (instalasi lama) -> fallback perilaku lama.
+    try:
+        crow = await pool.fetchrow(
+            "SELECT allowed_branches_mode FROM role_permissions WHERE role = $1",
+            user["role"])
+        if crow and crow["allowed_branches_mode"] == "all":
+            semua = await pool.fetch(
+                "SELECT code FROM branches WHERE is_active = true")
+            allowed_branches = [r["code"] for r in semua]
+    except Exception:
+        pass
+
     payload = {
         "sub": str(user["id"]),
         "user_id": user["id"],

@@ -1068,7 +1068,7 @@ class TestGuardUserRole:
         with pytest.raises(HTTPException) as exc:
             asyncio.run(require_user_role(self._creds("admin")))
         assert exc.value.status_code == 403
-        assert "role 'user'" in exc.value.detail
+        assert "tidak diizinkan" in exc.value.detail
 
     def test_user_lolos_mengembalikan_payload(self, monkeypatch):
         self._patch(monkeypatch, "user")

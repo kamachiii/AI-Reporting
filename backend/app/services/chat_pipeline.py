@@ -93,6 +93,12 @@ from app.services.presenter import buat_ringkasan
 from app.services.query_executor import verify_and_execute
 from app.services.query_planner import AIConfigError, PlanningError, plan_query, \
     resolve_ai_config
+from app.services.role_guard import (
+    RoleDitolak,
+    ambil_izin_role,
+    bisnis_role_user,
+    komposisikan_izin,
+)
 from app.services.sql_composer import SqlComposerError, compose_sql
 from app.services.tier2_generator import Tier2Error, generate_sql
 
@@ -765,14 +771,27 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
                                     schema_tables)
         kb_forbidden = kb.get("tabel_dilarang") or []
 
-        # ---------- Skema efektif (allowlist tabel_diizinkan KB) ----------
+        # ---------- Skema efektif (allowlist tabel_diizinkan KB + izin role) --
         # Rebind sekali di sini: replay composer, planner, compose_sql, dan
         # verify_and_execute semuanya menerima variabel schema_config — tidak
         # ada tahap downstream yang masih melihat skema penuh (maupun kolom
-        # yang dikecualikan KB).
+        # yang dikecualikan KB). Fase C: izin role bisnis (bila ada) menyempit
+        # lebih dulu — tanpa role = paritas penuh perilaku lama.
+        _role = bisnis_role_user(user)
+        _role_perms = await ambil_izin_role(core_pool, _role) if _role else None
+        try:
+            _diizinkan, _dikecualikan, _dibatasi = komposisikan_izin(
+                kb.get("tabel_diizinkan") or [],
+                kb.get("kolom_dikecualikan") or [],
+                _role_perms,
+                {t: [c.get("name", "") for c in (info.get("columns") or [])]
+                 for t, info in (schema_config.get("tables") or {}).items()})
+        except RoleDitolak as e:
+            raise VerifierDitolak({
+                "ok": False, "gate": "skema",
+                "reason": f"izin role '{_role}': {e}"})
         schema_config, tabel_diabaikan = _siapkan_skema_efektif(
-            schema_config, kb_forbidden, kb.get("tabel_diizinkan") or [],
-            kb.get("kolom_dikecualikan") or [])
+            schema_config, kb_forbidden, _diizinkan, _dikecualikan)
         if kb.get("relasi_tabel"):
             schema_config = suntikkan_relasi_ke_skema(schema_config, kb["relasi_tabel"])
         jumlah_tabel_efektif = len(schema_config["tables"])
