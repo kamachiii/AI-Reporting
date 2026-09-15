@@ -54,15 +54,16 @@ test.describe.serial('QA-2E: Chat tester03 visual & experience', () => {
     await page.locator('#chat-query').fill('total revenue dealer 2025');
     const t0 = Date.now();
     await page.getByRole('button', { name: /kirim pertanyaan/i }).click();
-    // Kartu jawaban data = tombol feedback tampil; anti-regresi insiden "{}":
-    // jawaban tanpa kata (JSON kosong mentah) tidak boleh tampil.
-    await expect(page.getByRole('button', { name: /jawaban benar/i }).first()).toBeVisible({ timeout: 150000 });
+    // Kartu jawaban data = ringkasan eksekutif tampil; anti-regresi
+    // insiden "{}": jawaban tanpa kata tidak boleh tampil. (Catatan:
+    // jawaban deterministik tak punya memory pending -> tanpa tombol
+    // feedback; itu perilaku benar, bukan yang diasersi di sini.)
+    await expect(page.getByText('RINGKASAN EKSEKUTIF').first()).toBeVisible({ timeout: 150000 });
     const dt = Date.now() - t0;
     console.log(`jawab revenue via UI: ${dt}ms`);
     const kartu = await page.locator('main').innerText();
     expect(kartu).not.toMatch(/^\s*\{\s*\}\s*$/m);
-    const feedback = await page.getByRole('button', { name: /benar|salah|betul/i }).count();
-    console.log(`tombol feedback: ${feedback}`);
+    expect(kartu).toMatch(/baris/);
     await page.screenshot({ path: `${SHOT}/chat-jawaban.png` });
   });
 
@@ -73,7 +74,7 @@ test.describe.serial('QA-2E: Chat tester03 visual & experience', () => {
     await page.locator('#chat-query').fill('total revenue dealer 2025');
     await page.getByRole('button', { name: /kirim pertanyaan/i }).click();
     await expect(page.getByText(/memahami pertanyaan|menjalankan query|menyiapkan/i).first()).toBeVisible({ timeout: 30000 });
-    await expect(page.getByRole('button', { name: /jawaban benar/i }).first()).toBeVisible({ timeout: 150000 });
+    await expect(page.getByText('RINGKASAN EKSEKUTIF').first()).toBeVisible({ timeout: 150000 });
   });
 
   test('QA-C02b tren bulanan via UI: chart ter-render di DOM', async ({ page }) => {
