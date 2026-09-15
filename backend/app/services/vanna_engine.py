@@ -31,7 +31,7 @@ from app.services.role_guard import (
     komposisikan_izin,
     saring_konteks_untuk_role,
 )
-from app.services.knowledge_base import muat_kb_gabungan
+from app.services.knowledge_base import muat_kb_gabungan, teks_glosarium_untuk_prompt
 from app.services.query_executor import _konversi_nilai, verify_and_execute
 from app.services.query_planner import AIConfigError, panggil_llm_default, resolve_ai_config
 from app.services.vanna_pgvector import cari_konteks_pgvector
@@ -66,12 +66,13 @@ class _ReplayMemoryMiss(Exception):
 async def _sc_berperan(core_pool, tenant, user):
     """Skema + KB terlarang untuk jalur vanna dengan batasan role (Fase C).
 
-    Returns (sc, kb_forbidden, dibatasi, sc_full). Tanpa role bisnis =
+    Returns (sc, kb_forbidden, dibatasi, sc_full, kb). Tanpa role bisnis =
     skema penuh tenant + kb_forbidden (paritas penuh perilaku lama; KB
     allowlist TIDAK diterapkan di jalur vanna, seperti semula). Dengan role
     = skema efektif hasil _siapkan_skema_efektif; konfigurasi role rusak ->
     SqlGuardError (fail-closed keras, bukan akses diam-diam). sc_full =
-    skema penuh pra-potong (untuk saring konteks prompt).
+    skema penuh pra-potong (untuk saring konteks prompt). kb = KB gabungan
+    (untuk glosarium prompt).
     """
     sc_full = tenant.get("schema_config_json") or {}
     if isinstance(sc_full, str):
@@ -87,13 +88,13 @@ async def _sc_berperan(core_pool, tenant, user):
                                     schema_tables)
         kb_forbidden = kb.get("tabel_dilarang") or []
     except Exception:
-        kb_forbidden = []
+        kb, kb_forbidden = {}, []
     role = bisnis_role_user(user)
     if not role:
-        return sc_full, kb_forbidden, False, sc_full
+        return sc_full, kb_forbidden, False, sc_full, kb
     role_perms = await ambil_izin_role(core_pool, role)
     if not role_perms:
-        return sc_full, kb_forbidden, False, sc_full
+        return sc_full, kb_forbidden, False, sc_full, kb
     try:
         diizinkan, dikecualikan, _ = komposisikan_izin(
             [], [],
@@ -104,7 +105,7 @@ async def _sc_berperan(core_pool, tenant, user):
             sc_full, kb_forbidden, diizinkan, dikecualikan)
     except (RoleDitolak, VerifierDitolak) as e:
         raise SqlGuardError(f"izin role '{role}': {e}")
-    return sc_eff, kb_forbidden, True, sc_full
+    return sc_eff, kb_forbidden, True, sc_full, kb
 
 
 async def _replay_memory_terverifikasi(core_pool, pool_tenant, tenant,
@@ -123,7 +124,7 @@ async def _replay_memory_terverifikasi(core_pool, pool_tenant, tenant,
       (memori milik scope lain, bukan SQL basi; role lain tak boleh
       menginvalidasi memori bersama).
     """
-    sc, kb_forbidden, dibatasi, _ = await _sc_berperan(core_pool, tenant, user)
+    sc, kb_forbidden, dibatasi, _, kb_vanna = await _sc_berperan(core_pool, tenant, user)
     if not isinstance(sc, dict) or "tables" not in sc:
         return None
     try:
@@ -3200,7 +3201,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
             ai_config = await resolve_ai_config(core_pool, user.get("username", ""), branch_code)
             # Fase C: skema-efektif-role disiapkan SEKALI di sini untuk saring
             # konteks prompt (di bawah) + eksekusi per-tab. Tanpa role = penuh.
-            sc_fanout, kb_forbidden_fanout, dibatasi_fanout, sc_full_fanout = \
+            sc_fanout, kb_forbidden_fanout, dibatasi_fanout, sc_full_fanout, kb_fanout = \
                 await _sc_berperan(core_pool, tenant, user)
             async with VANNA_SEMAPHORE:
                 if all("sql" in d and d["sql"] for d in fanout_info["domains"]):
@@ -3212,6 +3213,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                             context_text,
                             set((sc_fanout.get("tables") or {}).keys()),
                             set((sc_full_fanout.get("tables") or {}).keys()))
+                    glos_f = teks_glosarium_untuk_prompt(kb_fanout, question)
+                    if glos_f:
+                        context_text = (context_text + "\n\n" + glos_f) if context_text else glos_f
                     multi_prompt = susun_multi_sql_prompt(question, fanout_info, context_text)
                     panggil_fn = llm_call_fn or panggil_llm_default
                     system_msg = "You are a PostgreSQL expert for automotive DMS. Respond only with JSON containing SQL for each domain."
@@ -3422,7 +3426,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
 
         # Fase C: skema-efektif-role disiapkan SEKALI di sini untuk saring
         # konteks prompt (di bawah) + eksekusi (blok 5). Tanpa role = penuh.
-        sc_vanna, kb_forbidden_vanna, dibatasi_vanna, sc_full_vanna = \
+        sc_vanna, kb_forbidden_vanna, dibatasi_vanna, sc_full_vanna, kb_vanna = \
             await _sc_berperan(core_pool, tenant, user)
 
         async with VANNA_SEMAPHORE:
@@ -3456,6 +3460,11 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         context_text,
                         set((sc_vanna.get("tables") or {}).keys()),
                         set((sc_full_vanna.get("tables") or {}).keys()))
+                # Glosarium KB (global+tenant): definisi kurasi seperti
+                # penulisan "20.000 KM" wajib sampai ke LLM jalur vanna.
+                glos = teks_glosarium_untuk_prompt(kb_vanna, question)
+                if glos:
+                    context_text = (context_text + "\n\n" + glos) if context_text else glos
 
                 # 2. Susun Prompt Vanna
                 vanna_prompt = susun_prompt_vanna(question, context_text, inherited_topic=inherited_topic)

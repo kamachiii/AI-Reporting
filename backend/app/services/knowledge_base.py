@@ -499,3 +499,45 @@ def suntikkan_relasi_ke_skema(schema_config: dict, relasi_tabel: list[dict]) -> 
 
     return {**schema_config, "tables": tables_copy}
 
+
+def teks_glosarium_untuk_prompt(kb: dict | None, question: str,
+                                maks_entri: int = 30,
+                                maks_karakter: int = 4000) -> str:
+    """Glosarium KB gabungan menjadi teks prompt jalur vanna (Fase C+).
+
+    Latar: glossary tenant/global selama ini hanya dipakai planner Tier1;
+    prompt vanna (pgvector/DDL) tidak pernah memuatnya — pengetahuan
+    kurasi seperti penulisan "20.000 KM" tak sampai ke LLM.
+    Aturan: entri relevan (satu kata istilah >= 4 huruf muncul di pertanyaan)
+    selalu ikut; bila glosarium kecil (<= 12) ikut semua (murah, aman).
+    Cap jumlah + karakter agar prompt tak membengkak.
+    """
+    import re as _re
+    glos = (kb or {}).get("glossary") or []
+    if not glos:
+        return ""
+    q = (question or "").lower()
+    relevan = []
+    for e in glos:
+        istilah = str(e.get("istilah") or "")
+        arti = str(e.get("arti") or "").strip()
+        if not istilah or not arti:
+            continue
+        kata = [w for w in _re.findall(r"[a-z0-9]+", istilah.lower()) if len(w) >= 4]
+        if any(w in q for w in kata):
+            relevan.append((istilah.strip(), arti))
+    if not relevan and len(glos) <= 12:
+        relevan = [(str(e.get("istilah")).strip(), str(e.get("arti")).strip())
+                   for e in glos if e.get("istilah") and e.get("arti")]
+    baris = []
+    total = 0
+    for istilah, arti in relevan[:maks_entri]:
+        b = f"- {istilah}: {arti}"
+        if total + len(b) > maks_karakter:
+            break
+        baris.append(b)
+        total += len(b)
+    if not baris:
+        return ""
+    return "GLOSARIUM OPERASIONAL DEALER (definisi resmi, wajib dipakai):\n" + "\n".join(baris)
+

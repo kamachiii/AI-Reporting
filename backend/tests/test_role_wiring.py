@@ -104,7 +104,7 @@ async def test_sc_berperan_legacy_paritas():
     from app.services.vanna_engine import _sc_berperan
     with patch("app.services.vanna_engine.muat_kb_gabungan",
                return_value={"tabel_dilarang": []}):
-        sc, kbf, dibatasi, _ = await _sc_berperan(
+        sc, kbf, dibatasi, _, _ = await _sc_berperan(
             AsyncMock(), _tenant_dua_tabel(), {"user_id": 1, "username": "t"})
     assert set(sc["tables"].keys()) == {"untt_penjualan", "srvt_wo"}
     assert dibatasi is False
@@ -117,7 +117,7 @@ async def test_sc_berperan_role_menyempit():
                return_value={"tabel_dilarang": []}), \
          patch("app.services.vanna_engine.ambil_izin_role",
                return_value=dict(SALES_ROW)):
-        sc, kbf, dibatasi, _ = await _sc_berperan(
+        sc, kbf, dibatasi, _, _ = await _sc_berperan(
             AsyncMock(), _tenant_dua_tabel(),
             {"user_id": 1, "username": "t", "role": "sales_manager"})
     assert set(sc["tables"].keys()) == {"untt_penjualan"}
@@ -300,6 +300,51 @@ async def test_prompt_legacy_tanpa_saring():
             llm_call_fn=fake_llm)
     assert res["source"] == "vanna"
     assert "srvt_wo" in tertangkap["prompt"]
+
+
+@pytest.mark.anyio
+async def test_prompt_memuat_glosarium_kb():
+    """Glosarium tenant sampai ke prompt vanna (kasus 20000km)."""
+    from app.services.vanna_engine import jalankan_mode_vanna
+
+    tertangkap = {}
+
+    async def fake_llm(sys_msg, prompt, cfg):
+        tertangkap["prompt"] = prompt
+        return "```sql\nSELECT nomor FROM untt_penjualan;\n```"
+
+    fake_core_pool = AsyncMock()
+    fake_core_pool.fetchrow = AsyncMock(return_value=None)
+    fake_core_pool.fetch = AsyncMock(return_value=[])
+    fake_core_pool.execute = AsyncMock()
+    tenant = {"tenant_id": 3, "branch_code": "TST_01",
+              "knowledge_base": "kb",
+              "schema_config_json": {"tables": {
+                  "untt_penjualan": {"columns": [{"name": "nomor"}]}}}}
+    kb = {"tabel_dilarang": [],
+          "glossary": [{"istilah": "service 20000km",
+                        "arti": "Tertulis '20.000 KM', filter '%20.000%'."}]}
+    with patch("app.services.vanna_engine.resolve_tenant", return_value=tenant), \
+         patch("app.services.vanna_engine.resolve_ai_config", return_value={"model": "t"}), \
+         patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])), \
+         patch("app.services.vanna_engine.muat_kb_gabungan", return_value=kb), \
+         patch("app.services.vanna_engine.verify_and_execute", return_value={
+             "verdict": {"ok": True, "gate": None, "reason": "lolos", "detail": {}},
+             "result": {"columns": ["nomor"], "rows": [["X1"]],
+                        "row_count": 1, "duration_ms": 1, "truncated": False}}), \
+         patch("app.services.vanna_engine._is_explanatory_question", return_value=False), \
+         patch("app.services.vanna_engine._is_conversational_question", return_value=False), \
+         patch("app.services.vanna_engine._is_data_cutoff_question", return_value=None), \
+         patch("app.services.vanna_engine.is_schema_map_question", return_value=False), \
+         patch("app.services.vanna_engine.deteksi_topik_eksplisit", return_value=None), \
+         patch("app.services.vanna_engine.deteksi_topik_riwayat_percakapan", new=AsyncMock(return_value=None)):
+        res = await jalankan_mode_vanna(
+            fake_core_pool, AsyncMock(),
+            {"user_id": 1, "username": "t"},
+            "berapa service 20000km tahun 2024?", "TST_01",
+            llm_call_fn=fake_llm)
+    assert res["source"] == "vanna"
+    assert "20.000 KM" in tertangkap["prompt"]
 
 
 @pytest.mark.anyio

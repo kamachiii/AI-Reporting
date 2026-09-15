@@ -11,6 +11,7 @@ from app.services.knowledge_base import (
     EMPTY_KB,
     load_kb,
     parse_stored_kb,
+    teks_glosarium_untuk_prompt,
     validate_kb,
 )
 
@@ -268,3 +269,30 @@ class TestLoadKb:
         asyncio.run(load_kb(pool, "JKT_01"))
         sql, args = pool.captured_args
         assert "$1" in sql and args == ("JKT_01",)
+
+
+class TestGlosariumPrompt:
+    KB = {"glossary": [
+        {"istilah": "service 20000km",
+         "arti": "Tertulis '20.000 KM' atau 'KM 20K', filter ILIKE '%20.000%'."},
+        {"istilah": "unit entry",
+         "arti": "COUNT(srvt_wo.nomor) WHERE batal = false."},
+    ]}
+
+    def test_relevan_masuk(self):
+        teks = teks_glosarium_untuk_prompt(
+            self.KB, "perbandingan service 20000km terhadap penjualan 2024")
+        assert "20.000 KM" in teks
+        assert "unit entry" not in teks
+
+    def test_kecil_semua_ikut_tanpa_kata_kunci(self):
+        teks = teks_glosarium_untuk_prompt(self.KB, "halo")
+        assert "service 20000km" in teks
+
+    def test_kosong_tetap_kosong(self):
+        assert teks_glosarium_untuk_prompt({}, "service 20000km") == ""
+        assert teks_glosarium_untuk_prompt(None, "x") == ""
+        besar = {"glossary": [
+            {"istilah": f"istilah{i:03d} khusus", "arti": f"arti {i}"}
+            for i in range(40)]}
+        assert teks_glosarium_untuk_prompt(besar, "halo") == ""
