@@ -46,6 +46,15 @@ def test_ekstrak_sql():
     raw_json = '{"sql": "SELECT sum(hjakhir) FROM untt_penjualan;"}'
     assert ekstrak_sql(raw_json) == "SELECT sum(hjakhir) FROM untt_penjualan"
 
+    # Insiden live: LLM mengawali "sql SELECT ..." tanpa fence -> kupas.
+    assert ekstrak_sql("sql SELECT nomor FROM srvt_wo") == \
+        "SELECT nomor FROM srvt_wo"
+    assert ekstrak_sql("Query: WITH x AS (SELECT 1) SELECT * FROM x") == \
+        "WITH x AS (SELECT 1) SELECT * FROM x"
+    # Prosa biasa tak tersentuh (bukan SELECT sesudahnya).
+    assert ekstrak_sql("Sql adalah bahasa untuk bertanya ke database") == \
+        "Sql adalah bahasa untuk bertanya ke database"
+
 def test_susun_prompt_vanna():
     p = susun_prompt_vanna("berapa pembelian?", "Table untt_pembelian columns: nomor")
     assert "You are a Postgres expert" in p

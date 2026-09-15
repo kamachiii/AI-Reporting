@@ -303,6 +303,14 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - Fix 500: `SqlGuardError` jalur vanna → **422 {gate, reason}** + `TimeoutError` → **504** di `/query` dan `/query-stream` (frontend sudah bisa merender keduanya; backend-nya yang tak pernah mengirim). 4 test router.
 - E2E diperbaiki: QA-C02/C02a meng-hardcode angka TST_01 ("69,83") untuk TST_02 — diganti asersi struktural (tombol feedback + anti-"{}").
 - Bukti: suite **693 passed**; network browser 152 request 0 gagal; console 0 error.
+
+### Follow-up 2026-09-15 — "perbandingan service 20000km" dibajak komparasi 1-topik
+- Keluhan live: pertanyaan lintas 2 domain dijawab komparasi tahun generik 2023-vs-2024 (data benar, maksud salah). Akar ganda, keduanya terbukti:
+  1. `POLA_KONJUNGSI` tak mengenal "terhadap/vs/dibandingkan" → entitas `[]` → fanout (0.4, berjalan SEBELUM deterministik 0.6) tak terpicu → deterministik 1-topik membajak.
+  2. Keluaran LLM berawalan "sql SELECT ..." tanpa fence tampil sebagai teks (koreksi user 17.07 justru berisi SQL yang benar!).
+- Fix: tambah 5 preposisi komparasi ke splitter (temporal "2024 vs 2025" tetap single via dedup entitas + `_ekstrak_dua_periode`); `ekstrak_sql` kupas 1 token prosa pembuka hanya bila diikuti SELECT/WITH (lookahead, prosa biasa aman).
+- Bukti: suite **698 passed** (termasuk 4 kasus lintas-domain + guard temporal); PoC unit + browser follow-up.
+- Operasional WAJIB: restart backend + HAPUS memori approved lama pertanyaan itu via admin (replay mendahului fanout; approved tak bisa diturunkan) baru tanya ulang.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.

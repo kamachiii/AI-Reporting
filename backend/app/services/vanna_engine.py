@@ -325,6 +325,14 @@ def ekstrak_sql(llm_output: str) -> str:
 
     m = re.search(r"```(?:sql)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
     sql = m.group(1).strip() if m else text.strip()
+    # LLM kadang mengawali tanpa fence ("sql SELECT ...", "Query: WITH ...",
+    # insiden live: SQL benar tampil sebagai teks). Kupas SATU token prosa
+    # pembuka HANYA bila langsung diikuti SELECT/WITH (lookahead) — prosa
+    # biasa ("Sql adalah bahasa...") tak tersentuh karena "adalah" != SELECT.
+    m_prosa = re.match(
+        r"(?i)^(sql|query|kweri)\s*[:\-–—]?\s+(?=(?:select|with)\b)", sql)
+    if m_prosa:
+        sql = sql[m_prosa.end():].strip()
     return sql.rstrip(";")
 
 

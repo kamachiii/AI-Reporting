@@ -154,9 +154,15 @@ def cek_apakah_perlu_fanout(question: str) -> Optional[Dict[str, Any]]:
 
 
 
+# Batas tab fanout: cukup untuk ringkasan eksekutif, bounded untuk pool/LLM.
+MAKS_TAB_FANOUT = 6
+
+# Konjungsi pemisah permintaan (diperluas: 'sama', 'dengan', koma).
+POLA_KONJUNGSI = r"\b(?:dan|serta|sekaligus|sama|dengan|terhadap|versus|vs|dibanding|dibandingkan)\b|,"
+
 ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
     "mobil": {
-        "patterns": [r"\b(?:mobil|unit|kendaraan|chassis|norangka|tipe\s+mobil|model\s+mobil)\b"],
+        "patterns": [r"\b(?:mobil|unit|kendaraan|chassis|norangka|tipe\s+mobil|model\s+mobil|penjualan|omzet|omset|revenue|spk)\b"],
         "title_default": "Unit Kendaraan",
         "icon": "Car",
         "hint": "Gunakan tabel 'untt_penjualan' (filter untt_penjualan.batal = false AND untt_penjualan.retur = false). Nilai omzet = SUM(hjakhir), jumlah unit = COUNT(*)."
@@ -200,6 +206,81 @@ ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
 }
 
 
+def cocokkan_entitas_per_bagian(question: str) -> list:
+    """Pecah pertanyaan per konjungsi, cocokkan tiap bagian ke entitas.
+
+    Return list [(bagian_teks, kunci_entitas)] yang cocok (bisa kosong).
+    Murni (tanpa I/O) agar mudah di-test; dipakai deteksi regex DAN
+    keputusan fallback intent-LLM di vanna_engine.
+    """
+    q_lower = (question or "").strip().lower()
+    if not q_lower or len(q_lower) < 5:
+        return []
+    bagian = [p.strip() for p in re.split(POLA_KONJUNGSI, q_lower) if p.strip()]
+    if len(bagian) < 2:
+        return []
+    hasil = []
+    for potong in bagian:
+        for ent, data in ENTITY_TAXONOMY.items():
+            if any(re.search(p, potong) for p in data["patterns"]):
+                hasil.append((potong, ent))
+                break
+    return hasil
+
+
+def _tentukan_judul(part_text: str, ent_key: str) -> str:
+    ent_info = ENTITY_TAXONOMY[ent_key]
+    num_match = re.search(r"\b(\d+)\b", part_text)
+    num_prefix = f"{num_match.group(1)} " if num_match else ""
+
+    if ent_key == "mobil":
+        if "terlaris" in part_text or "terbanyak" in part_text:
+            return f"{num_prefix}Mobil Terlaris".strip()
+        elif "stok" in part_text:
+            return "Stok Unit Mobil"
+        return f"{num_prefix}Penjualan Mobil".strip() if num_prefix else ent_info["title_default"]
+    elif ent_key == "customer":
+        if "teratas" in part_text or "terbesar" in part_text or "terbanyak" in part_text or "loyal" in part_text:
+            return f"{num_prefix}Pelanggan Teratas".strip()
+        return f"{num_prefix}Data Pelanggan".strip() if num_prefix else ent_info["title_default"]
+    elif ent_key == "servis":
+        if "pendapatan" in part_text or "omzet" in part_text:
+            return "Pendapatan Servis Bengkel"
+        return ent_info["title_default"]
+    elif ent_key == "sparepart":
+        if "stok" in part_text:
+            return "Stok Suku Cadang"
+        return ent_info["title_default"]
+    elif ent_key == "sales":
+        return f"{num_prefix}Top Salesman".strip() if num_prefix else ent_info["title_default"]
+    return ent_info["title_default"]
+
+
+def bangun_domain_dari_entitas(permintaan: list) -> list:
+    """[(teks_bagian, kunci_entitas)] -> domains fanout (kunci valid, cap).
+
+    Dipakai jalur regex maupun fallback intent-LLM agar judul/ikon/hint
+    konsisten. Entitas duplikat dibuang, jumlah dibatasi MAKS_TAB_FANOUT.
+    """
+    domains = []
+    terlihat = set()
+    for part, ent in (permintaan or []):
+        if ent not in ENTITY_TAXONOMY or ent in terlihat:
+            continue
+        terlihat.add(ent)
+        judul = _tentukan_judul(part or "", ent)
+        domains.append({
+            "id": f"sub_{ent}",
+            "title": judul,
+            "icon": ENTITY_TAXONOMY[ent]["icon"],
+            "focus": f"Analisis data {judul} berdasarkan permintaan: '{part}'",
+            "hint": ENTITY_TAXONOMY[ent]["hint"],
+        })
+        if len(domains) >= MAKS_TAB_FANOUT:
+            break
+    return domains
+
+
 def cek_apakah_minta_multi_query(question: str) -> Optional[Dict[str, Any]]:
     """Deteksi apakah pengguna secara eksplisit meminta beberapa laporan berbeda dalam satu kueri (Dynamic Multi-Query).
     
@@ -218,83 +299,23 @@ def cek_apakah_minta_multi_query(question: str) -> Optional[Dict[str, Any]]:
         if not re.search(r"\b(?:terpisah|pisahkan|dipisah|pisah|pecah|masing-masing\s+tabel|tiap\s+tabel|per\s+tabel)\b", q_lower):
             return None
 
-    # Deteksi kata hubung konjungsi yang menghubungkan 2 permintaan
-    conjunction_pat = r"\b(?:dan|serta|sekaligus)\b"
-    if not re.search(conjunction_pat, q_lower):
+    # Pecah N-bagian; picu bila >= 2 entitas BISNIS BERBEDA (cap MAKS_TAB_FANOUT)
+    cocok = cocokkan_entitas_per_bagian(question)
+    unik = []
+    for _potong, ent in cocok:
+        if ent not in unik:
+            unik.append(ent)
+    if len(unik) < 2:
         return None
 
-    parts = re.split(conjunction_pat, q_lower, maxsplit=1)
-    if len(parts) < 2:
+    domains = bangun_domain_dari_entitas(cocok)
+    if len(domains) < 2:
         return None
-
-    part_a, part_b = parts[0].strip(), parts[1].strip()
-
-    # Identifikasi entitas di part A dan part B
-    matched_a = None
-    for ent, data in ENTITY_TAXONOMY.items():
-        if any(re.search(p, part_a) for p in data["patterns"]):
-            matched_a = ent
-            break
-
-    matched_b = None
-    for ent, data in ENTITY_TAXONOMY.items():
-        if any(re.search(p, part_b) for p in data["patterns"]):
-            matched_b = ent
-            break
-
-    # Hanya picu multi-query jika part A dan part B merujuk pada 2 entitas BISNIS BERBEDA
-    if not matched_a or not matched_b or matched_a == matched_b:
-        return None
-
-    def _tentukan_judul(part_text: str, ent_key: str) -> str:
-        ent_info = ENTITY_TAXONOMY[ent_key]
-        num_match = re.search(r"\b(\d+)\b", part_text)
-        num_prefix = f"{num_match.group(1)} " if num_match else ""
-
-        if ent_key == "mobil":
-            if "terlaris" in part_text or "terbanyak" in part_text:
-                return f"{num_prefix}Mobil Terlaris".strip()
-            elif "stok" in part_text:
-                return "Stok Unit Mobil"
-            return f"{num_prefix}Penjualan Mobil".strip() if num_prefix else ent_info["title_default"]
-        elif ent_key == "customer":
-            if "teratas" in part_text or "terbesar" in part_text or "terbanyak" in part_text or "loyal" in part_text:
-                return f"{num_prefix}Pelanggan Teratas".strip()
-            return f"{num_prefix}Data Pelanggan".strip() if num_prefix else ent_info["title_default"]
-        elif ent_key == "servis":
-            if "pendapatan" in part_text or "omzet" in part_text:
-                return "Pendapatan Servis Bengkel"
-            return ent_info["title_default"]
-        elif ent_key == "sparepart":
-            if "stok" in part_text:
-                return "Stok Suku Cadang"
-            return ent_info["title_default"]
-        elif ent_key == "sales":
-            return f"{num_prefix}Top Salesman".strip() if num_prefix else ent_info["title_default"]
-        return ent_info["title_default"]
-
-    title_a = _tentukan_judul(part_a, matched_a)
-    title_b = _tentukan_judul(part_b, matched_b)
 
     return {
         "category": "multi_request",
         "mode": "dynamic_multi",
-        "domains": [
-            {
-                "id": f"sub_{matched_a}",
-                "title": title_a,
-                "icon": ENTITY_TAXONOMY[matched_a]["icon"],
-                "focus": f"Analisis data {title_a} berdasarkan permintaan: '{part_a}'",
-                "hint": ENTITY_TAXONOMY[matched_a]["hint"],
-            },
-            {
-                "id": f"sub_{matched_b}",
-                "title": title_b,
-                "icon": ENTITY_TAXONOMY[matched_b]["icon"],
-                "focus": f"Analisis data {title_b} berdasarkan permintaan: '{part_b}'",
-                "hint": ENTITY_TAXONOMY[matched_b]["hint"],
-            },
-        ]
+        "domains": domains,
     }
 
 

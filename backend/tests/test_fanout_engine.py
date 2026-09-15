@@ -160,6 +160,26 @@ def test_cek_apakah_minta_multi_query_dan_single():
     assert cek_apakah_minta_multi_query("berapa total penjualan tahun 2025?") is None
     assert cek_apakah_minta_multi_query("tampilkan sisa stok saat ini") is None
     assert cek_apakah_minta_multi_query("penjualan mobil honda dan toyota") is None
+    # Komparasi temporal satu topik DUA tahun tetap single (bukan fanout)
+    assert cek_apakah_minta_multi_query("bandingkan penjualan 2024 vs 2025") is None
+    assert cek_apakah_minta_multi_query("bandingkan servis tahun 2023 vs 2024") is None
+
+
+def test_multi_query_preposisi_komparasi_terhadap_vs():
+    """Insiden live: 'perbandingan service 20000km terhadap penjualan
+    tahun 2024' dibajak deterministik satu-topik (tahun 2023 vs 2024)
+    karena 'terhadap' bukan pemisah. Lintas 2 entitas -> fanout duluan."""
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+    for q in [
+        "perbandingan service 20000km terhadap penjualan tahun 2024",
+        "bandingkan servis terhadap penjualan tahun 2024",
+        "perbandingan penjualan vs servis tahun 2024",
+        "komparasi unit dibandingkan bengkel tahun 2025",
+    ]:
+        res = cek_apakah_minta_multi_query(q)
+        assert res is not None, q
+        ids = {d["id"] for d in res["domains"]}
+        assert len(ids) >= 2, (q, ids)
 
 
 
@@ -276,3 +296,36 @@ def test_susun_ringkasan_rincian_window_aggregation():
 
 
 
+
+
+def test_splitter_n_tiga_entitas_dan_cap():
+    from app.services.fanout_engine import (
+        cek_apakah_minta_multi_query, cocokkan_entitas_per_bagian,
+        MAKS_TAB_FANOUT)
+    assert MAKS_TAB_FANOUT == 6
+    cocok = cocokkan_entitas_per_bagian(
+        "revenue unit, SPK, WO, dan stok part 2025")
+    entitas = [e for _, e in cocok]
+    assert "mobil" in entitas and "servis" in entitas
+    hasil = cek_apakah_minta_multi_query(
+        "revenue unit, SPK, WO, dan stok part 2025")
+    assert hasil is not None
+    assert 2 <= len(hasil["domains"]) <= MAKS_TAB_FANOUT
+    ids = [d["id"] for d in hasil["domains"]]
+    assert len(ids) == len(set(ids))
+
+
+def test_splitter_konjungsi_sama_dengan():
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+    hasil = cek_apakah_minta_multi_query(
+        "kasih tau penjualan sama servis dong")
+    assert hasil is not None
+    assert {d["id"] for d in hasil["domains"]} == {"sub_mobil", "sub_servis"}
+
+
+def test_splitter_tanpa_duplikat_entitas():
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+    assert cek_apakah_minta_multi_query(
+        "tampilkan spk dan wo") is not None
+    assert cek_apakah_minta_multi_query(
+        "berapa total penjualan tahun 2025 dan lunas?") is None
