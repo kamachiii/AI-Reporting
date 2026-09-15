@@ -12,6 +12,7 @@ import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
 import SortIcon from './common/SortIcon';
 import UserModal from './users/UserModal';
+import RolesTab from './RolesTab';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 
@@ -341,6 +342,12 @@ export default function UsersTab() {
           isLoading={!!processingId}
         />
       )}
+
+      {/* Izin tabel & kolom per role bisnis (Fase C RBAC) */}
+      <div className="mt-8">
+        <h3 className="font-serif text-base text-ink mb-2">Izin Role Bisnis</h3>
+        <RolesTab />
+      </div>
     </div>
   );
 }

@@ -126,21 +126,28 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
             </div>
           </div>
 
-          {/* Role */}
+          {/* Role (Fase C: user legacy + admin + 7 role bisnis) */}
           <div>
             <label className="block text-sm font-medium text-ink mb-2">Role</label>
-            <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
-              {[['user', 'User'], ['admin', 'Admin']].map(([val, label]) => (
-                <button key={val} type="button"
-                  onClick={() => setForm({ ...form, role: val })}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
-                    form.role === val ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {label}
-                </button>
+            <select
+              value={form.role}
+              onChange={(e) => setForm({ ...form, role: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-md bg-white border border-hairline text-ink text-sm focus:outline-none focus:border-primary"
+            >
+              {[
+                ['user', 'User (akses penuh tenant)'],
+                ['admin', 'Admin (pengatur sistem)'],
+                ['direksi', 'Direksi (semua cabang)'],
+                ['sales_manager', 'Sales Manager'],
+                ['sales_supervisor', 'Sales Supervisor'],
+                ['service_manager', 'Service Manager'],
+                ['finance_manager', 'Finance Manager'],
+                ['accounting_manager', 'Accounting Manager'],
+                ['admin_head', 'Admin Head'],
+              ].map(([val, label]) => (
+                <option key={val} value={val}>{label}</option>
               ))}
-            </div>
+            </select>
           </div>
 
           {/* Branch assignment — hanya role user (admin mengelola seluruh sistem) */}

@@ -289,6 +289,13 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - Profil v2 (`sql_guard.py`, V1 dibekukan): node `Window`+`RowNumber` diizinkan (read-only analitik, dibatasi LIMIT/budget/EXPLAIN); JOIN menjadi **FK-bila-ada** (skema ber-FK tetap enforced — katalog serangan no-FK-pair tetap ditolak; skema 0-FK fallback ON/USING+anti-CROSS+budget). Katalog serangan dimutakhirkan (Window→positif; JOIN tanpa ON/CROSS tetap negatif).
 - Enforcement provenance-based: SQL LLM (single + fanout + repair) → `verify_and_execute` penuh; builder internal (revenue/komparasi/rincian/splitter) → AST-only (kode tepercaya). Tenant tanpa skema → fallback AST (paritas, bukan fail-closed). Tolak LLM → 1x self-repair dengan alasan verdict → gagal lagi = raise (fleksibel, bukan vonis mati).
 - Bukti: suite **662 passed** (+6: 3 enforcement, 2 FK-bila-ada, net katalog); probe live flagship lolos (revenue cost 45486/3 rows, rincian, komparasi, fanout_mobil) + negatif ditolak (pg_sleep profil v2, DELETE bentuk); PoC live stub-LLM: legit dieksekusi (rows=1), pg_sleep diblokir pasca-repair, revenue E2E 3 baris; residu 0.
+
+### Follow-up 2026-09-15 — Fase C RBAC SELESAI (K1 migrasi + K2 wiring + K3 UI)
+- K1: migrasi `017_rbac.sql` (check_role 9 role + `role_permissions` + seed §7.2, idempoten, rollback manual) + `role_guard.py` (ambil/komposisi/perluas `prefix_*`, RoleDitolak fail-closed). Migrasi tervalidasi di scratch DB (apply, 7 seed, superhero ditolak, rerun, rollback bersih).
+- K2: `require_roles(*roles)` generik + `require_user_role` = user + 7 bisnis (admin tetap 403, klaim role disegarkan dari DB); Tier1 + vanna (replay/single/fanout) pakai skema-efektif-role; replay lintas-role MISS tanpa stale (anti-poison); auth mode `all` bawa semua cabang di token; users API 9 role + tutup demote-admin-terakhir ke role bisnis.
+- K3: endpoint `GET/PUT /admin/roles` (validasi pola + audit) + `RolesTab` di tab Pengguna & Izin + dropdown 9 role di UserModal.
+- Bukti: suite **681 passed**; PoC live (017 applied via runner): sales_manager baca untt (5 baris) + srvt_wo DITOLAK whitelist pasca-repair + legacy tanpa role tetap lolos (paritas); residu 0.
+- Sisa sadar: DDL tabel terlarang masih terlihat di prompt konteks (bukan data) — dicatat, bukan diklaim selesai.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.

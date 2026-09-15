@@ -22,6 +22,7 @@ from app.routers.admin.vanna_training import router as vanna_training_router
 from app.routers.admin.ai_metrics import router as ai_metrics_router
 from app.routers.admin.memories import router as memories_router
 from app.routers.admin.promosi import router as promosi_router
+from app.routers.admin.roles import router as roles_router
 
 router = APIRouter()
 router.include_router(companies_router)
@@ -38,3 +39,4 @@ router.include_router(vanna_training_router)
 router.include_router(ai_metrics_router)
 router.include_router(promosi_router)
 router.include_router(memories_router)
+router.include_router(roles_router)

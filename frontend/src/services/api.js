@@ -462,6 +462,18 @@ export const api = {
   },
 
   // ------------------------------------------
+  // 8b. ADMIN: IZIN ROLE (Fase C RBAC)
+  // ------------------------------------------
+  getRoles: async () => {
+    const response = await apiClient.get('/admin/roles');
+    return response.data;
+  },
+  updateRole: async (role, payload) => {
+    const response = await apiClient.put('/admin/roles/' + role, payload);
+    return response.data;
+  },
+
+  // ------------------------------------------
   // 9. ADMIN: ANTREAN PROMOSI KB (governance penyatuan)
   // ------------------------------------------
   getPromosi: async ({ branch_code, status, limit = 25, offset = 0 } = {}) => {
