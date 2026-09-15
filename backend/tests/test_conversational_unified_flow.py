@@ -15,6 +15,7 @@ from app.services.vanna_engine import (
     ekstrak_sql,
     _ekstrak_teks_naratif_bersih,
     _bersihkan_emoji_teks,
+    _teks_naratif_bermakna,
 )
 from app.services.presenter import kumpulkan_angka_diizinkan, angka_lolos
 
@@ -48,6 +49,22 @@ def test_unified_prompt_guidelines():
     assert "Generate ONE valid PostgreSQL SELECT query" in prompt
     assert "DO NOT generate SQL" in prompt
     assert "Zero emoji policy" in prompt
+
+
+def test_naratif_kosong_tak_pernah_tampil_mentah():
+    """Insiden live QA-C02: LLM mengembalikan "{}" lalu tampil sebagai kartu
+    jawaban. Ekstraktor + guard wajib menelannya menjadi string kosong
+    (pemanggil mengganti sapaan default)."""
+    assert _ekstrak_teks_naratif_bersih("{}") == ""
+    assert _ekstrak_teks_naratif_bersih("  {  }  ") == ""
+    assert _ekstrak_teks_naratif_bersih("") == ""
+    assert _teks_naratif_bermakna("{}") is False
+    assert _teks_naratif_bermakna("   ") is False
+    assert _teks_naratif_bermakna(None) is False
+    assert _teks_naratif_bermakna("Halo, ada yang bisa dibantu?") is True
+    # JSON valid berisi jawaban tetap diekstrak
+    assert _ekstrak_teks_naratif_bersih('{"response": "Halo, siap membantu!"}') == \
+        "Halo, siap membantu!"
 
 
 def test_sql_extraction_robustness():

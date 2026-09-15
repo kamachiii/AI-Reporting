@@ -1888,6 +1888,16 @@ def _is_conversational_question(question: str) -> bool:
     return False
 
 
+def _teks_naratif_bermakna(teks: str | None) -> bool:
+    """Teks layak tampil ke user: punya minimal satu karakter kata.
+
+    Menutup insiden live (QA-C02 tester03): LLM mengembalikan "{}" yang
+    lolos saringan panjang lalu tampil mentah sebagai kartu jawaban.
+    Tanpa kata = bukan jawaban (JSON kosong, sisa braces, whitespace).
+    """
+    return bool(teks and re.search(r"\w", teks))
+
+
 def _ekstrak_teks_naratif_bersih(raw: str) -> str:
     """Membersihkan output teks percakapan dari pembungkus JSON atau prefix format yang tidak diinginkan."""
     if not raw:
@@ -1922,7 +1932,9 @@ def _ekstrak_teks_naratif_bersih(raw: str) -> str:
     clean = re.sub(r'^\s*\{\s*["\']\w+["\']\s*:\s*["\']?', '', t)
     clean = re.sub(r'["\']?\s*\}\s*$', '', clean)
     clean = clean.replace('\\n', '\n').replace('\\"', '"')
-    return clean.strip()
+    clean = clean.strip()
+    # Guard insiden "{}": tanpa karakter kata = bukan jawaban.
+    return clean if _teks_naratif_bermakna(clean) else ""
 
 
 async def tangani_kueri_percakapan(
@@ -3440,9 +3452,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         extracted_text = str_match.group(1).strip()
                 if not extracted_text:
                     extracted_text = _ekstrak_teks_naratif_bersih(raw_output)
-                if not extracted_text or len(extracted_text) < 5:
+                if not _teks_naratif_bermakna(extracted_text):
                     extracted_text = raw_output.strip()
-                if not extracted_text:
+                if not _teks_naratif_bermakna(extracted_text):
                     extracted_text = (
                         "Halo! Senang bertemu dengan Anda. Silakan tanyakan data transaksi operasional cabang Anda, "
                         "seperti penjualan unit kendaraan, jasa servis bengkel, atau suku cadang."

@@ -296,6 +296,13 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - K3: endpoint `GET/PUT /admin/roles` (validasi pola + audit) + `RolesTab` di tab Pengguna & Izin + dropdown 9 role di UserModal.
 - Bukti: suite **681 passed**; PoC live (017 applied via runner): sales_manager baca untt (5 baris) + srvt_wo DITOLAK whitelist pasca-repair + legacy tanpa role tetap lolos (paritas); residu 0.
 - Saring konteks prompt (tindak lanjut residual): `role_guard.saring_konteks_untuk_role` membuang paragraf DDL/contoh tabel terlarang dari prompt LLM (single + fanout, hanya bila dibatasi; legacy paritas). Bukti: 5 test + PoC live pgvector nyata (prompt: 2 DDL, srvt_wo nihil, untt ada, query 5 baris); suite **688 passed**; residu 0.
+
+### Follow-up 2026-09-15 — Temuan BROWSER (bukan kode): kartu jawaban "{}" + 500 generik
+- Bukti browser (MCP): e2e QA-C02 tester03 gagal — kartu jawab me-render **"{}"** mentah (screenshot). Audit: `conversational_llm` 9,8 dtk via agnes (LLM mengembalikan konten kosong); `_ekstrak_teks_naratif_bersih` + fallback panjang meloloskan sisa braces ke UI.
+- Fix `{}`: `_teks_naratif_bermakna` (wajib ada karakter kata) di ekstraktor + fallback sapaan; 1 test regresi.
+- Fix 500: `SqlGuardError` jalur vanna → **422 {gate, reason}** + `TimeoutError` → **504** di `/query` dan `/query-stream` (frontend sudah bisa merender keduanya; backend-nya yang tak pernah mengirim). 4 test router.
+- E2E diperbaiki: QA-C02/C02a meng-hardcode angka TST_01 ("69,83") untuk TST_02 — diganti asersi struktural (tombol feedback + anti-"{}").
+- Bukti: suite **693 passed**; network browser 152 request 0 gagal; console 0 error.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.

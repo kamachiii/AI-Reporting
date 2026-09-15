@@ -17,6 +17,8 @@ guard sama (role + allowed_branches), baris wajib milik tenant cabang itu
 (404 bila bukan) & transisi status diatur chat_pipeline.ubah_status_memory
 (status tidak pernah diturunkan; pelanggaran -> 409). Return {ok, status}.
 """
+import asyncio
+import json
 import logging
 import time
 from collections import defaultdict, deque
@@ -26,6 +28,7 @@ from typing import Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -38,6 +41,7 @@ from app.services.chat_pipeline import (
 from app.services.query_planner import AIConfigError, PlanningError
 from app.services.query_executor import ExecutorError
 from app.services.sql_composer import SqlComposerError
+from app.services.sql_guard import SqlGuardError
 from app.services.tenant_pool import TenantPoolError, get_tenant_pool_manager
 
 logger = logging.getLogger(__name__)
@@ -79,6 +83,25 @@ class ChatQueryRequest(BaseModel):
     branch_code: str = Field(min_length=1, max_length=50)
     mode: str = Field(default="auto", max_length=20)
     conversation_id: Optional[int] = None
+
+
+def _galat_verifier_422(exc: SqlGuardError) -> HTTPException:
+    """SqlGuardError jalur vanna -> 422 {message, gate, reason}.
+
+    Format pesan "verifier menolak (gate X): Y" diurai agar frontend
+    pesanErrorChat menampilkan gate+reason (paritas VerifierDitolak Tier1),
+    bukan 500 generik (insiden: penolakan pasca-enforcement Fase B).
+    """
+    pesan = str(exc)
+    gate, reason = None, pesan
+    m = re.search(r"gate\s+([^)]+)\):\s*(.*)$", pesan)
+    if m:
+        gate, reason = m.group(1).strip(), m.group(2).strip()
+    return HTTPException(status_code=422, detail={
+        "message": "Query tidak lolos verifikasi keamanan",
+        "gate": gate,
+        "reason": reason,
+    })
 
 
 @router.post("/query")
@@ -141,6 +164,12 @@ async def chat_query(payload: ChatQueryRequest,
             "gate": e.verdict.get("gate"),
             "reason": e.verdict.get("reason"),
         })
+    except SqlGuardError as e:
+        # Jalur vanna pasca-enforcement Fase B: penolakan verifier WAJIB
+        # 422 beralasan (dipakai pesanErrorChat), bukan 500 generik.
+        raise _galat_verifier_422(e)
+    except TimeoutError as e:
+        raise HTTPException(status_code=504, detail=str(e))
     except asyncpg.exceptions.QueryCanceledError:
         raise HTTPException(
             status_code=504,
@@ -400,6 +429,16 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
+    # Batas payload: server me-render APA PUN yang dikirim klien sebagai
+    # laporan resmi — batasi agar tak bisa dipalsukan massal / DoS memori.
+    if len(payload.rows) > 1000:
+        raise HTTPException(
+            status_code=400,
+            detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
+    if len(payload.columns) > 50:
+        raise HTTPException(
+            status_code=400,
+            detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
 
     try:
         from app.services.report_exporter import generate_excel_report
@@ -413,7 +452,8 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
 
         safe_q = re.sub(r'[^a-zA-Z0-9_-]', '_', payload.question[:30]).strip('_') or "Laporan"
         tab_part = f"_{re.sub(r'[^a-zA-Z0-9_-]', '_', payload.tab_name)}" if payload.tab_name else ""
-        filename = f"Laporan_{safe_q}{tab_part}_{payload.branch_code}.xlsx"
+        safe_branch = re.sub(r'[^a-zA-Z0-9_-]', '_', payload.branch_code).strip('_') or "cabang"
+        filename = f"Laporan_{safe_q}{tab_part}_{safe_branch}.xlsx"
 
         return Response(
             content=excel_bytes,
@@ -432,6 +472,116 @@ class ChatTrainRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     sql: str = Field(min_length=1)
 
+
+
+
+def _bingkai_sse(data: dict) -> str:
+    return "data: " + json.dumps(data, ensure_ascii=False, default=str) + "\n\n"
+
+
+@router.post("/query-stream")
+async def chat_query_stream(payload: ChatQueryRequest,
+                            user: dict = Depends(require_user_role)):
+    """Varian streaming SSE dari /chat/query (UX: napas progresif).
+
+    Event: {"jenis":"status",...} adaptif jalur, {"jenis":"tab",...} per
+    tab selesai, {"jenis":"selesai","jawaban":{...}} di akhir,
+    {"jenis":"galat","status":<http>, "detail":...} bila gagal.
+    Guard 403/409/429 keluar SEBELUM stream (status HTTP normal).
+    Non-vanna: dijalankan biasa lalu dikirim sebagai satu event selesai.
+    """
+    cek_rate_limit(user["user_id"])
+
+    allowed = user.get("allowed_branches") or []
+    if payload.branch_code not in allowed:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
+
+    core_pool = await get_core_pool()
+
+    async def aliran():
+        antrean: asyncio.Queue = asyncio.Queue()
+
+        async def lapor(event: dict):
+            await antrean.put(event)
+
+        async def jalankan():
+            try:
+                if payload.mode == "vanna":
+                    from app.services.vanna_engine import jalankan_mode_vanna
+                    hasil = await jalankan_mode_vanna(
+                        core_pool, get_tenant_pool_manager(), user,
+                        payload.question, payload.branch_code,
+                        conversation_id=payload.conversation_id, lapor=lapor)
+                    await antrean.put({"jenis": "selesai", "jawaban": hasil})
+                    return
+                if payload.mode in ("auto", ""):
+                    t_row = await core_pool.fetchrow(
+                        "SELECT t.chat_mode, t.chat_tier2 FROM tenants t WHERE t.branch_code = $1",
+                        payload.branch_code)
+                    mode_tenant = t_row.get("chat_mode") if (t_row and hasattr(t_row, "get")) else None
+                    if mode_tenant == "vanna":
+                        from app.services.vanna_engine import jalankan_mode_vanna
+                        hasil = await jalankan_mode_vanna(
+                            core_pool, get_tenant_pool_manager(), user,
+                            payload.question, payload.branch_code,
+                            conversation_id=payload.conversation_id, lapor=lapor)
+                        await antrean.put({"jenis": "selesai", "jawaban": hasil})
+                        return
+                hasil = await proses_pertanyaan(
+                    core_pool, get_tenant_pool_manager(), user, payload.question,
+                    payload.branch_code, conversation_id=payload.conversation_id)
+                await antrean.put({"jenis": "selesai", "jawaban": hasil})
+            except HTTPException as e:
+                await antrean.put({"jenis": "galat", "status": e.status_code,
+                                   "detail": e.detail})
+            except KuotaTokenHabis as e:
+                await antrean.put({"jenis": "galat", "status": 429, "detail": str(e)})
+            except (TenantTidakAda, SkemaTidakTersedia) as e:
+                await antrean.put({"jenis": "galat", "status": 409, "detail": str(e)})
+            except (PlanningError, SqlComposerError) as e:
+                await antrean.put({"jenis": "galat", "status": 502, "detail": str(e)})
+            except VerifierDitolak as e:
+                await antrean.put({"jenis": "galat", "status": 422, "detail": {
+                    "message": "Query tidak lolos verifikasi keamanan",
+                    "gate": e.verdict.get("gate"),
+                    "reason": e.verdict.get("reason")}})
+            except SqlGuardError as e:
+                g = _galat_verifier_422(e)
+                await antrean.put({"jenis": "galat", "status": g.status_code,
+                                   "detail": g.detail})
+            except asyncpg.exceptions.QueryCanceledError:
+                await antrean.put({"jenis": "galat", "status": 504, "detail": (
+                    "Query melebihi batas waktu eksekusi (10 detik). "
+                    "Coba persempit rentang waktu atau filter.")})
+            except TimeoutError as e:
+                await antrean.put({"jenis": "galat", "status": 504,
+                                   "detail": str(e)})
+            except TenantPoolError as e:
+                await antrean.put({"jenis": "galat", "status": 503,
+                                   "detail": f"Database tenant tidak tersedia: {e}"})
+            except AIConfigError as e:
+                await antrean.put({"jenis": "galat", "status": 503, "detail": str(e)})
+            except Exception as e:
+                logger.error("query-stream error: %s", e)
+                await antrean.put({"jenis": "galat", "status": 500,
+                                   "detail": "Internal server error"})
+            finally:
+                await antrean.put(None)
+
+        tugas = asyncio.create_task(jalankan())
+        try:
+            while True:
+                event = await antrean.get()
+                if event is None:
+                    break
+                yield _bingkai_sse(event)
+        finally:
+            if not tugas.done():
+                tugas.cancel()
+
+    return StreamingResponse(aliran(), media_type="text/event-stream")
 
 @router.post("/train")
 async def chat_train(payload: ChatTrainRequest,
