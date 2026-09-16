@@ -316,6 +316,11 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - Temuan lanjutan run 16.55: fanout 2 tab TAPI servis 0 baris (%20000% vs data bertitik "20.000 KM"/"KM 20K"; 1000 baris dgn pola benar) + tab gagal terbuang tanpa jejak (SQL+error hilang; ringkasan tetap klaim "seluruh data").
 - Fix: (1) glosarium "service 20000km" di KB TST_02 + injeksi glosarium ke prompt vanna (sebelumnya hanya Tier1); (2) `tab_gagal` dicatat di respons + audit + diungkap di ringkasan ("N bagian tak tampil (alasan)"); (3) logger warning penolakan verifier per-tab.
 - Bukti: suite **703 passed**; PoC data 1000 baris pola benar; follow-up live pasca-restart.
+
+### Follow-up 2026-09-16 — Servis tab gagal karena LLM menulis EXISTS
+- Audit tab_gagal membuktikan: `verifier menolak (gate profil): konstruksi di luar profil (v2): Exists`. Penolakan benar (EXISTS di denylist + katalog serangan); yang salah generasinya.
+- Fix: hint fanout servis mengajarkan filter tasklist via `JOIN ... ILIKE` + contoh + larangan EXISTS (kebijakan tak disentuh); 1 test hint.
+- Bukti: suite **705 passed**. Verifikasi live (restart + tanya ulang) menunggu.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.

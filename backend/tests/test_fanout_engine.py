@@ -45,6 +45,16 @@ def test_susun_multi_sql_prompt():
     assert "JSON" in prompt
 
 
+def test_hint_servis_larang_exists_wajibkan_join():
+    """Insiden live: LLM menulis EXISTS(tasklist) -> verifier menolak ->
+    tab servis hilang. Hint wajib mengarahkan JOIN eksplisit."""
+    from app.services.fanout_engine import ENTITY_TAXONOMY
+    hint = ENTITY_TAXONOMY["servis"]["hint"]
+    assert "JOIN" in hint
+    assert "EXISTS" in hint
+    assert "nama_tasklist" in hint
+
+
 def test_ekstrak_multi_sql_valid_json():
     raw_output = """Here are the queries:
 ```json

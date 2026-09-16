@@ -177,7 +177,7 @@ ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
         "patterns": [r"\b(?:servis|service|bengkel|pkb|wo|perawatan|mekanik|pekerjaan)\b"],
         "title_default": "Jasa Servis Bengkel",
         "icon": "Wrench",
-        "hint": "Gunakan tabel 'srvt_wo' (filter srvt_wo.batal = false). Total pendapatan jasa = COALESCE(SUM(totalestimasibiaya), 0), jumlah PKB/WO = COUNT(nomor)."
+        "hint": "Gunakan tabel 'srvt_wo' (filter srvt_wo.batal = false). Total pendapatan jasa = COALESCE(SUM(totalestimasibiaya), 0), jumlah PKB/WO = COUNT(nomor). Untuk filter jenis pekerjaan (mis. tasklist '20.000 KM'): JOIN srvt_wodetail d ON w.nomor = d.nomor_wo + ILIKE pada d.nama_tasklist. DILARANG subkueri EXISTS (ditolak verifier) — selalu JOIN eksplisit."
     },
     "sparepart": {
         "patterns": [r"\b(?:part|parts|sparepart|suku\s+cadang|aksesoris|oli|ban)\b"],
