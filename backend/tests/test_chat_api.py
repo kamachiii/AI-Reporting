@@ -1052,8 +1052,11 @@ class TestGuardUserRole:
         def __init__(self, role):
             self.role = role
 
-        async def fetchrow(self, sql, user_id):
+        async def fetchrow(self, sql, *args):
             return {"role": self.role, "is_active": True}
+
+        async def fetch(self, sql, *args):
+            return [{"code": "JKT_01"}]
 
     def _patch(self, monkeypatch, role):
         pool = self._FakePool(role)

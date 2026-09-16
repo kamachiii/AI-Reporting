@@ -67,8 +67,38 @@ def require_roles(*roles):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
             )
+        # Re-query allowed_branches dari database core
+        # Menutup kerentanan CHAIN-01 (klaim JWT tidak boleh dipercayai tanpa validasi DB)
+        allowed_branches = []
+        try:
+            crow = await pool.fetchrow(
+                "SELECT allowed_branches_mode FROM role_permissions WHERE role = $1",
+                row["role"])
+            if crow and crow["allowed_branches_mode"] == "all":
+                semua = await pool.fetch(
+                    "SELECT code FROM branches WHERE is_active = true")
+                allowed_branches = [r["code"] for r in semua]
+            else:
+                rows = await pool.fetch("""
+                    SELECT b.code FROM user_branches ub
+                    JOIN branches b ON ub.branches_code = b.code
+                    WHERE ub.user_id = $1 AND b.is_active = true
+                """, user_id)
+                allowed_branches = [r["code"] for r in rows]
+        except Exception:
+            try:
+                rows = await pool.fetch("""
+                    SELECT b.code FROM user_branches ub
+                    JOIN branches b ON ub.branches_code = b.code
+                    WHERE ub.user_id = $1 AND b.is_active = true
+                """, user_id)
+                allowed_branches = [r["code"] for r in rows]
+            except Exception:
+                allowed_branches = []
+
         segar = dict(payload)
         segar["role"] = row["role"]
+        segar["allowed_branches"] = allowed_branches
         return segar
 
     return _guard
