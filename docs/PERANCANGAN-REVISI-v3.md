@@ -311,6 +311,11 @@ Suite baseline sebelum PoC: **648 passed**. Semua baris PoC berlabel dan **sudah
 - Fix: tambah 5 preposisi komparasi ke splitter (temporal "2024 vs 2025" tetap single via dedup entitas + `_ekstrak_dua_periode`); `ekstrak_sql` kupas 1 token prosa pembuka hanya bila diikuti SELECT/WITH (lookahead, prosa biasa aman).
 - Bukti: suite **698 passed** (termasuk 4 kasus lintas-domain + guard temporal); PoC unit + browser follow-up.
 - Operasional WAJIB: restart backend + HAPUS memori approved lama pertanyaan itu via admin (replay mendahului fanout; approved tak bisa diturunkan) baru tanya ulang.
+
+### Follow-up 2026-09-15 — Tab gagal tak lagi hilang diam-diam (+klarifikasi KB)
+- Temuan lanjutan run 16.55: fanout 2 tab TAPI servis 0 baris (%20000% vs data bertitik "20.000 KM"/"KM 20K"; 1000 baris dgn pola benar) + tab gagal terbuang tanpa jejak (SQL+error hilang; ringkasan tetap klaim "seluruh data").
+- Fix: (1) glosarium "service 20000km" di KB TST_02 + injeksi glosarium ke prompt vanna (sebelumnya hanya Tier1); (2) `tab_gagal` dicatat di respons + audit + diungkap di ringkasan ("N bagian tak tampil (alasan)"); (3) logger warning penolakan verifier per-tab.
+- Bukti: suite **703 passed**; PoC data 1000 baris pola benar; follow-up live pasca-restart.
 - Sasaran awal: ganti `conn.fetch` AST-only di jalur single-query (`vanna_engine.py:3348/3374`) + fanout (`eksekusi_subdomain_fanout :774`) dengan `verify_and_execute` penuh.
 - Hasil probe verdict live (TST_01, EXPLAIN-only, tanpa eksekusi data):
   - `revenue_union` (deterministik flagship): `ok=False gate=profil` — JOIN `srvt_wodetail`↔`srvt_wo` tanpa FK.

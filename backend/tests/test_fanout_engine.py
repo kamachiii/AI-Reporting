@@ -322,10 +322,29 @@ def test_splitter_konjungsi_sama_dengan():
     assert hasil is not None
     assert {d["id"] for d in hasil["domains"]} == {"sub_mobil", "sub_servis"}
 
-
 def test_splitter_tanpa_duplikat_entitas():
     from app.services.fanout_engine import cek_apakah_minta_multi_query
     assert cek_apakah_minta_multi_query(
         "tampilkan spk dan wo") is not None
     assert cek_apakah_minta_multi_query(
         "berapa total penjualan tahun 2025 dan lunas?") is None
+
+
+def test_tab_gagal_fanout_dicatat_bukan_dibuang():
+    """Insiden live: tab servis hilang diam-diam + ringkasan klaim seluruh.
+    Helper menjamin tiap tab gagal tercatat (id/title/error)."""
+    from app.services.vanna_engine import _tab_gagal_fanout
+    tabs = [
+        {"id": "sub_mobil", "title": "Unit", "row_count": 1,
+         "rows": [[1]], "error": None},
+        {"id": "sub_servis", "title": "Servis", "row_count": 0,
+         "rows": [], "error": "verifier menolak (gate x): y"},
+        {"id": "sub_part", "title": "Part", "rows": []},
+    ]
+    gagal = _tab_gagal_fanout(tabs)
+    assert [g["id"] for g in gagal] == ["sub_servis", "sub_part"]
+    assert gagal[0]["error"] == "verifier menolak (gate x): y"
+    assert gagal[1]["error"] == "tidak ada baris"
+    assert _tab_gagal_fanout([]) == []
+    semua_ok = [{"id": "a", "row_count": 2, "rows": [[1], [2]]}]
+    assert _tab_gagal_fanout(semua_ok) == []

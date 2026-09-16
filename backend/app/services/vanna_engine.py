@@ -848,6 +848,20 @@ def validasi_readonly_ast_vanna(sql: str) -> None:
         raise SqlGuardError(f"Fungsi PostgreSQL tidak diizinkan: {dangerous}")
 
 
+def _tab_gagal_fanout(tab_results: list) -> list:
+    """Tab gagal/kosong (ber-error atau 0 baris) untuk disclosure.
+
+    Kriteria gagal = kebalikan persis filter tabs_with_data (row_count>0),
+    agar tak ada tab yang hilang dari dua-duanya maupun ganda.
+    """
+    return [
+        {"id": t.get("id"), "title": t.get("title"),
+         "error": t.get("error") or "tidak ada baris"}
+        for t in (tab_results or [])
+        if not ((t.get("row_count") or len(t.get("rows") or [])) > 0)
+    ]
+
+
 def _baris_gagal(domain_def: dict, sql_query: str, pesan: str) -> dict:
     return {
         "id": domain_def["id"],
@@ -885,6 +899,9 @@ async def eksekusi_subdomain_fanout(pool_tenant, domain_def: dict, sql_query: st
                 pool_tenant, sql_query, sc, kb_forbidden or [])
         except SqlGuardError as e:
             logger.warning("fanout %s ditolak verifier: %s", domain_def["id"], e)
+            return _baris_gagal(domain_def, sql_query, str(e))
+        except Exception as e:
+            logger.warning("fanout %s gagal verifikasi/eksekusi: %s", domain_def["id"], e)
             return _baris_gagal(domain_def, sql_query, str(e))
         return _baris_fanout_dari_hasil(hasil_v, domain_def, sql_query)
     try:
@@ -3260,6 +3277,10 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 tabs_with_data = [t for t in tab_results if (t.get("row_count") or len(t.get("rows") or [])) > 0]
                 has_multiple_tabs = len(tabs_with_data) > 1
                 active_tabs = tabs_with_data if tabs_with_data else tab_results
+                # Kejujuran parsial (insiden live: tab servis hilang diam-diam,
+                # ringkasan tetap klaim "seluruh data operasional"): tab yang
+                # gagal/kosong dicatat + diungkap di ringkasan, bukan dibuang.
+                tab_gagal = _tab_gagal_fanout(tab_results)
 
                 # Jika pertanyaan meminta komparasi/perbandingan antar divisi, tambahkan Tab Komparasi Konsolidasi Sejajar
                 if cek_apakah_perlu_komparasi(question) and len(tabs_with_data) > 1 and fanout_info.get("category") != "rincian_terpisah":
@@ -3272,6 +3293,13 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
 
                 durasi_ms = int((time.monotonic() - t0) * 1000)
                 ringkasan_multi = _bersihkan_emoji_teks(susun_ringkasan_eksekutif_multi(active_tabs, question))
+                if tab_gagal:
+                    ket = "; ".join(
+                        f"{g.get('title') or g.get('id')}: {g.get('error')}"
+                        for g in tab_gagal)
+                    ringkasan_multi = (
+                        f"{ringkasan_multi.rstrip()} Catatan: "
+                        f"{len(tab_gagal)} bagian tak tampil ({ket}).")
 
                 # Rekomendasi saran pertanyaan kontekstual (Anti Self-Referencing / De-duplikasi kueri user)
                 if fanout_info.get("category") == "rincian_terpisah":
@@ -3328,6 +3356,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "konteks_presentasi": konteks,
                     "is_multi_tab": has_multiple_tabs,
                     "tabs": active_tabs,
+                    "tab_gagal": tab_gagal,
                     "sql": default_tab["sql"],
                     "params": [],
                     "columns": default_tab["columns"],
@@ -3362,6 +3391,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         "category": "data_query",
                         "mode": "vanna_fanout",
                         "fanout_category": fanout_info["category"],
+                        "tab_gagal": tab_gagal,
                     },
                     generated_sql=default_tab["sql"],
                     execution_time_ms=durasi_ms,
