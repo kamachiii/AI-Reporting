@@ -470,8 +470,13 @@ async def chat_explain(payload: ChatExplainRequest,
         )
         return {"narasi": narasi}
     except Exception as e:
-        logger.error("chat_explain error: %s", e)
-        raise HTTPException(status_code=500, detail=f"Gagal membuat penjelasan naratif: {e}")
+        # MEDIUM-1: detail penuh (termasuk exception) HANYA ke log server.
+        # Respons ke klien wajib generik agar path file / struktur DB / versi
+        # library tidak terpakai untuk rekonesans.
+        logger.exception("chat_explain error: %s", e)
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal membuat penjelasan naratif. Silakan coba lagi.")
 
 
 async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
