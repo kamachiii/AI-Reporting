@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     # Few-shot examples (jumlah contoh yang diinjeksi ke prompt LLM)
     fewshot_max_examples: int = int(os.getenv("FEWSHOT_MAX_EXAMPLES", "5"))
 
+    # HIGH-1 — Visibilitas raw SQL di respons chat, DIPUTUSKAN DI SERVER
+    # berdasarkan ROLE (bukan User-Agent). SQL = detail implementasi internal
+    # (nama tabel/kolom produksi), jadi default-deny untuk role non-admin.
+    # Format: daftar role dipisah koma. Contoh: "admin,admin_head".
+    # Kosong = tidak ada role yang boleh melihat raw SQL (paling ketat).
+    sql_visible_roles: str = os.getenv("SQL_VISIBLE_ROLES", "admin")
+
+
 
 settings = Settings()
 

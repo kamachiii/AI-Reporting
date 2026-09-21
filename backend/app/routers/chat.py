@@ -27,7 +27,7 @@ import re
 from typing import Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -104,44 +104,68 @@ def _galat_verifier_422(exc: SqlGuardError) -> HTTPException:
     })
 
 
-def _mask_sql_if_needed(response: dict, user: dict, request: Optional[Request] = None) -> dict:
-    """Sanitasi / mask raw SQL dalam payload respons API untuk keamanan network tab non-admin."""
+# Penanda SQL yang disembunyikan — TIDAK boleh berupa SQL valid yang bisa
+# disalahartikan sebagai kueri nyata. Sengaja bukan komentar "-- ..." supaya
+# klien tidak bisa membedakan "SQL disensor" dari "SQL berkomentar".
+SQL_DISEMBUNYIKAN = "(SQL tidak ditampilkan untuk role Anda)"
+
+
+def sql_boleh_dilihat(user: dict | None) -> bool:
+    """Apakah role user ini boleh menerima raw SQL di respons? (HIGH-1)
+
+    DIPUTUSKAN DI SERVER MURNI BERDASARKAN ROLE dari JWT yang sudah
+    diverifikasi ulang ke DB (require_*_role). User-Agent / Origin /
+    Sec-Fetch-* TIDAK dipakai sama sekali.
+
+    Sebelumnya masking memakai UA-sniffing ("mozilla"/origin/sec-fetch), jadi
+    klien non-browser (curl) menerima SQL utuh — kontrol keamanan yang semu.
+    Sekarang: role anggota SQL_VISIBLE_ROLES (env, default "admin") -> boleh;
+    selain itu -> disensor (default-deny).
+
+    Fail-closed: konfigurasi kosong/tak valid = tidak ada yang boleh lihat.
+    """
+    role = (user or {}).get("role")
+    if not role:
+        return False
+    daftar = {r.strip() for r in (settings.sql_visible_roles or "").split(",") if r.strip()}
+    return role in daftar
+
+
+def _mask_sql_if_needed(response: dict, user: dict) -> dict:
+    """Sensor raw SQL pada payload respons bila role user tidak berhak (HIGH-1).
+
+    Args:
+        response: payload respons chat (kunci opsional sql / tabs).
+        user: payload user terverifikasi; hanya kunci role yang dipakai.
+
+    Returns:
+        Salinan payload dengan sql (dan tabs[*].sql) diganti penanda bila role
+        tidak ada di SQL_VISIBLE_ROLES; selain itu apa adanya.
+    """
     if not isinstance(response, dict):
+        return response
+    if sql_boleh_dilihat(user):
         return response
 
     res = dict(response)
-    is_browser = False
-    if request is not None:
-        headers = request.headers
-        user_agent = headers.get("user-agent", "").lower()
-        has_origin_or_referer = bool(headers.get("origin") or headers.get("referer"))
-        has_sec_fetch = any(k.startswith("sec-fetch-") or k == "sec-ch-ua" for k in headers.keys())
-        is_test_client = "testclient" in user_agent
-        if not is_test_client and (has_origin_or_referer or has_sec_fetch or "mozilla" in user_agent):
-            is_browser = True
-
-    is_admin = (user.get("role") == "admin")
-    if not is_admin and is_browser:
-        if "sql" in res and res["sql"]:
-            res["sql"] = "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
-        if "tabs" in res and isinstance(res["tabs"], list):
-            new_tabs = []
-            for t in res["tabs"]:
-                if isinstance(t, dict):
-                    t_copy = dict(t)
-                    if "sql" in t_copy and t_copy["sql"]:
-                        t_copy["sql"] = "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
-                    new_tabs.append(t_copy)
-                else:
-                    new_tabs.append(t)
-            res["tabs"] = new_tabs
-
+    if res.get("sql"):
+        res["sql"] = SQL_DISEMBUNYIKAN
+    if isinstance(res.get("tabs"), list):
+        tabs_baru = []
+        for t in res["tabs"]:
+            if isinstance(t, dict):
+                t_copy = dict(t)
+                if t_copy.get("sql"):
+                    t_copy["sql"] = SQL_DISEMBUNYIKAN
+                tabs_baru.append(t_copy)
+            else:
+                tabs_baru.append(t)
+        res["tabs"] = tabs_baru
     return res
 
 
 @router.post("/query")
 async def chat_query(payload: ChatQueryRequest,
-                     request: Request,
                      user: dict = Depends(require_user_role)):
     """Satu pertanyaan -> jawaban tabel + SQL + level keyakinan."""
     cek_rate_limit(user["user_id"])
@@ -159,7 +183,7 @@ async def chat_query(payload: ChatQueryRequest,
             raw_res = await jalankan_mode_vanna(
                 core_pool, get_tenant_pool_manager(), user, payload.question,
                 payload.branch_code, conversation_id=payload.conversation_id)
-            return _mask_sql_if_needed(raw_res, user, request)
+            return _mask_sql_if_needed(raw_res, user)
 
         if payload.mode in ("auto", ""):
             t_row = await core_pool.fetchrow(
@@ -172,12 +196,12 @@ async def chat_query(payload: ChatQueryRequest,
                 raw_res = await jalankan_mode_vanna(
                     core_pool, get_tenant_pool_manager(), user, payload.question,
                     payload.branch_code, conversation_id=payload.conversation_id)
-                return _mask_sql_if_needed(raw_res, user, request)
+                return _mask_sql_if_needed(raw_res, user)
 
         raw_res = await proses_pertanyaan(
             core_pool, get_tenant_pool_manager(), user, payload.question,
             payload.branch_code, conversation_id=payload.conversation_id)
-        return _mask_sql_if_needed(raw_res, user, request)
+        return _mask_sql_if_needed(raw_res, user)
     except KuotaTokenHabis as e:
         raise HTTPException(status_code=429, detail=str(e))
     except TenantTidakAda as e:
@@ -765,7 +789,6 @@ def _bingkai_sse(data: dict) -> str:
 
 @router.post("/query-stream")
 async def chat_query_stream(payload: ChatQueryRequest,
-                            request: Request,
                             user: dict = Depends(require_user_role)):
     """Varian streaming SSE dari /chat/query (UX: napas progresif).
 
@@ -799,7 +822,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
                         core_pool, get_tenant_pool_manager(), user,
                         payload.question, payload.branch_code,
                         conversation_id=payload.conversation_id, lapor=lapor)
-                    await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
+                    await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
                     return
                 if payload.mode in ("auto", ""):
                     t_row = await core_pool.fetchrow(
@@ -812,12 +835,12 @@ async def chat_query_stream(payload: ChatQueryRequest,
                             core_pool, get_tenant_pool_manager(), user,
                             payload.question, payload.branch_code,
                             conversation_id=payload.conversation_id, lapor=lapor)
-                        await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
+                        await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
                         return
                 hasil = await proses_pertanyaan(
                     core_pool, get_tenant_pool_manager(), user, payload.question,
                     payload.branch_code, conversation_id=payload.conversation_id)
-                await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
+                await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
             except HTTPException as e:
                 await antrean.put({"jenis": "galat", "status": e.status_code,
                                    "detail": e.detail})

@@ -469,6 +469,9 @@ class TestPipelineTier2:
         monkeypatch.setattr(chat_router, "_chat_calls", defaultdict_deque())
         monkeypatch.setattr(chat_pipeline, "plan_query", fake_plan_query)
         monkeypatch.setattr(chat_pipeline, "generate_sql", spy_generator)
+        # HIGH-1: masking raw SQL kini berbasis ROLE (default hanya "admin").
+        # Test pipeline ini memeriksa isi SQL, jadi visibilitas dibuka eksplisit.
+        monkeypatch.setattr(settings, "sql_visible_roles", "admin,user")
         app.dependency_overrides[require_user_role_override()] = lambda: dict(
             PAYLOAD_USER)
         client = TestClient(app)

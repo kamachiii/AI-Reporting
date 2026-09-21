@@ -381,6 +381,12 @@ def lingkungan(monkeypatch):
                         lambda: fake_tpm)
     monkeypatch.setattr(chat_router, "_chat_calls", defaultdict(deque))
     monkeypatch.setattr(chat_pipeline, "plan_query", fake_plan_query)
+    # HIGH-1: masking raw SQL kini berbasis ROLE (default: hanya "admin").
+    # Test di kelas ini adalah test PIPELINE yang memang memeriksa isi SQL,
+    # jadi visibilitas dibuka eksplisit untuk role uji. Perilaku masking
+    # sendiri diuji tersendiri (test_raw_sql_disenor_untuk_role_user di bawah
+    # + tests/test_security_hardening_high.py).
+    monkeypatch.setattr(settings, "sql_visible_roles", "admin,user")
 
     app.dependency_overrides[require_user_role] = lambda: dict(PAYLOAD_USER)
     client = TestClient(app)
@@ -404,9 +410,22 @@ def _post(client, question="omzet bulan ini", branch="JKT_01", headers=None):
                        headers=headers)
 
 
+def chat_router_sql_marker():
+    """Penanda sensor SQL dari router (satu sumber kebenaran, tidak hard-code)."""
+    from app.routers.chat import SQL_DISEMBUNYIKAN
+    return SQL_DISEMBUNYIKAN
+
+
 @pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestChatQueryTier1:
-    def test_raw_sql_masked_for_browser_network_tab(self, lingkungan):
+    def test_raw_sql_disenor_untuk_role_user(self, lingkungan, monkeypatch):
+        """HIGH-1: penyensoran SQL ditentukan ROLE, bukan User-Agent.
+
+        Dulu dipakai UA "browser" untuk memicu masking. Sekarang role 'user'
+        selalu disensor — bahkan saat klien mengaku browser — dan audit log
+        backend tetap mencatat SQL asli (transparansi internal utuh).
+        """
+        monkeypatch.setattr(settings, "sql_visible_roles", "admin")
         lingkungan.core.seed_config_global()
         headers = {
             "Origin": "http://localhost:5173",
@@ -415,7 +434,9 @@ class TestChatQueryTier1:
         resp = _post(lingkungan.client, headers=headers)
         assert resp.status_code == 200
         data = resp.json()
-        assert data["sql"] == "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
+        assert data["sql"] == chat_router_sql_marker()
+        # Data tetap tersedia; hanya detail implementasi SQL yang disensor.
+        assert data["rows"] == [[850000000.0]]
         # Audit logs di backend tetap mencatat query asli tanpa dimasking
         audit = lingkungan.core.audit_logs
         assert len(audit) >= 1
