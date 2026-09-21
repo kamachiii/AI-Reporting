@@ -110,3 +110,31 @@ def test_csp_docs_dapat_dikonfigurasi_dan_off(monkeypatch):
     # docs kosong -> fallback ke CSP global
     monkeypatch.setattr(settings, "content_security_policy_docs", "")
     assert _csp_untuk(settings, "/docs") == settings.content_security_policy.strip()
+
+
+# ===========================================================================
+# Regresi redoc_url — default "redoc@next" 404 membuat /redoc BLANK
+# ===========================================================================
+# Insiden: FastAPI 0.115.x menyajikan /redoc dengan redoc_js_url bawaan
+# ".../redoc@next/bundles/redoc.standalone.js". Tag "next" sudah tidak ada di
+# CDN (HTTP 404) -> halaman kosong (bukan masalah CSP). /redoc kini disajikan
+# sendiri dengan bundel "@2" yang stabil.
+REDOC_JS_URL_STABIL = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
+
+
+def test_redoc_memakai_bundle_stabil_at2():
+    """GET /redoc -> script src memakai redoc@2, bukan redoc@next."""
+    client = TestClient(app)
+    r = client.get("/redoc")
+    assert r.status_code == 200
+    assert REDOC_JS_URL_STABIL in r.text
+    assert "redoc@next" not in r.text
+    # ReDoc tetap memuat spec aplikasi ini.
+    assert 'spec-url="/openapi.json"' in r.text
+
+
+def test_redoc_route_bawaan_fastapi_dinonaktifkan():
+    """Pastikan /redoc bukan route bawaan (yang akan menimpa bundle @2)."""
+    assert app.redoc_url is None
+    paths = {getattr(route, "path", None) for route in app.routes}
+    assert "/redoc" in paths

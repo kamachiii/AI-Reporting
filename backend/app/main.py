@@ -1,5 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html
+from fastapi.responses import HTMLResponse
 from contextlib import asynccontextmanager
 import logging
 
@@ -28,7 +30,19 @@ async def lifespan(app: FastAPI):
     await close_core_pool()
     logging.info("Shutdown complete.")
 
-app = FastAPI(title="DMS AI Platform API", version="1.0.0", lifespan=lifespan)
+# ReDoc bundle yang dipakai halaman /redoc. Default FastAPI menunjuk ke
+# ".../redoc@next/bundles/redoc.standalone.js" yang sekarang 404 di CDN
+# (bug upstream), sehingga /redoc blank. Pakai tag mayor stabil "@2"
+# (terverifikasi HTTP 200, redoc 2.5.4). redoc_url di-disable agar route
+# bawaan tidak dipakai; /redoc disajikan sendiri di bawah.
+_REDOC_JS_URL = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
+
+app = FastAPI(
+    title="DMS AI Platform API",
+    version="1.0.0",
+    lifespan=lifespan,
+    redoc_url=None,
+)
 
 # CORS Origins default (dev lokal) + tambahan dari ENV CORS_ORIGINS
 _default_origins = [
@@ -64,6 +78,21 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(chat.router)
 app.include_router(dashboard.router)
+
+@app.get("/redoc", include_in_schema=False)
+async def redoc_html(request: Request) -> HTMLResponse:
+    """Halaman ReDoc dengan bundle @2 (lihat _REDOC_JS_URL).
+
+    Menggantikan route bawaan FastAPI (redoc_url=None) yang memakai
+    "redoc@next" 404. root_path tetap dihormati seperti implementasi asli.
+    """
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    return get_redoc_html(
+        openapi_url=f"{root_path}{app.openapi_url}",
+        title=f"{app.title} - ReDoc",
+        redoc_js_url=_REDOC_JS_URL,
+    )
+
 
 @app.get("/")
 async def root():
