@@ -62,6 +62,37 @@ class Settings(BaseSettings):
     # Kosong = tidak ada role yang boleh melihat raw SQL (paling ketat).
     sql_visible_roles: str = os.getenv("SQL_VISIBLE_ROLES", "admin")
 
+    # HIGH-2 — Security header HTTP (middleware app.main).
+    # Aktif/nonaktif: matikan saat dev bila mengganggu (mis. debug toolbar).
+    security_headers_enabled: bool = os.getenv(
+        "SECURITY_HEADERS_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+    # HSTS HANYA berguna di HTTPS. Di dev (HTTP) browser mengabaikannya, dan
+    # mengirimnya bisa "menempel" di browser untuk localhost -> default mati.
+    # Nyalakan eksplisit saat deployment HTTPS.
+    hsts_enabled: bool = os.getenv(
+        "SECURITY_HSTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    hsts_max_age: int = int(os.getenv("SECURITY_HSTS_MAX_AGE", "31536000"))
+    # X-Frame-Options: DENY (default) atau SAMEORIGIN bila ada iframe internal.
+    frame_options: str = os.getenv("SECURITY_FRAME_OPTIONS", "DENY").strip().upper()
+    # CSP: default ketat. Vite dev butuh 'unsafe-inline' (style) + koneksi ws:
+    # ke backend, jadi nilainya bisa dioverride lewat env per lingkungan.
+    # "off" = jangan kirim header CSP sama sekali.
+    content_security_policy: str = os.getenv("SECURITY_CSP", (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 "
+        "ws://127.0.0.1:5173 ws://localhost:5173; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'"
+    ))
+    referrer_policy: str = os.getenv(
+        "SECURITY_REFERRER_POLICY", "strict-origin-when-cross-origin")
+
 
 
 settings = Settings()

@@ -5,6 +5,7 @@ import logging
 
 from app.core.config import settings
 from app.core.database import get_core_pool, close_core_pool, get_redis
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.routers import auth, admin, chat, dashboard
 from app.services.tenant_pool import get_tenant_pool_manager
 
@@ -52,6 +53,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# HIGH-2: security header di setiap respons (CSP, X-Frame-Options, nosniff,
+# Referrer-Policy, Permissions-Policy, HSTS bila HTTPS). Didaftarkan SETELAH
+# CORS agar header CORS tetap ditambahkan lebih dulu oleh Starlette.
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Register Routers
 app.include_router(auth.router)
