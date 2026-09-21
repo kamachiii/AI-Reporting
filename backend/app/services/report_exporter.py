@@ -9,6 +9,7 @@ Menghasilkan file spreadsheet profesional berbasis openpyxl yang dilengkapi:
 import io
 import re
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Optional
 
 import openpyxl
@@ -63,7 +64,7 @@ def _parse_numeric(val: Any) -> tuple[bool, Optional[float]]:
     """Konversi nilai mentah atau string berformat ke float."""
     if val is None:
         return False, None
-    if isinstance(val, (int, float)):
+    if isinstance(val, (int, float, Decimal)):
         return True, float(val)
     if isinstance(val, str):
         # Bersihkan format Rp dan titik/koma ribuan
@@ -184,31 +185,20 @@ def _sel_teks_aman(nilai: str, batas: int = 500) -> str:
     return nilai
 
 
-def generate_excel_report(
+def _populate_worksheet(
+    ws,
+    title: str,
     question: str,
     branch_code: str,
     tab_name: Optional[str],
-    rows: list[dict[str, Any]],
+    rows: list[Any],
     columns: list[str]
-) -> bytes:
-    """Buat file spreadsheet Excel .xlsx dengan tabel berformat dan grafik native.
-
-    Args:
-        question: Pertanyaan teks kueri pengguna
-        branch_code: Kode cabang dealer
-        tab_name: Nama tab/divisi (misal: 'Unit Kendaraan', 'Jasa Servis')
-        rows: Daftar dictionary baris hasil kueri
-        columns: Daftar nama kolom
-    Returns:
-        Bytes data berkas .xlsx
-    """
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Laporan Eksekutif"
+) -> None:
+    """Isi satu worksheet Excel dengan header eksekutif, tabel berformat akuntansi, dan chart native."""
     ws.views.sheetView[0].showGridLines = True
 
     # 1. Header Metadata Eksekutif
-    ws['A1'] = "DMS AI PLATFORM — LAPORAN EKSEKUTIF"
+    ws['A1'] = title
     ws['A1'].font = Font(name="Segoe UI", size=14, bold=True, color="1E3A8A")
 
     ws['A2'] = _sel_teks_aman(f"Kueri: {question}")
@@ -240,9 +230,7 @@ def generate_excel_report(
     start_row = 5
     if not columns:
         ws.cell(row=start_row, column=1, value="(Tidak ada data)")
-        bio = io.BytesIO()
-        wb.save(bio)
-        return bio.getvalue()
+        return
 
     # 2. Styling Palet
     header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
@@ -286,13 +274,14 @@ def generate_excel_report(
     if category_col_idx is None:
         category_col_idx = 1
 
+    ws.sheet_format.defaultRowHeight = 20
+
     for r_offset, row_data in enumerate(rows):
         current_r = start_row + 1 + r_offset
-        ws.row_dimensions[current_r].height = 20
         row_fill = zebra_fill if r_offset % 2 == 1 else white_fill
 
         for c_idx, col_name in enumerate(columns, 1):
-            raw_val = row_data.get(col_name)
+            raw_val = row_data.get(col_name) if isinstance(row_data, dict) else None
             cell = ws.cell(row=current_r, column=c_idx)
             cell.font = Font(name="Segoe UI", size=9.5)
             cell.border = thin_border
@@ -319,8 +308,9 @@ def generate_excel_report(
                     vertical="center"
                 )
 
-    # Auto-adjust lebar kolom
-    for col in ws.iter_cols(min_row=start_row, max_row=start_row + len(rows), min_col=1, max_col=len(columns)):
+    # Auto-adjust lebar kolom (sampling maksimal 100 baris pertama untuk performa skala 50.000 baris)
+    sample_max_row = min(start_row + len(rows), start_row + 100)
+    for col in ws.iter_cols(min_row=start_row, max_row=sample_max_row, min_col=1, max_col=len(columns)):
         max_len = max(len(str(cell.value or '')) for cell in col)
         col_letter = get_column_letter(col[0].column)
         ws.column_dimensions[col_letter].width = max(max_len + 4, 13)
@@ -378,6 +368,77 @@ def generate_excel_report(
             chart_col_letter = get_column_letter(len(columns) + 2)
             chart_anchor = f"{chart_col_letter}5"
             ws.add_chart(chart, chart_anchor)
+
+
+def generate_excel_report(
+    question: str,
+    branch_code: str,
+    tab_name: Optional[str] = None,
+    rows: Optional[list[dict[str, Any]]] = None,
+    columns: Optional[list[str]] = None,
+    tabs: Optional[list[dict[str, Any]]] = None
+) -> bytes:
+    """Buat file spreadsheet Excel .xlsx dengan tabel berformat dan grafik native.
+
+    Mendukung:
+    - Mode single-sheet (pertanyaan operasional / tabel tunggal)
+    - Mode multi-sheet (3S: Penjualan, Servis, Sparepart) saat parameter `tabs` diberikan.
+
+    Args:
+        question: Pertanyaan teks kueri pengguna
+        branch_code: Kode cabang dealer
+        tab_name: Nama tab/divisi (misal: 'Unit Kendaraan', 'Jasa Servis')
+        rows: Daftar dictionary baris hasil kueri (mode single sheet)
+        columns: Daftar nama kolom (mode single sheet)
+        tabs: Daftar dictionary tab untuk multi-sheet workbook:
+              [{tab_name, rows, columns}, ...]
+    Returns:
+        Bytes data berkas .xlsx
+    """
+    wb = openpyxl.Workbook()
+
+    if tabs and len(tabs) > 0:
+        seen_titles: set[str] = set()
+        for idx, tab in enumerate(tabs):
+            raw_title = tab.get("tab_name") or tab.get("title") or tab.get("label") or f"Sheet_{idx+1}"
+            # Excel sheet title maksimal 31 karakter, dilarang: [ ] : * ? / \
+            safe_title = re.sub(r'[\[\]:*?/\\]', '_', str(raw_title))[:28].strip() or f"Sheet_{idx+1}"
+            unique_title = safe_title
+            counter = 1
+            while unique_title.lower() in seen_titles:
+                counter += 1
+                unique_title = f"{safe_title[:25]}_{counter}"
+            seen_titles.add(unique_title.lower())
+
+            if idx == 0:
+                ws = wb.active
+                ws.title = unique_title
+            else:
+                ws = wb.create_sheet(title=unique_title)
+
+            t_rows = tab.get("rows", [])
+            t_cols = tab.get("columns", [])
+            _populate_worksheet(
+                ws=ws,
+                title="DMS AI PLATFORM — LAPORAN EKSEKUTIF",
+                question=question,
+                branch_code=branch_code,
+                tab_name=str(raw_title),
+                rows=t_rows,
+                columns=t_cols
+            )
+    else:
+        ws = wb.active
+        ws.title = "Laporan Eksekutif"
+        _populate_worksheet(
+            ws=ws,
+            title="DMS AI PLATFORM — LAPORAN EKSEKUTIF",
+            question=question,
+            branch_code=branch_code,
+            tab_name=tab_name,
+            rows=rows or [],
+            columns=columns or []
+        )
 
     bio = io.BytesIO()
     wb.save(bio)

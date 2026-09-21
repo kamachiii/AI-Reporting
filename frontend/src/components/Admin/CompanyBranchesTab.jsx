@@ -309,7 +309,7 @@ export default function CompanyBranchesTab() {
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3 flex-wrap">
           <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
             <button onClick={() => { setActiveTab('companies'); setSearchTerm(''); }} className={`px-4 py-1.5 text-xs font-medium rounded transition-colors ${activeTab === 'companies' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
               Perusahaan

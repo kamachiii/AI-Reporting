@@ -63,8 +63,24 @@ async def run_migrations(conn):
                     "INSERT INTO _migrations (filename) VALUES ($1)", fname
                 )
         except Exception as e:
-            print(f"  ❌ migration {fname} gagal: {e}")
+            print(f"  [ERROR] migration {fname} gagal: {e}")
             raise
+
+
+def _rotate_backups(backup_dir: str, max_keep: int = 3) -> None:
+    """Simpan maksimal `max_keep` file backup terbaru, hapus sisanya."""
+    if not os.path.exists(backup_dir):
+        return
+    existing_backups = sorted(
+        [os.path.join(backup_dir, f) for f in os.listdir(backup_dir) if f.endswith(".sql")],
+        key=os.path.getmtime
+    )
+    if len(existing_backups) > max_keep:
+        for old_backup in existing_backups[:-max_keep]:
+            try:
+                os.remove(old_backup)
+            except OSError as e_del:
+                print(f"[WARN] Gagal rotasi backup {old_backup}: {e_del}")
 
 
 async def init_db():
@@ -87,12 +103,14 @@ async def init_db():
         if dump.returncode == 0 and dump.stdout.strip():
             with open(dump_path, "w", encoding="utf-8") as f:
                 f.write(dump.stdout)
-            print(f"💾 Backup tersimpan: {dump_path} ({len(dump.stdout)//1024} KB)")
+            print(f"[BACKUP] Backup tersimpan: {dump_path} ({len(dump.stdout)//1024} KB)")
         else:
-            print(f"⚠️  Backup gagal (rc={dump.returncode}): {dump.stderr[:120]}")
+            print(f"[WARN] Backup gagal (rc={dump.returncode}): {dump.stderr[:120]}")
             print("   DILANJUTKAN TANPA BACKUP — periksa sebelum melanjutkan.")
     except FileNotFoundError:
-        print("⚠️  docker/pg_dump tidak tersedia — backup dilewati (mode dev murni?).")
+        print("[WARN] docker/pg_dump tidak tersedia — backup dilewati (mode dev murni?).")
+    finally:
+        _rotate_backups(backup_dir, max_keep=3)
 
     conn = await asyncpg.connect(dsn)
     try:
@@ -108,9 +126,9 @@ async def init_db():
                 except Exception as e:
                     # DDL kini IF NOT EXISTS (idempotent-safe); error minor dilewati
                     print(f"Warning: Gagal menjalankan statement: {stmt[:50]}... Error: {e}")
-            print("✅ Database schema created/ensured (tanpa menghapus data).")
+            print("[OK] Database schema created/ensured (tanpa menghapus data).")
         else:
-            print("❌ 1_SCHEMA_BASE.sql tidak ditemukan di backend/sql/")
+            print("[ERROR] 1_SCHEMA_BASE.sql tidak ditemukan di backend/sql/")
             return
 
         # 1b. Jaga invarian "tercatat = benar-benar diterapkan":
@@ -135,17 +153,17 @@ async def init_db():
             """)
         if stale:
             await conn.execute("DELETE FROM _migrations WHERE filename = '003_db_connection_registry.sql'")
-            print("♻️  Record migration 003 basi dibuang — akan dijalankan ulang.")
+            print("[INFO] Record migration 003 basi dibuang — akan dijalankan ulang.")
 
         # 2. Migrasi inkremental (terlacak & idempotent)
-        print("⏳ Menjalankan migrasi...")
+        print("[INFO] Menjalankan migrasi...")
         await run_migrations(conn)
-        print("✅ Migrasi selesai.")
+        print("[OK] Migrasi selesai.")
 
         # 3. Cek apakah users sudah ada
         count = await conn.fetchval("SELECT COUNT(*) FROM users")
         if count == 0:
-            print("⏳ Seeding initial data...")
+            print("[INFO] Seeding initial data...")
 
             await conn.execute("""
                 INSERT INTO companies (code, name) VALUES ($1, $2)
@@ -186,9 +204,9 @@ async def init_db():
                 ON CONFLICT (user_id, branches_code) DO NOTHING
             """, user_id, "JKT_01")
 
-            print("✅ Seeding complete! Users: admin/admin123, user_jkt/user123")
+            print("[OK] Seeding complete! Users: admin/admin123, user_jkt/user123")
         else:
-            print("✅ Database already seeded. Skipping.")
+            print("[OK] Database already seeded. Skipping.")
     finally:
         await conn.close()
 

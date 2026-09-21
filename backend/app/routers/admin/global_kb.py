@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
 from app.services.vanna_sync import VannaSyncError, sync_dari_vanna
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Global KB"])
@@ -51,6 +52,7 @@ class GlobalKBItemUpdate(BaseModel):
 # Endpoints
 # ===========================================================================
 @router.post("/global-kb/sync")
+@audit_admin("global-kb-sync")
 async def sync_global_kb(user: dict = Depends(require_admin_role)):
     """Trigger sinkronisasi KB global dari registry skema.
 
@@ -171,6 +173,7 @@ async def list_global_kb_items(kind: str | None = None,
 
 
 @router.post("/global-kb/items", status_code=201)
+@audit_admin("global-kb-create", target="result.item.id")
 async def create_global_kb_item(payload: GlobalKBItemCreate,
                                 user: dict = Depends(require_admin_role)):
     """Buat item KB global baru secara manual."""
@@ -245,6 +248,7 @@ async def get_global_kb_item(item_id: int,
 
 
 @router.put("/global-kb/items/{item_id}")
+@audit_admin("global-kb-update", target="item_id")
 async def update_global_kb_item(item_id: int,
                                 payload: GlobalKBItemUpdate,
                                 user: dict = Depends(require_admin_role)):
@@ -298,6 +302,7 @@ async def update_global_kb_item(item_id: int,
 
 
 @router.delete("/global-kb/items/{item_id}")
+@audit_admin("global-kb-delete", target="item_id")
 async def delete_global_kb_item(item_id: int,
                                 user: dict = Depends(require_admin_role)):
     """Hapus item KB global berdasarkan ID."""

@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { X, Loader2, CheckCircle, Save } from 'lucide-react';
+import { Loader2, CheckCircle, Save } from 'lucide-react';
 import { notify } from '../../../utils/notification';
 import { api } from '../../../services/api';
 
 /**
- * Modal kelola Knowledge Base satu tenant (F2.0).
+ * Editor Knowledge Base satu tenant untuk halaman (F2.0).
  * Isi KB diedit sebagai JSON di textarea; tombol "Validasi" memanggil
  * endpoint dry-run (TIDAK menyimpan), tombol "Simpan" memanggil PUT.
  * Error validasi ditampilkan per entri sesuai hasil dari backend.
  */
-export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
+export default function TenantKbEditor({ branchCode }) {
   const [kbText, setKbText] = useState('');
   const [meta, setMeta] = useState(null);        // {sumber, updated_at} dari GET
   const [loading, setLoading] = useState(true);  // modal di-mount ulang per tenant
@@ -35,8 +34,6 @@ export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
     })();
     return () => { batal = true; };
   }, [branchCode]);
-
-  if (!isOpen) return null;
 
   // Ambil objek KB dari textarea; return null + tampilkan parse error bila rusak.
   const ambilParsed = () => {
@@ -77,7 +74,6 @@ export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
     try {
       await api.saveTenantKnowledgeBase(branchCode, parsed);
       notify.success(`Knowledge base ${branchCode} berhasil disimpan`);
-      onClose();
     } catch (e) {
       const detail = e.response?.data?.detail;
       if (Array.isArray(detail?.errors)) {
@@ -92,17 +88,11 @@ export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
 
   const field = "w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 text-sm";
 
+  if (!branchCode) return null;
+
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-        className="bg-white rounded-xl p-6 max-w-2xl w-full shadow-xl border border-hairline relative max-h-[90vh] overflow-y-auto"
-      >
-        <button onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
-          <X size={20} />
-        </button>
+    <div className="bg-white rounded-xl border border-hairline shadow-xs">
+      <div className="p-6">
         <h3 className="font-serif text-lg text-ink mb-1">
           Knowledge Base — {branchCode}
         </h3>
@@ -154,8 +144,6 @@ export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
             Validasi
           </button>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose}
-              className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft">Batal</button>
             <button type="button" onClick={handleSave} disabled={loading || validating || saving}
               className="px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-50 flex items-center gap-2">
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
@@ -163,7 +151,7 @@ export default function KnowledgeBaseModal({ isOpen, onClose, branchCode }) {
             </button>
           </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

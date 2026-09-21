@@ -12,6 +12,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, decrypt_credential
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ async def _probe(row) -> tuple[int, dict]:
 
 
 @router.post("/db-connections/test-all")
+@audit_admin("db-connection-test-all")
 async def test_all_db_connections(user: dict = Depends(require_admin_role)):
     """
     Tes koneksi SEMUA database terdaftar secara paralel.

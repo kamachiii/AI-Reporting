@@ -36,7 +36,7 @@ def test_deteksi_konteks_sparepart():
     categories = [r["category"] for r in res]
     assert "suku_cadang_inventori" in categories
     assert any("srvm_parts" in r["primary_tables"] for r in res)
-    assert any("invt_item" in r["primary_tables"] for r in res)
+    assert any("srvt_stockparts" in r["primary_tables"] for r in res)
 
 
 def test_deteksi_konteks_customer_dan_pelanggan():
@@ -86,6 +86,7 @@ async def test_cari_konteks_pgvector_menyertakan_aturan_domain():
 async def test_injeksi_thesaurus_ke_pgvector():
     """Menguji fungsi vektorisasi massal aturan kamus otomotif ke database core."""
     mock_pool = MagicMock()
+    mock_pool.execute = AsyncMock()
     mock_pool.fetchrow = AsyncMock(return_value={"id": 999})
 
     with patch("app.services.vanna_pgvector.hitung_embedding", AsyncMock(return_value=[0.1] * 384)):

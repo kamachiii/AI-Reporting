@@ -8,6 +8,7 @@ import asyncio
 import pytest
 
 try:
+    from app.core.config import settings
     from app.core.security import encrypt_credential
     from app.services.tenant_pool import TenantPoolError, TenantPoolManager
     HAS_POOL = True
@@ -67,7 +68,7 @@ class TestTenantPoolManager:
         assert kwargs["password"] == "password-asli"  # Fernet didekripsi
         assert kwargs["database"] == "db-1"
         assert kwargs["host"] == "host-1"
-        assert kwargs["max_size"] == 2  # default pool max_size
+        assert kwargs["max_size"] == settings.tenant_pool_max_size  # default pool
 
     def test_reuse_pool_per_id(self):
         connector = FakeConnector()

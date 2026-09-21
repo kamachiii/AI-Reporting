@@ -1,12 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Plus, Search, X, RefreshCw, BookOpen } from 'lucide-react';
+import { Plus, Search, X, RefreshCw } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
 import DbConnectionModal from './tenants/DbConnectionModal';
 import ConnectDbModal from './tenants/ConnectDbModal';
-import KnowledgeBaseModal from './tenants/KnowledgeBaseModal';
-import GlobalKnowledgeBaseModal from './tenants/GlobalKnowledgeBaseModal';
 import DatabaseRegistryTable from './tenants/DatabaseRegistryTable';
 import TenantConnectionsTable from './tenants/TenantConnectionsTable';
 import { api } from '../../services/api';
@@ -51,8 +49,6 @@ export default function TenantsTab() {
   const [showConnModal, setShowConnModal] = useState(false);      // hubungkan cabang
   const [showDbModal, setShowDbModal] = useState(false);          // daftarkan/edit database
   const [editingDb, setEditingDb] = useState(null);
-  const [kbBranch, setKbBranch] = useState(null);                 // kelola Knowledge Base (F2.0)
-  const [showGlobalKb, setShowGlobalKb] = useState(false);        // kelola Global KB (F3.1)
 
   // pagination
   const [dbPage, setDbPage] = useState(1);
@@ -63,8 +59,6 @@ export default function TenantsTab() {
       if (confirmState) setConfirmState(null);
       else if (showDbModal) setShowDbModal(false);
       else if (showConnModal) setShowConnModal(false);
-      else if (kbBranch) setKbBranch(null);
-      else if (showGlobalKb) setShowGlobalKb(false);
     },
     isBusy: !!processingKey || !!testingId,
     searchInputId: 'tenant-search',
@@ -288,7 +282,7 @@ export default function TenantsTab() {
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3 flex-wrap">
           <button onClick={fetchStatuses} disabled={statusLoading}
             title="Refresh status koneksi" aria-label="Refresh status koneksi"
             className="p-2 border border-hairline rounded-md text-muted hover:text-primary hover:border-primary/30 disabled:opacity-50">
@@ -317,13 +311,6 @@ export default function TenantsTab() {
             </button>
           )}
 
-          <button
-            onClick={() => setShowGlobalKb(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-hairline hover:bg-surface-soft text-ink rounded-md text-xs font-medium whitespace-nowrap transition-colors shadow-2xs cursor-pointer"
-            title="Kelola Global Knowledge Base (Single Source of Truth)"
-          >
-            <BookOpen size={14} className="text-primary" /> Global KB
-          </button>
         </div>
       </div>
 
@@ -356,7 +343,6 @@ export default function TenantsTab() {
           processingKey={processingKey}
           tier2Busy={tier2Busy}
           onRefreshSchema={handleRefreshSchema}
-          onManageKb={(t) => setKbBranch(t.branch_code)}
           onToggleTier2={handleToggleTier2}
           onSetChatMode={handleSetChatMode}
           onDisconnect={handleDisconnect}
@@ -382,22 +368,6 @@ export default function TenantsTab() {
           onSave={handleSaveDb}
           editing={editingDb}
           isSaving={saving}
-        />
-      )}
-
-      {kbBranch && (
-        <KnowledgeBaseModal
-          key={kbBranch}
-          isOpen
-          branchCode={kbBranch}
-          onClose={() => setKbBranch(null)}
-        />
-      )}
-
-      {showGlobalKb && (
-        <GlobalKnowledgeBaseModal
-          isOpen={showGlobalKb}
-          onClose={() => setShowGlobalKb(false)}
         />
       )}
 

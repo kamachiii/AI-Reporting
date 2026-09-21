@@ -179,3 +179,311 @@ def test_endpoint_export_excel():
     assert client.post("/chat/export-excel", json=wide).status_code == 400
 
     app.dependency_overrides.clear()
+
+
+def test_parse_numeric_decimal():
+    from decimal import Decimal
+    assert _parse_numeric(Decimal("1500000.50")) == (True, 1500000.5)
+    assert _parse_numeric(Decimal("-250.00")) == (True, -250.0)
+
+
+def test_generate_excel_multi_tab():
+    tabs = [
+        {
+            "tab_name": "Penjualan Unit",
+            "columns": ["bulan", "unit", "total_omzet"],
+            "rows": [
+                {"bulan": "Jan", "unit": 10, "total_omzet": 2500000000},
+                {"bulan": "Feb", "unit": 12, "total_omzet": 3000000000},
+            ]
+        },
+        {
+            "tab_name": "Jasa Servis",
+            "columns": ["kategori", "pkb", "total_biaya"],
+            "rows": [
+                {"kategori": "Periodic", "pkb": 50, "total_biaya": 75000000},
+                {"kategori": "General", "pkb": 30, "total_biaya": 45000000},
+            ]
+        },
+        {
+            "tab_name": "Suku Cadang",
+            "columns": ["kode", "nama_part", "qty", "total_harga"],
+            "rows": [
+                {"kode": "OIL01", "nama_part": "Oli Mesin", "qty": 100, "total_harga": 15000000},
+            ]
+        }
+    ]
+    excel_bytes = generate_excel_report(
+        question="kinerja 3S kuartal 1",
+        branch_code="TST_01",
+        tabs=tabs
+    )
+    assert isinstance(excel_bytes, bytes)
+    assert len(excel_bytes) > 3000
+    wb = openpyxl.load_workbook(io.BytesIO(excel_bytes))
+    sheet_names = wb.sheetnames
+    assert len(sheet_names) == 3
+    assert "Penjualan Unit" in sheet_names
+    assert "Jasa Servis" in sheet_names
+    assert "Suku Cadang" in sheet_names
+
+
+def test_endpoint_export_excel_multi_tab():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.security import require_user_role
+
+    client = TestClient(app)
+    app.dependency_overrides[require_user_role] = lambda: {
+        "user_id": 99,
+        "username": "tester01",
+        "role": "user",
+        "allowed_branches": ["TST_01"]
+    }
+
+    payload = {
+        "branch_code": "TST_01",
+        "question": "kinerja 3S",
+        "tabs": [
+            {
+                "tab_name": "Penjualan",
+                "columns": ["bulan", "omzet"],
+                "rows": [{"bulan": "Jan", "omzet": 100000000}]
+            },
+            {
+                "tab_name": "Servis",
+                "columns": ["bulan", "omzet"],
+                "rows": [{"bulan": "Jan", "omzet": 50000000}]
+            }
+        ]
+    }
+    resp = client.post("/chat/export-excel", json=payload)
+    assert resp.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    assert len(wb.sheetnames) == 2
+    assert "Penjualan" in wb.sheetnames
+    assert "Servis" in wb.sheetnames
+
+    app.dependency_overrides.clear()
+
+
+def test_endpoint_export_excel_with_sql(monkeypatch):
+    import app.routers.chat as chat_router
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.security import require_user_role
+
+    client = TestClient(app)
+    app.dependency_overrides[require_user_role] = lambda: {
+        "user_id": 99,
+        "username": "tester01",
+        "role": "user",
+        "allowed_branches": ["TST_01"]
+    }
+
+    async def _mock_pool():
+        return object()
+
+    async def _mock_resolve(core_pool, branch_code):
+        return {"id": 1, "branch_code": branch_code}
+
+    class MockTenantPoolManager:
+        async def get_pool(self, tenant):
+            return object()
+
+    async def _mock_eksekusi(pool, sql, max_rows=50000):
+        return [{"id": 1, "nama": "Mobil A"}], ["id", "nama"]
+
+    monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
+    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
+    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
+
+    payload = {
+        "branch_code": "TST_01",
+        "question": "daftar mobil",
+        "sql": "SELECT id, nama FROM untm_tipe LIMIT 500"
+    }
+    resp = client.post("/chat/export-excel", json=payload)
+    assert resp.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    ws = wb.active
+    assert ws["A6"].value == 1.0
+    assert ws["B6"].value == "Mobil A"
+
+    app.dependency_overrides.clear()
+
+
+def test_endpoint_export_excel_multi_tab_failsoft(monkeypatch):
+    """Verifikasi fail-soft multi-tab: jika salah satu tab gagal eksekusi SQL,
+    tab tersebut fallback ke payload rows sementara tab lain tetap streamed.
+    """
+    import app.routers.chat as chat_router
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.security import require_user_role
+
+    client = TestClient(app)
+    app.dependency_overrides[require_user_role] = lambda: {
+        "user_id": 99,
+        "username": "tester01",
+        "role": "user",
+        "allowed_branches": ["TST_01"]
+    }
+
+    class MockCorePool:
+        async def fetchrow(self, sql, *args):
+            return None
+
+    async def _mock_pool():
+        return MockCorePool()
+
+    async def _mock_resolve(core_pool, branch_code):
+        return {"id": 1, "branch_code": branch_code}
+
+    class MockTenantPoolManager:
+        async def get_pool(self, tenant):
+            return object()
+
+    async def _mock_eksekusi(pool, sql, max_rows=50000):
+        if "srvt_wo" in sql:
+            # Simulasi tab servis gagal (syntax error / timeout)
+            raise RuntimeError("Database connection timeout on servis query")
+        if "untt_penjualan" in sql:
+            return [{"bulan": "Jan", "omzet": 500000000}], ["bulan", "omzet"]
+        if "srvt_stockparts" in sql:
+            return [{"part": "Filter Oli", "stok": 45}], ["part", "stok"]
+        return [{"col": "val"}], ["col"]
+
+    monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
+    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
+    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
+
+    payload = {
+        "branch_code": "TST_01",
+        "question": "Laporan Kinerja 3S Dealer 2025",
+        "tabs": [
+            {
+                "tab_name": "Unit Kendaraan",
+                "sql": "SELECT bulan, omzet FROM untt_penjualan",
+                "columns": ["bulan", "omzet"],
+                "rows": [{"bulan": "Jan (Preview)", "omzet": 100}]
+            },
+            {
+                "tab_name": "Jasa Servis Bengkel",
+                "sql": "SELECT nomor FROM srvt_wo",
+                "columns": ["nomor", "biaya"],
+                "rows": [{"nomor": "WO-FALLBACK-001", "biaya": 250000}]
+            },
+            {
+                "tab_name": "Suku Cadang & Sparepart",
+                "sql": "SELECT part, stok FROM srvt_stockparts",
+                "columns": ["part", "stok"],
+                "rows": [{"part": "Preview Part", "stok": 1}]
+            }
+        ]
+    }
+    resp = client.post("/chat/export-excel", json=payload)
+    assert resp.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    assert "Unit Kendaraan" in wb.sheetnames
+    assert "Jasa Servis Bengkel" in wb.sheetnames
+    assert "Suku Cadang & Sparepart" in wb.sheetnames
+
+    # Sheet 1 (Penjualan): hasil streamed SQL
+    ws_penjualan = wb["Unit Kendaraan"]
+    assert ws_penjualan["B6"].value == 500000000.0
+
+    # Sheet 2 (Servis): fallback ke rows preview karena query SQL gagal
+    ws_servis = wb["Jasa Servis Bengkel"]
+    assert ws_servis["A6"].value == "WO-FALLBACK-001"
+
+    # Sheet 3 (Suku Cadang): hasil streamed SQL
+    ws_sparepart = wb["Suku Cadang & Sparepart"]
+    assert ws_sparepart["A6"].value == "Filter Oli"
+
+    app.dependency_overrides.clear()
+
+
+def test_validasi_readonly_ast_vanna_rejects_cte_mutations():
+    """Keamanan AST: CTE yang memuat mutasi data (DELETE, UPDATE, INSERT) wajib ditolak keras."""
+    from app.services.vanna_engine import validasi_readonly_ast_vanna
+    from app.services.sql_guard import SqlGuardError
+    import pytest
+
+    malicious_ctes = [
+        "WITH deleted AS (DELETE FROM users RETURNING *) SELECT * FROM deleted",
+        "WITH updated AS (UPDATE users SET role = 'admin' RETURNING *) SELECT * FROM updated",
+        "WITH inserted AS (INSERT INTO users (id) VALUES (1) RETURNING *) SELECT * FROM inserted",
+        "WITH dropped AS (DROP TABLE users) SELECT 1",
+    ]
+
+    for q in malicious_ctes:
+        with pytest.raises(SqlGuardError):
+            validasi_readonly_ast_vanna(q)
+
+    # Valid read-only CTE harus lolos
+    valid_cte = "WITH summary AS (SELECT branch_code, SUM(hjakhir) AS total FROM untt_penjualan GROUP BY branch_code) SELECT * FROM summary"
+    validasi_readonly_ast_vanna(valid_cte)
+
+
+def test_endpoint_export_excel_with_query_id_resolution(monkeypatch):
+    """Verifikasi resolusi query_id dari audit_logs tanpa tebak-tebakan LIMIT 1."""
+    import app.routers.chat as chat_router
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.security import require_user_role
+
+    client = TestClient(app)
+    app.dependency_overrides[require_user_role] = lambda: {
+        "user_id": 99,
+        "username": "tester01",
+        "role": "user",
+        "allowed_branches": ["TST_01"]
+    }
+
+    class MockCorePool:
+        async def fetchrow(self, sql, *args):
+            # Assert bahwa query mencocokkan id spesifik dan user_id
+            if "WHERE id = $1 AND user_id = $2" in sql and args[0] == 42:
+                return {
+                    "generated_sql": "SELECT id, tipe FROM untm_tipe WHERE id = 42",
+                    "ai_json_filter": None
+                }
+            return None
+
+    async def _mock_core_pool():
+        return MockCorePool()
+
+    class MockTenantPoolManager:
+        async def get_pool(self, tenant):
+            return object()
+
+    executed_queries = []
+
+    async def _mock_eksekusi(pool, sql, max_rows=50000):
+        executed_queries.append(sql)
+        return [{"id": 42, "tipe": "Avanza G"}], ["id", "tipe"]
+
+    async def _mock_resolve(cp, b):
+        return {"id": 1, "branch_code": b}
+
+    monkeypatch.setattr(chat_router, "get_core_pool", _mock_core_pool)
+    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
+    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
+
+    payload = {
+        "branch_code": "TST_01",
+        "question": "mobil 42",
+        "query_id": 42,
+        "sql": "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
+    }
+    resp = client.post("/chat/export-excel", json=payload)
+    assert resp.status_code == 200
+    assert len(executed_queries) == 1
+    assert "WHERE id = 42" in executed_queries[0]
+
+    app.dependency_overrides.clear()
+

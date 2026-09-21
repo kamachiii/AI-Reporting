@@ -40,6 +40,15 @@ export const notify = {
   },
 
   /**
+   * Menampilkan notifikasi warning.
+   * @param {string} message - Pesan warning.
+   * @param {object} options - Opsi tambahan.
+   */
+  warning: (message, options = {}) => {
+    toast(message, { icon: '⚠️', ...defaultOptions, ...options });
+  },
+
+  /**
    * Membatalkan semua toast yang sedang tampil.
    */
   dismiss: () => {

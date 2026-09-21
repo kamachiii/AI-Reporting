@@ -321,12 +321,12 @@ export default function AuditLogTab() {
             Pemantauan aktivitas kueri bahasa natural, efisiensi token, dan batas kuota cabang dealer.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Sub-tab view toggle */}
-          <div className="flex items-center bg-surface-soft p-0.5 rounded-lg border border-hairline">
+          <div className="flex items-center gap-0.5 bg-surface-soft p-0.5 rounded-lg border border-hairline overflow-x-auto max-w-full">
             <button
               onClick={() => setActiveSubTab('analytics')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
                 activeSubTab === 'analytics'
                   ? 'bg-white text-ink shadow-sm'
                   : 'text-muted hover:text-ink'
@@ -337,7 +337,7 @@ export default function AuditLogTab() {
             </button>
             <button
               onClick={() => setActiveSubTab('logs')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
                 activeSubTab === 'logs'
                   ? 'bg-white text-ink shadow-sm'
                   : 'text-muted hover:text-ink'
@@ -722,6 +722,7 @@ export default function AuditLogTab() {
               <option value="provider_error">Error Provider AI</option>
               <option value="sql_error">Error Database/SQL</option>
               <option value="verifier_rejected">Ditolak Verifier</option>
+              <option value="admin">Aksi Admin</option>
             </select>
 
             <select

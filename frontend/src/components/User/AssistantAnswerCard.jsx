@@ -3,8 +3,8 @@ import {
   AlertTriangle, Check, ChevronRight, ChevronLeft, Database, Layers, X,
   Loader2, TrendingUp, TrendingDown, Lightbulb, Compass, Award,
   Car, Wrench, Package, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown, Copy, Search,
-  SplitSquareVertical, Calendar, ArrowRight, Table2,
-  BarChart2, LineChart as LineChartIcon, Table as TableIcon,
+  SplitSquareVertical, Calendar, ArrowRight, Table2, ShieldCheck, Code2,
+  BarChart2, LineChart as LineChartIcon, Table as TableIcon, Info,
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
@@ -888,6 +888,59 @@ function KpiMetricBanner({ smartInsights }) {
   );
 }
 
+/** Bar konteks presentasi: gema filter + footnote rumus (P5). */
+function KonteksPresentasi({ konteks }) {
+  if (!konteks) return null;
+  const rumus = Array.isArray(konteks.catatan_rumus) ? konteks.catatan_rumus : [];
+  if (!konteks.gema_filter && rumus.length === 0) return null;
+  return (
+    <div className="px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-[11px] font-sans text-body space-y-1 shadow-2xs">
+      {konteks.gema_filter && (
+        <p className="flex items-center gap-1.5">
+          <Compass size={12} className="text-primary shrink-0" />
+          <span>Data: <span className="font-medium text-ink">{konteks.gema_filter}</span></span>
+        </p>
+      )}
+      {rumus.map((r, i) => (
+        <p key={i} className="flex items-start gap-1.5 text-muted">
+          <Lightbulb size={12} className="text-accent-amber shrink-0 mt-0.5" />
+          <span>Rumus: {r}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Ekstrak pesan error dari respons API (termasuk respons bertipe Blob). */
+async function parseExportErrorMessage(err) {
+  let errorMessage = 'Gagal mengekspor file Excel';
+  const formatDetail = (detail) => {
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((d) => (typeof d === 'string' ? d : d.msg || JSON.stringify(d))).join(', ');
+    }
+    if (detail && typeof detail === 'object') return JSON.stringify(detail);
+    return null;
+  };
+
+  if (err.response?.data instanceof Blob) {
+    try {
+      const text = await err.response.data.text();
+      const json = JSON.parse(text);
+      const detail = formatDetail(json.detail || json.message);
+      if (detail) errorMessage = detail;
+    } catch (decodeErr) {
+      console.warn('Gagal membaca respons error blob:', decodeErr);
+    }
+  } else if (err.response?.data) {
+    const detail = formatDetail(err.response.data.detail || err.response.data.message);
+    if (detail) errorMessage = detail;
+  } else if (err.message) {
+    errorMessage = err.message;
+  }
+  return errorMessage;
+}
+
 export default function AssistantAnswerCard({
   answer,
   question,
@@ -911,7 +964,8 @@ export default function AssistantAnswerCard({
   const [tablePage, setTablePage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [isCopied, setIsCopied] = useState(false);
-  const [showExportExcel] = useState(false); // Fitur ekspor Excel di-hold sementara sesuai arahan user
+  const [showExportExcel] = useState(true);
+  const [showAuditSql, setShowAuditSql] = useState(false);
 
   // Filter hanya tab yang memiliki data nyata (>0 baris)
   const validTabs = useMemo(() => {
@@ -1047,19 +1101,71 @@ export default function AssistantAnswerCard({
   };
 
   const handleExportExcel = async () => {
+    if (isMultiTab && validTabs.length > 0) {
+      setIsExporting(true);
+      try {
+        const tabsPayload = validTabs.map((t) => ({
+          tab_name: t.title || t.label,
+          rows: t.rows || [],
+          columns: t.columns || [],
+          sql: t.sql || '',
+          id: t.id,
+        }));
+
+        const res = await api.exportExcel({
+          branchCode,
+          question: question || answer.question || 'Laporan Multi-Divisi',
+          tabName: 'Multi-Divisi',
+          rows: activeRows,
+          columns: activeColumns,
+          sql: activeSql,
+          tabs: tabsPayload,
+          queryId: answer.query_id,
+        });
+
+        const disposition = res.headers ? res.headers['content-disposition'] : null;
+        let filename = `Laporan_${branchCode}.xlsx`;
+        if (disposition && disposition.includes('filename=')) {
+          const matches = /filename="?([^"]+)"?/.exec(disposition);
+          if (matches && matches[1]) {
+            filename = matches[1];
+          }
+        }
+
+        const url = window.URL.createObjectURL(new Blob([res.data]));
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', filename);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+        toast.success('Laporan Excel multi-sheet berhasil diunduh!');
+      } catch (err) {
+        console.error('Gagal mengekspor Excel:', err);
+        const errorMessage = await parseExportErrorMessage(err);
+        toast.error(errorMessage);
+      } finally {
+        setIsExporting(false);
+      }
+      return;
+    }
+
     if (activeRows.length === 0) {
       toast.error('Tidak ada data untuk diekspor');
       return;
     }
     setIsExporting(true);
     try {
-      const tabLabel = isMultiTab && currentTab ? currentTab.label : null;
+      const tabLabel = currentTab ? (currentTab.label || currentTab.title) : null;
       const res = await api.exportExcel({
         branchCode,
         question: question || answer.question || 'Laporan Data Dealer',
         tabName: tabLabel,
         rows: activeRows,
         columns: activeColumns,
+        sql: activeSql,
+        queryId: answer.query_id,
       });
 
       const disposition = res.headers ? res.headers['content-disposition'] : null;
@@ -1082,7 +1188,8 @@ export default function AssistantAnswerCard({
       toast.success('Laporan Excel berhasil diunduh!');
     } catch (err) {
       console.error('Gagal mengekspor Excel:', err);
-      toast.error('Gagal mengekspor file Excel');
+      const errorMessage = await parseExportErrorMessage(err);
+      toast.error(errorMessage);
     } finally {
       setIsExporting(false);
     }
@@ -1174,14 +1281,17 @@ export default function AssistantAnswerCard({
   const isConversational = Boolean(
     answer?.is_conversational_text ||
     answer?.source === 'conversational' ||
+    answer?.source === 'audit_verification' ||
     answer?.metode === 'conversational' ||
     answer?.metode === 'conversational_explanation' ||
     answer?.metode === 'conversational_guide' ||
+    answer?.metode === 'meta_verification' ||
     isDummySqlResponse
   );
 
   if (isConversational) {
     const isGuide = answer?.metode === 'conversational_guide' || isDummySqlResponse;
+    const isVerification = answer?.source === 'audit_verification' || answer?.metode === 'meta_verification';
     let rawText = answer.ringkasan || '';
     const dummyMatch = rawText.match(/Ditemukan \d+ baris hasil \(pesan:\s*(.*?)\)\.?$/i);
     if (dummyMatch && dummyMatch[1]) {
@@ -1211,21 +1321,48 @@ export default function AssistantAnswerCard({
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-2.5 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink text-xs font-medium">
-              <Compass size={13} className="text-primary" />
-              <span>Asisten Dealer AI</span>
+              {isVerification ? <ShieldCheck size={13} className="text-emerald-700" /> : <Compass size={13} className="text-primary" />}
+              <span>{isVerification ? 'Audit Integritas Data' : 'Asisten Dealer AI'}</span>
             </span>
-            <span className="text-[11px] text-muted font-mono bg-surface-card px-2 py-0.5 rounded-md border border-hairline">
-              {answer?.metode === 'conversational_explanation' ? 'Penjelasan Konteks' : 'Percakapan'}
+            <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${
+              isVerification
+                ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800 font-medium'
+                : 'text-muted bg-surface-card border-hairline'
+            }`}>
+              {isVerification
+                ? 'Terverifikasi 100% Riil'
+                : answer?.metode === 'conversational_explanation'
+                ? 'Penjelasan Konteks'
+                : 'Percakapan'}
             </span>
           </div>
 
           <div className="flex items-center gap-2.5 text-xs text-muted font-mono">
-            {durasi && !answer.sql && <span className="tabular-nums font-mono">{durasi}</span>}
+            {durasi && <span className="tabular-nums font-mono">{durasi}</span>}
           </div>
         </div>
 
         {/* Narrative Text */}
         <MarkdownNarrativeContent content={textContent} />
+
+        {/* Optional Collapsible Audited SQL Inspection */}
+        {answer.sql && (
+          <div className="pt-2 border-t border-hairline">
+            <button
+              type="button"
+              onClick={() => setShowAuditSql(!showAuditSql)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border border-hairline rounded-md text-muted hover:text-ink bg-canvas hover:bg-surface-soft transition-colors cursor-pointer"
+            >
+              <Code2 size={12} className="text-primary" />
+              <span>{showAuditSql ? 'Sembunyikan Logika Kueri SQL' : 'Periksa Logika Kueri SQL Audit'}</span>
+            </button>
+            {showAuditSql && (
+              <div className="mt-2.5 p-3 rounded-md bg-surface-card/90 border border-hairline font-mono text-[11px] text-ink overflow-x-auto">
+                <pre className="whitespace-pre-wrap">{answer.sql}</pre>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Suggestion Chips */}
         {conversationalSaran.length > 0 && onAsk && (
@@ -1297,7 +1434,7 @@ export default function AssistantAnswerCard({
               Ringkasan Eksekutif
             </div>
             <div className="font-sans text-sm sm:text-[15px] leading-relaxed text-ink font-medium">
-              {renderMarkdownInline(bersihkanRingkasan(answer.ringkasan))}
+              <MarkdownNarrativeContent content={bersihkanRingkasan(answer.ringkasan)} />
             </div>
           </div>
         )}
@@ -1383,6 +1520,9 @@ export default function AssistantAnswerCard({
             </span>
           </div>
         )}
+
+        {/* Konteks presentasi: gema filter + footnote rumus */}
+        <KonteksPresentasi konteks={answer.konteks_presentasi} />
 
         {/* Switcher Tab & Toolbar Aksi: Kombinasi vs Grafik vs Tabel Data */}
         {activeRows.length > 0 && (
@@ -1590,8 +1730,35 @@ export default function AssistantAnswerCard({
             {/* Tabel Data (Tampil jika mode 'hybrid' atau 'table') */}
             {(activeTab === 'hybrid' || activeTab === 'table') && (
               <div className="space-y-2">
-            {/* Filter pencarian cepat & pemilih limit per halaman jika data > 5 baris */}
-            {activeRows.length > 5 && (
+                {/* Banner Transparan Pratinjau Terpotong (Preview Alert Banner) */}
+                {Boolean(
+                  currentTab?.is_truncated ||
+                  currentTab?.truncated ||
+                  answer?.is_truncated ||
+                  answer?.truncated ||
+                  (currentTab?.total_full_count && currentTab.total_full_count > activeRows.length)
+                ) && (
+                  <div
+                    data-testid="preview-alert-banner"
+                    className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-lg bg-surface-soft border border-hairline text-ink text-xs"
+                  >
+                    <Info size={15} className="text-primary mt-0.5 shrink-0" />
+                    <div className="flex-1 space-y-0.5">
+                      <p className="font-medium text-ink">
+                        Menampilkan pratinjau {activeRows.length.toLocaleString('id-ID')} data transaksi pertama
+                        {currentTab?.total_full_count
+                          ? ` dari total ${currentTab.total_full_count.toLocaleString('id-ID')} data terdaftar.`
+                          : ' (data dipangkas demi performa respon).'}
+                      </p>
+                      <p className="text-muted text-[11px] leading-relaxed">
+                        Untuk menganalisis keseluruhan buku besar atau laporan lengkap tanpa batasan 500 baris, silakan gunakan tombol <span className="font-medium text-ink">Unduh Excel</span> di atas.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Filter pencarian cepat & pemilih limit per halaman jika data > 5 baris */}
+                {activeRows.length > 5 && (
               <div className="flex items-center justify-between gap-2 pb-0.5 text-xs flex-wrap">
                 <div className="relative flex-1 min-w-[180px] max-w-xs">
                   <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />

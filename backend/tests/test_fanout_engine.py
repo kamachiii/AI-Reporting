@@ -358,3 +358,640 @@ def test_tab_gagal_fanout_dicatat_bukan_dibuang():
     assert _tab_gagal_fanout([]) == []
     semua_ok = [{"id": "a", "row_count": 2, "rows": [[1], [2]]}]
     assert _tab_gagal_fanout(semua_ok) == []
+
+
+class TestTemporalConsistency:
+    """Regresi: temporal filter harus konsisten di semua sub-domain prompt."""
+
+    def test_temporal_tahun_tunggal_injected(self):
+        """Insiden live: 'perbandingan service 20000km terhadap penjualan
+        tahun 2024' -> sub_servis tidak ada filter 2024. Prompt harus
+        menyuntikkan CRITICAL TEMPORAL CONSISTENCY."""
+        from app.services.fanout_engine import _ekstrak_temporal_dari_pertanyaan
+        rule = _ekstrak_temporal_dari_pertanyaan(
+            "perbandingan service 20000km terhadap penjualan tahun 2024"
+        )
+        assert rule is not None
+        assert "2024" in rule
+        assert "CRITICAL TEMPORAL CONSISTENCY" in rule
+        assert "EVERY sub-domain" in rule
+
+    def test_temporal_dua_tahun(self):
+        from app.services.fanout_engine import _ekstrak_temporal_dari_pertanyaan
+        rule = _ekstrak_temporal_dari_pertanyaan(
+            "bandingkan penjualan 2023 vs 2024"
+        )
+        assert rule is not None
+        assert "2023" in rule
+        assert "2024" in rule
+
+    def test_temporal_tanpa_tahun(self):
+        from app.services.fanout_engine import _ekstrak_temporal_dari_pertanyaan
+        rule = _ekstrak_temporal_dari_pertanyaan(
+            "berapa total penjualan unit mobil?"
+        )
+        assert rule is None
+
+    def test_temporal_tahun_ini(self):
+        from app.services.fanout_engine import _ekstrak_temporal_dari_pertanyaan
+        rule = _ekstrak_temporal_dari_pertanyaan(
+            "berapa performa dealer tahun ini"
+        )
+        assert rule is not None
+        assert "this year" in rule.lower() or "tahun ini" in rule.lower()
+
+    def test_temporal_tahun_lalu(self):
+        from app.services.fanout_engine import _ekstrak_temporal_dari_pertanyaan
+        rule = _ekstrak_temporal_dari_pertanyaan(
+            "performa dealer tahun lalu"
+        )
+        assert rule is not None
+        assert "last year" in rule.lower() or "tahun lalu" in rule.lower()
+
+    def test_prompt_contains_temporal_block(self):
+        """Prompt yang dihasilkan susun_multi_sql_prompt harus memuat
+        blok temporal jika pertanyaan menyebutkan tahun."""
+        info = cek_apakah_perlu_fanout("berapa total penjualan tahun 2024?")
+        assert info is not None
+        prompt = susun_multi_sql_prompt(
+            "berapa total penjualan tahun 2024?", info, "DDL..."
+        )
+        assert "CRITICAL TEMPORAL CONSISTENCY" in prompt
+        assert "2024" in prompt
+
+
+class TestSeleksiBarisTahunTarget:
+    """Regresi: ringkasan harus mengambil baris tahun yang dimaksud user,
+    bukan rows[0] (yang bisa berisi tahun terlama)."""
+
+    def test_seleksi_baris_tahun_2024_dari_multi_year(self):
+        """Insiden live: rows diurutkan ASC -> rows[0] = 2014 (39 PKB),
+        padahal user minta 2024 (1090 PKB)."""
+        from app.services.fanout_engine import _seleksi_baris_target
+        rows = [
+            {"tahun": 2014, "total_pkb": 39},
+            {"tahun": 2015, "total_pkb": 120},
+            {"tahun": 2023, "total_pkb": 980},
+            {"tahun": 2024, "total_pkb": 1090},
+            {"tahun": 2025, "total_pkb": 500},
+        ]
+        selected = _seleksi_baris_target(
+            rows, ["tahun", "total_pkb"],
+            "perbandingan service 20000km terhadap penjualan tahun 2024"
+        )
+        assert selected["tahun"] == 2024
+        assert selected["total_pkb"] == 1090
+
+    def test_seleksi_baris_list_format(self):
+        """Rows dalam format list (bukan dict)."""
+        from app.services.fanout_engine import _seleksi_baris_target
+        columns = ["tahun", "jumlah_pkb"]
+        rows = [
+            [2022, 800],
+            [2023, 950],
+            [2024, 1090],
+        ]
+        selected = _seleksi_baris_target(
+            rows, columns,
+            "data servis tahun 2023"
+        )
+        assert selected == [2023, 950]
+
+    def test_seleksi_baris_tanpa_tahun_fallback_last(self):
+        """Tidak ada tahun di pertanyaan -> pakai baris terakhir."""
+        from app.services.fanout_engine import _seleksi_baris_target
+        rows = [
+            {"tahun": 2022, "total": 100},
+            {"tahun": 2023, "total": 200},
+            {"tahun": 2024, "total": 300},
+        ]
+        selected = _seleksi_baris_target(rows, ["tahun", "total"], "berapa total servis?")
+        assert selected["tahun"] == 2024
+
+    def test_seleksi_baris_single_row(self):
+        """Satu baris -> langsung kembalikan."""
+        from app.services.fanout_engine import _seleksi_baris_target
+        rows = [{"tahun": 2024, "total_pkb": 1090}]
+        selected = _seleksi_baris_target(rows, ["tahun", "total_pkb"], "servis 2024")
+        assert selected["total_pkb"] == 1090
+
+    def test_ringkasan_eksekutif_memilih_tahun_benar(self):
+        """Verifikasi end-to-end: ringkasan eksekutif mengambil data 2024
+        bukan 2014 untuk pertanyaan 'tahun 2024'."""
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "total_pkb_servis"],
+                "rows": [
+                    {"tahun": 2014, "total_pkb_servis": 39},
+                    {"tahun": 2020, "total_pkb_servis": 500},
+                    {"tahun": 2024, "total_pkb_servis": 1090},
+                ],
+                "raw_records": [
+                    {"tahun": 2014, "total_pkb_servis": 39},
+                    {"tahun": 2020, "total_pkb_servis": 500},
+                    {"tahun": 2024, "total_pkb_servis": 1090},
+                ],
+            }
+        ]
+        summary = susun_ringkasan_eksekutif_multi(
+            domain_results,
+            "perbandingan service 20000km terhadap penjualan tahun 2024"
+        )
+        assert "1.090 PKB servis" in summary
+        assert "39 PKB" not in summary
+
+
+class TestLayer1ServiceRevenueTaxonomyHint:
+    """Verifikasi Layer 1: Dealer Service Financial Grounding."""
+
+    def test_service_hint_no_totalestimasibiaya(self):
+        """Kolom rusak/kosong totalestimasibiaya dilarang ada di hint servis."""
+        from app.services.fanout_engine import ENTITY_TAXONOMY, FANOUT_RULES
+        hint_tax = ENTITY_TAXONOMY["servis"]["hint"]
+        assert "totalestimasibiaya" not in hint_tax
+        # Cek FANOUT_RULES juga
+        service_rule = next(d for r in FANOUT_RULES if r["category"] == "penjualan" for d in r["domains"] if d["id"] == "service")
+        assert "totalestimasibiaya" not in service_rule["hint"]
+
+    def test_service_hint_real_financial_columns(self):
+        """Hint servis wajib mengarahkan ke srvt_wodetail d dengan rumus finansial riil."""
+        from app.services.fanout_engine import ENTITY_TAXONOMY
+        hint = ENTITY_TAXONOMY["servis"]["hint"]
+        assert "total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0)" in hint
+        assert "total_sparepart = COALESCE(SUM(d.part), 0)" in hint
+        assert "total_bahan = COALESCE(SUM(d.bahan), 0)" in hint
+        assert "grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0)" in hint
+        assert "jumlah_pkb_wo = COUNT(DISTINCT w.nomor)" in hint
+        assert "JOIN srvt_wodetail d ON w.nomor = d.nomor_wo" in hint
+        assert "EXISTS" in hint
+
+
+class TestLayer2RelationalComparisonParser:
+    """Verifikasi Layer 2: Universal Relational Comparison Parser."""
+
+    def test_relational_comparison_regex_expansion(self):
+        """Mendeteksi pola gramatikal relasional: 'perbandingan X terhadap Y', 'rasio A dibanding B', dll."""
+        assert cek_apakah_perlu_komparasi("perbandingan service 20000km terhadap penjualan tahun 2024") is True
+        assert cek_apakah_perlu_komparasi("perbandingan servis terhadap penjualan tahun 2024") is True
+        assert cek_apakah_perlu_komparasi("rasio servis dibanding penjualan") is True
+        assert cek_apakah_perlu_komparasi("bandingkan penjualan dengan servis bengkel") is True
+        assert cek_apakah_perlu_komparasi("proporsi sparepart terhadap unit kendaraan") is True
+        assert cek_apakah_perlu_komparasi("komparasi unit dibandingkan bengkel tahun 2025") is True
+        assert cek_apakah_perlu_komparasi("perbandingan penjualan vs servis tahun 2024") is True
+
+    def test_single_entity_temporal_guard(self):
+        """Komparasi temporal satu topik (2023 vs 2024) TIDAK BOLEH memicu perbandingan antar divisi."""
+        assert cek_apakah_perlu_komparasi("bandingkan penjualan 2023 vs 2024") is False
+        assert cek_apakah_perlu_komparasi("penjualan 2023 vs 2024") is False
+        assert cek_apakah_perlu_komparasi("perbandingan servis 2023 terhadap 2024") is False
+        assert cek_apakah_perlu_komparasi("berapa total penjualan tahun 2025?") is False
+        assert cek_apakah_perlu_komparasi("tampilkan stok sparepart") is False
+
+
+class TestLayer3DeterministicRatioEngineAndNarrative:
+    """Verifikasi Layer 3: Deterministic Ratio Engine & Contextual Narrative Presenter."""
+
+    def test_cross_domain_ratio_calculation_1_14x(self):
+        """Verifikasi perhitungan rasio matematis 1.090 PKB vs 952 Unit -> 1,14x."""
+        from app.services.fanout_engine import hitung_rasio_dua_domain
+        d1 = {"title": "Jasa Servis Bengkel", "volume": 1090, "omzet": 0, "period": "2024"}
+        d2 = {"title": "Unit Kendaraan", "volume": 952, "omzet": 189920000000, "period": "2024"}
+        res = hitung_rasio_dua_domain(d1, d2, question="perbandingan service terhadap penjualan 2024")
+        assert res["volume_ratio"] == 1.14
+        assert res["volume_ratio_formatted"] == "1,14x"
+        assert res["volume_pct"] == 114.5
+        assert res["volume_pct_formatted"] == "114,5%"
+        assert "1.090 PKB" in res["comparison_rows"][0]["detail"]
+        assert "952 Unit" in res["comparison_rows"][0]["detail"]
+
+    def test_safe_zero_handling_division(self):
+        """Penanganan aman pembagian nol (ZeroDivisionError guards)."""
+        from app.services.fanout_engine import hitung_rasio_dua_domain
+        d1 = {"title": "Jasa Servis Bengkel", "volume": 1090, "omzet": 0, "period": "2024"}
+        d_zero = {"title": "Unit Kendaraan", "volume": 0, "omzet": 0, "period": "2024"}
+
+        # Pembagi nol tidak boleh melempar ZeroDivisionError
+        res_zero = hitung_rasio_dua_domain(d1, d_zero, question="perbandingan service terhadap penjualan 2024")
+        assert res_zero["volume_ratio"] is None
+        assert res_zero["volume_ratio_formatted"] == "-"
+        assert res_zero["revenue_ratio"] is None
+        assert res_zero["revenue_ratio_formatted"] == "-"
+
+        # Pembilang nol menghasilkan 0,00x
+        res_zero2 = hitung_rasio_dua_domain(d_zero, d1, question="perbandingan service terhadap penjualan 2024")
+        assert res_zero2["volume_ratio"] == 0.0
+        assert res_zero2["volume_ratio_formatted"] == "0,00x"
+
+    def test_susun_tab_komparasi_divisi_structured_metrics(self):
+        """Tab komparasi menyertakan metrik rasio terstruktur saat tepat 2 domain dikomparasi."""
+        from app.services.fanout_engine import susun_tab_komparasi_divisi
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "total_pkb_servis", "total_pendapatan_jasa"],
+                "rows": [[2024, 1090, 0]],
+                "raw_records": [{"tahun": 2024, "total_pkb_servis": 1090, "total_pendapatan_jasa": 0}],
+                "row_count": 1
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "total_unit_terjual", "total_omzet_unit"],
+                "rows": [[2024, 952, 189920000000]],
+                "raw_records": [{"tahun": 2024, "total_unit_terjual": 952, "total_omzet_unit": 189920000000}],
+                "row_count": 1
+            }
+        ]
+        komparasi = susun_tab_komparasi_divisi(domain_results, "perbandingan service 20000km terhadap penjualan tahun 2024")
+        assert komparasi is not None
+        assert len(komparasi["rows"]) == 2
+        assert "metrics" in komparasi
+        assert komparasi["metrics"]["volume_ratio"] == 1.14
+        assert komparasi["metrics"]["volume_ratio_formatted"] == "1,14x"
+        assert "comparison_rows" in komparasi
+        assert len(komparasi["comparison_rows"]) == 2
+
+    def test_ringkasan_eksekutif_multi_komparasi_dan_free_service_note(self):
+        """Ringkasan eksekutif mensintesis kalimat narasi rasio dan catatan Free Service ATPM."""
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "total_pkb_servis", "total_pendapatan_jasa"],
+                "rows": [[2024, 1090, 0]],
+                "raw_records": [{"tahun": 2024, "total_pkb_servis": 1090, "total_pendapatan_jasa": 0}],
+                "row_count": 1
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "total_unit_terjual", "total_omzet_unit"],
+                "rows": [[2024, 952, 189920000000]],
+                "raw_records": [{"tahun": 2024, "total_unit_terjual": 952, "total_omzet_unit": 189920000000}],
+                "row_count": 1
+            }
+        ]
+        summary = susun_ringkasan_eksekutif_multi(
+            domain_results,
+            "perbandingan service 20000km terhadap penjualan tahun 2024"
+        )
+        # Rasio sintetis
+        assert "Rasio Jasa Servis Bengkel terhadap Unit Kendaraan tercatat sebesar 1,14x (1.090 PKB berbanding 952 Unit)." in summary
+        # Catatan Free Service ATPM
+        assert "Free Service / Paket Hemat dengan subsidi ATPM" in summary
+
+
+class TestLayer4RobustnessAndEdgeCases:
+    """Verifikasi Kasus Uji Ekstrem, Penjagaan Double Counting, dan Klasifikasi Kolom Finansial Riil."""
+
+    def test_column_classification_new_financial_columns(self):
+        """Memastikan grand_total_servis, total_sparepart, total_bahan diklasifikasikan sebagai uang, dan total_wo sebagai qty."""
+        from app.services.fanout_engine import _is_column_money, _is_column_qty
+        # Finansial riil srvt_wodetail
+        assert _is_column_money("grand_total_servis") is True
+        assert _is_column_money("total_sparepart") is True
+        assert _is_column_money("total_bahan") is True
+        assert _is_column_money("grand_total") is True
+        assert _is_column_money("total_servis") is True
+
+        # Kuantitas operasional
+        assert _is_column_qty("total_wo") is True
+        assert _is_column_qty("jumlah_wo") is True
+        assert _is_column_qty("total_spk") is True
+        assert _is_column_qty("jumlah_pkb_wo") is True
+
+        # Proteksi kolom nomor identitas/dokumen (bukan qty/uang)
+        assert _is_column_qty("nomor_wo") is False
+        assert _is_column_money("nomor_wo") is False
+        assert _is_column_qty("nomor_spk") is False
+
+    def test_anti_double_counting_multi_column_service(self):
+        """Saat kueri servis menghasilkan grand_total_servis dan breakdown (jasa, part, bahan),
+        omzet TIDAK boleh diduplikasi/dijumlahkan ganda."""
+        from app.services.fanout_engine import susun_tab_komparasi_divisi, _ekstrak_volume_dan_omzet_domain
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "jumlah_pkb_wo", "total_pendapatan_jasa", "total_sparepart", "total_bahan", "grand_total_servis"],
+                "rows": [[2024, 1090, 100_000_000, 30_000_000, 20_000_000, 150_000_000]],
+                "raw_records": [{
+                    "tahun": 2024,
+                    "jumlah_pkb_wo": 1090,
+                    "total_pendapatan_jasa": 100_000_000,
+                    "total_sparepart": 30_000_000,
+                    "total_bahan": 20_000_000,
+                    "grand_total_servis": 150_000_000
+                }],
+                "row_count": 1
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "total_unit_terjual", "total_omzet_unit"],
+                "rows": [[2024, 952, 189_920_000_000]],
+                "raw_records": [{"tahun": 2024, "total_unit_terjual": 952, "total_omzet_unit": 189_920_000_000}],
+                "row_count": 1
+            }
+        ]
+        # 1. Ekstraksi langsung harus mengambil grand_total_servis (150 juta), bukan komponen individual
+        vol, omz, label = _ekstrak_volume_dan_omzet_domain(domain_results[0])
+        assert vol == 1090
+        assert omz == 150_000_000
+        assert label == "PKB"
+
+        # 2. Tab komparasi tidak boleh menduplikasi omzet menjadi 300 juta
+        komparasi = susun_tab_komparasi_divisi(domain_results, "perbandingan servis terhadap penjualan 2024")
+        assert komparasi is not None
+        svc_row = next(r for r in komparasi["rows"] if r[0] == "Jasa Servis Bengkel")
+        assert svc_row[1] == 1090
+        assert svc_row[2] == 150_000_000  # Persis 150 Juta, bukan 300 Juta!
+
+    def test_multi_year_alignment_tab_komparasi(self):
+        """Ketika kueri mengembalikan data berbaris per tahun dan user menanyakan tahun 2024,
+        tab komparasi harus memilih tahun 2024 bukan menjumlahkan semua tahun historis."""
+        from app.services.fanout_engine import susun_tab_komparasi_divisi
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "total_pkb_servis", "grand_total_servis"],
+                "rows": [
+                    [2014, 39, 5_000_000],
+                    [2020, 500, 50_000_000],
+                    [2024, 1090, 150_000_000]
+                ],
+                "raw_records": [
+                    {"tahun": 2014, "total_pkb_servis": 39, "grand_total_servis": 5_000_000},
+                    {"tahun": 2020, "total_pkb_servis": 500, "grand_total_servis": 50_000_000},
+                    {"tahun": 2024, "total_pkb_servis": 1090, "grand_total_servis": 150_000_000}
+                ],
+                "row_count": 3
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "total_unit_terjual", "total_omzet_unit"],
+                "rows": [[2024, 952, 189_920_000_000]],
+                "raw_records": [{"tahun": 2024, "total_unit_terjual": 952, "total_omzet_unit": 189_920_000_000}],
+                "row_count": 1
+            }
+        ]
+        komparasi = susun_tab_komparasi_divisi(domain_results, "perbandingan servis terhadap penjualan tahun 2024")
+        assert komparasi is not None
+        svc_row = next(r for r in komparasi["rows"] if r[0] == "Jasa Servis Bengkel")
+        assert svc_row[1] == 1090  # Mengambil tahun 2024 (1090), BUKAN sum 39+500+1090=1629
+        assert svc_row[2] == 150_000_000
+
+    def test_free_service_note_with_sparepart_sales(self):
+        """Catatan subsidi Free Service ATPM harus tetap muncul jika jasa = 0,
+        bahkan ketika pelanggan membeli sparepart (sehingga omzet servis total > 0)."""
+        from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "jumlah_pkb_wo", "total_pendapatan_jasa", "total_sparepart", "grand_total_servis"],
+                "rows": [[2024, 1090, 0, 200_000_000, 200_000_000]],
+                "raw_records": [{
+                    "tahun": 2024,
+                    "jumlah_pkb_wo": 1090,
+                    "total_pendapatan_jasa": 0,
+                    "total_sparepart": 200_000_000,
+                    "grand_total_servis": 200_000_000
+                }],
+                "row_count": 1
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "total_unit_terjual", "total_omzet_unit"],
+                "rows": [[2024, 952, 189_920_000_000]],
+                "raw_records": [{"tahun": 2024, "total_unit_terjual": 952, "total_omzet_unit": 189_920_000_000}],
+                "row_count": 1
+            }
+        ]
+        summary = susun_ringkasan_eksekutif_multi(domain_results, "perbandingan servis terhadap penjualan tahun 2024")
+        assert "Rasio Jasa Servis Bengkel terhadap Unit Kendaraan tercatat sebesar 1,14x" in summary
+        assert "Catatan: Volume servis mencakup program Free Service / Paket Hemat dengan subsidi ATPM." in summary
+
+    def test_word_boundary_domain_order_prevents_false_substring_match(self):
+        """Kata 'showroom' atau 'two' tidak boleh memicu term 'wo' untuk domain servis."""
+        from app.services.fanout_engine import _tentukan_urutan_domain_dalam_pertanyaan
+        d_svc = {"title": "Jasa Servis Bengkel", "id": "sub_servis"}
+        d_unit = {"title": "Unit Kendaraan", "id": "sub_mobil"}
+        # 'showroom' memuat substring 'wo' (sh-ow-room tidak, tapi misal 'network' atau kata dengan 'wo')
+        # Di sini 'penjualan mobil' disebut pertama, kata dengan 'wo' di akhir
+        item_1, item_2 = _tentukan_urutan_domain_dalam_pertanyaan(d_svc, d_unit, "penjualan unit mobil dua pintu di wonosobo")
+        assert item_1["title"] == "Unit Kendaraan"
+        assert item_2["title"] == "Jasa Servis Bengkel"
+
+
+class TestLayer1TimeSeriesPresenterAlignment:
+    """Verifikasi Layer 1: Time-Series Breakdown Detection & Presenter Aggregation."""
+
+    def test_detection_time_series_breakdown(self):
+        """Deteksi time series aktif bila terdapat kolom periode/bulan dan baris > 1."""
+        from app.services.fanout_engine import _is_time_series_breakdown
+        # Kolom bulanan -> time-series
+        cols_ts = ["tahun", "bulan", "jumlah_pkb_wo", "grand_total_servis"]
+        rows_ts = [{"tahun": 2024, "bulan": i, "jumlah_pkb_wo": 90, "grand_total_servis": 70_000_000} for i in range(1, 13)]
+        assert _is_time_series_breakdown(cols_ts, rows_ts) is True
+
+        # Kolom kuartal/minggu/periode
+        assert _is_time_series_breakdown(["periode", "volume", "omzet"], [{"periode": "Q1"}, {"periode": "Q2"}]) is True
+        assert _is_time_series_breakdown(["minggu", "volume", "omzet"], [{"minggu": 1}, {"minggu": 2}]) is True
+
+        # Multi-year tahunan (bukan time-series breakdown bulanan/mingguan)
+        cols_yearly = ["tahun", "total_pkb_servis"]
+        rows_yearly = [{"tahun": 2020, "total_pkb_servis": 500}, {"tahun": 2024, "total_pkb_servis": 1090}]
+        assert _is_time_series_breakdown(cols_yearly, rows_yearly) is False
+
+        # Single row -> bukan breakdown
+        assert _is_time_series_breakdown(cols_ts, [rows_ts[0]]) is False
+
+    def test_agregasi_baris_time_series_servis_dan_penjualan(self):
+        """Memastikan agregasi menjumlahkan seluruh 12 bulan dan menyaring target tahun 2024."""
+        from app.services.fanout_engine import _agregasi_baris_time_series
+        # 12 baris servis 2024
+        rows_svc = [
+            {"tahun": 2024, "bulan": i, "jumlah_pkb_wo": 90 if i < 12 else 100, "grand_total_servis": 70_000_000 if i < 12 else 103_950_000}
+            for i in range(1, 13)
+        ]
+        # Total volume: 11 * 90 + 100 = 1090 PKB
+        # Total omzet: 11 * 70_000_000 + 103_950_000 = 873_950_000 (Rp 873,95 Juta)
+        cols_svc = ["tahun", "bulan", "jumlah_pkb_wo", "grand_total_servis"]
+        agg_svc = _agregasi_baris_time_series(rows_svc, cols_svc, "perbandingan service 20000km terhadap penjualan tahun 2024")
+        assert agg_svc["jumlah_pkb_wo"] == 1090
+        assert agg_svc["grand_total_servis"] == 873_950_000
+
+        # 12 baris penjualan mobil 2024
+        rows_unit = [
+            {"tahun": 2024, "bulan": i, "jumlah_unit": 79 if i < 12 else 83, "omzet": 15_500_000_000 if i < 12 else 19_420_000_000}
+            for i in range(1, 13)
+        ]
+        # Total volume: 11 * 79 + 83 = 952 unit
+        # Total omzet: 11 * 15.5M + 19.42M = 189_920_000_000 (Rp 189,92 Miliar)
+        cols_unit = ["tahun", "bulan", "jumlah_unit", "omzet"]
+        agg_unit = _agregasi_baris_time_series(rows_unit, cols_unit, "perbandingan service 20000km terhadap penjualan tahun 2024")
+        assert agg_unit["jumlah_unit"] == 952
+        assert agg_unit["omzet"] == 189_920_000_000
+
+    def test_susun_ringkasan_eksekutif_multi_time_series_alignment(self):
+        """Memastikan narasi ringkasan eksekutif merangkum 1.090 PKB servis, Rp 873,95 Juta, 952 unit mobil, Rp 189,92 Miliar, rasio 1,14x."""
+        from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
+        rows_svc = [
+            {"tahun": 2024, "bulan": i, "jumlah_pkb_wo": 90 if i < 12 else 100, "grand_total_servis": 70_000_000 if i < 12 else 103_950_000, "total_pendapatan_jasa": 0}
+            for i in range(1, 13)
+        ]
+        rows_unit = [
+            {"tahun": 2024, "bulan": i, "jumlah_unit": 79 if i < 12 else 83, "omzet": 15_500_000_000 if i < 12 else 19_420_000_000}
+            for i in range(1, 13)
+        ]
+        domain_results = [
+            {
+                "id": "sub_servis",
+                "title": "Jasa Servis Bengkel",
+                "columns": ["tahun", "bulan", "jumlah_pkb_wo", "grand_total_servis", "total_pendapatan_jasa"],
+                "raw_records": rows_svc,
+                "rows": [[r["tahun"], r["bulan"], r["jumlah_pkb_wo"], r["grand_total_servis"], r["total_pendapatan_jasa"]] for r in rows_svc],
+                "row_count": len(rows_svc)
+            },
+            {
+                "id": "sub_mobil",
+                "title": "Unit Kendaraan",
+                "columns": ["tahun", "bulan", "jumlah_unit", "omzet"],
+                "raw_records": rows_unit,
+                "rows": [[r["tahun"], r["bulan"], r["jumlah_unit"], r["omzet"]] for r in rows_unit],
+                "row_count": len(rows_unit)
+            }
+        ]
+        question = "Apakah data perbandingan service 20000km terhadap penjualan mobil tahun 2024 sudah benar?"
+        summary = susun_ringkasan_eksekutif_multi(domain_results, question)
+
+        # Cek angka volume & nominal teragregasi penuh
+        assert "1.090 PKB servis" in summary
+        assert "Rp 873,95 Juta" in summary
+        assert "952 unit mobil" in summary
+        assert "Rp 189,92 Miliar" in summary
+        # Cek rasio volume 1.090 / 952 = 1,14x
+        assert "1,14x" in summary
+        # Tidak boleh menyebut 12 baris sebagai "12 transaksi"
+        assert "12 transaksi" not in summary
+        # Tidak boleh hanya mengambil baris bulan 12 (100 PKB / 83 unit)
+        assert "100 PKB" not in summary
+        assert "83 unit" not in summary
+
+
+class TestLayer2VerificationIntentFilter:
+    """Verifikasi Layer 2: Deteksi Pertanyaan Verifikasi & Penolakan Fan-Out."""
+
+    def test_is_verification_question_patterns(self):
+        """Mendeteksi berbagai variasi pertanyaan verifikasi data."""
+        from app.services.fanout_engine import _is_verification_question
+        assert _is_verification_question("Apakah data perbandingan service 20000km terhadap penjualan tahun 2024 sudah benar?") is True
+        assert _is_verification_question("loh saya tanya bener ini datanya?") is True
+        assert _is_verification_question("apakah datanya sudah benar?") is True
+        assert _is_verification_question("bener ini datanya?") is True
+        assert _is_verification_question("apakah data ini valid?") is True
+        assert _is_verification_question("bener ga angkanya?") is True
+
+        # Pertanyaan operasional biasa tidak boleh dianggap verifikasi
+        assert _is_verification_question("tampilkan 5 mobil terlaris dan 5 pelanggan teratas") is False
+        assert _is_verification_question("berapa total penjualan tahun 2025?") is False
+        assert _is_verification_question("bandingkan servis vs penjualan tahun 2024") is False
+
+        # Variasi bahasa percakapan Indonesia (beneran, yakin, inversi)
+        assert _is_verification_question("beneran datanya?") is True
+        assert _is_verification_question("beneran nih datanya?") is True
+        assert _is_verification_question("kamu yakin ini bener?") is True
+        assert _is_verification_question("yakin ini benar?") is True
+        assert _is_verification_question("ini bener datanya?") is True
+
+    def test_fanout_and_multiquery_rejected_on_verification(self):
+        """Pertanyaan verifikasi tidak boleh memicu dekomposisi multi-tab atau fan-out SQL."""
+        from app.services.fanout_engine import cek_apakah_minta_multi_query, cek_apakah_perlu_fanout, cek_apakah_minta_rincian_terpisah
+        q_verif = "Apakah data perbandingan service 20000km terhadap penjualan tahun 2024 sudah benar?"
+        assert cek_apakah_minta_multi_query(q_verif) is None
+        assert cek_apakah_perlu_fanout(q_verif) is None
+        assert cek_apakah_minta_rincian_terpisah(q_verif) is None
+
+    def test_agregasi_baris_time_series_uppercase_and_mixed_keys(self):
+        """Memastikan agregasi time-series tahan terhadap kolom/kunci huruf kapital/TitleCase."""
+        from app.services.fanout_engine import _agregasi_baris_time_series
+        rows_uppercase = [
+            {"Bulan": i, "Jumlah_PKB_WO": 100, "Grand_Total_Servis": 50_000_000.0}
+            for i in range(1, 13)
+        ]
+        cols = ["Bulan", "Jumlah_PKB_WO", "Grand_Total_Servis"]
+        agg = _agregasi_baris_time_series(rows_uppercase, cols, "perbandingan service 2024")
+        assert agg["jumlah_pkb_wo"] == 1200
+        assert agg["grand_total_servis"] == 600_000_000.0
+
+    def test_susun_tab_komparasi_divisi_uppercase_and_list_tuples(self):
+        """Memastikan tab komparasi menangani dictionary uppercase dan baris list/tuple dengan jasa."""
+        from app.services.fanout_engine import susun_tab_komparasi_divisi
+        domain_results = [
+            {
+                "id": "servis",
+                "title": "Servis Bengkel",
+                "columns": ["bulan", "jumlah_pkb_wo", "total_pendapatan_jasa", "grand_total_servis"],
+                "rows": [[i, 100, 1_000_000.0, 50_000_000.0] for i in range(1, 13)],
+                "row_count": 12,
+            },
+            {
+                "id": "penjualan",
+                "title": "Penjualan Unit",
+                "columns": ["Bulan", "Jumlah_Unit", "Omzet"],
+                "rows": [{"Bulan": i, "Jumlah_Unit": 80, "Omzet": 15_000_000_000.0} for i in range(1, 13)],
+                "row_count": 12,
+            }
+        ]
+        res = susun_tab_komparasi_divisi(domain_results, "komparasi servis vs unit 2024")
+        assert res is not None
+        assert res["rows"][0][1] == 1200
+        assert res["rows"][0][2] == 600_000_000.0
+        assert res["rows"][1][1] == 960
+        assert res["rows"][1][2] == 180_000_000_000.0
+        assert res["metrics"]["jasa_1"] == 12_000_000.0
+
+    def test_universal_sanitasi_kueri_kilometer_all_intervals(self):
+        """Memastikan sanitasi kilometer bekerja universal untuk 10K, 20K, 30K, 40K, 50K dan lolos AST verifier."""
+        from app.services.fanout_engine import sanitasi_kueri_kilometer
+        from app.services.sql_guard import verify_sql
+
+        schema = {
+            "tables": {
+                "srvt_wodetail": {
+                    "columns": [{"name": "nomor_wo"}, {"name": "nama_tasklist"}]
+                }
+            }
+        }
+        test_cases = [
+            ("10", ["110", "210", "100"]),
+            ("20", ["120", "220"]),
+            ("30", ["130", "230"]),
+            ("40", ["140", "240"]),
+            ("50", ["150", "250"]),
+        ]
+        for km, negs in test_cases:
+            raw_sql = f"SELECT nomor_wo FROM srvt_wodetail d WHERE (d.nama_tasklist ILIKE '%{km}.000%' OR d.nama_tasklist ILIKE '%{km}K%')"
+            clean_sql = sanitasi_kueri_kilometer(raw_sql)
+            for neg in negs:
+                assert f"NOT ILIKE '%{neg}%'" in clean_sql, f"KM {km} should negate {neg}"
+            # Pastikan lolos verifier AST Gate #1-#4
+            v_res = verify_sql(clean_sql, schema_config=schema)
+            assert v_res["ok"] is True, f"Verifier failed for KM {km}: {v_res.get('reason')}"
+
+    def test_universal_sanitasi_kueri_kilometer_single_pattern(self):
+        """Memastikan pola tunggal ILIKE '%20K%' tanpa OR juga terlindungi."""
+        from app.services.fanout_engine import sanitasi_kueri_kilometer
+        raw_sql = "SELECT nomor_wo FROM srvt_wodetail d WHERE d.nama_tasklist ILIKE '%20K%'"
+        clean_sql = sanitasi_kueri_kilometer(raw_sql)
+        assert "NOT ILIKE '%120%'" in clean_sql
+        assert "NOT ILIKE '%220%'" in clean_sql
+        assert "% 20K%" in clean_sql
+

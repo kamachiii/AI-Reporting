@@ -69,11 +69,19 @@ export default function AIConfigTab() {
         const next = { ...prev };
         configList.forEach(c => {
           if (result[String(c.id)]) next[c.id] = result[String(c.id)].status;
+          else if (!next[c.id] || next[c.id] === 'checking') next[c.id] = 'unknown';
         });
         return next;
       });
     } catch {
-      // diam: biarkan status lama bertahan
+      // batch gagal (mis. provider mati): tandai unknown agar tidak macet di "Menguji…"
+      setStatusMap(prev => {
+        const next = { ...prev };
+        configList.forEach(c => {
+          if (!next[c.id] || next[c.id] === 'checking') next[c.id] = 'unknown';
+        });
+        return next;
+      });
     }
   };
 
@@ -287,6 +295,10 @@ export default function AIConfigTab() {
                     <td className="p-3">
                       {(statusMap[c.id] === 'loading' || statusMap[c.id] === 'checking') ? (
                         <span className="text-muted text-xs animate-pulse">Menguji…</span>
+                      ) : statusMap[c.id] === 'unknown' ? (
+                        <span className="text-muted text-xs" title="Tes massal gagal — klik ikon uji untuk mencoba lagi">
+                          Belum diuji
+                        </span>
                       ) : statusMap[c.id] === 'connected' ? (
                         <span className="inline-flex items-center text-success text-xs">
                           <CheckCircle size={14} className="mr-1" /> Connected

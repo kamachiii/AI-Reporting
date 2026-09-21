@@ -15,6 +15,7 @@ import logging
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, decrypt_credential
 from app.services.chat_pipeline import tulis_audit
+from app.services.admin_audit import audit_admin
 from app.services.eval_runner import ambil_run_terakhir, status_gate
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
 
 
 @router.post("/tenants")
+@audit_admin("tenant-create", target="payload.branch_code", branch="payload.branch_code")
 async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admin_role)):
     """Hubungkan cabang ke database registry (pilih dari dropdown)."""
     try:
@@ -159,6 +161,7 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admi
 
 
 @router.put("/tenants/{branch_code}")
+@audit_admin("tenant-update", target="branch_code", branch="branch_code")
 async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = Depends(require_admin_role)):
     """Ganti database yang ditunjuk cabang."""
     try:
@@ -211,6 +214,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
 
 
 @router.delete("/tenants/{branch_code}")
+@audit_admin("tenant-delete", target="branch_code", branch="branch_code")
 async def delete_tenant(branch_code: str, user: dict = Depends(require_admin_role)):
     """Putuskan koneksi database dari cabang (tenant dihapus; registry tetap)."""
     try:
@@ -227,6 +231,7 @@ async def delete_tenant(branch_code: str, user: dict = Depends(require_admin_rol
 
 
 @router.post("/tenants/{branch_code}/test-connection")
+@audit_admin("tenant-test-connection", target="branch_code", branch="branch_code")
 async def test_tenant_connection(branch_code: str, user: dict = Depends(require_admin_role)):
     """Tes koneksi nyata database milik cabang (via registry)."""
     try:
@@ -253,6 +258,7 @@ async def test_tenant_connection(branch_code: str, user: dict = Depends(require_
 
 
 @router.post("/tenants/{branch_code}/refresh-schema")
+@audit_admin("tenant-refresh-schema", target="branch_code", branch="branch_code")
 async def refresh_tenant_schema(branch_code: str, user: dict = Depends(require_admin_role)):
     """Introspeksi ulang skema DB tenant & simpan ke schema_config_json (F1.2).
 

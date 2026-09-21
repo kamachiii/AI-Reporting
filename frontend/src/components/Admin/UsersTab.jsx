@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import {
   Plus, Search, Loader2, Trash2, Pencil,
-  ToggleRight, ToggleLeft, X
+  ToggleRight, ToggleLeft, X, Users, ShieldCheck
 } from 'lucide-react';
 import PaginationBar from './common/PaginationBar';
 import EmptyState from './common/EmptyState';
@@ -13,18 +14,46 @@ import SkeletonTable from './common/SkeletonTable';
 import SortIcon from './common/SortIcon';
 import UserModal from './users/UserModal';
 import RolesTab from './RolesTab';
+import { ROLE_METADATA } from './roles/roleConstants';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 
 const PAGE_SIZE = 10;
 
+const SUB_TABS = [
+  { id: 'users', label: 'Akun Pengguna', icon: Users },
+  { id: 'roles', label: 'Izin Role Bisnis (RBAC)', icon: ShieldCheck },
+];
+
 export default function UsersTab() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSubTab = searchParams.get('subtab') === 'roles' ? 'roles' : 'users';
+
+  const handleSubTabChange = (tab) => {
+    setSearchTerm('');
+    setPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === 'roles') {
+        next.set('subtab', 'roles');
+      } else {
+        next.delete('subtab');
+      }
+      return next;
+    }, { replace: true });
+  };
   const [users, setUsers] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [page, setPage] = useState(1);
+  const [prevSearch, setPrevSearch] = useState(debouncedSearch);
+
+  if (prevSearch !== debouncedSearch) {
+    setPrevSearch(debouncedSearch);
+    setPage(1);
+  }
 
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -32,21 +61,7 @@ export default function UsersTab() {
   const [processingId, setProcessingId] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  // Esc menutup modal/dialog; "/" fokus pencarian
-  useAdminShortcuts({
-    onEscape: () => {
-      if (confirmState) setConfirmState(null);
-      else if (showUserModal) setShowUserModal(false);
-    },
-    isBusy: !!processingId || saving,
-    searchInputId: 'user-search',
-  });
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       const [usersData, branchesData] = await Promise.all([
@@ -60,16 +75,46 @@ export default function UsersTab() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.getUsers(), api.getBranches()])
+      .then(([usersData, branchesData]) => {
+        if (!active) return;
+        setUsers(usersData || []);
+        setBranches(branchesData || []);
+      })
+      .catch(() => {
+        if (!active) return;
+        notify.error('Gagal memuat data user');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Esc menutup modal/dialog; "/" fokus pencarian
+  useAdminShortcuts({
+    onEscape: () => {
+      if (confirmState) setConfirmState(null);
+      else if (showUserModal) setShowUserModal(false);
+    },
+    isBusy: !!processingId || saving,
+    searchInputId: activeSubTab === 'users' ? 'user-search' : 'role-search',
+  });
 
   const filteredUsers = useMemo(() => {
     if (!debouncedSearch) return users;
     const lower = debouncedSearch.toLowerCase();
     return users.filter((u) =>
-      u.username.toLowerCase().includes(lower) ||
+      (u.username || '').toLowerCase().includes(lower) ||
       (u.email || '').toLowerCase().includes(lower) ||
-      u.role.toLowerCase().includes(lower) ||
-      (u.branches || []).some((b) => b.toLowerCase().includes(lower))
+      (u.role || '').toLowerCase().includes(lower) ||
+      (u.branches || []).some((b) => (b || '').toLowerCase().includes(lower))
     );
   }, [users, debouncedSearch]);
 
@@ -108,15 +153,11 @@ export default function UsersTab() {
   }, [filteredUsers, sortConfig]);
 
   const totalPages = Math.max(1, Math.ceil(sortedUsers.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
   const paginatedUsers = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
+    const start = (safePage - 1) * PAGE_SIZE;
     return sortedUsers.slice(start, start + PAGE_SIZE);
-  }, [sortedUsers, page]);
-
-  useEffect(() => setPage(1), [debouncedSearch]);
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  }, [sortedUsers, safePage]);
 
   const handleSaveUser = async (payload) => {
     setSaving(true);
@@ -184,36 +225,72 @@ export default function UsersTab() {
     });
   };
 
-  if (loading) return <SkeletonTable rows={4} columns={4} />;
-
   return (
     <div className="space-y-6">
-      {/* Search + Add */}
-<div className="flex items-center gap-4 flex-wrap">
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} />
-          <input
-            id="user-search"
-            type="text"
-            placeholder="Cari username, email, role...  ( / )"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 border border-hairline rounded-md bg-canvas text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
-          {searchTerm && (
-            <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
-              <X size={14} />
-            </button>
-          )}
+      {/* Sub-tab Navigasi Standar Admin (Seragam dengan KnowledgeBaseTab & AuditLogTab) */}
+      <div className="flex items-center gap-2">
+        <div className="flex items-center bg-surface-soft p-0.5 rounded-lg border border-hairline overflow-x-auto max-w-full">
+          {SUB_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSubTabChange(tab.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
+                  isActive
+                    ? 'bg-primary text-on-primary shadow-xs'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <Icon size={14} aria-hidden="true" />
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
-
-        <button
-          onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-          className="ml-auto flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active shadow-sm whitespace-nowrap"
-        >
-          <Plus size={16} /> Tambah User
-        </button>
       </div>
+
+      {activeSubTab === 'roles' ? (
+        <RolesTab />
+      ) : loading ? (
+        <SkeletonTable rows={4} columns={4} />
+      ) : (
+        <>
+          {/* Toolbar Akun Pengguna: search di kiri, aksi di kanan */}
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
+              <input
+                id="user-search"
+                type="text"
+                placeholder="Cari username, email, role…  ( / )"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 border border-hairline rounded-md bg-canvas text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Bersihkan pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink cursor-pointer"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => { setEditingUser(null); setShowUserModal(true); }}
+              className="flex items-center gap-2 px-3.5 py-2 bg-primary text-white rounded-md text-xs font-medium hover:bg-primary-active whitespace-nowrap cursor-pointer shadow-xs transition-colors"
+            >
+              <Plus size={14} aria-hidden="true" /> Tambah User
+            </button>
+          </div>
 
       {filteredUsers.length === 0 ? (
         <EmptyState
@@ -261,11 +338,18 @@ export default function UsersTab() {
                     <td className="p-3 font-medium text-sm">{u.username}</td>
                     <td className="p-3 text-body text-sm">{u.email || '-'}</td>
                     <td className="p-3">
-                      <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-                        u.role === 'admin' ? 'bg-primary/10 text-primary' : 'bg-surface-soft text-muted'
-                      }`}>
-                        {u.role}
-                      </span>
+                      {(() => {
+                        const meta = ROLE_METADATA[u.role];
+                        const label = meta?.title || (u.role === 'admin' ? 'Administrator' : u.role === 'user' ? 'Staff / User' : u.role);
+                        const badgeStyle = u.role === 'admin' || u.role === 'direksi'
+                          ? 'bg-primary/10 text-primary border border-primary/20'
+                          : 'bg-surface-soft text-body-strong border border-hairline';
+                        return (
+                          <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${badgeStyle}`}>
+                            {label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-3">
                       {(u.branches || []).length === 0 ? (
@@ -313,8 +397,10 @@ export default function UsersTab() {
               </tbody>
             </table>
           </div>
-          <PaginationBar page={page} totalPages={totalPages} onChange={setPage} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} />
+          <PaginationBar page={safePage} totalPages={totalPages} onChange={setPage} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} />
         </div>
+      )}
+        </>
       )}
 
       {/* Modal create/edit */}
@@ -342,12 +428,6 @@ export default function UsersTab() {
           isLoading={!!processingId}
         />
       )}
-
-      {/* Izin tabel & kolom per role bisnis (Fase C RBAC) */}
-      <div className="mt-8">
-        <h3 className="font-serif text-base text-ink mb-2">Izin Role Bisnis</h3>
-        <RolesTab />
-      </div>
     </div>
   );
 }

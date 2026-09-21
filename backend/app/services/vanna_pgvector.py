@@ -12,6 +12,7 @@ Mendukung:
 """
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -213,16 +214,37 @@ async def latih_pertanyaan_sql(
 
 
 async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
-    """Migrasi/sinkronisasi isi tabel global_knowledge_base ke tenant_vector_kb (batch)."""
-    # Ambil item yang belum ada di tenant_vector_kb
+    """Migrasi/sinkronisasi isi tabel global_knowledge_base ke tenant_vector_kb (batch).
+    
+    Menjamin idempotensi dan imunisasi:
+    - Entri lama diganti jika konten/SQL berubah (tidak menumpuk karena beda hash MD5).
+    - Entri yatim (orphaned) yang sudah dihapus dari global_knowledge_base dibersihkan.
+    """
+    # Bersihkan entri vektor yatim yang referensi global_kb_id-nya sudah terhapus
+    await core_pool.execute("""
+        DELETE FROM tenant_vector_kb 
+        WHERE branch_code = 'GLOBAL' 
+          AND (metadata->>'global_kb_id') IS NOT NULL
+          AND (metadata->>'global_kb_id') NOT IN (SELECT id::text FROM global_knowledge_base)
+    """)
+
+    # Ambil item yang belum ada atau kontennya telah berubah di global_knowledge_base
     rows = await core_pool.fetch("""
-        SELECT g.id, g.content, g.kind, g.question, g.sql_example
+        SELECT g.id, g.content, g.kind, g.question, g.sql_example, t.id AS existing_vector_id
         FROM global_knowledge_base g
         LEFT JOIN tenant_vector_kb t 
           ON t.branch_code = 'GLOBAL' 
-         AND t.item_type = CASE WHEN g.kind = 'example' THEN 'sql_example' ELSE 'ddl' END
-         AND md5(t.content) = md5(COALESCE(g.sql_example, g.content))
-        WHERE t.id IS NULL
+         AND (
+             t.metadata->>'global_kb_id' = g.id::text
+             OR (
+                 t.item_type = CASE WHEN g.kind = 'example' THEN 'sql_example' ELSE 'ddl' END
+                 AND (
+                     md5(t.content) = md5(COALESCE(g.sql_example, g.content))
+                     OR (g.kind = 'example' AND t.metadata->>'question' = g.question)
+                 )
+             )
+         )
+        WHERE t.id IS NULL OR md5(t.content) != md5(COALESCE(g.sql_example, g.content))
         ORDER BY g.id ASC
     """)
     
@@ -244,21 +266,32 @@ async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
                 item_type = "sql_example"
                 content = r["sql_example"].strip()
                 embed_text = f"Question: {r['question']}\nSQL: {content}"
-                metadata = {"question": r["question"]}
+                metadata = {"question": r["question"], "global_kb_id": r["id"]}
             else:
                 item_type = "ddl"
                 content = r["content"].strip()
                 embed_text = content
-                metadata = {"kind": r["kind"]}
+                metadata = {"kind": r["kind"], "global_kb_id": r["id"]}
 
             texts_to_embed.append(embed_text)
-            payloads.append((item_type, content, metadata))
+            payloads.append((r["id"], r["existing_vector_id"], item_type, content, metadata))
 
         # Encode batch
         vecs = await asyncio.to_thread(lambda: model.encode(texts_to_embed, batch_size=batch_size).tolist())
 
-        # Simpan batch ke database
-        for (item_type, content, meta), vec in zip(payloads, vecs):
+        # Simpan batch ke database: bersihkan versi lama dari ID yang sama sebelum simpan baru
+        for (gid, existing_vid, item_type, content, meta), vec in zip(payloads, vecs):
+            if existing_vid:
+                await core_pool.execute("DELETE FROM tenant_vector_kb WHERE id = $1", existing_vid)
+            await core_pool.execute(
+                "DELETE FROM tenant_vector_kb WHERE branch_code = 'GLOBAL' AND metadata->>'global_kb_id' = $1",
+                str(gid)
+            )
+            if item_type == "sql_example" and "question" in meta:
+                await core_pool.execute(
+                    "DELETE FROM tenant_vector_kb WHERE branch_code = 'GLOBAL' AND item_type = 'sql_example' AND metadata->>'question' = $1",
+                    meta["question"]
+                )
             await simpan_vektor_item(
                 core_pool,
                 branch_code="GLOBAL",
@@ -275,8 +308,18 @@ async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
 
 
 async def injeksi_thesaurus_ke_pgvector(core_pool, embedding_provider: str = "local") -> int:
-    """Vektorisasi seluruh aturan kamus semantik domain otomotif ke tenant_vector_kb."""
+    """Vektorisasi seluruh aturan kamus semantik domain otomotif ke tenant_vector_kb.
+    
+    Imunisasi: Selalu bersihkan aturan lama domain_thesaurus GLOBAL sebelum reinjeksi
+    agar aturan usang/beracun tidak menumpuk akibat perbedaan hash MD5.
+    """
     entries = ambil_semua_aturan_thesaurus()
+    # Bersihkan entri thesaurus lama agar aturan yang telah dimodifikasi tidak menumpuk
+    del_res = core_pool.execute(
+        "DELETE FROM tenant_vector_kb WHERE branch_code = 'GLOBAL' AND item_type = 'domain_thesaurus'"
+    )
+    if inspect.isawaitable(del_res):
+        await del_res
     count = 0
     for entry in entries:
         vec = await hitung_embedding(entry["content"], provider=embedding_provider)

@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 test('toolbar order X positions', async ({ page }) => {
   await page.goto('http://localhost:5173/');
   await page.waitForTimeout(600);
-  await page.getByPlaceholder(/john/i).fill('admin');
-  await page.getByPlaceholder(/••|pass/i).fill('admin123');
+  await page.locator('input[type="text"], input:not([type])').first().fill('admin');
+  await page.locator('input[type="password"]').fill('admin123');
   await page.getByRole('button', { name: /masuk/i }).click();
   await page.waitForTimeout(1500);
   await page.goto('http://localhost:5173/admin/database-tenant');

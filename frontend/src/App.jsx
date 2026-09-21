@@ -66,11 +66,15 @@ function App() {
         </Routes>
       ) : (
         <Routes>
-          <Route path="*" element={
+          <Route path="/" element={<Navigate to="/chat" replace />} />
+          <Route path="/chat" element={
             <ErrorBoundary>
-              <UserWorkspace user={user} onLogout={handleLogout} />
+              <UserWorkspace user={user} onLogout={handleLogout} view="chat" />
             </ErrorBoundary>
           } />
+          {/* Dashboard disembunyikan sementara -> alihkan ke /chat */}
+          <Route path="/dashboard" element={<Navigate to="/chat" replace />} />
+          <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
       )}
     </MotionConfig>

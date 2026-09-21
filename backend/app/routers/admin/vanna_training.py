@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
+from app.services.admin_audit import audit_admin
 from app.services.vanna_pgvector import (
     cari_konteks_pgvector,
     injeksi_thesaurus_ke_pgvector,
@@ -25,6 +26,7 @@ class TrainSqlRequest(BaseModel):
 
 
 @router.post("/train")
+@audit_admin("vanna-train", target="payload.branch_code", branch="payload.branch_code")
 async def admin_vanna_train(
     payload: TrainSqlRequest,
     admin: dict = Depends(require_admin_role)
@@ -45,6 +47,7 @@ async def admin_vanna_train(
 
 
 @router.post("/sync-global")
+@audit_admin("vanna-sync-global")
 async def admin_vanna_sync_global(
     admin: dict = Depends(require_admin_role)
 ):
@@ -61,6 +64,7 @@ async def admin_vanna_sync_global(
 
 
 @router.post("/sync-thesaurus")
+@audit_admin("vanna-sync-thesaurus")
 async def admin_vanna_sync_thesaurus(
     admin: dict = Depends(require_admin_role)
 ):
@@ -102,6 +106,7 @@ async def admin_vanna_items(
 
 
 @router.delete("/items/{item_id}")
+@audit_admin("vanna-item-delete", target="item_id")
 async def admin_vanna_delete_item(
     item_id: int,
     admin: dict = Depends(require_admin_role)

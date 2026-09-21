@@ -398,13 +398,29 @@ def lingkungan(monkeypatch):
     app.dependency_overrides.clear()
 
 
-def _post(client, question="omzet bulan ini", branch="JKT_01"):
+def _post(client, question="omzet bulan ini", branch="JKT_01", headers=None):
     return client.post("/chat/query", json={"question": question,
-                                            "branch_code": branch})
+                                            "branch_code": branch},
+                       headers=headers)
 
 
 @pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestChatQueryTier1:
+    def test_raw_sql_masked_for_browser_network_tab(self, lingkungan):
+        lingkungan.core.seed_config_global()
+        headers = {
+            "Origin": "http://localhost:5173",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0"
+        }
+        resp = _post(lingkungan.client, headers=headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["sql"] == "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
+        # Audit logs di backend tetap mencatat query asli tanpa dimasking
+        audit = lingkungan.core.audit_logs
+        assert len(audit) >= 1
+        assert "SELECT" in audit[0]["generated_sql"]
+
     def test_sukses_tier1(self, lingkungan):
         lingkungan.core.seed_config_global()
         resp = _post(lingkungan.client)

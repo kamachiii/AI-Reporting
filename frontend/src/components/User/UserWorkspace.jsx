@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   Loader2, LogOut, Send, Bot, RotateCcw,
-  PanelLeftOpen, MessageSquarePlus,
+  PanelLeftOpen, MessageSquareText,
   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
   TrendingUp, Compass,
 } from 'lucide-react';
@@ -11,11 +12,21 @@ import {
 import AssistantAnswerCard from './AssistantAnswerCard';
 import ClarificationCard from './ClarificationCard';
 import ChatHistorySidebar from './ChatHistorySidebar';
+import DashboardTab from './Dashboard/DashboardTab';
 import { api } from '../../services/api';
 
 // Cabang aktif = penugasan PERTAMA user (App.jsx: user.allowed_branches =
 // list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
 const cabangPertama = (u) => (u?.allowed_branches || [])[0] || null;
+
+// Tampilan utama workspace via URL (/chat, /dashboard): filter divisi
+// Semua/Unit/Bengkel ada di dalam halaman dashboard, seperti sheet Excel.
+// Dashboard DISEMBUNYIKAN sementara (owner minta fokus perbaiki chat dulu) —
+// kodenya utuh di ./Dashboard/, aktifkan lagi dengan odkomen baris dashboard.
+const VIEWS = [
+  { id: 'chat', label: 'Chat Analitik', path: '/chat', icon: MessageSquareText },
+  // { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+];
 
 // Rekomendasi kueri analitik awal (Executive Command Deck)
 const PROMPT_SUGGESTIONS = [
@@ -158,7 +169,7 @@ function pesanDariHistory(m, idx, allMsgs = []) {
  * Indikator berpikir cerdas AI selama menunggu respons.
  * Gaya editorial, tenang, berkelas tanpa checklist eksekusi database kaku.
  */
-function ThinkingIndicator() {
+function ThinkingIndicator({ teks }) {
   return (
     <div className="flex items-center gap-3 py-1 px-1.5 text-xs select-none" aria-live="polite">
       <div className="flex items-center gap-1.5">
@@ -166,7 +177,7 @@ function ThinkingIndicator() {
         <span className="w-2 h-2 rounded-full bg-primary/60 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.2s' }} />
         <span className="w-2 h-2 rounded-full bg-primary/40 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.4s' }} />
       </div>
-      <span className="text-body font-sans text-xs">Menganalisis pertanyaan dan menyiapkan jawaban…</span>
+      <span className="text-body font-sans text-xs">{teks || 'Menganalisis pertanyaan dan menyiapkan jawaban…'}</span>
     </div>
   );
 }
@@ -223,7 +234,7 @@ function MessageBubble({
 
       {message.status === 'processing' ? (
         <div className="bg-canvas border border-hairline rounded-lg p-3 shadow-2xs max-w-sm">
-          <ThinkingIndicator />
+          <ThinkingIndicator teks={message.tahap} />
         </div>
       ) : message.status === 'error' ? (
         <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-2xs text-xs text-rose-900 leading-relaxed space-y-2">
@@ -272,8 +283,10 @@ function MessageBubble({
  * Halaman chat untuk role `user` — tersambung ke Chat API nyata (F4):
  * POST /chat/query + GET /chat/history + confirm/reject SQL memory.
  */
-export default function UserWorkspace({ user, onLogout }) {
+export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   const branchCode = cabangPertama(user);
+  const navigate = useNavigate();
+  const tampilan = view === 'dashboard' ? 'dashboard' : 'chat';
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -293,8 +306,9 @@ export default function UserWorkspace({ user, onLogout }) {
   }, []);
 
   useEffect(() => {
-    document.title = 'Chat · DMS AI Platform';
-  }, []);
+    const label = VIEWS.find((v) => v.id === tampilan)?.label || 'Chat';
+    document.title = `${label} · DMS AI Platform`;
+  }, [tampilan]);
 
   const loadConversations = useCallback(async (bCode) => {
     if (!bCode) return [];
@@ -432,7 +446,27 @@ export default function UserWorkspace({ user, onLogout }) {
     ]);
 
     try {
-      const answer = await api.askAssistant(branchCode, trimmed, activeConversationId);
+      // Streaming dulu (napas progresif); gagal stream non-galat -> fallback query biasa.
+      // Galat terstruktur dari stream dilempar langsung ke tampilan error.
+      let answer;
+      try {
+        answer = await api.askAssistantStream({
+          branchCode,
+          question: trimmed,
+          conversationId: activeConversationId,
+          onEvent: (ev) => {
+            if (ev.jenis === 'status' && ev.pesan) {
+              const teks = ev.pesan;
+              setMessages((prev) => prev.map((m) => (
+                m.id === assistantId ? { ...m, tahap: teks } : m
+              )));
+            }
+          },
+        });
+      } catch (eStream) {
+        if (eStream?.response) throw eStream;
+        answer = await api.askAssistant(branchCode, trimmed, activeConversationId);
+      }
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
           ? { ...m, status: 'done', answer, question: trimmed, createdAt: new Date().toISOString() }
@@ -501,16 +535,6 @@ export default function UserWorkspace({ user, onLogout }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleNewChat}
-              title="Mulai Sesi Chat Baru"
-              className="h-9 flex items-center gap-1.5 px-3 rounded-md bg-canvas hover:bg-surface-soft border border-hairline text-xs font-medium text-ink transition-colors shadow-2xs cursor-pointer"
-            >
-              <MessageSquarePlus size={14} className="text-primary" />
-              <span className="hidden sm:inline">Sesi Baru</span>
-            </button>
-
             {branchCode && (
               <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-card border border-hairline text-xs font-medium text-ink">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -536,8 +560,52 @@ export default function UserWorkspace({ user, onLogout }) {
         </div>
       </header>
 
-      {/* Main Container: Sidebar Riwayat (Kiri) + Area Chat (Kanan) */}
+      {/* Navigasi tampilan: tab garis-bawah editorial.
+          Disembunyikan otomatis bila cuma 1 tampilan (dashboard off) —
+          muncul lagi sendiri saat dashboard diaktifkan. */}
+      {VIEWS.length > 1 && (
+      <nav className="shrink-0 border-b border-hairline bg-canvas" aria-label="Navigasi workspace">
+        <div className="max-w-5xl mx-auto px-4 flex items-center gap-1">
+          {VIEWS.map((v) => {
+            const Icon = v.icon;
+            const aktif = tampilan === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => navigate(v.path)}
+                aria-current={aktif ? 'page' : undefined}
+                className={`relative flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
+                  aktif ? 'text-ink' : 'text-muted hover:text-ink'
+                }`}
+              >
+                <Icon size={15} className={aktif ? 'text-primary' : 'text-muted-soft'} />
+                {v.label}
+                {aktif && (
+                  <motion.span
+                    layoutId="workspace-nav-underline"
+                    className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary"
+                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+      )}
+
+      {/* Main Container: Sidebar Riwayat (Kiri) + Area Chat (Kanan) / Dashboard */}
       <div className="flex-1 flex overflow-hidden relative">
+        {tampilan !== 'chat' && (
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-5xl mx-auto px-4 py-6">
+              <DashboardTab branchCode={branchCode} />
+            </div>
+          </div>
+        )}
+        {tampilan === 'chat' && (
+          <>
         <AnimatePresence initial={false}>
           {sidebarOpen && (
             <ChatHistorySidebar
@@ -725,6 +793,8 @@ export default function UserWorkspace({ user, onLogout }) {
             </div>
           </footer>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

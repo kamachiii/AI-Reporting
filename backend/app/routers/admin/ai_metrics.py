@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,7 @@ async def get_branch_usage(user: dict = Depends(require_admin_role)) -> dict[str
 
 
 @router.patch("/branch-quota/{branch_code}")
+@audit_admin("branch-quota", target="branch_code", branch="branch_code")
 async def update_branch_quota(
     branch_code: str,
     payload: UpdateQuotaRequest,

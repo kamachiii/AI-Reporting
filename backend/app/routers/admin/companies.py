@@ -6,6 +6,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Companies & Branches"])
@@ -47,6 +48,7 @@ async def get_companies(user: dict = Depends(require_admin_role)):
         return []
 
 @router.post("/companies")
+@audit_admin("company-create", target="payload.code")
 async def create_company(payload: CompanyCreate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -59,6 +61,7 @@ async def create_company(payload: CompanyCreate, user: dict = Depends(require_ad
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/companies/{code}")
+@audit_admin("company-update", target="code")
 async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends(require_admin_role)):
     """
     Update perusahaan (transaksional).
@@ -88,6 +91,7 @@ async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.delete("/companies/{code}")
+@audit_admin("company-delete", target="code")
 async def delete_company(code: str, user: dict = Depends(require_admin_role)):
     """
     Hapus perusahaan + seluruh cabangnya secara transaksional.
@@ -135,6 +139,7 @@ async def get_branches(user: dict = Depends(require_admin_role)):
         return []
 
 @router.post("/branches")
+@audit_admin("branch-create", target="payload.code")
 async def create_branch(payload: BranchCreate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -149,6 +154,7 @@ async def create_branch(payload: BranchCreate, user: dict = Depends(require_admi
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/branches/{code}")
+@audit_admin("branch-update", target="code")
 async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -164,6 +170,7 @@ async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(r
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/branches/{code}/status")
+@audit_admin("branch-status", target="code")
 async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict = Depends(require_admin_role)):
     """Aktifkan/nonaktifkan satu cabang tanpa menyentuh data lainnya."""
     try:
@@ -182,6 +189,7 @@ async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict =
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.delete("/branches/{code}")
+@audit_admin("branch-delete", target="code")
 async def delete_branch(code: str, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()

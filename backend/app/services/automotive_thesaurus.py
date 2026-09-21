@@ -24,11 +24,13 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "Tabel utama transaksi penjualan unit adalah 'untt_penjualan'.",
             "Wajib memfilter transaksi sah (bukan retur atau batal): untt_penjualan.batal = false AND untt_penjualan.retur = false (kolom batal dan retur bertipe BOOLEAN di PostgreSQL).",
             "Untuk total omzet/nilai uang penjualan gunakan SUM(untt_penjualan.hjakhir) atau SUM(untt_penjualan.hargajual).",
-            "Untuk jumlah unit kendaraan terjual gunakan COUNT(untt_penjualan.nomor).",
+            "Untuk jumlah unit kendaraan terjual gunakan COUNT(DISTINCT untt_penjualan.nomor) atau COUNT(untt_penjualan.nomor).",
             "Kolom tanggal transaksi adalah untt_penjualan.tanggal.",
             "PENTING untuk kueri nama/tipe mobil atau mobil terlaris (misal '5 mobil terlaris'): tabel 'untt_penjualan' TIDAK memiliki kolom 'kode_barang' atau 'nama_barang'. Gunakan relasi 3 tabel: untt_penjualan p JOIN untt_datakendaraan dk ON p.norangka = dk.norangka JOIN untm_tipe t ON dk.kode_tipe = t.kode (kolom nama tipe mobil adalah t.nama). Rumus: SELECT t.nama AS tipe_mobil, COUNT(p.nomor) AS unit_terjual, SUM(p.hjakhir) AS total_omzet FROM untt_penjualan p JOIN untt_datakendaraan dk ON p.norangka = dk.norangka JOIN untm_tipe t ON dk.kode_tipe = t.kode WHERE p.batal = false AND p.retur = false GROUP BY t.nama ORDER BY unit_terjual DESC LIMIT 5.",
             "Relasi ke Surat Pesanan Kendaraan (SPK): untt_penjualan.nomor_pesanan = untt_pesanankendaraan.nomor.",
-            "Relasi ke Customer: untt_pesanankendaraan.nomor_customer = glbm_customer.nomor."
+            "Relasi ke Customer: untt_pesanankendaraan.nomor_customer = glbm_customer.nomor.",
+            "PENTING untuk data salesman penjualan: kolom di 'untt_penjualan' adalah 'kode_salesman' (BUKAN 'salesman'). Untuk menampilkan nama salesman, selalu JOIN ke tabel 'untm_salesman': untt_penjualan p JOIN untm_salesman s ON p.kode_salesman = s.kode (kolom nama salesman adalah s.nama). DILARANG menggunakan kolom 'salesman' di untt_penjualan.",
+            "Untuk stok unit kendaraan (ready stock di gudang / belum terjual): gunakan tabel fisik 'untt_datakendaraan' dengan filter: (untt_datakendaraan.nopenjualan IS NULL OR untt_datakendaraan.nopenjualan = ''). JANGAN PERNAH gunakan view 'vw_inventorystockunit' karena sangat lambat dan melanggar batas budget perencana query PostgreSQL."
         ]
     },
     {
@@ -45,8 +47,8 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "Tabel utama transaksi servis/work order bengkel adalah 'srvt_wo' (kolom: nomor, tanggal, nomor_customer, nopolisi, norangka, totalestimasibiaya, penerima, nama_foreman, batal, bodypaint, booking).",
             "Tabel rincian pekerjaan dan ongkos jasa servis adalah 'srvt_wodetail' (kolom: nomor_wo, nama_tasklist, jasa, part, bahan, kode_mekanik).",
             "Wajib menyaring transaksi work order yang valid (srvt_wo.batal = false).",
-            "Untuk menghitung total unit entry / jumlah kunjungan servis gunakan COUNT(srvt_wo.nomor).",
-            "Untuk kueri tren servis bulanan (misal 'Tren volume transaksi servis bulanan sepanjang tahun 2024'): kelompokkan per bulan dengan EXTRACT(MONTH FROM tanggal)::INT AS bulan, COUNT(nomor) AS volume_servis, SUM(totalestimasibiaya) AS total_pendapatan_servis FROM srvt_wo WHERE batal = false AND tanggal >= '2024-01-01' AND tanggal < '2025-01-01' GROUP BY bulan ORDER BY bulan ASC.",
+            "Untuk menghitung total unit entry / jumlah kunjungan servis gunakan COUNT(DISTINCT srvt_wo.nomor) atau COUNT(DISTINCT srvt_wo.nomor_pkb) agar pengerjaan multi-tasklist pada srvt_wodetail tidak menduplikasi jumlah PKB.",
+            "PENTING filter servis berkala kilometer (misal '20.000 KM', '20K', '10.000 KM'): gunakan JOIN srvt_wo w ON w.nomor = d.nomor_wo dengan srvt_wodetail d. Untuk servis 20.000 KM / 20K, WAJIB mengecualikan '120K' dan '220K': ((d.nama_tasklist ILIKE '% 20.000%' OR d.nama_tasklist ILIKE '20.000%' OR d.nama_tasklist ILIKE '% 20K%' OR d.nama_tasklist ILIKE '20K%' OR d.nama_tasklist ILIKE '%(20K)%') AND d.nama_tasklist NOT ILIKE '%120K%' AND d.nama_tasklist NOT ILIKE '%220K%' AND d.nama_tasklist NOT ILIKE '%120.000%' AND d.nama_tasklist NOT ILIKE '%220.000%'). JANGAN gunakan '%20K%' polos tanpa pengecualian.",
             "Relasi WO ke detail: srvt_wo.nomor = srvt_wodetail.nomor_wo.",
             "Relasi WO ke customer: srvt_wo.nomor_customer = glbm_customer.nomor."
         ]
@@ -76,11 +78,12 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "pelumas", "item", "stok", "stock", "inventori", "gudang", "pembelian",
             "invt", "prtt", "partcounter", "pembebananpart"
         ],
-        "primary_tables": ["srvm_parts", "srvt_stockparts", "srvt_partcounterfakturdetail", "srvt_wodetail", "invt_item"],
+        "primary_tables": ["srvm_parts", "srvt_stockparts", "srvt_partcounterfakturdetail", "srvt_wodetail"],
         "guidelines": [
             "Tabel master katalog suku cadang / sparepart adalah 'srvm_parts' (kolom: kode, nama, hargajual, hargabeli, cogs, lokasi, minstock, maxstock, status). Kolom nama suku cadang adalah 'nama' (BUKAN namapart atau nama_part).",
             "Tabel transaksi penjualan sparepart counter adalah 'srvt_partcounterfakturdetail' (kolom: nomor_faktur, kode_parts, qty, harga, subtotal).",
-            "Tabel pemakaian suku cadang pada pekerjaan bengkel (Work Order) adalah 'srvt_wodetail' (kolom: part untuk nilai nominal uang sparepart, filter part > 0).",
+            "Tabel pemakaian suku cadang pada pekerjaan bengkel (Work Order) adalah 'srvt_wodetail' (kolom: part untuk nilai nominal uang sparepart, filter part > 0, dan nama_tasklist untuk nama suku cadang/pekerjaan).",
+            "PENTING: Seluruh transaksi penggantian suku cadang saat servis tercatat di 'srvt_wodetail' d JOIN srvt_wo w ON w.nomor = d.nomor_wo (filter w.batal = false AND d.part > 0). Nama suku cadang/item yang diganti adalah 'd.nama_tasklist'. Hitung frekuensi penggantian dengan COUNT(*) GROUP BY d.nama_tasklist. JANGAN gunakan 'srvt_wopartsdetail' karena tabel tersebut kosong di database operasional dan tidak memiliki kolom nama_tasklist.",
             "Tabel stok fisik suku cadang gudang bengkel adalah 'srvt_stockparts' (kolom: kode_parts, stockawal, masuk, keluar, booking, cogs). Rumus menghitung sisa stok fisik sparepart di gudang adalah: stockawal + masuk - keluar (BUKAN kolom saldoakhir).",
             "Untuk menyajikan nama sparepart saat menganalisis stok fisik gudang, hubungkan tabel: srvt_stockparts.kode_parts = srvm_parts.kode."
         ]
@@ -98,7 +101,8 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "PENTING: Tabel 'untt_penjualan' TIDAK memiliki kolom kode_customer langsung.",
             "Untuk menghubungkan penjualan ke customer gunakan alur 2-hop:",
             "  untt_penjualan.nomor_pesanan = untt_pesanankendaraan.nomor",
-            "  JOIN untt_pesanankendaraan.nomor_customer = glbm_customer.nomor."
+            "  JOIN untt_pesanankendaraan.nomor_customer = glbm_customer.nomor.",
+            "PENTING filter loyalitas / repeat order customer (misal beli lebih dari 1x): DILARANG menggunakan klausa HAVING (ditolak verifier). Gunakan subkueri: SELECT * FROM (SELECT c.nama, COUNT(p.nomor) AS unit_terbeli FROM untt_penjualan p JOIN untt_pesanankendaraan spk ON p.nomor_pesanan = spk.nomor JOIN glbm_customer c ON spk.nomor_customer = c.nomor WHERE p.batal = false AND p.retur = false GROUP BY c.nama) sub WHERE unit_terbeli > 1 ORDER BY unit_terbeli DESC."
         ]
     },
     {
@@ -112,6 +116,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
         "guidelines": [
             "Semester 1 mencakup bulan 1 s/d 6 (EXTRACT(MONTH FROM tanggal) BETWEEN 1 AND 6).",
             "Semester 2 mencakup bulan 7 s/d 12 (EXTRACT(MONTH FROM tanggal) BETWEEN 7 AND 12).",
+            "PENTING untuk perbandingan Semester (misal 'Semester 1 vs Semester 2 tahun 2024'): WAJIB kelompokkan berdasarkan semester menggunakan ekspresi CASE: (CASE WHEN EXTRACT(MONTH FROM tanggal) <= 6 THEN 'Semester 1' ELSE 'Semester 2' END) AS periode_semester dalam tahun yang sama. DILARANG membandingkan antar-tahun saat diminta perbandingan semester.",
             "Kuartal 1 (Q1) = bulan 1-3, Kuartal 2 (Q2) = bulan 4-6, Kuartal 3 (Q3) = bulan 7-9, Kuartal 4 (Q4) = bulan 10-12.",
             "Untuk perbandingan tahun gunakan EXTRACT(YEAR FROM tanggal) atau DATE_TRUNC('year', tanggal)."
         ]
@@ -137,15 +142,15 @@ AUTOMOTIVE_DOMAIN_RULES = [
         "title": "Aturan Bengkel GR vs BP & Produktivitas Service Advisor (SA)",
         "keywords": [
             "gr", "general repair", "bp", "body repair", "body paint", "unit entry",
-            "sa", "service advisor", "batal wo", "faktur servis", "womt_wo"
+            "sa", "service advisor", "batal wo", "faktur servis", "srvt_wo"
         ],
-        "primary_tables": ["womt_wo", "womt_wopart", "womt_wojasa"],
+        "primary_tables": ["srvt_wo", "srvt_wodetail"],
         "guidelines": [
-            "Unit entry mengukur jumlah unit kendaraan masuk servis: COUNT(womt_wo.nomor).",
-            "Tipe servis dipilah melalui jenis/kategori WO (GR untuk General Repair, BP untuk Body & Paint).",
-            "Produktivitas Service Advisor (SA) dikelompokkan berdasarkan kolom womt_wo.kode_sa atau womt_wo.nama_sa.",
-            "Batal Work Order (WO) diidentifikasi dengan womt_wo.batal = true.",
-            "Rata-rata revenue per faktur servis dihitung: SUM(nilai_total) / COUNT(nomor)."
+            "Unit entry mengukur jumlah unit kendaraan masuk servis: COUNT(srvt_wo.nomor).",
+            "Tipe servis dipilah melalui jenis/kategori WO (kolom srvt_wo.bodypaint = false untuk General Repair / GR, srvt_wo.bodypaint = true untuk Body & Paint / BP). Untuk komparasi BP vs GR, gunakan: (CASE WHEN w.bodypaint = true THEN 'Body & Paint (BP)' ELSE 'General Repair (GR)' END) AS jenis_servis, dengan pendapatan riil dihitung dari srvt_wodetail d: COALESCE(SUM(d.jasa + d.part + d.bahan), 0) dan unit entry: COUNT(DISTINCT w.nomor) dari srvt_wo w JOIN srvt_wodetail d ON w.nomor = d.nomor_wo WHERE w.batal = false. DILARANG membandingkan antar-tahun saat diminta komparasi BP vs GR.",
+            "Produktivitas Service Advisor (SA) dikelompokkan berdasarkan kolom srvt_wo.penerima.",
+            "Batal Work Order (WO) diidentifikasi dengan srvt_wo.batal = true (atau srvt_wo.batal = false untuk WO sah).",
+            "Rata-rata revenue per faktur servis dihitung: SUM(totalestimasibiaya) / COUNT(nomor)."
         ]
     },
     {
@@ -153,14 +158,14 @@ AUTOMOTIVE_DOMAIN_RULES = [
         "title": "Aturan Piutang (AR), Hutang (AP), dan Margin Profit Dealer",
         "keywords": [
             "ar", "piutang", "aging", "leasing", "ar leasing", "ar tunai",
-            "ap", "hutang", "supplier", "hpp", "profit", "diskon", "discount", "margin"
+            "ap", "hutang", "supplier", "hpp", "profit", "diskon", "discount", "margin", "laba"
         ],
-        "primary_tables": ["untt_penjualan", "womt_wo", "invt_pembelian"],
+        "primary_tables": ["untt_penjualan", "untt_pembelian", "untt_piutang", "untt_hutang"],
         "guidelines": [
-            "Perhitungan Profit Penjualan Unit = untt_penjualan.hjakhir - COALESCE(untt_penjualan.hpp, 0).",
-            "Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon atau (untt_penjualan.hargajual - untt_penjualan.hjakhir).",
-            "AR Leasing mengukur piutang ke institusi pembiayaan rekanan (Leasing A, B, C).",
-            "AP (Account Payable) mengukur hutang pembelian suku cadang (parts), bahan bengkel (oli/cat), dan ongkos pekerjaan luar (OPL) ke vendor/supplier."
+            "PENTING Perhitungan Profit / Margin / Laba Kotor Penjualan Unit: tabel 'untt_penjualan' TIDAK memiliki kolom 'hpp' atau 'harga_beli'. Harga Pokok Penjualan (HPP) kendaraan tersimpan di tabel 'untt_pembelian b' pada kolom 'b.hpunit', dihubungkan via nomor rangka: untt_penjualan p JOIN untt_pembelian b ON p.norangka = b.norangka. Laba kotor dihitung dengan: SUM(p.hjakhir - b.hpunit).",
+            "Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon.",
+            "AR Leasing mengukur piutang ke institusi pembiayaan rekanan (Leasing A, B, C) via tabel 'untt_piutang'.",
+            "AP (Account Payable) mengukur hutang dealer via tabel 'untt_hutang' atau 'untt_pembelian'."
         ]
     }
 ]

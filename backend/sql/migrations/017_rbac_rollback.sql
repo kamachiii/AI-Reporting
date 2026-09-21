@@ -1,7 +1,7 @@
 -- ============================================================
 -- ROLLBACK manual 017_rbac.sql (TIDAK dijalankan otomatis runner).
 -- PERINGATAN destruktif: user ber-role bisnis dikembalikan ke 'user'
--- agar constraint lama valid; seed role_permissions dihapus.
+-- agar constraint lama valid dan seed role_permissions dihapus.
 -- Urutan: turunkan role -> kembalikan constraint -> drop tabel.
 -- ============================================================
 

@@ -204,7 +204,8 @@ def _petakan_sql_eksekusi(sql: str, final_sql: str, params) -> str:
 async def verify_and_execute(pool, sql: str, schema_config: dict, *,
                              params=None, kb_forbidden=None,
                              tenant_conn_factory=None,
-                             row_cap: int = DEFAULT_ROW_CAP) -> dict:
+                             row_cap: int = DEFAULT_ROW_CAP,
+                             budget: dict | None = None) -> dict:
     """Pintu masuk tunggal F3: verifier (gerbang #1–#5) lalu executor (#6).
 
     Args:
@@ -218,6 +219,7 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
             (injectable, dipakai test; verifier tidak menutup koneksi —
             kontrak query_verifier).
         row_cap: cap baris gerbang #6 (default 500, sejajar MAX_LIMIT guard).
+        budget: override budget kompleksitas verifier (opsional).
 
     Returns:
         {"verdict": verdict, "result": hasil execute_tenant_query | None}
@@ -233,7 +235,7 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
 
     if tenant_conn_factory is not None:
         verdict = await verify_query(sql_cek, schema_config, tenant_conn_factory,
-                                     kb_forbidden=kb_forbidden)
+                                     kb_forbidden=kb_forbidden, budget=budget)
     else:
         # Satu koneksi dari pool untuk EXPLAIN; dilepas lagi (verifier tidak
         # mengelola siklus hidup koneksi — kontrak di docstring-nya).
@@ -242,7 +244,7 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
             async def _factory():
                 return conn
             verdict = await verify_query(sql_cek, schema_config, _factory,
-                                         kb_forbidden=kb_forbidden)
+                                         kb_forbidden=kb_forbidden, budget=budget)
         finally:
             await pool.release(conn)
 

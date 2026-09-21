@@ -4,7 +4,6 @@ import {
   X,
   Plus,
   Search,
-  RefreshCw,
   Edit2,
   Trash2,
   BookOpen,
@@ -22,14 +21,13 @@ import SortIcon from '../common/SortIcon';
 
 const PAGE_SIZE = 15;
 
-export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
+export default function GlobalKbManager() {
   // State data list & stats
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState({ total: 0, text: 0, example: 0 });
   const [loading, setLoading] = useState(true);
   const [statsLoading, setStatsLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
 
   // Filters & Pagination
   const [search, setSearch] = useState('');
@@ -104,7 +102,7 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
   }, [page, kindFilter, search]);
 
   useEffect(() => {
-    if (isOpen) {
+    {
       let cancelled = false;
       api.getGlobalKBStats().then((s) => {
         if (!cancelled) setStats(s);
@@ -130,7 +128,7 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
 
       return () => { cancelled = true; };
     }
-  }, [isOpen, page, kindFilter, search]);
+  }, [page, kindFilter, search]);
 
   // Handle Search submit
   const handleSearchSubmit = (e) => {
@@ -139,19 +137,6 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
     loadData();
   };
 
-  // Handle Trigger Sinkronisasi Kamus Skema
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      const res = await api.syncGlobalKB();
-      notify.success(res.message || 'Sinkronisasi Kamus Skema berhasil');
-      await loadData();
-    } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal melakukan sinkronisasi kamus skema');
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   // Open Form Create
   const handleOpenCreate = () => {
@@ -232,23 +217,12 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
     }
   };
 
-  if (!isOpen) return null;
-
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !showItemForm) onClose();
-      }}
-    >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="bg-white rounded-xl shadow-2xl w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden border border-hairline"
-      >
+    <div className="bg-white rounded-xl border border-hairline shadow-xs overflow-hidden">
+      <div>
+
         {/* ================= HEADER ================= */}
         <div className="px-6 py-4 border-b border-hairline flex items-center justify-between bg-surface-soft/40">
           <div className="flex items-center gap-3">
@@ -270,27 +244,12 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={handleSync}
-              disabled={syncing}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-hairline rounded-md text-muted hover:text-ink hover:bg-surface-soft transition-colors disabled:opacity-50 cursor-pointer"
-              title="Sinkronisasi ulang kamus skema dan aturan bisnis sistem"
-            >
-              <RefreshCw size={13} className={syncing ? 'animate-spin text-primary' : ''} />
-              {syncing ? 'Menyinkronkan...' : 'Sinkronisasi Skema'}
-            </button>
-            <button
               onClick={handleOpenCreate}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-md hover:bg-primary-active transition-colors shadow-xs cursor-pointer"
             >
               <Plus size={14} /> Tambah Item
             </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 text-muted hover:text-ink rounded-md hover:bg-surface-soft transition-colors ml-2 cursor-pointer"
-              aria-label="Tutup modal"
-            >
-              <X size={18} />
-            </button>
+
           </div>
         </div>
 
@@ -378,7 +337,7 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
         </div>
 
         {/* ================= ITEMS TABLE ================= */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-4 space-y-2 max-h-[62vh]">
           {loading ? (
             <div className="h-full flex flex-col items-center justify-center text-muted gap-2">
               <Loader2 size={24} className="animate-spin text-primary" />
@@ -391,14 +350,14 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
               <p className="text-xs">
                 {search || kindFilter
                   ? 'Coba ganti kata kunci pencarian atau filter'
-                  : 'Klik tombol "+ Tambah Item" atau "Sinkronisasi Skema" untuk mengisi KB'}
+                  : 'Klik tombol "+ Tambah Item" untuk mengisi KB'}
               </p>
             </div>
           ) : (
             <div className="border border-hairline rounded-lg overflow-hidden bg-white shadow-xs">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-surface-soft/60 border-b border-hairline text-muted font-medium">
+                    <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-xs">
                     <th className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')}>
                       ID <SortIcon columnKey="id" sortConfig={sortConfig} />
                     </th>
@@ -705,7 +664,7 @@ export default function GlobalKnowledgeBaseModal({ isOpen, onClose }) {
             </div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </div>
   );
 }

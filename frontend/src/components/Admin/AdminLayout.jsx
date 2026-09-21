@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2 } from 'lucide-react';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
+import KnowledgeBaseTab from './KnowledgeBaseTab';
 import AIConfigTab from './AIConfigTab';
 import UsersTab from './UsersTab';
 import AuditLogTab from './AuditLogTab';
@@ -13,6 +14,7 @@ import AuditLogTab from './AuditLogTab';
 const TABS = [
   { id: 'company', path: 'perusahaan-cabang', label: 'Perusahaan & Cabang', desc: 'Kelola perusahaan induk dan cabang/dealer', icon: Building2 },
   { id: 'tenants', path: 'database-tenant',   label: 'Database & Tenant',    desc: 'Registry database & relasi cabang', icon: Database },
+  { id: 'kb', path: 'basis-pengetahuan', label: 'Knowledge Base', desc: 'Glosarium & contoh SQL per cabang dan global', icon: BookOpen },
   { id: 'ai',      path: 'ai-config',         label: 'Penyedia & Model AI',  desc: 'Koneksi provider & pemilihan model AI', icon: Bot },
   { id: 'users',   path: 'pengguna',          label: 'Pengguna & Izin',      desc: 'Akun, role, dan akses cabang', icon: Users },
   { id: 'audit',   path: 'audit-log',         label: 'Audit Log & Monitoring', desc: 'Jejak setiap pertanyaan AI', icon: FileText },
@@ -58,6 +60,7 @@ export default function AdminLayout({ user, onLogout }) {
     switch (activeTab) {
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
+      case 'kb': return <KnowledgeBaseTab />;
       case 'ai': return <AIConfigTab />;
       case 'users': return <UsersTab />;
       case 'audit': return <AuditLogTab />;
@@ -67,7 +70,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   return (
     <div className="min-h-screen bg-canvas flex">
-      <aside className="w-64 bg-white border-r border-hairline flex flex-col h-screen fixed top-0 left-0 z-10">
+      <aside className="w-64 bg-white border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
         <div className="p-6 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
           <p className="text-xs text-muted">Panel Admin Sistem</p>
@@ -105,7 +108,28 @@ export default function AdminLayout({ user, onLogout }) {
         </div>
       </aside>
 
-      <main className="ml-64 flex-1 p-8 min-h-screen">
+      <main className="ml-0 md:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
+        {/* Navigasi mobile: sidebar disembunyikan di layar kecil */}
+        <nav aria-label="Navigasi admin" className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-3 mb-1">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-muted hover:bg-surface-soft hover:text-ink'
+                }`}
+              >
+                <Icon size={14} />
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
         <div className="max-w-6xl mx-auto space-y-6">
           <header className="flex items-center justify-between">
             <div>
@@ -116,6 +140,17 @@ export default function AdminLayout({ user, onLogout }) {
               <span className="px-3 py-1 bg-primary/10 text-primary text-xs font-medium rounded-full">
                 Administrator{user?.username ? ` · ${user.username}` : ''}
               </span>
+              <button
+                onClick={() => {
+                  onLogout();
+                  toast('Logout berhasil');
+                }}
+                title="Keluar"
+                aria-label="Keluar"
+                className="md:hidden p-2 border border-hairline rounded-md text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
+              >
+                <LogOut size={15} />
+              </button>
             </div>
           </header>
 

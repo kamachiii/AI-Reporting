@@ -8,6 +8,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, encrypt_credential, decrypt_credential
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - AI Configs"])
@@ -79,10 +80,55 @@ def _normalize_base(base_url: str | None) -> str:
     return base_url.strip().rstrip("/")
 
 
-def build_models_url(base_url: str | None, api_type: str) -> str:
+def build_models_url(base_url: str | None, api_type: str = "openai") -> str:
     """URL /models untuk api_type openai; default ke api.openai.com bila kosong."""
     base = _normalize_base(base_url) or "https://api.openai.com/v1"
     return f"{base}/models"
+
+
+def build_me_url(base_url: str | None) -> str:
+    """URL /me untuk provider router/aggregator (mis. Nara Router)."""
+    base = _normalize_base(base_url) or "https://api.openai.com/v1"
+    return f"{base}/me"
+
+
+async def _probe_openai_endpoint(client: httpx.AsyncClient, base_url: str | None, headers: dict) -> httpx.Response:
+    """Coba GET /models; jika bukan 200 (mis. error 500 pada Nara Router), fallback ke /me."""
+    url_models = build_models_url(base_url, api_type="openai")
+    resp = None
+    try:
+        resp = await client.get(url_models, headers=headers)
+        if resp.status_code == 200:
+            return resp
+    except Exception as e:
+        logger.warning(f"Probe ke {url_models} gagal: {e}, mencoba fallback ke /me")
+
+    try:
+        url_me = build_me_url(base_url)
+        resp_me = await client.get(url_me, headers=headers)
+        if resp_me.status_code == 200:
+            return resp_me
+        return resp if resp is not None else resp_me
+    except Exception:
+        if resp is not None:
+            return resp
+        raise
+
+
+def _extract_raw_models(data: dict) -> list[str]:
+    """Ekstrak list model ID baik dari format standard OpenAI (/models: data: [{id: ...}])
+    maupun format router /me (models: ["model-a", ...])."""
+    if isinstance(data.get("data"), list):
+        return [
+            item["id"] if isinstance(item, dict) and "id" in item else str(item)
+            for item in data["data"]
+        ]
+    if isinstance(data.get("models"), list):
+        return [
+            item["id"] if isinstance(item, dict) and "id" in item else str(item)
+            for item in data["models"]
+        ]
+    return []
 
 
 def get_provider_label(model_id: str, user_provider: str) -> str:
@@ -126,6 +172,7 @@ async def get_ai_configs(user: dict = Depends(require_admin_role)):
         return []
 
 @router.post("/ai-configs")
+@audit_admin("ai-config-create", target="payload.model")
 async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require_admin_role)):
     try:
         target_id_val = validate_scope_target_shape(payload.scope, payload.target_id)
@@ -155,6 +202,7 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/ai-configs/{config_id}")
+@audit_admin("ai-config-update", target="config_id")
 async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict = Depends(require_admin_role)):
     try:
         target_id_val = validate_scope_target_shape(payload.scope, payload.target_id)
@@ -198,6 +246,7 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.delete("/ai-configs/{config_id}")
+@audit_admin("ai-config-delete", target="config_id")
 async def delete_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
@@ -208,6 +257,7 @@ async def delete_ai_config(config_id: int, user: dict = Depends(require_admin_ro
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.post("/ai-configs/{config_id}/test")
+@audit_admin("ai-config-test", target="config_id")
 async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
     row = await pool.fetchrow("SELECT api_type, base_url, api_key FROM ai_configs WHERE id = $1", config_id)
@@ -225,11 +275,10 @@ async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role
         logger.error(f"Decrypt gagal utk config {config_id}: {e}")
         return {"status": "disconnected", "message": "Kredensial tidak dapat didekripsi (periksa FERNET_KEY)"}
 
-    url = build_models_url(row["base_url"], api_type="openai")
     headers = {"Authorization": f"Bearer {decrypted_key}"}
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(url, headers=headers)
+            resp = await _probe_openai_endpoint(client, row["base_url"], headers)
             if resp.status_code == 200:
                 return {"status": "connected", "message": "Koneksi berhasil"}
             return {"status": "disconnected", "message": f"Gagal: {resp.status_code}"}
@@ -237,6 +286,7 @@ async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role
         return {"status": "disconnected", "message": str(e).splitlines()[0][:120]}
 
 @router.post("/ai-providers/models")
+@audit_admin("ai-provider-models", target="payload.provider")
 async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
     final_api_key = payload.api_key
@@ -253,10 +303,8 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
         raise HTTPException(status_code=400, detail="API Key wajib diisi untuk mode tambah baru")
 
     headers = {}
-    url = ""
     if payload.api_type == "openai":
         headers = {"Authorization": f"Bearer {final_api_key}"}
-        url = build_models_url(payload.base_url, api_type="openai")
     elif payload.api_type == "anthropic":
         return {"provider": payload.provider, "models": []}
     else:
@@ -264,7 +312,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(url, headers=headers)
+            resp = await _probe_openai_endpoint(client, payload.base_url, headers)
             if resp.status_code != 200:
                 # Status provider TIDAK diteruskan apa adanya: 401/403 dari provider
                 # dicocokkan interceptor frontend sebagai sesi-kadaluarsa -> logout paksa.
@@ -277,7 +325,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
                     resp.status_code, f"Provider merespons HTTP {resp.status_code}")
                 raise HTTPException(status_code=502, detail=_reason)
             data = resp.json()
-            raw_models = [item["id"] for item in data.get("data", [])]
+            raw_models = _extract_raw_models(data)
 
             formatted_models = [
                 {
@@ -295,6 +343,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
         raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI")
 
 @router.post("/ai-configs/test-draft")
+@audit_admin("ai-config-test-draft")
 async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
     final_api_key = payload.api_key
@@ -309,7 +358,6 @@ async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(
 
     try:
         if payload.api_type == "openai":
-            url = build_models_url(payload.base_url, api_type="openai")
             headers = {"Authorization": f"Bearer {final_api_key}"}
         elif payload.api_type == "anthropic":
             return {"status": "connected", "message": "Koneksi diasumsikan berhasil (manual model)."}
@@ -317,7 +365,7 @@ async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(
             return {"status": "disconnected", "message": "Tipe API tidak didukung"}
 
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(url, headers=headers)
+            resp = await _probe_openai_endpoint(client, payload.base_url, headers)
             if resp.status_code == 200:
                 return {"status": "connected", "message": "Koneksi berhasil!"}
             return {"status": "disconnected", "message": f"Gagal: {resp.status_code}"}
@@ -355,10 +403,9 @@ async def _probe(row) -> tuple[int, dict]:
         api_key = decrypt_credential(row["api_key"]) if row["api_key"] else ""
         if row["api_type"] == "anthropic":
             return row["id"], {"status": "connected", "message": "Anthropic: test otomatis tidak didukung"}
-        base = _normalize_base(row["base_url"]) or "https://api.openai.com/v1"
-        url = f"{base}/models"
+        headers = {"Authorization": f"Bearer {api_key}"}
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
+            resp = await _probe_openai_endpoint(client, row["base_url"], headers)
         if resp.status_code == 200:
             return row["id"], {"status": "connected", "message": "Koneksi berhasil"}
         return row["id"], {"status": "disconnected", "message": f"Gagal: {resp.status_code}"}
@@ -367,6 +414,7 @@ async def _probe(row) -> tuple[int, dict]:
 
 
 @router.post("/ai-configs/test-all")
+@audit_admin("ai-config-test-all")
 async def test_all_ai_configs(user: dict = Depends(require_admin_role)):
     """
     Tes koneksi SEMUA config AI secara paralel.

@@ -151,11 +151,14 @@ async def sync_dari_vanna(core_pool, vanna_url: str,
                     logger.error(f"Error upsert item {item.get('id')}: {e}")
                     stats["errors"] += 1
             
-            # 4. Delete orphans (items in DB that no longer exist in Vanna)
+            # 4. Delete orphans (items in DB that no longer exist in Vanna).
+            # Item manual (external_id 'manual_*', dibuat via POST admin)
+            # TIDAK PERNAH dihapus sync — itu milik kurasi manusia, bukan Vanna.
             if external_ids_fetched:
                 delete_query = """
                     DELETE FROM global_knowledge_base
                     WHERE external_id != ALL($1::text[])
+                    AND external_id NOT LIKE 'manual\\_%' ESCAPE '\\'
                     RETURNING id;
                 """
                 deleted_rows = await conn.fetch(delete_query, external_ids_fetched)

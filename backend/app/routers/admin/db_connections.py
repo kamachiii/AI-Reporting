@@ -11,6 +11,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, encrypt_credential
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Database Registry"])
@@ -57,6 +58,7 @@ async def get_db_connections(user: dict = Depends(require_admin_role)):
 
 
 @router.post("/db-connections")
+@audit_admin("db-connection-create", target="payload.name")
 async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends(require_admin_role)):
     """Daftarkan database baru ke registry (password dienkripsi Fernet)."""
     if not payload.name.strip():
@@ -79,6 +81,7 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
 
 
 @router.put("/db-connections/{conn_id}")
+@audit_admin("db-connection-update", target="conn_id")
 async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: dict = Depends(require_admin_role)):
     """Update entri registry. Password kosong = tidak diubah."""
     try:
@@ -112,6 +115,7 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
 
 
 @router.delete("/db-connections/{conn_id}")
+@audit_admin("db-connection-delete", target="conn_id")
 async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_role)):
     """Hapus entri registry. Ditolak jika masih ada cabang yang memakainya."""
     try:
@@ -134,6 +138,7 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
 
 
 @router.post("/db-connections/{conn_id}/test-connection")
+@audit_admin("db-connection-test", target="conn_id")
 async def test_db_connection(conn_id: int, user: dict = Depends(require_admin_role)):
     """Tes koneksi nyata ke database yang terdaftar (dekripsi password)."""
     from app.core.security import decrypt_credential

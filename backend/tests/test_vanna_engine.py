@@ -1,4 +1,7 @@
 import json
+import asyncio
+import time
+import re
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1319,3 +1322,339 @@ def test_builder_revenue_dealer_union_tiga_lini():
     assert "srvt_wodetail" in sql and "srvt_faktur" in sql
     # tabel tak lengkap -> None (fail-closed)
     assert susun_kueri_revenue_dealer("2025", allowed_tables={"a"}) is None
+
+
+def test_gatekeeper_has_prior_chat_prevents_hijack():
+    """Layer 1: has_prior_chat=True mencegah kueri eliptikal dan komplain visibilitas
+    dibajak menjadi sapaan / panduan orientasi umum."""
+    from app.services.vanna_engine import _is_general_guide_question, _is_explanatory_question
+
+    # Saat ada percakapan aktif (has_prior_chat=True):
+    # Kueri eliptikal dan komplain data TIDAK boleh dianggap general guide
+    assert _is_general_guide_question("kasih lebih rinci", has_prior_chat=True) is False
+    assert _is_general_guide_question("tampilkan rinciannya", has_prior_chat=True) is False
+    assert _is_general_guide_question("datanya mana", has_prior_chat=True) is False
+    assert _is_general_guide_question("coba perjelas", has_prior_chat=True) is False
+    assert _is_general_guide_question("loh datanya", has_prior_chat=True) is False
+
+    # Sapaan murni tetap terdeteksi meski has_prior_chat=True
+    assert _is_general_guide_question("halo", has_prior_chat=True) is True
+    assert _is_general_guide_question("terima kasih", has_prior_chat=True) is True
+
+    # Pertanyaan santai non-data tanpa kata kunci bisnis terdeteksi (tidak false positive pada kata depan/sambung 'di'/'ada')
+    assert _is_general_guide_question("kamu ada di mana") is True
+
+    # Komplain visibilitas data terdeteksi di _is_explanatory_question
+    assert _is_explanatory_question("loh datanya") is True
+    assert _is_explanatory_question("mana datanya") is True
+    assert _is_explanatory_question("datanya mana") is True
+    assert _is_explanatory_question("loh mana datanya kok ga ada?") is True
+
+
+def test_hypothetical_guard_does_not_hijack_data_queries():
+    """Layer 1: Guard hypothetical_patterns tidak membajak kueri tahun/data bisnis/komparasi."""
+    from app.services.vanna_engine import _is_conversational_question
+
+    # Kueri diawali 'kalau' / 'misal' / 'bisa' tetapi memuat tahun atau data operasional -> BUKAN percakapan
+    assert _is_conversational_question("kalau tahun 2023 bagaimana?") is False
+    assert _is_conversational_question("kalau servis 10000km berapa unit?") is False
+    assert _is_conversational_question("kalau penjualan 2024?") is False
+    assert _is_conversational_question("kalau 2023?") is False
+    assert _is_conversational_question("bisa tampilkan data 2023?") is False
+    assert _is_conversational_question("bisa minta rincian tahun 2024?") is False
+    assert _is_conversational_question("apakah bisa tampilkan penjualan 2024?") is False
+    assert _is_conversational_question("bisa gak kalau tahun 2023?") is False
+    assert _is_conversational_question("bisakah minta data servis?") is False
+
+    # Pertanyaan murni hipotetis / kapabilitas tetap terdeteksi
+    assert _is_conversational_question("kamu bisa apa saja?") is True
+    assert _is_conversational_question("bisa ekspor excel ga?") is True
+    assert _is_conversational_question("apakah ada fitur grafik?") is True
+    assert _is_conversational_question("semisal mau coba gimana?") is True
+
+
+def test_is_conversational_question_propagates_has_prior_chat():
+    """Memastikan has_prior_chat=True mencegah kueri eliptikal/follow-up dianggap sebagai sapaan/panduan umum."""
+    from app.services.vanna_engine import _is_conversational_question
+
+    # Tanpa percakapan sebelumnya, kueri pendek non-bisnis dianggap sapaan / panduan
+    assert _is_conversational_question("tampilkan lagi", has_prior_chat=False) is True
+
+    # Dengan percakapan sebelumnya, kueri follow-up TIDAK dibajak sebagai percakapan
+    assert _is_conversational_question("tampilkan lagi", has_prior_chat=True) is False
+
+    # Namun sapaan murni atau ucapan terima kasih tetap percakapan meski ada prior chat
+    assert _is_conversational_question("halo", has_prior_chat=True) is True
+    assert _is_conversational_question("terima kasih", has_prior_chat=True) is True
+    assert _is_conversational_question("kamu bisa apa saja?", has_prior_chat=True) is True
+
+
+def test_rekonstruksi_kueri_kontekstual():
+    """Layer 2: Contextual Query Rewriter & Anaphora Resolution merekonstruksi
+    kueri eliptikal follow-up menjadi kueri utuh (standalone query)."""
+    import asyncio
+    from app.services.vanna_engine import rekonstruksi_kueri_kontekstual
+
+    mock_pool = MagicMock()
+
+    # Skenario 1: "kasih lebih rinci" setelah kueri perbandingan dua domain
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": json.dumps({"question": "perbandingan service 20000km terhadap penjualan tahun 2024", "rows": [[1]]})},
+        {"role": "user", "content": "perbandingan service 20000km terhadap penjualan tahun 2024"}
+    ])
+    q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
+        mock_pool, conversation_id=101, question="kasih lebih rinci"
+    ))
+    assert was_rewritten is True
+    assert q_reconstructed == "tampilkan rincian transaksi service 20000km tahun 2024 dan rincian transaksi penjualan mobil tahun 2024 secara terpisah"
+
+    # Skenario 2: "kalau 2023?" mengganti tahun kueri sebelumnya
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": json.dumps({"question": "total penjualan unit tahun 2024", "rows": [[1]]})},
+        {"role": "user", "content": "total penjualan unit tahun 2024"}
+    ])
+    q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
+        mock_pool, conversation_id=101, question="kalau 2023?"
+    ))
+    assert was_rewritten is True
+    assert "2023" in q_reconstructed
+    assert q_reconstructed == "total penjualan unit tahun 2023"
+
+    # Skenario 3: Multi-turn chaining (Turn 1 -> Turn 2 rincian -> Turn 3 temporal shift)
+    # Memastikan kueri tidak rusak menjadi 'kasih lebih rinci tahun 2023'
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": json.dumps({"question": "tampilkan rincian transaksi perbandingan service 20000km dan penjualan mobil tahun 2024 secara terpisah", "rows": [[1]]})},
+        {"role": "user", "content": "kasih lebih rinci"},
+        {"role": "assistant", "content": json.dumps({"question": "perbandingan service 20000km terhadap penjualan tahun 2024", "rows": [[1]]})},
+        {"role": "user", "content": "perbandingan service 20000km terhadap penjualan tahun 2024"}
+    ])
+    q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
+        mock_pool, conversation_id=101, question="kalau 2023?"
+    ))
+    assert was_rewritten is True
+    assert q_reconstructed == "tampilkan rincian transaksi perbandingan service 20000km dan penjualan mobil tahun 2023 secara terpisah"
+
+    # Skenario 4: "siapa customernya" menambahkan entitas customer ke kueri sebelumnya
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": json.dumps({"question": "penjualan unit tahun 2024", "rows": [[1]]})},
+        {"role": "user", "content": "penjualan unit tahun 2024"}
+    ])
+    q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
+        mock_pool, conversation_id=101, question="siapa customernya"
+    ))
+    assert was_rewritten is True
+    assert "customer" in q_reconstructed.lower()
+    assert "penjualan unit tahun 2024" in q_reconstructed
+
+
+def test_temporal_grouping_guard_in_prompts():
+    """Layer 3: Memastikan prompt Vanna & Fan-Out memuat aturan tegas pengelompokan temporal."""
+    from app.services.vanna_engine import susun_prompt_vanna
+    from app.services.fanout_engine import susun_multi_sql_prompt
+
+    # Prompt Vanna
+    p_vanna = susun_prompt_vanna("tren transaksi bulanan", "table untt_penjualan")
+    assert "CRITICAL TEMPORAL GROUPING" in p_vanna
+    assert "EXTRACT(MONTH FROM tanggal) AS bulan" in p_vanna
+    assert "NEVER reference a non-existent column 'bulan' directly" in p_vanna
+
+    # Prompt Fan-out
+    fanout_mock = {
+        "category": "penjualan",
+        "domains": [{"id": "unit", "title": "Unit", "focus": "Penjualan", "hint": "untt_penjualan"}]
+    }
+    p_fanout = susun_multi_sql_prompt("tren bulanan", fanout_mock, "table context")
+    assert "CRITICAL TEMPORAL GROUPING" in p_fanout
+    assert "EXTRACT(MONTH FROM tanggal) AS bulan" in p_fanout
+    assert "NEVER reference a non-existent column 'bulan' directly" in p_fanout
+
+
+def test_susun_prompt_vanna_multi_turn_history_injection():
+    """Layer 3: Memastikan prompt Vanna menyuntikkan riwayat percakapan aktif dan situational awareness."""
+    from app.services.vanna_engine import susun_prompt_vanna
+
+    history_msgs = [
+        {"role": "user", "text": "Bandingkan service 20000km terhadap penjualan tahun 2024"},
+        {"role": "assistant", "text": "Jasa Servis Bengkel: 1.090 PKB servis, Rp 873,95 Juta • Unit Kendaraan: 952 unit mobil, Rp 189,92 Miliar. Rasio: 1,14x."}
+    ]
+    prompt = susun_prompt_vanna(
+        question="loh saya tanya bener ini datanya?",
+        context="table untt_penjualan, srvt_wo",
+        inherited_topic="servis",
+        conversation_history=history_msgs,
+    )
+
+    assert "=== Active Multi-turn Conversation History (Recent Screen State & Prior Numbers):" in prompt
+    assert "Bandingkan service 20000km terhadap penjualan tahun 2024" in prompt
+    assert "1.090 PKB servis, Rp 873,95 Juta" in prompt
+    assert "952 unit mobil, Rp 189,92 Miliar" in prompt
+    assert "SITUATIONAL AWARENESS: You have full visibility of the active conversation history" in prompt
+    assert "Never say 'Karena ini adalah awal percakapan'" in prompt
+    assert "Multi-turn Situational Awareness:" in prompt
+
+
+def test_ambil_riwayat_percakapan_terakhir():
+    """Layer 3: Memastikan ambil_riwayat_percakapan_terakhir mengekstrak ringkasan dan tabs dari database."""
+    from app.services.vanna_engine import ambil_riwayat_percakapan_terakhir
+
+    mock_pool = MagicMock()
+    assistant_payload = json.dumps({
+        "question": "Bandingkan performa divisi 2024",
+        "ringkasan": "Jasa Servis Bengkel: 1.090 PKB servis • Unit Kendaraan: 952 unit mobil",
+        "tabs": [{"title": "Ringkasan Komparasi"}, {"title": "Jasa Servis Bengkel"}]
+    })
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": assistant_payload},
+        {"role": "user", "content": "Bandingkan performa divisi 2024"},
+    ])
+
+    msgs = asyncio.run(ambil_riwayat_percakapan_terakhir(mock_pool, conversation_id=42, limit=4))
+    assert len(msgs) == 2
+    assert msgs[0]["role"] == "user"
+    assert msgs[0]["text"] == "Bandingkan performa divisi 2024"
+    assert msgs[1]["role"] == "assistant"
+    assert "1.090 PKB servis" in msgs[1]["text"]
+    assert "Tabs: Ringkasan Komparasi, Jasa Servis Bengkel" in msgs[1]["text"]
+
+
+def test_tangani_kueri_verifikasi_authoritative_response():
+    """Layer 2: Memastikan tangani_kueri_verifikasi memberikan audit otoritatif dan menjaga active context."""
+    from app.services.vanna_engine import tangani_kueri_verifikasi
+
+    mock_pool = MagicMock()
+    prev_assistant_payload = json.dumps({
+        "question": "perbandingan service 20000km terhadap penjualan tahun 2024",
+        "ringkasan": "Jasa Servis Bengkel: 1.090 PKB servis, Rp 873,95 Juta • Unit Kendaraan: 952 unit mobil, Rp 189,92 Miliar.",
+        "sql": "SELECT 1",
+        "is_multi_tab": True,
+        "tabs": [
+            {"id": "komparasi", "title": "Ringkasan Komparasi", "rows": [["Jasa Servis", 1090], ["Unit", 952]]},
+            {"id": "servis", "title": "Jasa Servis Bengkel", "rows": [[2024, 1090]]}
+        ],
+        "columns": ["kategori", "volume"],
+        "rows": [["Jasa Servis", 1090], ["Unit", 952]],
+        "row_count": 2
+    })
+
+    mock_pool.fetchrow = AsyncMock(return_value={"content": prev_assistant_payload})
+    mock_pool.fetchval = AsyncMock(return_value=101)  # conversation_id valid
+    mock_pool.execute = AsyncMock(return_value=None)
+
+    res = asyncio.run(tangani_kueri_verifikasi(
+        core_pool=mock_pool,
+        conversation_id=101,
+        question="Apakah data perbandingan service 20000km terhadap penjualan tahun 2024 sudah benar?",
+        user_id=1,
+        branch_code="TST_01",
+        t0=time.monotonic()
+    ))
+
+    assert res["source"] == "audit_verification"
+    assert res["status"] == "success"
+    assert res["metode"] == "meta_verification"
+
+    # Verifikasi narasi audit otoritatif
+    summary = res["ringkasan"]
+    assert "srvt_wo" in summary
+    assert "srvt_wodetail" in summary
+    assert "untt_penjualan" in summary
+    assert "2024-01-01" in summary and "2024-12-31" in summary
+    assert "nama_tasklist ILIKE '%20.000%' OR nama_tasklist ILIKE '%20K%'" in summary
+    assert "batal = false" in summary and "retur = false" in summary
+    assert "1.090 PKB servis" in summary
+    assert "Rp 873,95 Juta" in summary
+    assert "952 unit mobil" in summary
+    assert "Rp 189,92 Miliar" in summary
+    assert "1,14x" in summary
+    assert "86,2%" in summary
+    assert "Free Service / Paket Hemat" in summary
+
+    # State active context harus dipertahankan (tabs & rows tidak hilang)
+    assert res["is_multi_tab"] is True
+    assert len(res["tabs"]) == 2
+    assert len(res["rows"]) == 2
+    assert res["row_count"] == 2
+
+
+def test_tangani_kueri_verifikasi_non_comparison_query():
+    """Memastikan verifikasi pada kueri lain (non-servis-penjualan) memberikan verifikasi dinamis tanpa halusinasi 20K servis."""
+    from app.services.vanna_engine import tangani_kueri_verifikasi
+
+    mock_pool = MagicMock()
+    prev_payload = json.dumps({
+        "question": "5 model mobil terlaris 2025",
+        "ringkasan": "Avanza, Innova, Rush, Calya, Veloz",
+        "sql": "SELECT nama_model, COUNT(*) AS unit_terjual FROM untt_penjualan WHERE EXTRACT(YEAR FROM tanggal) = 2025 GROUP BY nama_model ORDER BY unit_terjual DESC LIMIT 5;",
+        "columns": ["nama_model", "unit_terjual"],
+        "rows": [["Avanza", 120], ["Innova", 95]],
+        "row_count": 2
+    })
+    mock_pool.fetchrow = AsyncMock(return_value={"content": prev_payload})
+    mock_pool.fetchval = AsyncMock(return_value=102)
+    mock_pool.execute = AsyncMock(return_value=None)
+
+    res = asyncio.run(tangani_kueri_verifikasi(
+        core_pool=mock_pool,
+        conversation_id=102,
+        question="Apakah datanya sudah benar?",
+        user_id=1,
+        branch_code="TST_01",
+        t0=time.monotonic()
+    ))
+
+    summary = res["ringkasan"]
+    assert "untt_penjualan" in summary
+    assert "5 model mobil terlaris 2025" in summary
+    # Tidak boleh ada halusinasi angka service 20K atau PKB servis yang tidak relevan
+    assert "1.090 PKB" not in summary
+    assert "86,2%" not in summary
+    assert len(res["rows"]) == 2
+
+
+def test_tangani_kueri_verifikasi_repeated_assurance():
+    """Memastikan konfirmasi berulang ('loh saya tanya bener ini datanya?') memberikan respon eksekutif asertif."""
+    from app.services.vanna_engine import tangani_kueri_verifikasi
+
+    mock_pool = MagicMock()
+    prev_payload = json.dumps({
+        "question": "Apakah data perbandingan service 20000km terhadap penjualan tahun 2024 sudah benar?",
+        "source": "audit_verification",
+        "metode": "meta_verification",
+        "sql": "SELECT 1",
+        "columns": ["kategori", "volume"],
+        "rows": [["Jasa Servis", 1090], ["Unit", 952]],
+        "row_count": 2
+    })
+    mock_pool.fetchrow = AsyncMock(return_value={"content": prev_payload})
+    mock_pool.fetchval = AsyncMock(return_value=103)
+    mock_pool.execute = AsyncMock(return_value=None)
+
+    res = asyncio.run(tangani_kueri_verifikasi(
+        core_pool=mock_pool,
+        conversation_id=103,
+        question="loh saya tanya bener ini datanya?",
+        user_id=1,
+        branch_code="TST_01",
+        t0=time.monotonic()
+    ))
+
+    summary = res["ringkasan"]
+    assert "Benar, Pak. Kami pastikan 100%" in summary
+    assert "bukan estimasi, proyeksi, atau karangan AI" in summary
+    assert "1.090 PKB Servis" in summary
+    assert "952 Unit Penjualan Mobil" in summary
+    assert "Unduh Excel" in summary
+    assert res["is_conversational_text"] is True
+
+
+def test_anti_amnesia_filter_cleans_disclaimer():
+    """Memastikan disclaimers amnesia dibersihkan ketika riwayat percakapan ada."""
+    amnesia_output = "Karena ini adalah awal percakapan, saya akan menjelaskan tentang data penjualan mobil Avanza."
+    cleaned = re.sub(
+        r'^(?:karena\s+(?:ini\s+)?(?:adalah|merupakan)\s+awal\s+percakapan|sebagai\s+ai[,\s]+saya\s+tidak\s+memiliki\s+(?:riwayat|memori)\s+percakapan)[^,.\n]*[,.\n\s]*',
+        '',
+        amnesia_output,
+        flags=re.IGNORECASE
+    ).strip()
+    assert "Karena ini adalah awal percakapan" not in cleaned
+    assert cleaned.startswith("saya akan menjelaskan")

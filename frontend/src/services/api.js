@@ -366,14 +366,18 @@ export const api = {
     });
     return response.data;
   },
-  exportExcel: async ({ branchCode, question, tabName, rows, columns }) => {
-    const response = await apiClient.post('/chat/export-excel', {
+  exportExcel: async ({ branchCode, question, tabName, rows, columns, sql, tabs, queryId }) => {
+    const payload = {
       branch_code: branchCode,
       question,
       tab_name: tabName,
-      rows,
-      columns,
-    }, {
+      rows: rows || [],
+      columns: columns || [],
+    };
+    if (queryId) payload.query_id = queryId;
+    if (sql) payload.sql = sql;
+    if (tabs && tabs.length > 0) payload.tabs = tabs;
+    const response = await apiClient.post('/chat/export-excel', payload, {
       responseType: 'blob',
     });
     return response;

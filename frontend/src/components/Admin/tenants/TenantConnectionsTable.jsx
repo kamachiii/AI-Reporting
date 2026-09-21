@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, BookOpen, Zap, Layers, Shield } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Zap, Layers, Shield } from 'lucide-react';
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
@@ -22,7 +22,6 @@ export default function TenantConnectionsTable({
   processingKey,
   tier2Busy,
   onRefreshSchema,
-  onManageKb,
   onSetChatMode,
   onDisconnect,
 }) {
@@ -159,11 +158,6 @@ export default function TenantConnectionsTable({
                         </div>
                       );
                     })()}
-                    <button onClick={() => onManageKb(t)} disabled={processingKey === t.branch_code}
-                      title="Knowledge Base" aria-label={`Knowledge Base ${t.branch_code}`}
-                      className="p-1.5 text-muted hover:text-primary hover:bg-surface-soft rounded-md disabled:opacity-50">
-                      <BookOpen size={15} />
-                    </button>
                     <button onClick={() => onRefreshSchema(t)} disabled={introspecting === t.branch_code}
                       title="Perbarui Skema" aria-label={`Perbarui skema ${t.branch_code}`}
                       className="p-1.5 text-muted hover:text-primary hover:bg-surface-soft rounded-md disabled:opacity-50">

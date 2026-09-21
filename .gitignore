@@ -9,6 +9,7 @@ venv/
 .env
 .env.local
 backend/backups/
+backend/backups/*.sql
 
 # Node / Frontend
 node_modules/

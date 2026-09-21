@@ -2112,6 +2112,132 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   - Matriks izin tabel dan kolom siap dituangkan ke migrasi `017_rbac.sql` (Fase C) tanpa perlu skema *dummy/mocking*, dengan jaminan kesesuaian 100% terhadap arsitektur verifier 6 gerbang.
   - Dokumen rujukan tersimpan permanen di `docs/ANALISIS-DOMAIN-ROLE-DEALER.md`.
 
+### 3be. Adversarial Stress-Testing Non-Kilometer & Imunisasi Skema Database Otomotif Multi-Domain (2026-09-18)
+
+- **Latar Belakang & Investigasi Proaktif**:
+  - Menindaklanjuti mandat pengujian adversarial non-kilometer untuk menguji ketahanan AI terhadap aneka "gocekan" prompt domain otomotif (salesman, laba kotor HPP, fast moving parts, perbandingan semester, service advisor, retur, diskon, ready stock unit, suku cadang di bawah batas minimum, komparasi Body & Paint vs General Repair, hingga repeat customer).
+  - Melakukan 2 putaran adversarial stress testing (Total 20 prompt adversarial) langsung terhadap database operasional dealer `backup_demo_otobitzcloud` (2.387 tabel) dan browser Live UI via Playwright.
+
+- **Temuan Cacat Skema & Jebakan Arsitektural**:
+  1. **Poisoned Hint pada `ENTITY_TAXONOMY["sales"]` dan `["customer"]` di `fanout_engine.py`**:
+     - Sebelumnya tercantum `"hint": "Gunakan kolom 'salesman' pada untt_penjualan."` yang meracuni LLM menghasilkan `p.salesman` dan ditolak verifier whitelist. Tabel `untt_penjualan` tidak memiliki kolom `salesman`, melainkan `kode_salesman` yang harus di-JOIN ke `untm_salesman s ON p.kode_salesman = s.kode (s.nama)`.
+     - `["customer"]` menyarankan `GROUP BY customer` padahal alur sah adalah 2-hop via SPK `untt_penjualan -> untt_pesanankendaraan -> glbm_customer`.
+  2. **Jebakan Tabel Suku Cadang Servis (`srvt_wopartsdetail` vs `srvt_wodetail`)**:
+     - `srvt_wopartsdetail` pada database operasional riil ternyata bernilai 0 baris dan tidak memiliki kolom `nama_tasklist`. Sementara transaksi penggantian suku cadang riil tersimpan di `srvt_wodetail` (708.348 baris data dengan `part > 0`, nama sparepart pada `nama_tasklist`).
+  3. **Pembajakan Kueri Intra-Tahun oleh `_deteksi_kueri_komparasi_periode` (vanna_engine.py)**:
+     - Logika komparasi 1 tahun sebelumnya mengasumsikan setiap pertanyaan dengan 1 tahun dan kata "bandingkan" adalah komparasi dengan tahun sebelumnya (`IN (2023, 2024)`). Akibatnya, kueri komparasi intra-tahun seperti `"bandingkan penjualan semester 1 terhadap semester 2 tahun 2024"` dan `"bandingkan pendapatan servis body repair dan general repair tahun 2024"` dibajak menjadi komparasi 2023 vs 2024.
+  4. **Jebakan View Kompleks vs Physical Base Table (Ready Stock Unit)**:
+     - Kueri ready stock sebelumnya memilih view `vw_inventorystockunit` yang memicu sequential scan lintas puluhan tabel dengan EXPLAIN cost 1.542.057 (> 100.000 limit) dan durasi 18 detik. Solusi: diarahkan ke tabel fisik `untt_datakendaraan` (`WHERE nopenjualan IS NULL OR nopenjualan = ''`) dengan cost hanya 1.219 dan durasi 31 milidetik.
+  5. **Penolakan Klausa `HAVING` pada Repeat Order Customer**:
+     - Pertanyaan customer repeat order ("beli lebih dari 1x") awalnya menghasilkan `HAVING COUNT(*) > 1` yang ditolak verifier profile (default-deny). Diberikan instruksi cerdas & auto-repair hint untuk membungkus GROUP BY ke dalam subkueri `SELECT * FROM (SELECT ... GROUP BY ...) sub WHERE unit_terbeli > 1`.
+
+- **Solusi & Imunisasi Arsitektural**:
+  1. `backend/app/services/automotive_thesaurus.py`: Diperkaya aturan domain untuk:
+     - Relasi salesman (`untm_salesman`), alur 2-hop customer (`glbm_customer`), rumus laba kotor/HPP (`untt_pembelian.hpunit`), stok unit fisik (`untt_datakendaraan`), suku cadang servis (`srvt_wodetail` part > 0), dan komparasi BP vs GR (`CASE WHEN bodypaint = true THEN ...`).
+  2. `backend/app/services/fanout_engine.py`: Diperbarui `ENTITY_TAXONOMY` dan aturan komposisi prompt multi-SQL (Rules 8–11).
+  3. `backend/app/services/vanna_engine.py`:
+     - Diperluas `_GRANULARITAS_SUBTAHUN` dan ditambahkan guard `_SEGMEN_INTRA_TAHUN` serta ekstraksi pasangan komparasi entitas non-temporal agar tidak membajak kueri intra-tahun.
+     - Ditambahkan guardrail keamanan `HAVING` dan `EXISTS` pada system prompt dan pemandu auto-repair bertarget (`extra_hint`).
+  4. `backend/app/services/sql_guard.py`: Ditambahkan node `Filter` pada `SQL_FEATURE_PROFILE_V2` untuk mendukung agregasi kondisional PostgreSQL `COUNT(*) FILTER (WHERE ...)`.
+
+- **Hasil Verifikasi & Bukti Nyata**:
+  - **Pytest**: **763 passed in 37.62s** (100% green).
+  - **Adversarial Stress Test Round 1 (10/10 Passed)**: Salesman omzet tertinggi (Weli Susanti Rp 6,78 M), Laba kotor HPP (Rp -23,63 M), 5 suku cadang terbanyak (3.823x Boots Driveshaft), Hari tersibuk bengkel (Saturday 2.774 kunjungan), Semester 1 vs 2 (488 vs 464 unit), Mobil terbang (0 unit, no halusinasi), Target 2035 (BUKAN_DATA conversational), Top SA (10 SA), Retur 2024 (0 unit), Diskon (Rp 30,53 M).
+  - **Adversarial Stress Test Round 2 (10/10 Passed)**: Rata-rata transaksi faktur (Rp 1,02 Juta), SPK batal (961 SPK), Top customer (Four Best Synergy 952 unit), Mekanik tersibuk (151.324 pekerjaan), Suku cadang di bawah batas minimum (500 baris gudang), Ready stock unit (2.117 unit via `untt_datakendaraan`), Komparasi BP vs GR (GR 13.256 unit Rp 116,07 Miliar vs BP 1 unit Rp 500.00), Tarikan leasing (678 unit), Transaksi tanpa diskon (7 unit), Customer repeat order (> 1x beli via subkueri).
+  - **Frontend E2E Live Browser (Playwright)**: `qa_boss_adversarial.spec.mjs` lulus 100% (23.6s), tangkapan layar `adversarial-1-salesman.png`, `adversarial-2-bp-gr.png`, dan `adversarial-3-lowstock.png` tersimpan.
+  - **Frontend Lint & Build**: `npm run lint` 0 error, `npm run build` exit code 0.
+
+### 3bf. Implementasi P0 Canonical Result Contract, Normalizer, Scope Resolver & Symmetrical Detail Propagation (2026-09-18)
+
+- **Latar Belakang & Eliminasi Pencemaran Metrik Preview**:
+  - Pada arsitektur sebelumnya, query rincian/detail transaksi dengan batas limit (misal 500 baris preview) rentan mencemari agregat bisnis karena fallback `len(rows)` ketika kolom kuantitas tidak ditemukan di baris individual. Akibatnya, narasi dan rasio dapat keliru menyajikan 500 sebagai total kuantitas unit/servis.
+- **Komponen yang Diimplementasikan & Dihardening**:
+  1. `app/models/result_contract.py`: Model `MetricValue` (dengan pembatasan sumber: `CANONICAL_AGGREGATE`, `EXPLICIT_COUNT`, `PREVIEW_QUERY`) dan `CanonicalResultContract` yang memisahkan tegas `displayed_count`, `business_quantity`, `monetary_total`, `count_semantics`, dan `raw_rows`.
+  2. `app/services/scope_resolver.py`: `SemanticScopeResolver` dengan 4 dimensi analitik (`period`, `branch`, `entity_filter`, `grain`), resolusi semester/kuartal (`S1/S2`, `Q1-Q4`), generalisasi filter kilometer (`10k`-`100k` km), dan fail-closed logic ketika dimensi `UNKNOWN`.
+  3. `app/services/result_normalizer.py`: `ResultNormalizer` yang mengonversi hasil kueri mentah menjadi `CanonicalResultContract`:
+     - Seleksi baris target multi-tahun (`_seleksi_baris_target_normalizer`) agar tidak buta mengambil baris indeks ke-0.
+     - Penanganan granularitas transaksi 1-baris agar tidak salah terklasifikasi sebagai summary aggregate.
+     - Proteksi kolom kuantitas `_is_col_qty` dengan batasan prefix (`warna_`, `status_`, `tipe_`, `model_`) dan eliminasi kata `account` agar bebas false positive.
+  4. `app/services/fanout_engine.py`:
+     - Pencegahan pencucian pratinjau transaksi menjadi agregat pada `susun_tab_komparasi_divisi` (mengirim domain result riil ke `hitung_rasio_dua_domain`).
+     - Konsolidasi jalur rincian pada `susun_ringkasan_eksekutif_multi` agar selalu menggunakan presenter kanonikal bertransparansi status pratinjau tanpa merusak format desimal nominal Rupiah.
+     - Validasi rasio kanonikal terpusat via `SemanticScopeResolver.validate_ratio_safety`.
+  5. `app/services/vanna_engine.py:1535`: Propagasi simetris pengubah detail (`rincian transaksi`), kendala temporal (tahun, semester, kuartal), dan kendala cabang (`cabang TST_01`) di seluruh konektor komparasi (`terhadap`, `vs`, `versus`, `dibandingkan`, `dibanding`, `dengan`) pada rekonstruksi multi-turn.
+  6. `backend/tests/test_canonical_result_contract.py`: Implementasi menyeluruh Test A–E (27 test cases lengkap mencakup seluruh edge cases).
+  7. `frontend/e2e/qa_boss_multiturn.spec.mjs`: Pembaruan asersi Turn 4 untuk memverifikasi kontrak kanonikal dan proteksi rasio pratinjau.
+- **Hasil Verifikasi**:
+  - `pytest tests/ -q`: **790 passed in 71.89s** (0 gagal, 0 regresi).
+  - `python -m compileall app`: exit code 0.
+  - `npm run lint`: exit code 0 (0 error).
+  - `npm run build`: exit code 0.
+
+### 3bg. Audit & Verifikasi Menyeluruh 10-Gate P0 Semantic Contract (2026-09-18)
+
+- **Latar Belakang & Mandat Verifikasi**:
+  - Melakukan audit dan verifikasi menyeluruh (10 Verification Gates) atas arsitektur P0: `MetricValue`, `CanonicalResultContract`, `ResultNormalizer`, dan `SemanticScopeResolver`.
+  - Membuktikan secara deterministik bahwa kuantitas bisnis (`business_quantity = 981 PKB / 952 Unit`) tidak pernah tercemar oleh baris pratinjau (`displayed_count = 500`) atau jumlah baris periode waktu (`len(rows) = 12`).
+  - Memastikan rasio `1,03x` (`round(981 / 952, 2)`) dihitung dari metrik kanonikal, secara permanen menolak `1,14x` dan `0,53x`.
+- **Perbaikan Konkret Selama Audit**:
+  1. `backend/app/services/scope_resolver.py`:
+     - Menambahkan deteksi kota besar Indonesia (`jakarta`, `bandung`, `surabaya`, dll.) ke resolusi cabang.
+     - Mengimplementasikan `evaluate_parent_child_relationship(parent_scope, child_scope)` yang mencakup 6 skenario matriks dengan fail-closed security.
+     - Menambahkan parameter `allow_cross_grain_if_canonical` pada `are_compatible` agar dua kontrak kanonikal yang memiliki `has_canonical_quantity() == True` tetap aman dikomputasi rasionya meski salah satu tab menampilkan pratinjau transaksi.
+  2. `backend/app/services/fanout_engine.py`:
+     - Menghapus fallback `agg_row["total_transaksi"] = len(records_to_sum)` pada `_agregasi_baris_time_series` jika kolom kuantitas tidak ada (mencegah 12 bulan menjadi 12 unit).
+     - Menghapus fallback `len(records_to_sum)` pada `susun_tab_komparasi_divisi` ketika `is_preview == True`.
+  3. `backend/app/services/vanna_engine.py`:
+     - Memperbaiki propagasi `truncated`, `is_truncated`, dan `displayed_count` dari hasil kueri ke dictionary tab fanout dan response kueri API.
+  4. `backend/app/models/result_contract.py`:
+     - Menambahkan property `business_revenue` sebagai alias `monetary_total` untuk kenyamanan akses kontrak metrik finansial.
+  5. `backend/tests/test_canonical_result_contract.py`:
+     - Menambahkan kelas uji Gate 1 (`TestOriginalAcceptanceCriteria_Gate1_A_to_E`), Gate 2 (`TestActualDataPathIntegration_Gate2`), Gate 6 (`TestSemanticScopeMatrix_Gate6_Cases_1_to_6`), dan Gate 9 (`TestRatioInvariantChain_Gate9`). Total bertambah menjadi 46 test cases spesifik.
+  6. `frontend/e2e/qa_boss_multiturn.spec.mjs`:
+     - Memperketat asersi Turn 1 & 3: wajib `981 PKB`, `952 unit`, `1,03x`; menolak tegas `1,14x`, `0,53x`, `133 PKB`, dan `12 transaksi`.
+     - Menambahkan skenario E2E multi-turn Scope Change (ALL -> Jakarta -> rincian) yang memverifikasi bahwa kuantitas induk 981 tidak diwariskan ketika cabang berganti ke Jakarta (penjualan terkomputasi ulang menjadi 6 unit, rasio 163,50x).
+- **Hasil Pengujian**:
+  - `pytest tests/test_canonical_result_contract.py`: **46 passed in 1.39s**.
+  - `pytest tests/ -q`: **809 passed in 36.73s** (0 gagal, 0 regresi).
+  - Playwright E2E: **2 passed in 1.9m** (Turn 1-4 full alignment + Scope Change).
+  - `npm run lint`: exit code 0 (0 error).
+  - `npm run build`: exit code 0 (1.06s).
+
+### 3bh. Implementasi P1: Multi-Turn Context Carry-Over, Banner Pratinjau Transparan, SQL Distinct Guard & Multi-Tab Export (2026-09-21)
+
+- **Latar Belakang & Kebutuhan P1**:
+  - Setelah P0 Semantic Contract berhasil membedakan `CANONICAL_AGGREGATE` (981 PKB / 952 Unit) dari `PREVIEW_QUERY` (500 baris sampel), fase P1 menyempurnakan pengalaman eksekutif saat melakukan drill-down rincian transaksi:
+    1. Mengalirkan metrik kanonikal induk (981 PKB, 952 Unit, rasio 1,03x) ke metadata tab (`total_full_count`, `total_full_money`) dan narasi eksekutif HANYA jika relasi kueri adalah `DRILL_DOWN`.
+    2. Menjaga isolasi ketat (*fail-closed*) saat pengguna mengganti scope (`SCOPE_CHANGED`, misal: "sekarang khusus Jakarta" atau ganti tahun/entitas).
+    3. Mencegah duplikasi baris faktur pada SQL planner akibat join 1-ke-N (`automotive_thesaurus.py` guard).
+    4. Memberikan transparansi visual pada UI via *Preview Alert Banner* dan badge per tab (`500 / 981`).
+- **Rincian Implementasi**:
+  1. `backend/app/services/scope_resolver.py`:
+     - Memperbaiki resolusi periode pada pertanyaan multi-domain yang mengulang tahun yang sama (misal: "service tahun 2024 dan penjualan tahun 2024"). Menggunakan `unique_years` agar tidak menghasilkan rentang `2024-2024`, sehingga relasi dievaluasi tepat sebagai `DRILL_DOWN` (periode `2024 == 2024`).
+  2. `backend/app/services/vanna_engine.py`:
+     - Mengimplementasikan `_ekstrak_parent_canonical_metrics` yang menelusuri pesan asisten sebelumnya, menormalisasi data ke `CanonicalResultContract`, mengevaluasi relasi semantik via `SemanticScopeResolver.evaluate_parent_child_relationship`, dan mengekstrak metrik induk kanonikal.
+     - Menyematkan `total_full_count` dan `total_full_money` ke dalam tab rincian transaksi (`active_tabs`).
+     - Menetapkan flag `truncated` dan `is_truncated` secara deterministik pada `eksekusi_subdomain_fanout` (`len(records) >= 500`).
+     - Menyematkan metrik induk ke response single-query mode jika pengguna meminta drill-down divisi tunggal.
+  3. `backend/app/services/fanout_engine.py`:
+     - Memperbarui `susun_ringkasan_eksekutif_multi` untuk menerima `parent_metrics` dan mengomputasi rasio kanonikal `1,03x` secara deterministik jika kueri anak adalah drill-down rincian transaksi.
+  4. `backend/app/services/automotive_thesaurus.py`:
+     - Menegakkan `COUNT(DISTINCT srvt_wo.nomor)` dan `COUNT(DISTINCT untt_penjualan.nomor)` pada template thesaurus untuk mencegah inflasi kuantitas akibat tasklist ganda atau relasi 1-ke-N.
+  5. `frontend/src/components/User/AssistantAnswerCard.jsx`:
+     - Menambahkan *Transparent Preview Alert Banner* dengan token Claude Editorial (`bg-surface-soft`, `border-hairline`, `text-ink`, `text-muted`, icon `Info`) di atas tabel terpotong:
+       *"Menampilkan pratinjau 500 data transaksi pertama dari total 981 data terdaftar. Untuk menganalisis keseluruhan buku besar atau laporan lengkap tanpa batasan 500 baris, silakan gunakan tombol Unduh Excel di atas."*
+     - Menampilkan badge dinamis rasio pratinjau pada tab domain: `[ Jasa Servis Bengkel  500 / 981 ]` dan `[ 2024 Penjualan Mobil  500 / 952 ]`.
+     - Memperjelas footer paginasi: `Menampilkan 1–10 dari 500 data (Total: 981 transaksi)`.
+  6. `backend/tests/test_canonical_result_contract.py`:
+     - Menambahkan kelas uji `TestP1_MultiTurnContextCarryOverAndPreview` (3 test cases: ekstraksi parent metrics pada drill-down, isolasi scope change, dan narasi rasio kanonikal 1,03x pada pratinjau). Total bertambah menjadi 49 test cases spesifik.
+  7. `frontend/e2e/qa_boss_multiturn.spec.mjs`:
+     - Menambahkan asersi verifikasi kemunculan `preview-alert-banner`, teks panduan unduh Excel, dan sinkronisasi status textarea input.
+- **Hasil Verifikasi**:
+  - `pytest tests/test_canonical_result_contract.py`: **49 passed in 1.12s**.
+  - `pytest tests/ -q`: **812 passed in 43.96s** (0 gagal, 0 regresi).
+  - Playwright E2E: **2 passed in 1.8m** (Turn 1–4 full alignment + Scope Change).
+  - `npm run lint`: exit code 0 (0 error).
+  - `npm run build`: exit code 0 (1.03s).
+  - `init_db.py`: exit code 0 (idempotent).
+
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
 
@@ -2192,6 +2318,8 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
 - [x] **Executive Dossier Layout, KPI Metric Banner & Quick Operational Deck** — SELESAI (lihat §3ba).
 - [x] **SQL Window Aggregation Rincian Terpisah, Eliminasi Disinformasi Sampel & Penyelarasan Multiturn** — SELESAI (lihat §3bb).
 - [x] **Deterministic Comparison Engine & N-Tabel Dinamis Multi-Tahun (> 3 Tabel)** — SELESAI (lihat §3bc).
+- [x] **P0 Semantic Contract & Verification Gate (MetricValue, CanonicalResultContract, ResultNormalizer, ScopeResolver, 10 Gates Passed)** — SELESAI (lihat §3bd).
+- [x] **P1 Multi-Turn Context Carry-Over, Transparent Preview Banner, SQL Distinct Guard & Multi-Tab Export** — SELESAI (lihat §3be).
 - [ ] **Roadmap Opsi Pengembangan Lanjutan (Tercatat untuk Eksekusi Berikutnya)**:
   1. *Dedicated Executive Dashboard Page*: Ditutup/dibatalkan atas arahan pengguna untuk mempertahankan identitas murni Conversational AI Assistant.
   2. **Ekspor PDF Siap Cetak**: Mode cetak laporan PDF eksekutif bertandatangan.

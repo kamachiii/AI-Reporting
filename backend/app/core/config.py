@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # Tenant Pool Manager (LRU Cache Pool DB Tenant)
     tenant_max_pools: int = int(os.getenv("TENANT_MAX_POOLS", "8"))
-    tenant_pool_max_size: int = int(os.getenv("TENANT_POOL_MAX_SIZE", "2"))
+    tenant_pool_max_size: int = int(os.getenv("TENANT_POOL_MAX_SIZE", "10"))
     tenant_idle_timeout_seconds: float = float(os.getenv("TENANT_IDLE_TIMEOUT_SECONDS", "600.0"))
 
     # Vanna API (sumber KB global — opsional, sync gagal = KB global kosong)

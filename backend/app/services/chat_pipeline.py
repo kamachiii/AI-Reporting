@@ -506,15 +506,24 @@ async def _nominasikan_promosi(core_pool, tenant_id: int, memory_id: int,
 
 async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
                       ai_json_filter, generated_sql, execution_time_ms,
-                      status, error_message) -> None:
+                      status, error_message) -> int | None:
     """Audit keputusan pipeline — dipanggil pada sukses DAN kegagalan."""
+    json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
     await core_pool.execute(
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "
         "ai_json_filter, generated_sql, execution_time_ms, status, "
         "error_message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         user_id, branch_code, prompt_text,
-        json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None,
+        json_filter,
         generated_sql, execution_time_ms, status, error_message)
+    try:
+        if hasattr(core_pool, "fetchval"):
+            return await core_pool.fetchval(
+                "SELECT id FROM audit_logs WHERE user_id = $1 AND branch_code = $2 ORDER BY id DESC LIMIT 1",
+                user_id, branch_code)
+    except Exception:
+        pass
+    return None
 
 
 async def ambil_atau_buat_conversation(core_pool, user_id: int,
@@ -1001,11 +1010,13 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         }
         if tabel_diabaikan:
             catatan_ai["tables_ignored"] = tabel_diabaikan
-        await tulis_audit(
+        audit_id = await tulis_audit(
             core_pool, user_id=user["user_id"], branch_code=branch_code,
             prompt_text=question, ai_json_filter=catatan_ai,
             generated_sql=sql_final, execution_time_ms=durasi_ms,
             status=_STATUS_SUCCESS, error_message=None)
+        if audit_id:
+            response["query_id"] = audit_id
         return response
 
     except VerifierDitolak as e:

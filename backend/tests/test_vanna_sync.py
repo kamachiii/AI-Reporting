@@ -139,3 +139,32 @@ class TestVannaSync:
         assert stats["inserted"] == 2
         assert stats["deleted"] == 1
         assert stats["errors"] == 0
+
+    def test_sync_tidak_menghapus_item_manual(self, monkeypatch):
+        """Orphan-deletion sync TIDAK BOLEH menyentuh external_id 'manual_*'."""
+        def handler(request: httpx.Request):
+            if request.url.path == "/login":
+                return httpx.Response(200, text="OK")
+            if request.url.path == "/api/kb/items":
+                return httpx.Response(200, json={
+                    "total": 1, "limit": 100, "offset": 0,
+                    "items": [
+                        {"id": "t1", "kind": "text", "content": "Table buyer columns: id"},
+                    ]
+                })
+            return httpx.Response(404)
+
+        orig_client_init = httpx.AsyncClient.__init__
+        def patched_client_init(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            orig_client_init(self, *args, **kwargs)
+
+        monkeypatch.setattr(httpx.AsyncClient, "__init__", patched_client_init)
+
+        stub_pool = _StubPool()
+        _run(sync_dari_vanna(stub_pool, "http://vanna-test", "user", "pass"))
+
+        hapus = [q for q, _ in stub_pool.conn.executed_queries
+                 if "DELETE FROM global_knowledge_base" in q]
+        assert len(hapus) == 1
+        assert "manual" in hapus[0]  # ada pengecualian manual_*

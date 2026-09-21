@@ -40,7 +40,7 @@ def _tolak_explain(reason: str, **detail) -> dict:
 
 
 async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
-                       kb_forbidden=None) -> dict:
+                       kb_forbidden=None, budget: dict | None = None) -> dict:
     """Jalankan gerbang #1–#4 (offline) lalu #5 (EXPLAIN pre-flight).
 
     Args:
@@ -50,6 +50,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         tenant_conn_factory: async callable () -> koneksi tenant yang punya
             `fetch(sql)`. Di-inject supaya test tidak butuh DB nyata.
         kb_forbidden: `tabel_dilarang` dari knowledge base tenant (opsional).
+        budget: override budget kompleksitas (opsional).
 
     Returns:
         Verdict dict {ok, gate, reason, detail} — bentuk sama dengan
@@ -57,7 +58,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         = {"total_cost", "plan_rows"}.
     """
     # --- Gerbang #1–#4: offline, tidak menyentuh DB ---
-    verdict = verify_sql(sql, schema_config, kb_forbidden=kb_forbidden)
+    verdict = verify_sql(sql, schema_config, kb_forbidden=kb_forbidden, budget=budget)
     if not verdict["ok"]:
         return verdict
     final_sql = verdict["detail"]["final_sql"]

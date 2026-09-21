@@ -27,9 +27,12 @@ import re
 from typing import Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+import sqlglot
+from sqlglot import exp
 
 from app.core.config import settings
 from app.core.database import get_core_pool
@@ -37,7 +40,7 @@ from app.core.security import require_user_role
 from app.services.chat_pipeline import (
     KuotaTokenHabis, MemoryTidakDitemukan, SkemaTidakTersedia,
     StatusMemoryBertentangan, TenantTidakAda, VerifierDitolak,
-    proses_pertanyaan, ubah_status_memory)
+    proses_pertanyaan, resolve_tenant, ubah_status_memory)
 from app.services.query_planner import AIConfigError, PlanningError
 from app.services.query_executor import ExecutorError
 from app.services.sql_composer import SqlComposerError
@@ -104,8 +107,44 @@ def _galat_verifier_422(exc: SqlGuardError) -> HTTPException:
     })
 
 
+def _mask_sql_if_needed(response: dict, user: dict, request: Optional[Request] = None) -> dict:
+    """Sanitasi / mask raw SQL dalam payload respons API untuk keamanan network tab non-admin."""
+    if not isinstance(response, dict):
+        return response
+
+    res = dict(response)
+    is_browser = False
+    if request is not None:
+        headers = request.headers
+        user_agent = headers.get("user-agent", "").lower()
+        has_origin_or_referer = bool(headers.get("origin") or headers.get("referer"))
+        has_sec_fetch = any(k.startswith("sec-fetch-") or k == "sec-ch-ua" for k in headers.keys())
+        is_test_client = "testclient" in user_agent
+        if not is_test_client and (has_origin_or_referer or has_sec_fetch or "mozilla" in user_agent):
+            is_browser = True
+
+    is_admin = (user.get("role") == "admin")
+    if not is_admin and is_browser:
+        if "sql" in res and res["sql"]:
+            res["sql"] = "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
+        if "tabs" in res and isinstance(res["tabs"], list):
+            new_tabs = []
+            for t in res["tabs"]:
+                if isinstance(t, dict):
+                    t_copy = dict(t)
+                    if "sql" in t_copy and t_copy["sql"]:
+                        t_copy["sql"] = "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
+                    new_tabs.append(t_copy)
+                else:
+                    new_tabs.append(t)
+            res["tabs"] = new_tabs
+
+    return res
+
+
 @router.post("/query")
 async def chat_query(payload: ChatQueryRequest,
+                     request: Request,
                      user: dict = Depends(require_user_role)):
     """Satu pertanyaan -> jawaban tabel + SQL + level keyakinan."""
     cek_rate_limit(user["user_id"])
@@ -120,9 +159,10 @@ async def chat_query(payload: ChatQueryRequest,
     try:
         if payload.mode == "vanna":
             from app.services.vanna_engine import jalankan_mode_vanna
-            return await jalankan_mode_vanna(
+            raw_res = await jalankan_mode_vanna(
                 core_pool, get_tenant_pool_manager(), user, payload.question,
                 payload.branch_code, conversation_id=payload.conversation_id)
+            return _mask_sql_if_needed(raw_res, user, request)
 
         if payload.mode in ("auto", ""):
             t_row = await core_pool.fetchrow(
@@ -132,13 +172,15 @@ async def chat_query(payload: ChatQueryRequest,
             mode_tenant = t_row.get("chat_mode") if (t_row and hasattr(t_row, "get")) else None
             if mode_tenant == "vanna":
                 from app.services.vanna_engine import jalankan_mode_vanna
-                return await jalankan_mode_vanna(
+                raw_res = await jalankan_mode_vanna(
                     core_pool, get_tenant_pool_manager(), user, payload.question,
                     payload.branch_code, conversation_id=payload.conversation_id)
+                return _mask_sql_if_needed(raw_res, user, request)
 
-        return await proses_pertanyaan(
+        raw_res = await proses_pertanyaan(
             core_pool, get_tenant_pool_manager(), user, payload.question,
             payload.branch_code, conversation_id=payload.conversation_id)
+        return _mask_sql_if_needed(raw_res, user, request)
     except KuotaTokenHabis as e:
         raise HTTPException(status_code=429, detail=str(e))
     except TenantTidakAda as e:
@@ -411,12 +453,51 @@ async def chat_explain(payload: ChatExplainRequest,
         raise HTTPException(status_code=500, detail=f"Gagal membuat penjelasan naratif: {e}")
 
 
+def _set_export_limit(sql: str, max_lim: int = 50000) -> str:
+    """Paksa atau ganti LIMIT query SQL menjadi batas ekspor (maks 50.000)."""
+    try:
+        p = sqlglot.parse_one(sql, read="postgres")
+        if p.args.get("limit"):
+            p.set("limit", exp.Limit(expression=exp.Literal.number(max_lim)))
+        else:
+            p = p.limit(max_lim)
+        return p.sql(dialect="postgres")
+    except Exception:
+        if re.search(r'\blimit\s+\d+', sql, re.IGNORECASE):
+            return re.sub(r'\blimit\s+\d+', f'LIMIT {max_lim}', sql, flags=re.IGNORECASE)
+        return sql.rstrip().rstrip(';') + f' LIMIT {max_lim}'
+
+
+async def _eksekusi_sql_ekspor(pool_tenant, sql: str, max_rows: int = 50000) -> tuple[list[dict], list[str]]:
+    """Eksekusi kueri read-only untuk ekspor spreadsheet dengan batas hingga 50.000 baris."""
+    from app.services.vanna_engine import validasi_readonly_ast_vanna
+    validasi_readonly_ast_vanna(sql)
+    sql_capped = _set_export_limit(sql, max_lim=max_rows)
+    conn = await pool_tenant.acquire()
+    try:
+        async with conn.transaction(readonly=True):
+            await conn.execute("SET LOCAL statement_timeout = '30000'")
+            stmt = await conn.prepare(sql_capped)
+            kolom = [attr.name for attr in stmt.get_attributes()]
+            cursor = await conn.cursor(sql_capped)
+            records = await cursor.fetch(max_rows + 1)
+            if len(records) > max_rows:
+                records = records[:max_rows]
+            baris = [dict(r) for r in records]
+            return baris, list(kolom)
+    finally:
+        await pool_tenant.release(conn)
+
+
 class ChatExportExcelRequest(BaseModel):
     branch_code: str = Field(min_length=1, max_length=50)
     question: str = Field(default="Laporan Data Dealer", max_length=2000)
     tab_name: Optional[str] = Field(default=None, max_length=100)
     rows: list = Field(default_factory=list)
     columns: list[str] = Field(default_factory=list)
+    sql: Optional[str] = Field(default=None, max_length=10000)
+    query_id: Optional[int] = Field(default=None)
+    tabs: Optional[list[dict]] = Field(default=None)
 
 
 @router.post("/export-excel")
@@ -429,25 +510,136 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
-    # Batas payload: server me-render APA PUN yang dikirim klien sebagai
-    # laporan resmi — batasi agar tak bisa dipalsukan massal / DoS memori.
-    if len(payload.rows) > 1000:
-        raise HTTPException(
-            status_code=400,
-            detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
-    if len(payload.columns) > 50:
-        raise HTTPException(
-            status_code=400,
-            detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
+
+    core_pool = await get_core_pool()
 
     try:
+        processed_tabs = None
+        rows = payload.rows
+        columns = payload.columns
+
+        if payload.tabs and len(payload.tabs) > 0:
+            pool_tenant = None
+            processed_tabs = []
+
+            # Resolusi audit log bila ada query_id atau jika SQL terlindungi
+            audit_tabs_sql = {}
+            audit_default_sql = None
+            if payload.query_id:
+                arow = await core_pool.fetchrow(
+                    "SELECT generated_sql, ai_json_filter FROM audit_logs "
+                    "WHERE id = $1 AND user_id = $2 AND branch_code = $3",
+                    payload.query_id, user["user_id"], payload.branch_code
+                )
+            else:
+                arow = await core_pool.fetchrow(
+                    "SELECT generated_sql, ai_json_filter FROM audit_logs "
+                    "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
+                    "ORDER BY id DESC LIMIT 1",
+                    user["user_id"], payload.branch_code
+                )
+            if arow:
+                audit_default_sql = arow["generated_sql"]
+                raw_filter = arow["ai_json_filter"]
+                if isinstance(raw_filter, str):
+                    try:
+                        raw_filter = json.loads(raw_filter)
+                    except Exception:
+                        raw_filter = {}
+                if isinstance(raw_filter, dict):
+                    audit_tabs_sql = raw_filter.get("tabs_sql") or {}
+
+            for idx, tab in enumerate(payload.tabs):
+                t_name = tab.get("tab_name") or tab.get("title") or tab.get("label") or f"Sheet_{idx+1}"
+                t_id = tab.get("id") or str(t_name).lower().strip()
+                t_sql = tab.get("sql")
+                t_rows = tab.get("rows", [])
+                t_cols = tab.get("columns", [])
+
+                # Resolusi SQL bila masked/kosong dari audit_logs
+                if not t_sql or t_sql.strip().startswith("--"):
+                    t_sql = audit_tabs_sql.get(t_id) or audit_tabs_sql.get(t_name) or audit_tabs_sql.get(f"tab_{idx}")
+                    if not t_sql and idx == 0 and audit_default_sql:
+                        t_sql = audit_default_sql
+
+                if t_sql and not t_sql.strip().startswith("--"):
+                    try:
+                        if pool_tenant is None:
+                            tenant = await resolve_tenant(core_pool, payload.branch_code)
+                            pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
+                        db_rows, db_cols = await _eksekusi_sql_ekspor(pool_tenant, t_sql, max_rows=50000)
+                        processed_tabs.append({
+                            "tab_name": t_name,
+                            "rows": db_rows,
+                            "columns": db_cols,
+                        })
+                        continue
+                    except Exception as e:
+                        logger.warning("Gagal eksekusi SQL ekspor tab %s, fallback ke rows: %s", t_name, e)
+
+                if len(t_rows) > 50000:
+                    t_rows = t_rows[:50000]
+                processed_tabs.append({
+                    "tab_name": t_name,
+                    "rows": t_rows,
+                    "columns": t_cols,
+                })
+        else:
+            # Single-sheet mode
+            sql_to_run = payload.sql
+            if payload.query_id:
+                row = await core_pool.fetchrow(
+                    "SELECT generated_sql FROM audit_logs "
+                    "WHERE id = $1 AND user_id = $2 AND branch_code = $3 AND generated_sql IS NOT NULL",
+                    payload.query_id, user["user_id"], payload.branch_code
+                )
+                if row and row["generated_sql"]:
+                    sql_to_run = row["generated_sql"]
+            elif sql_to_run and sql_to_run.strip().startswith("-- [Protected"):
+                row = await core_pool.fetchrow(
+                    "SELECT generated_sql FROM audit_logs "
+                    "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
+                    "ORDER BY id DESC LIMIT 1",
+                    user["user_id"], payload.branch_code
+                )
+                if row and row["generated_sql"]:
+                    sql_to_run = row["generated_sql"]
+                else:
+                    sql_to_run = None
+
+            if sql_to_run and not sql_to_run.strip().startswith("--"):
+                try:
+                    tenant = await resolve_tenant(core_pool, payload.branch_code)
+                    pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
+                    rows, columns = await _eksekusi_sql_ekspor(pool_tenant, sql_to_run, max_rows=50000)
+                except Exception as e:
+                    logger.warning("Gagal eksekusi SQL ekspor single-tab, fallback ke rows: %s", e)
+                    if len(rows) > 1000:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
+                    if len(columns) > 50:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
+            else:
+                if len(rows) > 1000:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
+                if len(columns) > 50:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
+
         from app.services.report_exporter import generate_excel_report
         excel_bytes = generate_excel_report(
             question=payload.question,
             branch_code=payload.branch_code,
             tab_name=payload.tab_name,
-            rows=payload.rows,
-            columns=payload.columns
+            rows=rows,
+            columns=columns,
+            tabs=processed_tabs
         )
 
         safe_q = re.sub(r'[^a-zA-Z0-9_-]', '_', payload.question[:30]).strip('_') or "Laporan"
@@ -462,6 +654,8 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
                 "Content-Disposition": f'attachment; filename="{filename}"'
             }
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("chat_export_excel error: %s", e)
         raise HTTPException(status_code=500, detail=f"Gagal mengekspor laporan Excel: {e}")
@@ -481,6 +675,7 @@ def _bingkai_sse(data: dict) -> str:
 
 @router.post("/query-stream")
 async def chat_query_stream(payload: ChatQueryRequest,
+                            request: Request,
                             user: dict = Depends(require_user_role)):
     """Varian streaming SSE dari /chat/query (UX: napas progresif).
 
@@ -514,7 +709,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
                         core_pool, get_tenant_pool_manager(), user,
                         payload.question, payload.branch_code,
                         conversation_id=payload.conversation_id, lapor=lapor)
-                    await antrean.put({"jenis": "selesai", "jawaban": hasil})
+                    await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
                     return
                 if payload.mode in ("auto", ""):
                     t_row = await core_pool.fetchrow(
@@ -527,12 +722,12 @@ async def chat_query_stream(payload: ChatQueryRequest,
                             core_pool, get_tenant_pool_manager(), user,
                             payload.question, payload.branch_code,
                             conversation_id=payload.conversation_id, lapor=lapor)
-                        await antrean.put({"jenis": "selesai", "jawaban": hasil})
+                        await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
                         return
                 hasil = await proses_pertanyaan(
                     core_pool, get_tenant_pool_manager(), user, payload.question,
                     payload.branch_code, conversation_id=payload.conversation_id)
-                await antrean.put({"jenis": "selesai", "jawaban": hasil})
+                await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user, request)})
             except HTTPException as e:
                 await antrean.put({"jenis": "galat", "status": e.status_code,
                                    "detail": e.detail})

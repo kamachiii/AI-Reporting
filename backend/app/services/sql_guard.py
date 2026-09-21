@@ -254,7 +254,8 @@ SQL_FEATURE_PROFILE_V2 = {
         # sampai ada kebutuhan terbukti — buka satu per satu, jangan borongan.
         # Dibatasi LIMIT 500 + budget + EXPLAIN; tanpa kemampuan eksfiltrasi
         # baru di luar SELECT yang sudah diizinkan.
-        "Window", "RowNumber",
+        # "Filter" = klausa agregasi FILTER (WHERE ...) standar PostgreSQL
+        "Window", "RowNumber", "Filter",
     ],
     "functions": list(SQL_FEATURE_PROFILE_V1["functions"]),
     "anonymous_functions": list(SQL_FEATURE_PROFILE_V1["anonymous_functions"]),
@@ -568,19 +569,18 @@ class _KonteksSkema:
                 f"yang diizinkan")
 
     def _cek_unqualified(self, col, nama_kol: str) -> str | None:
-        # (1) ORDER BY boleh merujuk alias proyeksi SELECT yang sama
-        order_node = col.find_ancestor(exp.Order)
-        if order_node is not None:
-            pemilik = order_node.parent
-            if isinstance(pemilik, exp.Select):
+        # (1) ORDER BY dan GROUP BY boleh merujuk alias proyeksi SELECT yang sama
+        target_node = col.find_ancestor(exp.Order, exp.Group)
+        if target_node is not None:
+            pemilik = target_node.parent
+            if isinstance(pemilik, exp.Select) and col.find_ancestor(exp.Select) is pemilik:
                 alias_proyeksi = {
                     e.output_name.lower()
                     for e in pemilik.expressions if e.output_name
                 }
                 if nama_kol.lower() in alias_proyeksi:
                     return None
-            elif isinstance(pemilik, exp.Union):
-                # ORDER BY di akar UNION merujuk nama output union
+            elif isinstance(pemilik, exp.Union) and col.find_ancestor(exp.Select) is None:
                 daun = _daun_union(pemilik)
                 nama_out = self._infer_output(daun[0])
                 if nama_out is not None and _punya_kolom(nama_out, nama_kol):

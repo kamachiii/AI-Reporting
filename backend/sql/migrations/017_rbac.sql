@@ -5,8 +5,8 @@
 --
 -- 1. Perluas constraint check_role (1_SCHEMA_BASE.sql:25) dari
 --    ('admin','user') ke 7 role bisnis. 'admin' tetap pengatur sistem
---    (tanpa cabang, tanpa chat); 'user' legacy = tanpa restriksi role
---    (paritas perilaku lama; KB allowlist tetap berlaku).
+--    (tanpa cabang dan tanpa chat). 'user' legacy = tanpa restriksi role
+--    (paritas perilaku lama dan KB allowlist tetap berlaku).
 -- 2. Tabel role_permissions: izin tabel & kolom per role + mode cabang.
 --    denied_columns boleh berisi pola prefix "tabel_*" (mis. "untt_*")
 --    yang diperluas saat load (role_guard.perluas_denied) — disimpan
@@ -14,6 +14,8 @@
 -- 3. Seed 7 role sesuai matriks §7.2. Idempoten (ON CONFLICT DO NOTHING)
 --    agar aman dijalankan ulang oleh runner migrasi.
 -- Diterapkan otomatis oleh init_db.run_migrations saat backend restart.
+-- BATASAN RUNNER: pernyataan dipisah naif per titik-koma — JANGAN pakai
+-- titik-koma di dalam komentar maupun string literal file ini.
 -- ============================================================
 
 -- 1. Perluas role yang diizinkan

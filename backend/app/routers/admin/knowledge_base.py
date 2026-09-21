@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
 from app.services.knowledge_base import validate_kb, parse_stored_kb
+from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Knowledge Base"])
@@ -73,6 +74,7 @@ async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admi
 
 
 @router.put("/tenants/{branch_code}/knowledge-base")
+@audit_admin("tenant-kb-save", target="branch_code", branch="branch_code")
 async def put_knowledge_base(branch_code: str, payload: dict,
                              user: dict = Depends(require_admin_role)):
     """Simpan KB tenant: validate -> UPDATE parameterized -> kembalikan hasil."""

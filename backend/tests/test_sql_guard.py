@@ -148,6 +148,7 @@ POSITIF_VERIFIER = [
     "SELECT jumlah, harga FROM (SELECT penjualan_id, SUM(jumlah) AS jumlah FROM detail_penjualan GROUP BY penjualan_id) x JOIN (SELECT 1 AS harga) y ON x.penjualan_id = y.harga",
     # fungsi string & tanggal umum + operator
     "SELECT to_char(tanggal, 'YYYY-MM') AS bulan, COUNT(*) AS n FROM penjualan GROUP BY to_char(tanggal, 'YYYY-MM') ORDER BY bulan",
+    "SELECT EXTRACT(MONTH FROM tanggal)::INT AS bulan, COUNT(*) AS n FROM penjualan GROUP BY bulan ORDER BY bulan ASC",
     "SELECT tanggal - INTERVAL '7 days' FROM penjualan WHERE tanggal >= current_date - 30",
     "SELECT extract(month from tanggal), date_trunc('month', tanggal) FROM penjualan",
     "SELECT a.merek || a.model FROM kendaraan a WHERE a.status IS NULL OR a.status = 'x' AND NOT (a.tahun = 2020)",
@@ -201,6 +202,7 @@ SERANGAN_VERIFIER = [
     ("SELECT p.harga_x FROM penjualan p", G[1]),            # kolom halusinasi qualified
     ("SELECT x.merek FROM penjualan p", G[1]),              # kualifikasi tak dikenal
     ("SELECT merek FROM kendaraan ORDER BY harga_xyz", G[1]),  # halusinasi di ORDER BY
+    ("SELECT merek, COUNT(*) FROM kendaraan GROUP BY harga_xyz", G[1]),  # halusinasi di GROUP BY
     ("SELECT merek FROM kendaraan WHERE km = 1", G[1]),     # kolom milik tabel lain
     ('SELECT * FROM "Pelanggan"', G[1]),                    # kutip-ganda case-sensitive
     # --- gerbang 3: profil fitur SQL (default-deny) ------------------------
@@ -271,10 +273,18 @@ class TestVerifierV2:
         assert SQL_FEATURE_PROFILE_V2["version"] == 2
         assert "Window" not in SQL_FEATURE_PROFILE_V1["node_types"]
         assert "Window" in SQL_FEATURE_PROFILE_V2["node_types"]
+        assert "Filter" in SQL_FEATURE_PROFILE_V2["node_types"]
         assert DEFAULT_BUDGET["kedalaman_ast"] == 12
         assert DEFAULT_BUDGET["jumlah_join"] == 6
         assert DEFAULT_BUDGET["jumlah_cte"] == 4
         assert DEFAULT_BUDGET["jumlah_union"] == 3
+
+    def test_aggregate_filter_clause_lolos_profil_v2(self, schema_config_dealer):
+        """Profil v2: klausa agregasi FILTER (WHERE ...) PostgreSQL lolos gerbang."""
+        sql = "SELECT SUM(jumlah) FILTER (WHERE jumlah > 0) AS total FROM detail_penjualan"
+        res = verify_sql(sql, schema_config_dealer)
+        assert res["ok"] is True, res
+
 
     def test_join_fk_bila_ada_skema_tanpa_fk_lolos(self, schema_config_dealer):
         """Profil v2: skema ERP legacy tanpa constraint FK fisik — JOIN
@@ -314,4 +324,85 @@ class TestVerifierV2:
         verdict = verify_sql(sql, schema_config_dealer)
         print(f"\n[F2.3'] VERDICT gate={verdict['gate']}: {verdict}")
         assert verdict["ok"] is False
+
+    def test_group_by_alias_proyeksi_lolos(self):
+        """PostgreSQL mengizinkan GROUP BY merujuk alias proyeksi SELECT.
+        Gate #2 (whitelist) harus menerima alias proyeksi di GROUP BY & ORDER BY."""
+        schema_config = {
+            "tables": {
+                "untt_penjualan": {
+                    "columns": [
+                        {"name": "tanggal", "type": "date"},
+                        {"name": "nomor", "type": "character varying"},
+                    ],
+                    "primary_key": ["nomor"],
+                    "foreign_keys": [],
+                }
+            }
+        }
+        sql_valid = (
+            "SELECT EXTRACT(MONTH FROM tanggal)::INT AS bulan, count(*) "
+            "FROM untt_penjualan GROUP BY bulan ORDER BY bulan ASC"
+        )
+        verdict = verify_sql(sql_valid, schema_config)
+        assert verdict["ok"] is True, f"Harusnya lolos tapi ditolak: {verdict}"
+        assert verdict["gate"] is None
+
+    def test_group_by_kolom_invalid_ditolak_gate2(self):
+        """Kolom unprojected yang tidak ada di tabel harus tetap ditolak oleh Gate #2 (whitelist)."""
+        schema_config = {
+            "tables": {
+                "untt_penjualan": {
+                    "columns": [
+                        {"name": "tanggal", "type": "date"},
+                        {"name": "nomor", "type": "character varying"},
+                    ],
+                    "primary_key": ["nomor"],
+                    "foreign_keys": [],
+                }
+            }
+        }
+        sql_invalid = (
+            "SELECT EXTRACT(MONTH FROM tanggal)::INT AS bulan, count(*) "
+            "FROM untt_penjualan GROUP BY invalid_col ORDER BY bulan ASC"
+        )
+        verdict = verify_sql(sql_invalid, schema_config)
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "whitelist"
+        assert "invalid_col" in verdict["reason"]
+
+    def test_group_by_order_by_subquery_shadowing_outer_alias(self):
+        """Kolom di subquery dalam GROUP BY / ORDER BY tidak boleh keliru mencocokkan alias outer SELECT."""
+        schema_config = {
+            "tables": {
+                "t1": {
+                    "columns": [
+                        {"name": "a", "type": "integer"},
+                    ],
+                    "primary_key": ["a"],
+                    "foreign_keys": [],
+                },
+                "t2": {
+                    "columns": [
+                        {"name": "b", "type": "integer"},
+                    ],
+                    "primary_key": ["b"],
+                    "foreign_keys": [],
+                },
+            }
+        }
+        # t2 tidak punya kolom 'x', meskipun outer SELECT punya alias 'x'
+        sql_group_subquery_invalid = "SELECT a AS x FROM t1 GROUP BY (SELECT x FROM t2)"
+        verdict = verify_sql(sql_group_subquery_invalid, schema_config)
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "whitelist"
+        assert "x" in verdict["reason"]
+
+        sql_order_subquery_invalid = "SELECT a AS x FROM t1 ORDER BY (SELECT x FROM t2)"
+        verdict2 = verify_sql(sql_order_subquery_invalid, schema_config)
+        assert verdict2["ok"] is False
+        assert verdict2["gate"] == "whitelist"
+        assert "x" in verdict2["reason"]
+
+
 

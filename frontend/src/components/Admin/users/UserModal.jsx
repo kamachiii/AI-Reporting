@@ -1,35 +1,39 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export default function UserModal({ isOpen, onClose, onSave, user, branches, isSaving }) {
   const isEditMode = !!user;
 
-  const [form, setForm] = useState({
-    username: '',
-    email: '',
+  const [prevUser, setPrevUser] = useState(user);
+  const [form, setForm] = useState(() => ({
+    username: user?.username || '',
+    email: user?.email || '',
     password: '',
-    role: 'user',
-    branch_codes: [],
-  });
+    role: user?.role || 'user',
+    branch_codes: user?.branches || [],
+  }));
   const [showPass, setShowPass] = useState(false);
   const [confirmError, setConfirmError] = useState('');
 
-  useEffect(() => {
-    if (isEditMode) {
-      setForm({
-        username: user.username,
-        email: user.email || '',
-        password: '',
-        role: user.role,
-        branch_codes: user.branches || [],
-      });
-    } else {
-      setForm({ username: '', email: '', password: '', role: 'user', branch_codes: [] });
-    }
+  if (prevUser !== user) {
+    setPrevUser(user);
+    setForm(user ? {
+      username: user.username || '',
+      email: user.email || '',
+      password: '',
+      role: user.role || 'user',
+      branch_codes: user.branches || [],
+    } : {
+      username: '',
+      email: '',
+      password: '',
+      role: 'user',
+      branch_codes: [],
+    });
     setShowPass(false);
     setConfirmError('');
-  }, [user, isEditMode]);
+  }
 
   if (!isOpen) return null;
 
@@ -191,7 +195,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
               className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft disabled:opacity-50">
               Batal
             </button>
-            <button type="submit" disabled={isSaving || branches.length === 0}
+            <button type="submit" disabled={isSaving || (form.role !== 'admin' && branches.length === 0)}
               className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-60">
               {isSaving && <Loader2 size={14} className="animate-spin" />}
               {isEditMode ? 'Simpan Perubahan' : 'Buat User'}
