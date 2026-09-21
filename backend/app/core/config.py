@@ -90,6 +90,25 @@ class Settings(BaseSettings):
         "frame-ancestors 'none'; "
         "form-action 'self'"
     ))
+    # CSP KHUSUS halaman dokumentasi (/docs Swagger UI, /redoc, /openapi.json,
+    # /docs/oauth2-redirect). Halaman ini memuat bundle dari cdn.jsdelivr.net,
+    # font dari fonts.googleapis.com, dan inline <script>/<style> inisialisasi
+    # — sehingga CSP global yang ketat membuat halaman BLANK.
+    # CSP ini SENGAJA hanya berlaku untuk path dokumentasi; CSP global TIDAK
+    # dilonggarkan. Isi "off" = jangan kirim CSP untuk path dokumentasi.
+    content_security_policy_docs: str = os.getenv("SECURITY_CSP_DOCS", (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
+        "https://fonts.googleapis.com; "
+        "img-src 'self' data: https://fastapi.tiangolo.com https://cdn.jsdelivr.net; "
+        "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'"
+    ))
     referrer_policy: str = os.getenv(
         "SECURITY_REFERRER_POLICY", "strict-origin-when-cross-origin")
 

@@ -13,7 +13,14 @@ produksi bisa berbeda:
     SECURITY_HSTS_MAX_AGE=31536000
     SECURITY_FRAME_OPTIONS=DENY|SAMEORIGIN
     SECURITY_CSP="..." | off
+    SECURITY_CSP_DOCS="..." | off         (CSP khusus /docs, /redoc, /openapi.json)
     SECURITY_REFERRER_POLICY=strict-origin-when-cross-origin
+
+Catatan CSP dokumentasi: halaman /docs (Swagger UI) dan /redoc memuat bundle
+dari cdn.jsdelivr.net, font dari fonts.googleapis.com, serta inline
+<script>/<style> inisialisasi. CSP global yang ketat membuat halaman tersebut
+BLANK. Karena itu berlaku CSP terpisah HANYA untuk path dokumentasi — CSP
+global untuk endpoint API tetap ketat (tanpa CDN, tanpa unsafe-inline script).
 """
 import logging
 
@@ -22,6 +29,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Path dokumentasi interaktif FastAPI yang butuh CSP lebih longgar.
+_PATH_DOKUMENTASI = ("/docs", "/redoc", "/openapi.json")
+
 
 # Header yang TIDAK bergantung lingkungan (aman di dev maupun produksi).
 _HEADER_DASAR = {
@@ -34,8 +45,42 @@ _HEADER_DASAR = {
 }
 
 
-def _header_untuk(settings_obj) -> dict:
+def _adalah_path_dokumentasi(path) -> bool:
+    """True bila path adalah halaman dokumentasi interaktif FastAPI.
+
+    Mencakup sub-path (mis. /docs/oauth2-redirect) tanpa ikut mencocokkan
+    prefix yang mirip: "/docsomething" TIDAK dianggap dokumentasi.
+    """
+    bersih = (path or "").split("?", 1)[0].rstrip("/") or "/"
+    for pref in _PATH_DOKUMENTASI:
+        if bersih == pref or bersih.startswith(pref + "/"):
+            return True
+    return False
+
+
+def _csp_untuk(settings_obj, path) -> str:
+    """Pilih string CSP yang berlaku untuk path (murni, tanpa efek samping).
+
+    - Path dokumentasi -> SECURITY_CSP_DOCS (longgar seperlunya untuk Swagger
+      UI/ReDoc). Bila kosong -> jatuh ke CSP global.
+    - Path lain -> SECURITY_CSP global (tetap ketat).
+    """
+    csp_global = (getattr(settings_obj, "content_security_policy", "") or "").strip()
+    if not _adalah_path_dokumentasi(path):
+        return csp_global
+    csp_docs = (getattr(settings_obj, "content_security_policy_docs", "") or "").strip()
+    if csp_docs:
+        return csp_docs
+    return csp_global
+
+
+def _header_untuk(settings_obj, path=None) -> dict:
     """Susun dict header keamanan dari konfigurasi (murni, mudah diuji).
+
+    Args:
+        settings_obj: objek konfigurasi (biasanya app.core.config.settings).
+        path: path request; menentukan CSP mana yang dipakai. None berarti
+            CSP global (dipakai juga oleh test yang menguji header API).
 
     Dipisah dari middleware agar bisa diuji tanpa menembak HTTP.
     """
@@ -51,7 +96,7 @@ def _header_untuk(settings_obj) -> dict:
 
     # frame-ancestors adalah pengganti modern X-Frame-Options; pastikan CSP
     # tidak bertentangan dengan pilihan frame_options.
-    csp = (getattr(settings_obj, "content_security_policy", "") or "").strip()
+    csp = _csp_untuk(settings_obj, path)
     if csp and csp.lower() != "off":
         if "frame-ancestors" not in csp:
             csp = f"{csp.rstrip(';')}; frame-ancestors " + (
@@ -74,7 +119,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         if not getattr(settings, "security_headers_enabled", False):
             return response
-        for nama, nilai in _header_untuk(settings).items():
+        for nama, nilai in _header_untuk(settings, request.url.path).items():
             # setdefault: jangan menimpa header yang sengaja dipasang endpoint.
             response.headers.setdefault(nama, nilai)
         return response
