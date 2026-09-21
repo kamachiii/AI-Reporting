@@ -281,22 +281,23 @@ def test_endpoint_export_excel_with_sql(monkeypatch):
         "allowed_branches": ["TST_01"]
     }
 
+    class MockCorePool:
+        async def fetchrow(self, sql, *args):
+            # SQL ekspor DIAMBIL DARI audit_logs (bukan body request).
+            return {"generated_sql": "SELECT id, nama FROM untm_tipe LIMIT 500",
+                    "ai_json_filter": None}
+
     async def _mock_pool():
-        return object()
+        return MockCorePool()
 
-    async def _mock_resolve(core_pool, branch_code):
-        return {"id": 1, "branch_code": branch_code}
+    async def _mock_konteks(core_pool, branch_code, user):
+        return object(), {"tables": {}}, []
 
-    class MockTenantPoolManager:
-        async def get_pool(self, tenant):
-            return object()
-
-    async def _mock_eksekusi(pool, sql, max_rows=50000):
+    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
         return [{"id": 1, "nama": "Mobil A"}], ["id", "nama"]
 
     monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
-    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
-    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
     monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
 
     payload = {
@@ -333,19 +334,24 @@ def test_endpoint_export_excel_multi_tab_failsoft(monkeypatch):
 
     class MockCorePool:
         async def fetchrow(self, sql, *args):
-            return None
+            # SQL tiap tab diambil dari audit_logs.ai_json_filter.tabs_sql —
+            # BUKAN dari body request (CRITICAL-1).
+            return {
+                "generated_sql": "SELECT bulan, omzet FROM untt_penjualan",
+                "ai_json_filter": {"tabs_sql": {
+                    "Unit Kendaraan": "SELECT bulan, omzet FROM untt_penjualan",
+                    "Jasa Servis Bengkel": "SELECT nomor FROM srvt_wo",
+                    "Suku Cadang & Sparepart": "SELECT part, stok FROM srvt_stockparts",
+                }},
+            }
 
     async def _mock_pool():
         return MockCorePool()
 
-    async def _mock_resolve(core_pool, branch_code):
-        return {"id": 1, "branch_code": branch_code}
+    async def _mock_konteks(core_pool, branch_code, user):
+        return object(), {"tables": {}}, []
 
-    class MockTenantPoolManager:
-        async def get_pool(self, tenant):
-            return object()
-
-    async def _mock_eksekusi(pool, sql, max_rows=50000):
+    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
         if "srvt_wo" in sql:
             # Simulasi tab servis gagal (syntax error / timeout)
             raise RuntimeError("Database connection timeout on servis query")
@@ -356,8 +362,7 @@ def test_endpoint_export_excel_multi_tab_failsoft(monkeypatch):
         return [{"col": "val"}], ["col"]
 
     monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
-    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
-    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
     monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
 
     payload = {
@@ -456,22 +461,17 @@ def test_endpoint_export_excel_with_query_id_resolution(monkeypatch):
     async def _mock_core_pool():
         return MockCorePool()
 
-    class MockTenantPoolManager:
-        async def get_pool(self, tenant):
-            return object()
+    async def _mock_konteks(core_pool, branch_code, user):
+        return object(), {"tables": {}}, []
 
     executed_queries = []
 
-    async def _mock_eksekusi(pool, sql, max_rows=50000):
+    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
         executed_queries.append(sql)
         return [{"id": 42, "tipe": "Avanza G"}], ["id", "tipe"]
 
-    async def _mock_resolve(cp, b):
-        return {"id": 1, "branch_code": b}
-
     monkeypatch.setattr(chat_router, "get_core_pool", _mock_core_pool)
-    monkeypatch.setattr(chat_router, "resolve_tenant", _mock_resolve)
-    monkeypatch.setattr(chat_router, "get_tenant_pool_manager", lambda: MockTenantPoolManager())
+    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
     monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
 
     payload = {

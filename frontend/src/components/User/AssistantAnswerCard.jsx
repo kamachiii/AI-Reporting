@@ -1751,7 +1751,7 @@ export default function AssistantAnswerCard({
                           : ' (data dipangkas demi performa respon).'}
                       </p>
                       <p className="text-muted text-[11px] leading-relaxed">
-                        Untuk menganalisis keseluruhan buku besar atau laporan lengkap tanpa batasan 500 baris, silakan gunakan tombol <span className="font-medium text-ink">Unduh Excel</span> di atas.
+                        Ekspor <span className="font-medium text-ink">Unduh Excel</span> di atas mengikuti batas aman 500 baris per kueri. Untuk rentang data lebih besar, persempit periode atau tambahkan filter agar hasilnya terbagi ke beberapa ekspor.
                       </p>
                     </div>
                   </div>

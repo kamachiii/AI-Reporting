@@ -31,9 +31,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-import sqlglot
-from sqlglot import exp
-
 from app.core.config import settings
 from app.core.database import get_core_pool
 from app.core.security import require_user_role
@@ -42,7 +39,7 @@ from app.services.chat_pipeline import (
     StatusMemoryBertentangan, TenantTidakAda, VerifierDitolak,
     proses_pertanyaan, resolve_tenant, ubah_status_memory)
 from app.services.query_planner import AIConfigError, PlanningError
-from app.services.query_executor import ExecutorError
+from app.services.query_executor import ExecutorError, verify_and_execute
 from app.services.sql_composer import SqlComposerError
 from app.services.sql_guard import SqlGuardError
 from app.services.tenant_pool import TenantPoolError, get_tenant_pool_manager
@@ -453,40 +450,107 @@ async def chat_explain(payload: ChatExplainRequest,
         raise HTTPException(status_code=500, detail=f"Gagal membuat penjelasan naratif: {e}")
 
 
-def _set_export_limit(sql: str, max_lim: int = 50000) -> str:
-    """Paksa atau ganti LIMIT query SQL menjadi batas ekspor (maks 50.000)."""
-    try:
-        p = sqlglot.parse_one(sql, read="postgres")
-        if p.args.get("limit"):
-            p.set("limit", exp.Limit(expression=exp.Literal.number(max_lim)))
-        else:
-            p = p.limit(max_lim)
-        return p.sql(dialect="postgres")
-    except Exception:
-        if re.search(r'\blimit\s+\d+', sql, re.IGNORECASE):
-            return re.sub(r'\blimit\s+\d+', f'LIMIT {max_lim}', sql, flags=re.IGNORECASE)
-        return sql.rstrip().rstrip(';') + f' LIMIT {max_lim}'
+async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
+    """Siapkan (pool tenant, skema efektif role, tabel terlarang) untuk ekspor.
+
+    Memakai resolusi skema yang SAMA dengan /chat/query (vanna_engine
+    `_sc_berperan`), sehingga ekspor tunduk pada whitelist tabel, kolom yang
+    dikecualikan role, dan `tabel_dilarang` dari knowledge base — bukan cuma
+    cek AST dangkal. Konfigurasi role rusak -> SqlGuardError (fail-closed).
+    """
+    from app.services.vanna_engine import _sc_berperan
+
+    tenant = await resolve_tenant(core_pool, branch_code)
+    sc, kb_forbidden, _, _, _ = await _sc_berperan(core_pool, tenant, user)
+    pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
+    return pool_tenant, sc, kb_forbidden
 
 
-async def _eksekusi_sql_ekspor(pool_tenant, sql: str, max_rows: int = 50000) -> tuple[list[dict], list[str]]:
-    """Eksekusi kueri read-only untuk ekspor spreadsheet dengan batas hingga 50.000 baris."""
-    from app.services.vanna_engine import validasi_readonly_ast_vanna
-    validasi_readonly_ast_vanna(sql)
-    sql_capped = _set_export_limit(sql, max_lim=max_rows)
-    conn = await pool_tenant.acquire()
-    try:
-        async with conn.transaction(readonly=True):
-            await conn.execute("SET LOCAL statement_timeout = '30000'")
-            stmt = await conn.prepare(sql_capped)
-            kolom = [attr.name for attr in stmt.get_attributes()]
-            cursor = await conn.cursor(sql_capped)
-            records = await cursor.fetch(max_rows + 1)
-            if len(records) > max_rows:
-                records = records[:max_rows]
-            baris = [dict(r) for r in records]
-            return baris, list(kolom)
-    finally:
-        await pool_tenant.release(conn)
+def _norm_sql(sql: str) -> str:
+    """Normalisasi SQL untuk pembandingan (spasi + titik-koma akhir)."""
+    return re.sub(r"\s+", " ", (sql or "").strip()).rstrip(";").strip().lower()
+
+
+def _sql_body_asing(sql, sql_tersimpan: set) -> str | None:
+    """SQL body yang TIDAK dikenal (bukan salah satu SQL tersimpan) -> kandidat serangan.
+
+    Frontend mengirim SQL yang sudah di-mask untuk browser non-admin
+    ('-- [Protected ...]') atau string kosong; keduanya bukan SQL dan
+    dilewati. SQL body yang IDENTIK dengan SQL tersimpan di audit_logs juga
+    dilewati (itu memang kueri sah yang baru dieksekusi, sudah terverifikasi
+    saat /chat/query — memverifikasi ulang hanya berisiko false-negative
+    karena budget jalur fanout berbeda).
+
+    Yang tersisa = SQL asing yang tidak pernah lewat pipeline -> diverifikasi
+    dan ditolak bila melanggar whitelist (defense-in-depth).
+    """
+    if not sql or not isinstance(sql, str):
+        return None
+    s = sql.strip()
+    if not s or s.startswith("--"):
+        return None
+    if _norm_sql(s) in sql_tersimpan:
+        return None
+    return s
+
+
+async def _tolak_sql_body_tidak_sah(sql, sc, kb_forbidden) -> None:
+    """Verifikasi SQL body yang asing; gagal -> SqlGuardError (422)."""
+    from app.services.sql_guard import verify_sql
+
+    verdict = verify_sql(sql, sc, kb_forbidden=kb_forbidden)
+    if not verdict["ok"]:
+        raise SqlGuardError(
+            f"verifier menolak (gate {verdict.get('gate')}): "
+            f"{verdict.get('reason')}")
+
+
+async def _eksekusi_sql_ekspor(pool_tenant, sql: str, sc: dict = None,
+                               kb_forbidden=None,
+                               max_rows: int = settings.query_row_cap
+                               ) -> tuple[list[dict], list[str]]:
+    """Eksekusi SQL ekspor HANYA lewat gerbang verifier #1-#6.
+
+    Menutup CRITICAL-1: sebelumnya jalur ini memanggil
+    `validasi_readonly_ast_vanna` + `_set_export_limit` — keduanya tanpa
+    whitelist tabel/kolom, tanpa budget, dan menaikkan LIMIT 500 -> 50.000,
+    sehingga satu request role 'user' bisa membaca pg_shadow / tabel di luar
+    skema. Sekarang jalur ini memakai `verify_and_execute` yang sama dengan
+    /chat/query: whitelist objek, profil fitur, budget, EXPLAIN, lalu eksekusi
+    READ ONLY dengan cap baris (default QUERY_ROW_CAP=500) dan LIMIT 500 yang
+    dipaksa verifier (tidak ada lagi penaikan cap).
+
+    Verdict verifier gagal -> SqlGuardError (fail-closed; pemanggil memetakan
+    ke HTTP 422 dan TIDAK boleh menelan exception ini jadi fallback data).
+
+    TODO(future work, keputusan owner 2026-09-21 — opsi "a: terima cap 500"):
+        Ekspor dibatasi 500 baris karena memakai QUERY_ROW_CAP yang sama dengan
+        /chat/query. Bila kelak dibutuhkan ekspor besar (buku besar penuh), JANGAN
+        mengembalikan trik penaikan LIMIT seperti _set_export_limit yang lama.
+        Implementasi yang benar: jalur "budget eksplisit" — endpoint terpisah
+        dengan budget verifier khusus (mis. kedalaman_ast/join/CTE diperlonggar),
+        row_cap eksplisit sebagai parameter teraudit, pagination/keyset per
+        potongan, plus audit log yang mencatat alasan ekspor besar. Wajib tetap
+        lewat verify_and_execute (#1-#6).
+    """
+    if not isinstance(sc, dict) or "tables" not in sc:
+        raise SqlGuardError(
+            "skema tenant tidak tersedia — ekspor ditolak (fail-closed)")
+
+    hasil = await verify_and_execute(
+        pool_tenant, sql, sc, params=None,
+        kb_forbidden=kb_forbidden, row_cap=max_rows)
+    if not hasil["verdict"]["ok"]:
+        raise SqlGuardError(
+            f"verifier menolak (gate {hasil['verdict'].get('gate')}): "
+            f"{hasil['verdict'].get('reason')}")
+
+    result = hasil["result"] or {}
+    kolom = list(result.get("columns") or [])
+    baris: list[dict] = []
+    for r in result.get("rows") or []:
+        baris.append(r if isinstance(r, dict) else dict(zip(kolom, r)))
+    return baris, kolom
 
 
 class ChatExportExcelRequest(BaseModel):
@@ -518,62 +582,100 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
         rows = payload.rows
         columns = payload.columns
 
-        if payload.tabs and len(payload.tabs) > 0:
-            pool_tenant = None
-            processed_tabs = []
+        # Catatan cap: ekspor dibatasi QUERY_ROW_CAP (500) — keputusan owner
+        # 2026-09-21 (opsi "a"). Ekspor besar = future work "budget eksplisit"
+        # (lihat TODO di _eksekusi_sql_ekspor).
+        #
+        # --- Sumber SQL ekspor: HANYA audit_logs milik user ini (CRITICAL-1) ---
+        # Body request TIDAK dipakai sebagai sumber SQL. SQL yang diekspor sudah
+        # diverifikasi & dieksekusi saat /chat/query; menerima SQL baru dari body
+        # membuka celah "inject di menit terakhir" (yang sebelumnya dieksekusi
+        # jalur ekspor tanpa verifier).
+        if payload.query_id:
+            arow = await core_pool.fetchrow(
+                "SELECT generated_sql, ai_json_filter FROM audit_logs "
+                "WHERE id = $1 AND user_id = $2 AND branch_code = $3",
+                payload.query_id, user["user_id"], payload.branch_code
+            )
+        else:
+            arow = await core_pool.fetchrow(
+                "SELECT generated_sql, ai_json_filter FROM audit_logs "
+                "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
+                "ORDER BY id DESC LIMIT 1",
+                user["user_id"], payload.branch_code
+            )
 
-            # Resolusi audit log bila ada query_id atau jika SQL terlindungi
-            audit_tabs_sql = {}
-            audit_default_sql = None
-            if payload.query_id:
-                arow = await core_pool.fetchrow(
-                    "SELECT generated_sql, ai_json_filter FROM audit_logs "
-                    "WHERE id = $1 AND user_id = $2 AND branch_code = $3",
-                    payload.query_id, user["user_id"], payload.branch_code
-                )
-            else:
-                arow = await core_pool.fetchrow(
-                    "SELECT generated_sql, ai_json_filter FROM audit_logs "
-                    "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
-                    "ORDER BY id DESC LIMIT 1",
-                    user["user_id"], payload.branch_code
-                )
-            if arow:
-                audit_default_sql = arow["generated_sql"]
-                raw_filter = arow["ai_json_filter"]
-                if isinstance(raw_filter, str):
-                    try:
-                        raw_filter = json.loads(raw_filter)
-                    except Exception:
-                        raw_filter = {}
-                if isinstance(raw_filter, dict):
-                    audit_tabs_sql = raw_filter.get("tabs_sql") or {}
+        audit_default_sql = arow["generated_sql"] if arow else None
+        audit_tabs_sql = {}
+        if arow:
+            raw_filter = arow["ai_json_filter"]
+            if isinstance(raw_filter, str):
+                try:
+                    raw_filter = json.loads(raw_filter)
+                except Exception:
+                    raw_filter = {}
+            if isinstance(raw_filter, dict):
+                audit_tabs_sql = raw_filter.get("tabs_sql") or {}
+
+        # Konteks tenant (pool + skema efektif role) dibangun LAZY: hanya bila
+        # ada SQL tersimpan yang benar-benar akan dieksekusi. Ekspor dari
+        # payload rows (data yang sudah dimiliki user) tidak menyentuh DB.
+        pool_tenant = sc_ekspor = kb_forbidden_ekspor = None
+
+        async def _pastikan_konteks():
+            nonlocal pool_tenant, sc_ekspor, kb_forbidden_ekspor
+            if pool_tenant is None:
+                (pool_tenant, sc_ekspor,
+                 kb_forbidden_ekspor) = await _konteks_ekspor(
+                    core_pool, payload.branch_code, user)
+            return pool_tenant
+
+        # Defense-in-depth: SQL ASING di body (tidak dikenal di audit_logs dan
+        # bukan mask) WAJIB lolos verifier. SQL body tidak pernah dieksekusi,
+        # tapi serangan ditolak tegas 422 — bukan diabaikan diam-diam.
+        sql_tersimpan = {_norm_sql(s) for s in
+                         ([audit_default_sql] + list(audit_tabs_sql.values()))
+                         if s}
+        for kandidat in [payload.sql] + [
+                (t.get("sql") if isinstance(t, dict) else None)
+                for t in (payload.tabs or [])]:
+            sql_asing = _sql_body_asing(kandidat, sql_tersimpan)
+            if sql_asing:
+                await _pastikan_konteks()
+                await _tolak_sql_body_tidak_sah(
+                    sql_asing, sc_ekspor, kb_forbidden_ekspor)
+
+        if payload.tabs and len(payload.tabs) > 0:
+            processed_tabs = []
 
             for idx, tab in enumerate(payload.tabs):
                 t_name = tab.get("tab_name") or tab.get("title") or tab.get("label") or f"Sheet_{idx+1}"
                 t_id = tab.get("id") or str(t_name).lower().strip()
-                t_sql = tab.get("sql")
                 t_rows = tab.get("rows", [])
                 t_cols = tab.get("columns", [])
 
-                # Resolusi SQL bila masked/kosong dari audit_logs
-                if not t_sql or t_sql.strip().startswith("--"):
-                    t_sql = audit_tabs_sql.get(t_id) or audit_tabs_sql.get(t_name) or audit_tabs_sql.get(f"tab_{idx}")
-                    if not t_sql and idx == 0 and audit_default_sql:
-                        t_sql = audit_default_sql
+                # SQL HANYA dari audit_logs — tab.get("sql") sengaja diabaikan.
+                t_sql = (audit_tabs_sql.get(t_id) or audit_tabs_sql.get(t_name)
+                         or audit_tabs_sql.get(f"tab_{idx}"))
+                if not t_sql and idx == 0 and audit_default_sql:
+                    t_sql = audit_default_sql
 
-                if t_sql and not t_sql.strip().startswith("--"):
+                if t_sql:
                     try:
-                        if pool_tenant is None:
-                            tenant = await resolve_tenant(core_pool, payload.branch_code)
-                            pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
-                        db_rows, db_cols = await _eksekusi_sql_ekspor(pool_tenant, t_sql, max_rows=50000)
+                        await _pastikan_konteks()
+                        db_rows, db_cols = await _eksekusi_sql_ekspor(
+                            pool_tenant, t_sql, sc=sc_ekspor,
+                            kb_forbidden=kb_forbidden_ekspor)
                         processed_tabs.append({
                             "tab_name": t_name,
                             "rows": db_rows,
                             "columns": db_cols,
                         })
                         continue
+                    except SqlGuardError:
+                        # Penolakan verifier = keputusan keamanan. JANGAN
+                        # ditelan jadi fallback data (itu justru bug aslinya).
+                        raise
                     except Exception as e:
                         logger.warning("Gagal eksekusi SQL ekspor tab %s, fallback ke rows: %s", t_name, e)
 
@@ -586,32 +688,16 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
                 })
         else:
             # Single-sheet mode
-            sql_to_run = payload.sql
-            if payload.query_id:
-                row = await core_pool.fetchrow(
-                    "SELECT generated_sql FROM audit_logs "
-                    "WHERE id = $1 AND user_id = $2 AND branch_code = $3 AND generated_sql IS NOT NULL",
-                    payload.query_id, user["user_id"], payload.branch_code
-                )
-                if row and row["generated_sql"]:
-                    sql_to_run = row["generated_sql"]
-            elif sql_to_run and sql_to_run.strip().startswith("-- [Protected"):
-                row = await core_pool.fetchrow(
-                    "SELECT generated_sql FROM audit_logs "
-                    "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
-                    "ORDER BY id DESC LIMIT 1",
-                    user["user_id"], payload.branch_code
-                )
-                if row and row["generated_sql"]:
-                    sql_to_run = row["generated_sql"]
-                else:
-                    sql_to_run = None
+            sql_to_run = audit_default_sql
 
-            if sql_to_run and not sql_to_run.strip().startswith("--"):
+            if sql_to_run:
                 try:
-                    tenant = await resolve_tenant(core_pool, payload.branch_code)
-                    pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
-                    rows, columns = await _eksekusi_sql_ekspor(pool_tenant, sql_to_run, max_rows=50000)
+                    await _pastikan_konteks()
+                    rows, columns = await _eksekusi_sql_ekspor(
+                        pool_tenant, sql_to_run, sc=sc_ekspor,
+                        kb_forbidden=kb_forbidden_ekspor)
+                except SqlGuardError:
+                    raise
                 except Exception as e:
                     logger.warning("Gagal eksekusi SQL ekspor single-tab, fallback ke rows: %s", e)
                     if len(rows) > 1000:
@@ -656,6 +742,10 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
         )
     except HTTPException:
         raise
+    except SqlGuardError as e:
+        # Penolakan verifier pada jalur ekspor WAJIB 4xx beralasan (paritas
+        # /chat/query), bukan 500 generik.
+        raise _galat_verifier_422(e)
     except Exception as e:
         logger.error("chat_export_excel error: %s", e)
         raise HTTPException(status_code=500, detail=f"Gagal mengekspor laporan Excel: {e}")
