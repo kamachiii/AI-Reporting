@@ -209,16 +209,22 @@ async def chat_query(payload: ChatQueryRequest,
     except SkemaTidakTersedia as e:
         raise HTTPException(status_code=409, detail=str(e))
     except TenantPoolError as e:
-        raise HTTPException(status_code=503,
-                            detail=f"Database tenant tidak tersedia: {e}")
+        logger.exception("chat_query tenant pool error: %s", e)
+        raise HTTPException(
+            status_code=503,
+            detail="Database tenant tidak tersedia. Silakan coba lagi.")
     except AIConfigError as e:
         raise HTTPException(status_code=503, detail=str(e))
     except PlanningError as e:
-        raise HTTPException(status_code=502,
-                            detail=f"Perencana AI gagal: {e}")
+        logger.exception("chat_query planning error: %s", e)
+        raise HTTPException(
+            status_code=502,
+            detail="Perencana AI gagal. Silakan coba lagi.")
     except SqlComposerError as e:
-        raise HTTPException(status_code=502,
-                            detail=f"Perencana AI gagal (compose): {e}")
+        logger.exception("chat_query compose error: %s", e)
+        raise HTTPException(
+            status_code=502,
+            detail="Perencana AI gagal menyusun query. Silakan coba lagi.")
     except VerifierDitolak as e:
         # Alasan verifier diberikan apa adanya ke user (kejujuran docs v2 §4)
         # sekaligus umpan balik merumuskan ulang pertanyaan.
@@ -776,8 +782,10 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
         # /chat/query), bukan 500 generik.
         raise _galat_verifier_422(e)
     except Exception as e:
-        logger.error("chat_export_excel error: %s", e)
-        raise HTTPException(status_code=500, detail=f"Gagal mengekspor laporan Excel: {e}")
+        logger.exception("chat_export_excel error: %s", e)
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal mengekspor laporan Excel. Silakan coba lagi.")
 
 
 class ChatTrainRequest(BaseModel):
@@ -872,8 +880,9 @@ async def chat_query_stream(payload: ChatQueryRequest,
                 await antrean.put({"jenis": "galat", "status": 504,
                                    "detail": str(e)})
             except TenantPoolError as e:
+                logger.exception("query-stream tenant pool error: %s", e)
                 await antrean.put({"jenis": "galat", "status": 503,
-                                   "detail": f"Database tenant tidak tersedia: {e}"})
+                                   "detail": "Database tenant tidak tersedia. Silakan coba lagi."})
             except AIConfigError as e:
                 await antrean.put({"jenis": "galat", "status": 503, "detail": str(e)})
             except Exception as e:

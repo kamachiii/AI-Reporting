@@ -509,7 +509,10 @@ class TestChatQueryTier1:
         try:
             resp = _post(lingkungan.client)
             assert resp.status_code == 502
-            assert "compose" in resp.json()["detail"].lower()
+            # MEDIUM-1b: detail ke klien generik (tak lagi memuat teks
+            # exception compose); status 502 tetap dipertahankan.
+            assert resp.json()["detail"] == (
+                "Perencana AI gagal menyusun query. Silakan coba lagi.")
             assert lingkungan.core.audit_logs[0]["status"] == "error"
         finally:
             chat_pipeline.plan_query = old

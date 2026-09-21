@@ -631,7 +631,8 @@ class TestPipelineTier2:
         assert lingkungan_t2.core.audit_logs[0]["status"] == "success"
 
     def test_flag_on_keduanya_gagal_502_pesan_gabungan(
-            self, lingkungan_t2, monkeypatch):
+            self, lingkungan_t2, monkeypatch, caplog):
+        import logging
         from app.services.query_planner import PlanningError
         self._pasang_flag(lingkungan_t2, True)
         lingkungan_t2.core.seed_config_global()
@@ -645,11 +646,13 @@ class TestPipelineTier2:
         from app.services import chat_pipeline
         monkeypatch.setattr(chat_pipeline, "plan_query", plan_gagal)
 
-        resp = self._post(lingkungan_t2.client)
+        with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
+            resp = self._post(lingkungan_t2.client)
         assert resp.status_code == 502
-        detail = resp.json()["detail"]
-        assert "Tier 2 gagal" in detail and "fallback Tier 1" in detail
-        assert "rencana dari LLM tidak valid" in detail  # jujur dua-duanya
+        # MEDIUM-1b: alasan gabungan TIDAK lagi ke klien — hanya ke log server.
+        assert resp.json()["detail"] == "Perencana AI gagal. Silakan coba lagi."
+        assert "Tier 2 gagal" in caplog.text and "fallback Tier 1" in caplog.text
+        assert "rencana dari LLM tidak valid" in caplog.text  # jujur dua-duanya
         assert lingkungan_t2.core.audit_logs[0]["status"] == "error"
 
     # ---------------- memory replay tier2 ---------------------------------
