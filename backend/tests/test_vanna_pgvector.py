@@ -42,15 +42,20 @@ async def test_cari_konteks_pgvector_mock():
 
 @pytest.mark.anyio
 async def test_latih_pertanyaan_sql_mock():
+    """SQL sah + skema tenant tersedia -> tersimpan (status success)."""
     fake_pool = AsyncMock()
     fake_pool.fetchrow = AsyncMock(return_value={"id": 42})
+
+    skema = {"tables": {"untt_penjualan": {"columns": [
+        {"name": "nomor"}, {"name": "tanggal"}, {"name": "hjakhir"}]}}}
 
     with patch("app.services.vanna_pgvector.hitung_embedding", return_value=[0.1] * 384):
         res = await latih_pertanyaan_sql(
             fake_pool,
             branch_code="TST_01",
             question="Total unit terjual 2025",
-            sql="SELECT COUNT(*) FROM untt_penjualan WHERE EXTRACT(YEAR FROM tanggal) = 2025;"
+            sql="SELECT COUNT(*) FROM untt_penjualan",
+            schema_config=skema,
         )
         assert res["status"] == "success"
         assert res["id"] == 42

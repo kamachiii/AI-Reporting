@@ -183,15 +183,121 @@ async def cari_konteks_pgvector(
     return "\n\n".join(all_contexts), tables_found
 
 
+class LatihSqlDitolak(Exception):
+    """Contoh SQL pelatihan ditolak verifier (CRITICAL-2).
+
+    Membawa gate+reason verifier agar pemanggil bisa memetakan ke HTTP 4xx
+    beralasan (bukan 500 generik). Ini penolakan KEAMANAN, bukan kegagalan
+    teknis — jangan pernah di-fallback menjadi "simpan saja".
+    """
+
+    def __init__(self, reason: str, gate: str | None = None):
+        super().__init__(reason)
+        self.gate = gate
+        self.reason = reason
+
+
+async def ambil_skema_untuk_latih(core_pool, branch_code: str):
+    """(schema_config, kb_forbidden) tenant untuk verifikasi contoh SQL latih.
+
+    Fail-closed: tenant/skema tidak ada -> LatihSqlDitolak. Tanpa skema,
+    whitelist tabel tak bisa ditegakkan, dan menyimpan contoh SQL tanpa
+    whitelist justru akar kerentanan CRITICAL-2 (SQL jahat tersimpan lalu
+    terambil sebagai few-shot/RAG untuk seluruh cabang).
+
+    Raises:
+        LatihSqlDitolak: tenant tidak ada atau skema kosong/tidak valid.
+    """
+    row = await core_pool.fetchrow(
+        "SELECT schema_config_json, knowledge_base FROM tenants "
+        "WHERE branch_code = $1", branch_code)
+    if not row:
+        raise LatihSqlDitolak(
+            f"Tenant untuk cabang '{branch_code}' tidak ditemukan.")
+    try:
+        sc = row["schema_config_json"]
+        kb = row["knowledge_base"]
+    except (KeyError, TypeError):
+        raise LatihSqlDitolak(
+            "Baris tenant tidak lengkap — training ditolak (fail-closed).")
+
+    if isinstance(sc, str):
+        try:
+            sc = json.loads(sc)
+        except Exception:
+            sc = None
+    if not isinstance(sc, dict) or not (sc.get("tables")):
+        raise LatihSqlDitolak(
+            "Skema tenant tidak tersedia — training ditolak (fail-closed). "
+            "Jalankan refresh schema tenant terlebih dahulu.")
+
+    if isinstance(kb, str):
+        try:
+            kb = json.loads(kb)
+        except Exception:
+            kb = {}
+    kb_forbidden = (kb or {}).get("tabel_dilarang") or []
+    return sc, kb_forbidden
+
+
+def validasi_sql_latih(sql: str, schema_config: dict, kb_forbidden=None) -> dict:
+    """Jalankan verifier gerbang #1-#4 pada contoh SQL training.
+
+    Gerbang yang sama dengan /chat/query: hanya SELECT, tanpa DDL/DML, tanpa
+    pg_read_file/pg_sleep/dblink, tanpa multi-statement, dan HANYA tabel/kolom
+    di whitelist skema tenant (opsi (c) audit CRITICAL-2).
+
+    Returns:
+        Verdict dari sql_guard.verify_sql ({ok, gate, reason, detail}).
+    """
+    from app.services.sql_guard import verify_sql
+
+    return verify_sql(sql, schema_config, kb_forbidden=kb_forbidden)
+
+
 async def latih_pertanyaan_sql(
     core_pool,
     branch_code: str,
     question: str,
     sql: str,
     embedding_provider: str = "local",
-    api_key: Optional[str] = None
+    api_key: Optional[str] = None,
+    schema_config: Optional[dict] = None,
+    kb_forbidden=None,
 ) -> dict:
-    """Latih AI seketika (Instant Training) dengan menyimpan contoh kueri ke pgvector."""
+    """Latih AI seketika (Instant Training) — WAJIB lolos verifier lebih dulu.
+
+    CRITICAL-2: sebelumnya fungsi ini menyimpan SQL apa pun tanpa verifikasi,
+    sehingga `DROP TABLE` / `SELECT pg_read_file(...)` bisa tersimpan sebagai
+    `sql_example` dan terambil sebagai konteks few-shot/RAG bagi seluruh
+    cabang (tercatat sebagai vektor serangan di PERANCANGAN-REVISI-v3.md §10
+    PoC K1b).
+
+    Verifikasi dilakukan DI SINI (bukan hanya di router) agar tidak ada jalur
+    pemanggil yang bisa melewatinya — termasuk /admin/vanna/train.
+
+    Args:
+        schema_config: skema tenant; bila None, diambil dari tabel tenants
+            (fail-closed bila tidak ada).
+        kb_forbidden: daftar tabel terlarang tenant (opsional; diambil dari
+            knowledge_base bila None dan schema diambil dari DB).
+
+    Raises:
+        LatihSqlDitolak: SQL bukan SELECT sah / di luar whitelist tenant, atau
+            skema tenant tidak tersedia.
+    """
+    # --- Gerbang verifier #1-#4 (default-deny) ---
+    if schema_config is None:
+        schema_config, kb_forbidden = await ambil_skema_untuk_latih(
+            core_pool, branch_code)
+
+    verdict = validasi_sql_latih(sql, schema_config, kb_forbidden=kb_forbidden)
+    if not verdict["ok"]:
+        raise LatihSqlDitolak(
+            f"verifier menolak (gate {verdict.get('gate')}): "
+            f"{verdict.get('reason')}",
+            gate=verdict.get("gate"))
+
     # Vektor dihitung dari gabungan pertanyaan dan penjelasan SQL
     text_to_embed = f"Question: {question.strip()}\nSQL: {sql.strip()}"
     vec = await hitung_embedding(text_to_embed, provider=embedding_provider, api_key=api_key)
