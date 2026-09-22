@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-22 (Sprint-1 Security Hardening: 2 CRITICAL + 2 HIGH + 3 MEDIUM ditutup, security header 4/4 + CSP terdiferensiasi — 899 test passed).
+> Terakhir diperbarui: 2026-09-22 (Sprint-1 Security Hardening SELESAI: 11 commit logis — 8 temuan ditutup = 2 CRITICAL + 2 HIGH + 3 MEDIUM + LOW-5/6, security header 4/4 + CSP terdiferensiasi — 812 → 908 test passed).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -81,7 +81,7 @@ F6    Hardening (Statistik DB, Redis rate limit, cache, metrik)
 | **Dialogue State Tracking (DST) & Direct Action Policy** | selesai | `a7e4371` | DST evaluasi_state_percakapan, direct action policy (no-stall), mechanical output guard anti-halusinasi tabel fiktif, penanganan kueri eksplanatori grafik jujur; 591 test backend lolos |
 | **Executive Dossier Layout & Quick Operational Deck** | selesai | LIVE | Stacked Hybrid View (Grafik di atas + Tabel data di bawah, eliminasi friksi "loh grafiknya mana?"), 3-card Executive KPI Metric Banner (Total, Tren/Rata-rata, Rekor), Quick Operational Deck 1-klik di atas chat input, support 1-row smart insights; 591 test backend lolos, lint 0 error, build 0 error |
 | **Analisis Domain 7 Role & Pemetaan Riil Database 2.387 Tabel** | selesai | LIVE | Dokumentasi ANALISIS-DOMAIN-ROLE-DEALER.md memetakan kebutuhan 7 role (Direksi, Finance, Accounting, Admin Head, Sales & Service Manager) ke tabel nyata demo_otobitzcloud (14k sales, 138k WO, 927k part/labor, 104k survey, AR/AP aging, dan dokumen STNK/BPKB); 648 test lulus |
-| **Sprint-1 Security Hardening (branch `fix/sprint-1-security`)** | selesai | `7a2099d` | 9 commit: CRITICAL-1 bypass verifier `/chat/export-excel`, CRITICAL-2 `/chat/train` admin-only, HIGH-1 visibilitas SQL berbasis role, HIGH-2 security header + CSP + `redoc@2`, MEDIUM-1/1b/1c anti-kebocoran exception; baseline 812 → 899 test (+87); 7 temuan ditutup (lihat §3bi) |
+| **Sprint-1 Security Hardening (branch `fix/sprint-1-security`)** | selesai | `c6c8449` | 11 commit logis (12 commit Git; LOW-5 dipecah `2975c90`+`2244809`): CRITICAL-1 bypass verifier `/chat/export-excel`, CRITICAL-2 `/chat/train` admin-only, HIGH-1 visibilitas SQL berbasis role, HIGH-2 security header + CSP + `redoc@2`, MEDIUM-1/1b/1c anti-kebocoran exception, LOW-5 tahun dinamis backend, LOW-6 chip/tahun dinamis frontend; baseline 812 → 908 test (+96); 8 temuan ditutup (lihat §3bi) |
 
 
 ## 3. Detail F2.0 (yang baru selesai) — penting untuk lanjutan
@@ -2239,14 +2239,16 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   - `npm run build`: exit code 0 (1.03s).
   - `init_db.py`: exit code 0 (idempotent).
 
-### 3bi. Sprint-1 Security Hardening: Penutupan 7 Temuan Audit (2 CRITICAL + 2 HIGH + 3 MEDIUM) (2026-09-21/22)
+### 3bi. Sprint-1 Security Hardening: Penutupan 8 Temuan Audit (2 CRITICAL + 2 HIGH + 3 MEDIUM + LOW-5/6) (2026-09-21/22)
 
 - **Latar Belakang**:
-  - Audit keamanan 2026-09-21 menemukan 7 temuan pada permukaan API chat dan konfigurasi web
-    (2 CRITICAL, 2 HIGH, 3 MEDIUM). Sprint diperlakukan sebagai satu fase keamanan terpisah di
-    branch `fix/sprint-1-security` (baseline 812 test), dengan aturan: setiap temuan ditutup
-    1 commit + test regresi yang mengunci kontraknya.
-- **Daftar 9 commit (urut kronologis)**:
+  - Audit keamanan 2026-09-21 mengidentifikasi temuan pada permukaan API chat dan konfigurasi
+    web: 2 CRITICAL + 2 HIGH + 3 MEDIUM, plus daftar LOW yang di-defer. Sprint diperlakukan
+    sebagai satu fase keamanan terpisah di branch `fix/sprint-1-security` (baseline 812 test),
+    dengan aturan: setiap temuan ditutup 1 commit + test regresi yang mengunci kontraknya.
+    Sprint menutup **8 temuan** — 2 CRITICAL + 2 HIGH + 3 MEDIUM (1/1b/1c) + LOW-5 + LOW-6;
+    sisa temuan MEDIUM-2/3/4 dan LOW-1..4 tetap di-defer (lihat daftar di bawah).
+- **Daftar 11 commit logis (12 commit Git — LOW-5 dipecah 2 commit; urut kronologis)**:
   1. `fd14656` — **CRITICAL-1**: tutup bypass verifier di `/chat/export-excel`.
   2. `c710977` — **CRITICAL-2**: validasi + batasi `/chat/train` ke admin-only.
   3. `2811d96` — **HIGH-1**: ganti UA-sniffing dengan keputusan role server-side.
@@ -2256,6 +2258,10 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   7. `8fd7a6a` — **MEDIUM-1**: jangan bocorkan exception internal di `/chat/explain`.
   8. `22e90a8` — **MEDIUM-1b**: hilangkan kebocoran exception di 5 endpoint chat lainnya.
   9. `7a2099d` — **MEDIUM-1c**: tutup kebocoran exception di SSE `/chat/query-stream`.
+  10. `2975c90` + `2244809` — **LOW-5**: ganti hardcoded tahun 2025 → tahun dinamis di
+      `vanna_engine` (kategori a/b1/b2/b3) + seluruh `2024` user-facing.
+  11. `c6c8449` — **LOW-6**: chip & teks cepat frontend memakai tahun dinamis.
+      (`eae49e7` adalah commit dokumentasi parsial, tidak dihitung sebagai commit kode.)
 - **Detail per temuan**:
   1. **CRITICAL-1 — Bypass verifier `/chat/export-excel`**:
      - Sebelumnya jalur ekspor memakai `validasi_readonly_ast_vanna` + `_set_export_limit`
@@ -2299,13 +2305,31 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
        `PlanningError`/`SqlComposerError`, serta handler `Exception` generik 500 (MEDIUM-1b/1c).
      - Test: `test_medium1_explain_leak.py`, `test_medium1b_chat_leak.py`,
        `test_medium1c_stream_leak.py`.
+  6. **LOW-5 / LOW-6 — Tahun hardcoded 2025/2024 → tahun dinamis**:
+     - **LOW-5 (backend, `vanna_engine.py`)**: helper `tahun_referensi()` =
+       satu-satunya sumber tahun berjalan (`datetime.now().year`), diterapkan per kategori:
+       - (a) saran & label user-facing → tahun berjalan;
+       - (b1) narasi cut-off snapshot dataset demo (data berakhir Nov 2025) SENGAJA
+         tetap literal + komentar alasan — ini laporan ketersediaan data faktual,
+         bukan label periode yang harus ikut tahun berjalan;
+       - (b2) Smart Context Note → netral, tidak lagi mengklaim cut-off palsu
+         "Juni {tahun berjalan}"; cut-off aktual dilaporkan empiris lewat kategori b1;
+       - (b3) `BUSINESS_DATA_KEYWORDS` → `tahun_keyword_set()` = `{N-1, N, N+1}`
+         sehingga pertanyaan "data 2027" tetap terdeteksi tanpa update tahunan;
+       - Sisa literal `2024` user-facing → `tahun_referensi() - 1`.
+       - Test: `test_low5_tahun_berjalan.py` (termasuk assertion tidak ada klaim bulan cut-off).
+     - **LOW-6 (frontend)**: tahun tidak lagi hardcoded pada chip/teks cepat —
+       `AssistantAnswerCard.jsx` (fallback saran), `UserWorkspace.jsx`
+       (`QUICK_OPERATIONAL_DECK`), `ClarificationCard.jsx` (regex pembuang
+       `tahun \d{4}` generik, bukan hanya 2025), dan `smartInsights.js`
+       (default tahun = `new Date().getFullYear()`).
 - **Ringkasan angka**:
-  - Baseline test: **812 → 899 (+87 test regresi)**, dengan **8 file test baru**:
+  - Baseline test: **812 → 908 (+96 test regresi)**, dengan **9 file test baru**:
     `test_export_critical1_regression`, `test_train_critical2_regression`,
     `test_sql_visibility_high1`, `test_security_headers_high2`, `test_docs_csp`,
-    `test_medium1_explain_leak`, `test_medium1b_chat_leak`, `test_medium1c_stream_leak`
-    (4 file test lama ikut disesuaikan).
-  - Temuan ditutup: **2 CRITICAL + 2 HIGH + 3 MEDIUM = 7 temuan**.
+    `test_medium1_explain_leak`, `test_medium1b_chat_leak`, `test_medium1c_stream_leak`,
+    `test_low5_tahun_berjalan` (4 file test lama ikut disesuaikan).
+  - Temuan ditutup: **2 CRITICAL + 2 HIGH + 3 MEDIUM + LOW-5 + LOW-6 = 8 temuan**.
   - Security header: **4/4** (`nosniff`, `X-Frame-Options`, `Referrer-Policy`,
     `Permissions-Policy`) + CSP global ketat + pengecualian `/docs`/`/redoc`/`/openapi.json`.
 - **Temuan yang di-defer (future work, sengaja tidak dikerjakan di sprint ini)**:
@@ -2316,16 +2340,23 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   - **MEDIUM-4**: gate CI ESLint `max-warnings 99` (11 warning pre-existing).
   - **LOW-1**: bundle frontend 1,19 MB dalam satu chunk (perlu code-splitting).
   - **LOW-2**: migrasi nomor `016` hilang (penomoran bolong).
-  - **LOW-3**: drift dokumentasi (AGENTS.md menyebut 558 test; aktual 899).
+  - **LOW-3**: drift dokumentasi (AGENTS.md menyebut 558 test; aktual 908).
   - **LOW-4**: panggilan API ganda per tab admin (efek StrictMode di dev).
-  - **Temuan sampingan**: tombol "Periksa Logika Kueri SQL Audit" tidak muncul — kandidat
-    investigasi terpisah, BUKAN regresi HIGH-1.
+  - **Temuan sampingan**: tombol "Periksa Logika Kueri SQL Audit" tidak muncul — akar
+    kandidat: `UserWorkspace.jsx` kehilangan field `sql` saat hidrasi riwayat
+    (investigasi terpisah, BUKAN regresi HIGH-1).
   - **`dashboard.py:75`**: pola exception leak sama dengan MEDIUM-1 (di luar scope sprint ini).
+  - **CSP memblokir `eval`** (browser warning): CSP global `default-src 'self'` tanpa
+    `unsafe-eval` memicu warning pada library frontend yang memakai `eval`; perlu audit
+    dependensi frontend sebelum produksi (dev masih aman, hanya warning).
+  - **Provider AI XKiro rate limit 429** → UX issue: saat provider menolak/kuota habis, chat
+    jatuh ke fallback greeting; perlu penanganan UX (retry/notifikasi provider) di fase lain.
 - **Hasil Verifikasi**:
-  - `pytest tests/ -q`: **899 passed** (0 gagal, +87 dari baseline 812).
+  - `pytest tests/ -q`: **908 passed** (0 gagal, +96 dari baseline 812).
   - `python -m compileall app`: exit code 0.
   - `npm run lint`: exit code 0 (0 error); `npm run build`: exit code 0.
-  - Branch `fix/sprint-1-security`, HEAD `7a2099d`.
+  - Branch `fix/sprint-1-security`, HEAD `c6c8449`.
+  - Commit dokumentasi sprint: `eae49e7` (update parsial `PROGRES-IMPLEMENTASI.md`).
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
@@ -2409,7 +2440,7 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
 - [x] **Deterministic Comparison Engine & N-Tabel Dinamis Multi-Tahun (> 3 Tabel)** — SELESAI (lihat §3bc).
 - [x] **P0 Semantic Contract & Verification Gate (MetricValue, CanonicalResultContract, ResultNormalizer, ScopeResolver, 10 Gates Passed)** — SELESAI (lihat §3bd).
 - [x] **P1 Multi-Turn Context Carry-Over, Transparent Preview Banner, SQL Distinct Guard & Multi-Tab Export** — SELESAI (lihat §3be).
-- [x] **Sprint-1 Security Hardening (9 commit; 2 CRITICAL + 2 HIGH + 3 MEDIUM)** — SELESAI (lihat §3bi). Sisa temuan yang di-defer: MEDIUM-2 (rate limiter in-memory per-proses → backlog F6), MEDIUM-3 (role `user` dapat membaca tabel HR/gaji — butuh keputusan owner), MEDIUM-4 (ESLint `max-warnings 99`, 11 warning pre-existing), LOW-1 (bundle frontend 1,19 MB satu chunk), LOW-2 (migrasi nomor 016 hilang), LOW-3 (drift dokumentasi: 558 vs aktual 899 test), LOW-4 (panggilan API ganda per tab admin di StrictMode dev), `dashboard.py:75` (pola exception leak sama dengan MEDIUM-1, di luar scope), dan tombol "Periksa Logika Kueri SQL Audit" tidak muncul (kandidat investigasi terpisah, bukan regresi HIGH-1).
+- [x] **Sprint-1 Security Hardening (11 commit logis; 2 CRITICAL + 2 HIGH + 3 MEDIUM + LOW-5/6 = 8 temuan)** — SELESAI (lihat §3bi). Sisa temuan yang di-defer: MEDIUM-2 (rate limiter in-memory per-proses → backlog F6), MEDIUM-3 (role `user` dapat membaca tabel HR/gaji — butuh keputusan owner), MEDIUM-4 (ESLint `max-warnings 99`, 11 warning pre-existing), LOW-1 (bundle frontend 1,19 MB satu chunk), LOW-2 (migrasi nomor 016 hilang), LOW-3 (drift dokumentasi: 558 vs aktual 908 test), LOW-4 (panggilan API ganda per tab admin di StrictMode dev), `dashboard.py:75` (pola exception leak sama dengan MEDIUM-1, di luar scope), tombol "Periksa Logika Kueri SQL Audit" tidak muncul (kandidat: `UserWorkspace.jsx` kehilangan field `sql`, bukan regresi HIGH-1), CSP memblokir `eval` (perlu audit library frontend untuk produksi), dan provider AI XKiro rate limit 429 → UX fallback greeting.
 - [ ] **Roadmap Opsi Pengembangan Lanjutan (Tercatat untuk Eksekusi Berikutnya)**:
   1. *Dedicated Executive Dashboard Page*: Ditutup/dibatalkan atas arahan pengguna untuk mempertahankan identitas murni Conversational AI Assistant.
   2. **Ekspor PDF Siap Cetak**: Mode cetak laporan PDF eksekutif bertandatangan.
