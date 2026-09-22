@@ -1306,13 +1306,15 @@ export default function AssistantAnswerCard({
     rawText = rawText.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim();
     const textContent = bersihkanRingkasan(rawText);
 
+    // LOW-6: fallback saran tidak boleh hardcode tahun.
+    const tahunIni = new Date().getFullYear();
     const conversationalSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
       ? answer.saran
       : [
           'Tampilkan 5 model mobil dengan penjualan tertinggi',
-          'Berapa total pendapatan servis bengkel tahun 2025?',
+          `Berapa total pendapatan servis bengkel tahun ${tahunIni}?`,
           'Daftar 10 customer dengan transaksi pembelian unit terbesar',
-          'Tren volume transaksi servis bulanan sepanjang tahun 2024',
+          `Tren volume transaksi servis bulanan sepanjang tahun ${tahunIni - 1}`,
         ];
 
     return (

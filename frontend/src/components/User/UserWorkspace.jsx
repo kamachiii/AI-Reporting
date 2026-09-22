@@ -56,11 +56,14 @@ const PROMPT_SUGGESTIONS = [
   },
 ];
 
+// Tahun berjalan untuk label/kueri cepat (LOW-6) — jangan hardcode tahun.
+const tahunIni = new Date().getFullYear();
+
 // Pil Kueri Cepat Operasional (Quick Operational Deck di atas input chat)
 const QUICK_OPERATIONAL_DECK = [
   {
-    label: 'Tren Omzet 2025',
-    query: 'Bandingkan tren penjualan unit per bulan tahun 2025',
+    label: `Tren Omzet ${tahunIni}`,
+    query: `Bandingkan tren penjualan unit per bulan tahun ${tahunIni}`,
     icon: TrendingUp,
   },
   {
@@ -69,8 +72,8 @@ const QUICK_OPERATIONAL_DECK = [
     icon: Car,
   },
   {
-    label: 'Pendapatan Bengkel 2025',
-    query: 'Berapa total pendapatan servis bengkel tahun 2025?',
+    label: `Pendapatan Bengkel ${tahunIni}`,
+    query: `Berapa total pendapatan servis bengkel tahun ${tahunIni}?`,
     icon: Wrench,
   },
   {

@@ -46,8 +46,9 @@ export default function ClarificationCard({ answer, onAsk }) {
           <div className="flex flex-wrap gap-2 pt-0.5">
             {options.map((opt) => {
               const IconComp = ICON_MAP[opt.icon] || HelpCircle;
-              const displayLabel = (opt.label || '').replace(/\s*tahun\s*2025/gi, '').trim();
-              const promptVal = opt.prompt ? opt.prompt.replace(/\s*tahun\s*2025/gi, '').trim() : displayLabel;
+              // LOW-6: buang embel-embel "tahun YYYY" apa pun (bukan hardcode 2025).
+              const displayLabel = (opt.label || '').replace(/\s*tahun\s*\d{4}\b/gi, '').trim();
+              const promptVal = opt.prompt ? opt.prompt.replace(/\s*tahun\s*\d{4}\b/gi, '').trim() : displayLabel;
               return (
                 <button
                   key={opt.id}

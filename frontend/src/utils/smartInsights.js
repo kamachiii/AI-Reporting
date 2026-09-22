@@ -268,7 +268,8 @@ export function buatRekomendasiPertanyaan(question = '', columns = [], rows = []
   const hasRows = (rows || []).length > 0;
 
   // Ekstrak tahun jika ada di pertanyaan, data kolom, atau sql
-  let tahun = '2025';
+  // LOW-6: default tahun berjalan (bukan hardcode 2025) bila tak ada tahun di konteks.
+  let tahun = String(new Date().getFullYear());
   const matchTahun = qLower.match(/\b(20\d\d)\b/) || sqlLower.match(/\b(20\d\d)\b/) || colStr.match(/\b(20\d\d)\b/);
   if (matchTahun) {
     tahun = matchTahun[1];
