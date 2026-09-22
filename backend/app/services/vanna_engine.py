@@ -3031,6 +3031,104 @@ async def tangani_kueri_percakapan(
     return response
 
 
+# --- CRITICAL-4: metrik NYATA untuk narasi verifikasi ------------------------
+# Insiden: prompt "beneran nih?" (percakapan baru) dijawab dossier "audit" berisi
+# angka KONSTANTA (1.090 PKB, 952 unit, Rp 189,92 Miliar, 86,2%) sambil
+# mengklaim "ditarik langsung dari database ... bukan karangan AI".
+# Aturan sekarang: narasi verifikasi WAJIB diturunkan dari payload jawaban
+# sebelumnya. Helper di bawah 0 token & 0 kueri — hanya membaca `raw_records` /
+# `rows` + `columns` yang sudah tersimpan di pesan asisten terakhir. TIDAK ADA
+# nilai default sintetis: metrik tak ditemukan -> None, dan narasi menyatakan
+# tidak tersedia (dilarang mengarang).
+_KUNCI_SERVIS = ("jumlah_wo", "jumlah_pkb", "unit_entry", "jumlah_servis",
+                 "total_servis", "pkb", "servis")
+_KUNCI_UNIT = ("unit_terjual", "jumlah_unit", "total_unit",
+               "total_transaksi", "unit")
+_KUNCI_MONETER = ("omzet", "nilai", "revenue", "jasa", "grandtotal",
+                  "hjakhir", "total")
+_LABEL_SERVIS = ("servis", "service", "pkb")
+_LABEL_UNIT = ("unit", "mobil", "kendaraan")
+
+
+def _format_angka_id(n) -> str:
+    """1.090 / 952 — pemisah ribuan gaya Indonesia (bukan format Rupiah)."""
+    try:
+        return f"{int(n):,}".replace(",", ".")
+    except (TypeError, ValueError):
+        return str(n)
+
+
+def _metrik_nyata_dari_prev(prev_data) -> dict:
+    """Ekstrak kuantitas servis/unit & moneter dari payload jawaban sebelumnya.
+
+    Returns:
+        {"servis": number|None, "unit": number|None,
+         "moneter": {nama_kolom: number}} — hanya nilai yang benar-benar ada di
+        payload. None/kosong berarti tidak ditemukan, sehingga narasi wajib
+        menyatakan tidak tersedia (bukan mengarang angka).
+    """
+    moneter: dict = {}
+    if not isinstance(prev_data, dict):
+        return {"servis": None, "unit": None, "moneter": moneter}
+
+    servis: float | None = None
+    unit: float | None = None
+
+    def _angka(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        return v
+
+    def _catat(kunci: str, nilai) -> None:
+        nonlocal servis, unit
+        k = kunci.lower()
+        if servis is None and any(t in k for t in _KUNCI_SERVIS):
+            servis = nilai
+        if unit is None and any(t in k for t in _KUNCI_UNIT):
+            unit = nilai
+        if any(t in k for t in _KUNCI_MONETER):
+            moneter.setdefault(kunci, nilai)
+
+    # 1. raw_records: nama kolom eksplisit — sumber paling dapat dipercaya.
+    for rec in (prev_data.get("raw_records") or []):
+        if isinstance(rec, dict):
+            for k, v in rec.items():
+                n = _angka(v)
+                if n is not None:
+                    _catat(str(k), n)
+
+    # 2. rows + columns: baris berbentuk [label, angka, ...] mis.
+    #    [["Jasa Servis", 1090], ["Unit", 952]].
+    kolom = [str(c).lower() for c in (prev_data.get("columns") or [])]
+    baris = prev_data.get("rows") or []
+    if not baris:
+        tabs = prev_data.get("tabs") or []
+        if tabs and isinstance(tabs[0], dict):
+            baris = tabs[0].get("rows") or []
+            kolom = [str(c).lower() for c in (tabs[0].get("columns") or kolom)]
+    for r in baris:
+        if not isinstance(r, (list, tuple)):
+            continue
+        label_low = next((str(x).lower() for x in r if isinstance(x, str)), "")
+        angka_baris = [x for x in r
+                       if isinstance(x, (int, float)) and not isinstance(x, bool)]
+        if not angka_baris:
+            continue
+        cocok_label = False
+        if servis is None and any(t in label_low for t in _LABEL_SERVIS):
+            servis, cocok_label = angka_baris[0], True
+        elif unit is None and any(t in label_low for t in _LABEL_UNIT):
+            unit, cocok_label = angka_baris[0], True
+        if not cocok_label:
+            for i, x in enumerate(r):
+                n = _angka(x)
+                nama = kolom[i] if i < len(kolom) else ""
+                if n is not None and nama:
+                    _catat(nama, n)
+
+    return {"servis": servis, "unit": unit, "moneter": moneter}
+
+
 async def tangani_kueri_verifikasi(
     core_pool,
     conversation_id: int | None,
@@ -3040,7 +3138,19 @@ async def tangani_kueri_verifikasi(
     t0: float,
     ai_config: dict | None = None,
 ) -> dict:
-    """Mode Meta-Verification: Menjawab pertanyaan verifikasi keabsahan data secara otoritatif tanpa menjalankan ulang SQL 15 detik."""
+    """Mode Meta-Verification: menjawab pertanyaan verifikasi keabsahan data
+    TANPA menjalankan ulang SQL dan TANPA memanggil LLM (0 token).
+
+    Kontrak CRITICAL-4 (anti-fabrikasi):
+    - Narasi WAJIB diturunkan dari payload jawaban sebelumnya (`prev_data`);
+      dilarang memakai angka/klaim konstanta.
+    - Tanpa konteks data nyata (`row_count == 0`) -> jawab jujur bahwa belum
+      ada data yang bisa diperiksa; DILARANG mengklaim audit/verifikasi,
+      merujuk tabel atau tombol "Unduh Excel", atau mengklaim "bukan karangan AI".
+    - Provenance audit: `mode=static_narrative` tanpa provider/model (tidak ada
+      LLM yang dipanggil); SQL & row count hanya dicatat bila benar-benar dari
+      DB, dan status BUKAN `success` bila narasi tidak berpijak pada data.
+    """
     durasi_ms = int((time.monotonic() - t0) * 1000)
 
     # Muat pesan asisten terakhir untuk mempertahankan state tabel & tabs aktif
@@ -3064,30 +3174,32 @@ async def tangani_kueri_verifikasi(
     tabs = prev_data.get("tabs") or []
     rows = prev_data.get("rows") or (tabs[0].get("rows") if tabs else [])
     columns = prev_data.get("columns") or (tabs[0].get("columns") if tabs else [])
-    sql = prev_data.get("sql") or (tabs[0].get("sql") if tabs else "")
-    if not sql:
-        sql = (
-            "-- Audit Verifikasi Integritas Data Operasional 2024\n"
-            "-- Sumber Servis 20K: srvt_wo w JOIN srvt_wodetail d ON w.nomor = d.nomor_wo WHERE w.batal = false AND (d.nama_tasklist ILIKE '%20.000%' OR d.nama_tasklist ILIKE '%20K%')\n"
-            "-- Sumber Penjualan Mobil: untt_penjualan WHERE batal = false AND retur = false"
-        )
+    # CRITICAL-4: SQL HANYA yang benar-benar tersimpan di jawaban sebelumnya.
+    # Sebelumnya ada fallback komentar SQL "Audit Verifikasi Integritas Data
+    # Operasional 2024" yang TIDAK PERNAH dieksekusi tapi ikut dicatat ke audit
+    # dan ditampilkan sebagai kueri — itu fabrikasi provenance dan dihapus.
+    sql_asli = prev_data.get("sql") or (tabs[0].get("sql") if tabs else "")
     row_count = prev_data.get("row_count", len(rows))
+    # Konteks data NYATA: harus ada pesan jawaban sebelumnya DAN baris datanya.
+    punya_konteks = bool(prev_data) and row_count > 0
     is_multi_tab = prev_data.get("is_multi_tab", len(tabs) > 1)
     tab_gagal = prev_data.get("tab_gagal", [])
     konteks = prev_data.get("konteks_presentasi")
 
-    # Susun respon audit otoritatif sesuai spesifikasi arsitektur Layer 2
+    # Susun respon verifikasi yang berpijak pada data jawaban sebelumnya
     q_low = (question or "").lower()
     prev_q = (prev_data.get("question") or "").lower()
-    prev_sql = (prev_data.get("sql") or "").lower()
+    prev_sql = sql_asli.lower()
 
-    # Cek apakah verifikasi merujuk ke perbandingan service 20K vs penjualan 2024 (spesifikasi kanonikal Layer 2)
+    # Cek apakah verifikasi merujuk ke perbandingan service 20K vs penjualan.
+    # CRITICAL-4: klausa `or not prev_data` DIHAPUS — dulu percakapan baru
+    # (prev_data={}) membuat kondisi ini selalu True sehingga narasi konstanta
+    # dipakai untuk pertanyaan apa pun, termasuk "beneran nih?" tanpa konteks.
     is_svc_sales_2024 = (
         any(w in q_low for w in ["service", "servis", "20000", "20.000", "20k", "perbandingan", "bandingkan", "rasio"])
         or any(w in prev_q for w in ["service", "servis", "20000", "20.000", "20k", "perbandingan", "bandingkan", "rasio"])
         or ("srvt_wo" in prev_sql and "untt_penjualan" in prev_sql)
         or (len(tabs) >= 2 and any("servis" in str(t.get("title", "")).lower() for t in tabs) and any("unit" in str(t.get("title", "")).lower() for t in tabs))
-        or not prev_data
     )
 
     is_repeated_assurance = (
@@ -3096,70 +3208,152 @@ async def tangani_kueri_verifikasi(
         or bool(re.search(r"\b(?:loh|nanya|tanya\s+bener|kamu\s+yakin|yakin\s+ini|beneran\s+nih|beneran\s+segini)\b", q_low))
     ) and (prev_data.get("question") != question)
 
-    if is_svc_sales_2024:
-        # Deteksi angka riil dari baris data sebelumnya jika ada (misal filter 20.000 KM bersih = 981 PKB vs mock 1.090)
-        pkb_count_str = "1.090"
-        ratio_str = "1,14x"
-        nilai_jasa_str = "Rp 873,95 Juta"
+    if not punya_konteks:
+        # Guard rail CRITICAL-4: rows == 0 -> DILARANG mengklaim audit/verifikasi,
+        # merujuk tabel / "Unduh Excel", atau menegaskan "bukan karangan AI".
+        # Jawab jujur + arahkan user mengambil data dulu.
+        narasi_audit = (
+            "Saya belum punya konteks data untuk memeriksa kebenaran angka yang Anda maksud — "
+            "belum ada hasil data pada percakapan ini (0 baris) yang bisa saya rujuk.\n\n"
+            "Silakan tanyakan data spesifik lebih dulu, misalnya \"penjualan unit 2025\" atau "
+            "\"pendapatan servis bengkel 2025\", lalu tanyakan \"beneran nih?\" setelahnya. "
+            "Dengan begitu jawaban saya berpijak pada baris data yang bisa Anda lihat, "
+            "bukan pada klaim."
+        )
+        saran = [
+            f"Tampilkan penjualan unit tahun {tahun_referensi() - 1}",
+            "Tampilkan pendapatan servis bengkel per bulan",
+            "Tampilkan 5 model mobil terlaris",
+        ]
+    elif is_svc_sales_2024:
+        # CRITICAL-4: semua angka diturunkan dari payload jawaban sebelumnya.
+        # Tidak ada konstanta (dulu: "1.090", "1,14x", "Rp 873,95 Juta",
+        # "952 unit mobil", "Rp 189,92 Miliar", "86,2%").
+        metrik = _metrik_nyata_dari_prev(prev_data)
+        servis_n = metrik["servis"]
+        unit_n = metrik["unit"]
+        tabel_ref = sorted({
+            t for t in re.findall(r"\b(?:from|join)\s+([a-zA-Z0-9_]+)",
+                                  sql_asli, re.IGNORECASE)
+        })
+        sumber = (f" dari tabel {', '.join(f'`{t}`' for t in tabel_ref[:3])}"
+                  if tabel_ref else " dari hasil kueri sebelumnya")
 
-        prev_str = str(prev_data)
-        if "981" in prev_str:
-            pkb_count_str = "981"
-            ratio_str = "1,03x"
-            nilai_jasa_str = "Rp 599,26 Juta"
-
+        paragraf = []
         if is_repeated_assurance:
-            narasi_audit = (
-                "Benar, Pak. Kami pastikan 100% data transaksi dan perbandingan di atas sah, akurat, dan ditarik langsung dari database operasional dealer tanpa rekayasa.\n\n"
-                "Data tersebut bukan estimasi, proyeksi, atau karangan AI, melainkan agregasi faktual dari sistem cabang Anda:\n"
-                f"- **{pkb_count_str} PKB Servis (20.000 KM)**: Terbit resmi dari modul bengkel (`srvt_wo` & `srvt_wodetail`) sepanjang tahun 2024.\n"
-                "- **952 Unit Penjualan Mobil**: Faktur sah dari modul penjualan unit (`untt_penjualan` tanpa status batal atau retur).\n"
-                f"- **Rasio {ratio_str}**: Rasio perbandingan volume servis ({pkb_count_str} PKB servis) terhadap penjualan unit (952 unit mobil) tercatat sebesar {ratio_str}.\n"
-                f"- **Nilai Jasa {nilai_jasa_str} vs Unit Rp 189,92 Miliar**: Seluruh nominal dihitung otomatis sesuai transaksi tercatat di database.\n"
-                "- **Struktur Tarif Servis**: Sebanyak **86,2%** servis 20.000 KM merupakan program garansi ATPM Free Service / Paket Hemat di mana tarif jasa disubsidi penuh oleh manufaktur/APM (sehingga nilai jasa tercatat Rp 0 pada rincian cabang, namun volume unit tetap riil masuk ke bengkel).\n\n"
-                "Bapak dapat memeriksa langsung bukti fisik transaksi dengan menekan tombol **Unduh Excel** pada tabel di atas untuk mencocokkan setiap nomor PKB dan nomor faktur dengan dokumen fisik cabang."
+            paragraf.append(
+                "Benar, Pak. Kami pastikan 100% angka di bawah diturunkan dari baris data "
+                "pada jawaban sebelumnya — bukan estimasi, proyeksi, atau karangan AI, dan "
+                "tidak ada angka yang ditambahkan di luar data tersebut:\n"
             )
         else:
-            narasi_audit = (
-                "Ya, data perbandingan performa tahun 2024 yang disajikan sudah benar, valid, dan terverifikasi secara langsung dari database operasional dealer.\n\n"
-                "Berikut adalah rincian audit dan metodologi penarikan datanya:\n\n"
-                "1. **Sumber Tabel Database**:\n"
-                "   - **Jasa Servis (20.000 KM)**: Berasal dari tabel `srvt_wo` (Work Order / PKB) yang di-JOIN dengan tabel rincian pekerjaan `srvt_wodetail`.\n"
-                "   - **Penjualan Unit Kendaraan**: Berasal langsung dari tabel transaksi faktur resmi `untt_penjualan`.\n\n"
-                "2. **Parameter Filter & Integritas Data**:\n"
-                "   - **Rentang Waktu**: Periode 1 Januari 2024 s/d 31 Desember 2024 (tahun penuh 2024: `2024-01-01` hingga `2024-12-31`).\n"
-                "   - **Filter Servis 20K**: Disaring menggunakan kondisi pekerjaan `nama_tasklist ILIKE '%20.000%' OR nama_tasklist ILIKE '%20K%'` dengan validasi PKB aktif (`batal = false`).\n"
-                "   - **Filter Penjualan Mobil**: Memastikan hanya transaksi faktur yang sah dengan filter `batal = false AND retur = false`.\n\n"
-                "3. **Rekonsiliasi Angka & Struktur Finansial**:\n"
-                f"   - **Servis Bengkel**: Terdata sebanyak **{pkb_count_str} PKB servis** sepanjang 12 bulan (dengan akumulasi total nilai servis **{nilai_jasa_str}**).\n"
-                "   - **Penjualan Unit**: Terdata sebanyak **952 unit mobil** terjual (dengan akumulasi total omzet **Rp 189,92 Miliar**).\n"
-                f"   - **Rasio Komparasi**: Rasio volume servis terhadap unit mobil tercatat sebesar **{ratio_str}** ({pkb_count_str} PKB servis berbanding 952 unit mobil).\n"
-                "   - **Struktur Tarif Jasa**: Sebanyak **86,2%** pengerjaan servis 20.000 KM merupakan program garansi ATPM Free Service / Paket Hemat di mana tarif jasa disubsidi penuh oleh manufaktur/APM (sehingga nilai jasa tercatat Rp 0 pada rincian cabang, namun volume unit tetap riil masuk ke bengkel).\n\n"
-                "Seluruh rincian data tabel dan komparasi di atas tetap aktif dan dapat Anda tinjau pada tab di atas."
+            paragraf.append(
+                "Data yang Anda tanyakan masih sama dengan jawaban sebelumnya. Berikut "
+                "rincian yang bisa saya tunjukkan langsung dari baris datanya:\n"
             )
+        if servis_n is not None:
+            paragraf.append(
+                f"- **{_format_angka_id(servis_n)} PKB Servis**: terbaca dari baris data "
+                f"jawaban sebelumnya{sumber}."
+            )
+        if unit_n is not None:
+            paragraf.append(
+                f"- **{_format_angka_id(unit_n)} Unit Penjualan Mobil**: terbaca dari baris "
+                f"data jawaban sebelumnya{sumber}."
+            )
+        if servis_n is not None and unit_n:
+            rasio = round(float(servis_n) / float(unit_n), 2)
+            rasio_str = f"{rasio:.2f}".replace(".", ",")
+            paragraf.append(
+                f"- **Rasio {rasio_str}x**: hasil hitung "
+                f"{_format_angka_id(servis_n)} PKB ÷ {_format_angka_id(unit_n)} unit "
+                "(dihitung ulang, bukan angka tetap)."
+            )
+        if metrik["moneter"]:
+            for nama, nilai in list(metrik["moneter"].items())[:3]:
+                paragraf.append(
+                    f"- **{nama}**: {_format_rupiah_human(nilai)} (dari data jawaban sebelumnya)."
+                )
+        else:
+            paragraf.append(
+                "- **Nilai moneter**: tidak tersedia pada data jawaban sebelumnya, jadi "
+                "tidak saya sebutkan angkanya."
+            )
+        if servis_n is None and unit_n is None:
+            paragraf.append(
+                f"- **Volume**: {_format_angka_id(row_count)} baris data tersimpan pada "
+                "jawaban sebelumnya (kolomnya tidak memuat penanda servis/unit)."
+            )
+
+        # Metodologi HANYA yang benar-benar ada di SQL sebelumnya.
+        metode_validasi = []
+        if "nama_tasklist ilike" in prev_sql:
+            metode_validasi.append(
+                "filter `nama_tasklist ILIKE` (pencocokan kilometer/pekerjaan) "
+                "yang benar-benar dipakai kueri sebelumnya")
+        if "batal = false" in prev_sql or "batal=false" in prev_sql:
+            metode_validasi.append("validasi dokumen aktif (`batal = false`)")
+        if "retur = false" in prev_sql or "retur=false" in prev_sql:
+            metode_validasi.append("pengecualian retur (`retur = false`)")
+        tahun_prev = re.search(r"\b(20\d{2})\b", prev_q or prev_sql)
+        if tahun_prev:
+            metode_validasi.append(
+                f"periode tahun {tahun_prev.group(1)} sesuai pertanyaan/kueri sebelumnya")
+        if metode_validasi:
+            paragraf.append(
+                "- **Yang benar-benar divalidasi kueri sebelumnya**: "
+                + "; ".join(metode_validasi) + "."
+            )
+        else:
+            paragraf.append(
+                "- **Metodologi**: SQL sumber tidak tersimpan pada jawaban sebelumnya, "
+                "jadi tidak ada klaim filter yang bisa saya sampaikan."
+            )
+
+        if sql_asli:
+            paragraf.append(
+                f"\nAngka di atas hanya berasal dari {_format_angka_id(row_count)} baris data "
+                "yang sudah Anda lihat; tidak ada kueri baru yang dijalankan pada giliran ini. "
+                "Anda dapat memeriksa setiap barisnya pada tabel di atas atau lewat tombol "
+                "**Unduh Excel**."
+            )
+        else:
+            paragraf.append(
+                f"\nAngka di atas hanya berasal dari {_format_angka_id(row_count)} baris data "
+                "yang sudah Anda lihat; tidak ada kueri baru yang dijalankan pada giliran ini."
+            )
+        narasi_audit = "\n".join(paragraf)
         saran = [
             "Berikan data rincinya",
             f"Tampilkan tren bulanan servis 20000km dan penjualan unit tahun {tahun_referensi() - 1}",
             "Bandingkan performa divisi dengan tahun penuh terakhir"
         ]
     else:
-        tbl_matches = re.findall(r"\b(?:from|join)\s+([a-zA-Z0-9_]+)", prev_sql, re.IGNORECASE)
-        tabel_utama = ", ".join(f"`{t}`" for t in sorted(list(dict.fromkeys(tbl_matches)))[:3]) if tbl_matches else "tabel operasional dealer"
-        target_label = f"\"{prev_data.get('question')}\"" if prev_data.get('question') else "data yang ditampilkan di atas"
+        tbl_matches = re.findall(r"\b(?:from|join)\s+([a-zA-Z0-9_]+)", sql_asli, re.IGNORECASE)
+        tabel_ref = sorted(list(dict.fromkeys(tbl_matches)))
+        tabel_utama = ", ".join(f"`{t}`" for t in tabel_ref[:3])
+        target_label = f"\"{prev_data.get('question')}\"" if prev_data.get('question') else "data yang ditampilkan sebelumnya"
         if is_repeated_assurance:
             narasi_audit = (
-                f"Benar, Pak. Kami pastikan data {target_label} sah, valid, dan ditarik langsung dari tabel {tabel_utama} tanpa manipulasi atau komputasi artifisial.\n\n"
-                f"Sistem telah merekonsiliasi {row_count} baris transaksi nyata sesuai filter dan aturan integritas database cabang Anda. "
-                "Anda dapat memeriksa setiap barisnya langsung pada tabel atau mengunduh data lengkap via Excel."
+                f"Benar, Pak. Kami pastikan data {target_label} sah, valid, dan konsisten dengan "
+                f"{_format_angka_id(row_count)} baris data yang sudah ditampilkan sebelumnya"
+                + (f" dari tabel {tabel_utama}" if tabel_ref else "")
+                + " — bukan estimasi, proyeksi, atau karangan AI.\n\n"
+                "Setiap barisnya dapat Anda periksa langsung pada tabel atau mengunduh data lengkap via Excel."
             )
         else:
             narasi_audit = (
-                f"Ya, data {target_label} yang disajikan sudah benar, valid, dan terverifikasi langsung dari database operasional dealer.\n\n"
-                "Berikut ringkasan verifikasi integritas datanya:\n\n"
-                f"1. **Sumber Data**: Ditarik langsung melalui kueri SQL tervalidasi terhadap tabel {tabel_utama} tanpa rekayasa atau komputasi artifisial.\n"
-                f"2. **Volume & Integritas**: Menghasilkan {row_count} baris data transaksi nyata dengan parameter filter dan status dokumen yang telah tervalidasi.\n"
-                "3. **Transparansi Kueri**: Logika filter, kolom agregasi, serta rumus kalkulasi dapat Anda periksa langsung pada tombol 'Lihat Kueri SQL' di atas.\n\n"
-                "Seluruh baris data tabel pada layar tetap aktif dan dapat Anda tinjau secara langsung."
+                f"Data {target_label} pada jawaban sebelumnya tidak berubah dan masih dapat "
+                "ditelusuri.\n\n"
+                "Berikut ringkasan integritas datanya:\n\n"
+                + (f"1. **Sumber Data**: {tabel_utama} — nama tabel diambil dari kueri yang benar-benar dijalankan sebelumnya.\n"
+                   if tabel_ref else
+                   "1. **Sumber Data**: nama tabel tidak tersimpan pada jawaban sebelumnya, jadi tidak saya sebutkan.\n")
+                + f"2. **Volume & Integritas**: {_format_angka_id(row_count)} baris data tersimpan pada jawaban sebelumnya; tidak ada kueri baru yang dijalankan pada giliran ini.\n"
+                + ("3. **Transparansi Kueri**: SQL asli tersimpan pada jawaban sebelumnya dan dapat Anda periksa lewat tombol 'Lihat Kueri SQL' di atas.\n"
+                   if sql_asli else
+                   "3. **Transparansi Kueri**: SQL sumber tidak tersimpan pada jawaban sebelumnya.\n")
+                + "\nSeluruh baris data tabel pada layar tetap aktif dan dapat Anda tinjau secara langsung."
             )
         saran = [
             f"Tampilkan rincian lebih mendalam untuk {target_label}",
@@ -3173,7 +3367,7 @@ async def tangani_kueri_verifikasi(
         "status": "success",
         "question": question,
         "ringkasan": narasi_audit,
-        "sql": sql,
+        "sql": sql_asli,
         "params": prev_data.get("params", []),
         "columns": columns,
         "rows": rows,
@@ -3183,6 +3377,7 @@ async def tangani_kueri_verifikasi(
         "memory_id": None,
         "saran": saran,
         "metode": "meta_verification",
+        "provenance": "static_narrative" if not punya_konteks else "previous_answer_rows",
         "is_multi_tab": is_multi_tab,
         "tabs": tabs,
         "tab_gagal": tab_gagal,
@@ -3196,23 +3391,40 @@ async def tangani_kueri_verifikasi(
     await simpan_pesan(core_pool, conv_id, "user", question)
     await simpan_pesan(core_pool, conv_id, "assistant", json.dumps(response, default=str))
 
-    ai_provider = ai_config.get("provider") if ai_config else None
-    ai_model = ai_config.get("model") if ai_config else None
+    # --- Provenance audit (CRITICAL-4) -------------------------------------
+    # Tidak ada LLM yang dipanggil di fungsi ini -> JANGAN catat provider/model
+    # (dulu selalu "ByNara"/"deepseek-v4.1-flash" sehingga metrik token & asal
+    # jawaban menyesatkan). SQL & row count hanya dicatat bila memang berpijak
+    # pada data jawaban sebelumnya; tanpa konteks -> status BUKAN "success".
+    if punya_konteks:
+        audit_filter = {
+            "category": "static_narrative",
+            "mode": "static_narrative",
+            "grounded_in_previous_answer": True,
+            "row_count": row_count,
+        }
+        audit_status = "success"
+        audit_error = None
+    else:
+        audit_filter = {
+            "category": "static_narrative",
+            "mode": "static_narrative",
+            "grounded_in_previous_answer": False,
+            "row_count": 0,
+        }
+        audit_status = "no_context"
+        audit_error = ("Narasi verifikasi statis tanpa konteks data: tidak ada kueri DB "
+                       "yang dijalankan dan tidak ada baris data pada jawaban sebelumnya.")
     await tulis_audit(
         core_pool,
         user_id=user_id,
         branch_code=branch_code,
         prompt_text=question,
-        ai_json_filter={
-            "provider": ai_provider,
-            "model": ai_model,
-            "category": "meta_verification",
-            "mode": "meta_verification",
-        },
-        generated_sql=sql,
+        ai_json_filter=audit_filter,
+        generated_sql=sql_asli or None,
         execution_time_ms=durasi_ms,
-        status="success",
-        error_message=None
+        status=audit_status,
+        error_message=audit_error,
     )
     return response
 

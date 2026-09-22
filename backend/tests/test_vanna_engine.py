@@ -1613,7 +1613,7 @@ def test_ambil_riwayat_percakapan_terakhir():
 
 
 def test_tangani_kueri_verifikasi_authoritative_response():
-    """Layer 2: Memastikan tangani_kueri_verifikasi memberikan audit otoritatif dan menjaga active context."""
+    """Layer 2: verifikasi otoritatif WAJIB diturunkan dari data jawaban sebelumnya (CRITICAL-4)."""
     from app.services.vanna_engine import tangani_kueri_verifikasi
 
     mock_pool = MagicMock()
@@ -1648,21 +1648,17 @@ def test_tangani_kueri_verifikasi_authoritative_response():
     assert res["status"] == "success"
     assert res["metode"] == "meta_verification"
 
-    # Verifikasi narasi audit otoritatif
+    # Narasi diturunkan dari BARIS DATA pada jawaban sebelumnya...
     summary = res["ringkasan"]
-    assert "srvt_wo" in summary
-    assert "srvt_wodetail" in summary
-    assert "untt_penjualan" in summary
-    assert "2024-01-01" in summary and "2024-12-31" in summary
-    assert "nama_tasklist ILIKE '%20.000%' OR nama_tasklist ILIKE '%20K%'" in summary
-    assert "batal = false" in summary and "retur = false" in summary
-    assert "1.090 PKB servis" in summary
-    assert "Rp 873,95 Juta" in summary
-    assert "952 unit mobil" in summary
-    assert "Rp 189,92 Miliar" in summary
-    assert "1,14x" in summary
-    assert "86,2%" in summary
-    assert "Free Service / Paket Hemat" in summary
+    assert "1.090 PKB Servis" in summary   # dari baris [["Jasa Servis", 1090]]
+    assert "952 Unit Penjualan Mobil" in summary  # dari baris [["Unit", 952]]
+    assert "1,14x" in summary              # rasio dihitung ulang: round(1090/952, 2)
+    # ...dan CRITICAL-4: angka/klaim yang TIDAK ada di payload dilarang muncul.
+    assert "86,2%" not in summary
+    assert "Rp 873,95 Juta" not in summary
+    assert "Rp 189,92 Miliar" not in summary
+    assert "nama_tasklist ILIKE" not in summary  # SQL fixture "SELECT 1" -> tanpa metodologi
+    assert "srvt_wo" not in summary
 
     # State active context harus dipertahankan (tabs & rows tidak hilang)
     assert res["is_multi_tab"] is True
