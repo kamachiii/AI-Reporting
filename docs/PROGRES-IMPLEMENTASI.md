@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-09 (Executive Dossier Layout: Stacked Hybrid View, KPI Metric Banner, Quick Operational Deck & Zero-Token Insights Enhancement — 591 test passed).
+> Terakhir diperbarui: 2026-09-22 (Sprint-1 Security Hardening: 2 CRITICAL + 2 HIGH + 3 MEDIUM ditutup, security header 4/4 + CSP terdiferensiasi — 899 test passed).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -81,6 +81,7 @@ F6    Hardening (Statistik DB, Redis rate limit, cache, metrik)
 | **Dialogue State Tracking (DST) & Direct Action Policy** | selesai | `a7e4371` | DST evaluasi_state_percakapan, direct action policy (no-stall), mechanical output guard anti-halusinasi tabel fiktif, penanganan kueri eksplanatori grafik jujur; 591 test backend lolos |
 | **Executive Dossier Layout & Quick Operational Deck** | selesai | LIVE | Stacked Hybrid View (Grafik di atas + Tabel data di bawah, eliminasi friksi "loh grafiknya mana?"), 3-card Executive KPI Metric Banner (Total, Tren/Rata-rata, Rekor), Quick Operational Deck 1-klik di atas chat input, support 1-row smart insights; 591 test backend lolos, lint 0 error, build 0 error |
 | **Analisis Domain 7 Role & Pemetaan Riil Database 2.387 Tabel** | selesai | LIVE | Dokumentasi ANALISIS-DOMAIN-ROLE-DEALER.md memetakan kebutuhan 7 role (Direksi, Finance, Accounting, Admin Head, Sales & Service Manager) ke tabel nyata demo_otobitzcloud (14k sales, 138k WO, 927k part/labor, 104k survey, AR/AP aging, dan dokumen STNK/BPKB); 648 test lulus |
+| **Sprint-1 Security Hardening (branch `fix/sprint-1-security`)** | selesai | `7a2099d` | 9 commit: CRITICAL-1 bypass verifier `/chat/export-excel`, CRITICAL-2 `/chat/train` admin-only, HIGH-1 visibilitas SQL berbasis role, HIGH-2 security header + CSP + `redoc@2`, MEDIUM-1/1b/1c anti-kebocoran exception; baseline 812 → 899 test (+87); 7 temuan ditutup (lihat §3bi) |
 
 
 ## 3. Detail F2.0 (yang baru selesai) — penting untuk lanjutan
@@ -2238,6 +2239,94 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   - `npm run build`: exit code 0 (1.03s).
   - `init_db.py`: exit code 0 (idempotent).
 
+### 3bi. Sprint-1 Security Hardening: Penutupan 7 Temuan Audit (2 CRITICAL + 2 HIGH + 3 MEDIUM) (2026-09-21/22)
+
+- **Latar Belakang**:
+  - Audit keamanan 2026-09-21 menemukan 7 temuan pada permukaan API chat dan konfigurasi web
+    (2 CRITICAL, 2 HIGH, 3 MEDIUM). Sprint diperlakukan sebagai satu fase keamanan terpisah di
+    branch `fix/sprint-1-security` (baseline 812 test), dengan aturan: setiap temuan ditutup
+    1 commit + test regresi yang mengunci kontraknya.
+- **Daftar 9 commit (urut kronologis)**:
+  1. `fd14656` — **CRITICAL-1**: tutup bypass verifier di `/chat/export-excel`.
+  2. `c710977` — **CRITICAL-2**: validasi + batasi `/chat/train` ke admin-only.
+  3. `2811d96` — **HIGH-1**: ganti UA-sniffing dengan keputusan role server-side.
+  4. `be16ab1` — **HIGH-2**: tambah security header via middleware.
+  5. `eb1e04b` — **HIGH-2**: izinkan CSP untuk `/docs` Swagger UI.
+  6. `492ff0e` — **HIGH-2**: perbaiki `redoc_url` ke `redoc@2` (`redoc@next` 404).
+  7. `8fd7a6a` — **MEDIUM-1**: jangan bocorkan exception internal di `/chat/explain`.
+  8. `22e90a8` — **MEDIUM-1b**: hilangkan kebocoran exception di 5 endpoint chat lainnya.
+  9. `7a2099d` — **MEDIUM-1c**: tutup kebocoran exception di SSE `/chat/query-stream`.
+- **Detail per temuan**:
+  1. **CRITICAL-1 — Bypass verifier `/chat/export-excel`**:
+     - Sebelumnya jalur ekspor memakai `validasi_readonly_ast_vanna` + `_set_export_limit`
+       (tanpa whitelist tabel/kolom, tanpa budget, dan LIMIT dinaikkan 500 → 50.000). Role
+       `user` dapat mengirim `SELECT usename, passwd FROM pg_shadow` atau `SELECT current_user`
+       lalu menerima XLSX berisi hasilnya.
+     - Fix: jalur ekspor WAJIB lewat `verify_and_execute` (gerbang verifier #1–#6) yang sama
+       dengan `/chat/query`; SQL diambil HANYA dari `audit_logs` milik user; cap baris kembali
+       ke `QUERY_ROW_CAP` (500); SQL body asing diverifikasi ulang (defense-in-depth).
+     - Test: `test_export_critical1_regression.py`.
+  2. **CRITICAL-2 — Poisoning Knowledge Base `/chat/train`**:
+     - Sebelumnya `POST /chat/train` dapat dipanggil role `user` dan menyimpan SQL APA PUN ke
+       `tenant_vector_kb` sebagai `sql_example` tanpa verifier apa pun (mis. `DROP TABLE`,
+       `pg_read_file('/etc/passwd')`, `information_schema.tables`).
+     - Fix dua lapis: (a) guard endpoint `require_user_role` → `require_admin_role`;
+       (b) `latih_pertanyaan_sql` WAJIB lolos `verify_sql` (#1–#4) + whitelist tabel tenant
+       sebelum menyimpan apa pun (fail-closed).
+     - Test: `test_train_critical2_regression.py`.
+  3. **HIGH-1 — UA-sniffing diganti keputusan role server-side**:
+     - Masking raw SQL dulu memakai User-Agent/Origin/Sec-Fetch (`curl`/Postman menerima SQL
+       utuh, browser disensor) — kontrol keamanan semu dan tidak konsisten.
+     - Fix: `_mask_sql_if_needed` murni keputusan server-side berbasis role, dikonfigurasi
+       `SQL_VISIBLE_ROLES` (default `admin`); User-Agent tidak pernah dibaca lagi.
+     - Test: `test_sql_visibility_high1.py`.
+  4. **HIGH-2 — Security header, CSP, dan dokumentasi**:
+     - `SecurityHeadersMiddleware` menambahkan `X-Content-Type-Options: nosniff`,
+       `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, dan
+       `Permissions-Policy: geolocation=(), microphone=(), camera=()` ke setiap respons
+       (termasuk 4xx/5xx). HSTS default OFF di dev/HTTP, bisa dinyalakan lewat env.
+     - CSP global tetap ketat (`default-src 'self'`, tanpa CDN dan tanpa `unsafe-inline`
+       script); CSP terpisah HANYA berlaku untuk path dokumentasi `/docs`, `/redoc`,
+       `/docs/*`, `/openapi.json` agar Swagger UI/ReDoc tidak blank.
+     - `/redoc` disajikan sendiri dengan `redoc@2` (bawaan upstream `redoc@next` 404).
+     - Test: `test_security_headers_high2.py`, `test_docs_csp.py`.
+  5. **MEDIUM-1 / 1b / 1c — Anti-kebocoran exception internal**:
+     - Semua `detail=f"...{e}"` pada endpoint chat diganti pesan generik; status code
+       dipertahankan; `logger.exception` tetap merekam detail asli ke log server.
+     - Cakupan: `/chat/explain` (MEDIUM-1), `/chat/query` (`TenantPoolError` 503,
+       `PlanningError` 502, `SqlComposerError` 502), `/chat/export-excel` (500),
+       `/chat/query-stream` (`TenantPoolError` 503), event SSE `{"jenis":"galat"}` untuk
+       `PlanningError`/`SqlComposerError`, serta handler `Exception` generik 500 (MEDIUM-1b/1c).
+     - Test: `test_medium1_explain_leak.py`, `test_medium1b_chat_leak.py`,
+       `test_medium1c_stream_leak.py`.
+- **Ringkasan angka**:
+  - Baseline test: **812 → 899 (+87 test regresi)**, dengan **8 file test baru**:
+    `test_export_critical1_regression`, `test_train_critical2_regression`,
+    `test_sql_visibility_high1`, `test_security_headers_high2`, `test_docs_csp`,
+    `test_medium1_explain_leak`, `test_medium1b_chat_leak`, `test_medium1c_stream_leak`
+    (4 file test lama ikut disesuaikan).
+  - Temuan ditutup: **2 CRITICAL + 2 HIGH + 3 MEDIUM = 7 temuan**.
+  - Security header: **4/4** (`nosniff`, `X-Frame-Options`, `Referrer-Policy`,
+    `Permissions-Policy`) + CSP global ketat + pengecualian `/docs`/`/redoc`/`/openapi.json`.
+- **Temuan yang di-defer (future work, sengaja tidak dikerjakan di sprint ini)**:
+  - **MEDIUM-2**: rate limiter masih in-memory per-proses (belum terdistribusi multi-worker) —
+    sudah tercatat di backlog F6.
+  - **MEDIUM-3**: role `user` masih dapat membaca tabel HR/gaji — butuh keputusan owner
+    (kebijakan akses, bukan bug kode).
+  - **MEDIUM-4**: gate CI ESLint `max-warnings 99` (11 warning pre-existing).
+  - **LOW-1**: bundle frontend 1,19 MB dalam satu chunk (perlu code-splitting).
+  - **LOW-2**: migrasi nomor `016` hilang (penomoran bolong).
+  - **LOW-3**: drift dokumentasi (AGENTS.md menyebut 558 test; aktual 899).
+  - **LOW-4**: panggilan API ganda per tab admin (efek StrictMode di dev).
+  - **Temuan sampingan**: tombol "Periksa Logika Kueri SQL Audit" tidak muncul — kandidat
+    investigasi terpisah, BUKAN regresi HIGH-1.
+  - **`dashboard.py:75`**: pola exception leak sama dengan MEDIUM-1 (di luar scope sprint ini).
+- **Hasil Verifikasi**:
+  - `pytest tests/ -q`: **899 passed** (0 gagal, +87 dari baseline 812).
+  - `python -m compileall app`: exit code 0.
+  - `npm run lint`: exit code 0 (0 error); `npm run build`: exit code 0.
+  - Branch `fix/sprint-1-security`, HEAD `7a2099d`.
+
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
 
@@ -2320,6 +2409,7 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
 - [x] **Deterministic Comparison Engine & N-Tabel Dinamis Multi-Tahun (> 3 Tabel)** — SELESAI (lihat §3bc).
 - [x] **P0 Semantic Contract & Verification Gate (MetricValue, CanonicalResultContract, ResultNormalizer, ScopeResolver, 10 Gates Passed)** — SELESAI (lihat §3bd).
 - [x] **P1 Multi-Turn Context Carry-Over, Transparent Preview Banner, SQL Distinct Guard & Multi-Tab Export** — SELESAI (lihat §3be).
+- [x] **Sprint-1 Security Hardening (9 commit; 2 CRITICAL + 2 HIGH + 3 MEDIUM)** — SELESAI (lihat §3bi). Sisa temuan yang di-defer: MEDIUM-2 (rate limiter in-memory per-proses → backlog F6), MEDIUM-3 (role `user` dapat membaca tabel HR/gaji — butuh keputusan owner), MEDIUM-4 (ESLint `max-warnings 99`, 11 warning pre-existing), LOW-1 (bundle frontend 1,19 MB satu chunk), LOW-2 (migrasi nomor 016 hilang), LOW-3 (drift dokumentasi: 558 vs aktual 899 test), LOW-4 (panggilan API ganda per tab admin di StrictMode dev), `dashboard.py:75` (pola exception leak sama dengan MEDIUM-1, di luar scope), dan tombol "Periksa Logika Kueri SQL Audit" tidak muncul (kandidat investigasi terpisah, bukan regresi HIGH-1).
 - [ ] **Roadmap Opsi Pengembangan Lanjutan (Tercatat untuk Eksekusi Berikutnya)**:
   1. *Dedicated Executive Dashboard Page*: Ditutup/dibatalkan atas arahan pengguna untuk mempertahankan identitas murni Conversational AI Assistant.
   2. **Ekspor PDF Siap Cetak**: Mode cetak laporan PDF eksekutif bertandatangan.
