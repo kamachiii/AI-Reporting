@@ -34,8 +34,8 @@ TAHUN = datetime.now().year
 
 
 def _pastikan_tidak_bocor_2025(teks_list):
-    """Literal 2025 hanya sah bila 2025 memang tahun berjalan."""
-    if TAHUN == 2025:
+    """Literal 2025 sah bila 2025 = tahun berjalan (N) atau tahun penuh terakhir (N-1)."""
+    if 2025 in {TAHUN, TAHUN - 1}:
         return
     bocor = [t for t in teks_list if "2025" in t]
     assert not bocor, f"literal 2025 bocor ke saran user: {bocor}"
@@ -81,19 +81,43 @@ def test_keyword_matching_menerima_tahun_berjalan_dan_berikutnya():
     assert _cocokkan_kata_kunci_bisnis(str(TAHUN + 2)) is False
 
 
-def test_smart_context_note_memakai_tahun_berjalan():
-    """b2: konteks waktu untuk LLM harus tahun berjalan, bukan 2026 hardcoded."""
+def test_smart_context_note_netral_tanpa_klaim_cutoff():
+    """b2 Opsi 3: note netral — tidak boleh mengklaim bulan/cut-off spesifik."""
     teks = _format_ringkasan_otomatis(
         [["Avanza", 10]], ["nama_model", "total_unit"], question="tahun ini"
     )
-    assert f"tahun berjalan ({TAHUN})" in teks, teks
-    assert f"Juni {TAHUN}" in teks, teks
+    # Bug lama: klaim cut-off palsu "Juni {tahun berjalan}".
+    assert f"Juni {TAHUN}" not in teks, teks
+    for bulan in (
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
+        "Agustus", "September", "Oktober", "November", "Desember",
+    ):
+        assert bulan not in teks, (bulan, teks)
+    assert "cut-off aktual dilaporkan saat" in teks, teks
+    assert "tahun penuh terakhir" in teks, teks
     assert f"{TAHUN - 1} atau {TAHUN - 2}" in teks, teks
 
     teks_lain = _format_ringkasan_otomatis(
         [["Avanza", 10]], ["nama_model", "total_unit"], question="penjualan"
     )
     assert "Catatan Analitik" not in teks_lain
+
+
+def test_saran_2024_user_facing_dinamis():
+    """2024 user-facing -> tahun_referensi()-1; narasi kanonik historis tak disentuh."""
+    res_guide = asyncio.run(
+        tangani_kueri_panduan_umum(_StubCorePool(), 99, "kasih aku dong data data", 1, "TST_01", 0.0)
+    )
+    assert any(str(TAHUN - 1) in s for s in res_guide["saran"]), res_guide["saran"]
+    if TAHUN - 1 != 2024:
+        assert not any("2024" in s for s in res_guide["saran"]), res_guide["saran"]
+
+    res_explan = asyncio.run(
+        tangani_kueri_eksplanatori(_StubCorePool(), 99, "ini data apa?", 1, "TST_01", 0.0)
+    )
+    assert any(str(TAHUN - 1) in s for s in res_explan["saran"]), res_explan["saran"]
+    if TAHUN - 1 != 2024:
+        assert not any("2024" in s for s in res_explan["saran"]), res_explan["saran"]
 
 
 def test_saran_panduan_umum_memakai_tahun_berjalan():
