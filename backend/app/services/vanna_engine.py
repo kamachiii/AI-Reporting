@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime
 from decimal import Decimal
 
 from app.services.chat_pipeline import (
@@ -62,6 +63,27 @@ import sqlglot
 from sqlglot import exp
 
 logger = logging.getLogger(__name__)
+
+
+def tahun_referensi() -> int:
+    """Single source of truth tahun berjalan menurut jam sistem (LOW-5).
+
+    Dipakai oleh: (a) saran/label user, (b2) Smart Context Note yang menjadi
+    konteks bagi LLM, dan (b3) kata kunci tahun. Untuk data historis/snapshot
+    yang memang terikat cut-off (kategori b1), tetap literal + komentar alasan.
+    Jangan panggil datetime.now() inline di tempat lain — selalu lewat helper ini.
+    """
+    return datetime.now().year
+
+
+def tahun_keyword_set() -> set[str]:
+    """Tahun untuk pencocokan kata kunci: {N-1, N, N+1} (kategori b3).
+
+    Rentang ini menjaga pertanyaan tahun lalu/berikutnya tetap terdeteksi
+    sebagai kueri data tanpa update manual setiap tahun.
+    """
+    n = tahun_referensi()
+    return {str(n - 1), str(n), str(n + 1)}
 
 
 class _ReplayMemoryMiss(Exception):
@@ -494,6 +516,9 @@ async def tangani_pertanyaan_keterbatasan_data(
     tenant_pool_manager, tenant, question: str, cutoff_info: dict, branch_code: str
 ) -> dict:
     """Eksekusi audit empiris batas tanggal transaksi pada database tenant tanpa halusinasi LLM."""
+    # 2025 = tahun cut-off snapshot dataset demo (berakhir pertengahan Nov 2025), BUKAN
+    # "tahun berjalan". Fallback hanya terpakai bila cutoff_info tak menyertakan target_year;
+    # sengaja literal agar narasi ketersediaan data tetap faktual.
     target_year = cutoff_info.get("target_year", 2025)
     topic = cutoff_info.get("topic")
 
@@ -576,6 +601,9 @@ WHERE EXTRACT(YEAR FROM w.tanggal) = {target_year} AND w.batal = false AND d.par
     elif topic == "pembelian":
         transaksi_text = "pada transaksi Pembelian Unit Kendaraan"
 
+    # Narasi cut-off historis mengikuti fakta snapshot dataset demo (data berakhir Nov 2025).
+    # 2025/2026 di blok ini sengaja literal — ini laporan ketersediaan data aktual,
+    # bukan saran/label periode yang harus mengikuti tahun berjalan.
     if target_year == 2025:
         ringkasan = (
             f"Berdasarkan rekaman database cabang {branch_code}, transaksi operasional tahun 2025 {transaksi_text} "
@@ -765,14 +793,19 @@ def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") ->
     else:
         base_summary = f"Berhasil menampilkan {n} baris data dari database."
 
-    # Smart Context Note untuk Data Tahun Berjalan (2026 vs 2025/2024)
+    # Smart Context Note untuk Data Tahun Berjalan (kategori b2).
+    # Ini konteks waktu yang diberikan ke LLM — WAJIB mengikuti tahun berjalan
+    # (single source of truth: tahun_referensi()), bukan literal seperti b1.
     q_lower = (question or "").lower()
-    is_current_year_query = any(w in q_lower for w in ["tahun ini", "2026", "saat ini", "berjalan"])
+    tahun_ini = tahun_referensi()
+    is_current_year_query = any(
+        w in q_lower for w in ["tahun ini", str(tahun_ini), "saat ini", "berjalan"]
+    )
     if is_current_year_query and n <= 10:
         base_summary += (
-            "\n\nCatatan Analitik: Data transaksi tahun berjalan (2026) di sistem baru tercatat "
-            "hingga pertengahan tahun (Juni 2026). Untuk analisis tahunan komprehensif, Anda juga "
-            "dapat meninjau performa tahun penuh terakhir (2025 atau 2024)."
+            f"\n\nCatatan Analitik: Data transaksi tahun berjalan ({tahun_ini}) di sistem baru tercatat "
+            f"hingga pertengahan tahun (Juni {tahun_ini}). Untuk analisis tahunan komprehensif, Anda juga "
+            f"dapat meninjau performa tahun penuh terakhir ({tahun_ini - 1} atau {tahun_ini - 2})."
         )
 
     return base_summary
@@ -2121,10 +2154,9 @@ BUSINESS_DATA_KEYWORDS = {
     "ranking", "peringkat", "daftar", "tabel", "rincian", "detail", "bandingkan",
     "perbandingan", "grafik", "laporan", "kenapa", "mengapa", "kapan", "siapa", "berapa",
     "hitung", "total", "jumlah", "rekap", "analisis", "rata-rata", "semua", "seluruh",
-    "2024", "2025", "2026",
     # Kata kunci data & eliptikal tambahan
     "rinci", "data", "datanya", "perjelas", "uraian", "daftarnya", "pecah", "angka"
-}
+} | tahun_keyword_set()  # b3: {N-1, N, N+1} dinamis — "data 2027" tetap terdeteksi
 
 
 def _cocokkan_kata_kunci_bisnis(w: str) -> bool:
@@ -2311,7 +2343,7 @@ async def tangani_kueri_panduan_umum(
         )
     saran = [
         "Tampilkan 5 model mobil dengan penjualan tertinggi",
-        "Berapa total pendapatan servis bengkel tahun 2025?",
+        f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
         "Daftar 10 customer dengan transaksi pembelian unit terbesar",
         "Tren volume transaksi servis bulanan sepanjang tahun 2024",
     ]
@@ -2633,8 +2665,8 @@ async def tangani_kueri_percakapan(
             answer_text = (
                 "Santai saja, tidak perlu terburu-buru. Saya siap membantu Anda kapan saja.\n\n"
                 "Berikut beberapa rekomendasi pertanyaan bisnis yang sering dianalisis oleh manajemen dealer:\n\n"
-                "- **Penjualan**: *Berapa total penjualan unit tahun 2025?* atau *Tampilkan 5 model mobil terlaris*.\n"
-                "- **Bengkel**: *Berapa total pendapatan servis bengkel tahun 2025?* atau *Tren servis bulanan*.\n"
+                f"- **Penjualan**: *Berapa total penjualan unit tahun {tahun_referensi()}?* atau *Tampilkan 5 model mobil terlaris*.\n"
+                f"- **Bengkel**: *Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?* atau *Tren servis bulanan*.\n"
                 "- **Pelanggan**: *Daftar 10 customer dengan transaksi pembelian terbesar*.\n"
                 "- **Stok**: *Berapa sisa stok unit mobil saat ini?*\n\n"
                 "Silakan pilih salah satu pertanyaan di atas atau sampaikan topik yang ingin Anda ketahui."
@@ -2714,14 +2746,14 @@ async def tangani_kueri_percakapan(
             "options": [
                 {
                     "id": "omzet_unit_bulanan",
-                    "label": "Tren Penjualan Unit & Omzet Bulanan 2025",
-                    "query": "Tampilkan tren penjualan unit dan total omzet per bulan tahun 2025",
+                    "label": f"Tren Penjualan Unit & Omzet Bulanan {tahun_referensi()}",
+                    "query": f"Tampilkan tren penjualan unit dan total omzet per bulan tahun {tahun_referensi()}",
                     "keywords": ["penjualan", "omzet", "tren", "bulanan", "keuangan"]
                 },
                 {
                     "id": "pendapatan_servis_bulanan",
-                    "label": "Pendapatan Servis Bengkel Bulanan 2025",
-                    "query": "Berapa total pendapatan servis bengkel tahun 2025 per bulan?",
+                    "label": f"Pendapatan Servis Bengkel Bulanan {tahun_referensi()}",
+                    "query": f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()} per bulan?",
                     "keywords": ["servis", "bengkel", "jasa", "perawatan"]
                 },
                 {
@@ -2739,7 +2771,7 @@ async def tangani_kueri_percakapan(
             ],
             "default_action": {
                 "id": "omzet_unit_bulanan",
-                "query": "Tampilkan tren penjualan unit dan total omzet per bulan tahun 2025"
+                "query": f"Tampilkan tren penjualan unit dan total omzet per bulan tahun {tahun_referensi()}"
             }
         }
         saran = [opt["query"] for opt in pending_proposal["options"]]
@@ -2751,14 +2783,14 @@ async def tangani_kueri_percakapan(
             "options": [
                 {
                     "id": "mobil_terlaris",
-                    "label": "5 Model Mobil Terlaris 2025",
-                    "query": "Tampilkan 5 model mobil terlaris tahun 2025 beserta grafiknya",
+                    "label": f"5 Model Mobil Terlaris {tahun_referensi()}",
+                    "query": f"Tampilkan 5 model mobil terlaris tahun {tahun_referensi()} beserta grafiknya",
                     "keywords": ["terlaris", "model", "mobil"]
                 },
                 {
                     "id": "tren_penjualan",
                     "label": "Tren Penjualan Bulanan",
-                    "query": "Tampilkan tren penjualan unit per bulan tahun 2025",
+                    "query": f"Tampilkan tren penjualan unit per bulan tahun {tahun_referensi()}",
                     "keywords": ["tren", "bulanan"]
                 },
                 {
@@ -2770,7 +2802,7 @@ async def tangani_kueri_percakapan(
             ],
             "default_action": {
                 "id": "mobil_terlaris",
-                "query": "Tampilkan 5 model mobil terlaris tahun 2025 beserta grafiknya"
+                "query": f"Tampilkan 5 model mobil terlaris tahun {tahun_referensi()} beserta grafiknya"
             }
         }
         saran = [opt["query"] for opt in pending_proposal["options"]]
@@ -2782,8 +2814,8 @@ async def tangani_kueri_percakapan(
             "options": [
                 {
                     "id": "servis_bulanan",
-                    "label": "Pendapatan Servis Bengkel 2025",
-                    "query": "Berapa total pendapatan servis bengkel tahun 2025 per bulan beserta grafiknya?",
+                    "label": f"Pendapatan Servis Bengkel {tahun_referensi()}",
+                    "query": f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()} per bulan beserta grafiknya?",
                     "keywords": ["pendapatan", "bulanan", "omzet"]
                 },
                 {
@@ -2801,7 +2833,7 @@ async def tangani_kueri_percakapan(
             ],
             "default_action": {
                 "id": "servis_bulanan",
-                "query": "Berapa total pendapatan servis bengkel tahun 2025 per bulan beserta grafiknya?"
+                "query": f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()} per bulan beserta grafiknya?"
             }
         }
         saran = [opt["query"] for opt in pending_proposal["options"]]
@@ -2819,8 +2851,8 @@ async def tangani_kueri_percakapan(
                 },
                 {
                     "id": "omzet_part",
-                    "label": "Total Nilai Penjualan Part 2025",
-                    "query": "Berapa total nilai penjualan suku cadang tahun 2025?",
+                    "label": f"Total Nilai Penjualan Part {tahun_referensi()}",
+                    "query": f"Berapa total nilai penjualan suku cadang tahun {tahun_referensi()}?",
                     "keywords": ["nilai", "omzet", "penjualan"]
                 },
                 {
@@ -2838,15 +2870,15 @@ async def tangani_kueri_percakapan(
         saran = [opt["query"] for opt in pending_proposal["options"]]
     elif any(w in q_lower for w in ["semua data", "seluruh data", "semisal", "misal"]):
         saran = [
-            "Tampilkan ringkasan penjualan unit tahun 2025",
-            "Berapa total pendapatan servis bengkel tahun 2025?",
+            f"Tampilkan ringkasan penjualan unit tahun {tahun_referensi()}",
+            f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
             "Tampilkan 5 model mobil terlaris sepanjang masa",
             "Daftar 10 customer dengan transaksi pembelian unit terbesar",
         ]
     else:
         saran = [
             "Tampilkan 5 model mobil dengan penjualan tertinggi",
-            "Berapa total pendapatan servis bengkel tahun 2025?",
+            f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
             "Daftar 10 customer dengan transaksi pembelian unit terbesar",
             "Berapa sisa stok mobil saat ini?",
         ]
@@ -3009,7 +3041,7 @@ async def tangani_kueri_verifikasi(
         saran = [
             "Berikan data rincinya",
             "Tampilkan tren bulanan servis 20000km dan penjualan unit tahun 2024",
-            "Bandingkan performa divisi dengan tahun penuh 2025"
+            "Bandingkan performa divisi dengan tahun penuh terakhir"
         ]
     else:
         tbl_matches = re.findall(r"\b(?:from|join)\s+([a-zA-Z0-9_]+)", prev_sql, re.IGNORECASE)
@@ -3148,7 +3180,7 @@ async def tangani_kueri_eksplanatori(
         )
         saran = [
             "Tampilkan 5 model mobil dengan penjualan tertinggi",
-            "Berapa total pendapatan servis bengkel tahun 2025?",
+            f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
             "Tren volume transaksi servis bulanan sepanjang tahun 2024",
         ]
     else:
@@ -3174,7 +3206,7 @@ async def tangani_kueri_eksplanatori(
                 saran = [
                     "Bandingkan performa tiap divisi dalam tiap tahunnya",
                     "Tampilkan tren bulanan penjualan unit tahun 2024",
-                    "Berapa total pendapatan servis bengkel tahun 2025?",
+                    f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
                 ]
             else:
                 ringkasan = (
@@ -3188,9 +3220,9 @@ async def tangani_kueri_eksplanatori(
                     saran = [opt["query"] for opt in pending_p["options"][:4]]
                 else:
                     saran = [
-                        "Tampilkan tren penjualan unit dan total omzet per bulan tahun 2025",
+                        f"Tampilkan tren penjualan unit dan total omzet per bulan tahun {tahun_referensi()}",
                         "Tampilkan 5 model mobil dengan penjualan tertinggi",
-                        "Berapa total pendapatan servis bengkel tahun 2025?",
+                        f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
                         "Tren volume transaksi servis bulanan sepanjang tahun 2024",
                     ]
         elif not rows:
@@ -3210,7 +3242,7 @@ async def tangani_kueri_eksplanatori(
                 )
             saran = [
                 "Tampilkan 5 model mobil dengan penjualan tertinggi",
-                "Berapa total pendapatan servis bengkel tahun 2025?",
+                f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
                 "Tren volume transaksi servis bulanan sepanjang tahun 2024",
             ]
         else:
@@ -3223,21 +3255,21 @@ async def tangani_kueri_eksplanatori(
             if "untt_penjualan" in sql or any(k in prev_q.lower() for k in ["jual", "penjualan", "mobil", "unit"]):
                 modul_nama = "Penjualan Unit Kendaraan"
                 saran = [
-                    "Berapa total omzet penjualan unit per bulan di tahun 2025?",
+                    f"Berapa total omzet penjualan unit per bulan di tahun {tahun_referensi()}?",
                     "Tampilkan 5 customer dengan pembelian unit terbanyak",
                     "Tren volume penjualan unit mobil sepanjang tahun 2024",
                 ]
             elif "srvt_wo" in sql or "srvt_wodetail" in sql or any(k in prev_q.lower() for k in ["servis", "service", "bengkel", "pkb", "wo"]):
                 modul_nama = "Jasa Servis & Perawatan Bengkel"
                 saran = [
-                    "Berapa total pendapatan jasa servis bengkel tahun 2025?",
+                    f"Berapa total pendapatan jasa servis bengkel tahun {tahun_referensi()}?",
                     "Tampilkan 5 jenis pekerjaan servis yang paling sering dikerjakan",
                     "Tren jumlah unit kendaraan yang diservis per bulan",
                 ]
             elif "untt_pembelian" in sql or any(k in prev_q.lower() for k in ["beli", "pembelian", "kulakan", "pengadaan"]):
                 modul_nama = "Pembelian Unit Kendaraan"
                 saran = [
-                    "Berapa total unit yang dibeli dealer tahun 2025?",
+                    f"Berapa total unit yang dibeli dealer tahun {tahun_referensi()}?",
                     "Daftar supplier unit kendaraan utama",
                     "Perbandingan total unit dibeli vs unit terjual",
                 ]
@@ -3245,7 +3277,7 @@ async def tangani_kueri_eksplanatori(
                 modul_nama = "Suku Cadang & Sparepart"
                 saran = [
                     "Tampilkan 10 suku cadang dengan perputaran tercepat",
-                    "Berapa total nilai penjualan suku cadang tahun 2025?",
+                    f"Berapa total nilai penjualan suku cadang tahun {tahun_referensi()}?",
                     "Daftar suku cadang dengan pergerakan tertinggi",
                 ]
             elif "glbm_customer" in sql or any(k in prev_q.lower() for k in ["customer", "pelanggan"]):
@@ -3253,7 +3285,7 @@ async def tangani_kueri_eksplanatori(
                 saran = [
                     "Daftar pelanggan aktif dengan transaksi terbanyak",
                     "Persebaran pelanggan berdasarkan kota",
-                    "Daftar customer yang melakukan pembelian unit di tahun 2025",
+                    f"Daftar customer yang melakukan pembelian unit di tahun {tahun_referensi()}",
                 ]
             else:
                 modul_nama = "Transaksi Operasional Cabang"
@@ -3650,7 +3682,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 "memory_id": None,
                 "saran": [
                     "Tampilkan 5 model mobil dengan penjualan tertinggi",
-                    "Berapa total pendapatan servis bengkel tahun 2025?",
+                    f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
                     "Daftar suku cadang dengan stok menipis di gudang",
                     "Siapa 5 pelanggan dengan transaksi terbesar?",
                 ],
@@ -4111,7 +4143,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     potential_saran = [
                         "Tampilkan tren bulanan penjualan unit tahun ini",
                         "Tampilkan rincian servis bengkel dengan estimasi biaya terbesar",
-                        "Bandingkan performa divisi dengan tahun penuh 2025",
+                        "Bandingkan performa divisi dengan tahun penuh terakhir",
                         "Tampilkan 5 customer dengan transaksi terbesar tahun ini",
                         "Tampilkan ringkasan pendapatan jasa servis bengkel per kuartal"
                     ]
@@ -4367,7 +4399,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "memory_id": None,
                     "saran": [
                         "Tampilkan 5 model mobil dengan penjualan tertinggi",
-                        "Berapa total pendapatan servis bengkel tahun 2025?",
+                        f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
                         "Daftar 10 customer dengan transaksi pembelian unit terbesar",
                         "Tren volume transaksi servis bulanan sepanjang tahun 2024",
                     ],
