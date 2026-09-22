@@ -34,10 +34,71 @@ def test_komparasi_dua_tahun_eksplisit_tetap_jalan():
     assert hasil["periods"] == ["2024", "2025"]
 
 
-def test_komparasi_satu_tahun_tanpa_granularitas_default_tahun_lalu():
-    hasil = _deteksi_kueri_komparasi_periode("Bandingkan penjualan tahun 2025")
+def test_komparasi_satu_tahun_tanpa_penanda_eksplisit_tidak_mengarang():
+    """CRITICAL-3: tahun pembanding tidak boleh dikarang. Satu tahun tanpa
+    penanda waktu eksplisit -> None (serahkan ke LLM). Penanda eksplisit
+    ('tahun sebelumnya') tetap sah memakai tahun-1 relatif."""
+    assert _deteksi_kueri_komparasi_periode("Bandingkan penjualan tahun 2025") is None
+    hasil = _deteksi_kueri_komparasi_periode(
+        "Bandingkan penjualan tahun 2025 dengan tahun sebelumnya")
     assert hasil is not None
     assert hasil["periods"] == ["2024", "2025"]
+
+
+def test_komparasi_dua_domain_tidak_dikarang():
+    """CRITICAL-3: 'perbandingan data servis 10000km berbanding penjualan 2025'
+    adalah perbandingan DUA domain dalam SATU tahun. Intent tidak boleh runtuh
+    menjadi komparasi temporal satu domain dengan tahun pembanding karangan."""
+    q = "buatkan perbandingan data servis 10000km berbanding penjualan 2025"
+    comp = _deteksi_kueri_komparasi_periode(q)
+    assert comp is None
+    # Guard kedua: komposer deterministik juga menolak kualifikasi km yang
+    # tidak dipahaminya (jangan diam-diam dibuang).
+    from app.services.vanna_engine import susun_kueri_komparasi_deterministik
+    assert susun_kueri_komparasi_deterministik(comp, q) is None
+
+
+def test_komparasi_sinonim_berbanding_setara_dan():
+    """Keputusan intent tidak boleh bergantung pada pilihan sinonim konektor."""
+    konektor = ["berbanding", "dibanding", "dibandingkan", "dan", "vs", "terhadap"]
+
+    # Dua domain dalam satu tahun -> semua konektor sepakat None (ke LLM).
+    hasil_dua_domain = {
+        _deteksi_kueri_komparasi_periode(
+            f"perbandingan data servis 10000km {k} penjualan 2025") is None
+        for k in konektor
+    }
+    assert hasil_dua_domain == {True}
+
+    # Satu domain dua tahun eksplisit -> semua konektor sepakat 2024 vs 2025.
+    hasil_dua_tahun = set()
+    for k in konektor:
+        res = _deteksi_kueri_komparasi_periode(
+            f"perbandingan penjualan 2024 {k} 2025")
+        hasil_dua_tahun.add(tuple(res["periods"]) if res else None)
+    assert hasil_dua_tahun == {("2024", "2025")}
+
+
+def test_tahun_pembanding_tidak_pernah_dikarang():
+    """Property: periods tidak boleh memuat tahun yang tidak disebut di
+    pertanyaan, KECUALI ada penanda waktu eksplisit ('sebelumnya'/'lalu')."""
+    import itertools
+    templat = [
+        "bandingkan penjualan tahun {}",
+        "bandingkan servis tahun {}",
+        "tren penjualan tahun {}",
+        "perbandingan penjualan {}",
+        "bandingkan penjualan tahun {} dengan tahun sebelumnya",
+        "bandingkan pembelian {} vs tahun lalu",
+    ]
+    for th, tpl in itertools.product([2021, 2022, 2023, 2024, 2025, 2026], templat):
+        q = tpl.format(th)
+        res = _deteksi_kueri_komparasi_periode(q)
+        if res is None:
+            continue
+        tahun_luar = [p for p in res["periods"] if p != str(th)]
+        if tahun_luar:
+            assert re.search(r"sebelumnya|lalu", q.lower()), (q, res)
 
 def test_ekstrak_sql():
     raw_markdown = "```sql\nSELECT * FROM untt_pembelian;\n```"

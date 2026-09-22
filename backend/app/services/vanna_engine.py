@@ -1870,6 +1870,44 @@ def _periksa_integritas_output_percakapan(text: str) -> tuple[bool, str]:
     return is_valid, cleaned_text
 
 
+# Domain bisnis yang dapat muncul BERSAMAAN dalam satu pertanyaan. Komposer
+# komparasi deterministik hanya memahami SATU domain; bila pertanyaan menyebut
+# >=2 domain (mis. "servis 10000km berbanding penjualan 2025"), SQL agregat
+# satu-domain akan diam-diam membuang salah satu domain. Guard ini murni
+# deteksi kehadiran (bukan prioritas) dan tidak bergantung pada satu konektor.
+_DOMAIN_KOMPARASI = {
+    "penjualan": re.compile(
+        r"\b(?:penjualan|jual|terjual|omzet|omset|spk|hjakhir|dealer|"
+        r"unit\s*terjual|mobil\s*terjual)\b",
+        re.IGNORECASE,
+    ),
+    "servis": re.compile(
+        r"\b(?:servis|service|bengkel|wo|pkb|mekanik|perbaikan|reparasi|"
+        r"tune[- ]?up|ganti\s+oli|totalestimasibiaya)\b",
+        re.IGNORECASE,
+    ),
+    "sparepart": re.compile(
+        r"\b(?:sparepart|spare[- ]?part|suku\s+cadang|onderdil|stok\s+part|"
+        r"srvt_wodetail)\b",
+        re.IGNORECASE,
+    ),
+    "pembelian": re.compile(
+        r"\b(?:pembelian|beli|kulakan|pengadaan|hpunit|tglinvoice)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def _deteksi_domain_jamak(question: str) -> list[str]:
+    """Daftar domain bisnis yang disebut eksplisit (bisa >1, urutan tetap).
+
+    Dipakai sebagai guard anti-runtuh: pertanyaan multi-domain tidak boleh
+    diringkas menjadi SQL komparasi deterministik satu domain.
+    """
+    q = (question or "").lower()
+    return [nama for nama, pola in _DOMAIN_KOMPARASI.items() if pola.search(q)]
+
+
 # Penanda rincian intra-tahun: bila muncul bersama SATU tahun saja,
 # pertanyaan adalah tren/rincian dalam tahun itu — bukan komparasi antar-tahun.
 _GRANULARITAS_SUBTAHUN = re.compile(
@@ -1885,7 +1923,20 @@ def _deteksi_kueri_komparasi_periode(question: str, inherited_topic: str | None 
     """Deteksi kueri perbandingan antar periode (misal: 2024 vs 2025 atau 2020 vs 2021 vs 2022)."""
     q_lower = (question or "").lower()
     years = re.findall(r'\b(20[12]\d)\b', q_lower)
-    is_vs = any(w in q_lower for w in [" vs ", " versus ", "bandingkan", "perbandingan", "komparasi", " beda ", "selisih", "dibandingkan", "dibanding"])
+    is_vs = any(
+        w in q_lower
+        for w in [
+            " vs ", " versus ", "bandingkan", "perbandingan", "komparasi",
+            " beda ", "selisih", "berbanding", "dibanding", "dibandingkan",
+        ]
+    )
+
+    # Guard dua-entitas: pertanyaan yang menyebut >=2 domain bisnis sekaligus
+    # (mis. "perbandingan data servis 10000km berbanding penjualan 2025") TIDAK
+    # boleh diringkas menjadi komparasi temporal SATU domain — SQL agregat
+    # seperti itu diam-diam membuang domain lain. Serahkan ke LLM.
+    if len(_deteksi_domain_jamak(q_lower)) >= 2:
+        return None
 
     explicit_topic = deteksi_topik_eksplisit(question)
     subject = explicit_topic or inherited_topic or "transaksi"
@@ -1939,7 +1990,9 @@ def _deteksi_kueri_komparasi_periode(question: str, inherited_topic: str | None 
 
         # Jika ada pola eksplisit "bandingkan X dan/vs/terhadap Y" di mana X dan Y bukan penanda waktu
         pola_komparasi_entitas = re.search(
-            r"\b(?:bandingkan|perbandingan|komparasi|versus|vs)\s+([^,]+?)\s+(?:dan|dengan|terhadap|vs|versus)\s+([^,]+?)(?:\s+tahun|\s+di\s+tahun|\s+pada\s+tahun|\s+20\d\d|$)",
+            r"\b(?:bandingkan|perbandingan|komparasi|versus|vs)\s+([^,]+?)\s+"
+            r"(?:dan|dengan|terhadap|vs|versus|berbanding(?:\s+(?:dengan|lurus))?|dibanding(?:kan)?)\s+"
+            r"([^,]+?)(?:\s+tahun|\s+di\s+tahun|\s+pada\s+tahun|\s+20\d\d|$)",
             q_lower
         )
         if pola_komparasi_entitas:
@@ -1948,6 +2001,18 @@ def _deteksi_kueri_komparasi_periode(question: str, inherited_topic: str | None 
             penanda_waktu = {"tahun lalu", "tahun sebelumnya", "tahun kemarin", "tahun depan", "periode lalu", "bulan lalu"}
             if kiri not in penanda_waktu and kanan not in penanda_waktu:
                 return None
+
+        # JANGAN PERNAH mengarang tahun pembanding. Bila hanya SATU tahun
+        # disebut, komparasi tahun-ke-tahun hanya sah jika pengguna memakai
+        # penanda waktu EKSPLISIT ("tahun sebelumnya", "vs tahun lalu", ...).
+        # Tanpa penanda itu serahkan ke LLM, daripada menciptakan periode fiktif.
+        penanda_tahun_sebelumnya = re.search(
+            r"\b(?:tahun\s+(?:sebelumnya|lalu|kemarin)|periode\s+(?:sebelumnya|lalu)|"
+            r"bulan\s+(?:sebelumnya|lalu))\b",
+            q_lower,
+        )
+        if not penanda_tahun_sebelumnya:
+            return None
 
         p1 = unique_years[0]
         p_prev = str(int(p1) - 1)
@@ -2054,6 +2119,16 @@ def susun_kueri_komparasi_deterministik(comp_info: dict | None, question: str,
         return None
 
     q_lower = (question or "").lower()
+
+    # Kualifikasi yang TIDAK dipahami komposer deterministik ini (interval
+    # kilometer servis, tasklist PKB, dsb). Menghasilkan SQL agregat tahunan
+    # akan DIAM-DIAM membuang kualifikasi tersebut -> serahkan ke LLM.
+    if re.search(
+        r"(?<![a-z])(?:\d[\d.,\s]*)?km\b|\bkilometers?\b|\binterval\b|\btask\s*list\b",
+        q_lower,
+    ):
+        return None
+
     # Jika menanyakan atribut atau dimensi spesifik, serahkan ke LLM
     spesifik_keywords = [
         "model", "tipe", "warna", "sales", "wiraniaga", "customer", "pelanggan",
