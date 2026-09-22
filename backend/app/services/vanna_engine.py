@@ -3548,21 +3548,46 @@ _TABEL_RUMUS = (
 )
 
 
-async def konteks_presentasi(core_pool, question: str, sql: str) -> dict:
+def _periode_dari_sql(sql: str) -> list[str]:
+    """Tahun yang benar-benar muncul di SQL final (sumber kebenaran gema periode).
+
+    MEDIUM-3/SUB-2: gema TIDAK boleh diambil dari pertanyaan — SQL komparasi
+    bisa membaca tahun lain (mis. WHERE tahun IN (2024, 2025)) meski user hanya
+    menyebut satu tahun. Gagal/tak ada tahun -> list kosong (gema disembunyikan).
+    """
+    try:
+        return sorted(set(re.findall(r"\b(20\d{2})\b", sql or "")))
+    except Exception:
+        return []
+
+
+async def konteks_presentasi(core_pool, question: str, sql: str = "",
+                             comparison_meta: dict | None = None) -> dict:
     """Bangun {gema_filter, catatan_rumus} untuk kartu jawaban.
 
-    - gema_filter: periode & cabang yang terbaca dari pertanyaan
-      ("Periode: 2025 · Cabang: semua").
+    - gema_filter: periode & cabang yang terbaca dari SQL final (atau
+      comparison_meta.periods), BUKAN dari pertanyaan. Bila periode tak dapat
+      dipastikan dari SQL/meta sementara pertanyaan menyebut tahun, gema periode
+      disembunyikan (hanya "cabang ...") — lebih baik senyap daripada menyesatkan.
     - catatan_rumus: ≤2 definisi KB (sumber dashboard-excel) yang tabelnya
       dipakai SQL final — footnote anti-karang.
     Murni observasi (SELECT 1x ringan + regex); gagal -> default aman.
     """
     q = (question or "")
-    tahun = sorted(set(re.findall(r"\b(20\d{2})\b", q)))
+    tahun = _periode_dari_sql(sql)
+    if not tahun and isinstance(comparison_meta, dict):
+        meta_periods = comparison_meta.get("periods")
+        if isinstance(meta_periods, (list, tuple)):
+            tahun = [str(p) for p in meta_periods if str(p or "").strip()]
     kode = sorted(set(re.findall(r"\b(\d{3})\b", q)))
-    gema = "%s · cabang %s" % (
-        ", ".join(tahun) if tahun else "semua periode",
-        ", ".join(kode) if kode else "semua")
+    cabang = ", ".join(kode) if kode else "semua"
+    if tahun:
+        gema = "%s · cabang %s" % (", ".join(tahun), cabang)
+    elif re.search(r"\b20\d{2}\b", q):
+        # Pertanyaan mengklaim periode tapi SQL/meta tidak memastikannya.
+        gema = "cabang %s" % cabang
+    else:
+        gema = "semua periode · cabang %s" % cabang
     rumus = []
     try:
         sql_bawah = (sql or "").lower()
@@ -4027,7 +4052,8 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     is_comp = bool(comp_info)
 
                     konteks = await konteks_presentasi(
-                        core_pool, question, sql_mem)
+                        core_pool, question, sql_mem,
+                        comparison_meta=comp_info)
                     response = {
                         "source": "memory",
                         "confidence": "A",
@@ -4254,7 +4280,8 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                             break
 
                 konteks = await konteks_presentasi(
-                    core_pool, question, default_tab["sql"])
+                    core_pool, question, default_tab["sql"],
+                    comparison_meta=fanout_info if isinstance(fanout_info, dict) else None)
                 response = {
                     "source": "vanna",
                     "confidence": "A",
@@ -4653,7 +4680,8 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
             saran_list = comp_info.get("suggestions", []) if comp_info else []
             is_comp = bool(comp_info)
 
-            konteks = await konteks_presentasi(core_pool, question, sql)
+            konteks = await konteks_presentasi(
+                core_pool, question, sql, comparison_meta=comp_info)
 
             # Ambil metrik induk jika kueri saat ini adalah DRILL_DOWN murni dari turn sebelumnya
             parent_metrics = await _ekstrak_parent_canonical_metrics(core_pool, conversation_id, question)

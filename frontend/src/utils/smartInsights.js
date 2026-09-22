@@ -222,6 +222,7 @@ export function hitungSmartInsights(columns, rows) {
   // Cek apakah ada perubahan tren (Δ%) jika data berupa deret waktu (misal tahun, bulan, periode)
   let deltaPersen = null;
   let arahTren = 'sama'; // 'naik' | 'turun' | 'sama'
+  let trenDariNol = false; // SUB-3 (MEDIUM-3): nilai awal 0 -> Δ% tak berhingga
 
   const isTimeSeriesCategory = /tahun|thn|year|bulan|bln|month|periode|semester|kuartal|triwulan|q[1-4]|tgl|tanggal|date/i.test(String(categoryColName || ''));
 
@@ -234,26 +235,41 @@ export function hitungSmartInsights(columns, rows) {
       deltaPersen = delta.toFixed(1).replace(/\.0$/, '');
       if (delta > 0) arahTren = 'naik';
       else if (delta < 0) arahTren = 'turun';
+    } else if (valAkhir !== 0) {
+      // SUB-3 (MEDIUM-3): Δ% dari 0 tidak berhingga. Jangan biarkan kartu
+      // jatuh ke label "Rata-Rata" yang tidak relevan; tandai dinamika dari
+      // nol ("Baru") supaya arah tren tetap terbaca jujur.
+      trenDariNol = true;
+      arahTren = valAkhir > 0 ? 'naik' : 'turun';
     }
   }
 
   const isMultiRow = parsedData.length > 1;
+
+  // SUB-1 (MEDIUM-3): bila semua nilai metrik identik (termasuk saat semua 0),
+  // urutan "tertinggi"/"terendah" hanyalah urutan baris — bukan puncak nyata.
+  // Jangan klaim puncak; tandai agar kartu menampilkan status netral.
+  const semuaNilaiSama = isMultiRow && parsedData.every((d) => d.value === parsedData[0].value);
+  const semuaNilaiNol = semuaNilaiSama && parsedData.every((d) => d.value === 0);
 
   return {
     hasInsights: true,
     metricName: metricColName.replace(/_/g, ' '),
     totalFormatted: formatAngkaAtauUang(total, metricColName),
     rataRataFormatted: isMultiRow ? formatAngkaAtauUang(rataRata, metricColName) : null,
-    tertinggi: isMultiRow ? {
+    tertinggi: isMultiRow && !semuaNilaiSama ? {
       label: tertinggi.label,
       nilaiFormatted: formatAngkaAtauUang(tertinggi.value, metricColName),
     } : null,
-    terendah: isMultiRow ? {
+    terendah: isMultiRow && !semuaNilaiSama ? {
       label: terendah.label,
       nilaiFormatted: formatAngkaAtauUang(terendah.value, metricColName),
     } : null,
     deltaPersen,
     arahTren,
+    trenDariNol,
+    semuaNilaiSama,
+    semuaNilaiNol,
     jumlahData: parsedData.length,
   };
 }

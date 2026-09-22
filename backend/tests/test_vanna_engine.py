@@ -1318,7 +1318,8 @@ async def test_konteks_presentasi_gema_dan_rumus():
 
     out = await konteks_presentasi(
         FakeCore(), "Berapa revenue tahun 2025 cabang 210?",
-        "SELECT sum(hjakhir) FROM untt_penjualan WHERE kode_cabang = ANY('{210}')")
+        "SELECT sum(hjakhir) FROM untt_penjualan "
+        "WHERE tahun = 2025 AND kode_cabang = ANY('{210}')")
     assert out["gema_filter"] == "2025 · cabang 210"
     assert len(out["catatan_rumus"]) == 1
     assert out["catatan_rumus"][0].startswith("SUM(x)")
@@ -1336,6 +1337,39 @@ async def test_konteks_presentasi_default_aman():
     out = await konteks_presentasi(FakeCore(), "halo", "SELECT 1")
     assert out == {"gema_filter": "semua periode · cabang semua",
                    "catatan_rumus": []}
+
+
+@pytest.mark.anyio
+async def test_gema_periode_dari_sql_bukan_pertanyaan():
+    """MEDIUM-3/SUB-2: gema periode mengikuti SQL yang dieksekusi, bukan pertanyaan.
+
+    Insiden: pertanyaan hanya menyebut "2025", tetapi SQL komparasi membaca
+    2024+2025 — gema lama mengklaim "2025" saja sehingga UI menyesatkan.
+    """
+    from app.services.vanna_engine import konteks_presentasi
+
+    class FakeCore:
+        async def fetch(self, q):
+            return []
+
+    # SQL membaca 2024+2025 walau pertanyaan hanya menyebut 2025.
+    out = await konteks_presentasi(
+        FakeCore(), "data tahun 2025",
+        "SELECT tahun, count(*) FROM srvt_wo WHERE tahun IN (2024, 2025) GROUP BY tahun")
+    gema = out["gema_filter"]
+    assert "2024" in gema and "2025" in gema
+    assert gema != "2025 · cabang semua"
+
+    # SQL tanpa tahun & pertanyaan mengklaim tahun -> gema periode disembunyikan.
+    out2 = await konteks_presentasi(FakeCore(), "data tahun 2025",
+                                    "SELECT count(*) FROM srvt_wo")
+    assert "2025" not in out2["gema_filter"]
+
+    # SQL tanpa tahun literal -> pakai comparison_meta.periods sebagai sumber.
+    out3 = await konteks_presentasi(
+        FakeCore(), "bandingkan 2024 dan 2025", "SELECT count(*) FROM srvt_wo",
+        comparison_meta={"periods": ["2024", "2025"]})
+    assert "2024" in out3["gema_filter"] and "2025" in out3["gema_filter"]
 
 
 def test_presenter_tidak_double_count_kolom_total():

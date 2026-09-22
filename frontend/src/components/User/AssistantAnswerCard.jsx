@@ -812,11 +812,17 @@ function KpiMetricBanner({ smartInsights }) {
     tertinggi,
     deltaPersen,
     arahTren,
+    trenDariNol,
+    semuaNilaiSama,
+    semuaNilaiNol,
     jumlahData,
   } = smartInsights;
 
   const hasTren = deltaPersen !== null;
   const hasMultiple = jumlahData > 1;
+  // SUB-1/SUB-3 (MEDIUM-3): nilai identik & tren dari nol butuh label netral
+  // yang jujur, bukan "Puncak Tertinggi"/"Rata-Rata" yang tidak relevan.
+  const adaDinamika = hasTren || trenDariNol === true;
 
   return (
     <div className="bg-surface-card/60 border border-hairline rounded-lg p-3.5 space-y-2.5 shadow-2xs">
@@ -846,9 +852,9 @@ function KpiMetricBanner({ smartInsights }) {
         <div className="bg-canvas border border-hairline rounded-md p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono text-muted uppercase tracking-wider">
-              {hasTren ? 'Dinamika Tren' : 'Rata-Rata'}
+              {adaDinamika ? 'Dinamika Tren' : 'Rata-Rata'}
             </span>
-            {hasTren && (
+            {adaDinamika && (
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium font-mono tabular-nums ${
                   arahTren === 'naik'
@@ -859,15 +865,17 @@ function KpiMetricBanner({ smartInsights }) {
                 }`}
               >
                 {arahTren === 'naik' ? <TrendingUp size={10} /> : arahTren === 'turun' ? <TrendingDown size={10} /> : null}
-                <span>{Number(deltaPersen) > 0 ? `+${deltaPersen}%` : `${deltaPersen}%`}</span>
+                <span>{trenDariNol ? 'Baru' : Number(deltaPersen) > 0 ? `+${deltaPersen}%` : `${deltaPersen}%`}</span>
               </span>
             )}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1">
-            {rataRataFormatted || (hasTren ? `${deltaPersen}%` : totalFormatted)}
+            {trenDariNol ? 'Baru' : rataRataFormatted || (hasTren ? `${deltaPersen}%` : totalFormatted)}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
-            {hasTren && rataRataFormatted ? `Rata-rata: ${rataRataFormatted}` : hasMultiple ? 'Rata-rata per periode' : 'Nilai tercatat'}
+            {trenDariNol
+              ? 'Nilai periode awal 0 — Δ% tak berhingga'
+              : hasTren && rataRataFormatted ? `Rata-rata: ${rataRataFormatted}` : hasMultiple ? 'Rata-rata per periode' : 'Nilai tercatat'}
           </div>
         </div>
 
@@ -877,10 +885,14 @@ function KpiMetricBanner({ smartInsights }) {
             {tertinggi ? 'Puncak Tertinggi' : 'Status Performa'}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1 truncate">
-            {tertinggi ? tertinggi.nilaiFormatted : 'Optimal'}
+            {tertinggi ? tertinggi.nilaiFormatted : semuaNilaiSama ? totalFormatted : '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1" title={tertinggi ? tertinggi.label : ''}>
-            {tertinggi ? `Periode: ${tertinggi.label}` : 'Sesuai data operasional'}
+            {tertinggi
+              ? `Periode: ${tertinggi.label}`
+              : semuaNilaiSama
+                ? (semuaNilaiNol ? 'Tidak ada nilai tercatat' : 'Semua periode bernilai sama')
+                : 'Hanya satu baris data'}
           </div>
         </div>
       </div>

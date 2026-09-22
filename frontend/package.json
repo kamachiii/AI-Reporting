@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint src --max-warnings 99",
     "lint:strict": "eslint src --max-warnings 0",
+    "test": "node --test \"tests/**/*.test.js\"",
     "preview": "vite preview"
   },
   "dependencies": {
