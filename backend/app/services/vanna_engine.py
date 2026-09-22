@@ -52,6 +52,7 @@ from app.services.fanout_engine import (
     susun_tab_komparasi_divisi,
     _is_column_qty,
     _is_column_money,
+    _rank_money_column,
     _is_verification_question,
 )
 from app.services.schema_mapper import is_schema_map_question, dapatkan_peta_database_tenant
@@ -727,7 +728,19 @@ def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") ->
         money_cols = [c for c in columns if _is_column_money(c)]
         qty_cols = [c for c in columns if _is_column_qty(c)]
 
+        # HIGH-3: pilih SATU kolom moneter utama via ranking — JANGAN menjumlahkan
+        # SEMUA kolom moneter per baris (kuantitas yang salah-klasifikasi bisa ikut
+        # terformat Rupiah). Bila tidak ada grand total dan hanya ada kolom komponen
+        # divisi, komponen tetap dijumlahkan (perilaku §3aq yang dijaga
+        # test_presenter_tanpa_kolom_total_tetap_menjumlah).
+        money_terpilih = (max(money_cols, key=_rank_money_column)
+                          if money_cols else None)
+        has_grand_total = any(_rank_money_column(c) >= 90 for c in money_cols)
+        jumlahkan_komponen = bool(money_cols) and not has_grand_total
+
         parts = []
+        ada_qty_ditampilkan = False
+        nilai_money_rows = []
         for r in rows[:5]:
             row_dict = r if isinstance(r, dict) else dict(zip(columns, r))
             thn = row_dict.get(thn_col)
@@ -742,11 +755,13 @@ def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") ->
                         sub_nilai[mc] = float(mv)
                     except (ValueError, TypeError):
                         pass
-            kolom_total = _kolom_total_saudaranya(sub_nilai)
-            if kolom_total is not None:
-                total_uang_row = sub_nilai[kolom_total]
-            else:
+            if jumlahkan_komponen:
                 total_uang_row = sum(sub_nilai.values())
+            elif money_terpilih is not None:
+                total_uang_row = sub_nilai.get(money_terpilih, 0.0)
+            else:
+                total_uang_row = 0.0
+            nilai_money_rows.append(total_uang_row)
 
             primary_qty = None
             primary_qty_label = "transaksi"
@@ -771,6 +786,7 @@ def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") ->
             sub = []
             if primary_qty is not None:
                 sub.append(f"{primary_qty:,} {primary_qty_label}".replace(",", "."))
+                ada_qty_ditampilkan = True
             if total_uang_row > 0:
                 sub.append(f"total {_format_rupiah_human(total_uang_row)}")
 
@@ -788,6 +804,12 @@ def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") ->
 
         if parts:
             base_summary = f"Perbandingan per tahun: {', '.join(parts)}."
+            # HIGH-3: kolom moneter terpilih 0/absen -> nyatakan ketidak-tersediaan,
+            # BUKAN memunculkan "total Rp 0" (menyesatkan).
+            if ada_qty_ditampilkan and not any(v > 0 for v in nilai_money_rows):
+                base_summary += (
+                    "\n\nCatatan: nilai biaya tidak tersedia pada data ini."
+                )
         else:
             base_summary = f"Berhasil menampilkan {n} baris data dari database."
     else:
@@ -2183,7 +2205,7 @@ ORDER BY tahun ASC;"""
     elif subject == "servis":
         return f"""SELECT 
     EXTRACT(YEAR FROM tanggal)::INT AS tahun,
-    COUNT(nomor) AS total_servis,
+    COUNT(nomor) AS jumlah_wo,
     COALESCE(SUM(totalestimasibiaya), 0) AS total_biaya_servis
 FROM srvt_wo
 WHERE NOT COALESCE(batal, FALSE)
