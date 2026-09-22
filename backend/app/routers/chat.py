@@ -861,8 +861,19 @@ async def chat_query_stream(payload: ChatQueryRequest,
                 await antrean.put({"jenis": "galat", "status": 429, "detail": str(e)})
             except (TenantTidakAda, SkemaTidakTersedia) as e:
                 await antrean.put({"jenis": "galat", "status": 409, "detail": str(e)})
-            except (PlanningError, SqlComposerError) as e:
-                await antrean.put({"jenis": "galat", "status": 502, "detail": str(e)})
+            except PlanningError as e:
+                # MEDIUM-1c: detail asli HANYA ke log server; event SSE memakai
+                # pesan generik (paritas penuh dengan /chat/query MEDIUM-1b).
+                logger.exception("query-stream planning error: %s", e)
+                await antrean.put({
+                    "jenis": "galat", "status": 502,
+                    "detail": "Perencana AI gagal. Silakan coba lagi."})
+            except SqlComposerError as e:
+                # MEDIUM-1c: pesan komposer dibedakan seperti jalur REST.
+                logger.exception("query-stream compose error: %s", e)
+                await antrean.put({
+                    "jenis": "galat", "status": 502,
+                    "detail": "Perencana AI gagal menyusun query. Silakan coba lagi."})
             except VerifierDitolak as e:
                 await antrean.put({"jenis": "galat", "status": 422, "detail": {
                     "message": "Query tidak lolos verifikasi keamanan",
@@ -886,7 +897,8 @@ async def chat_query_stream(payload: ChatQueryRequest,
             except AIConfigError as e:
                 await antrean.put({"jenis": "galat", "status": 503, "detail": str(e)})
             except Exception as e:
-                logger.error("query-stream error: %s", e)
+                # MEDIUM-1c: traceback lengkap ke log server; klien tetap generik.
+                logger.exception("query-stream error: %s", e)
                 await antrean.put({"jenis": "galat", "status": 500,
                                    "detail": "Internal server error"})
             finally:
