@@ -12,6 +12,14 @@ from app.services.vanna_pgvector import (
 
 @pytest.mark.anyio
 async def test_hitung_embedding_local():
+    # sentence-transformers (model lokal all-MiniLM-L6-v2) adalah dependency
+    # OPSIONAL yang berat (~2GB bersama torch) dan sengaja TIDAK ada di
+    # requirements.txt -- moda cloud API tetap berfungsi tanpanya, dan import-nya
+    # memang lazy di dalam _get_local_model(). Test ini juga mengunduh model
+    # ~80MB dari HuggingFace saat pertama kali jalan, sehingga tidak cocok jadi
+    # gerbang CI. Skip bila dependency tidak tersedia agar CI deterministik;
+    # di mesin dev yang punya sentence-transformers test ini tetap dijalankan.
+    pytest.importorskip("sentence_transformers")
     # Menguji embedding lokal menghasilkan list float berdimensi 384
     vec = await hitung_embedding("omzet penjualan kendaraan", provider="local")
     assert isinstance(vec, list)

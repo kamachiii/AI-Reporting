@@ -9,6 +9,7 @@ redis==5.2.1
 python-jose[cryptography]==3.4.0
 bcrypt==5.0.0
 sqlglot==26.3.0
+openpyxl==3.1.5
 email-validator==2.3.0
 httpx==0.28.1
 pytest==8.3.4

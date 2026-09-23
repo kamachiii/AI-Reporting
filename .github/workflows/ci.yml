@@ -67,5 +67,13 @@ jobs:
       - name: Import app (catches undefined refs & bad config)
         run: python -c "from app.main import app; print('routes:', len(app.routes))"
 
+      # Modul yang di-import secara lazy di dalam fungsi (mis. report_exporter di
+      # routers/chat.py) TIDAK ikut ter-import oleh `from app.main import app`,
+      # sehingga dependency yang hilang dari requirements.txt baru ketahuan saat
+      # endpoint dipanggil (produksi) atau saat pytest collect. Import semua modul
+      # app/ di sini agar dependency hilang gagal cepat di CI.
+      - name: Import all app modules (catches missing deps in lazy imports)
+        run: python -c "import importlib, pkgutil, app; mods=[m.name for m in pkgutil.walk_packages(app.__path__, 'app.')]; [importlib.import_module(m) for m in mods]; print('imported', len(mods), 'app modules OK')"
+
       - name: Unit tests (pytest, tanpa DB)
         run: python -m pytest tests/ -q
