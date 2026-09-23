@@ -2542,14 +2542,14 @@ existing, token tema existing, 0 dependency baru). Util dipisah mengikuti pola
 - **Eval LLM nyata untuk refine query — BELUM DIJALANKAN** (tidak ada provider/
   API key di sesi ini). Assertion yang ada membuktikan **isi prompt** benar
   (blok `PREVIOUS QUERY` + SQL turn sebelumnya + instruksi refine), BUKAN bahwa
-  model mematuhinya. Owner akan verifikasi manual via UI; **wajib** ditindaklanjuti
-  dengan eval nyata.
+  model mematuhinya. **KEPUTUSAN OWNER (2026-09-22): DITERIMA** — guard
+  "ABAIKAN blok ini jika permintaannya berbeda/baru" dinilai tepat; owner
+  memverifikasi manual via UI. Wajib ditindaklanjuti dengan eval nyata.
 - **Panjang prompt**: template dasar `susun_prompt_vanna` **sudah 3.518 char
   SEBELUM fase ini** (guidelines statis 1–5 + larangan SQL + filter batal/retur);
   blok `PREVIOUS QUERY` menambah **550 char** → total **~4.068 char** (terburuk
-  4.298). Ambang 2000 char sudah terlampaui secara struktural sebelum fase ini,
-  jadi **belum** dirampingkan — butuh keputusan owner bila ingin dipangkas
-  (berisiko mengubah prompt contract + test prompt).
+  4.298). **KEPUTUSAN OWNER (2026-09-22): BIARKAN** — pre-existing, bukan regresi
+  dari fase ini; dicatat sebagai future work (bukan dipangkas sekarang).
 - Render JSX `KonteksPresentasi` tidak diuji lewat `node --test` (tanpa vitest);
   paritas catatan LOW-7 — pengujian visual masih manual.
 - Item 5 diuji pada cabang parametrik (`_periode_dari_sql`) dengan unit test,
@@ -2560,6 +2560,36 @@ existing, token tema existing, 0 dependency baru). Util dipisah mengikuti pola
 - Jalur multi-tab (fanout) & replay `memory` tidak menghitung Item 3/4 (sengaja).
 - `docs/PROGRES-IMPLEMENTASI.md` (section ini) adalah commit terpisah di luar
   3 file yang dibatasi; T-4/T-5/T-6b tidak tersentuh.
+
+### 3bl. Ringkasan Final T-13 / MEDIUM-4 — Keputusan Owner & Status Penutupan (2026-09-22)
+
+**Status: T-13 DITERIMA & DITUTUP.** Commit fix: **`782e78e`**; catatan sesi:
+`2626d9d` (§3bk) + commit dokumen ini (§3bl). Tidak ada perubahan kode setelah
+verifikasi owner (`git diff` kosong).
+
+**Verifikasi yang dikonfirmasi owner:**
+- `git diff` setelah commit: **kosong** (tidak ada sisa perubahan tak ter-commit).
+- Commit `782e78e` tercatat di `fix/sprint-1-security`.
+- `npm test`: **20 passed**; `pytest`: **969 passed**; lint 0 error; build exit 0.
+
+**3 keputusan owner (final):**
+1. **Prompt >2000 char → BIARKAN.** Template dasar 3.518 char sudah ada sebelum
+   fase ini (pre-existing), jadi bukan regresi dari Item 1+2. Dicatat sebagai
+   future work (audit & rampingkan prompt), bukan dikerjakan sekarang.
+2. **Item 1+2 belum diuji LLM nyata → TERIMA.** Guard "ABAIKAN blok ini jika
+   permintaannya berbeda/baru" dinilai tepat. Owner memverifikasi manual via UI.
+   Future work: **"eval LLM nyata refine query"**.
+3. **5 file → TERIMA.** Util murni `frontend/src/utils/konteksPresentasi.js`
+   memang diperlukan agar `node --test` bisa menguji kontrak data (JSX tidak bisa
+   diimpor test runner Node).
+
+**Future work yang di-defer dari fase ini (jangan diklaim selesai):**
+- **Eval LLM nyata refine query** — buktikan model mematuhi blok `PREVIOUS QUERY`
+  (memodifikasi kueri, bukan membuat kueri baru) pada provider nyata.
+- **Audit & rampingkan panjang prompt `susun_prompt_vanna`** (3.518 char template
+  dasar + 550 char blok `PREVIOUS QUERY`).
+- **T-4, T-5, T-6b** — dipindahkan ke future work atas keputusan owner (fase ini
+  HANYA menyentuh T-13/MEDIUM-4; ketiganya tidak tersentuh di commit `782e78e`).
 
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
@@ -2656,13 +2686,14 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
 - [x] **P0 Semantic Contract & Verification Gate (MetricValue, CanonicalResultContract, ResultNormalizer, ScopeResolver, 10 Gates Passed)** — SELESAI (lihat §3bd).
 - [x] **P1 Multi-Turn Context Carry-Over, Transparent Preview Banner, SQL Distinct Guard & Multi-Tab Export** — SELESAI (lihat §3be).
 - [x] **Sprint-1 Security Hardening (14 commit logis, HEAD `9e0335c`; 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW; backend 812 → 916 test (+104) + runner frontend BARU `node --test` 5 test)** — SELESAI (lihat §3bi). Future work yang di-defer: **HIGH-4** (kolom `totalestimasibiaya` = 0 di semua baris — **BUTUH KEPUTUSAN OWNER**, sumber revenue = `srvt_faktur.grandtotal`; sengaja tidak disentuh), MEDIUM-2 (rate limiter in-memory per-proses → backlog F6), MEDIUM-3b (gema cabang masih dari regex pertanyaan), MEDIUM-4 (ESLint `--max-warnings 99`, 11 warning pre-existing), LOW-1 (bundle frontend 1.192,15 kB satu chunk), LOW-2 (migrasi nomor 016 hilang), LOW-3 (drift dokumentasi: AGENTS.md 558 vs aktual 916 test), LOW-4 (panggilan API ganda per tab admin / N+1 StrictMode dev), LOW-7 (label JSX `AssistantAnswerCard.jsx` tak ter-cover test — belum ada vitest), cabang `n == 1` `_format_ringkasan_otomatis` masih bisa cetak "Rp 0", `_kolom_total_saudaranya` sengaja tidak dihapus (hindari refactor), tombol "Periksa Logika Kueri SQL Audit" tidak muncul (kandidat: `UserWorkspace.jsx` kehilangan field `sql`, bukan regresi HIGH-1), `dashboard.py:75` (exception leak sama dengan MEDIUM-1), CSP memblokir `eval` (perlu audit library frontend untuk produksi), provider AI XKiro rate limit 429 → UX fallback greeting, dan kebijakan akses role `user` ke tabel HR/gaji (butuh keputusan owner).
-- [x] **MEDIUM-4/T-13: Akar Refine Query (Previous SQL) + Transparency Modifikasi/Column Drift + Guard Eliptikal** — SELESAI (lihat §3bk, commit `782e78e`). Backend 963 → **969 test**, frontend 13 → **20 test**. Future work: **eval LLM nyata untuk refine query** (belum dijalankan; owner verifikasi manual via UI) dan **rampingkan prompt** (template dasar sudah 3.518 char > ambang 2000 char, belum dipangkas).
+- [x] **MEDIUM-4/T-13: Akar Refine Query (Previous SQL) + Transparency Modifikasi/Column Drift + Guard Eliptikal** — SELESAI & DITERIMA owner (lihat §3bk + **ringkasan final §3bl**, commit `782e78e`). Backend 963 → **969 test**, frontend 13 → **20 test**. Keputusan owner: prompt >2000 char **DIBIARKAN** (template dasar 3.518 char pre-existing, bukan regresi), Item 1+2 tanpa LLM nyata **DITERIMA** (owner verifikasi manual via UI), 5 file **DITERIMA** (util murni perlu untuk test runner Node). Future work: **eval LLM nyata refine query** + **audit/rampingkan prompt** + **T-4/T-5/T-6b**.
 - [ ] **Roadmap Opsi Pengembangan Lanjutan (Tercatat untuk Eksekusi Berikutnya)**:
   1. *Dedicated Executive Dashboard Page*: Ditutup/dibatalkan atas arahan pengguna untuk mempertahankan identitas murni Conversational AI Assistant.
   2. **Ekspor PDF Siap Cetak**: Mode cetak laporan PDF eksekutif bertandatangan.
   3. **F6 Hardening Skala Besar**: Redis Distributed Rate Limiter & Distributed Schema Cache.
   4. **Eval LLM nyata untuk refine query (T-13 Item 1+2)**: buktikan model mematuhi blok `PREVIOUS QUERY` (modifikasi, bukan kueri baru) pada provider nyata — saat ini baru kontrak prompt yang diuji.
-  5. **Audit & rampingkan panjang prompt `susun_prompt_vanna`**: template dasar 3.518 char (di atas ambang 2000 char) + 550 char blok `PREVIOUS QUERY`.
+  5. **Audit & rampingkan panjang prompt `susun_prompt_vanna`**: template dasar 3.518 char (di atas ambang 2000 char) + 550 char blok `PREVIOUS QUERY` — owner memutuskan **DIBIARKAN** dulu (pre-existing, bukan regresi).
+  6. **T-4, T-5, T-6b**: dipindahkan ke future work atas keputusan owner (fase T-13/MEDIUM-4 tidak menyentuhnya).
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
