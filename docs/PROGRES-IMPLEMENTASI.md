@@ -2473,6 +2473,95 @@ sementara repair hanya 1x dengan hint terbatas.
 - Hint repair tidak diuji lewat LLM nyata (hanya kontrak string prompt).
 - HIGH-4 (`totalestimasibiaya`), T-4/T-5/T-6 tetap tidak disentuh.
 
+### 3bk. MEDIUM-4 (T-13): Akar Refine Query (Previous SQL) + Transparency Modifikasi/Column Drift + Guard Eliptikal (2026-09-22, commit `782e78e`)
+
+Temuan: permintaan lanjutan yang bergantung pada kueri sebelumnya ("diurutkan
+berdasarkan tanggal", "tambahkan filter ...", "kecuali ...") diterjemahkan LLM
+sebagai **kueri baru dari nol** — bukan modifikasi kueri turn sebelumnya — dan
+gema periode mengklaim tahun batas atas eksklusif sebagai periode data.
+
+**Root cause (level sedang):**
+- **Item 1** — `ambil_riwayat_percakapan_terakhir` (vanna_engine.py) kini
+  melampirkan `sql` (potong **500 char**) + `columns` (maks **24**) pada entri
+  assistant. Sebelumnya riwayat hanya membawa ringkasan teks, sehingga SQL turn
+  sebelumnya tidak pernah sampai ke prompt. Konstanta: `_SQL_PREV_PROMPT_MAX_CHAR`,
+  `_SQL_PREV_MEMORY_MAX_CHAR`, `_KOLOM_PREV_MAX`.
+- **Item 2** — `_blok_previous_query` (BARU) + placeholder `{previous_block}` di
+  template `susun_prompt_vanna`: blok `=== PREVIOUS QUERY` berisi SQL + Columns +
+  instruksi "kembalikan query sebelumnya dengan HANYA perubahan yang diminta;
+  JANGAN buat query baru dari nol". Hanya **turn terakhir yang ber-SQL** yang
+  dipakai (turn lebih tua diabaikan agar prompt tidak membengkak).
+
+**Transparency (level kecil):**
+- **Item 3** — `modifikasi_diterapkan: [str]` di `konteks_presentasi`. Deteksi
+  deterministik tanpa LLM: `_beda_kueri_sebelumnya` + `_klausa_sql`
+  (`_POLA_ORDER_BY`/`_POLA_LIMIT`/`_POLA_WHERE`/`_kondisi_where`/`_arah_urut`)
+  membandingkan ORDER BY (arah ASC/DESC), LIMIT, dan kondisi WHERE
+  ditambah/dihapus. **Tanpa perubahan → field tidak dikirim** (UI senyap, anti
+  klaim palsu).
+- **Item 4** — `kolom_berubah: {hilang, baru, peringatan}` = disclosure column
+  drift; warning hanya bila ada kolom **hilang**. Hanya dihitung bila
+  `conversation_id` + `columns` diberikan (jalur data utama); jalur `memory`
+  replay & multi-tab sengaja tidak dihitung demi tetap 0-token.
+- **Item 5** — `_periode_dari_sql(sql, pertanyaan)` + `_tahun_batas_atas_eksklusif`:
+  pola setahun penuh `tanggal >= '2025-01-01' AND tanggal < '2026-01-01'` kini
+  menggemakan **"2025"**, bukan "2025, 2026". Hanya operator `<` yang eksklusif
+  (`<=` tidak cocok karena `=` memutus `\s*'`), dan tahun batas atas dipertahankan
+  bila user menyebutnya eksplisit ("sampai sebelum 2026").
+  **Pelajaran**: percobaan pertama membuang seluruh literal string SQL sebelum
+  ekstraksi tahun — itu ikut menghapus periode sah `tanggal >= '2025-01-01'`
+  sehingga gema jadi "cabang semua" (lebih buruk dari bug asli). Test menangkapnya;
+  helper tersebut dihapus, tahun dibaca dari SQL apa adanya.
+- **Item 6** — `_is_permintaan_modifikasi_eliptikal` (BARU) menambah guard pada
+  `is_elliptical` di jalur simpan sql_memory: pertanyaan yang **diawali kata aksi
+  tanpa kata domain** ("diurutkan", "tambahkan filter", "kecuali", "batasi")
+  → `is_elliptical=True` → **tidak** disimpan ke sql_memory global (cegah bocor
+  lintas sesi/user sebagai pertanyaan mandiri tak bermakna). Guard hanya aktif
+  bila `inherited_topic` ada **dan** tak ada kata domain, sehingga
+  "batasi 10 baris penjualan mobil 2025" tetap boleh masuk memori.
+
+**Frontend:** `frontend/src/utils/konteksPresentasi.js` (BARU, murni tanpa JSX) +
+render di `<KonteksPresentasi>` `AssistantAnswerCard.jsx` (ikon `ArrowUpDown`
+existing, token tema existing, 0 dependency baru). Util dipisah mengikuti pola
+`filterBatalRetur.js` agar bisa diuji `node --test` (JSX tidak bisa diimpor).
+
+**Test regresi (+6 backend, +7 frontend):** `test_refine_query_pakai_previous_sql`,
+`test_previous_query_dipotong_500_char_dan_tanpa_sql_tidak_disisipkan`,
+`test_echo_modifikasi_order_by`, `test_disclosure_column_drift`,
+`test_gema_filter_tidak_sebut_batas_atas`, `test_is_elliptical_modifikasi_skip_memory`;
+`frontend/tests/konteksPresentasi.test.js`.
+
+**Hasil verifikasi (2026-09-22):**
+- `pytest tests/ -q`: **969 passed** (0 gagal; 963 sebelum + 6 test baru).
+- `python -m compileall app`: exit 0.
+- `npm test`: **20 passed, 0 fail** (13 lama + 7 baru).
+- `npm run lint`: 0 error; 11 warning pre-existing (file ubahan 0 warning).
+- `npm run build`: exit 0.
+
+**Belum diuji / future work (PENTING):**
+- **Eval LLM nyata untuk refine query — BELUM DIJALANKAN** (tidak ada provider/
+  API key di sesi ini). Assertion yang ada membuktikan **isi prompt** benar
+  (blok `PREVIOUS QUERY` + SQL turn sebelumnya + instruksi refine), BUKAN bahwa
+  model mematuhinya. Owner akan verifikasi manual via UI; **wajib** ditindaklanjuti
+  dengan eval nyata.
+- **Panjang prompt**: template dasar `susun_prompt_vanna` **sudah 3.518 char
+  SEBELUM fase ini** (guidelines statis 1–5 + larangan SQL + filter batal/retur);
+  blok `PREVIOUS QUERY` menambah **550 char** → total **~4.068 char** (terburuk
+  4.298). Ambang 2000 char sudah terlampaui secara struktural sebelum fase ini,
+  jadi **belum** dirampingkan — butuh keputusan owner bila ingin dipangkas
+  (berisiko mengubah prompt contract + test prompt).
+- Render JSX `KonteksPresentasi` tidak diuji lewat `node --test` (tanpa vitest);
+  paritas catatan LOW-7 — pengujian visual masih manual.
+- Item 5 diuji pada cabang parametrik (`_periode_dari_sql`) dengan unit test,
+  belum terhadap DB nyata/kueri LLM nyata.
+- Efek samping guard Item 6: pertanyaan lanjutan tanpa kata domain (mis.
+  "tampilkan hanya 5 teratas") tidak lagi di-replay dari memory → 1 panggilan LLM
+  tambahan (konservatif, sesuai tujuan guard).
+- Jalur multi-tab (fanout) & replay `memory` tidak menghitung Item 3/4 (sengaja).
+- `docs/PROGRES-IMPLEMENTASI.md` (section ini) adalah commit terpisah di luar
+  3 file yang dibatasi; T-4/T-5/T-6b tidak tersentuh.
+
+
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
 
@@ -2495,6 +2584,17 @@ sementara repair hanya 1x dengan hint terbatas.
    - file 700+ baris F2.2 pertama ternyata mengandung 4 bug dan belum pernah dieksekusi.
    Sisa file probe/debug (`_*.py`) harus dibersihkan sebelum commit.
    Kolom KB di DB dev sengaja dikembalikan NULL setelah round-trip test.
+10. **Gema periode: JANGAN buang literal string SQL sebelum ekstraksi tahun.** Periode
+    sah hidup di literal tanggal (`tanggal >= '2025-01-01'`). Saat memperbaiki gema
+    batas atas eksklusif (T-13 Item 5), percobaan pertama yang mengupas semua literal
+    lebih dulu justru menghapus periode sah → gema jadi "cabang semua" (lebih buruk dari
+    bug aslinya). Urutan benar: baca tahun dari SQL apa adanya, lalu buang HANYA tahun
+    yang muncul sebagai batas atas eksklusif (`< 'YYYY-MM-DD'`; `<=` tidak eksklusif).
+11. **`konteks_presentasi` adalah fungsi observasi bertry/except lebar** — kegagalan
+    hitung disclosure (mis. mock pool tanpa `fetchrow`, test lama) mengembalikan default
+    aman, bukan melempar. Konsekuensinya: field baru (`modifikasi_diterapkan`,
+    `kolom_berubah`) hanya muncul bila datanya ada; test lama yang membandingkan
+    dict secara utuh tetap lulus.
 
 ## 5. Checklist verifikasi standar (jalankan SETIAP selesai fase)
 
@@ -2556,10 +2656,13 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
 - [x] **P0 Semantic Contract & Verification Gate (MetricValue, CanonicalResultContract, ResultNormalizer, ScopeResolver, 10 Gates Passed)** — SELESAI (lihat §3bd).
 - [x] **P1 Multi-Turn Context Carry-Over, Transparent Preview Banner, SQL Distinct Guard & Multi-Tab Export** — SELESAI (lihat §3be).
 - [x] **Sprint-1 Security Hardening (14 commit logis, HEAD `9e0335c`; 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW; backend 812 → 916 test (+104) + runner frontend BARU `node --test` 5 test)** — SELESAI (lihat §3bi). Future work yang di-defer: **HIGH-4** (kolom `totalestimasibiaya` = 0 di semua baris — **BUTUH KEPUTUSAN OWNER**, sumber revenue = `srvt_faktur.grandtotal`; sengaja tidak disentuh), MEDIUM-2 (rate limiter in-memory per-proses → backlog F6), MEDIUM-3b (gema cabang masih dari regex pertanyaan), MEDIUM-4 (ESLint `--max-warnings 99`, 11 warning pre-existing), LOW-1 (bundle frontend 1.192,15 kB satu chunk), LOW-2 (migrasi nomor 016 hilang), LOW-3 (drift dokumentasi: AGENTS.md 558 vs aktual 916 test), LOW-4 (panggilan API ganda per tab admin / N+1 StrictMode dev), LOW-7 (label JSX `AssistantAnswerCard.jsx` tak ter-cover test — belum ada vitest), cabang `n == 1` `_format_ringkasan_otomatis` masih bisa cetak "Rp 0", `_kolom_total_saudaranya` sengaja tidak dihapus (hindari refactor), tombol "Periksa Logika Kueri SQL Audit" tidak muncul (kandidat: `UserWorkspace.jsx` kehilangan field `sql`, bukan regresi HIGH-1), `dashboard.py:75` (exception leak sama dengan MEDIUM-1), CSP memblokir `eval` (perlu audit library frontend untuk produksi), provider AI XKiro rate limit 429 → UX fallback greeting, dan kebijakan akses role `user` ke tabel HR/gaji (butuh keputusan owner).
+- [x] **MEDIUM-4/T-13: Akar Refine Query (Previous SQL) + Transparency Modifikasi/Column Drift + Guard Eliptikal** — SELESAI (lihat §3bk, commit `782e78e`). Backend 963 → **969 test**, frontend 13 → **20 test**. Future work: **eval LLM nyata untuk refine query** (belum dijalankan; owner verifikasi manual via UI) dan **rampingkan prompt** (template dasar sudah 3.518 char > ambang 2000 char, belum dipangkas).
 - [ ] **Roadmap Opsi Pengembangan Lanjutan (Tercatat untuk Eksekusi Berikutnya)**:
   1. *Dedicated Executive Dashboard Page*: Ditutup/dibatalkan atas arahan pengguna untuk mempertahankan identitas murni Conversational AI Assistant.
   2. **Ekspor PDF Siap Cetak**: Mode cetak laporan PDF eksekutif bertandatangan.
   3. **F6 Hardening Skala Besar**: Redis Distributed Rate Limiter & Distributed Schema Cache.
+  4. **Eval LLM nyata untuk refine query (T-13 Item 1+2)**: buktikan model mematuhi blok `PREVIOUS QUERY` (modifikasi, bukan kueri baru) pada provider nyata — saat ini baru kontrak prompt yang diuji.
+  5. **Audit & rampingkan panjang prompt `susun_prompt_vanna`**: template dasar 3.518 char (di atas ambang 2000 char) + 550 char blok `PREVIOUS QUERY`.
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
