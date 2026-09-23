@@ -1783,3 +1783,195 @@ def test_anti_amnesia_filter_cleans_disclaimer():
     ).strip()
     assert "Karena ini adalah awal percakapan" not in cleaned
     assert cleaned.startswith("saya akan menjelaskan")
+
+
+# =============================================================================
+# MEDIUM-4 (T-13): akar refine query (previous SQL) + transparency modifikasi /
+# column drift + guard pertanyaan eliptikal pada sql_memory.
+# =============================================================================
+
+_SQL_TURN1 = ("SELECT EXTRACT(MONTH FROM tanggal) AS bulan, COUNT(*) AS jumlah "
+              "FROM untt_penjualan WHERE tahun = 2025 GROUP BY 1")
+
+
+@pytest.mark.anyio
+async def test_refine_query_pakai_previous_sql():
+    """Item 1+2: prompt LLM turn ke-2 memuat "PREVIOUS QUERY" + SQL turn 1.
+
+    Mock 2 turn percakapan; turn 2 adalah perintah refine eliptikal
+    ("diurutkan berdasarkan tanggal") yang WAJIB membawa SQL sebelumnya agar
+    LLM memodifikasi — bukan membuat kueri baru dari nol.
+    """
+    from app.services.vanna_engine import (
+        ambil_riwayat_percakapan_terakhir, susun_prompt_vanna,
+    )
+
+    payload_turn1 = json.dumps({
+        "question": "tren penjualan unit per bulan tahun 2025",
+        "ringkasan": "Penjualan unit per bulan tahun 2025 tercatat 12 periode.",
+        "sql": _SQL_TURN1,
+        "columns": ["bulan", "jumlah"],
+    })
+    mock_pool = MagicMock()
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"role": "assistant", "content": payload_turn1},
+        {"role": "user", "content": "tren penjualan unit per bulan tahun 2025"},
+        {"role": "user", "content": "diurutkan berdasarkan tanggal"},
+    ])
+
+    history = await ambil_riwayat_percakapan_terakhir(mock_pool, conversation_id=77, limit=4)
+
+    # Item 1: entri assistant membawa SQL + columns, user tidak.
+    asst = [m for m in history if m["role"] == "assistant"]
+    assert asst and asst[-1]["sql"] == _SQL_TURN1
+    assert asst[-1]["columns"] == ["bulan", "jumlah"]
+
+    # Item 2: blok PREVIOUS QUERY + instruksi refine masuk prompt.
+    prompt = susun_prompt_vanna(
+        "diurutkan berdasarkan tanggal",
+        "Table untt_penjualan columns: tanggal, tahun",
+        conversation_history=history,
+    )
+    assert "PREVIOUS QUERY" in prompt
+    assert _SQL_TURN1 in prompt
+    assert "Columns: bulan, jumlah" in prompt
+    assert "HANYA perubahan yang diminta" in prompt
+    assert "JANGAN buat query baru dari nol" in prompt
+
+def test_previous_query_dipotong_500_char_dan_tanpa_sql_tidak_disisipkan():
+    """Pagarnya: SQL dipotong 500 char; tanpa SQL sebelumnya blok tidak muncul."""
+    from app.services.vanna_engine import susun_prompt_vanna
+
+    sql_panjang = "SELECT " + ", ".join(f"kolom_{i}" for i in range(200)) + " FROM untt_penjualan"
+    prompt = susun_prompt_vanna(
+        "limit 5", "table untt_penjualan",
+        conversation_history=[{"role": "assistant", "text": "ringkasan", "sql": sql_panjang}],
+    )
+    assert "PREVIOUS QUERY" in prompt
+    assert sql_panjang[:500] in prompt
+    assert "kolom_199" not in prompt  # sisa SQL yang terpotong tidak ikut
+
+    # Riwayat tanpa SQL -> tidak ada blok PREVIOUS QUERY (tidak mengarang).
+    prompt_tanpa_sql = susun_prompt_vanna(
+        "halo", "table untt_penjualan",
+        conversation_history=[{"role": "assistant", "text": "Halo, ada yang bisa dibantu?"}],
+    )
+    assert "PREVIOUS QUERY" not in prompt_tanpa_sql
+    assert "JANGAN buat query baru dari nol" not in prompt_tanpa_sql
+
+    # Guard anti-salah-terap: kueri baru yang TIDAK berhubungan harus diabaikan.
+    assert "ABAIKAN blok ini" in prompt
+
+
+@pytest.mark.anyio
+async def test_echo_modifikasi_order_by():
+    """Item 3: perubahan ORDER BY di-echo sebagai modifikasi yang diterapkan."""
+    from app.services.vanna_engine import konteks_presentasi
+
+    sql_prev = _SQL_TURN1
+    sql_now = _SQL_TURN1 + " ORDER BY 1 ASC"
+
+    class FakeCore:
+        async def fetchrow(self, q, *args):
+            return {"content": json.dumps({"sql": sql_prev, "columns": ["bulan", "jumlah"]})}
+
+        async def fetch(self, q):
+            return []
+
+    out = await konteks_presentasi(
+        FakeCore(), "diurutkan berdasarkan tanggal", sql_now,
+        conversation_id=77, columns=["bulan", "jumlah"])
+
+    modif = out["modifikasi_diterapkan"]
+    assert any("Diurutkan" in m and "ASC" in m for m in modif)
+    # Tanpa perubahan -> tidak ada field modifikasi (UI tetap senyap).
+    out_sama = await konteks_presentasi(
+        FakeCore(), "tren penjualan 2025", sql_prev,
+        conversation_id=77, columns=["bulan", "jumlah"])
+    assert "modifikasi_diterapkan" not in out_sama
+
+
+@pytest.mark.anyio
+async def test_disclosure_column_drift():
+    """Item 4: kolom yang hilang -> peringatan X kolom hilang: [nama]."""
+    from app.services.vanna_engine import konteks_presentasi
+
+    class FakeCore:
+        async def fetchrow(self, q, *args):
+            return {"content": json.dumps({
+                "sql": "SELECT tanggal, bulan, jumlah FROM untt_penjualan",
+                "columns": ["tanggal", "bulan", "jumlah"]})}
+
+        async def fetch(self, q):
+            return []
+
+    out = await konteks_presentasi(
+        FakeCore(), "batasi kolom", "SELECT bulan, jumlah FROM untt_penjualan",
+        conversation_id=77, columns=["bulan", "jumlah"])
+
+    drift = out["kolom_berubah"]
+    assert drift["hilang"] == ["tanggal"]
+    assert drift["baru"] == []
+    assert "1 kolom hilang" in drift["peringatan"]
+    assert "tanggal" in drift["peringatan"]
+    assert any("Kolom dihapus: tanggal" in m for m in out["modifikasi_diterapkan"])
+
+
+@pytest.mark.anyio
+async def test_gema_filter_tidak_sebut_batas_atas():
+    """Item 5: batas atas eksklusif (< '2026-01-01') bukan periode data.
+
+    Pola setahun penuh 2025: `>= '2025-01-01' AND < '2026-01-01'` -> gema
+    hanya "2025", BUKAN "2025, 2026". Batas inklusif `<=` tetap dianggap data,
+    dan tahun batas atas yang disebut user secara eksplisit tetap dipertahankan.
+    """
+    from app.services.vanna_engine import konteks_presentasi
+
+    class FakeCore:
+        async def fetchrow(self, q, *args):
+            return None
+
+        async def fetch(self, q):
+            return []
+
+    sql_setahun = ("SELECT count(*) FROM srvt_wo "
+                   "WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01'")
+    # User hanya menyebut 2025 -> SQL setahun penuh harus menggemakan "2025".
+    out = await konteks_presentasi(FakeCore(), "berapa jumlah servis tahun 2025?", sql_setahun)
+    assert out["gema_filter"].startswith("2025 ·")
+    assert "2026" not in out["gema_filter"]
+
+    # Batas atas INKLUSIF tetap periode data.
+    sql_inklusif = ("SELECT count(*) FROM srvt_wo "
+                    "WHERE tanggal >= '2025-01-01' AND tanggal <= '2026-12-31'")
+    out2 = await konteks_presentasi(FakeCore(), "berapa jumlah servis?", sql_inklusif)
+    assert "2025" in out2["gema_filter"] and "2026" in out2["gema_filter"]
+
+    # Batas atas yang disebut user secara eksplisit tetap digemakan.
+    out3 = await konteks_presentasi(
+        FakeCore(), "data 2025 sampai sebelum 2026", sql_setahun)
+    assert "2025" in out3["gema_filter"] and "2026" in out3["gema_filter"]
+
+
+def test_is_elliptical_modifikasi_skip_memory():
+    """Item 6: perintah modifikasi tanpa domain -> eliptikal (skip sql_memory)."""
+    from app.services.vanna_engine import _is_permintaan_modifikasi_eliptikal
+
+    for q in ["diurutkan berdasarkan tanggal",
+              "tambahkan filter untuk data di atas rata-rata",
+              "kecuali yang batal",
+              "batasi 10 baris"]:
+        assert _is_permintaan_modifikasi_eliptikal(q, inherited_topic="penjualan") is True, q
+
+    # Ada qualifier domain ("cabang 210", "penjualan") -> mandiri, bukan eliptikal.
+    for q in ["diurutkan berdasarkan tanggal penjualan unit 2025",
+              "tambahkan filter cabang 210",
+              "batasi 10 baris penjualan mobil 2025"]:
+        assert _is_permintaan_modifikasi_eliptikal(q, inherited_topic="penjualan") is False, q
+
+    # Tanpa topik aktif (turn pertama) -> bukan eliptikal.
+    assert _is_permintaan_modifikasi_eliptikal(
+        "urutkan berdasarkan tanggal", inherited_topic=None) is False
+    # Pertanyaan domain biasa tidak tersentuh guard.
+    assert _is_permintaan_modifikasi_eliptikal(
+        "tampilkan penjualan mobil 2025", inherited_topic="penjualan") is False

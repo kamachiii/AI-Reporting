@@ -12,6 +12,7 @@ import {
 import { api } from '../../services/api';
 import { hitungSmartInsights, buatRekomendasiPertanyaan } from '../../utils/smartInsights';
 import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
+import { barisTransparency } from '../../utils/konteksPresentasi';
 import toast from 'react-hot-toast';
 
 /** Durasi ms -> teks ringkas ("320 ms" / "1,4 dtk"). */
@@ -920,11 +921,12 @@ function CatatanFilterBatalRetur({ status }) {
   );
 }
 
-/** Bar konteks presentasi: gema filter + footnote rumus (P5). */
+/** Bar konteks presentasi: gema filter + echo modifikasi + disclosure column drift + footnote rumus (P5, MEDIUM-4/T-13). */
 function KonteksPresentasi({ konteks }) {
   if (!konteks) return null;
   const rumus = Array.isArray(konteks.catatan_rumus) ? konteks.catatan_rumus : [];
-  if (!konteks.gema_filter && rumus.length === 0) return null;
+  const transparency = barisTransparency(konteks);
+  if (!konteks.gema_filter && rumus.length === 0 && transparency.length === 0) return null;
   return (
     <div className="px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-[11px] font-sans text-body space-y-1 shadow-2xs">
       {konteks.gema_filter && (
@@ -933,6 +935,23 @@ function KonteksPresentasi({ konteks }) {
           <span>Data: <span className="font-medium text-ink">{konteks.gema_filter}</span></span>
         </p>
       )}
+      {transparency.map((baris, i) => {
+        const peringatan = baris.level === 'peringatan';
+        return (
+          <p
+            key={`${baris.jenis}-${i}`}
+            className={`flex items-start gap-1.5 ${peringatan ? 'text-accent-amber' : 'text-muted'}`}
+          >
+            {peringatan
+              ? <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+              : <ArrowUpDown size={12} className="text-primary shrink-0 mt-0.5" />}
+            <span>
+              {peringatan ? 'Perhatian: ' : 'Penyesuaian: '}
+              <span className={peringatan ? 'font-medium' : 'text-ink'}>{baris.teks}</span>
+            </span>
+          </p>
+        );
+      })}
       {rumus.map((r, i) => (
         <p key={i} className="flex items-start gap-1.5 text-muted">
           <Lightbulb size={12} className="text-accent-amber shrink-0 mt-0.5" />

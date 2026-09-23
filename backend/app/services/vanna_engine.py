@@ -299,6 +299,46 @@ async def ambil_konteks_vanna(core_pool, question: str, branch_code: str = "GLOB
     return "\n\n".join(all_contexts), tables_found
 
 
+# MEDIUM-4 (T-13): batas blok "PREVIOUS QUERY" agar prompt tetap di bawah
+# anggaran ~2000 char (insiden TPM provider) walau SQL jawaban sebelumnya panjang.
+_SQL_PREV_PROMPT_MAX_CHAR = 500
+_SQL_PREV_MEMORY_MAX_CHAR = 500
+_KOLOM_PREV_MAX = 24
+
+
+def _blok_previous_query(conversation_history: list | str | None) -> str:
+    """Blok instruksi refine untuk TURN TERAKHIR saja (MEDIUM-4/T-13 Item 2).
+
+    Hanya jawaban assistant TERAKHIR yang membawa `sql` yang dipakai — turn
+    yang lebih tua sengaja diabaikan agar prompt tidak membengkak dan LLM
+    tidak "memodifikasi" kueri yang sudah usang. SQL dipotong 500 char.
+    """
+    if not isinstance(conversation_history, list):
+        return ""
+    for m in reversed(conversation_history):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        sql_prev = str(m.get("sql") or "").strip()
+        if not sql_prev:
+            continue
+        kolom = m.get("columns")
+        if isinstance(kolom, (list, tuple)):
+            kolom_txt = ", ".join(str(k) for k in kolom[:_KOLOM_PREV_MAX] if str(k or "").strip())
+        else:
+            kolom_txt = ""
+        return (
+            "\n=== PREVIOUS QUERY (turn sebelumnya — konteks refine):\n"
+            f"  SQL: {sql_prev[:_SQL_PREV_PROMPT_MAX_CHAR]}\n"
+            f"  Columns: {kolom_txt or '(tidak tercatat)'}\n"
+            "  HANYA jika user meminta PERUBAHAN dari kueri itu (ubah ORDER BY, "
+            "tambah/hapus filter, limit, ganti kolom): kembalikan query sebelumnya "
+            "dengan HANYA perubahan yang diminta — JANGAN buat query baru dari nol.\n"
+            "  Jika permintaannya berbeda/baru, ABAIKAN blok ini dan tulis kueri "
+            "baru dari konteks database.\n"
+        )
+    return ""
+
+
 def susun_prompt_vanna(
     question: str,
     context: str,
@@ -331,6 +371,9 @@ def susun_prompt_vanna(
                 f"Never say 'Karena ini adalah awal percakapan' or claim lack of prior context when history is provided.\n"
             )
 
+    # MEDIUM-4 (T-13) Item 2: instruksi refine — hanya bila ada SQL turn sebelumnya.
+    previous_block = _blok_previous_query(conversation_history)
+
     # HIGH-5 (T-3): blok "WAJIB filter batal/retur" hanya menyebut tabel yang
     # ada di skema efektif role — mencegah bocornya nama tabel terlarang ke
     # prompt user ber-role (regresi test_role_wiring).
@@ -344,7 +387,7 @@ def susun_prompt_vanna(
 
     return f"""You are a Postgres expert and AI data assistant for an operational enterprise database.
 Your response should be based on the given context and follow the response guidelines:
-{topic_context_note}{history_block}
+{topic_context_note}{history_block}{previous_block}
 === Database Context & Relationships:
 {context}
 
@@ -1718,7 +1761,14 @@ async def _ekstrak_parent_canonical_metrics(core_pool, conversation_id: int | No
 
 
 async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | None, limit: int = 4) -> list[dict]:
-    """Mengambil riwayat percakapan terakhir (user questions dan assistant summaries/numbers) untuk konteks multi-turn."""
+    """Mengambil riwayat percakapan terakhir (user questions dan assistant summaries/numbers) untuk konteks multi-turn.
+
+    MEDIUM-4 (T-13) Item 1: entri assistant juga membawa `sql` + `columns` dari
+    jawaban sebelumnya. Tanpa itu, permintaan refine ("diurutkan berdasarkan
+    tanggal") diterjemahkan LLM sebagai kueri baru dari nol — bukan modifikasi
+    kueri sebelumnya. SQL dipotong MAX 500 char (hemat token) dan kolom dibatasi
+    24 nama agar prompt tidak membengkak.
+    """
     if not conversation_id:
         return []
     try:
@@ -1736,6 +1786,8 @@ async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | No
                 msgs.append({"role": "user", "text": raw_content.strip()})
             elif role == "assistant":
                 text_to_show = raw_content
+                sql_prev = ""
+                kolom_prev: list[str] = []
                 try:
                     data = json.loads(raw_content)
                     q = data.get("question", "")
@@ -1749,9 +1801,18 @@ async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | No
                         text_to_show = f"{ringkasan}{tab_info}"
                     elif q:
                         text_to_show = f"Menjawab '{q}'{tab_info}"
+                    sql_prev = str(data.get("sql") or "").strip()
+                    if isinstance(data.get("columns"), (list, tuple)):
+                        kolom_prev = [
+                            str(k).strip() for k in data["columns"] if str(k or "").strip()
+                        ]
                 except Exception:
                     pass
-                msgs.append({"role": "assistant", "text": text_to_show[:800].strip()})
+                entri = {"role": "assistant", "text": text_to_show[:800].strip()}
+                if sql_prev:
+                    entri["sql"] = sql_prev[:_SQL_PREV_MEMORY_MAX_CHAR]
+                    entri["columns"] = kolom_prev[:_KOLOM_PREV_MAX]
+                msgs.append(entri)
         return msgs
     except Exception as e:
         logger.debug("Gagal ambil riwayat percakapan terakhir: %s", e)
@@ -4164,22 +4225,230 @@ _TABEL_RUMUS = (
 )
 
 
-def _periode_dari_sql(sql: str) -> list[str]:
+_KATA_AKSI_MODIFIKASI = (
+    "diurutkan", "diurut", "urutkan", "urut ", "sortir", "disortir",
+    "tambahkan filter", "tambah filter", "tambahkan", "tambah ", "hilangkan",
+    "kecuali", "kecualikan", "batasi", "limit ", "ganti", "ubah", "rubah",
+    "ganti kolom", "tampilkan hanya", "hanya kolom", "kembalikan", "tanpa ",
+    "kombinasikan", "modifikasi", "perbaiki",
+)
+_KATA_DOMAIN_MODIFIKASI = (
+    "jual", "penjualan", "beli", "pembelian", "unit", "mobil", "motor",
+    "kendaraan", "servis", "service", "bengkel", "pkb", "wo", "part",
+    "sparepart", "suku cadang", "customer", "pelanggan", "cabang", "dealer",
+    "revenue", "pendapatan", "piutang", "hutang", "stok", "stock",
+)
+
+
+def _is_permintaan_modifikasi_eliptikal(question: str, inherited_topic: str | None = None) -> bool:
+    """True bila pertanyaan = perintah ubah kueri sebelumnya TANPA domain sendiri.
+
+    MEDIUM-4 (T-13) Item 6: guard sql_memory. Hanya aktif saat sesi punya topik
+    aktif (`inherited_topic`) supaya pertanyaan mandiri seperti "batasi 10 baris
+    penjualan mobil 2025" (ada domain) tidak ikut diblokir dari memori.
+    """
+    q = (question or "").strip().lower()
+    if not q or inherited_topic is None:
+        return False
+    if any(d in q for d in _KATA_DOMAIN_MODIFIKASI):
+        return False
+    # Perintah modifikasi biasanya diawali kata aksi ("diurutkan berdasarkan
+    # tanggal"); imbuhan di awal kalimat juga sah ("urutkan ...", "tambahkan ...").
+    awal = q.lstrip(".,;:!-•* ")
+    return any(awal.startswith(k) for k in _KATA_AKSI_MODIFIKASI)
+
+
+def _tahun_batas_atas_eksklusif(sql: str) -> dict[str, str]:
+    """Peta {tahun: kolom} untuk batas atas EKSKLUSIF (MEDIUM-4/T-13 Item 5).
+
+    Insiden: `WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01'`
+    (pola aman setahun penuh) membuat gema periode mengklaim "2025, 2026"
+    padahal 2026 bukan periode data. Hanya operator `<` (bukan `<=`) yang
+    dianggap eksklusif, dan hanya bila literalnya tanggal ISO sehingga
+    `WHERE tahun < 2026` (perbandingan kolom angka) tetap menggemakan 2026.
+    """
+    peta: dict[str, str] = {}
+    pola = re.compile(
+        r"([a-zA-Z_][a-zA-Z0-9_.]*)\s*<\s*'\s*(\d{4})-(\d{2})-(\d{2})",
+        re.IGNORECASE,
+    )
+    for m in pola.finditer(sql or ""):
+        # Pola di atas hanya cocok untuk '<'; '<=' tidak pernah cocok karena
+        # '=' memutus `\s*'` (batas inklusif tetap dianggap periode data).
+        peta[m.group(2)] = m.group(1)
+    return peta
+
+
+def _periode_dari_sql(sql: str, pertanyaan: str = "") -> list[str]:
     """Tahun yang benar-benar muncul di SQL final (sumber kebenaran gema periode).
 
     MEDIUM-3/SUB-2: gema TIDAK boleh diambil dari pertanyaan — SQL komparasi
     bisa membaca tahun lain (mis. WHERE tahun IN (2024, 2025)) meski user hanya
     menyebut satu tahun. Gagal/tak ada tahun -> list kosong (gema disembunyikan).
+    MEDIUM-4 (T-13) Item 5: tahun yang muncul HANYA sebagai batas atas eksklusif
+    (`< '2026-01-01'`) dibuang dari gema — itu penanda "sampai sebelum 2026",
+    bukan periode data 2026.
     """
     try:
-        return sorted(set(re.findall(r"\b(20\d{2})\b", sql or "")))
+        # Tahun dibaca dari SQL apa adanya (periode bisa hidup di literal
+        # tanggal, mis. `tanggal >= '2025-01-01'`), lalu tahun yang HANYA
+        # muncul sebagai batas atas eksklusif dibuang oleh filter di bawah.
+        tahun = sorted(set(re.findall(r"\b(20\d{2})\b", sql or "")))
+        eksklusif = _tahun_batas_atas_eksklusif(sql or "")
+        if not eksklusif:
+            return tahun
+        tahun_disebut = set(re.findall(r"\b(20\d{2})\b", pertanyaan or ""))
+        sisa = []
+        for t in tahun:
+            batas = eksklusif.get(t)
+            # Tahun batas atas eksklusif dipertahankan HANYA bila user menyebut
+            # tahun itu secara eksplisit (mis. "data sampai sebelum 2026").
+            if batas is not None and t not in tahun_disebut:
+                continue
+            sisa.append(t)
+        return sisa
     except Exception:
         return []
 
 
+_POLA_ORDER_BY = re.compile(r"\border\s+by\s+(.+?)(?=\blimit\b|\boffset\b|\bfetch\b|$)",
+                            re.IGNORECASE | re.DOTALL)
+_POLA_LIMIT = re.compile(r"\blimit\s+(\d+)", re.IGNORECASE)
+_POLA_WHERE = re.compile(r"\bwhere\b(.*?)(?=\bgroup\s+by\b|\border\s+by\b|\blimit\b|$)",
+                         re.IGNORECASE | re.DOTALL)
+
+
+def _arah_urut(order_by: str) -> str:
+    """'ASC'/'DESC' dari klausa ORDER BY (default ASC bila tak ditulis)."""
+    return "DESC" if re.search(r"\bdesc\b", order_by or "", re.IGNORECASE) else "ASC"
+
+
+def _klausa_sql(sql: str) -> dict:
+    """Potongan klausa SQL yang dibandingkan antar-turn (MEDIUM-4/T-13 Item 3)."""
+    s = re.sub(r"--[^\n]*", " ", sql or "")
+    m_order = _POLA_ORDER_BY.search(s)
+    order = re.sub(r"\s+", " ", m_order.group(1)).strip().rstrip(";").strip() if m_order else ""
+    m_limit = _POLA_LIMIT.search(s)
+    m_where = _POLA_WHERE.search(s)
+    return {
+        "order_by": order,
+        "arah": _arah_urut(order),
+        "limit": m_limit.group(1) if m_limit else "",
+        "where": m_where.group(1) if m_where else "",
+    }
+
+
+def _kondisi_where(where: str) -> list[str]:
+    """Pecah klausa WHERE menjadi kondisi individual (AND/OR level atas)."""
+    kondisi, buf, depth = [], [], 0
+    token = re.split(r"(\s+and\s+|\s+or\s+)", " " + (where or "") + " ", flags=re.IGNORECASE)
+    for bagian in token:
+        if re.fullmatch(r"\s+(and|or)\s+", bagian or "", re.IGNORECASE) and depth == 0:
+            teks = " ".join("".join(buf).split()).strip()
+            if teks:
+                kondisi.append(teks)
+            buf = []
+            continue
+        buf.append(bagian or "")
+        depth += bagian.count("(") - bagian.count(")")
+    teks = " ".join("".join(buf).split()).strip()
+    if teks:
+        kondisi.append(teks)
+    return kondisi
+
+
+def _sebut(kondisi: str) -> str:
+    """Kondisi WHERE versi pendek untuk echo (potong 80 char)."""
+    return kondisi[:80] + ("…" if len(kondisi) > 80 else "")
+
+
+def _beda_kueri_sebelumnya(sql: str, prev: dict | None,
+                           columns: list | None = None) -> tuple[list[str], dict]:
+    """(modifikasi_diterapkan, kolom_berubah) — MEDIUM-4/T-13 Item 3 & 4.
+
+    Deteksi deterministik (tanpa LLM): bandingkan SQL turn ini vs SQL jawaban
+    sebelumnya. Item 3 meng-echo perubahan yang benar-benar ada di SQL; Item 4
+    memberi disclosure saat kolom hasil menyusut/tumbuh. Tidak ada perubahan
+    -> keduanya kosong (UI tidak menampilkan apa pun).
+    """
+    modifikasi: list[str] = []
+    kolom_berubah: dict = {}
+    if not prev or not isinstance(prev, dict):
+        return modifikasi, kolom_berubah
+    sql_prev = str(prev.get("sql") or "").strip()
+    if not sql_prev or not sql:
+        return modifikasi, kolom_berubah
+
+    baru, lama = _klausa_sql(sql), _klausa_sql(sql_prev)
+    if baru["order_by"] and baru["order_by"] != lama["order_by"]:
+        modifikasi.append(
+            "Diurutkan: %s %s (sebelumnya %s)"
+            % (baru["order_by"], baru["arah"], lama["order_by"] or "tanpa ORDER BY"))
+
+    if baru["limit"] and baru["limit"] != lama["limit"]:
+        modifikasi.append(
+            "Dibatasi: LIMIT %s%s"
+            % (baru["limit"], " (sebelumnya LIMIT %s)" % lama["limit"] if lama["limit"] else ""))
+
+    if baru["where"] != lama["where"]:
+        k_baru, k_lama = _kondisi_where(baru["where"]), _kondisi_where(lama["where"])
+        set_baru, set_lama = set(k_baru), set(k_lama)
+        for k in k_baru:
+            if k not in set_lama:
+                modifikasi.append("Filter ditambahkan: %s" % _sebut(k))
+        for k in k_lama:
+            if k not in set_baru:
+                modifikasi.append("Filter dihapus: %s" % _sebut(k))
+
+    if isinstance(columns, (list, tuple)) and columns:
+        kolom_baru = {str(c).strip() for c in columns if str(c or "").strip()}
+        kolom_lama_list = prev.get("columns")
+        kolom_lama = {str(c).strip() for c in kolom_lama_list
+                      if str(c or "").strip()} if isinstance(kolom_lama_list, (list, tuple)) else set()
+        if kolom_lama:
+            hilang = sorted(kolom_lama - kolom_baru)
+            muncul = sorted(kolom_baru - kolom_lama)
+            if hilang:
+                modifikasi.append("Kolom dihapus: %s" % ", ".join(hilang))
+            if muncul:
+                modifikasi.append("Kolom ditambahkan: %s" % ", ".join(muncul))
+            kolom_berubah = {"hilang": hilang, "baru": muncul}
+            if hilang:
+                kolom_berubah["peringatan"] = (
+                    "%d kolom hilang dari jawaban sebelumnya: %s"
+                    % (len(hilang), ", ".join(hilang)))
+    return modifikasi, kolom_berubah
+
+
+async def _sql_jawaban_sebelumnya(core_pool, conversation_id: int | None) -> dict | None:
+    """SQL + columns dari jawaban assistant terakhir yang benar-benar ber-SQL."""
+    if not conversation_id or core_pool is None:
+        return None
+    try:
+        getter = getattr(core_pool, "fetchrow", None)
+        if getter is None:
+            return None
+        row = await getter(
+            "SELECT content FROM messages WHERE conversation_id = $1 AND role = 'assistant' "
+            "ORDER BY id DESC LIMIT 1",
+            conversation_id)
+        if not row:
+            return None
+        data = json.loads(row["content"] or "")
+        sql_prev = str(data.get("sql") or "").strip()
+        if not sql_prev:
+            return None
+        return {"sql": sql_prev, "columns": data.get("columns")}
+    except Exception as e:
+        logger.debug("Gagal ambil SQL jawaban sebelumnya: %s", e)
+        return None
+
+
 async def konteks_presentasi(core_pool, question: str, sql: str = "",
-                             comparison_meta: dict | None = None) -> dict:
-    """Bangun {gema_filter, catatan_rumus} untuk kartu jawaban.
+                             comparison_meta: dict | None = None,
+                             conversation_id: int | None = None,
+                             columns: list | None = None) -> dict:
+    """Bangun {gema_filter, catatan_rumus, modifikasi_diterapkan, kolom_berubah} untuk kartu jawaban.
 
     - gema_filter: periode & cabang yang terbaca dari SQL final (atau
       comparison_meta.periods), BUKAN dari pertanyaan. Bila periode tak dapat
@@ -4187,10 +4456,13 @@ async def konteks_presentasi(core_pool, question: str, sql: str = "",
       disembunyikan (hanya "cabang ...") — lebih baik senyap daripada menyesatkan.
     - catatan_rumus: ≤2 definisi KB (sumber dashboard-excel) yang tabelnya
       dipakai SQL final — footnote anti-karang.
-    Murni observasi (SELECT 1x ringan + regex); gagal -> default aman.
+    - modifikasi_diterapkan / kolom_berubah: MEDIUM-4 (T-13) Item 3 & 4 —
+      echo perubahan SQL vs jawaban sebelumnya + disclosure column drift.
+      Hanya diisi bila `conversation_id` diberikan (jalur refine multi-turn).
+    Murni observasi (SELECT ringan + regex); gagal -> default aman.
     """
     q = (question or "")
-    tahun = _periode_dari_sql(sql)
+    tahun = _periode_dari_sql(sql, q)
     if not tahun and isinstance(comparison_meta, dict):
         meta_periods = comparison_meta.get("periods")
         if isinstance(meta_periods, (list, tuple)):
@@ -4204,6 +4476,13 @@ async def konteks_presentasi(core_pool, question: str, sql: str = "",
         gema = "cabang %s" % cabang
     else:
         gema = "semua periode · cabang %s" % cabang
+    modifikasi: list[str] = []
+    kolom_berubah: dict = {}
+    try:
+        prev = await _sql_jawaban_sebelumnya(core_pool, conversation_id)
+        modifikasi, kolom_berubah = _beda_kueri_sebelumnya(sql, prev, columns)
+    except Exception as e:
+        logger.debug("Gagal hitung modifikasi presentasi: %s", e)
     rumus = []
     try:
         sql_bawah = (sql or "").lower()
@@ -4231,7 +4510,12 @@ async def konteks_presentasi(core_pool, question: str, sql: str = "",
             rumus = bersih
     except Exception as e:
         logger.warning("konteks_presentasi gagal: %s", e)
-    return {"gema_filter": gema, "catatan_rumus": rumus}
+    hasil = {"gema_filter": gema, "catatan_rumus": rumus}
+    if modifikasi:
+        hasil["modifikasi_diterapkan"] = modifikasi
+    if kolom_berubah:
+        hasil["kolom_berubah"] = kolom_berubah
+    return hasil
 
 
 _LINII_DIKELUARKAN = (
@@ -5341,7 +5625,8 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
             is_comp = bool(comp_info)
 
             konteks = await konteks_presentasi(
-                core_pool, question, sql, comparison_meta=comp_info)
+                core_pool, question, sql, comparison_meta=comp_info,
+                conversation_id=conversation_id, columns=columns)
 
             # Ambil metrik induk jika kueri saat ini adalah DRILL_DOWN murni dari turn sebelumnya
             parent_metrics = await _ekstrak_parent_canonical_metrics(core_pool, conversation_id, question)
@@ -5402,6 +5687,13 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
                 "part", "sparepart", "suku cadang"
             ])
         )
+        # MEDIUM-4 (T-13) Item 6: permintaan MODIFIKASI eliptikal ("diurutkan
+        # berdasarkan tanggal", "tambahkan filter ...", "kecuali ...",
+        # "batasi 10 baris") bergantung penuh pada kueri turn sebelumnya —
+        # dilarang masuk sql_memory global (bocor ke sesi/user lain sebagai
+        # pertanyaan mandiri yang tidak bermakna).
+        if not is_elliptical and _is_permintaan_modifikasi_eliptikal(question, inherited_topic):
+            is_elliptical = True
         is_conversational_or_meta = (
             response.get("is_conversational_text")
             or response.get("source") == "conversational"
