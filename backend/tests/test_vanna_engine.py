@@ -125,6 +125,40 @@ def test_susun_prompt_vanna():
     assert "Table untt_pembelian" in p
     assert "berapa pembelian?" in p
 
+
+def test_prompt_template_memuat_kontrak():
+    """HIGH-5/T-3: prompt Vanna memuat kontrak SQL dilarang + filter wajib."""
+    p = susun_prompt_vanna("data servis berkala 5.000 KM 2024", "table srvt_wo")
+    assert "DILARANG" in p
+    assert "REGEXP_LIKE" in p
+    assert "ILIKE" in p
+    assert "batal=false" in p
+    # Generalisasi panduan KM: SEMUA kelipatan, dengan/tanpa titik & akhiran K.
+    assert "5.000" in p and "10.000" in p and "40.000" in p and "120.000" in p
+    assert "20K" in p and "20000" in p
+
+
+def test_repair_hint_per_gate():
+    """HIGH-5/T-3: prompt self-repair memuat hint spesifik per gate verifier."""
+    from app.services.vanna_engine import susun_prompt_perbaikan
+
+    p_profil = susun_prompt_perbaikan(
+        "SELECT * FROM x WHERE y ~ 'z'",
+        "verifier menolak (gate profil): "
+        "konstruksi di luar profil (v2): RegexpLike")
+    assert "ILIKE" in p_profil
+    assert "REGEXP_LIKE" in p_profil
+
+    p_budget = susun_prompt_perbaikan(
+        "WITH a AS (SELECT 1), b AS (SELECT 2) SELECT * FROM a, b",
+        "verifier menolak (gate budget): kedalaman AST 33 melebihi budget 18")
+    assert "RATAKAN CTE" in p_budget
+
+    p_whitelist = susun_prompt_perbaikan(
+        "SELECT dk.tipe FROM x",
+        "verifier menolak (gate whitelist): kolom 'dk.tipe' tidak ada")
+    assert "NAMA KOLOM" in p_whitelist
+
 def test_format_ringkasan_otomatis():
     assert _format_ringkasan_otomatis([], []) == "Tidak ada data yang ditemukan untuk kueri ini."
     assert "Perbandingan per tahun" in _format_ringkasan_otomatis(

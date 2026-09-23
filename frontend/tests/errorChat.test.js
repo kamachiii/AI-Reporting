@@ -1,0 +1,55 @@
+/**
+ * Regresi HIGH-5 (T-2): pesan error verifier 422 harus humanized.
+ *
+ * Dijalankan dengan test runner bawaan Node (tanpa dependency baru):
+ *   cd frontend && npm test
+ *
+ * Catatan: bubble render ada di UserWorkspace.jsx (JSX) sehingga tidak diimpor
+ * node --test; yang diuji adalah kontrak data yang dirender bubble tersebut
+ * (pesan humanized + debug_detail untuk tombol "Detail Teknis").
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { pesanErrorChat, debugVerifierChat } from '../src/utils/errorChat.js';
+
+const detailHumanis = {
+  message: "Sistem belum bisa memakai pencocokan pola lanjutan. Coba: 'data servis berkala 5.000 KM 2024'.",
+  debug_detail: { gate: 'profil', reason: 'konstruksi di luar profil (v2): RegexpLike' },
+  gate: 'profil',
+  reason: 'konstruksi di luar profil (v2): RegexpLike',
+};
+
+const err422 = { response: { status: 422, data: { detail: detailHumanis } } };
+
+test('T-2: 422 menampilkan pesan humanized, bukan gate/reason mentah', () => {
+  const teks = pesanErrorChat(err422);
+  assert.match(teks, /pencocokan pola lanjutan/);
+  assert.match(teks, /5\.000 KM 2024/);
+  assert.doesNotMatch(teks, /RegexpLike/);
+  assert.doesNotMatch(teks, /konstruksi di luar profil/);
+  assert.doesNotMatch(teks, /profil:/);
+});
+
+test('T-2: debug_detail tetap tersedia untuk tombol Detail Teknis', () => {
+  const dbg = debugVerifierChat(err422);
+  assert.deepEqual(dbg, {
+    gate: 'profil',
+    reason: 'konstruksi di luar profil (v2): RegexpLike',
+  });
+});
+
+test('T-2: 422 tanpa message (payload lama) tidak membocorkan gate/reason', () => {
+  const err = {
+    response: {
+      status: 422,
+      data: { detail: { gate: 'budget', reason: 'kedalaman AST 33 melebihi budget 18' } },
+    },
+  };
+  const teks = pesanErrorChat(err);
+  assert.doesNotMatch(teks, /AST/);
+  assert.doesNotMatch(teks, /budget/);
+  assert.doesNotMatch(teks, /kedalaman/);
+  const dbg = debugVerifierChat(err);
+  assert.equal(dbg.gate, 'budget');
+});

@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-22 (Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-22 (HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -82,6 +82,7 @@ F6    Hardening (Statistik DB, Redis rate limit, cache, metrik)
 | **Executive Dossier Layout & Quick Operational Deck** | selesai | LIVE | Stacked Hybrid View (Grafik di atas + Tabel data di bawah, eliminasi friksi "loh grafiknya mana?"), 3-card Executive KPI Metric Banner (Total, Tren/Rata-rata, Rekor), Quick Operational Deck 1-klik di atas chat input, support 1-row smart insights; 591 test backend lolos, lint 0 error, build 0 error |
 | **Analisis Domain 7 Role & Pemetaan Riil Database 2.387 Tabel** | selesai | LIVE | Dokumentasi ANALISIS-DOMAIN-ROLE-DEALER.md memetakan kebutuhan 7 role (Direksi, Finance, Accounting, Admin Head, Sales & Service Manager) ke tabel nyata demo_otobitzcloud (14k sales, 138k WO, 927k part/labor, 104k survey, AR/AP aging, dan dokumen STNK/BPKB); 648 test lulus |
 | **Sprint-1 Security Hardening (branch `fix/sprint-1-security`)** | selesai | `9e0335c` | 14 commit logis (15 commit Git kode; LOW-5 dipecah `2975c90`+`2244809`; HEAD final `9e0335c`): CRITICAL-1 bypass verifier `/chat/export-excel`, CRITICAL-2 `/chat/train` admin-only, CRITICAL-3 intent dua-domain runtuh + tahun pembanding karangan (uji manual), HIGH-1 visibilitas SQL berbasis role, HIGH-2 security header + CSP + `redoc@2`, HIGH-3 alias kuantitas bukan Rupiah + biaya nol jujur (uji manual), MEDIUM-1/1b/1c anti-kebocoran exception, MEDIUM-3 badge periode jujur + gema dari SQL + delta dari 0 (uji manual), LOW-5 tahun dinamis backend, LOW-6 chip/tahun dinamis frontend; baseline backend 812 → 916 (+104) + runner frontend BARU `node --test` 5 test; 12 temuan ditutup (lihat §3bi) |
+| **HIGH-5 (T-2 + T-3) — humanisasi verifier + prompt contract** | selesai | (lihat git log) | T-2: 422 verifier humanized (`message` awam + `debug_detail{gate,reason}`) di REST & SSE serta UI user (`errorChat.js`, tombol "Detail Teknis"); T-3: blok "KONSTRUKSI SQL YANG DILARANG" + generalisasi KM di `susun_prompt_vanna`, hint repair per-gate + repair maks 2x; backend 926 -> 929 (+3), frontend 5 -> 8 test `node --test` (lihat §3bj) |
 
 
 ## 3. Detail F2.0 (yang baru selesai) — penting untuk lanjutan
@@ -2418,6 +2419,59 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   - `npm run build`: exit code 0 (bundle `index-*.js` 1.192,15 kB / gzip 335,04 kB — lihat LOW-1).
   - Branch `fix/sprint-1-security`, HEAD final `9e0335c` (14 commit logis kode: `fd14656` … `9e0335c`).
   - Commit dokumentasi parsial sebelumnya: `eae49e7` dan `7f4567b` — digantikan section ini.
+
+### 3bj. HIGH-5 (T-2 + T-3): Humanisasi Pesan Error Verifier + Prompt Contract SQL + Repair Hint Per-Gate (2026-09-22)
+
+Temuan: user awam menerima jargon verifier 3 lapis (gate+reason+AST) dan LLM
+mengulang konstruksi yang sudah ditolak verifier (REGEXP_LIKE/SIMILAR TO/HAVING),
+sementara repair hanya 1x dengan hint terbatas.
+
+**T-2 — humanisasi pesan 422 (user-facing):**
+- `backend/app/routers/chat.py`: peta `_PETA_PESAN_VERIFIER` (gate + marker reason
+  -> pesan awam + saran konkret) + fallback; `_detail_verifier_422` mengembalikan
+  `message` (humanized) dan `debug_detail {gate, reason}`. Field lama `gate`/`reason`
+  dipertahankan demi kompatibilitas klien. Dipakai di `/chat/query` (REST),
+  `/chat/query-stream` (SSE), dan `/chat/export-excel`.
+- `frontend/src/utils/errorChat.js` (BARU, murni tanpa React): `pesanErrorChat` kini
+  merender `detail.message` humanized — TIDAK menyusun ulang dari gate/reason mentah;
+  `debugVerifierChat` mengekstrak `debug_detail`.
+- `frontend/src/components/User/UserWorkspace.jsx`: hapus salinan lokal `pesanErrorChat`,
+  pakai util; pesan error menyimpan `debugDetail`; tombol "Detail Teknis"
+  menampilkan/menyembunyikan JSON gate/reason (admin/dukungan) — user biasa tidak
+  pernah melihat jargon mentah.
+
+**T-3 — prompt contract + repair hint (backend):**
+- `susun_prompt_vanna`: item "KONTRUKSI SQL YANG DILARANG" (regex `~ ~* !~`,
+  REGEXP_LIKE, SIMILAR TO; HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE;
+  multi-statement) + "YANG DIIZINKAN" (ILIKE/LIKE/NOT ILIKE, COALESCE, FILTER,
+  CASE WHEN) + filter wajib batal/retur. Panduan KM digeneralisasi ke SEMUA kelipatan
+  (5.000/10.000/20.000/40.000/120.000; dengan/tanpa titik & akhiran K).
+  Blok filter batal/retur bersifat role-aware (`tabel_diizinkan`) agar nama tabel
+  terlarang tidak bocor ke prompt user ber-role (menjaga `test_role_wiring`).
+- `_susun_hint_perbaikan` + `susun_prompt_perbaikan` (BARU, level modul): hint
+  per-gate verifier — profil/RegexpLike->ILIKE, budget->RATAKAN CTE, whitelist->cek
+  nama kolom, plus hint runtime lama.
+- `_perbaiki_otomatis` dipanggil dalam loop `range(2)` (repair maks 2x, naik dari 1x)
+  untuk jalur SqlGuardError maupun exception runtime.
+
+**Test regresi:** `test_galat_verifier_422_pesan_humanized`,
+`test_prompt_template_memuat_kontrak`, `test_repair_hint_per_gate`
+(+ penyesuaian `test_export_critical1_regression` ke kontrak baru), dan
+`frontend/tests/errorChat.test.js` (3 test).
+
+**Hasil verifikasi (2026-09-22):**
+- `pytest tests/ -q`: **929 passed** (0 gagal; 926 sebelum perubahan + 3 test baru).
+- `python -m compileall app`: exit 0.
+- `npm test`: **8 passed, 0 fail** (5 lama + 3 baru).
+- `npm run lint`: exit 0 (0 error; 11 warning pre-existing; file ubahan 0 warning).
+- `npm run build`: exit 0.
+
+**Belum diuji / catatan:**
+- Render JSX `UserWorkspace` tidak diuji lewat `node --test` (tidak ada vitest/JSX
+  runner); yang diuji kontrak data pada `errorChat.js` — paritas catatan LOW-7.
+  Pengujian visual tombol "Detail Teknis" masih manual.
+- Hint repair tidak diuji lewat LLM nyata (hanya kontrak string prompt).
+- HIGH-4 (`totalestimasibiaya`), T-4/T-5/T-6 tetap tidak disentuh.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 

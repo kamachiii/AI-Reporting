@@ -68,3 +68,40 @@ def test_galat_verifier_422_tanpa_gate_tetap_422(client_user):
     assert exc.status_code == 422
     assert exc.detail["gate"] is None
     assert "bentuk aneh" in exc.detail["reason"]
+
+
+def test_galat_verifier_422_pesan_humanized(client_user):
+    """HIGH-5/T-2: user awam tidak boleh melihat jargon gate/reason 3 lapis."""
+    from app.routers.chat import _galat_verifier_422, _pesan_verifier_humanis
+
+    exc = _galat_verifier_422(SqlGuardError(
+        "verifier menolak (gate profil): "
+        "konstruksi di luar profil (v2): RegexpLike"))
+    assert exc.status_code == 422
+    pesan = exc.detail["message"]
+    # Jargon teknis TIDAK boleh muncul di pesan user.
+    assert "RegexpLike" not in pesan
+    assert "konstruksi di luar profil" not in pesan
+    # Saran konkret justru wajib ada.
+    assert "pencocokan pola lanjutan" in pesan
+    assert "5.000 KM" in pesan
+    # Gate/reason mentah hanya lewat debug_detail (admin panel / Detail Teknis).
+    assert exc.detail["debug_detail"]["gate"] == "profil"
+    assert "RegexpLike" in exc.detail["debug_detail"]["reason"]
+
+    # Whitelist + kolom -> saran metrik lain, tanpa nama kolom mentah.
+    p_kolom = _pesan_verifier_humanis(
+        "whitelist", "kolom 'dk.tipe' tidak ada di tabel yang diizinkan")
+    assert "dk.tipe" not in p_kolom
+    assert "penjualan unit" in p_kolom
+
+    # Budget + AST -> saran memecah pertanyaan, tanpa istilah AST.
+    p_budget = _pesan_verifier_humanis(
+        "budget", "kedalaman AST 33 melebihi budget 18")
+    assert "AST" not in p_budget
+    assert "pecah" in p_budget
+
+    # Default fallback untuk kasus lain (tetap pesan awam).
+    p_default = _pesan_verifier_humanis("bentuk", "Multi-statement tidak diizinkan")
+    assert p_default
+    assert "Multi-statement" not in p_default

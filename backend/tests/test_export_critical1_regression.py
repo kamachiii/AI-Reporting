@@ -172,7 +172,13 @@ def test_export_menolak_sql_pg_shadow_dengan_pesan_whitelist(client_user,
 
     assert resp.status_code == 422
     detail = resp.json()["detail"]
-    assert detail["message"] == "Query tidak lolos verifikasi keamanan"
+    # HIGH-5/T-2: pesan user humanized (tanpa jargon verifier); jargon asli
+    # tetap tersedia untuk admin lewat debug_detail.
+    assert detail["message"]
+    assert "pg_shadow" not in detail["message"]
+    assert detail["debug_detail"]["gate"] == "whitelist"
+    assert "pg_shadow" in detail["debug_detail"]["reason"]
+    # Kompatibilitas field lama.
     assert detail["gate"] == "whitelist"
     assert "pg_shadow" in detail["reason"]
 

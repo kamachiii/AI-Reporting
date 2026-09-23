@@ -189,7 +189,7 @@ async def _eksekusi_vanna_terverifikasi(pool_tenant, sql: str, sc: dict,
     fanout) TIDAK lewat sini — dibentuk kode tepercaya dan dieksekusi jalur
     AST-only seperti semula (provenance-based trust boundary).
     Verdict deterministik gagal -> SqlGuardError (fail-closed; pemanggil
-    single-query boleh 1x self-repair, fanout gagal per-tab). Transient
+    single-query boleh repair maks 2x, fanout gagal per-tab). Transient
     (timeout/executor/asyncpg) -> propagasi ke pemanggil apa adanya.
     """
     anggaran = {"kedalaman_ast": 18}
@@ -304,6 +304,7 @@ def susun_prompt_vanna(
     context: str,
     inherited_topic: str | None = None,
     conversation_history: list | str | None = None,
+    tabel_diizinkan: set[str] | None = None,
 ) -> str:
     """Susun prompt persis dengan template resmi Vanna AI dilengkapi situational awareness percakapan aktif."""
     topic_context_note = ""
@@ -330,6 +331,17 @@ def susun_prompt_vanna(
                 f"Never say 'Karena ini adalah awal percakapan' or claim lack of prior context when history is provided.\n"
             )
 
+    # HIGH-5 (T-3): blok "WAJIB filter batal/retur" hanya menyebut tabel yang
+    # ada di skema efektif role — mencegah bocornya nama tabel terlarang ke
+    # prompt user ber-role (regresi test_role_wiring).
+    baris_batal = []
+    if tabel_diizinkan is None or "untt_penjualan" in tabel_diizinkan:
+        baris_batal.append("   - untt_penjualan: batal=false AND retur=false")
+    if tabel_diizinkan is None or "srvt_wo" in tabel_diizinkan:
+        baris_batal.append("   - srvt_wo: batal=false")
+    blok_batal = ("   WAJIB filter batal/retur:\n"
+                  + "\n".join(baris_batal) + "\n") if baris_batal else ""
+
     return f"""You are a Postgres expert and AI data assistant for an operational enterprise database.
 Your response should be based on the given context and follow the response guidelines:
 {topic_context_note}{history_block}
@@ -355,10 +367,79 @@ Your response should be based on the given context and follow the response guide
    - Always take the Active Multi-turn Conversation History into account.
    - Never claim you have no memory or that this is the beginning of the conversation when history is present.
    - Address the user's intent with full situational awareness of previous numbers and data on screen.
-4. CRITICAL AUTOMOTIVE MAINTENANCE FILTERING:
-   - When filtering for kilometer-based periodic maintenance (e.g. 20.000 KM / 20K service), NEVER use loose '%20K%' alone because it will erroneously match '120K' and '220K'.
-   - Always explicitly exclude them: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
-"""
+4. CRITICAL AUTOMOTIVE MAINTENANCE FILTERING (SEMUA kelipatan KM):
+   - Berlaku untuk SEMUA kelipatan servis berkala: 5.000, 10.000, 20.000, 40.000, 120.000 — dengan/tanpa titik dan dengan/tanpa akhiran K (mis. '20.000', '20000', '20K').
+   - JANGAN pakai pola longgar '%20K%' sendirian karena ikut mencocokkan '120K'/'220K'.
+   - Cocokkan varian yang aman dengan ILIKE lalu KECUALIKAN varian lebih besar. Contoh 20.000 KM: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%' OR nama_tasklist ILIKE '% 20000%' OR nama_tasklist ILIKE '20000%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
+5. KONTRUKSI SQL YANG DILARANG (PASTI ditolak verifier keamanan — JANGAN pernah dipakai):
+   - Regex: ~, ~*, !~, REGEXP_LIKE, SIMILAR TO
+   - HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE
+   - Multi-statement (pemisah ';')
+   YANG DIIZINKAN untuk string matching:
+   - ILIKE / LIKE + NOT ILIKE (untuk KM: nama_tasklist ILIKE '% 5.000%' OR nama_tasklist ILIKE '% 5K%')
+   - COALESCE, FILTER, CASE WHEN
+{blok_batal}"""
+
+
+# HIGH-5 (T-3): hint repair per-gate verifier, dijaga di level modul agar
+# kontraknya bisa diuji tanpa memanggil LLM (self-repair maksimal 2x).
+def _susun_hint_perbaikan(galat) -> str:
+    """Hint tambahan untuk prompt repair, dipetakan per gate verifier.
+
+    `galat` = SqlGuardError (penolakan verifier) atau exception runtime
+    PostgreSQL. Mengembalikan string (boleh kosong).
+    """
+    teks = str(galat)
+    rendah = teks.lower()
+    hint = ""
+    m = re.search(r"gate\s+([^)]+)\)", teks)
+    gate = m.group(1).strip().lower() if m else None
+
+    if gate == "profil":
+        if "regexp" in rendah or "similar" in rendah:
+            hint += ("\n- CRITICAL (gerbang profil): REGEXP_LIKE / SIMILAR TO / "
+                     "operator ~ DILARANG verifier. Ganti dengan ILIKE/LIKE + "
+                     "NOT ILIKE, mis. nama_tasklist ILIKE '% 5.000%' OR "
+                     "nama_tasklist ILIKE '% 5K%'.")
+        else:
+            hint += ("\n- CRITICAL (gerbang profil): ada konstruksi di luar profil "
+                     "v2. Pakai HANYA SELECT/JOIN/WHERE/GROUP BY/LIMIT; tanpa "
+                     "HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE.")
+    if gate == "budget":
+        hint += ("\n- CRITICAL (gerbang budget): kueri terlalu kompleks. RATAKAN CTE "
+                 "(gabungkan CTE berantai jadi satu, kurangi jumlah CTE/join/UNION "
+                 "dan kedalaman subquery bersarang).")
+    if gate == "whitelist":
+        hint += ("\n- CRITICAL (gerbang whitelist): ada tabel/kolom yang tidak "
+                 "tersedia. CEK NAMA KOLOM persis dari konteks skema di atas; "
+                 "jangan mengarang nama kolom.")
+
+    # Hint runtime lama tetap dipertahankan (paritas perilaku).
+    if "having" in rendah:
+        hint += ("\n- CRITICAL: Do NOT use the HAVING clause (rejected by security verifier). Wrap your GROUP BY in a subquery: SELECT * FROM (SELECT ... GROUP BY ...) sub WHERE <aggregate_column> > <val>.")
+    if "exists" in rendah:
+        hint += ("\n- CRITICAL: Do NOT use EXISTS subqueries (rejected by verifier). Use explicit JOIN instead.")
+    if "explain" in rendah and "cost" in rendah:
+        hint += ("\n- CRITICAL: The query exceeded execution cost budget. Do NOT use complex views like 'vw_inventorystockunit'. Use physical base tables like 'untt_datakendaraan' or 'srvt_wo'.")
+    return hint
+
+
+def susun_prompt_perbaikan(sql_rusak: str, galat) -> str:
+    """Prompt self-repair SQL (HIGH-5/T-3): kontrak SQL + hint per-gate."""
+    extra_hint = _susun_hint_perbaikan(galat)
+    return f"""You previously generated this SQL:
+```sql
+{sql_rusak}
+```
+When executed on PostgreSQL, it produced the following error:
+{galat}
+{extra_hint}
+Please fix the query. Note:
+- Use physical tables like untt_penjualan (with column 'tanggal', 'hjakhir', 'batal') or untt_pembelian if views lack the required date columns.
+- Ensure all referenced columns exist in the table.
+- STRING MATCHING: only ILIKE / LIKE (+ NOT ILIKE). REGEXP_LIKE, SIMILAR TO and ~ are DILARANG verifier.
+- WAJIB filter batal/retur: untt_penjualan batal=false AND retur=false; srvt_wo batal=false.
+Return ONLY the corrected SQL query in ```sql ... ``` code block."""
 
 
 def ekstrak_sql(llm_output: str) -> str:
@@ -4656,6 +4737,10 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     context_text,
                     inherited_topic=inherited_topic,
                     conversation_history=history_msgs,
+                    # HIGH-5/T-3: filter per-tabel demi role (cegah bocor DDL).
+                    tabel_diizinkan=(
+                        set((sc_vanna.get("tables") or {}).keys())
+                        if dibatasi_vanna else None),
                 )
                 
                 # 3. Panggil LLM (Hanya 1 Panggilan Tunggal!)
@@ -4774,7 +4859,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
             await _lapor(lapor, "status", tahap="query",
                          pesan="Menjalankan query…")
             # 5. Eksekusi ke Database Tenant (Fase B: gerbang penuh utk SQL LLM
-            #    + 1x Auto Self-Repair; builder internal = kode tepercaya,
+            #    + Auto Self-Repair maks 2x; builder internal = kode tepercaya,
             #    jalur AST-only seperti semula)
             is_sql_internal = bool(sql_revenue or deterministic_comp_sql)
             pool_tenant = await tenant_pool_manager.get_pool(tenant)
@@ -4808,28 +4893,11 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     return cols, rws, len(recs) > 500
 
             async def _perbaiki_otomatis(sql_rusak, galat):
-                """1x self-repair LLM; mengembalikan SQL baru atau raise galat."""
+                """Satu percobaan self-repair LLM; mengembalikan SQL baru atau
+                raise galat. Pemanggil memberi kesempatan maksimal 2x
+                (HIGH-5/T-3)."""
                 logger.warning("Vanna SQL gagal (%s), auto-repair...", galat)
-                extra_hint = ""
-                err_str = str(galat).lower()
-                if "having" in err_str:
-                    extra_hint += "\n- CRITICAL: Do NOT use the HAVING clause (rejected by security verifier). Wrap your GROUP BY in a subquery: SELECT * FROM (SELECT ... GROUP BY ...) sub WHERE <aggregate_column> > <val>."
-                if "exists" in err_str:
-                    extra_hint += "\n- CRITICAL: Do NOT use EXISTS subqueries (rejected by verifier). Use explicit JOIN instead."
-                if "explain" in err_str and "cost" in err_str:
-                    extra_hint += "\n- CRITICAL: The query exceeded execution cost budget. Do NOT use complex views like 'vw_inventorystockunit'. Use physical base tables like 'untt_datakendaraan' or 'srvt_wo'."
-
-                repair_prompt = f"""You previously generated this SQL:
-```sql
-{sql_rusak}
-```
-When executed on PostgreSQL, it produced the following error:
-{galat}
-{extra_hint}
-Please fix the query. Note:
-- Use physical tables like untt_penjualan (with column 'tanggal', 'hjakhir', 'batal') or untt_pembelian if views lack the required date columns.
-- Ensure all referenced columns exist in the table.
-Return ONLY the corrected SQL query in ```sql ... ``` code block."""
+                repair_prompt = susun_prompt_perbaikan(sql_rusak, galat)
                 raw_repair = await panggil_fn(system_msg, repair_prompt, ai_config)
                 repaired_sql = ekstrak_sql(raw_repair)
                 if (repaired_sql.lower().startswith("select")
@@ -4844,19 +4912,37 @@ Return ONLY the corrected SQL query in ```sql ... ``` code block."""
                     # SQL builder internal tak boleh gagal validasi: bug kode.
                     logger.warning("AST SQL Guard memblokir kueri internal: %s", sge)
                     raise
-                # SQL LLM ditolak verifier -> 1x repair (fleksibilitas: tolak
-                # bukan vonis mati), gagal lagi -> raise.
-                sql = await _perbaiki_otomatis(sql, sge)
-                columns, rows, truncated = await _eksekusi_tunggal(sql)
+                # HIGH-5/T-3: SQL LLM ditolak verifier -> repair maks 2x
+                # (fleksibilitas: tolak bukan vonis mati), gagal lagi -> raise.
+                galat_repair = sge
+                for _ in range(2):
+                    sql = await _perbaiki_otomatis(sql, galat_repair)
+                    try:
+                        columns, rows, truncated = await _eksekusi_tunggal(sql)
+                        break
+                    except SqlGuardError as sge2:
+                        galat_repair = sge2
+                else:
+                    raise galat_repair
             except Exception as sql_err:
                 err_msg = str(sql_err).lower()
                 if "timeout" in err_msg or "canceling statement" in err_msg:
                     raise TimeoutError("Kueri membutuhkan waktu kalkulasi terlalu lama (>15 detik). Silakan persempit filter atau rentang waktu kueri Anda.")
 
-                sql = await _perbaiki_otomatis(sql, sql_err)
-                try:
-                    columns, rows, truncated = await _eksekusi_tunggal(sql)
-                except Exception:
+                # HIGH-5/T-3: runtime error -> repair maks 2x; bila tetap gagal,
+                # galat asli dipertahankan (paritas perilaku lama).
+                galat_repair = sql_err
+                for _ in range(2):
+                    sql = await _perbaiki_otomatis(sql, galat_repair)
+                    try:
+                        columns, rows, truncated = await _eksekusi_tunggal(sql)
+                        break
+                    except Exception as e2:
+                        if ("timeout" in str(e2).lower()
+                                or "canceling statement" in str(e2).lower()):
+                            raise TimeoutError("Kueri membutuhkan waktu kalkulasi terlalu lama (>15 detik). Silakan persempit filter atau rentang waktu kueri Anda.")
+                        galat_repair = e2
+                else:
                     raise sql_err
 
             durasi_ms = int((time.monotonic() - t0) * 1000)

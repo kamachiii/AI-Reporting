@@ -14,6 +14,7 @@ import ClarificationCard from './ClarificationCard';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import DashboardTab from './Dashboard/DashboardTab';
 import { api } from '../../services/api';
+import { pesanErrorChat, debugVerifierChat } from '../../utils/errorChat';
 
 // Cabang aktif = penugasan PERTAMA user (App.jsx: user.allowed_branches =
 // list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
@@ -96,51 +97,6 @@ const nextMessageId = () => {
 };
 
 /**
- * Pesan error API -> kalimat Indonesia ramah per kode (bentuk detail sesuai
- * routers/chat.py: string untuk sebagian besar kode; OBJEK {message, gate,
- * reason} khusus 422 dari VerifierDitolak).
- */
-function pesanErrorChat(error) {
-  const status = error?.response?.status;
-  const detail = error?.response?.data?.detail;
-  if (!status) {
-    return 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.';
-  }
-  if (status === 422) {
-    let sebab = 'verifikasi gagal';
-    if (Array.isArray(detail)) {
-      sebab = detail.map((d) => d.msg || d.reason || JSON.stringify(d)).join(', ');
-    } else if (detail && typeof detail === 'object') {
-      sebab = `${detail.gate ?? '-'}: ${detail.reason ?? detail.message ?? '-'}`;
-    } else if (typeof detail === 'string') {
-      sebab = detail;
-    }
-    return `Pertanyaan ini tidak dapat dijawab otomatis (${sebab}). `
-      + 'Coba ubah kalimat pertanyaan.';
-  }
-  if (status === 502) {
-    return 'AI gagal menyusun rencana — coba ulangi atau ubah kalimat pertanyaan.';
-  }
-  if (status === 503) {
-    if (typeof detail === 'string' && detail.includes('Database tenant')) {
-      return 'Database cabang sedang tidak tersedia — coba lagi nanti.';
-    }
-    return 'AI belum dikonfigurasi — hubungi admin.';
-  }
-  if (status === 504) return 'Query terlalu lama — persempit pertanyaan.';
-  if (status === 429) {
-    return typeof detail === 'string' ? detail : 'Terlalu sering, tunggu sebentar.';
-  }
-  if (status === 403) {
-    return typeof detail === 'string' ? detail : 'Anda tidak punya akses ke cabang ini.';
-  }
-  if (status === 409) {
-    return typeof detail === 'string' ? detail : 'Cabang belum siap — hubungi administrator.';
-  }
-  return 'Maaf, terjadi kesalahan saat memproses pertanyaan. Silakan coba lagi.';
-}
-
-/**
  * Pesan riwayat dari GET /chat/history -> bentuk pesan UI.
  * Pesan assistant menyimpan objek jawaban sebagai JSON string (lihat
  * chat_pipeline.simpan_pesan) — parse gagal = tampilkan sebagai teks.
@@ -189,6 +145,8 @@ function ThinkingIndicator({ teks }) {
 function MessageBubble({
   message, branchCode, feedbackBusy, onAsk, onFeedback,
 }) {
+  // HIGH-5/T-2: panel "Detail Teknis" (gate/reason mentah) khusus verifier 422.
+  const [showDebug, setShowDebug] = useState(false);
   if (message.role === 'user') {
     return (
       <motion.div
@@ -255,6 +213,22 @@ function MessageBubble({
             )}
           </div>
           <p>{message.text}</p>
+          {message.debugDetail && (
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => setShowDebug((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-900/80 hover:text-rose-900 underline underline-offset-2 cursor-pointer transition-colors"
+              >
+                {showDebug ? 'Sembunyikan Detail Teknis' : 'Detail Teknis'}
+              </button>
+              {showDebug && (
+                <pre className="mt-1.5 overflow-x-auto rounded-md bg-rose-100/70 border border-rose-200 px-2.5 py-2 text-[10.5px] font-mono text-rose-900/90 whitespace-pre-wrap">
+                  {JSON.stringify(message.debugDetail, null, 2)}
+                </pre>
+              )}
+            </div>
+          )}
         </div>
       ) : message.answer?.source === 'clarification' || message.answer?.status === 'clarification_needed' ? (
         <div className="w-full min-w-0">
@@ -483,7 +457,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
       // Bubble error ikut masuk riwayat lokal
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
-          ? { ...m, status: 'error', text: pesanErrorChat(error) }
+          ? { ...m, status: 'error', text: pesanErrorChat(error),
+              debugDetail: debugVerifierChat(error) }
           : m
       )));
     } finally {

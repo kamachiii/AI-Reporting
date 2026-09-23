@@ -85,23 +85,70 @@ class ChatQueryRequest(BaseModel):
     conversation_id: Optional[int] = None
 
 
-def _galat_verifier_422(exc: SqlGuardError) -> HTTPException:
-    """SqlGuardError jalur vanna -> 422 {message, gate, reason}.
+# HIGH-5 (T-2): pemetaan gate + penanda reason verifier -> bahasa awam +
+# saran konkret. Gate/reason mentah TIDAK boleh dirender ke user; hanya
+# tersedia lewat debug_detail (dipakai tombol "Detail Teknis"/admin panel).
+# Urutan penting: entri pertama yang cocok menang. Marker "" = semua reason.
+_PETA_PESAN_VERIFIER: tuple[tuple[str, str, str], ...] = (
+    ("profil", "regexp",
+     "Sistem belum bisa memakai pencocokan pola lanjutan. "
+     "Coba: 'data servis berkala 5.000 KM 2024'."),
+    ("profil", "similar",
+     "Sistem belum bisa memakai pencocokan pola lanjutan. "
+     "Coba: 'data servis berkala 5.000 KM 2024'."),
+    ("whitelist", "kolom",
+     "Pertanyaan menyebut kolom yang tidak tersedia di data cabang. "
+     "Coba sebut metrik lain: 'penjualan unit' atau 'omzet servis'."),
+    ("budget", "",
+     "Pertanyaan terlalu kompleks untuk dijawab sekaligus. "
+     "Coba pecah menjadi beberapa pertanyaan yang lebih sederhana."),
+)
 
-    Format pesan "verifier menolak (gate X): Y" diurai agar frontend
-    pesanErrorChat menampilkan gate+reason (paritas VerifierDitolak Tier1),
-    bukan 500 generik (insiden: penolakan pasca-enforcement Fase B).
+_PESAN_VERIFIER_DEFAULT = (
+    "Pertanyaan ini belum bisa dijawab otomatis karena sistem keamanan "
+    "menolak cara pengambilan datanya. Coba ubah kalimat pertanyaan atau "
+    "sebut metrik lain.")
+
+
+def _pesan_verifier_humanis(gate: str | None, reason: str | None) -> str:
+    """HIGH-5 (T-2): ubah (gate, reason) teknis jadi pesan awam + saran."""
+    g = (gate or "").strip().lower()
+    r = (reason or "").lower()
+    for gate_cocok, marker, pesan in _PETA_PESAN_VERIFIER:
+        if g == gate_cocok and (not marker or marker in r):
+            return pesan
+    return _PESAN_VERIFIER_DEFAULT
+
+
+def _detail_verifier_422(gate: str | None, reason: str | None) -> dict:
+    """Detail 422: pesan humanized untuk user + debug_detail untuk admin.
+
+    `gate`/`reason` mentah tetap disertakan demi kompatibilitas klien lama,
+    tetapi UI user HANYA merender `message` (HIGH-5/T-2).
+    """
+    return {
+        "message": _pesan_verifier_humanis(gate, reason),
+        "debug_detail": {"gate": gate, "reason": reason},
+        "gate": gate,
+        "reason": reason,
+    }
+
+
+def _galat_verifier_422(exc: SqlGuardError) -> HTTPException:
+    """SqlGuardError jalur vanna -> 422 {message humanized, debug_detail}.
+
+    Format pesan "verifier menolak (gate X): Y" diurai agar UI user menerima
+    pesan awam (bukan jargon gate/reason), sementara admin bisa membuka
+    debug_detail. Bukan 500 generik (insiden: penolakan pasca-enforcement
+    Fase B).
     """
     pesan = str(exc)
     gate, reason = None, pesan
     m = re.search(r"gate\s+([^)]+)\):\s*(.*)$", pesan)
     if m:
         gate, reason = m.group(1).strip(), m.group(2).strip()
-    return HTTPException(status_code=422, detail={
-        "message": "Query tidak lolos verifikasi keamanan",
-        "gate": gate,
-        "reason": reason,
-    })
+    return HTTPException(status_code=422,
+                         detail=_detail_verifier_422(gate, reason))
 
 
 # Penanda SQL yang disembunyikan — TIDAK boleh berupa SQL valid yang bisa
@@ -226,13 +273,10 @@ async def chat_query(payload: ChatQueryRequest,
             status_code=502,
             detail="Perencana AI gagal menyusun query. Silakan coba lagi.")
     except VerifierDitolak as e:
-        # Alasan verifier diberikan apa adanya ke user (kejujuran docs v2 §4)
-        # sekaligus umpan balik merumuskan ulang pertanyaan.
-        raise HTTPException(status_code=422, detail={
-            "message": "Query tidak lolos verifikasi keamanan",
-            "gate": e.verdict.get("gate"),
-            "reason": e.verdict.get("reason"),
-        })
+        # HIGH-5/T-2: pesan awam ke user; gate/reason mentah hanya di
+        # debug_detail (dibuka admin lewat "Detail Teknis").
+        raise HTTPException(status_code=422, detail=_detail_verifier_422(
+            e.verdict.get("gate"), e.verdict.get("reason")))
     except SqlGuardError as e:
         # Jalur vanna pasca-enforcement Fase B: penolakan verifier WAJIB
         # 422 beralasan (dipakai pesanErrorChat), bukan 500 generik.
@@ -875,10 +919,10 @@ async def chat_query_stream(payload: ChatQueryRequest,
                     "jenis": "galat", "status": 502,
                     "detail": "Perencana AI gagal menyusun query. Silakan coba lagi."})
             except VerifierDitolak as e:
-                await antrean.put({"jenis": "galat", "status": 422, "detail": {
-                    "message": "Query tidak lolos verifikasi keamanan",
-                    "gate": e.verdict.get("gate"),
-                    "reason": e.verdict.get("reason")}})
+                # HIGH-5/T-2: paritas REST — pesan humanized + debug_detail.
+                await antrean.put({"jenis": "galat", "status": 422, "detail": (
+                    _detail_verifier_422(
+                        e.verdict.get("gate"), e.verdict.get("reason")))})
             except SqlGuardError as e:
                 g = _galat_verifier_422(e)
                 await antrean.put({"jenis": "galat", "status": g.status_code,
