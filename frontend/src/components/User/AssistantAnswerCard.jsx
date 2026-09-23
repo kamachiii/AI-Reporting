@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { api } from '../../services/api';
 import { hitungSmartInsights, buatRekomendasiPertanyaan } from '../../utils/smartInsights';
+import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
 import toast from 'react-hot-toast';
 
 /** Durasi ms -> teks ringkas ("320 ms" / "1,4 dtk"). */
@@ -900,6 +901,25 @@ function KpiMetricBanner({ smartInsights }) {
   );
 }
 
+/** HIGH-6 (T-6): catatan disclosure filter batal/retur, tepat di bawah ringkasan. */
+function CatatanFilterBatalRetur({ status }) {
+  const catatan = catatanFilterBatalRetur(status);
+  if (!catatan) return null;
+  const peringatan = catatan.level === 'peringatan';
+  return (
+    <p
+      className={`flex items-start gap-1.5 text-[11px] font-sans leading-relaxed ${
+        peringatan ? 'text-accent-amber' : 'text-muted'
+      }`}
+    >
+      {peringatan
+        ? <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+        : <Info size={12} className="shrink-0 mt-0.5" />}
+      <span>{catatan.teks}</span>
+    </p>
+  );
+}
+
 /** Bar konteks presentasi: gema filter + footnote rumus (P5). */
 function KonteksPresentasi({ konteks }) {
   if (!konteks) return null;
@@ -1452,6 +1472,9 @@ export default function AssistantAnswerCard({
             </div>
           </div>
         )}
+
+        {/* HIGH-6 (T-6): disclosure transparan filter batal/retur */}
+        <CatatanFilterBatalRetur status={answer.filter_batal_retur} />
 
         {/* Tombol On-Demand Explain (Mode Operasional) */}
         {answer.allow_explain && !penjelasan && (

@@ -780,6 +780,329 @@ def _kolom_total_saudaranya(nilai_kolom: dict) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# HIGH-6 (T-6): penegakan filter batal/retur + disclosure transparan.
+#
+# Akar masalah (investigasi T-6): instruksi prompt "WAJIB filter batal/retur"
+# TIDAK selalu dipatuhi LLM, sehingga angka bisnis bisa lebih tinggi dari
+# seharusnya TANPA pemberitahuan (F1 = 350 baris saat LLM patuh, H4 = 366
+# baris saat tidak patuh, H3 = 500 baris tanpa `batal=false`).
+#
+# Strategi hybrid (3 langkah, deterministik — tidak bergantung kepatuhan LLM):
+#   1. deteksi tabel transaksi yang disinggung SQL -> repair otomatis bila
+#      filternya kurang (hanya bila predikat bisa ditempel tanpa mengubah
+#      semantik scope/outer join);
+#   2. disclosure: status dibawa di payload `filter_batal_retur` dan
+#      ditampilkan sebagai catatan di bawah ringkasan (frontend);
+#   3. permintaan inklusi eksplisit user dihormati (SQL TIDAK dipaksa difilter).
+#
+# Kolom wajib diverifikasi dari introspeksi skema tenant nyata
+# (`tenants.schema_config_json`, 2.387 tabel TST_01/TST_02): keempat tabel
+# punya kolom `batal`; `retur` hanya ada di untt_penjualan + untt_pembelian
+# (keputusan owner: keduanya wajib `retur = false`), srvt_wo/srvt_faktur tidak
+# punya kolom retur.
+# ---------------------------------------------------------------------------
+FILTER_BATAL_RETUR_APPLIED = "applied"
+FILTER_BATAL_RETUR_MISSING = "missing"
+FILTER_BATAL_RETUR_USER_INCLUDE = "user_requested_include"
+
+TABEL_TRANSAKSI_WAJIB_FILTER: dict[str, tuple[str, ...]] = {
+    "untt_penjualan": ("batal", "retur"),
+    "untt_pembelian": ("batal", "retur"),
+    "srvt_wo": ("batal",),
+    "srvt_faktur": ("batal",),
+}
+
+# Step 3: frasa yang menyatakan user SENGAJA minta transaksi batal/retur ikut
+# dihitung. Sengaja HANYA frasa yang menyebut batal/retur — "semua transaksi"
+# TIDAK memicu (keputusan owner: false-positive-nya terlalu mahal).
+_KATA_BATAL_RETUR = r"(?:(?:di)?batal(?:kan)?|retur)"
+_POLA_INKLUSI_BATAL = (
+    r"(?:termasuk|sertakan|ikutkan|masukkan|hitung\s+juga)\s+"
+    r"(?:yang\s+|transaksi\s+|data\s+|semua\s+)*" + _KATA_BATAL_RETUR,
+    r"dengan\s+(?:transaksi\s+|yang\s+)?" + _KATA_BATAL_RETUR,
+    _KATA_BATAL_RETUR + r"\s+(?:juga\s+)?(?:di)?(?:hitung|ikutkan|sertakan|masuk)",
+    r"(?:tanpa|jangan)\s+(?:mem)?(?:pakai\s+)?filter\s+" + _KATA_BATAL_RETUR,
+    r"jangan\s+(?:di)?(?:kecualikan|filter|exclude)\s+"
+    r"(?:yang\s+|transaksi\s+)?" + _KATA_BATAL_RETUR,
+    r"semua\s+(?:transaksi\s+)?termasuk\s+(?:yang\s+)?" + _KATA_BATAL_RETUR,
+)
+
+# Kata kunci SQL yang TIDAK boleh dikira alias tabel saat memanen kualifikasi.
+_KATA_KUNCI_SQL = frozenset((
+    "where", "on", "join", "inner", "left", "right", "full", "outer", "cross",
+    "natural", "using", "group", "order", "by", "limit", "offset", "union",
+    "having", "and", "or", "as", "set", "select", "from", "window", "fetch",
+    "for", "returning", "distinct", "values",
+))
+
+# Token penanda BERAKHIRNYA klausa WHERE/FROM pada query terluar.
+_TOKEN_BATAS_KLAUSA = (
+    "GROUP_BY", "ORDER_BY", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT",
+    "FETCH", "FOR", "HAVING", "QUALIFY", "WINDOW", "RETURNING",
+)
+
+# Bentuk pengecualian yang diakui (= false / is false / <> true / NOT col /
+# NOT COALESCE(col, false) / COALESCE(col, false) = false).
+_POLA_EKOR_EKSKLUSI = (
+    r"^\s*=\s*(?:false|0)\b",
+    r"^\s+is\s+(?:false|not\s+true)\b",
+    r"^\s*(?:<>|!=)\s*(?:true|1)\b",
+    r"^\s*,\s*(?:false|0)\s*\)\s*(?:=\s*(?:false|0)\b|is\s+(?:false|not\s+true)\b)",
+)
+_POLA_KEPALA_EKSKLUSI = (
+    r"not\s+$",
+    r"not\s+coalesce\s*\(\s*$",
+)
+
+
+def _user_minta_inklusi_batal(question: str) -> bool:
+    """True bila user EKSPLISIT minta transaksi batal/retur ikut dihitung."""
+    q = (question or "").lower()
+    return bool(q) and any(re.search(p, q) for p in _POLA_INKLUSI_BATAL)
+
+
+def _tabel_transaksi_disinggung(sql: str) -> list[str]:
+    """Nama tabel transaksi yang direferensikan SQL (urutan kanonik)."""
+    low = (sql or "").lower()
+    return [t for t in TABEL_TRANSAKSI_WAJIB_FILTER
+            if re.search(r"(?<![a-z0-9_])" + re.escape(t) + r"(?![a-z0-9_])", low)]
+
+
+def _alias_tabel(sql: str, tabel: str) -> tuple[frozenset[str], bool]:
+    """Kualifikasi sah untuk `tabel`: nama tabel itu sendiri + alias eksplisitnya.
+
+    Returns (kualifikasi, ada_alias_eksplisit). `ada_alias_eksplisit=False`
+    berarti alias tak terbaca (mis. nama tabel dikutip) sehingga pemanggil boleh
+    menerima kualifikasi apa pun.
+    """
+    quals = {tabel}
+    ada = False
+    pola = (r"(?<![a-z0-9_])" + re.escape(tabel) + r"(?![a-z0-9_])" + r'"?'
+            r"\s+(?:as\s+)?([a-z_][a-z0-9_]*)?")
+    for m in re.finditer(pola, sql or "", re.IGNORECASE):
+        alias = (m.group(1) or "").lower()
+        if alias and alias not in _KATA_KUNCI_SQL:
+            quals.add(alias)
+            ada = True
+    return frozenset(quals), ada
+
+
+def _kolom_sudah_terfilter(sql: str, kolom: str, quals: frozenset[str],
+                           ada_alias: bool) -> bool:
+    """True bila SQL sudah mengecualikan `kolom = false` milik tabel `quals`.
+
+    Kolom milik tabel LAIN pada query ber-alias tidak dihitung (mencegah
+    `p.batal = false` dianggap memenuhi kewajiban `untt_pembelian`).
+    """
+    teks = sql or ""
+    pola = (r"(?:([a-z_][a-z0-9_]*)\.)?(?<![a-z0-9_])"
+            + re.escape(kolom) + r"(?![a-z0-9_])")
+    for m in re.finditer(pola, teks, re.IGNORECASE):
+        kual = (m.group(1) or "").lower()
+        if kual and ada_alias and kual not in quals:
+            continue
+        ekor = teks[m.end():m.end() + 40]
+        if any(re.match(p, ekor, re.IGNORECASE) for p in _POLA_EKOR_EKSKLUSI):
+            return True
+        kepala = teks[max(0, m.start() - 30):m.start()]
+        if any(re.search(p, kepala, re.IGNORECASE) for p in _POLA_KEPALA_EKSKLUSI):
+            return True
+    return False
+
+
+def _boleh_repair(sql: str, tabel_wajib: list[str]):
+    """Root AST bila SQL aman ditambahi predikat; None bila tidak aman.
+
+    Aman = satu statement SELECT tanpa CTE/UNION, setiap tabel transaksi yang
+    disinggung berada tepat sekali di scope terluar, dan tidak ada tabel
+    transaksi di sisi yang menjadi NULL pada outer join (predikat WHERE akan
+    mengubah semantik LEFT/RIGHT/FULL JOIN).
+    """
+    try:
+        statements = [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
+    except Exception:
+        return None
+    if len(statements) != 1:
+        return None
+    tree = statements[0]
+    if not isinstance(tree, exp.Select):
+        return None
+    if (tree.find(exp.With) or tree.find(exp.Union)
+            or tree.find(exp.Intersect) or tree.find(exp.Except)):
+        return None
+    sumber = tree.args.get("from")
+    if sumber is None:
+        return None
+
+    wajib = set(tabel_wajib)
+    for nama in wajib:
+        jumlah = 0
+        for tb in tree.find_all(exp.Table):
+            if (tb.name or "").lower() != nama:
+                continue
+            if tb.find_ancestor(exp.Select) is not tree:
+                return None  # tabel hidup di subquery -> jangan diubah
+            jumlah += 1
+        if jumlah != 1:
+            return None
+
+    def _tabel_di(node) -> set:
+        return {(tb.name or "").lower() for tb in node.find_all(exp.Table)}
+
+    for j in tree.args.get("joins") or []:
+        sisi = (getattr(j, "side", None) or "").upper()
+        if sisi in ("LEFT", "FULL") and (_tabel_di(j) & wajib):
+            return None
+        if sisi in ("RIGHT", "FULL") and (_tabel_di(sumber) & wajib):
+            return None
+    return tree
+
+
+def _posisi_sisip_predikat(sql: str) -> tuple[int, bool] | None:
+    """Offset penyisipan predikat di query terluar + apakah WHERE sudah ada."""
+    try:
+        tokenizer = sqlglot.Dialect.get_or_raise("postgres").tokenizer_class()
+        tokens = tokenizer.tokenize(sql)
+    except Exception:
+        return None
+    tipe = sqlglot.tokens.TokenType
+    batas = {t for t in (getattr(tipe, n, None) for n in _TOKEN_BATAS_KLAUSA)
+             if t is not None}
+    l_paren, r_paren = getattr(tipe, "L_PAREN", None), getattr(tipe, "R_PAREN", None)
+    where_t, from_t = getattr(tipe, "WHERE", None), getattr(tipe, "FROM", None)
+    kedalaman = 0
+    ada_where = False
+    ada_from = False
+    for tok in tokens:
+        jenis = tok.token_type
+        if jenis == l_paren:
+            kedalaman += 1
+            continue
+        if jenis == r_paren:
+            kedalaman -= 1
+            continue
+        if kedalaman != 0:
+            continue
+        if jenis == where_t:
+            ada_where = True
+            continue
+        if jenis == from_t:
+            ada_from = True
+            continue
+        if jenis in batas and (ada_where or ada_from):
+            return tok.start, ada_where
+    if ada_where or ada_from:
+        return len(sql), ada_where
+    return None
+
+
+def _coba_repair_filter(sql: str, kurang: list[tuple[str, str]]) -> str | None:
+    """Repair deterministik: sisipkan predikat ke klausa terluar.
+
+    Returns SQL baru, atau None bila struktur SQL tidak aman diubah (mis.
+    subquery dalam, CTE, UNION, outer join) — pemanggil TIDAK menolak kueri,
+    hanya menandai disclosure `missing`.
+    """
+    bersih = (sql or "").strip().rstrip(";").strip()
+    if not bersih:
+        return None
+    tree = _boleh_repair(bersih, sorted({t for t, _ in kurang}))
+    if tree is None:
+        return None
+    posisi = _posisi_sisip_predikat(bersih)
+    if posisi is None:
+        return None
+    offset, ada_where = posisi
+
+    tabel_root = [tb for tb in tree.find_all(exp.Table)
+                  if tb.find_ancestor(exp.Select) is tree]
+    perlu_kualifikasi = len(tabel_root) > 1
+    kualifikasi = {}
+    if perlu_kualifikasi:
+        for tb in tabel_root:
+            kualifikasi.setdefault((tb.name or "").lower(), tb.alias_or_name)
+
+    predikat = " AND ".join(
+        (f"{kualifikasi.get(tabel, tabel)}.{kolom} = false" if perlu_kualifikasi
+         else f"{kolom} = false")
+        for tabel, kolom in kurang
+    )
+    sisipan = (" AND " if ada_where else " WHERE ") + predikat + " "
+    if bersih[:offset].endswith((" ", "\n", "\t")):
+        sisipan = sisipan.lstrip()  # hindari spasi ganda di SQL transparan
+    hasil = (bersih[:offset] + sisipan + bersih[offset:]).strip()
+
+    # Verifikasi ulang: hasil repair wajib tetap satu SELECT valid DAN filternya
+    # benar-benar terbaca oleh detektor yang sama.
+    try:
+        ulang = [s for s in sqlglot.parse(hasil, read="postgres") if s is not None]
+    except Exception:
+        return None
+    if len(ulang) != 1 or not isinstance(ulang[0], exp.Select):
+        return None
+    for tabel, kolom in kurang:
+        quals, ada_alias = _alias_tabel(hasil, tabel)
+        if not _kolom_sudah_terfilter(hasil, kolom, quals, ada_alias):
+            return None
+    return hasil
+
+
+def _terapkan_filter_batal_retur(sql: str, question: str = "",
+                                 izinkan_repair: bool = True
+                                 ) -> tuple[str, str | None]:
+    """HIGH-6/T-6 hybrid: deteksi -> repair deterministik -> status disclosure.
+
+    Returns (sql_final, status):
+      - None                     : SQL tidak menyentuh tabel transaksi;
+      - "applied"                : filter batal/retur lengkap (sudah ada / hasil repair);
+      - "missing"                : filter kurang & tidak aman direpair otomatis;
+      - "user_requested_include" : user eksplisit minta batal/retur diikutkan.
+
+    `izinkan_repair=False` dipakai untuk SQL builder internal deterministik
+    (angka terverifikasi owner): hanya dideteksi + didisclose, TIDAK pernah
+    ditulis ulang diam-diam.
+    """
+    tabel = _tabel_transaksi_disinggung(sql)
+    if not tabel:
+        return sql, None
+    if _user_minta_inklusi_batal(question):
+        return sql, FILTER_BATAL_RETUR_USER_INCLUDE
+
+    kurang = []
+    for nama in tabel:
+        quals, ada_alias = _alias_tabel(sql, nama)
+        for kolom in TABEL_TRANSAKSI_WAJIB_FILTER[nama]:
+            if not _kolom_sudah_terfilter(sql, kolom, quals, ada_alias):
+                kurang.append((nama, kolom))
+    if not kurang:
+        return sql, FILTER_BATAL_RETUR_APPLIED
+
+    if izinkan_repair:
+        hasil = _coba_repair_filter(sql, kurang)
+        if hasil is not None:
+            return hasil, FILTER_BATAL_RETUR_APPLIED
+    return sql, FILTER_BATAL_RETUR_MISSING
+
+
+def _agregasi_status_filter_batal(statuses) -> str | None:
+    """Status disclosure tunggal untuk jawaban multi-tab (fanout).
+
+    Prioritas konservatif: `missing` (ada tab yang tak bisa dipastikan) menang
+    atas `user_requested_include`, lalu `applied`. None bila tidak ada tab yang
+    menyentuh tabel transaksi.
+    """
+    kumpulan = {s for s in statuses if s}
+    if not kumpulan:
+        return None
+    for kandidat in (FILTER_BATAL_RETUR_MISSING,
+                     FILTER_BATAL_RETUR_USER_INCLUDE,
+                     FILTER_BATAL_RETUR_APPLIED):
+        if kandidat in kumpulan:
+            return kandidat
+    return None
+
+
 def _format_ringkasan_otomatis(rows: list, columns: list, question: str = "") -> str:
     """Ringkasan naratif deterministik otomatis tanpa panggil LLM lagi (hemat 100% token)."""
     n = len(rows)
@@ -4319,6 +4642,11 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     topic_mismatch = True
 
             if not topic_mismatch:
+                # HIGH-6/T-6: entri SQL Memory yang tersimpan TANPA filter
+                # batal/retur tetap ditegakkan saat replay supaya angka +
+                # disclosure konsisten di jalur 0-token ini juga.
+                sql_mem, status_batal_mem = _terapkan_filter_batal_retur(
+                    sql_mem, question, izinkan_repair=True)
                 try:
                     pool_tenant = await tenant_pool_manager.get_pool(tenant)
                     hasil_replay = await _replay_memory_terverifikasi(
@@ -4367,6 +4695,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         "is_comparison": is_comp,
                         "comparison_meta": comp_info
                     }
+                    # HIGH-6/T-6 step 2: disclosure pada jalur replay memori.
+                    if status_batal_mem:
+                        response["filter_batal_retur"] = status_batal_mem
 
                     conv_id = await ambil_atau_buat_conversation(core_pool, user_id, branch_code, question, conversation_id=conversation_id)
                     response["conversation_id"] = conv_id
@@ -4452,7 +4783,16 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 sql_deterministik = all(
                     "sql" in d and d["sql"] for d in fanout_info["domains"])
 
+                status_batal_tab = {}
+
                 async def _eksekusi_subdomain(domain_def, sql_query):
+                    # HIGH-6/T-6: tab fanout dari SQL LLM juga wajib
+                    # mengecualikan transaksi batal/retur; status per tab
+                    # diagregasi jadi SATU disclosure di jawaban multi-tab.
+                    sql_query, status_tab = _terapkan_filter_batal_retur(
+                        sql_query, question,
+                        izinkan_repair=not sql_deterministik)
+                    status_batal_tab[domain_def["id"]] = status_tab
                     return await eksekusi_subdomain_fanout(
                         pool_tenant, domain_def, sql_query,
                         sc=sc_fanout, kb_forbidden=kb_forbidden_fanout,
@@ -4474,6 +4814,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         baris=satu.get("row_count", 0),
                         galat=satu.get("error"))
                 tab_results = [tab_hasil[i] for i in urutan if i in tab_hasil]
+
+                # HIGH-6/T-6: satu status disclosure untuk seluruh jawaban multi-tab.
+                status_batal = _agregasi_status_filter_batal(status_batal_tab.values())
 
                 # Filter hanya tab yang memiliki data nyata (>0 baris)
                 tabs_with_data = [t for t in tab_results if (t.get("row_count") or len(t.get("rows") or [])) > 0]
@@ -4599,6 +4942,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "metode": "fanout_multi_tab" if has_multiple_tabs else "fanout_single_tab",
                     "allow_explain": True
                 }
+                # HIGH-6/T-6 step 2: disclosure transparan pada jalur multi-tab.
+                if status_batal:
+                    response["filter_batal_retur"] = status_batal
 
                 conv_id = await ambil_atau_buat_conversation(core_pool, user_id, branch_code, question, conversation_id=conversation_id)
                 response["conversation_id"] = conv_id
@@ -4902,8 +5248,19 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 repaired_sql = ekstrak_sql(raw_repair)
                 if (repaired_sql.lower().startswith("select")
                         or repaired_sql.lower().startswith("with")):
+                    # HIGH-6/T-6: repair LLM bisa membuang lagi filter
+                    # batal/retur -> tegakkan ulang sebelum dieksekusi.
+                    repaired_sql, _ = _terapkan_filter_batal_retur(
+                        repaired_sql, question, izinkan_repair=True)
                     return repaired_sql
                 raise galat
+
+            # HIGH-6/T-6 step 1: tegakkan filter batal/retur pada SQL yang akan
+            # dieksekusi (deteksi -> repair deterministik). SQL builder internal
+            # (deterministik, angka terverifikasi owner) hanya DIDETEKSI, tidak
+            # pernah ditulis ulang diam-diam.
+            sql, _status_awal_batal = _terapkan_filter_batal_retur(
+                sql, question, izinkan_repair=not is_sql_internal)
 
             try:
                 columns, rows, truncated = await _eksekusi_tunggal(sql)
@@ -4944,6 +5301,11 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                         galat_repair = e2
                 else:
                     raise sql_err
+
+            # HIGH-6/T-6 step 2: status disclosure dihitung dari SQL yang BENAR-
+            # BENAR dieksekusi (self-repair LLM di atas bisa mengganti SQL).
+            sql, status_batal = _terapkan_filter_batal_retur(
+                sql, question, izinkan_repair=False)
 
             durasi_ms = int((time.monotonic() - t0) * 1000)
             
@@ -5023,6 +5385,10 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
                 "is_comparison": is_comp,
                 "comparison_meta": comp_info
             }
+            # HIGH-6/T-6 step 2: disclosure transparan (hanya bila SQL menyentuh
+            # tabel transaksi — kunci tidak dikirim untuk kueri lain).
+            if status_batal:
+                response["filter_batal_retur"] = status_batal
 
         # Simpan ke SQL Memory agar pertanyaan yang sama berikutnya bernilai 0 token!
         # PENTING: Kueri eliptikal yang bergantung pada konteks sesi aktif (misal: "coba bandingkan keduanya",
