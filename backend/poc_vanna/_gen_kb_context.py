@@ -605,6 +605,11 @@ KB_FAKTA_GROUND_TRUTH: list[dict[str, Any]] = KB_FAKTA
 # Nama tabel yang punya item skema penuh (dipakai untuk boost retrieval)
 TABEL_PUNYA_SKEMA = sorted({t for it in KB_SKEMA for t in it["tabel"]})
 
+# Jenis item yang merupakan few-shot (contoh SQL). Dipakai untuk ablation study:
+# menguji apakah KB RULES saja (tanpa contoh) sudah cukup, atau keuntungannya
+# hanya karena contoh yang mirip persis dengan pertanyaan uji.
+JENIS_FEWSHOT = {"contoh_sql"}
+
 
 def _normalisasi(teks: str) -> str:
     teks = (teks or "").lower()
@@ -646,17 +651,24 @@ def ambil_kb_relevan(
     pertanyaan: str,
     maks: int = MAKS_ITEM_DEFAULT,
     min_item: int = 20,
+    kecuali_jenis: Iterable[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Pilih item KB relevan untuk sebuah pertanyaan.
 
     - Item bertanda `selalu` (aturan integritas & larangan) SELALU ikut.
     - Sisanya diurutkan skor relevansi, lalu prioritas, lalu id (deterministik).
     - Diisi sampai `min_item` agar prompt tidak kekurangan konteks dasar.
+    - `kecuali_jenis` untuk ablation study, mis. {"contoh_sql"} = KB tanpa few-shot.
     """
     q_norm = _normalisasi(pertanyaan)
     q_tokens = {t for t in q_norm.split() if t}
 
-    bernilai = [(skor_item(it, q_norm, q_tokens), it) for it in KB_SEMUA]
+    korpus = KB_SEMUA
+    if kecuali_jenis:
+        buang = set(kecuali_jenis)
+        korpus = [it for it in KB_SEMUA if it["jenis"] not in buang]
+
+    bernilai = [(skor_item(it, q_norm, q_tokens), it) for it in korpus]
     positif = [(s, it) for s, it in bernilai if s > 0]
     nol = [(s, it) for s, it in bernilai if s == 0]
 
