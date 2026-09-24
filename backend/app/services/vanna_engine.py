@@ -335,6 +335,10 @@ def _blok_previous_query(conversation_history: list | str | None) -> str:
             "dengan HANYA perubahan yang diminta — JANGAN buat query baru dari nol.\n"
             "  Jika permintaannya berbeda/baru, ABAIKAN blok ini dan tulis kueri "
             "baru dari konteks database.\n"
+            "  JANGAN mengubah kolom tanggal omzet servis: periode omzet/pendapatan "
+            "servis selalu TANGGAL FAKTUR 'srvt_faktur.tanggal' (standar akuntansi), "
+            "bukan tanggal buka WO pada tabel work order servis. Pertahankan kolom "
+            "tanggal faktur itu walau kueri sebelumnya memakai tanggal WO.\n"
         )
     return ""
 
@@ -421,6 +425,13 @@ Your response should be based on the given context and follow the response guide
    YANG DIIZINKAN untuk string matching:
    - ILIKE / LIKE + NOT ILIKE (untuk KM: nama_tasklist ILIKE '% 5.000%' OR nama_tasklist ILIKE '% 5K%')
    - COALESCE, FILTER, CASE WHEN
+6. PERIODE OMZET SERVIS (standar akuntansi / revenue recognition — WAJIB):
+   - Bila pertanyaan memuat omzet/pendapatan/revenue servis bengkel untuk suatu tahun atau bulan (murni omzet, maupun rekap gabungan omzet + jumlah WO/faktur): filter periode WAJIB memakai TANGGAL FAKTUR kolom 'srvt_faktur.tanggal'.
+     Benar: WHERE srvt_faktur.tanggal >= '2025-01-01' AND srvt_faktur.tanggal < '2026-01-01' — atau EXTRACT(YEAR FROM srvt_faktur.tanggal) = 2025.
+     Salah: memfilter periode omzet dengan kolom tanggal pada tabel work order servis (tanggal buka WO bukan periode pengakuan pendapatan).
+   - Bila kueri JOIN tabel faktur servis dengan tabel work order: kolom tanggal work order HANYA untuk metrik kunjungan/unit entry (COUNT(DISTINCT w.nomor)) atau daftar WO — BUKAN untuk omzet.
+   - Alasan: sebagian faktur bertanggal di tahun berbeda dari WO-nya, sehingga filter tanggal WO menggeser omzet antar tahun. Untuk jumlah unit pada rekap omzet servis pakai COUNT(DISTINCT srvt_faktur.nomor) agar sejalan dengan tanggalnya.
+   - Filter batal TETAP berlaku: NOT COALESCE(srvt_faktur.batal, false) dan (bila ikut JOIN) NOT COALESCE(w.batal, false).
 {blok_batal}"""
 
 

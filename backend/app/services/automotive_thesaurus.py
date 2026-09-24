@@ -46,6 +46,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
         "guidelines": [
             "Tabel utama transaksi servis/work order bengkel adalah 'srvt_wo' (kolom: nomor, tanggal, nomor_customer, nopolisi, norangka, penerima, nama_foreman, batal, bodypaint, booking).",
             "PENTING omzet/pendapatan servis bengkel: WAJIB memakai tabel faktur servis 'srvt_faktur' dengan rumus SUM(srvt_faktur.grandtotal) dan filter NOT COALESCE(srvt_faktur.batal, false). Relasi work order ke faktur: srvt_faktur.nomor_wo = srvt_wo.nomor. DILARANG memakai kolom estimasi biaya pada 'srvt_wo' sebagai omzet: kolom estimasi itu mati (seluruh baris bernilai 0) sehingga hasilnya selalu 0.",
+            "PENTING TANGGAL OMZET SERVIS (standar akuntansi / revenue recognition): periode omzet/pendapatan servis ditentukan oleh TANGGAL FAKTUR servis 'srvt_faktur.tanggal' (bukan 'srvt_wo.tanggal' tanggal buka WO). Filter periode yang benar: srvt_faktur.tanggal >= '2025-01-01' AND srvt_faktur.tanggal < '2026-01-01' (atau EXTRACT(YEAR FROM srvt_faktur.tanggal) = 2025). Meski kueri ikut menampilkan nomor WO/customer/nopolisi dari 'srvt_wo', kolom tanggal yang memfilter omzet TETAP 'srvt_faktur.tanggal'. DILARANG memfilter omzet/pendapatan servis dengan 'srvt_wo.tanggal'; tanggal WO hanya boleh untuk metrik kunjungan/unit entry (COUNT(DISTINCT srvt_wo.nomor)) dan daftar WO, karena terdapat faktur yang tanggalnya jatuh di tahun berbeda dari tanggal WO-nya sehingga angkanya bisa berbeda.",
             "Tabel rincian pekerjaan dan ongkos jasa servis adalah 'srvt_wodetail' (kolom: nomor_wo, nama_tasklist, jasa, part, bahan, kode_mekanik).",
             "Wajib menyaring transaksi work order yang valid (srvt_wo.batal = false).",
             "Untuk menghitung total unit entry / jumlah kunjungan servis gunakan COUNT(DISTINCT srvt_wo.nomor) atau COUNT(DISTINCT srvt_wo.nomor_pkb) agar pengerjaan multi-tasklist pada srvt_wodetail tidak menduplikasi jumlah PKB.",
@@ -66,7 +67,8 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "Untuk pertanyaan yang meminta perbandingan performa tahunan atau komparasi antar fungsi/divisi:",
             "  - Sajikan data dalam satu kueri terpadu yang menggabungkan metrik utama per tahun (EXTRACT(YEAR FROM tanggal)).",
             "  - Metrik penjualan unit: dari 'untt_penjualan' (omzet: SUM(hjakhir), unit: COUNT(nomor), filter batal = false AND retur = false).",
-            "  - Metrik servis bengkel: omzet servis WAJIB dari 'srvt_faktur' (omzet: SUM(srvt_faktur.grandtotal), unit faktur: COUNT(srvt_faktur.nomor), filter NOT COALESCE(srvt_faktur.batal, false)); kunjungan/unit entry dari 'srvt_wo' (COUNT(srvt_wo.nomor), filter batal = false). JANGAN memakai kolom estimasi biaya pada 'srvt_wo' sebagai omzet (kolom mati, seluruh baris bernilai 0).",
+            "  - Metrik servis bengkel: omzet servis WAJIB dari 'srvt_faktur' (omzet: SUM(srvt_faktur.grandtotal), unit faktur: COUNT(DISTINCT srvt_faktur.nomor), filter NOT COALESCE(srvt_faktur.batal, false)); kunjungan/unit entry dari 'srvt_wo' (COUNT(srvt_wo.nomor), filter batal = false). JANGAN memakai kolom estimasi biaya pada 'srvt_wo' sebagai omzet (kolom mati, seluruh baris bernilai 0).",
+            "  - PENTING periode omzet servis pada rekap/komparasi tahunan: tahun omzet ditentukan TANGGAL FAKTUR 'srvt_faktur.tanggal' (standar akuntansi), BUKAN tanggal WO 'srvt_wo.tanggal'. Jadi pada kueri yang menggabungkan omzet servis dengan kunjungan WO, GROUP BY / filter tahun omzet memakai srvt_faktur.tanggal; COUNT(DISTINCT srvt_wo.nomor) tetap dihitung dari srvt_wo.",
             "  - Metrik suku cadang: dari 'srvt_wodetail' (penjualan part: SUM(part) WHERE part > 0).",
             "Hasil disajikan langsung sebagai satu tabel komparasi tahunan yang rapi dan mudah dibaca."
         ]
@@ -151,7 +153,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "Tipe servis dipilah melalui jenis/kategori WO (kolom srvt_wo.bodypaint = false untuk General Repair / GR, srvt_wo.bodypaint = true untuk Body & Paint / BP). Untuk komparasi BP vs GR, gunakan: (CASE WHEN w.bodypaint = true THEN 'Body & Paint (BP)' ELSE 'General Repair (GR)' END) AS jenis_servis, dengan pendapatan riil dihitung dari srvt_wodetail d: COALESCE(SUM(d.jasa + d.part + d.bahan), 0) dan unit entry: COUNT(DISTINCT w.nomor) dari srvt_wo w JOIN srvt_wodetail d ON w.nomor = d.nomor_wo WHERE w.batal = false. DILARANG membandingkan antar-tahun saat diminta komparasi BP vs GR.",
             "Produktivitas Service Advisor (SA) dikelompokkan berdasarkan kolom srvt_wo.penerima.",
             "Batal Work Order (WO) diidentifikasi dengan srvt_wo.batal = true (atau srvt_wo.batal = false untuk WO sah).",
-            "Rata-rata revenue per faktur servis dihitung dari tabel 'srvt_faktur': SUM(srvt_faktur.grandtotal) / COUNT(srvt_faktur.nomor) dengan filter NOT COALESCE(srvt_faktur.batal, false)."
+            "Rata-rata revenue per faktur servis dihitung dari tabel 'srvt_faktur': SUM(srvt_faktur.grandtotal) / COUNT(srvt_faktur.nomor) dengan filter NOT COALESCE(srvt_faktur.batal, false). Periode (tahun/bulan) rata-rata revenue ini memakai TANGGAL FAKTUR 'srvt_faktur.tanggal', bukan tanggal WO 'srvt_wo.tanggal'."
         ]
     },
     {
