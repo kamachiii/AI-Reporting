@@ -179,7 +179,14 @@ async def main() -> int:
             return args
 
     registry = VerifierRegistry()
-    registry.register_local_tool(RunSqlTool(sql_runner=runner), [])
+    # arahkan artefak CSV hasil query ke folder ter-gitignore (lihat 02_generate.py)
+    from vanna.tools import LocalFileSystem
+
+    artefak = BACKEND / "poc_vanna" / "_artefak"
+    artefak.mkdir(parents=True, exist_ok=True)
+    registry.register_local_tool(
+        RunSqlTool(sql_runner=runner, file_system=LocalFileSystem(str(artefak))), []
+    )
 
     user = User(id="poc-vanna", username="poc-vanna", group_memberships=["user"])
     ctx = ToolContext(

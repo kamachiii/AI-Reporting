@@ -147,9 +147,17 @@ def bangun_agent(cfg_db: dict, rekam: list):
         base_url=os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),
     )
 
+    from vanna.tools import LocalFileSystem
+
     runner = PostgresRunner(**cfg_db)
+    # RunSqlTool menulis CSV hasil query; arahkan ke folder ter-gitignore
+    # supaya tidak muncul direktori hash acak di dalam repo.
+    artefak = ROOT / "backend" / "poc_vanna" / "_artefak"
+    artefak.mkdir(parents=True, exist_ok=True)
     registry = PerekamRegistry()
-    registry.register_local_tool(RunSqlTool(sql_runner=runner), [])
+    registry.register_local_tool(
+        RunSqlTool(sql_runner=runner, file_system=LocalFileSystem(str(artefak))), []
+    )
 
     agent = Agent(
         llm_service=llm,

@@ -15,6 +15,7 @@ backend/backups/*.sql
 # POC Vanna (isolated) — artefak besar & rahasia, JANGAN di-commit
 backend/.venv-vanna/
 backend/poc_vanna/dump.sql
+backend/poc_vanna/_artefak/
 
 # Node / Frontend
 node_modules/
