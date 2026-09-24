@@ -48,7 +48,7 @@ FANOUT_RULES: List[Dict[str, Any]] = [
                 "title": "Jasa Servis Bengkel",
                 "icon": "Wrench",
                 "focus": "Pendapatan jasa servis & perawatan bengkel",
-                "hint": "Gunakan tabel 'srvt_wo w' (filter w.batal = false) di-JOIN dengan 'srvt_wodetail d' ON w.nomor = d.nomor_wo. Finansial riil: total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0), total_sparepart = COALESCE(SUM(d.part), 0), total_bahan = COALESCE(SUM(d.bahan), 0), grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0), jumlah_pkb_wo = COUNT(DISTINCT w.nomor). DILARANG subkueri EXISTS — selalu JOIN eksplisit.",
+                "hint": "Sumber omzet servis adalah tabel srvt_faktur (alias f), JOIN ke srvt_wo (alias w) lewat kondisi join f.nomor_wo = w.nomor; filter NOT COALESCE(f.batal, false) dan NOT COALESCE(w.batal, false). Rumus omzet: COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis — omzet TIDAK BOLEH dijumlah dari komponen tasklist. Periode omzet (tahun/bulan) WAJIB memakai f.tanggal (tanggal faktur, standar akuntansi); w.tanggal (tanggal buka WO) TIDAK BOLEH dipakai untuk filter periode atau GROUP BY omzet, karena ada faktur yang tanggalnya beda tahun dari WO-nya. Jumlah kunjungan: COUNT(DISTINCT w.nomor) AS jumlah_pkb_wo. Rincian komponen per tasklist boleh disajikan terpisah (tabel srvt_wodetail, kolom jasa/part/bahan) tetapi BUKAN sumber omzet: bila tabel ringkasan performa tidak membutuhkannya, tulis saja nilai 0 (mis. CAST(0 AS numeric) AS omzet_suku_cadang) daripada memaksakan JOIN tambahan. DILARANG CROSS JOIN (ditolak verifier), DILARANG subkueri EXISTS, dan DILARANG menggabungkan JOIN srvt_wodetail dengan JOIN srvt_faktur dalam satu agregasi karena satu faktur menaungi banyak baris tasklist sehingga komponen berlipat.",
             },
             {
                 "id": "part",
@@ -212,8 +212,11 @@ ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
         "title_default": "Jasa Servis Bengkel",
         "icon": "Wrench",
         "hint": (
-            "Gunakan tabel 'srvt_wo w' (filter w.batal = false) JOIN srvt_wodetail d ON w.nomor = d.nomor_wo. "
-            "Finansial riil dihitung dari srvt_wodetail d: total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0), total_sparepart = COALESCE(SUM(d.part), 0), total_bahan = COALESCE(SUM(d.bahan), 0), grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0), jumlah_pkb_wo = COUNT(DISTINCT w.nomor). "
+            "Sumber omzet servis adalah tabel srvt_faktur (alias f), JOIN ke srvt_wo (alias w) dengan kondisi join f.nomor_wo = w.nomor; filter NOT COALESCE(f.batal, false) AND NOT COALESCE(w.batal, false). "
+            "Omzet = COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis (JANGAN dijumlah dari komponen tasklist). "
+            "Periode omzet (tahun/bulan) WAJIB memakai f.tanggal (tanggal faktur, standar akuntansi), BUKAN w.tanggal (tanggal buka WO) — baseline 2025: Rp 14.650.498.858. "
+            "Jumlah kunjungan: COUNT(DISTINCT w.nomor) AS jumlah_pkb_wo. "
+            "Bila perlu rincian komponen tasklist, tabel srvt_wodetail (kolom jasa/part/bahan) boleh disajikan TERPISAH, tetapi metrik itu BUKAN sumber omzet: bila tab ringkasan performa tidak membutuhkannya, tulis saja nilai 0 (mis. CAST(0 AS numeric) AS omzet_suku_cadang) daripada memaksakan JOIN tambahan. DILARANG CROSS JOIN (ditolak verifier) dan DILARANG mencampur JOIN srvt_wodetail dengan JOIN srvt_faktur dalam satu agregasi karena satu faktur menaungi banyak baris tasklist sehingga komponen berlipat. "
             "Untuk filter servis berkala kilometer (misal 20.000 KM / 20K): WAJIB gunakan: "
             "((d.nama_tasklist ILIKE '% 20.000%' OR d.nama_tasklist ILIKE '20.000%' OR d.nama_tasklist ILIKE '% 20K%' OR d.nama_tasklist ILIKE '20K%' OR d.nama_tasklist ILIKE '%(20K)%') "
             "AND d.nama_tasklist NOT ILIKE '%120K%' AND d.nama_tasklist NOT ILIKE '%220K%' AND d.nama_tasklist NOT ILIKE '%120.000%' AND d.nama_tasklist NOT ILIKE '%220.000%'). "
@@ -469,6 +472,7 @@ CRITICAL REQUIREMENTS:
 2. Each value must be a valid, executable PostgreSQL SELECT query string.
 3. Apply correct status filters (e.g. batal = false, retur = false where applicable).
 4. Do NOT combine these queries using UNION or CROSS JOIN. Each query must be independent.
+4b. CROSS JOIN is ALWAYS rejected by the security verifier. Inside a single query, combine independent metrics with SCALAR SUBQUERIES in the SELECT list (or conditional aggregation), never with CROSS JOIN.
 5. Wrap the JSON in a markdown codeblock ```json ... ```.
 6. CRITICAL TEMPORAL GROUPING: Tables ('srvt_wo', 'untt_penjualan', 'srvt_stockparts', etc.) do NOT have a column named 'bulan' or 'tahun'. For monthly grouping, you MUST use EXTRACT(MONTH FROM tanggal) AS bulan or to_char(tanggal, 'YYYY-MM'). NEVER reference a non-existent column 'bulan' directly.
 7. CRITICAL PERIODIC SERVICE FILTERING: For kilometer-based periodic service (e.g. 20.000 KM / 20K), NEVER use loose '%20K%' alone because it will erroneously match '120K' and '220K'. Always explicitly exclude them: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
@@ -476,6 +480,8 @@ CRITICAL REQUIREMENTS:
 9. CRITICAL HPP/MARGIN SCHEMA: 'untt_penjualan' does NOT have a column 'hpp' or 'harga_beli'. Cost is in 'untt_pembelian b' column 'b.hpunit', joined via norangka: untt_penjualan p JOIN untt_pembelian b ON p.norangka = b.norangka. Gross profit is SUM(p.hjakhir - b.hpunit).
 10. CRITICAL SPAREPART SCHEMA: Spareparts/suku cadang in service are recorded directly in 'srvt_wodetail' where d.part > 0, and the part name is 'd.nama_tasklist'. Do NOT use 'srvt_wopartsdetail' (which lacks nama_tasklist and is empty). Count replacement frequency with COUNT(*) GROUP BY d.nama_tasklist.
 11. CRITICAL UNIT READY STOCK SCHEMA: For ready stock unit in warehouse / inventory, use physical table 'untt_datakendaraan' (filter nopenjualan IS NULL OR nopenjualan = ''). NEVER use the view 'vw_inventorystockunit' (which violates query complexity budgets and takes tens of seconds).
+12. CRITICAL SERVICE REVENUE (standard akuntansi / revenue recognition): Service revenue ('grand_total_servis') MUST come from 'srvt_faktur' as COALESCE(SUM(f.grandtotal), 0), JOINed to 'srvt_wo w' ON f.nomor_wo = w.nomor, filtered by NOT COALESCE(f.batal, false) AND w.batal = false. The revenue PERIOD (year/month filter and GROUP BY) MUST use 'f.tanggal' (invoice date) — NEVER 'w.tanggal' (work-order opening date), because some invoices are dated in a different year than their WO. NEVER build service revenue by summing tasklist components (d.jasa + d.part + d.bahan) from 'srvt_wodetail'; those components are a different definition and may only be shown as a SEPARATE breakdown (never JOINed together with 'srvt_faktur' in the same aggregation, or the amounts multiply).
+13. CRITICAL JOIN RULES (verifier default-deny): CROSS JOIN, JOIN without ON, and JOINs outside the FK map are REJECTED. NEVER use CROSS JOIN to stitch independent aggregates together. When one query must show several independent metrics (e.g. unit sales + service revenue + parts), use SCALAR SUBQUERIES in the SELECT list: SELECT (SELECT COALESCE(SUM(hjakhir),0) FROM untt_penjualan WHERE ...) AS omzet_unit, (SELECT COALESCE(SUM(f.grandtotal),0) FROM srvt_faktur f WHERE ...) AS omzet_servis — or conditional aggregation over a single FROM. Referenced 2025 service baseline: Rp 14.650.498.858.
 
 Format:
 ```json

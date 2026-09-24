@@ -516,16 +516,29 @@ class TestLayer1ServiceRevenueTaxonomyHint:
         assert "totalestimasibiaya" not in service_rule["hint"]
 
     def test_service_hint_real_financial_columns(self):
-        """Hint servis wajib mengarahkan ke srvt_wodetail d dengan rumus finansial riil."""
-        from app.services.fanout_engine import ENTITY_TAXONOMY
+        """Hint servis wajib: omzet dari grandtotal faktur; rincian tasklist tetap disebut.
+
+        Definisi omzet = SUM(f.grandtotal) (standar akuntansi, sama dengan KB/thesaurus
+        dan fix 46e4fc9). Komponen per tasklist (jasa/part/bahan di srvt_wodetail) tetap
+        boleh disajikan terpisah — definisi berbeda, bukan sumber omzet.
+        """
+        from app.services.fanout_engine import ENTITY_TAXONOMY, FANOUT_RULES
         hint = ENTITY_TAXONOMY["servis"]["hint"]
-        assert "total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0)" in hint
-        assert "total_sparepart = COALESCE(SUM(d.part), 0)" in hint
-        assert "total_bahan = COALESCE(SUM(d.bahan), 0)" in hint
-        assert "grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0)" in hint
-        assert "jumlah_pkb_wo = COUNT(DISTINCT w.nomor)" in hint
-        assert "JOIN srvt_wodetail d ON w.nomor = d.nomor_wo" in hint
+        # Sumber omzet
+        assert "COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis" in hint
+        assert "SUM(d.jasa + d.part + d.bahan)" not in hint
+        # Korelasi tasklist tetap disebut, lengkap dengan nama kolom yang sah
+        assert "f.nomor_wo = w.nomor" in hint
+        assert "srvt_wodetail" in hint
+        assert "jasa/part/bahan" in hint
+        assert "COUNT(DISTINCT w.nomor) AS jumlah_pkb_wo" in hint
         assert "EXISTS" in hint
+
+        # Kontrak sama berlaku di hint domain 3S (performa transaksi).
+        service_rule = next(d for r in FANOUT_RULES if r["category"] == "penjualan"
+                            for d in r["domains"] if d["id"] == "service")
+        assert "COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis" in service_rule["hint"]
+        assert "SUM(d.jasa + d.part + d.bahan)" not in service_rule["hint"]
 
 
 class TestLayer2RelationalComparisonParser:
@@ -994,4 +1007,110 @@ class TestLayer2VerificationIntentFilter:
         assert "NOT ILIKE '%120%'" in clean_sql
         assert "NOT ILIKE '%220%'" in clean_sql
         assert "% 20K%" in clean_sql
+
+
+# ---------------------------------------------------------------------------
+# Omzet servis tab fanout = grandtotal faktur + tanggal faktur.
+#
+# Insiden: tab "Jasa Servis Bengkel" didefinisikan `SUM(d.jasa + d.part + d.bahan)`
+# dari srvt_wodetail — definisi berbeda dari KB/thesaurus (dan dari fix 46e4fc9)
+# sehingga angkanya bisa berbeda dari Rp 14.650.498.858 (baseline 2025).
+# Rincian per tasklist tetap boleh sebagai agregat terpisah.
+# ---------------------------------------------------------------------------
+
+OMZET_SERVIS_2025_FAKTUR = 14_650_498_858
+OMZET_SERVIS_2025_WO = 14_646_639_247  # filter tanggal WO = angka salah
+
+
+def test_hint_servis_omzet_dari_grandtotal_faktur():
+    """HINT domain 'service' (3S) wajib: omzet = SUM(f.grandtotal) dari srvt_faktur."""
+    from app.services.fanout_engine import ENTITY_TAXONOMY
+
+    hint = ENTITY_TAXONOMY["servis"]["hint"]
+    assert "srvt_faktur" in hint
+    assert "SUM(f.grandtotal)" in hint
+    assert "SUM(d.jasa + d.part + d.bahan)" not in hint
+    assert "grand_total_servis = COALESCE(SUM(d.jasa" not in hint
+
+
+def test_hint_servis_periode_pakai_tanggal_faktur():
+    """Filter periode omzet wajib 'f.tanggal', bukan tanggal buka WO."""
+    from app.services.fanout_engine import ENTITY_TAXONOMY
+
+    hint = ENTITY_TAXONOMY["servis"]["hint"]
+    assert "f.tanggal" in hint
+    assert "standar akuntansi" in hint.lower()
+    assert "14.650.498.858" in hint
+    # Join relasi faktur->WO harus eksplisit.
+    assert "f.nomor_wo = w.nomor" in hint
+
+
+def test_domain_servis_3s_omzet_dari_grandtotal_faktur():
+    """Domain 'service' pada fanout 3S (performa transaksi) memakai definisi yang sama."""
+    info = cek_apakah_perlu_fanout("bagaimana performa transaksi tahun 2025")
+    assert info is not None
+    service = next(d for d in info["domains"] if d["id"] == "service")
+    hint = service["hint"]
+    assert service["title"] == "Jasa Servis Bengkel"
+    assert "COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis" in hint
+    assert "srvt_faktur" in hint
+    assert "f.tanggal" in hint
+    assert "SUM(d.jasa + d.part + d.bahan)" not in hint
+    # Rincian per tasklist tetap disebut (definisi berbeda, bukan sumber omzet).
+    assert "jasa/part/bahan" in hint
+    # Nama kolom sah saja: cegah halusinasi d.nowo/d.nomorwo (insiden verifier).
+    assert "d.nowo" not in hint
+    assert "d.nomorwo" not in hint
+    assert "f.nomor_wo = w.nomor" in hint
+
+
+def test_multi_sql_prompt_memuat_aturan_omzet_servis_dan_larangan_cross_join():
+    """Prompt multi-domain membawa aturan omzet servis + larangan CROSS JOIN."""
+    info = cek_apakah_perlu_fanout("bagaimana performa transaksi tahun 2025")
+    prompt = susun_multi_sql_prompt("bagaimana performa transaksi tahun 2025", info, "CTX")
+    assert "CRITICAL SERVICE REVENUE" in prompt
+    assert "SUM(f.grandtotal)" in prompt
+    assert "f.tanggal" in prompt
+    assert "14.650.498.858" in prompt
+    # CROSS JOIN ditolak verifier -> prompt wajib melarang + menawarkan scalar subquery.
+    assert "CROSS JOIN is ALWAYS rejected" in prompt
+    assert "SCALAR SUBQUERIES" in prompt
+
+
+def _sql_omzet_servis_2025(sumber_tanggal: str) -> str:
+    """SQL omzet servis 2025 dengan kolom tanggal periode yang dapat ditukar.
+
+    `sumber_tanggal` = 'f.tanggal' (kontrak baru: tanggal faktur) atau 'w.tanggal'
+    (pembanding lama: tanggal buka WO). Kedua varian identik kecuali kolom tanggal
+    filter, sehingga selisih yang terukur murni berasal dari pilihan kolom periode.
+    """
+    return (
+        "SELECT COUNT(DISTINCT w.nomor) AS jumlah_pkb_wo, "
+        "COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis "
+        "FROM srvt_faktur f JOIN srvt_wo w ON f.nomor_wo = w.nomor "
+        "WHERE NOT COALESCE(f.batal, FALSE) AND NOT COALESCE(w.batal, FALSE) "
+        f"AND {sumber_tanggal} >= '2025-01-01' AND {sumber_tanggal} < '2026-01-01'"
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_db_omzet_servis_2025_tab_fanout():
+    """DB nyata: SQL tab servis (tanggal faktur) = Rp 14.650.498.858, bukan 14.646.639.247."""
+    from tests.test_vanna_omzet_servis import _pool_tenant
+
+    manager, pool, core, tenant = await _pool_tenant()
+    try:
+        async with pool.acquire() as conn:
+            benar = await conn.fetchrow(_sql_omzet_servis_2025("f.tanggal"))
+            salah = await conn.fetchrow(_sql_omzet_servis_2025("w.tanggal"))
+
+        assert int(benar["grand_total_servis"]) == OMZET_SERVIS_2025_FAKTUR, dict(benar)
+        assert int(benar["jumlah_pkb_wo"]) > 0
+        assert int(salah["grand_total_servis"]) == OMZET_SERVIS_2025_WO, dict(salah)
+        assert int(benar["grand_total_servis"]) != OMZET_SERVIS_2025_WO
+    finally:
+        await manager.close_all()
+        await core.close()
+
 
