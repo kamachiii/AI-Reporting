@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -2651,9 +2651,73 @@ LIVE masih menyimpan 9 baris basi**. Akibatnya pertanyaan **"rincian transaksi s
 `backend/inspect_kb.py` **masih memuat `SUM(totalestimasibiaya)`**. Selama belum diperbaiki,
 menjalankan `seed_kb_3s.py` akan **menanam ulang** 3 contoh basi dengan ID baru — peringatan ini
 sudah ditulis di header migration 019. Perbaikannya = perubahan kode, di luar lingkup fase ini.
+→ **SUDAH DIPERBAIKI di commit `31c6053`** (§3bn). Sisa bahaya lain: konstanta
+`TENANT_KB_TST_01` masih basi (12 tabel vs 19 tabel live) — lihat §3bn "sisa kerja baru".
 
 **Efek samping terduga.** Dua entri `sql_memory` status `pending` (id 309, 310) terbentuk dari uji
 E2E — perilaku normal pipeline (menunggu konfirmasi "Jawaban benar" user), bukan residu.
+→ **DIHAPUS 2026-09-24** sebagai residu uji E2E (backup + bukti lengkap: §3bn).
+
+
+### 3bn. Cleanup Sisa Bug Thesaurus — Fix `seed_kb_3s.py` + `inspect_kb.py` & Hapus 2 Entri `sql_memory` E2E (2026-09-24)
+
+**Konteks.** Tindak lanjut §3bm: konstanta `GOLDEN_TEMPLATES` (`backend/seed_kb_3s.py`) dan
+`backend/inspect_kb.py` masih memuat rumus kolom mati `SUM(totalestimasibiaya)`, sehingga
+menjalankan seed akan **menanam ulang** contoh basi. Commit kode: **`31c6053`**.
+
+**1. Kode — rumus omzet servis disamakan dengan kanal produksi (`31c6053`).**
+- 4 kemunculan diperbaiki: `GOLDEN_TEMPLATES` #1 (komparasi performa tahunan) & #3 (unit entry +
+  pendapatan servis bulanan) → `COALESCE(SUM(f.grandtotal), 0)` dengan
+  `FROM srvt_faktur f JOIN srvt_wo w ON f.nomor_wo = w.nomor` (komparasi; sama dengan
+  `susun_kueri_komparasi_deterministik`) / `LEFT JOIN` (tren bulanan, agar unit entry tetap
+  menghitung SELURUH WO sah); unit entry = `COUNT(DISTINCT w.nomor)`; `tables` metadata ikut
+  menambahkan `srvt_faktur`. Catatan kolom `srvt_wo.totalestimasibiaya` (TENANT_KB) dan glossary
+  "omzet jasa servis" kini **melarang** kolom mati + menunjuk rumus kanonik (pola sama dengan
+  `global_knowledge_base` 9649 di §3bm: menyebut kolomnya untuk **melarang**, bukan memakainya).
+  Alias `total_estimasi_biaya` → `total_pendapatan_servis` (alias lama tidak dikenali
+  `result_normalizer` sebagai kolom moneter).
+- `inspect_kb.py` Q1/Q3 disamakan agar smoke-test mencerminkan kueri KB.
+- **Bonus 1 (bug pre-existing, ditemukan saat uji):** Q1 `inspect_kb.py` di HEAD kehilangan klausa
+  `SELECT tahun,` → **selalu** `[FAILED] syntax error at or near "COALESCE"`. Diperbaiki.
+- **Bonus 2 (peringatan, bukan perubahan perilaku):** docstring `seed_kb_3s.py` diberi PERINGATAN —
+  `update_tenant_kb_tst01()` **menimpa** `tenants.knowledge_base` TST_01 dengan `TENANT_KB_TST_01`
+  yang sudah basi: file **12 tabel / 44 catatan kolom** vs live **19 tabel / 50 catatan kolom**
+  (live memuat `srvt_faktur`, `srvm_parts`, `glbm_bank`, `untt_pesananaccessories`, dll).
+  Menjalankan skrip ini hari ini akan **menghapus `srvt_faktur` dari allowlist live** → merusak
+  fix omzet servis §3bm.
+
+**Bukti (semua read-only terhadap DB tenant kecuali bagian 2).**
+- `python -m compileall seed_kb_3s.py inspect_kb.py` → exit **0**.
+- **8/8 kueri `GOLDEN_TEMPLATES`** dieksekusi read-only ke DB tenant TST_01 (`EXPLAIN` + fetch)
+  lewat harness sementara: semua **OK** dengan nilai non-nol (komparasi 2026 `omzet_servis_bengkel`
+  = 23.009.002; tren bulanan 2026-08 `total_pendapatan_servis` = 2.796.145). `grep
+  totalestimasibiaya` di SQL template = **0**.
+- **Before/after 2025** (TST_01): `SUM(srvt_wo.totalestimasibiaya)` = **0** vs
+  `SUM(srvt_faktur.grandtotal)` (JOIN, non-batal) = **14.650.498.858** — identik dengan baseline §3bm.
+- `python inspect_kb.py` → **8/8 SUCCESS** (Q1 sebelumnya `[FAILED]`).
+- `seed_kb_3s.py --dry-run` **tidak tersedia** (tidak ada `argparse`/dry-run di skrip) → skrip
+  **TIDAK dijalankan** (akan menulis KB); validasi digantikan harness read-only di atas.
+- `pytest tests/ -q` → **983 passed**, exit 0.
+
+**2. Data — 2 entri `sql_memory` pending residu uji E2E dihapus.**
+- `DELETE FROM sql_memory WHERE id IN (309, 310)` → `DELETE 2`; total baris 270 → **268**;
+  sisa `WHERE id IN (309,310)` = **0**.
+- Dasar penetapan "dari uji E2E": §3bm menyatakannya eksplisit + `tenant_id = 3` (= `TST_01`,
+  cabang akun uji `tester01`) + timestamp 2026-09-24 06:27/06:28 (jendela E2E sesi `dcfaf7c`) +
+  pertanyaannya persis prompt verifikasi bug §3bm.
+- Backup read-only 2 baris (SQL penuh, status, plan) → `backend/backups/backup_sql_memory_e2e_309_310.json`
+  (1.672 byte; folder ter-gitignore, sama seperti `backup_kb_basi.json` §3bm) — **bisa dipulihkan**.
+
+**Sisa kerja baru (butuh keputusan owner — JANGAN jalankan `seed_kb_3s.py` sebelum ini beres).**
+- `TENANT_KB_TST_01` di `seed_kb_3s.py` **belum direkonsiliasi** dengan KB live TST_01
+  (12 vs 19 tabel; 44 vs 50 catatan kolom). Pilihan: (a) perbarui konstanta agar sama dengan live,
+  atau (b) ubah `update_tenant_kb_tst01()` menjadi *merge* (tidak menghapus butir yang tidak ada di
+  konstanta). Rumusnya sudah benar, tetapi skripnya **masih destruktif** bagi KB live.
+- Catatan kolom & glossary **di KB live TST_01** masih memuat teks lama (`"Nilai total estimasi
+  biaya servis / faktur WO bengkel"`, glossary `... atau SUM(srvt_wo.totalestimasibiaya)`).
+  Perbaikannya = perubahan **data** (di luar lingkup commit kode ini).
+- Nomor baris `vanna_engine.py` di §3bl/§6 (2599, 4547, 5267–5268) sudah bergeser setelah
+  `370238f`/`e5ddf3d`/`dcfaf7c`: kini **2617**, **4578**, **5299** (klaim substantifnya tetap valid).
 
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
@@ -2820,6 +2884,12 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
      terukur** — **jangan** dicantumkan sebagai pekerjaan tertunda di laporan stakeholder.
      Bila notulen sesi lama ditemukan, buka kembali sebagai temuan baru dengan definisi
      eksplisit (ID → gejala → dampak), bukan sebagai "T-7…T-12".
+ 11. **`TENANT_KB_TST_01` di `backend/seed_kb_3s.py` belum direkonsiliasi dengan KB live TST_01**
+     (12 tabel / 44 catatan kolom di file vs **19 tabel / 50 catatan kolom** di live) — lihat §3bn.
+     🔴 **Belum dikerjakan.** Selama belum, **JANGAN jalankan `seed_kb_3s.py`**: skrip itu menimpa
+     KB live dan akan **menghapus `srvt_faktur`** dari allowlist (merusak fix omzet servis §3bm).
+     Pilihan: (a) samakan konstanta dengan live, atau (b) ubah `update_tenant_kb_tst01()` jadi *merge*.
+     Ikutan: catatan kolom & glossary live masih memuat teks lama `SUM(srvt_wo.totalestimasibiaya)`.
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
