@@ -266,10 +266,225 @@ SNAPSHOT_TST_01: dict[str, Any] = {
         },
     ],
 }
+
+# Sumber: tenants.knowledge_base cabang TST_02 pada core DB (19 tabel allowlist, 50 catatan kolom,
+# 9 glossary). Struktur identik TST_01; bedanya HANYA urutan allowlist + glossary `service 20000km`.
+# Re-snapshot: `--dump`.
+SNAPSHOT_TST_02: dict[str, Any] = {
+    "tabel_diizinkan": [
+        'untt_penjualan',
+        'untt_pembelian',
+        'untt_pesanankendaraan',
+        'untt_datakendaraan',
+        'untm_tipe',
+        'untm_model',
+        'srvt_wo',
+        'srvt_wodetail',
+        'srvt_stockparts',
+        'glbm_customer',
+        'glbm_cabang',
+        'vw_untt_penjualan',
+        'srvt_faktur',
+        'srv_vw_daftarumurpiutang',
+        'srv_vw_daftarumurhutang',
+        'srvt_stockbahan',
+        'srvm_parts',
+        'glbm_bank',
+        'untt_pesananaccessories',
+    ],
+    "tabel_dilarang": [],
+    "kolom_dikecualikan": [],
+    "catatan_kolom": {
+        "glbm_cabang.kode": 'Kode cabang dealer',
+        "glbm_cabang.nama": 'Nama cabang dealer',
+        "glbm_customer.kota": 'Kota domisili customer',
+        "glbm_customer.nama": 'Nama lengkap customer / perusahaan',
+        "glbm_customer.nomor": 'Nomor ID customer unik',
+        "srvt_stockparts.cogs": 'Harga pokok penjualan (HPP) / cost of goods sold per unit sparepart',
+        "srvt_stockparts.keluar": 'Jumlah pengeluaran/terjual suku cadang dari gudang',
+        "srvt_stockparts.kode_parts": 'Kode unik suku cadang di gudang bengkel',
+        "srvt_stockparts.masuk": 'Jumlah penerimaan/masuk suku cadang ke gudang',
+        "srvt_stockparts.stockawal": 'Jumlah stok awal suku cadang periode berjalan',
+        "srvt_wo.batal": 'boolean, filter work order bengkel yang valid: batal = false',
+        "srvt_wo.nomor": 'Nomor Work Order (PKB) servis bengkel',
+        "srvt_wo.nomor_customer": 'Nomor referensi customer yang servis kendaraan (FK ke glbm_customer.nomor)',
+        "srvt_wo.nopolisi": 'Nomor polisi kendaraan yang diservis',
+        "srvt_wo.norangka": 'Nomor rangka kendaraan yang diservis (FK ke untt_datakendaraan.norangka)',
+        "srvt_wo.tanggal": 'timestamp tanggal masuk kendaraan / buka WO servis',
+        "srvt_wo.totalestimasibiaya": 'Nilai total estimasi biaya servis / faktur WO bengkel',
+        "srvt_wodetail.bahan": 'Nilai moneter pemakaian bahan (oli, cat, grease) di bengkel',
+        "srvt_wodetail.jasa": 'Nilai moneter ongkos jasa servis bengkel (SUM(jasa) WHERE jasa > 0)',
+        "srvt_wodetail.nama_tasklist": 'Nama pekerjaan perbaikan, keluhan, atau nama suku cadang yang dipasang',
+        "srvt_wodetail.nomor_wo": 'Nomor WO referensi ke srvt_wo.nomor',
+        "srvt_wodetail.part": 'Nilai moneter pemakaian suku cadang bengkel (SUM(part) WHERE part > 0)',
+        "untm_model.kode": 'kode model kendaraan',
+        "untm_model.nama": 'nama model kendaraan (misal: BR-V, HR-V, CR-V, BRIO)',
+        "untm_tipe.aktif": 'boolean, tipe aktif jika aktif = true',
+        "untm_tipe.kode": 'kode tipe kendaraan (misal: 3K6A)',
+        "untm_tipe.nama": 'nama lengkap tipe kendaraan (misal: WR-V 1.5 E MT)',
+        "untt_datakendaraan.kode_tipe": 'Kode tipe kendaraan (FK ke untm_tipe.kode)',
+        "untt_datakendaraan.norangka": 'Nomor rangka kendaraan / VIN',
+        "untt_datakendaraan.thnpembuatan": "Tahun perakitan/pembuatan unit kendaraan (tipe varchar string tahun seperti '2025'/'2026', BUKAN tanggal transaksi)",
+        "untt_pembelian.hpdpp": 'Harga beli kendaraan sebelum pajak / DPP (Dasar Pengenaan Pajak)',
+        "untt_pembelian.hpppn": 'Nilai PPN pembelian unit kendaraan',
+        "untt_pembelian.hpunit": 'Harga total pembelian unit kendaraan (total harga beli setelah DPP + PPN)',
+        "untt_pembelian.nomor": 'Nomor faktur pembelian unit kendaraan',
+        "untt_pembelian.tanggal": 'Tanggal pembelian unit kendaraan (tipe timestamp)',
+        "untt_pembelian.tglinvoice": 'Tanggal invoice/transaksi pembelian kendaraan (tipe timestamp, kolom utama untuk filter waktu pembelian/transaksi)',
+        "untt_penjualan.batal": 'boolean, filter penjualan sah: batal = false',
+        "untt_penjualan.diskon": 'Nilai potongan diskon penjualan unit',
+        "untt_penjualan.hargajual": 'Harga jual bruto kendaraan',
+        "untt_penjualan.hjakhir": 'Total omzet / harga jual akhir kendaraan',
+        "untt_penjualan.hjpokok": 'Harga pokok penjualan kendaraan',
+        "untt_penjualan.nomor": 'Nomor faktur penjualan kendaraan',
+        "untt_penjualan.nomor_pesanan": 'Nomor pesanan kendaraan / SPK yang mendasari transaksi penjualan',
+        "untt_penjualan.retur": 'boolean, filter penjualan sah: retur = false',
+        "untt_penjualan.tanggal": 'timestamp tanggal transaksi penjualan',
+        "untt_pesanankendaraan.batal": 'boolean, filter SPK sah: batal = false',
+        "untt_pesanankendaraan.nomor": 'Nomor SPK / Surat Pesanan Kendaraan',
+        "untt_pesanankendaraan.nomor_customer": 'Nomor referensi customer yang memesan unit kendaraan',
+        "vw_untt_penjualan.namacustomer": 'Nama customer pembeli unit kendaraan',
+        "vw_untt_penjualan.nomor": 'Nomor faktur / penjualan unit kendaraan',
+    },
+    "relasi_tabel": [
+        {
+            "kolom": 'nomor_pesanan',
+            "tabel": 'untt_penjualan',
+            "merujuk_kolom": 'nomor',
+            "merujuk_tabel": 'untt_pesanankendaraan',
+        },
+        {
+            "kolom": 'nomor_customer',
+            "tabel": 'untt_pesanankendaraan',
+            "merujuk_kolom": 'nomor',
+            "merujuk_tabel": 'glbm_customer',
+        },
+        {
+            "kolom": 'norangka',
+            "tabel": 'untt_penjualan',
+            "merujuk_kolom": 'norangka',
+            "merujuk_tabel": 'untt_datakendaraan',
+        },
+        {
+            "kolom": 'norangka',
+            "tabel": 'untt_pembelian',
+            "merujuk_kolom": 'norangka',
+            "merujuk_tabel": 'untt_datakendaraan',
+        },
+        {
+            "kolom": 'kode_tipe',
+            "tabel": 'untt_datakendaraan',
+            "merujuk_kolom": 'kode',
+            "merujuk_tabel": 'untm_tipe',
+        },
+        {
+            "kolom": 'kode_model',
+            "tabel": 'untm_tipe',
+            "merujuk_kolom": 'kode',
+            "merujuk_tabel": 'untm_model',
+        },
+        {
+            "kolom": 'nomor_customer',
+            "tabel": 'srvt_wo',
+            "merujuk_kolom": 'nomor',
+            "merujuk_tabel": 'glbm_customer',
+        },
+        {
+            "kolom": 'norangka',
+            "tabel": 'srvt_wo',
+            "merujuk_kolom": 'norangka',
+            "merujuk_tabel": 'untt_datakendaraan',
+        },
+        {
+            "kolom": 'nomor_wo',
+            "tabel": 'srvt_wodetail',
+            "merujuk_kolom": 'nomor',
+            "merujuk_tabel": 'srvt_wo',
+        },
+        {
+            "kolom": 'kode_cabang',
+            "tabel": 'untt_penjualan',
+            "merujuk_kolom": 'kode',
+            "merujuk_tabel": 'glbm_cabang',
+        },
+        {
+            "kolom": 'kode_cabang',
+            "tabel": 'srvt_wo',
+            "merujuk_kolom": 'kode',
+            "merujuk_tabel": 'glbm_cabang',
+        },
+    ],
+    "glossary": [
+        {
+            "arti": 'Performa operasional gabungan: Penjualan Unit (untt_penjualan), Servis Bengkel (srvt_wo), dan Suku Cadang Bengkel (srvt_wodetail.part > 0)',
+            "istilah": 'performa divisi',
+        },
+        {
+            "arti": 'Jumlah kunjungan servis / unit mobil masuk bengkel: COUNT(srvt_wo.nomor) WHERE batal = false',
+            "istilah": 'unit entry',
+        },
+        {
+            "arti": 'Total pendapatan jasa servis bengkel: SUM(srvt_wodetail.jasa) atau SUM(srvt_wo.totalestimasibiaya)',
+            "istilah": 'omzet jasa servis',
+        },
+        {
+            "arti": 'Total penjualan sparepart pada pekerjaan bengkel: SUM(srvt_wodetail.part) WHERE part > 0',
+            "istilah": 'penjualan sparepart bengkel',
+        },
+        {
+            "arti": 'Sisa fisik sparepart di gudang: (stockawal + masuk - keluar) dari srvt_stockparts',
+            "istilah": 'sisa stok sparepart',
+        },
+        {
+            "arti": 'untt_pembelian.hpunit (nilai total DPP + PPN)',
+            "istilah": 'harga total pembelian',
+        },
+        {
+            "arti": 'untt_pembelian.hpdpp',
+            "istilah": 'harga beli sebelum pajak',
+        },
+        {
+            "arti": 'Data customer pembeli unit terhubung melalui untt_penjualan.nomor_pesanan -> untt_pesanankendaraan.nomor, lalu untt_pesanankendaraan.nomor_customer -> glbm_customer.nomor, atau view vw_untt_penjualan.namacustomer',
+            "istilah": 'customer penjualan',
+        },
+        {
+            "arti": "Servis berkala kelipatan 20.000 KM. PENTING: di database tertulis bertitik '20.000 KM' atau 'KM 20K', TIDAK PERNAH '20000'. Filter: srvt_wodetail.nama_tasklist ILIKE '%20.000%' OR nama_tasklist ILIKE '%20K%'. Contoh nilai nyata: 'SERVICE BERKALA 20.000 KM', 'FREE SERVICE 20.000 KM', 'SERVICE PERAWATAN KM 20K'. Pola sama berlaku untuk 10000/40000/120000 (bertitik atau akhiran K).",
+            "istilah": 'service 20000km',
+        },
+    ],
+    "nilai_map": {},
+    "contoh_tanya": [
+        {
+            "tanya": 'Bandingkan performa tiap divisi dalam tiap tahunnya',
+        },
+        {
+            "tanya": 'Tren penjualan unit dan omzet per bulan',
+        },
+        {
+            "tanya": 'Unit entry dan pendapatan jasa servis bengkel per bulan',
+        },
+        {
+            "tanya": 'Top 10 sparepart dengan nilai penjualan tertinggi di bengkel',
+        },
+        {
+            "tanya": 'Top 10 customer dengan pembelian unit terbanyak',
+        },
+        {
+            "tanya": 'Bandingkan pembelian unit kendaraan tahun 2025 dan 2026',
+        },
+        {
+            "tanya": 'Stok unit kendaraan per tipe mobil',
+        },
+        {
+            "tanya": 'Stok sparepart bengkel yang menipis',
+        },
+    ],
+}
 # <<< SNAPSHOT
 
 SNAPSHOT_PER_BRANCH: dict[str, dict[str, Any]] = {
     "TST_01": SNAPSHOT_TST_01,
+    "TST_02": SNAPSHOT_TST_02,
 }
 
 

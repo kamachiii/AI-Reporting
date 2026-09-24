@@ -137,9 +137,32 @@ def test_snapshot_kb_tst01_valid_dan_memuat_tabel_penyelamat():
         isinstance(x, dict) and x.get("tanya") for x in snap["contoh_tanya"])
 
 
+def test_snapshot_kb_tst02_valid_dan_setara_tst01():
+    """TST_02 punya snapshot SENDIRI (19 tabel / 50 catatan kolom), bukan warisan TST_01."""
+    snap = apply_kb.SNAPSHOT_PER_BRANCH["TST_02"]
+    _, errors = validate_kb(snap)
+    assert errors == [], errors
+    assert len(snap["tabel_diizinkan"]) == 19
+    assert len(snap["catatan_kolom"]) == 50
+    assert TABEL_PENYELAMAT <= set(snap["tabel_diizinkan"]), TABEL_PENYELAMAT - set(
+        snap["tabel_diizinkan"])
+    assert snap["contoh_tanya"] and all(
+        isinstance(x, dict) and x.get("tanya") for x in snap["contoh_tanya"])
+
+    # Setara TST_01 secara struktur; bedanya urutan allowlist + glossary `service 20000km`.
+    tst01 = apply_kb.SNAPSHOT_TST_01
+    assert set(snap["tabel_diizinkan"]) == set(tst01["tabel_diizinkan"])
+    assert snap["catatan_kolom"] == tst01["catatan_kolom"]
+    assert snap["relasi_tabel"] == tst01["relasi_tabel"]
+    assert snap["contoh_tanya"] == tst01["contoh_tanya"]
+    assert apply_kb.kanonik(snap) != apply_kb.kanonik(tst01), (
+        "snapshot TST_02 tidak boleh salinan buta TST_01 (urutan/glossary live berbeda)")
+
+
 def test_apply_module_punya_guard_dan_snapshot():
     assert callable(apply_kb.terapkan_kb_tenant)
     assert apply_kb.SNAPSHOT_PER_BRANCH["TST_01"] is apply_kb.SNAPSHOT_TST_01
+    assert apply_kb.SNAPSHOT_PER_BRANCH["TST_02"] is apply_kb.SNAPSHOT_TST_02
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +221,58 @@ async def test_apply_dry_run_tidak_menulis():
     assert hasil["status"] == apply_kb.STATUS_DRY_RUN
     assert hasil["ditulis"] is False
     assert conn.updates == []
+
+
+# ---------------------------------------------------------------------------
+# 5. Behavioral: cabang TST_02 (snapshot baru) diperlakukan sama seperti TST_01
+# ---------------------------------------------------------------------------
+
+@pytest.mark.anyio
+async def test_apply_bootstrap_tst02_menulis_snapshot_tst02():
+    """Tenant TST_02 baru -> yang ditulis snapshot TST_02, BUKAN snapshot TST_01."""
+    conn = ConnRekam(kb={})
+
+    hasil = await apply_kb.terapkan_kb_tenant(conn, "TST_02", konfirmasi=True)
+
+    assert hasil["status"] == apply_kb.STATUS_DITULIS
+    assert hasil["ringkasan"]["tabel_diizinkan"] == 19
+    assert hasil["ringkasan"]["catatan_kolom"] == 50
+    assert len(conn.updates) == 1
+    _, args = conn.updates[0]
+    assert args[1] == "TST_02"
+    assert json.loads(args[0]) == apply_kb.SNAPSHOT_TST_02
+    assert json.loads(args[0]) != apply_kb.SNAPSHOT_TST_01
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("branch", ["TST_01", "TST_02"])
+async def test_apply_dry_run_tidak_menulis_semua_cabang(branch):
+    conn = ConnRekam(kb=copy.deepcopy(apply_kb.SNAPSHOT_PER_BRANCH[branch]))
+
+    hasil = await apply_kb.terapkan_kb_tenant(conn, branch)
+
+    assert hasil["status"] == apply_kb.STATUS_DRY_RUN, hasil
+    assert hasil["ditulis"] is False
+    assert conn.updates == [], "dry-run tidak boleh menulis ke tenants"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("branch", ["TST_01", "TST_02"])
+async def test_apply_guard_fail_closed_semua_cabang(branch, caplog):
+    """Guard fail-closed berlaku per cabang: edit admin di TST_02 pun tidak dihapus."""
+    snap = copy.deepcopy(apply_kb.SNAPSHOT_PER_BRANCH[branch])
+    live = copy.deepcopy(snap)
+    live["tabel_diizinkan"] = live["tabel_diizinkan"] + ["tabel_tambahan_admin"]
+    conn = ConnRekam(kb=live)
+
+    with caplog.at_level(logging.ERROR):
+        hasil = await apply_kb.terapkan_kb_tenant(conn, branch, konfirmasi=True)
+
+    assert hasil["status"] == apply_kb.STATUS_DILEWATI, hasil
+    assert hasil["ditulis"] is False
+    assert conn.updates == [], f"KB live {branch} tidak boleh ditulis saat konflik"
+    assert "FAIL-CLOSED" in caplog.text
+    assert hasil["ringkasan_live"]["tabel_diizinkan"] == len(snap["tabel_diizinkan"]) + 1
 
 
 @pytest.mark.anyio

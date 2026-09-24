@@ -2,7 +2,10 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-24 (cleanup **teks lama KB live TST_01**: `tenants.knowledge_base` 2 path dikoreksi `SUM(srvt_wo.totalestimasibiaya)` → `SUM(srvt_faktur.grandtotal)` via SQL `jsonb_set` ber-guard + backup, E2E omzet servis 2025 **Rp 14.650.498.858** — lihat §3bo). Sebelumnya 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-24 (**snapshot cabang kedua `SNAPSHOT_TST_02`** ditambahkan ke
+> `backend/scripts/apply_kb_tenant.py` — bootstrap tenant baru TST_02 kini bisa dari skrip; hanya
+> data + test, logika `SNAPSHOT_PER_BRANCH`/`--branch` sudah multi-cabang sejak §3bn — lihat §3bp).
+> Sebelumnya 2026-09-24 (cleanup **teks lama KB live TST_01**: `tenants.knowledge_base` 2 path dikoreksi `SUM(srvt_wo.totalestimasibiaya)` → `SUM(srvt_faktur.grandtotal)` via SQL `jsonb_set` ber-guard + backup, E2E omzet servis 2025 **Rp 14.650.498.858** — lihat §3bo). Sebelumnya 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -2725,6 +2728,10 @@ konstanta dengan live dan bukan (b) ubah jadi *merge*.
 - Snapshot yang dibawa skrip itu = KB live TST_01 apa adanya (19 tabel, 50 catatan kolom);
   dibuktikan identik secara kanonik (16 hex pertama sha256 JSONB kanonik: `961b75a323816037`)
   dan **lolos `validate_kb`**.
+- **Snapshot per cabang (desain multi-tenant).** `SNAPSHOT_PER_BRANCH: {branch_code: snapshot}`
+  sengaja berbentuk peta, dan CLI sudah punya `--branch` (wajib) sejak commit ini — jadi
+  menambah cabang baru **tidak** memerlukan perubahan logika apa pun, cukup satu konstanta data.
+  Cabang kedua **`TST_02`** baru ditambahkan 2026-09-24 — lihat **§3bp**.
 - Catatan temuan tambahan (alasan OPSI C, bukan sekadar 7 tabel hilang): konstanta lama juga
   membuat `contoh_tanya` berbentuk `list[str]`, bentuk yang **ditolak `validate_kb` (8 error)** —
   jadi menjalankan seed dulu bukan hanya menghapus `srvt_faktur`, tetapi juga membuat alur promosi
@@ -2820,6 +2827,81 @@ Snapshot **sengaja tidak** ikut diubah di commit ini (di luar lingkup "hanya KB 
 - Tidak menambah migration/script baru untuk cleanup ini (sesuai brief: cukup SQL + catat di PROGRES). Bila perlu replay di environment lain, jalur sahnya = `PUT /admin/tenants/{branch}/knowledge-base` (validator `validate_kb` + `admin_audit`) atau re-snapshot `apply_kb_tenant.py`.
 - Tidak menyentuh kode aplikasi, frontend, DB tenant, `global_knowledge_base`, `tenant_vector_kb`, maupun branch `feat/vanna-poc`.
 
+
+### 3bp. Snapshot Cabang Kedua `SNAPSHOT_TST_02` di `apply_kb_tenant.py` (2026-09-24)
+
+**Konteks.** `backend/scripts/apply_kb_tenant.py` (§3bn) hanya membawa `SNAPSHOT_TST_01`.
+Akibatnya **bootstrap tenant baru dari skrip hanya bisa untuk TST_01**: menyiapkan TST_02 dari
+nol akan berhenti di `STATUS_TANPA_SNAPSHOT` (exit 2) — jalurnya cuma admin panel. Fase ini
+melengkapi data itu. Branch kerja **`master`** (HEAD `c0d4563`); `feat/vanna-poc` tidak disentuh.
+
+**1. KB live TST_02 (read-only, `SELECT knowledge_base FROM tenants WHERE branch_code='TST_02'`).**
+
+| Bagian | TST_01 | TST_02 |
+|---|---|---|
+| `tabel_diizinkan` | 19 | **19** |
+| `catatan_kolom` | 50 | **50** |
+| `relasi_tabel` | 11 | **11** |
+| `glossary` | 8 | **9** |
+| `contoh_tanya` | 8 | **8** |
+| `tabel_dilarang` / `kolom_dikecualikan` / `nilai_map` | kosong | kosong |
+| `updated_at` | 2026-09-24 07:53 | 2026-09-15 09:23 |
+
+KB TST_02 **ada dan tidak kosong** (`kb_len` 7.617 byte) dan **lolos `validate_kb` (0 error)** —
+jadi bukan kasus "KB kosong / beda signifikan" yang di-brief-kan untuk STOP.
+
+**2. Diff terhadap TST_01 — bedanya HANYA dua hal (bukan struktural).**
+Dibandingkan program ke program (`kanonik()` atas snapshot vs JSONB live), bukan dibaca manual:
+- **Urutan `tabel_diizinkan` berbeda** — himpunan **tetap identik 19 tabel** (`set(a) == set(b)` = True);
+  satu blok bergeser: `glbm_customer` pindah dari indeks **5 → 9** (TST_02:
+  `... untm_tipe, untm_model, srvt_wo, srvt_wodetail, srvt_stockparts, glbm_customer, glbm_cabang ...`).
+- **Satu entri `glossary` tambahan** (TST_02 saja, di akhir): istilah **`service 20000km`** — aturan
+  nilai nyata servis berkala bertitik/akhiran `K` (`'20.000 KM'`/`'KM 20K'`, TIDAK PERNAH `'20000'`,
+  filter `srvt_wodetail.nama_tasklist ILIKE '%20.000%' OR ... ILIKE '%20K%'`).
+- **Semua bagian lain identik**: `catatan_kolom` (50 kunci, nilai sama), `relasi_tabel` (11),
+  `contoh_tanya` (8), `tabel_dilarang`/`kolom_dikecualikan`/`nilai_map` kosong.
+  ⇒ TST_02 adalah spesialisasi dealer yang sama + satu aturan tasklist; bukan skema berbeda.
+
+**3. Perubahan kode — hanya DATA (+ test). Nol perubahan logika.**
+- Konstanta baru `SNAPSHOT_TST_02` (literal eksplisit, format & gaya identik `SNAPSHOT_TST_01`).
+- `SNAPSHOT_PER_BRANCH` kini `{"TST_01": ..., "TST_02": ...}`.
+- **`--branch` sudah ada** dan fungsi lookup `terapkan_kb_tenant()` sudah multi-cabang
+  (`SNAPSHOT_PER_BRANCH.get(branch_code)`, + jalur override parameter `snapshot=`) **sejak §3bn** —
+  brief meminta "tambah `--branch` bila belum ada", dan jawabannya: sudah ada, **tidak diubah**.
+  Guard fail-closed (KB kosong → tulis; identik → idempoten; beda → SKIP + log ERROR exit 1)
+  dan exit code (0/1/2) **tidak disentuh sama sekali**.
+- Snapshot **menyalin KB live apa adanya** (termasuk teks lama TST_01-style yang di-TST_01 sudah
+  dibersihkan §3bo). Sengaja: kalau snapshot "diperbaiki" manual, guard akan selalu menganggap
+  live ≠ snapshot dan menolak menulis (§3bn).
+
+**4. Verifikasi (bukti nyata).**
+- **Kesetaraan kanonik**: `kanonik(SNAPSHOT_TST_02) == kanonik(KB live TST_02)` = **True**;
+  per-bagian juga `True` untuk kedelapan kunci. `validate_kb(SNAPSHOT_TST_02)` = **0 error**.
+  `ringkas()`: 19 tabel / 50 catatan / 11 relasi / 9 glossary / 8 contoh. Registry = `['TST_01','TST_02']`.
+- **Dry-run TST_02** (`python scripts/apply_kb_tenant.py --branch TST_02`, **tanpa `--confirm`**):
+  `KB live identik dengan snapshot -> refresh idempoten` → **exit 0**. `--confirm` **TIDAK PERNAH**
+  dijalankan (dilarang brief) ⇒ **nol penulisan**; `tenants.updated_at` TST_02 tetap
+  `2026-09-15` dan seluruh akses DB fase ini **hanya `SELECT`**.
+- **Kontras TST_01 (pre-existing, bukan regresi)**: dry-run TST_01 = **FAIL-CLOSED exit 1**
+  ("KB live BERBEDA dari snapshot"), persis konsekuensi yang didokumentasikan §3bo butir 6 —
+  artinya guard **terbukti masih bekerja** dan snapshot TST_02 yang baru benar-benar cocok live.
+  Snapshot TST_01 **sengaja tidak** di-refresh (di luar lingkup fase ini).
+- **Test baru** di `tests/test_seed_kb_tenant_isolation.py` (+6, file 10 → **16**):
+  `test_snapshot_kb_tst02_valid_dan_setara_tst01` (valid + 19/50 + tabel penyelamat + setara TST_01
+  tetapi **bukan salinan buta**), `test_apply_bootstrap_tst02_menulis_snapshot_tst02` (tenant baru →
+  payload UPDATE = `SNAPSHOT_TST_02`, **bukan** TST_01), `test_apply_dry_run_tidak_menulis_semua_cabang`
+  (parametris TST_01/TST_02), `test_apply_guard_fail_closed_semua_cabang` (parametris: edit admin di
+  TST_02 pun tidak dihapus + `FAIL-CLOSED` ter-log), dan assertion identitas registry TST_02.
+- **Hasil**: `pytest tests/test_seed_kb_tenant_isolation.py -q` = **16 passed**;
+  `pytest tests/ -q` = **999 passed** (baseline §3bo 993 → +6, exit 0);
+  `python -m compileall app scripts` = **exit 0**.
+  Skrip `apply_kb_tenant.py` **tidak** dijalankan dengan `--confirm`; `seed_kb_3s.py` tidak dijalankan.
+
+**Yang tidak dilakukan (sengaja).** Tidak menyentuh KB live TST_02 (baca saja), tidak
+me-refresh `SNAPSHOT_TST_01`, tidak mengubah guard/exit code/`--dump`, tidak menyentuh
+`global_knowledge_base`/`tenant_vector_kb`/DB tenant, frontend, maupun branch `feat/vanna-poc`.
+Hanya 3 file tersentuh: `backend/scripts/apply_kb_tenant.py`,
+`backend/tests/test_seed_kb_tenant_isolation.py`, dan dokumen ini.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
@@ -2998,6 +3080,10 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
       (SQL `jsonb_set`, guard fail-closed, backup + E2E Rp 14.650.498.858). Catatan: snapshot
       `SNAPSHOT_TST_01` di `apply_kb_tenant.py` kini basi ⇒ dry-run **FAIL-CLOSED exit 1**
       (disengaja; re-snapshot `--dump` bila perlu refresh).
+      ✅ **Snapshot cabang kedua `SNAPSHOT_TST_02` ditambahkan 2026-09-24 (§3bp)** — KB live TST_02
+      (19 tabel / 50 catatan / 9 glossary) kini identik kanonik dengan snapshot ⇒ dry-run
+      `--branch TST_02` = **exit 0**. `--branch` + lookup multi-cabang sudah ada sejak §3bn
+      (fase itu murni data + test, nol perubahan logika/guard).
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
