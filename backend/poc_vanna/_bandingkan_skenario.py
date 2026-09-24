@@ -27,15 +27,18 @@ spec.loader.exec_module(gen)  # type: ignore[union-attr]
 # Berkas, label, dan apakah artefak memuat hasil eksekusi (untuk cek ground truth)
 BERKAS = [
     ("hasil_A_verifier.json", "A  Vanna + verifier (tanpa KB)", False),
+    ("hasil_A2_verifier_tanpa_kb.json", "A' Kontrol verifier tanpa KB (M10)", True),
     ("hasil_B_noverifier.json", "B  Vanna tanpa verifier (tanpa KB)", False),
     ("hasil_C_kontrol_tanpa_kb.json", "B' Kontrol tanpa KB (harness M9)", True),
     ("hasil_C_rules_only_tanpa_fewshot.json", "C' Vanna + KB rules-only", True),
     ("hasil_C_withkb.json", "C  Vanna + KB penuh", True),
+    ("hasil_D_kb_verifier.json", "D  Vanna + KB + verifier 6 gerbang", True),
 ]
 
 KOLOM = [
     ("Skenario", 34),
     ("KB", 8),
+    ("Verifier", 9),
     ("SQL", 5),
     ("v1", 5),
     ("v2", 5),
@@ -46,11 +49,27 @@ KOLOM = [
 ]
 
 
+def label_verifier(d: dict) -> str:
+    """aktif / nonaktif dari deskripsi `verifier` yang disimpan artefak."""
+    teks = str(d.get("verifier") or "")
+    return "nonaktif" if "TIDAK DIPASANG" in teks.upper() else "aktif"
+
+
 def muat(nama: str) -> dict | None:
     p = ARTEFAK / nama
     if not p.exists():
         return None
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+def hitung_meta(r: dict) -> int:
+    """Jumlah query meta (information_schema/pg_catalog) per pertanyaan.
+
+    Selalu dihitung ulang dari `semua_sql` supaya seragam untuk semua artefak -
+    sebagian artefak lama (02a/02b) tidak menyimpan field `jumlah_query_meta`,
+    sehingga membaca field itu apa adanya akan melaporkan 0 secara menyesatkan.
+    """
+    return sum(1 for s in (r.get("semua_sql") or []) if gen.query_meta(s))
 
 
 def ringkas(d: dict, ada_hasil_eksekusi: bool) -> dict:
@@ -88,6 +107,7 @@ def ringkas(d: dict, ada_hasil_eksekusi: bool) -> dict:
 
     return {
         "kb": label_kb,
+        "verifier": label_verifier(d),
         "sql": sum(1 for r in pertanyaan if r.get("sql_final")),
         "n": len(pertanyaan),
         "v1": v1,
@@ -95,7 +115,7 @@ def ringkas(d: dict, ada_hasil_eksekusi: bool) -> dict:
         "gt": gt,
         "total": total,
         "rata": round(total / n, 2),
-        "meta": sum(int(r.get("jumlah_query_meta") or 0) for r in pertanyaan),
+        "meta": sum(hitung_meta(r) for r in pertanyaan),
     }
 
 
@@ -115,7 +135,7 @@ def main() -> int:
             continue
         s = ringkas(d, ada_hasil)
         baris.append((label, s))
-        print(f"{label:40s} KB={s['kb']:6s} SQL={s['sql']}/{s['n']}  "
+        print(f"{label:40s} KB={s['kb']:6s} verifier={s['verifier']:8s} SQL={s['sql']}/{s['n']}  "
               f"v1={s['v1']}/{s['n']}  v2={s['v2']}/{s['n']}  GT={s['gt']:5s}  "
               f"{s['total']:7.2f}s total / {s['rata']:6.2f}s rata  meta={s['meta']}")
 
@@ -124,7 +144,7 @@ def main() -> int:
     print("|" + "|".join("-" * (w + 2) for _, w in KOLOM) + "|")
     for label, s in baris:
         nilai = [
-            label, s["kb"], f"{s['sql']}/{s['n']}", f"{s['v1']}/{s['n']}",
+            label, s["kb"], s["verifier"], f"{s['sql']}/{s['n']}", f"{s['v1']}/{s['n']}",
             f"{s['v2']}/{s['n']}", s["gt"], f"{s['total']:.2f}", f"{s['rata']:.2f}", str(s["meta"]),
         ]
         print("| " + " | ".join(nilai) + " |")

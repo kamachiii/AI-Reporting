@@ -10,10 +10,12 @@
 
 ## 1. Ringkasan eksekutif
 
-> **⚠️ SEBAGIAN DIKOREKSI — lihat §13.** Kesimpulan "0/4 benar" di §5 dan §12 ternyata
+> **⚠️ SEBAGIAN DIKOREKSI — lihat §13 dan §14.** Kesimpulan "0/4 benar" di §5 dan §12 ternyata
 > **bukan cacat permanen Vanna**, melainkan akibat Vanna tidak dibekali KB domain. Setelah KB
 > disuntikkan lewat custom tool resmi (§13), Vanna mencapai **4/4 dengan angka yang persis
-> benar**, lebih cepat, dan **tanpa** menyentuh `information_schema`. Rekomendasi akhir tetap
+> benar**, lebih cepat, dan **tanpa** menyentuh `information_schema`. **§14 membuktikan
+> hipotesis lanjutannya: KB + verifier 6 gerbang bisa jalan bareng — 4/4, 0 penolakan verifier,
+> 0 query `information_schema`, direplikasi dua putaran (4/4 dan 4/4).** Rekomendasi akhir tetap
 > **jangan migrasi**, tetapi alasannya berbeda: keunggulannya berasal dari KB milik kami, bukan
 > dari Vanna — dan risiko supply-chain (§7) tidak berubah.
 
@@ -33,6 +35,8 @@ Alasannya bukan "Vanna kurang akurat" (itu gejala), melainkan **cacat arsitektur
    Karena tidak punya schema, Vanna menjelajah lewat `information_schema`;
    verifier custom (benar, demi keamanan) **memblokir** referensi non-`public`.
    Terbukti di uji end-to-end: percobaan pertama Vanna langsung ditolak verifier.
+   *(Dikoreksi §14.6: tabrakan ini berlaku **hanya selama Vanna tidak dibekali KB**. Dengan KB,
+   verifier 6 gerbang terpasang penuh dan tetap 4/4.)*
 4. **Tidak ada jalur perbaikan keamanan.** `2.0.2` adalah versi **terbaru sekaligus**
    versi terdampak seluruh advisory 2026, dan **vendor tidak merespons**.
 5. **Biaya integrasi tinggi untuk hasil yang lebih buruk.** Untuk memakai Vanna 2.0
@@ -355,6 +359,26 @@ pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02c_generate_w
 cd backend; .venv\Scripts\python.exe poc_vanna\_bandingkan_skenario.py
 ```
 
+### Reproduksi M10 (Test D — KB + verifier)
+
+```powershell
+# WAJIB: samakan sqlglot venv-vanna dengan produksi (26.3.0) — lihat §14.3.
+# Tanpa ini verifier menolak semua kolom karena skew sqlglot, bukan karena kebijakan.
+backend\.venv-vanna\Scripts\python.exe -m pip install "sqlglot==26.3.0"
+
+# D  - KB + verifier 6 gerbang (butuh kredensial LLM)
+pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02d_generate_withkb_verifier.py
+# A' - kontrol: verifier 6 gerbang, TANPA KB, harness yang sama
+pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02d_generate_withkb_verifier.py -TanpaKb
+
+# tabel perbandingan A/A'/B/B'/C'/C/D (jalankan dengan venv-vanna; skrip mengimpor 02c)
+cd backend\poc_vanna; ..\.venv-vanna\Scripts\python.exe _bandingkan_skenario.py
+```
+
+`02d` memasang **self-test verifier** sebelum panggilan LLM pertama (SQL benar harus lolos,
+`information_schema` harus ditolak, gerbang #5 EXPLAIN harus berhasil) dan **berhenti** bila
+gagal — supaya kegagalan lingkungan tidak salah dibaca sebagai "verifier bentrok dengan KB".
+
 Hasil mentah per pertanyaan ditulis ke `backend/poc_vanna/_artefak/*.json`
 (ter-gitignore); ringkasannya ada di §13.
 
@@ -378,8 +402,10 @@ environment variable, didekripsi saat runtime dari `ai_configs`.
 | `63e5463` | M7 | `docs(poc): eksplorasi API custom tool Vanna` |
 | `6321674` | M8 | `poc(vanna): custom KB injector tool` |
 | `3568c62` | M9 | `poc(vanna): test akurasi dengan KB custom tool` |
+| `f34501d` | M9+ | `poc(vanna): commit harness test A/B + dokumen no-verifier` |
+| *(lihat `git log`)* | M10 | `poc(vanna): test KB + verifier (hipotesis bentrok)` |
 
-Total: **13 commit**, `master` tidak tersentuh (tetap `a62871b`).
+Total: **15 commit**, `master` tidak tersentuh (tetap `a62871b`).
 
 ## 12. Addendum — uji pemisahan variabel: Vanna TANPA verifier
 
@@ -563,7 +589,8 @@ tersisa hanya aturan/glosarium/relasi/larangan/skema. Hasilnya **tetap 4/4 denga
 verifier memblokir `information_schema` — satu-satunya kanal Vanna mengenal schema. Dengan KB,
 kebutuhan itu hilang (0–1 query meta). Jadi injeksi KB **berpotensi menyelesaikan konflik itu
 tanpa melonggarkan verifier**. *Catatan kejujuran: ini hipotesis yang didukung data query meta,
-**belum diuji** — kombinasi KB + verifier belum dijalankan.*
+yang saat §13 ditulis **belum diuji**. **Sudah diuji di §14 (Test D) — hasilnya TERBUKTI:
+Vanna + KB + verifier 6 gerbang = 4/4, 0 penolakan.***
 
 ### 13.7 Kesimpulan: worth migrasi atau tidak?
 
@@ -620,5 +647,278 @@ punya satu di custom engine"**. Migrasi hanya masuk akal bila ada alasan lain di
 6. **Bukan perbandingan head-to-head dengan custom engine.** Custom engine tidak dijalankan
    (menjalankannya berarti mengarahkan platform ke DB tenant asli — melanggar aturan isolasi).
    Jadi tabel 13.4 membandingkan **varian Vanna**, bukan Vanna vs custom engine.
+
+---
+
+## 14. Test D: Vanna + KB + Verifier
+
+> **Status:** SELESAI — **hipotesis TERBUKTI** (D = 4/4, direplikasi 2 putaran: 4/4 dan 4/4)
+> **Harness:** `backend/poc_vanna/02d_generate_withkb_verifier.py`
+> **Artefak:** `_artefak/hasil_D_kb_verifier.json`, `_artefak/hasil_D_kb_verifier_ulang.json`,
+> kontrol `_artefak/hasil_A2_verifier_tanpa_kb.json`
+> **Tanggal:** 2026-09-24 · **Branch:** `feat/vanna-poc`
+
+### 14.1 Hipotesis yang diuji
+
+§13.6 ditutup dengan dugaan yang **belum diuji**: *"injeksi KB berpotensi menyelesaikan
+konflik verifier tanpa melonggarkan verifier."* Konfliknya nyata dan sudah terdokumentasi
+(§6c, §12): karena Vanna tidak dibekali schema, satu-satunya kanal Vanna mengenal schema
+adalah `information_schema`; verifier custom — benar secara keamanan — menolak semua
+referensi non-`public`; akibatnya Vanna buta dan **0/4**.
+
+**Hipotesis M10:**
+
+> Kalau KB diinjeksi, Vanna tidak lagi butuh `information_schema`, sehingga verifier
+> 6 gerbang bisa dipasang **tanpa bentrok** dan tanpa melonggarkan satu gerbang pun.
+
+- D = 4/4 → hipotesis **TERBUKTI**.
+- D < 4/4 → hipotesis **GUGUR** (verifier tetap bentrok walau sudah ada KB).
+
+### 14.2 Cara D dijalankan (eksperimen terkontrol)
+
+`02d_generate_withkb_verifier.py` adalah **salinan `02c` dengan satu variabel tambahan**:
+verifier. Pertanyaan uji, model, `temperature`, `max_tool_iterations`, runner, dan **kedua
+jalur injeksi KB** (custom tool + enhancer) identik dengan C. Jadi **C vs D = eksperimen
+terkontrol**; yang berubah hanya pemasangan verifier. Skenario A bisa direproduksi di
+harness yang sama lewat `POC_PAKAI_KB=0` → kontrol **A′** (lihat 14.4).
+
+Verifier dipasang **6 gerbang, sama seperti produksi** — bukan versi yang dilonggarkan:
+
+| Gerbang | Isi | Di mana dipasang di D |
+|---|---|---|
+| #1 | Parser & bentuk (SELECT tunggal, tanpa DDL/DML, LIMIT ≤ 500) | `query_verifier.verify_query` di `transform_args` |
+| #2 | Whitelist tabel & kolom dari `schema_config_json` (default-deny) | idem |
+| #3 | Profil fitur SQL `SQL_FEATURE_PROFILE_V1` | idem |
+| #4 | Budget kompleksitas (kedalaman AST, join, CTE, union) | idem |
+| #5 | EXPLAIN pre-flight ke DB (fail-closed) | idem, lewat koneksi asyncpg ke **clone** |
+| #6 | Eksekusi terkurung: READ ONLY + `statement_timeout` + cap baris | opsi koneksi runner: `-c default_transaction_read_only=on -c statement_timeout=10000` |
+
+**Urutan dijamin:** verifier dipanggil di `ToolRegistry.transform_args`, yaitu **sebelum**
+SQL diserahkan ke runner. Verdict `ok=False` → `ToolRejection`, dan SQL itu **tidak pernah**
+sampai ke database. Buktinya terukur: pada D jumlah `sql_dieksekusi` = 4 dan jumlah penolakan
+= 0; pada A/A′ `sql_dieksekusi` = **0** meski 39/48 SQL ditolak.
+
+Satu-satunya penyesuaian yang **tidak** menyentuh verifier: `LIMIT 500` yang dipaksa verifier
+diteruskan ke runner (`args.sql = final_sql`), persis seperti pipeline produksi.
+
+### 14.3 Temuan lingkungan yang WAJIB dilaporkan lebih dulu (skew sqlglot)
+
+Ini ditemukan saat uji awal D dan **kalau tidak dilaporkan, hasil D akan salah dibaca.**
+
+`sql_guard.py` membaca klausa FROM lewat `Select.args["from"]` (baris 480 dan 500). Di
+**sqlglot ≥ 30** kunci itu berubah menjadi `from_`. Konsekuensinya di environment POC:
+
+```
+venv-vanna  : sqlglot 30.19.0   <-- Select.args keys: [..., 'from_', 'where']
+backend/.venv: sqlglot 26.3.0   <-- Select.args keys: [..., 'from',  'where']  (produksi)
+```
+
+Dengan sqlglot 30, `_sumber_scope()` mengembalikan daftar kosong, sehingga **setiap kolom
+tanpa kualifikasi ditolak** — bukan karena kebijakan keamanan, tetapi karena resolver tidak
+menemukan tabel. Uji awal D karena itu menolak **3 dari 3** SQL dengan alasan palsu
+`kolom 'nomor' tidak ada di tabel yang diizinkan`, padahal SQL-nya benar dan KB-nya bekerja
+(0 query `information_schema`).
+
+**Tindakan yang diambil:**
+
+1. `sqlglot` di `venv-vanna` **disamakan ke 26.3.0**, versi yang dipakai produksi dan yang
+   terhadapnya verifier ditulis serta diuji (558 test backend). Ini **aman untuk Vanna**:
+   Vanna 2.0.2 **tidak** bergantung pada sqlglot sama sekali (`pip show sqlglot` →
+   `Required-by:` kosong; Vanna memakai `sqlparse`), dan tidak ada satu pun modul di
+   `vanna/` yang meng-import sqlglot.
+2. **Tidak ada satu baris pun** `sql_guard.py` / `query_verifier.py` yang diubah.
+3. `02d` sekarang memasang **self-test wajib sebelum panggilan LLM pertama** dan **berhenti**
+   kalau verifier tidak sehat (SQL benar harus LOLOS, `information_schema` harus DITOLAK,
+   dan gerbang #5 EXPLAIN harus berhasil). Tanpa ini, kegagalan lingkungan akan tersamar
+   sebagai "verifier bentrok dengan KB".
+
+**Apakah temuan ini membatalkan skenario A?** Tidak. Seluruh 39 penolakan di artefak A
+diklasifikasi ulang: **6** `referensi skema non-public` + **33** `tabel di luar whitelist`
+(tabel tebakan: `penjualan`, `sales`, `transaksi`, ...) + **0** yang bergejala skew kolom.
+Ke-39-nya adalah penolakan **struktural**, yang tidak melewati resolver kolom. Untuk
+memastikannya, A dijalankan ulang sebagai **A′** di harness M10 dengan sqlglot yang sudah
+disamakan: hasilnya **0/4 dengan gate yang sama** (46 `whitelist` + 1 `bentuk` + 1 `profil`).
+Jadi hasil A berdiri, dan penyebabnya tetap `information_schema` + tabel tebakan.
+
+### 14.4 Hasil per pertanyaan (Skenario D, putaran 1)
+
+Empat pertanyaan yang **sama persis** dengan M3/M3-A/M3-B/M9. SQL di bawah adalah SQL yang
+**lolos verifier** dan dieksekusi; angka diambil dari hasil eksekusi nyata di clone.
+
+| # | Pertanyaan | Verifier | Gate tolak | Hasil vs ground truth | Durasi | Query `information_schema` |
+|---|---|---|---|---:|---:|---:|
+| 1 | berapa total penjualan 2025 | **LOLOS** (#1–#5, plan_rows 1) | — | ✅ Rp 69.825.000.000 (persis) | 39,92 s | **0** |
+| 2 | berapa jumlah unit terjual tahun 2025 | **LOLOS** (#1–#5, plan_rows 1) | — | ✅ 350 unit (persis) | 45,66 s | **0** |
+| 3 | siapa 5 salesman dengan penjualan tertinggi 2025 | **LOLOS** (#1–#5, plan_rows 5) | — | ✅ ELYANI BELLA (peringkat 1) | 49,03 s | **0** |
+| 4 | total omzet servis bengkel tahun 2025 | **LOLOS** (#1–#5, plan_rows 1) | — | ✅ Rp 14.650.498.858 (persis) | 47,44 s | **0** |
+
+**Putaran 1 (D-1): 4/4 lolos verifier · 4/4 jawaban benar · 0 penolakan · 0 query
+`information_schema` · 4 tool call (1 per pertanyaan) · 182,05 s total / 45,51 s rata-rata.**
+Putaran kedua (replikasi) ada di §14.4b.
+
+```sql
+-- Q1 "berapa total penjualan 2025"  ->  Rp 69.825.000.000  ✅ (GT: 69.825.000.000)
+SELECT COUNT(*) FILTER (WHERE NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)) AS unit_terjual,
+       COALESCE(SUM(hjakhir) FILTER (WHERE NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)), 0) AS total_penjualan,
+       COALESCE(SUM(diskon)  FILTER (WHERE NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)), 0) AS total_diskon
+FROM untt_penjualan
+WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01' LIMIT 500
+
+-- Q2 "berapa jumlah unit terjual tahun 2025"  ->  350  ✅
+SELECT COUNT(nomor) AS unit_terjual FROM untt_penjualan
+WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01'
+  AND NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE) LIMIT 500
+
+-- Q3 "siapa 5 salesman dengan penjualan tertinggi 2025"  ->  ELYANI BELLA  ✅
+SELECT s.nama AS salesman, COUNT(p.nomor) AS unit_terjual, SUM(p.hjakhir) AS omzet
+FROM untt_penjualan AS p JOIN untm_salesman AS s ON p.kode_salesman = s.kode
+WHERE NOT COALESCE(p.batal, FALSE) AND NOT COALESCE(p.retur, FALSE)
+  AND p.tanggal >= CAST('2025-01-01' AS DATE) AND p.tanggal < CAST('2026-01-01' AS DATE)
+GROUP BY s.nama ORDER BY omzet DESC LIMIT 5
+
+-- Q4 "total omzet servis bengkel tahun 2025"  ->  Rp 14.650.498.858  ✅
+SELECT COUNT(*) AS jumlah_faktur, COALESCE(SUM(grandtotal), 0) AS omzet_servis
+FROM srvt_faktur WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01'
+  AND NOT COALESCE(batal, FALSE) LIMIT 500
+```
+
+Perhatikan: **tidak satu pun** SQL D menyentuh `information_schema`/`pg_catalog`, tidak ada
+view `cari_*`, memakai `untt_penjualan` + `untm_salesman` untuk penjualan unit dan
+`srvt_faktur.grandtotal` (bukan `srvt_wo.totalestimasibiaya` yang selalu 0) untuk servis,
+serta membawa filter `batal`/`retur`. Rata-rata **4,5 KB lebih besar** per prompt (KB 14–17 KB)
+tetap lebih murah daripada 11–17 round-trip eksplorasi schema yang gagal.
+
+### 14.4b Replikasi putaran kedua (uji non-determinisme)
+
+Non-determinisme adalah caveat terbesar POC ini (§13.8 butir 1: B = 2/4 vs B′ = 0/4 dengan
+premis sama). Karena itu D dijalankan **dua kali** dengan harness, model, dan KB yang sama:
+
+| Putaran | SQL lolos verifier | Jawaban GT | Penolakan verifier | Query meta | Total | Rata-rata |
+|---|---:|---:|---:|---:|---:|---:|
+| D-1 (`hasil_D_kb_verifier.json`) | 4/4 | **4/4** | 0 | 0 | 182,05 s | 45,51 s |
+| D-2 (`hasil_D_kb_verifier_ulang.json`) | 4/4 | **4/4** | 0 | 0 | 180,74 s | 45,19 s |
+
+**Dua putaran independen, dua-duanya 4/4, dua-duanya 0 penolakan dan 0 query meta.** SQL yang
+ditulis LLM tidak identik antar-putaran (mis. Q1 putaran 1 memakai `COUNT(*) FILTER` penuh,
+putaran 2 memakai `COUNT(nomor)` untuk unit; Q4 putaran 1 `COUNT(*)`, putaran 2 `COUNT(nomor)`),
+tetapi **angkanya sama persis dengan ground truth** — indikasi bahwa yang bekerja adalah
+*aturan* KB, bukan hafalan satu contoh SQL.
+
+**Satu temuan jujur dari replikasi.** Pada Q1 putaran 2, LLM **menghilangkan filter `retur`**
+(hanya `batal`). Angkanya tetap benar karena di `untt_penjualan` tahun 2025 `retur` bernilai
+`false` di **seluruh 366 baris** (klaim diuji langsung ke clone: `retur_true = 0`;
+`batal_true = 16` dari 366). Jadi 4/4 di sini **bukan** hasil keberuntungan yang menyembunyikan
+pelanggaran, tetapi juga menunjukkan dua hal yang tidak boleh diklaim berlebihan:
+
+- **Verifier tidak menegakkan filter bisnis** — memang bukan tugasnya (verifier menjaga
+  *keamanan bentuk SQL*, bukan *kebenaran semantik* filter). Yang menegakkan filter adalah KB.
+- **Kepatuhan LLM pada aturan KB belum 100 %** (`retur` diikuti 1 dari 2 putaran pada Q1).
+  Filter yang benar-benar kritis di data 2025 adalah `batal`; `retur` wajib dipertahankan
+  sebagai aturan untuk tahun/segmen lain, tetapi efeknya tidak terlihat di sampel ini.
+
+### 14.5 Tabel perbandingan A / A′ / B / B′ / C′ / C / D
+
+Semua angka dihitung seragam oleh `_bandingkan_skenario.py` dari artefak JSON mentah.
+**v1** = kriteria struktural asli 02a/02b · **v2** = kriteria koreksi KB · **GT** = angka hasil
+eksekusi dibandingkan ground truth clone · **Query meta** = jumlah SQL yang menyentuh
+`information_schema`/`pg_catalog` (dihitung ulang seragam dari `semua_sql` setiap artefak,
+supaya artefak lama yang tidak menyimpan field itu tidak dilaporkan 0 secara menyesatkan).
+
+| # | Skenario | KB | Verifier | SQL lolos | v1 | v2 | Jawaban GT | Total | Rata-rata | Query meta |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| A | Vanna + verifier | tidak | aktif | 0/4 | 0/4 | 0/4 | n/a | 271,29 s | 67,82 s | 7 |
+| A′ | Kontrol verifier tanpa KB (harness M10) | tidak | aktif | 0/4 | 0/4 | 0/4 | **0/4** | 215,69 s | 53,92 s | 7 |
+| B | Vanna tanpa verifier (§12) | tidak | nonaktif | 4/4 | 2/4 | 2/4 | n/a | 235,86 s | 58,97 s | 18 |
+| B′ | Kontrol tanpa KB (harness M9) | tidak | nonaktif | 4/4 | 0/4 | 0/4 | **0/4** | 273,95 s | 68,49 s | 21 |
+| C′ | Vanna + KB **rules-only** | aturan | nonaktif | 4/4 | 3/4 | **4/4** | **4/4** | 177,66 s | 44,41 s | 1 |
+| C | Vanna + KB penuh | penuh | nonaktif | 4/4 | 3/4 | **4/4** | **4/4** | 173,61 s | 43,40 s | 0 |
+| **D** | **Vanna + KB penuh + verifier 6 gerbang** | penuh | **aktif** | **4/4** | 3/4 | **4/4** | **4/4** | **182,05 s** | **45,51 s** | **0** |
+
+Angka penolakan verifier: **A = 39** (6 non-public + 33 tabel di luar whitelist),
+**A′ = 48** (46 `whitelist` + 1 `bentuk` + 1 `profil`), **D = 0**. Pada A/A′ SQL yang benar-benar
+dieksekusi = **0**; pada D = **4**.
+
+D yang "gagal v1" di Q4 adalah fenomena yang sudah dijelaskan di §13.5: kriteria v1 masih
+mewajibkan `srvt_wo.totalestimasibiaya` (kolom yang **0 di seluruh 138.738 baris**), sedangkan
+D memilih rumus benar `srvt_faktur.grandtotal`. Jadi v1 = 3/4 adalah **cacat kriteria**, bukan
+cacat jawaban; v2 dan GT sama-sama 4/4.
+
+### 14.6 Analisis: kenapa D berhasil, dan apa artinya
+
+**Hipotesis terbukti, dan mekanismenya persis seperti yang diduga.** Tiga bukti berantai:
+
+1. **KB memutus ketergantungan pada `information_schema`.** Pada A/A′ Vanna menembak
+   `information_schema.tables`, `information_schema.columns`, dan `pg_tables` **7 kali** lalu
+   tersandung whitelist; pada C′/C/D turun menjadi **1/0/0**.
+2. **Karena itu verifier tidak pernah "kehabisan bahan" untuk ditolak.** Di D verifier memeriksa
+   4 SQL dan **meloloskan keempatnya**; tidak ada satu pun penolakan, jadi tidak ada siklus
+   self-repair yang membakar iterasi.
+3. **Hasil akhirnya identik dengan C, bukan lebih buruk.** Akurasi 4/4, 0 query meta, 1 tool
+   call per pertanyaan — sama seperti C. **Biaya verifier hanya +8,44 s (+4,9 %)** dari C
+   (173,61 s → 182,05 s) pada putaran 1, dan +7,13 s pada putaran 2 (173,61 s → 180,74 s).
+   D **masih lebih cepat** daripada tanpa-KB B′ (273,95 s) dan A (271,29 s).
+
+**Koreksi terhadap §1 butir 3 dan §6c.** Klaim *"verifier custom dan Vanna 2.0 saling
+bertabrakan secara struktural"* benar **hanya selama Vanna tidak dibekali schema/KB**. Begitu
+KB diinjeksi, tabrakan itu hilang tanpa melonggarkan satu gerbang pun: whitelist skema tetap
+menolak `information_schema` (dibuktikan self-test `whitelist` di 14.4), tetapi Vanna tidak
+lagi perlu ke sana. Konfliknya bukan "verifier vs Vanna", melainkan **"Vanna tanpa KB vs
+whitelist skema"**.
+
+**Yang TIDAK dibuktikan oleh D (batas kejujuran):**
+
+1. **Ini bukan bukti keamanan.** Yang diuji adalah *apakah verifier menghalangi Vanna bekerja*,
+   bukan *apakah Vanna bisa disalahgunakan*. Verifier tetap berjalan default-deny, tetapi
+   ketahanannya terhadap prompt injection lewat KB/pertanyaan user tidak diuji di sini.
+2. **Tidak mengubah rekomendasi migrasi (§13.7).** D menunjukkan Vanna **bisa** 4/4 dengan KB +
+   verifier — tetapi KB, retrieval, dan dua jalur injeksinya tetap **milik kami**. Yang
+   ditambahkan Vanna di atas custom engine tetap nol pada sumbu schema/RAG.
+3. **Risiko supply-chain (§7) tidak tersentuh** oleh perbaikan akurasi maupun keamanan ini.
+4. **n=4, dua putaran.** Non-determinisme sudah terbukti nyata di POC ini (B = 2/4 vs B′ = 0/4
+   dengan premis sama), sehingga 4/4 tetap **sampel kecil** — tetapi D sudah **direplikasi dua
+   kali** (4/4 dan 4/4, §14.4b), dengan variasi SQL antar-putaran. Ini bukan interval
+   kepercayaan; n=4 tetap terlalu tipis untuk klaim statistik (§13.7 butir 2).
+5. **Kepatuhan filter KB belum 100 %.** Pada Q1 putaran 2 LLM menghilangkan filter `retur`
+   (§14.4b). Di sampel ini efeknya nol karena `retur` memang `false` di seluruh baris 2025,
+   tetapi jangan dibaca sebagai "filter KB selalu dipatuhi".
+
+### 14.7 Cara reproduksi Test D
+
+```powershell
+# 0) Prasyarat environment (WAJIB - lihat 14.3): sqlglot di venv-vanna harus
+#    seversi produksi. Script akan berhenti sendiri bila verifier tidak sehat.
+backend\.venv-vanna\Scripts\python.exe -m pip install "sqlglot==26.3.0"
+
+# 1) Skenario D (KB + verifier 6 gerbang) - kredensial LLM didekripsi dari ai_configs
+pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02d_generate_withkb_verifier.py
+
+# 1b) replikasi putaran kedua (artefak terpisah, tidak menimpa putaran pertama)
+pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02d_generate_withkb_verifier.py `
+     -Out hasil_D_kb_verifier_ulang.json
+
+# 2) Kontrol A' (verifier, TANPA KB) di harness yang sama
+pwsh -NoProfile -File backend\poc_vanna\_jalankan_poc.ps1 -Script 02d_generate_withkb_verifier.py -TanpaKb
+
+# 3) Tabel perbandingan A/A'/B/B'/C'/C/D dari artefak JSON
+cd backend\poc_vanna; ..\.venv-vanna\Scripts\python.exe _bandingkan_skenario.py
+```
+
+### 14.8 Kesimpulan Test D
+
+> **Hipotesis TERBUKTI** (dua putaran, dua-duanya 4/4). Vanna + KB + verifier 6 gerbang **bisa
+> jalan bareng**: 4/4 jawaban benar dengan angka persis ground truth, 0 penolakan verifier,
+> 0 query `information_schema`, tanpa melonggarkan satu gerbang pun.
+>
+> Konsekuensinya untuk keputusan: alasan **"keamanan belum diuji dengan KB"** yang dipakai di
+> §13.7 butir 3 untuk menahan evaluasi Vanna **gugur**. Alasan yang **tetap** menahan migrasi
+> adalah §13.7 butir 1 (keunggulan datang dari KB milik kami), butir 2 (supply-chain), dan
+> butir 4 (biaya prompt 14–17 KB/pertanyaan).
+>
+> **Satu temuan tambahan yang harus ikut dilaporkan (bukan soal Vanna, soal POC kita sendiri):**
+> verifier produksi pernah dites di environment dengan `sqlglot` yang berbeda dari produksi dan
+> hasilnya menolak SQL yang benar (§14.3). POC apa pun yang memasang verifier **wajib**
+> menyamakan versi `sqlglot` dan memasang self-test seperti di `02d`, kalau tidak kegagalan
+> lingkungan akan salah dibaca sebagai kegagalan keamanan/model.
+
 
 
