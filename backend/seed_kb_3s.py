@@ -4,6 +4,18 @@
 2. Vektorisasi 8 Golden Templates ke tenant_vector_kb (branch_code = 'GLOBAL').
 3. Vektorisasi seluruh aturan Automotive Domain Thesaurus ke tenant_vector_kb.
 4. Memperbarui knowledge_base JSONB pada tabel tenants untuk TST_01 (Allowlist 12 tabel, catatan kolom, relasi, glossary).
+
+PERINGATAN SEBELUM MENJALANKAN (baca dulu):
+- JANGAN dipakai untuk sinkronisasi thesaurus. Selaras migration 019, pakai
+  POST /admin/vanna/sync-thesaurus (injeksi_thesaurus_ke_pgvector) yang bersih-lalu-tulis.
+- `update_tenant_kb_tst01()` MENIMPA seluruh `tenants.knowledge_base` TST_01 dengan
+  TENANT_KB_TST_01 di file ini. Konstanta itu masih versi lama (12 tabel, 44 catatan kolom),
+  sedangkan KB live TST_01 sudah 19 tabel (memuat `srvt_faktur`, `srvm_parts`, `glbm_bank`,
+  `untt_pesananaccessories`, dll) + 50 catatan kolom -> menjalankan skrip ini akan
+  MENGHAPUS butir-butir tersebut dari KB live, termasuk `srvt_faktur` yang wajib ada untuk
+  rumus omzet servis `SUM(srvt_faktur.grandtotal)`.
+- Rekonsiliasi TENANT_KB_TST_01 dengan KB live (atau ubah update_tenant_kb_tst01 menjadi
+  merge, bukan timpa) adalah pekerjaan terpisah yang BELUM dikerjakan.
 """
 import asyncio
 import json
@@ -23,7 +35,7 @@ GOLDEN_TEMPLATES = [
         "question": "Bandingkan performa tiap divisi dalam tiap tahunnya",
         "category": "komparasi_performa_tahunan",
         "title": "Komparasi Performa Tahunan Operasional",
-        "tables": ["untt_penjualan", "srvt_wo", "srvt_wodetail"],
+        "tables": ["untt_penjualan", "srvt_faktur", "srvt_wo", "srvt_wodetail"],
         "sql": """SELECT 
     tahun,
     COALESCE(SUM(omzet_unit), 0) AS omzet_penjualan_unit,
@@ -44,15 +56,16 @@ FROM (
     GROUP BY EXTRACT(YEAR FROM tanggal)::INT
     UNION ALL
     SELECT 
-        EXTRACT(YEAR FROM tanggal)::INT AS tahun,
+        EXTRACT(YEAR FROM f.tanggal)::INT AS tahun,
         0::NUMERIC AS omzet_unit,
         0::BIGINT AS unit_terjual,
-        SUM(totalestimasibiaya) AS omzet_servis,
-        COUNT(nomor) AS unit_servis,
+        COALESCE(SUM(f.grandtotal), 0) AS omzet_servis,
+        COUNT(DISTINCT w.nomor) AS unit_servis,
         0::NUMERIC AS omzet_sparepart
-    FROM srvt_wo
-    WHERE NOT COALESCE(batal, FALSE)
-    GROUP BY EXTRACT(YEAR FROM tanggal)::INT
+    FROM srvt_faktur f
+    JOIN srvt_wo w ON f.nomor_wo = w.nomor
+    WHERE NOT COALESCE(f.batal, FALSE) AND NOT COALESCE(w.batal, FALSE)
+    GROUP BY EXTRACT(YEAR FROM f.tanggal)::INT
     UNION ALL
     SELECT 
         EXTRACT(YEAR FROM w.tanggal)::INT AS tahun,
@@ -87,16 +100,19 @@ LIMIT 24;"""
     {
         "question": "Unit entry dan pendapatan jasa servis bengkel per bulan",
         "category": "servis_bengkel",
-        "title": "Tren Unit Entry dan Total Estimasi Biaya Servis Bengkel Bulanan",
-        "tables": ["srvt_wo"],
+        "title": "Tren Unit Entry dan Pendapatan Servis Bengkel Bulanan",
+        "tables": ["srvt_wo", "srvt_faktur"],
         "sql": """SELECT 
-    TO_CHAR(DATE_TRUNC('month', tanggal), 'YYYY-MM') AS bulan,
-    COUNT(nomor) AS unit_entry,
-    COALESCE(SUM(totalestimasibiaya), 0) AS total_estimasi_biaya
-FROM srvt_wo
-WHERE NOT COALESCE(batal, FALSE)
-GROUP BY DATE_TRUNC('month', tanggal)
-ORDER BY DATE_TRUNC('month', tanggal) DESC
+    TO_CHAR(DATE_TRUNC('month', w.tanggal), 'YYYY-MM') AS bulan,
+    COUNT(DISTINCT w.nomor) AS unit_entry,
+    COALESCE(SUM(f.grandtotal), 0) AS total_pendapatan_servis
+FROM srvt_wo w
+LEFT JOIN srvt_faktur f
+       ON f.nomor_wo = w.nomor
+      AND NOT COALESCE(f.batal, FALSE)
+WHERE NOT COALESCE(w.batal, FALSE)
+GROUP BY DATE_TRUNC('month', w.tanggal)
+ORDER BY DATE_TRUNC('month', w.tanggal) DESC
 LIMIT 24;"""
     },
     {
@@ -229,7 +245,7 @@ TENANT_KB_TST_01 = {
         "srvt_wo.nomor_customer": "Nomor referensi customer yang servis kendaraan (FK ke glbm_customer.nomor)",
         "srvt_wo.nopolisi": "Nomor polisi kendaraan yang diservis",
         "srvt_wo.norangka": "Nomor rangka kendaraan yang diservis (FK ke untt_datakendaraan.norangka)",
-        "srvt_wo.totalestimasibiaya": "Nilai total estimasi biaya servis / faktur WO bengkel",
+        "srvt_wo.totalestimasibiaya": "KOLOM MATI - seluruh baris bernilai 0, DILARANG dipakai sebagai omzet/pendapatan servis. Omzet servis kanonik: SUM(srvt_faktur.grandtotal) dengan filter NOT COALESCE(srvt_faktur.batal, false), relasi srvt_faktur.nomor_wo = srvt_wo.nomor",
         "srvt_wo.batal": "boolean, filter work order bengkel yang valid: batal = false",
         "srvt_wodetail.nomor_wo": "Nomor WO referensi ke srvt_wo.nomor",
         "srvt_wodetail.nama_tasklist": "Nama pekerjaan perbaikan, keluhan, atau nama suku cadang yang dipasang",
@@ -328,7 +344,7 @@ TENANT_KB_TST_01 = {
         },
         {
             "istilah": "omzet jasa servis",
-            "arti": "Total pendapatan jasa servis bengkel: SUM(srvt_wodetail.jasa) atau SUM(srvt_wo.totalestimasibiaya)"
+            "arti": "Total pendapatan (omzet) servis bengkel: SUM(srvt_faktur.grandtotal) dengan filter NOT COALESCE(srvt_faktur.batal, false), relasi srvt_faktur.nomor_wo = srvt_wo.nomor. Rincian jasa per pekerjaan: SUM(srvt_wodetail.jasa). DILARANG memakai srvt_wo.totalestimasibiaya (kolom mati, seluruh baris bernilai 0)"
         },
         {
             "istilah": "penjualan sparepart bengkel",

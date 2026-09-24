@@ -69,6 +69,8 @@ async def main():
 
         queries = [
             ("Q1: Komparasi Divisi 3S", """
+                SELECT 
+                    tahun,
                     COALESCE(SUM(omzet_unit), 0) AS omzet_penjualan_unit,
                     COALESCE(SUM(unit_terjual), 0) AS volume_unit_terjual,
                     COALESCE(SUM(omzet_servis), 0) AS omzet_servis_bengkel,
@@ -87,15 +89,16 @@ async def main():
                     GROUP BY EXTRACT(YEAR FROM tanggal)::INT
                     UNION ALL
                     SELECT 
-                        EXTRACT(YEAR FROM tanggal)::INT AS tahun,
+                        EXTRACT(YEAR FROM f.tanggal)::INT AS tahun,
                         0::NUMERIC AS omzet_unit,
                         0::BIGINT AS unit_terjual,
-                        SUM(totalestimasibiaya) AS omzet_servis,
-                        COUNT(nomor) AS unit_servis,
+                        COALESCE(SUM(f.grandtotal), 0) AS omzet_servis,
+                        COUNT(DISTINCT w.nomor) AS unit_servis,
                         0::NUMERIC AS omzet_sparepart
-                    FROM srvt_wo
-                    WHERE NOT COALESCE(batal, FALSE)
-                    GROUP BY EXTRACT(YEAR FROM tanggal)::INT
+                    FROM srvt_faktur f
+                    JOIN srvt_wo w ON f.nomor_wo = w.nomor
+                    WHERE NOT COALESCE(f.batal, FALSE) AND NOT COALESCE(w.batal, FALSE)
+                    GROUP BY EXTRACT(YEAR FROM f.tanggal)::INT
                     UNION ALL
                     SELECT 
                         EXTRACT(YEAR FROM w.tanggal)::INT AS tahun,
@@ -125,13 +128,16 @@ async def main():
             """),
             ("Q3: Unit Entry & Biaya Servis", """
                 SELECT 
-                    TO_CHAR(DATE_TRUNC('month', tanggal), 'YYYY-MM') AS bulan,
-                    COUNT(nomor) AS unit_entry,
-                    COALESCE(SUM(totalestimasibiaya), 0) AS total_estimasi_biaya
-                FROM srvt_wo
-                WHERE NOT COALESCE(batal, FALSE)
-                GROUP BY DATE_TRUNC('month', tanggal)
-                ORDER BY DATE_TRUNC('month', tanggal) DESC
+                    TO_CHAR(DATE_TRUNC('month', w.tanggal), 'YYYY-MM') AS bulan,
+                    COUNT(DISTINCT w.nomor) AS unit_entry,
+                    COALESCE(SUM(f.grandtotal), 0) AS total_pendapatan_servis
+                FROM srvt_wo w
+                LEFT JOIN srvt_faktur f
+                       ON f.nomor_wo = w.nomor
+                      AND NOT COALESCE(f.batal, FALSE)
+                WHERE NOT COALESCE(w.batal, FALSE)
+                GROUP BY DATE_TRUNC('month', w.tanggal)
+                ORDER BY DATE_TRUNC('month', w.tanggal) DESC
                 LIMIT 5
             """),
             ("Q4: Top Sparepart Bengkel", """
