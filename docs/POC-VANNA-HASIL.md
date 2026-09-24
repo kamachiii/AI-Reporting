@@ -337,4 +337,7 @@ environment variable, didekripsi saat runtime dari `ai_configs`.
 | `1d71443` | M3 | `poc(vanna): generate SQL + compare` |
 | `a3b0964` | M4 | `poc(vanna): wrap custom verifier` |
 | `9577eab` | — | `chore(poc): arahkan artefak CSV Vanna ke folder ter-gitignore` |
-| _(M5)_ | M5 | `docs: hasil POC vanna` |
+| `ce75ba9` | M5 | `docs: hasil POC vanna` |
+| `5d4c06d` | — | `poc(vanna): parameter pertanyaan via env untuk probe akurasi` |
+
+Total: **8 commit**, `master` tidak tersentuh (tetap `a62871b`).
