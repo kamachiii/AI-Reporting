@@ -2543,6 +2543,11 @@ def cek_apakah_minta_rincian_terpisah(question: str, inherited_topic: str | None
         money_col = "hjakhir"
         filter_clause = "NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)"
         columns_to_select = "nomor, tanggal, nomor_pesanan, norangka, hjunit, diskon, hjakhir"
+        # Klause FROM penuh (boleh JOIN) + daftar tabel yang WAJIB ada di
+        # whitelist tenant agar SQL deterministik ini lolos verifier.
+        # Diisi eksplisit oleh cabang servis (JOIN); selain itu default = tabel tunggal.
+        from_clause = None
+        tabel_diminta = None
 
         if topic == "pembelian":
             table = "untt_pembelian"
@@ -2552,12 +2557,19 @@ def cek_apakah_minta_rincian_terpisah(question: str, inherited_topic: str | None
             filter_clause = "1=1"
             columns_to_select = "nomor, tglinvoice, norangka, hpunit, hpdpp, hpppn"
         elif topic == "servis":
+            # Omzet servis WAJIB dari srvt_faktur.grandtotal: kolom
+            # srvt_wo.totalestimasibiaya bernilai 0 di SELURUH baris DB tenant,
+            # sehingga total_omzet_tahun rincian servis dulu selalu Rp 0.
+            # Nomor WO/customer/nopolisi tetap dari srvt_wo lewat relasi
+            # srvt_faktur.nomor_wo = srvt_wo.nomor.
             table = "srvt_wo"
-            date_col = "tanggal"
-            order_col = "tanggal"
-            money_col = "totalestimasibiaya"
-            filter_clause = "NOT COALESCE(batal, FALSE)"
-            columns_to_select = "nomor, tanggal, nomor_customer, nopolisi, totalestimasibiaya"
+            date_col = "f.tanggal"
+            order_col = "f.tanggal"
+            money_col = "f.grandtotal"
+            filter_clause = "NOT COALESCE(f.batal, FALSE) AND NOT COALESCE(w.batal, FALSE)"
+            columns_to_select = "f.nomor, f.tanggal, w.nomor_customer, w.nopolisi, f.grandtotal"
+            from_clause = "srvt_faktur f JOIN srvt_wo w ON f.nomor_wo = w.nomor"
+            tabel_diminta = ["srvt_wo", "srvt_faktur"]
         elif topic == "sparepart":
             table = "srvt_wodetail"
             date_col = "tanggal"
@@ -2566,16 +2578,22 @@ def cek_apakah_minta_rincian_terpisah(question: str, inherited_topic: str | None
             filter_clause = "part > 0"
             columns_to_select = "nomor_wo, part, jenis"
 
+        if from_clause is None:
+            from_clause = table
+        if tabel_diminta is None:
+            tabel_diminta = [table]
+
         if allowed_tables is not None:
             allowed_lower = {t.lower() for t in allowed_tables}
-            if table.lower() not in allowed_lower:
-                logger.info("Tabel target '%s' untuk rincian terpisah tidak ditemukan dalam allowed_tables. Fallback ke kueri umum.", table)
+            tabel_hilang = [t for t in tabel_diminta if t.lower() not in allowed_lower]
+            if tabel_hilang:
+                logger.info("Tabel target %s untuk rincian terpisah tidak ditemukan dalam allowed_tables. Fallback ke kueri umum.", tabel_hilang)
                 return None
 
         window_select = f"{columns_to_select}, COUNT(*) OVER() AS total_transaksi_tahun, SUM({money_col}) OVER() AS total_omzet_tahun"
         domains = []
         for yr in unique_years:
-            sql_yr = f"SELECT {window_select} FROM {table} WHERE EXTRACT(YEAR FROM {date_col}) = {yr} AND {filter_clause} ORDER BY {order_col} DESC LIMIT 50;"
+            sql_yr = f"SELECT {window_select} FROM {from_clause} WHERE EXTRACT(YEAR FROM {date_col}) = {yr} AND {filter_clause} ORDER BY {order_col} DESC LIMIT 50;"
             domains.append({
                 "id": f"thn_{yr}",
                 "title": f"Rincian Tahun {yr}",
@@ -2640,10 +2658,18 @@ def susun_kueri_komparasi_deterministik(comp_info: dict | None, question: str,
     if not target_table:
         return None
 
+    # Omzet servis WAJIB dari srvt_faktur.grandtotal (kolom
+    # srvt_wo.totalestimasibiaya mati/0 di seluruh baris DB tenant), sehingga
+    # kueri komparasi servis membutuhkan DUA tabel sekaligus.
+    tabel_diminta = [target_table]
+    if subject == "servis":
+        tabel_diminta = ["srvt_wo", "srvt_faktur"]
+
     if allowed_tables is not None:
         allowed_lower = {t.lower() for t in allowed_tables}
-        if target_table.lower() not in allowed_lower:
-            logger.info("Tabel target '%s' untuk topik '%s' tidak ditemukan dalam allowed_tables. Fallback deterministik ke LLM.", target_table, subject)
+        tabel_hilang = [t for t in tabel_diminta if t.lower() not in allowed_lower]
+        if tabel_hilang:
+            logger.info("Tabel target %s untuk topik '%s' tidak ditemukan dalam allowed_tables. Fallback deterministik ke LLM.", tabel_hilang, subject)
             return None
 
     if subject == "penjualan" or subject == "transaksi":
@@ -2668,14 +2694,19 @@ GROUP BY EXTRACT(YEAR FROM tglinvoice)::INT
 ORDER BY tahun ASC;"""
 
     elif subject == "servis":
+        # Omzet servis dari srvt_faktur.grandtotal (bukan kolom mati
+        # srvt_wo.totalestimasibiaya yang 0 di seluruh baris). Jumlah WO tetap
+        # dihitung dari srvt_wo agar HIGH-3 (alias kuantitas, bukan moneter) aman.
         return f"""SELECT 
-    EXTRACT(YEAR FROM tanggal)::INT AS tahun,
-    COUNT(nomor) AS jumlah_wo,
-    COALESCE(SUM(totalestimasibiaya), 0) AS total_biaya_servis
-FROM srvt_wo
-WHERE NOT COALESCE(batal, FALSE)
-  AND EXTRACT(YEAR FROM tanggal) IN ({years_csv})
-GROUP BY EXTRACT(YEAR FROM tanggal)::INT
+    EXTRACT(YEAR FROM f.tanggal)::INT AS tahun,
+    COUNT(DISTINCT w.nomor) AS jumlah_wo,
+    COALESCE(SUM(f.grandtotal), 0) AS total_biaya_servis
+FROM srvt_faktur f
+JOIN srvt_wo w ON f.nomor_wo = w.nomor
+WHERE NOT COALESCE(f.batal, FALSE)
+  AND NOT COALESCE(w.batal, FALSE)
+  AND EXTRACT(YEAR FROM f.tanggal) IN ({years_csv})
+GROUP BY EXTRACT(YEAR FROM f.tanggal)::INT
 ORDER BY tahun ASC;"""
 
     elif subject in ("suku cadang", "sparepart"):

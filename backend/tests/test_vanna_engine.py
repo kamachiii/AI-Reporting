@@ -1077,13 +1077,22 @@ def test_graceful_fallback_allowed_tables():
     )
     assert sql_fallback is None
 
-    # Begitu pula untuk rincian terpisah
+    # Begitu pula untuk rincian terpisah. Sejak fix omzet servis (kolom mati
+    # srvt_wo.totalestimasibiaya -> srvt_faktur.grandtotal), builder servis
+    # membutuhkan DUA tabel sekaligus: srvt_wo (identitas WO) + srvt_faktur (omzet).
     rincian_ok = cek_apakah_minta_rincian_terpisah(
         "tampilkan rincian servis 2023 dan 2024 terpisah",
-        allowed_tables={"srvt_wo"}
+        allowed_tables={"srvt_wo", "srvt_faktur"}
     )
     assert rincian_ok is not None
     assert rincian_ok["table"] == "srvt_wo"
+
+    # srvt_faktur tidak diizinkan -> mundur ke jalur LLM, bukan SQL yang ditolak verifier.
+    rincian_tanpa_faktur = cek_apakah_minta_rincian_terpisah(
+        "tampilkan rincian servis 2023 dan 2024 terpisah",
+        allowed_tables={"srvt_wo"}
+    )
+    assert rincian_tanpa_faktur is None
 
     rincian_fallback = cek_apakah_minta_rincian_terpisah(
         "tampilkan rincian servis 2023 dan 2024 terpisah",
