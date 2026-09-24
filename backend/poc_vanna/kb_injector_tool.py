@@ -1,0 +1,207 @@
+"""M8 - Custom tool & enhancer injeksi KB untuk Vanna 2.0 (API RESMI).
+
+Latar belakang
+--------------
+POC sebelumnya (skenario A & B) gagal bukan karena Vanna-nya salah, melainkan karena
+Vanna tidak pernah dibekali knowledge base domain. Modul ini menambal itu lewat dua
+pintu RESMI yang sudah dikonfirmasi ada di M7 (`docs/POC-VANNA-API-EKSPLORASI.md`):
+
+  1. `KBInjectorTool`     -> `vanna.core.tool.Tool`, didaftarkan lewat
+                             `ToolRegistry.register_local_tool(...)`. LLM boleh
+                             memanggilnya kapan pun; isi KB dikirim balik sebagai
+                             `ToolResult.result_for_llm` (masuk ke konteks LLM).
+  2. `KBInjectorEnhancer` -> `vanna.core.enhancer.LlmContextEnhancer`, dipasang lewat
+                             parameter konstruktor `Agent(llm_context_enhancer=...)`.
+                             Agent memanggilnya di `agent.py:604-616` SEBELUM panggilan
+                             LLM pertama, sehingga KB dijamin ada di system prompt
+                             tanpa bergantung pada keputusan LLM.
+
+Keduanya memakai satu mesin retrieval yang sama (`kb_context.py`, hasil M6), jadi
+tidak ada dua sumber kebenaran.
+
+TIDAK ADA file di `vanna/core/...` yang diubah, dan tidak ada monkey-patching.
+
+Catatan integritas
+------------------
+`kb_context.KB_FAKTA_GROUND_TRUTH` (angka jawaban) SENGAJA tidak pernah disuntikkan.
+Yang disuntikkan hanya aturan, skema, glosarium, relasi, larangan, dan contoh SQL
+approved — yaitu pengetahuan "BAGAIMANA", bukan "BERAPA".
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+# Pastikan `kb_context` dapat diimpor walau script pemanggil berada di folder lain.
+_DIR = Path(__file__).resolve().parent
+if str(_DIR) not in sys.path:
+    sys.path.insert(0, str(_DIR))
+
+import kb_context  # noqa: E402
+
+from pydantic import BaseModel, Field  # noqa: E402
+from vanna.core.enhancer import LlmContextEnhancer  # noqa: E402
+from vanna.core.tool import Tool, ToolContext, ToolResult  # noqa: E402
+from vanna.core.user.models import User  # noqa: E402
+
+NAMA_TOOL = "kb_domain_rules"
+
+JUDUL_BLOK = "=== KNOWLEDGE BASE DOMAIN (DMS OTOMOTIF - DATABASE OPERASIONAL) ==="
+
+
+# ---------------------------------------------------------------------------
+# 1. Custom Tool — pintu yang bisa dipanggil LLM
+# ---------------------------------------------------------------------------
+class KBInjectorArgs(BaseModel):
+    """Argumen tool: pertanyaan bisnis apa pun dari user."""
+
+    pertanyaan: str = Field(
+        description=(
+            "Pertanyaan bisnis user apa adanya (bahasa Indonesia), misal "
+            "'berapa total penjualan 2025'. Dipakai untuk memilih aturan domain, "
+            "skema tabel, relasi, dan contoh SQL yang relevan."
+        )
+    )
+
+
+class KBInjectorTool(Tool[KBInjectorArgs]):
+    """Mengembalikan potongan knowledge base domain yang relevan dengan pertanyaan.
+
+    Tool ini TIDAK menyentuh database. Ia hanya membaca korpus KB hasil M6 dan
+    mengembalikan teksnya sebagai `result_for_llm`.
+    """
+
+    def __init__(
+        self,
+        maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
+        catatan: Optional[list[dict[str, Any]]] = None,
+    ) -> None:
+        self.maks_item = maks_item
+        self.catatan = catatan
+
+    @property
+    def name(self) -> str:
+        return NAMA_TOOL
+
+    @property
+    def description(self) -> str:
+        return (
+            "Ambil aturan bisnis domain, skema tabel resmi, relasi JOIN, larangan, "
+            "dan contoh SQL tervalidasi untuk sebuah pertanyaan. PANGGIL tool ini "
+            "SEBELUM menulis SQL apa pun: tabel di database ini berjumlah 2.387 dengan "
+            "penamaan ERP (untt_*, srvt_*, srvm_*, glbm_*) sehingga menebak nama tabel "
+            "atau kolom hampir selalu salah. Tool ini tidak mengakses database."
+        )
+
+    def get_args_schema(self):  # type: ignore[override]
+        return KBInjectorArgs
+
+    async def execute(self, context: ToolContext, args: KBInjectorArgs) -> ToolResult:
+        items = kb_context.ambil_kb_relevan(args.pertanyaan, maks=self.maks_item)
+        teks = kb_context.susun_teks_kb(items)
+        ids = [it["id"] for it in items]
+
+        if self.catatan is not None:
+            self.catatan.append({
+                "sumber": "tool",
+                "pertanyaan": args.pertanyaan,
+                "jumlah_item": len(items),
+                "ids": ids,
+                "panjang_teks": len(teks),
+            })
+
+        return ToolResult(
+            success=True,
+            result_for_llm=teks,
+            ui_component=None,
+            metadata={"jumlah_item": len(items), "ids": ids, "sumber": "kb_context"},
+        )
+
+
+# ---------------------------------------------------------------------------
+# 2. Enhancer — pintu deterministik ke system prompt
+# ---------------------------------------------------------------------------
+class KBInjectorEnhancer(LlmContextEnhancer):
+    """Menyuntikkan KB ke system prompt sebelum panggilan LLM pertama.
+
+    Dipanggil oleh `Agent` di `agent.py:604-616` dengan `(system_prompt, message, user)`.
+    System prompt hasilnya dipakai ulang di seluruh iterasi tool, sehingga KB tidak
+    hilang setelah tool call pertama.
+    """
+
+    def __init__(
+        self,
+        maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
+        catatan: Optional[list[dict[str, Any]]] = None,
+        aktif: bool = True,
+    ) -> None:
+        self.maks_item = maks_item
+        self.catatan = catatan
+        self.aktif = aktif
+
+    async def enhance_system_prompt(
+        self, system_prompt: str, user_message: str, user: User
+    ) -> str:
+        if not self.aktif or not (user_message or "").strip():
+            return system_prompt
+
+        items = kb_context.ambil_kb_relevan(user_message, maks=self.maks_item)
+        blok = kb_context.susun_teks_kb(items)
+        ids = [it["id"] for it in items]
+
+        if self.catatan is not None:
+            self.catatan.append({
+                "sumber": "enhancer",
+                "pertanyaan": user_message,
+                "jumlah_item": len(items),
+                "ids": ids,
+                "panjang_teks": len(blok),
+            })
+
+        return f"{system_prompt}\n\n{blok}"
+
+    async def enhance_user_messages(self, messages, user: User):  # type: ignore[override]
+        """Sengaja no-op.
+
+        `_build_llm_request` memanggil method ini SETIAP kali request dibangun
+        (termasuk setelah setiap tool call). Menambahkan KB di sini akan
+        menggandakan konteks berulang kali, jadi KB hanya disuntik lewat
+        system prompt.
+        """
+        return messages
+
+
+# ---------------------------------------------------------------------------
+# 3. Pemasangan resmi ke Agent
+# ---------------------------------------------------------------------------
+def pasang_kb_injector(
+    registry,
+    maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
+    catatan: Optional[list[dict[str, Any]]] = None,
+    access_groups: Optional[list[str]] = None,
+) -> KBInjectorTool:
+    """Daftarkan `KBInjectorTool` ke registry Vanna lewat API resmi."""
+    tool = KBInjectorTool(maks_item=maks_item, catatan=catatan)
+    registry.register_local_tool(tool, access_groups or [])
+    return tool
+
+
+def buat_enhancer(
+    maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
+    catatan: Optional[list[dict[str, Any]]] = None,
+) -> KBInjectorEnhancer:
+    """Buat enhancer untuk diteruskan ke `Agent(llm_context_enhancer=...)`."""
+    return KBInjectorEnhancer(maks_item=maks_item, catatan=catatan)
+
+
+def ringkas_catatan(catatan: list[dict[str, Any]]) -> dict[str, Any]:
+    """Ringkas jejak injeksi (untuk laporan/bukti)."""
+    per_sumber: dict[str, int] = {}
+    for c in catatan:
+        per_sumber[c["sumber"]] = per_sumber.get(c["sumber"], 0) + 1
+    return {
+        "jumlah_injeksi": len(catatan),
+        "per_sumber": per_sumber,
+        "detail": catatan,
+    }
