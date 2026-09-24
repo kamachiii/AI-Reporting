@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-22 (HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-22 (HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -2590,6 +2590,58 @@ verifikasi owner (`git diff` kosong).
   dasar + 550 char blok `PREVIOUS QUERY`).
 - **T-4, T-5, T-6b** — dipindahkan ke future work atas keputusan owner (fase ini
   HANYA menyentuh T-13/MEDIUM-4; ketiganya tidak tersentuh di commit `782e78e`).
+
+
+### 3bm. Reseed KB Vektor — Hapus 9 Baris Basi `SUM(totalestimasibiaya)` (2026-09-24)
+
+**Konteks.** Fix thesaurus (`370238f`) + `vanna_engine` (`e5ddf3d`) sudah mengganti rumus omzet
+servis dari kolom mati `srvt_wo.totalestimasibiaya` → `srvt_faktur.grandtotal`, **tetapi KB vektor
+LIVE masih menyimpan 9 baris basi**. Akibatnya pertanyaan **"rincian transaksi servis 2025"**
+(satu tahun) tetap dijawab **Rp 0** karena LLM meniru contoh SQL basi dari KB.
+
+**Yang dikerjakan (data KB saja — tidak ada perubahan kode aplikasi).**
+1. **Backup read-only** 9 baris → `backend/backups/backup_kb_basi.json` (folder ter-gitignore,
+   3 baris `global_knowledge_base` + 6 baris `tenant_vector_kb` lengkap dengan embedding, 35.670 byte).
+2. **Hapus 9 baris**: `global_knowledge_base` 9631, 9633, 9642 (`DELETE 3`) dan `tenant_vector_kb`
+   2416, 2418, 2477 (salinan `sql_example`) + 2506, 2507, 2512 (`domain_thesaurus` lama) (`DELETE 6`).
+3. **Re-injeksi thesaurus versi fix** lewat `injeksi_thesaurus_ke_pgvector`
+   (`app/services/vanna_pgvector.py` — fungsi produksi yang sama dipanggil
+   `POST /admin/vanna/sync-thesaurus`): **9 aturan**, ID baru **2518–2526**; 3 di antaranya
+   mewajibkan `SUM(srvt_faktur.grandtotal)` dan **0** yang masih menyebut kolom estimasi biaya.
+4. **Migration `019_reseed_kb_vector_basi.sql`** (+ `_rollback.sql`) agar reseed reproducible di
+   lingkungan lain (`WHERE id IN (...)` → idempotent). Sudah ter-apply dan terekam di
+   `_migrations`; `init_db.py` dijalankan **2x** → run kedua = no-op (idempotent terbukti).
+
+**Bukti.**
+- **Baseline DB tenant** (TST_01 = `backup_demo_otobitzcloud`): `SUM(srvt_wo.totalestimasibiaya)`
+  tahun 2025 = **0**, sedangkan `SUM(srvt_faktur.grandtotal)` (JOIN `srvt_wo`, non-batal) =
+  **14.650.498.858** dari 13.313 WO.
+- **Retriever** `cari_konteks_pgvector("rincian transaksi servis 2025")` = 6.745 char, memuat
+  instruksi `grandtotal` **dan** larangan kolom estimasi; **0** baris `sql_example` /
+  `domain_thesaurus` yang masih memuat `totalestimasibiaya`.
+- **E2E `tester01`** (login → `POST /chat/query`, branch `TST_01`):
+  - `"rincian transaksi servis 2025"` → `source=vanna`, `confidence=A`, 100 baris; SQL ter-audit
+    (via `sql_memory` id 309) memakai `f.grandtotal AS omzet_servis` dengan
+    `LEFT JOIN srvt_faktur f ON f.nomor_wo = w.nomor AND NOT COALESCE(f.batal, false)`;
+    omzet per baris **non-nol** (mis. 576.409 · 183.483) — bukan lagi nol.
+  - `"Berapa total omzet servis tahun 2025?"` → 1 baris **14.650.498.858**, ringkasan
+    *"Ditemukan 1 baris hasil (total_omzet_servis: Rp 14,65 Miliar)"* = sesuai ekspektasi ~14,65 M.
+
+**SENGAJA tidak disentuh.**
+- 5 baris `global_knowledge_base` kind `text` (564, 570, 1025, 1291, 9649) + salinan DDL-nya di
+  `tenant_vector_kb` (565, 571, 1026, 1292, 2484) yang menyebut `totalestimasibiaya`: empat di
+  antaranya **daftar kolom DDL** (kolomnya memang ada di skema tenant) dan satu (9649) justru
+  **melarang** pemakaiannya sebagai omzet — jadi bukan SQL basi.
+- Semua file kode aplikasi.
+
+**Sisa kerja (temuan baru — butuh keputusan owner).** Konstanta `GOLDEN_TEMPLATES` di
+`backend/seed_kb_3s.py` (dipakai `seed_global_kb` + `vectorize_golden_templates`) dan
+`backend/inspect_kb.py` **masih memuat `SUM(totalestimasibiaya)`**. Selama belum diperbaiki,
+menjalankan `seed_kb_3s.py` akan **menanam ulang** 3 contoh basi dengan ID baru — peringatan ini
+sudah ditulis di header migration 019. Perbaikannya = perubahan kode, di luar lingkup fase ini.
+
+**Efek samping terduga.** Dua entri `sql_memory` status `pending` (id 309, 310) terbentuk dari uji
+E2E — perilaku normal pipeline (menunggu konfirmasi "Jawaban benar" user), bukan residu.
 
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)

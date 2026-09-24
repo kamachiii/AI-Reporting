@@ -1,0 +1,28 @@
+-- ============================================================
+-- 019 Rollback: TIDAK BISA OTOMATIS (data, bukan skema)
+--
+-- 9 baris yang dihapus migration 019 adalah DATA KB, bukan objek skema.
+-- Isinya sudah tidak ada lagi di database setelah DELETE, sehingga rollback
+-- otomatis (INSERT ulang) TIDAK disediakan di sini. File ini hanya dokumentasi
+-- langkah manual bila suatu saat baris basi itu memang perlu dihidupkan lagi.
+--
+-- CARA RESTORE (manual, untuk audit/reproduksi saja)
+-- 1. Buka backend/backups/backup_kb_basi.json — hasil ekspor READ-ONLY
+--    sebelum DELETE (9 baris lengkap, folder backend/backups/ ter-gitignore
+--    sehingga TIDAK ikut ter-commit dan hanya ada di mesin yang menjalankan
+--    reseed)
+-- 2. Masukkan kembali baris ke global_knowledge_base (3 baris) dan
+--    tenant_vector_kb (6 baris). Kolom embedding bertipe vektor 384 dimensi —
+--    salin apa adanya dari file backup
+-- 3. Bila aturan domain_thesaurus ikut dipulihkan, jalankan ulang injeksi
+--    thesaurus (POST /admin/vanna/sync-thesaurus) agar konsisten
+--
+-- PERINGATAN
+-- Memulihkan 9 baris ini berarti mengembalikan rumus omzet servis Rp 0
+-- (SUM(srvt_wo.totalestimasibiaya) pada kolom yang mati). Jangan dipakai di
+-- lingkungan produksi — hanya untuk audit/reproduksi temuan.
+--
+-- CATATAN RUNNER: file *_rollback.sql dilewati otomatis oleh init_db.py
+-- (tidak pernah ter-apply otomatis). JANGAN memakai titik-koma di dalam
+-- komentar bila file ini suatu saat dijalankan manual.
+-- ============================================================
