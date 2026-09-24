@@ -8,8 +8,13 @@ venv/
 # Environment & secrets
 .env
 .env.local
+.env.poc
 backend/backups/
 backend/backups/*.sql
+
+# POC Vanna (isolated) — artefak besar & rahasia, JANGAN di-commit
+backend/.venv-vanna/
+backend/poc_vanna/dump.sql
 
 # Node / Frontend
 node_modules/
