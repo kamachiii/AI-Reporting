@@ -2708,14 +2708,42 @@ menjalankan seed akan **menanam ulang** contoh basi. Commit kode: **`31c6053`**.
 - Backup read-only 2 baris (SQL penuh, status, plan) → `backend/backups/backup_sql_memory_e2e_309_310.json`
   (1.672 byte; folder ter-gitignore, sama seperti `backup_kb_basi.json` §3bm) — **bisa dipulihkan**.
 
-**Sisa kerja baru (butuh keputusan owner — JANGAN jalankan `seed_kb_3s.py` sebelum ini beres).**
-- `TENANT_KB_TST_01` di `seed_kb_3s.py` **belum direkonsiliasi** dengan KB live TST_01
-  (12 vs 19 tabel; 44 vs 50 catatan kolom). Pilihan: (a) perbarui konstanta agar sama dengan live,
-  atau (b) ubah `update_tenant_kb_tst01()` menjadi *merge* (tidak menghapus butir yang tidak ada di
-  konstanta). Rumusnya sudah benar, tetapi skripnya **masih destruktif** bagi KB live.
+**Sisa kerja baru §3bn → DITUTUP 2026-09-24, commit `da5bbcf` "fix(seed): pisahkan KB tenant ke script terpisah + fail-closed guard".**
+Keputusan owner: **OPSI C** (seed tidak boleh punya kuasa tulis ke KB tenant), bukan (a) samakan
+konstanta dengan live dan bukan (b) ubah jadi *merge*.
+- `TENANT_KB_TST_01` **dan** `update_tenant_kb_tst01()` **DIHAPUS** dari `backend/seed_kb_3s.py`
+  (32 insertions / 210 deletions). `main()` kini hanya: (1) `global_knowledge_base`,
+  (2) vektor Golden Templates, (3) vektor thesaurus — **nol SQL ke tabel `tenants`**.
+  Docstring skrip menjelaskan lingkup + alasan (jangan dihidupkan lagi).
+- KB tenant punya **dua** jalur tulis yang sah: admin panel
+  `PUT /admin/tenants/{branch}/knowledge-base` (validator `validate_kb` + `admin_audit`) dan alur
+  promosi KB (`contoh_tanya`). **Bootstrap tenant baru** (KB masih kosong) lewat skrip baru
+  `backend/scripts/apply_kb_tenant.py` yang **fail-closed**: KB live kosong -> tulis; identik
+  snapshot -> refresh idempoten; **berisi tetapi beda dari snapshot -> SKIP + log ERROR (exit 1)**
+  sehingga edit admin tidak pernah hilang. Dry-run default; menulis butuh `--confirm`; re-snapshot
+  lewat `--dump` (read-only).
+- Snapshot yang dibawa skrip itu = KB live TST_01 apa adanya (19 tabel, 50 catatan kolom);
+  dibuktikan identik secara kanonik (16 hex pertama sha256 JSONB kanonik: `961b75a323816037`)
+  dan **lolos `validate_kb`**.
+- Catatan temuan tambahan (alasan OPSI C, bukan sekadar 7 tabel hilang): konstanta lama juga
+  membuat `contoh_tanya` berbentuk `list[str]`, bentuk yang **ditolak `validate_kb` (8 error)** —
+  jadi menjalankan seed dulu bukan hanya menghapus `srvt_faktur`, tetapi juga membuat alur promosi
+  KB TST_01 (`promosi.py` menambah `{"tanya": ...}` lalu memvalidasi) **selalu gagal 422**.
+- **Yang hilang bersama konstanta:** teks koreksi `31c6053` (`srvt_wo.totalestimasibiaya` =
+  kolom mati + glossary omzet servis kanonik) tidak lagi ada di `seed_kb_3s.py`. Teks itu tetap
+  hidup di `automotive_thesaurus.py` (jalur produksi yang benar-benar dipanggil chat) dan di
+  riwayat git; snapshot sengaja **menyalin KB live apa adanya** (masih teks lama) — kalau snapshot
+  "diperbaiki" manual, guard fail-closed akan selalu menganggap live != snapshot dan menolak menulis.
+- Bukti: baseline `pytest tests/ -q` = **983 passed** (exit 0) sebelum perubahan; sesudah =
+  **993 passed** (exit 0, +10 test baru di `tests/test_seed_kb_tenant_isolation.py`).
+  `python -m compileall seed_kb_3s.py scripts/apply_kb_tenant.py tests/test_seed_kb_tenant_isolation.py`
+  = exit **0**. `seed_kb_3s.py` **TIDAK dijalankan** (dan `apply_kb_tenant.py` juga tidak).
+  `tenants.updated_at` TST_01 tetap `2026-09-11` — KB live tidak tersentuh.
+
+**Sisa kerja (data, di luar lingkup commit kode `da5bbcf`).**
 - Catatan kolom & glossary **di KB live TST_01** masih memuat teks lama (`"Nilai total estimasi
   biaya servis / faktur WO bengkel"`, glossary `... atau SUM(srvt_wo.totalestimasibiaya)`).
-  Perbaikannya = perubahan **data** (di luar lingkup commit kode ini).
+  Perbaikannya = perubahan **data** lewat admin panel (validasi + audit), bukan seed script.
 - Nomor baris `vanna_engine.py` di §3bl/§6 (2599, 4547, 5267–5268) sudah bergeser setelah
   `370238f`/`e5ddf3d`/`dcfaf7c`: kini **2617**, **4578**, **5299** (klaim substantifnya tetap valid).
 
@@ -2884,12 +2912,15 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
      terukur** — **jangan** dicantumkan sebagai pekerjaan tertunda di laporan stakeholder.
      Bila notulen sesi lama ditemukan, buka kembali sebagai temuan baru dengan definisi
      eksplisit (ID → gejala → dampak), bukan sebagai "T-7…T-12".
- 11. **`TENANT_KB_TST_01` di `backend/seed_kb_3s.py` belum direkonsiliasi dengan KB live TST_01**
-     (12 tabel / 44 catatan kolom di file vs **19 tabel / 50 catatan kolom** di live) — lihat §3bn.
-     🔴 **Belum dikerjakan.** Selama belum, **JANGAN jalankan `seed_kb_3s.py`**: skrip itu menimpa
-     KB live dan akan **menghapus `srvt_faktur`** dari allowlist (merusak fix omzet servis §3bm).
-     Pilihan: (a) samakan konstanta dengan live, atau (b) ubah `update_tenant_kb_tst01()` jadi *merge*.
-     Ikutan: catatan kolom & glossary live masih memuat teks lama `SUM(srvt_wo.totalestimasibiaya)`.
+ 11. ~~**`TENANT_KB_TST_01` di `backend/seed_kb_3s.py` belum direkonsiliasi dengan KB live TST_01**~~
+      ✅ **SELESAI 2026-09-24 (commit `da5bbcf`)** — konstanta `TENANT_KB_TST_01` dan
+      `update_tenant_kb_tst01()` **dihapus** dari seed script (§3bn); `seed_kb_3s.py` kini
+      **nol SQL ke tabel `tenants`**, dijaga `tests/test_seed_kb_tenant_isolation.py`.
+      KB tenant dikelola admin panel/promosi; **bootstrap tenant baru** = jalankan
+      `python scripts/apply_kb_tenant.py --branch <KODE> --confirm` (fail-closed, dry-run default).
+      `srvt_faktur` tetap ada di allowlist live (19 tabel) — fix omzet servis §3bm aman.
+      Sisa (perubahan **data**, bukan kode): catatan kolom & glossary **live** masih memuat teks lama
+      `SUM(srvt_wo.totalestimasibiaya)` — perbaikannya lewat admin panel.
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
