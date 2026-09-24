@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-22 (HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -2559,7 +2559,7 @@ existing, token tema existing, 0 dependency baru). Util dipisah mengikuti pola
   tambahan (konservatif, sesuai tujuan guard).
 - Jalur multi-tab (fanout) & replay `memory` tidak menghitung Item 3/4 (sengaja).
 - `docs/PROGRES-IMPLEMENTASI.md` (section ini) adalah commit terpisah di luar
-  3 file yang dibatasi; T-4/T-5/T-6b tidak tersentuh.
+  3 file yang dibatasi; T-4/T-5/T-6b tidak tersentuh (definisinya kini ada di §6 butir 7–9, lihat §3bl).
 
 ### 3bl. Ringkasan Final T-13 / MEDIUM-4 — Keputusan Owner & Status Penutupan (2026-09-22)
 
@@ -2583,6 +2583,15 @@ verifikasi owner (`git diff` kosong).
    memang diperlukan agar `node --test` bisa menguji kontrak data (JSX tidak bisa
    diimpor test runner Node).
 
+**Catatan provenance (jujur, jangan dihapus):** **T-4, T-5, dan item baru (eks T-6b)
+direkonstruksi dari laporan sesi uji manual (chat) pemilik proyek pada 2026-09-23** —
+catatan aslinya (uji ketahanan prompt, sesi TST_02) **tidak tersimpan sebagai file di repo**,
+sehingga isinya adalah **klaim pemilik proyek, bukan hasil audit independen**. Nomor baris
+kode pada definisi di §6 **diverifikasi ulang terhadap HEAD `2ad7c7a`**, bukan disalin dari
+catatan sesi (dua nomor baris di catatan asli sudah bergeser — lihat §6 butir 7).
+**T-7…T-12 tetap tanpa definisi** dan **ditutup sebagai "tidak dapat direproduksi"**
+(§6 butir 10) — jangan digabung ke dalam klaim "sudah terdefinisi".
+
 **Future work yang di-defer dari fase ini (jangan diklaim selesai):**
 - **Eval LLM nyata refine query** — buktikan model mematuhi blok `PREVIOUS QUERY`
   (memodifikasi kueri, bukan membuat kueri baru) pada provider nyata.
@@ -2590,6 +2599,9 @@ verifikasi owner (`git diff` kosong).
   dasar + 550 char blok `PREVIOUS QUERY`).
 - **T-4, T-5, T-6b** — dipindahkan ke future work atas keputusan owner (fase ini
   HANYA menyentuh T-13/MEDIUM-4; ketiganya tidak tersentuh di commit `782e78e`).
+  Ketiganya kini **SUDAH TERDEFINISI** (rekonstruksi 2026-09-23 dari catatan sesi uji
+  manual pemilik proyek — lihat §6 butir 7–9). Yang masih tanpa definisi: **T-7…T-12**
+  → ditutup sebagai "tidak dapat direproduksi" (§6 butir 10).
 
 
 ### 3bm. Reseed KB Vektor — Hapus 9 Baris Basi `SUM(totalestimasibiaya)` (2026-09-24)
@@ -2745,7 +2757,69 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
   3. **F6 Hardening Skala Besar**: Redis Distributed Rate Limiter & Distributed Schema Cache.
   4. **Eval LLM nyata untuk refine query (T-13 Item 1+2)**: buktikan model mematuhi blok `PREVIOUS QUERY` (modifikasi, bukan kueri baru) pada provider nyata — saat ini baru kontrak prompt yang diuji.
   5. **Audit & rampingkan panjang prompt `susun_prompt_vanna`**: template dasar 3.518 char (di atas ambang 2000 char) + 550 char blok `PREVIOUS QUERY` — owner memutuskan **DIBIARKAN** dulu (pre-existing, bukan regresi).
-  6. **T-4, T-5, T-6b**: dipindahkan ke future work atas keputusan owner (fase T-13/MEDIUM-4 tidak menyentuhnya).
+  6. **T-4, T-5, T-6b**: dipindahkan ke future work atas keputusan owner (fase T-13/MEDIUM-4 tidak menyentuhnya). **Definisi → §6 butir 7–9** (rekonstruksi 2026-09-23; T-7…T-12 ditutup di butir 10).
+  7. **T-4 — mesin klarifikasi dimatikan (`HIGH`, integritas jawaban domain).**
+     🔴 **Belum dikerjakan.**
+     - *Gejala*: bypass disengaja di `vanna_engine.py:5267–5268` (`# 0.5. Cek Ambiguitas
+       Domain Dealer (Bypassed: langsung eksekusi kueri analitik tanpa membajak alur)` →
+       `ambiguitas = None`). Akibatnya `cek_ambiguitas_pertanyaan`
+       (`clarification_engine.py`, diimpor di `vanna_engine.py:40`) **tidak pernah
+       dipanggil**. Prompt ambigu (mis. `"2025"`, `"penjualan?"`) → sistem **menebak**
+       domain/granularitas, bukan bertanya balik.
+     - *Dampak*: user awam bisa menerima jawaban **domain salah** tanpa disadari. Kode
+       klarifikasi lengkap ada di kedua sisi (backend `clarification_engine.py`; frontend
+       `ClarificationCard.jsx`, dirender `UserWorkspace.jsx:233–239`) tetapi **mati** —
+       backend tidak pernah mengirim `status="clarification_needed"`, sehingga cabang UI
+       itu tidak pernah tercapai.
+     - *Koreksi verifikasi*: catatan sesi menyebut `vanna_engine.py:4344-4346`; di HEAD
+       `2ad7c7a` lokasinya **:5267–5268** (baris 4344 adalah `_kondisi_where`, tak terkait).
+     - *Butuh keputusan owner*: hidupkan kembali klarifikasi (risiko: 1 panggilan balik
+       menambah friksi/alur) atau hapus kode mati + `ClarificationCard` (risiko: kehilangan
+       kemampuan tanya-balik). **Jangan dibiarkan "bypassed" tanpa keputusan** — ini
+       satu-satunya alasan user awam bisa dapat jawaban salah domain.
+  8. **T-5 — prompt LLM menyuruh jawab santai TANPA SQL (`HIGH`, aksesibilitas user awam).**
+     🔴 **Belum dikerjakan.**
+     - *Gejala*: aturan prompt Vanna butir 2 (`vanna_engine.py:404–408`) berbunyi *"If the
+       user's input is a casual conversation, greeting, capability question, clarification,
+       or question about concepts/terms that DOES NOT require querying database tables:
+       DO NOT generate SQL."* Prompt seperti `"eh bengkel 2025 brp sih"` → LLM balas
+       bertanya apakah bengkel yang dimaksud ada di game; `"data dong"` → LLM membahas
+       BPS/Kaggle. Akar: deteksi "casual" (`_deteksi_...`, lihat `vanna_engine.py:2741`,
+       `:2804`) menang atas kata kunci bisnis yang tipis.
+     - *Dampak*: user awam berbahasa santai **gagal memakai sistem**; konteks dealer hilang
+       dan jawaban keluar dari domain. Ini kebalikan dari tujuan platform.
+     - *Butuh keputusan owner*: perkuat pra-deteksi (kata kunci bisnis mengalahkan
+       "casual") atau tambah aturan prompt agar ragu → **tetap coba SQL**, bukan mengobrol.
+       Perlu hati-hati: aturan ini juga yang mencegah sistem menyusun SQL untuk sapaan murni.
+  9. **Item baru (eks T-6b) — builder internal tanpa filter batal/retur (`HIGH`, integritas angka bisnis).**
+     🔴 **Belum dikerjakan.** Dibuka sebagai **item BARU dengan definisi eksplisit** (keputusan
+     owner 2026-09-23), **bukan** diwarisi sebagai "T-6b".
+     - *Latar*: T-6/HIGH-6 (`4935484`) menegakkan filter batal/retur **hanya** untuk SQL yang
+       dihasilkan LLM + jalur replay SQL Memory + fanout (semua pemanggil
+       `_terapkan_filter_batal_retur`, `vanna_engine.py:1094`). **Builder internal — SQL
+       100% dari kode — tidak melewati filter tersebut**, mis. `susun_kueri_revenue_dealer`
+       (`:4547`, UNION) dan `susun_kueri_komparasi_deterministik` (`:2599`).
+     - *Konsekuensi*: jawaban revenue/komparasi pembelian kini menampilkan disclosure status
+       `"missing"` → *"Angka ini mungkin termasuk transaksi batal/retur. Gunakan dengan
+       hati-hati."* (`frontend/src/utils/filterBatalRetur.js:20–23`) — jadi **tidak
+       difilter diam-diam**, tapi **angkanya masih salah**.
+     - *Dampak*: user yang bertanya "revenue dealer 2025" menerima angka yang **termasuk
+       transaksi batal/retur** disertai peringatan.
+     - *Butuh keputusan owner*: (A) filter juga builder internal (risiko: **mengubah angka
+       yang sudah diverifikasi** dan dipakai di laporan), atau (B) biarkan + andalkan
+       disclosure (status quo). Ini keputusan **bisnis**, bukan teknis.
+     - *Catatan tumpang tindih*: komentar "T-6: sisa" di `vanna_engine.py:4929–4933` merujuk
+       **jalur replay SQL Memory**, bukan builder internal — jadi item ini **tidak**
+       tumpang tindih dengan lingkup T-6 yang sudah ditutup.
+ 10. **T-7 … T-12 — DITUTUP: "tidak dapat direproduksi".** Enam ID ini hanya pernah dirujuk
+     namanya sebagai "deferred"; **tidak ada definisi di repo** (bukan di `docs/`, riwayat
+     commit, kode, test, `.hermes/`, `backup_*/`, maupun `docs/_uji/`). Petunjuk "T-7"…
+     "T-12" yang muncul di `git log -S` hanyalah **false positive** (`Etc/GMT-7`,
+     `Etc/GMT-10`, `Etc/GMT-12` di `backend/.venv/.../tzdata/zoneinfo` dan string
+     `test-128`). Ditutup atas keputusan owner 2026-09-23 agar tidak menjadi **utang tak
+     terukur** — **jangan** dicantumkan sebagai pekerjaan tertunda di laporan stakeholder.
+     Bila notulen sesi lama ditemukan, buka kembali sebagai temuan baru dengan definisi
+     eksplisit (ID → gejala → dampak), bukan sebagai "T-7…T-12".
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
