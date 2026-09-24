@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
+> Terakhir diperbarui: 2026-09-24 (cleanup **teks lama KB live TST_01**: `tenants.knowledge_base` 2 path dikoreksi `SUM(srvt_wo.totalestimasibiaya)` → `SUM(srvt_faktur.grandtotal)` via SQL `jsonb_set` ber-guard + backup, E2E omzet servis 2025 **Rp 14.650.498.858** — lihat §3bo). Sebelumnya 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -2741,11 +2741,84 @@ konstanta dengan live dan bukan (b) ubah jadi *merge*.
   `tenants.updated_at` TST_01 tetap `2026-09-11` — KB live tidak tersentuh.
 
 **Sisa kerja (data, di luar lingkup commit kode `da5bbcf`).**
-- Catatan kolom & glossary **di KB live TST_01** masih memuat teks lama (`"Nilai total estimasi
+- ~~Catatan kolom & glossary **di KB live TST_01** masih memuat teks lama (`"Nilai total estimasi
   biaya servis / faktur WO bengkel"`, glossary `... atau SUM(srvt_wo.totalestimasibiaya)`).
-  Perbaikannya = perubahan **data** lewat admin panel (validasi + audit), bukan seed script.
+  Perbaikannya = perubahan **data** lewat admin panel (validasi + audit), bukan seed script.~~
+  ✅ **SELESAI 2026-09-24 — lihat §3bo.** Cleanup teks di `tenants.knowledge_base` TST_01
+  (tepat 2 path: `$.glossary[2].arti` + `$.catatan_kolom["srvt_wo.totalestimasibiaya"]`) lewat
+  **OPSI A — SQL `jsonb_set`** ber-guard fail-closed (bukan admin panel), backup dulu ke
+  `backend/backups/kb_tst01_backup_20260924.json`; E2E omzet servis 2025 = **Rp 14.650.498.858**.
 - Nomor baris `vanna_engine.py` di §3bl/§6 (2599, 4547, 5267–5268) sudah bergeser setelah
   `370238f`/`e5ddf3d`/`dcfaf7c`: kini **2617**, **4578**, **5299** (klaim substantifnya tetap valid).
+
+
+### 3bo. Cleanup Teks Lama KB Live TST_01 — `SUM(srvt_wo.totalestimasibiaya)` → `SUM(srvt_faktur.grandtotal)` (2026-09-24)
+
+**Konteks.** Menutup butir **"Sisa kerja (data, di luar lingkup commit kode `da5bbcf`)"** di §3bn:
+`tenants.knowledge_base` cabang **TST_01** (KB tenant **live**) masih memuat teks lama yang
+menyebut kolom mati `srvt_wo.totalestimasibiaya` sebagai sumber omzet servis. Kode (`370238f`,
+`e5ddf3d`), KB global (2.447 item), dan `tenant_vector_kb` (9 aturan thesaurus) sudah bersih —
+**hanya KB live tenant** yang tertinggal. Perubahan ini **100% data**: **nol perubahan kode**.
+
+**1. Lokasi teks lama — tepat 2 path JSON di `tenants.knowledge_base` TST_01.**
+
+| Path JSON | Nilai lama |
+|---|---|
+| `$.glossary[2].arti` (istilah `omzet jasa servis`) | `Total pendapatan jasa servis bengkel: SUM(srvt_wodetail.jasa) atau SUM(srvt_wo.totalestimasibiaya)` |
+| `$.catatan_kolom["srvt_wo.totalestimasibiaya"]` | `Nilai total estimasi biaya servis / faktur WO bengkel` |
+
+Ditemukan lewat `jsonb_path_query(knowledge_base, '$.** ? (@ like_regex "totalestimasibiaya" flag "i")')`
+(mengembalikan **1** baris) **plus** penelusuran kunci `catatan_kolom`: nilai catatannya tidak
+memuat literal nama kolom, tetapi **kuncinya** ya — jadi `like_regex` saja tidak cukup.
+Kemunculan `totalestimasibiaya` di KB global/vector (masing-masing 5) adalah **listing kolom
+fisik** (`Table srvt_wo columns: ...`) dan 1 catatan yang memang **melarang** pemakaiannya
+(`id` 9649 / 2484) — **sah, tidak disentuh**.
+
+**2. Diff teks (before → after).**
+- `$.glossary[2].arti`
+  - **before:** `Total pendapatan jasa servis bengkel: SUM(srvt_wodetail.jasa) atau SUM(srvt_wo.totalestimasibiaya)`
+  - **after:** `Total omzet/pendapatan servis bengkel (nilai faktur servis): SUM(srvt_faktur.grandtotal) dari tabel srvt_faktur dengan filter NOT COALESCE(srvt_faktur.batal, false), dihubungkan ke work order melalui srvt_faktur.nomor_wo = srvt_wo.nomor. DILARANG memakai kolom srvt_wo.totalestimasibiaya (kolom mati, seluruh baris bernilai 0) sebagai omzet servis.`
+- `$.catatan_kolom["srvt_wo.totalestimasibiaya"]`
+  - **before:** `Nilai total estimasi biaya servis / faktur WO bengkel`
+  - **after:** `KOLOM MATI: selalu 0 di seluruh baris database ini - DILARANG dipakai sebagai omzet/pendapatan servis. Omzet servis memakai SUM(srvt_faktur.grandtotal) dari tabel srvt_faktur (filter NOT COALESCE(srvt_faktur.batal, false), relasi srvt_faktur.nomor_wo = srvt_wo.nomor).`
+
+Keduanya memakai rumus kanonik yang **sama dengan jalur produksi** (`automotive_thesaurus.py`
+`370238f` + `vanna_engine.py` `e5ddf3d`): `SUM(srvt_faktur.grandtotal)` + filter
+`NOT COALESCE(srvt_faktur.batal, false)` + relasi `srvt_faktur.nomor_wo = srvt_wo.nomor`, dan
+menegaskan larangan kolom estimasi biaya. Alternatif `SUM(srvt_wodetail.jasa)` **dihapus** dari
+glossary omzet agar tidak ada dua angka berbeda untuk pertanyaan yang sama: terukur pada TST_01
+2025 → grandtotal = **14.650.498.858**, jasa = **2.487.543.750**. Definisi sistem yang mengikat
+memang grandtotal sejak §3bm (angka verifikasi bug = grandtotal).
+
+**3. Metode — OPSI A (SQL `jsonb_set`, guard fail-closed), bukan admin panel.**
+- `UPDATE tenants SET knowledge_base = jsonb_set(jsonb_set(kb, '{glossary,2,arti}', ...), '{catatan_kolom,srvt_wo.totalestimasibiaya}', ...)` — **hanya dua path** yang disentuh, **parameterized** (`$1..$7`).
+- **Guard fail-closed di `WHERE`**: `knowledge_base->'glossary'->2->>'arti' = <teks lama>` **AND** `knowledge_base->'catatan_kolom'->>'srvt_wo.totalestimasibiaya' = <teks lama>`. Bila KB live berubah sejak backup → **0 baris** ter-update + `exit 3`, tidak menulis apa pun. Diuji dua kali: dry-run dulu (exit 0, tanpa tulis), baru `--confirm`.
+- **Backup sebelum UPDATE**: `backend/backups/kb_tst01_backup_20260924.json` (8.978 byte; JSONB utuh + metadata `branch_code`/`backed_up_at`/`source`/`table`; folder `backend/backups/` **ter-gitignore** ⇒ **bisa dipulihkan**).
+- **Catatan audit:** karena lewat SQL langsung (OPSI A), perubahan ini **tidak** meninggalkan baris `admin_audit` (jalur `PUT /admin/.../knowledge-base` yang ber-audit tidak dipakai). Jejaknya = commit dokumen ini + file backup + `tenants.updated_at`.
+- **Batasan dipatuhi:** **hanya** `tenants.knowledge_base` TST_01. `global_knowledge_base`, `tenant_vector_kb`, dan database tenant **tidak disentuh** (diverifikasi pasca-fix: 5 + 5 kemunculan tetap sama, semuanya listing kolom/larangan). Branch `feat/vanna-poc` tidak disentuh.
+
+**4. Verifikasi (semua bukti nyata).**
+- **Diff backup vs live: tepat 2 path berubah**, struktur identik — `kunci_top` sama, `glossary` 8, `catatan_kolom` 50, `tabel_diizinkan` 19, `relasi_tabel` 11, `contoh_tanya` 8 (tidak ada bagian lain yang bergeser).
+- `jsonb_path_query` kini mengembalikan **1 baris** = teks **larangan** ("DILARANG memakai kolom srvt_wo.totalestimasibiaya ..."), bukan lagi teks yang memakainya sebagai omzet.
+- **Fragmen prompt nyata** (`muat_kb_gabungan` → `teks_glosarium_untuk_prompt`, pertanyaan "berapa total omzet servis 2025"): memuat `SUM(srvt_faktur.grandtotal)` = **True**; memuat larangan = **True**; masih menawarkan `SUM(srvt_wodetail.jasa)` sebagai omzet = **False**. Relevan karena header prompt berbunyi "GLOSARIUM OPERASIONAL DEALER (definisi resmi, wajib dipakai)" dan glosarium tenant ≤ 12 entri ⇒ **semua** entri **selalu** ikut — jadi teks lama dulu benar-benar sampai ke LLM.
+- **E2E** (`tester01`/`tester123` → `POST /chat/query`, "berapa total omzet servis 2025", branch `TST_01`): status **200**, `source=vanna`, `confidence=A`, `rows=[[14650498858]]`, ringkasan "total_omzet_servis: Rp 14,65 Miliar" = **Rp 14.650.498.858** (bukan Rp 0). Audit `audit_logs` **id 4089** mencatat SQL `SELECT COALESCE(SUM(f.grandtotal), 0) ... FROM srvt_faktur f WHERE NOT COALESCE(f.batal, false) AND f.tanggal >= '2025-01-01' ...`, **tanpa** `totalestimasibiaya`.
+
+**5. Catatan jujur — apa yang (tidak) dibuktikan.**
+- Kolom mati terkonfirmasi ulang: `SUM(srvt_wo.totalestimasibiaya)` 2025 = **0**; `srvt_wo` **138.738 baris, 0** di antaranya non-nol. Baseline grandtotal 2025 = **14.650.498.858** (identik §3bm/§3bn).
+- **Teks lama ini bukan penyebab aktif Rp 0 pada saat E2E ini dijalankan.** Audit `audit_logs` **id 4002** (2026-09-24 06:28 UTC, **sebelum** cleanup ini) sudah memakai `SUM(srvt_faktur.grandtotal)` dan sudah benar; penyebab historis Rp 0 adalah jalur deterministik/builder yang sudah diperbaiki `370238f`/`e5ddf3d`. 48 audit historis memakai `totalestimasibiaya` (terakhir **2026-09-23**, id 3778 & 3451 — contoh `SUM(totalestimasibiaya) AS total_biaya_servis`), dan sejak 2026-09-24 kemunculan barunya **0**.
+- **Nilai cleanup ini = menghapus kontradiksi laten.** Teks lama masuk ke prompt sebagai "definisi resmi, wajib dipakai" sementara builder deterministik memakai grandtotal; pada phrasa lain (mis. "pendapatan jasa servis bengkel") dan pada jalur planner Tier 1 yang membaca `catatan_kolom`, teks itu masih bisa menyeret LLM ke kolom mati. Klaim "penyebab Rp 0" untuk kasus ini **tidak** diklaim berlebihan di sini.
+
+**6. Efek samping yang disengaja: snapshot bootstrap kini basi (perilaku fail-closed bekerja).**
+`backend/scripts/apply_kb_tenant.py` (snapshot `SNAPSHOT_TST_01`, §3bn) menyimpan KB live **apa
+adanya**. Sesudah cleanup ini live ≠ snapshot, sehingga dry-run sekarang **FAIL-CLOSED (exit 1)**:
+"KB live BERBEDA dari snapshot ... PENULISAN DIBATALKAN agar edit itu tidak hilang". Ini
+**perilaku yang diinginkan** (edit admin/KB tidak boleh hilang), **bukan regresi**. Konsekuensi
+praktis: refresh TST_01 lewat skrip itu tidak lagi menulis tanpa `--dump` re-snapshot lebih dulu.
+Snapshot **sengaja tidak** ikut diubah di commit ini (di luar lingkup "hanya KB live TST_01").
+
+**Yang tidak dilakukan (sengaja).**
+- Tidak menambah migration/script baru untuk cleanup ini (sesuai brief: cukup SQL + catat di PROGRES). Bila perlu replay di environment lain, jalur sahnya = `PUT /admin/tenants/{branch}/knowledge-base` (validator `validate_kb` + `admin_audit`) atau re-snapshot `apply_kb_tenant.py`.
+- Tidak menyentuh kode aplikasi, frontend, DB tenant, `global_knowledge_base`, `tenant_vector_kb`, maupun branch `feat/vanna-poc`.
 
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
@@ -2919,8 +2992,12 @@ Konvensi commit: `feat(scope): ...` / `fix(scope): ...` bahasa Indonesia, 1 comm
       KB tenant dikelola admin panel/promosi; **bootstrap tenant baru** = jalankan
       `python scripts/apply_kb_tenant.py --branch <KODE> --confirm` (fail-closed, dry-run default).
       `srvt_faktur` tetap ada di allowlist live (19 tabel) — fix omzet servis §3bm aman.
-      Sisa (perubahan **data**, bukan kode): catatan kolom & glossary **live** masih memuat teks lama
-      `SUM(srvt_wo.totalestimasibiaya)` — perbaikannya lewat admin panel.
+      ~~Sisa (perubahan **data**, bukan kode): catatan kolom & glossary **live** masih memuat teks lama
+      `SUM(srvt_wo.totalestimasibiaya)` — perbaikannya lewat admin panel.~~
+      ✅ **SELESAI 2026-09-24 (§3bo)** — catatan kolom & glossary **live** TST_01 sudah bersih
+      (SQL `jsonb_set`, guard fail-closed, backup + E2E Rp 14.650.498.858). Catatan: snapshot
+      `SNAPSHOT_TST_01` di `apply_kb_tenant.py` kini basi ⇒ dry-run **FAIL-CLOSED exit 1**
+      (disengaja; re-snapshot `--dump` bila perlu refresh).
 - [ ] Pembersihan repo (menunggu waktu khusus): `git rm --cached frontend/test-results/.last-run.json`
       (file ter-track padahal sudah di .gitignore); 3 folder `backup_*` root dipindah ke arsip eksternal.
 
