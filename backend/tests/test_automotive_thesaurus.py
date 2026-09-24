@@ -93,3 +93,144 @@ async def test_injeksi_thesaurus_ke_pgvector():
         count = await injeksi_thesaurus_ke_pgvector(mock_pool)
         assert count == len(AUTOMOTIVE_DOMAIN_RULES)
         assert mock_pool.fetchrow.call_count == len(AUTOMOTIVE_DOMAIN_RULES)
+
+
+# ---------------------------------------------------------------------------
+# Regresi POC Vanna: kolom mati `srvt_wo.totalestimasibiaya`.
+#
+# Temuan: kolom itu bernilai 0 di SELURUH 138.738 baris `srvt_wo` (terverifikasi
+# langsung ke DB tenant TST_01). Thesaurus versi lama justru meng-endorse kolom
+# itu sebagai "omzet servis" (kategori servis_bengkel, komparasi_performa_tahunan,
+# dan bengkel_gr_bp_dan_sa), sehingga kriteria verdict engine custom untuk Q4
+# salah dan Test D sempat salah verdict. Omzet servis yang benar ada di
+# `srvt_faktur.grandtotal` (KB global #9648/#9649/#9655).
+# ---------------------------------------------------------------------------
+
+KOLOM_MATI = "totalestimasibiaya"
+RUMUS_OMZET_SERVIS = "SUM(srvt_faktur.grandtotal)"
+
+
+def test_kolom_mati_tidak_ada_di_seluruh_aturan_thesaurus():
+    """Kolom mati tidak boleh lagi disebut di guideline thesaurus mana pun."""
+    teks = susun_instruksi_domain(AUTOMOTIVE_DOMAIN_RULES)
+    assert KOLOM_MATI not in teks.lower()
+
+
+def test_kolom_mati_tidak_ada_di_entry_kb_vektor():
+    """Bahan vektorisasi tenant_vector_kb juga wajib bebas kolom mati."""
+    for entry in ambil_semua_aturan_thesaurus():
+        assert KOLOM_MATI not in entry["content"].lower(), entry["category"]
+
+
+def test_aturan_servis_bengkel_pakai_grandtotal_srvt_faktur():
+    """Kategori servis_bengkel wajib mengarahkan omzet ke srvt_faktur.grandtotal."""
+    rules = deteksi_konteks_domain("berapa omzet servis bengkel tahun 2025?")
+    kategori = {r["category"] for r in rules}
+    assert "servis_bengkel" in kategori
+
+    teks = susun_instruksi_domain(rules)
+    assert RUMUS_OMZET_SERVIS in teks
+    assert "srvt_faktur.nomor_wo = srvt_wo.nomor" in teks
+
+    # srvt_faktur harus tersedia sebagai tabel acuan kategori ini
+    tabel_servis = next(r["primary_tables"] for r in rules if r["category"] == "servis_bengkel")
+    assert "srvt_faktur" in tabel_servis
+
+
+def test_kriteria_komparasi_performa_tahunan_pakai_grandtotal_srvt_faktur():
+    """Kriteria verdict Q4 (komparasi divisi tahunan) tidak lagi menuntut kolom mati."""
+    rules = deteksi_konteks_domain("bandingkan performa tiap divisi dalam tiap tahunnya")
+    kategori = {r["category"] for r in rules}
+    assert "komparasi_performa_tahunan" in kategori
+
+    teks = susun_instruksi_domain(rules)
+    assert RUMUS_OMZET_SERVIS in teks
+    assert KOLOM_MATI not in teks.lower()
+
+    tabel_komparasi = next(
+        r["primary_tables"] for r in rules if r["category"] == "komparasi_performa_tahunan")
+    assert "srvt_faktur" in tabel_komparasi
+
+
+def test_aturan_revenue_per_faktur_pakai_grandtotal_srvt_faktur():
+    """Rata-rata revenue per faktur servis (KB global #9655) memakai srvt_faktur."""
+    rules = deteksi_konteks_domain("rata-rata revenue per faktur servis bengkel")
+    teks = susun_instruksi_domain(rules)
+    assert "SUM(srvt_faktur.grandtotal) / COUNT(srvt_faktur.nomor)" in teks
+    assert KOLOM_MATI not in teks.lower()
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_query_omzet_servis_menghasilkan_angka_positif():
+    """Integrasi DB tenant nyata: rumus omzet servis thesaurus harus > 0.
+
+    Membuktikan di database nyata bahwa:
+      1. `srvt_faktur` ada di whitelist tenant (`tabel_diizinkan`), sehingga
+         tabel pengganti itu memang boleh dipakai verifier; dan
+      2. SUM(srvt_faktur.grandtotal) non-batal > 0 (angka riil, bukan 0);
+      3. kolom mati `srvt_wo.totalestimasibiaya` memang 0 — alasan rumus lama
+         selalu menghasilkan 0.
+
+    Dilewati (skip) bila core PostgreSQL / DB tenant tidak tersedia.
+    """
+    import json
+
+    import asyncpg
+
+    from app.core.config import settings
+    from app.services.chat_pipeline import resolve_tenant
+    from app.services.tenant_pool import TenantPoolManager
+
+    try:
+        core = await asyncpg.connect(
+            host=settings.core_db_host,
+            port=settings.core_db_port,
+            user=settings.core_db_user,
+            password=settings.core_db_password,
+            database=settings.core_db_name,
+        )
+    except Exception:
+        pytest.skip("Core PostgreSQL (port 5433) tidak aktif, lewati integrasi DB.")
+        return
+
+    # Manager terpisah supaya singleton global app tidak tercemar test ini.
+    manager = TenantPoolManager(max_pools=1, pool_max_size=2)
+    try:
+        try:
+            tenant = await resolve_tenant(core, "TST_01")
+            pool = await manager.get_pool(tenant)
+        except Exception:
+            pytest.skip("DB tenant TST_01 tidak dapat dijangkau, lewati integrasi DB.")
+            return
+
+        kb = tenant.get("knowledge_base")
+        if isinstance(kb, str):
+            kb = json.loads(kb)
+        kb = kb or {}
+        diizinkan = kb.get("tabel_diizinkan") or []
+        dilarang = kb.get("tabel_dilarang") or []
+        # Bila tenant memakai allowlist eksplisit, srvt_faktur wajib ada di dalamnya.
+        if diizinkan:
+            assert "srvt_faktur" in diizinkan, (
+                "srvt_faktur (sumber omzet servis) tidak ada di tabel_diizinkan tenant")
+        assert "srvt_faktur" not in dilarang
+
+        async with pool.acquire() as tconn:
+            omzet = await tconn.fetchval(
+                "SELECT COALESCE(SUM(grandtotal), 0) FROM srvt_faktur "
+                "WHERE NOT COALESCE(batal, false)"
+            )
+            angka_kolom_mati = await tconn.fetchval(
+                "SELECT COALESCE(SUM(totalestimasibiaya), 0) FROM srvt_wo "
+                "WHERE NOT COALESCE(batal, false)"
+            )
+
+        assert omzet and omzet > 0, (
+            f"omzet servis dari srvt_faktur.grandtotal harus > 0, dapat {omzet}")
+        assert angka_kolom_mati == 0, (
+            "kolom mati srvt_wo.totalestimasibiaya diharapkan 0; "
+            "bila kini berisi data, aturan thesaurus perlu ditinjau ulang")
+    finally:
+        await manager.close_all()
+        await core.close()
