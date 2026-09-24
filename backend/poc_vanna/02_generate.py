@@ -33,7 +33,7 @@ ENV_BACKEND = ROOT / "backend" / ".env"
 DB_CLONE_WAJIB = "poc_vanna_tenant"
 DB_TERLARANG = {"backup_demo_otobitzcloud", "demo_otobitzcloud"}
 
-PERTANYAAN = "berapa total penjualan 2025"
+PERTANYAAN = os.getenv("POC_PERTANYAAN", "berapa total penjualan 2025")
 TIMEOUT_DETIK = 300
 
 
