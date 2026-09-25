@@ -2,7 +2,10 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (reseed **thesaurus "TANGGAL OMZET SERVIS"** ke
+> Terakhir diperbarui: 2026-09-25 (fix **bug taxonomy**: `omzet`/`omset` dihapus dari pattern
+> entitas `mobil` — keduanya **metrik**, bukan entitas, sehingga `omzet servis` kembali utuh ke
+> domain servis; sekaligus mencatat fix frasa perbandingan 2-domain `c800a7e` — lihat **§3bv + §3bw**).
+> Sebelumnya 2026-09-25 (reseed **thesaurus "TANGGAL OMZET SERVIS"** ke
 > `tenant_vector_kb` — 9 baris lama ID 2518–2526 → 9 baris baru ID 2527–2535, total tabel **±0**,
 > E2E omzet servis 2025 **Rp 14.650.498.858**; plus larangan `CROSS JOIN` di `susun_prompt_vanna`
 > — lihat §3bq).
@@ -3002,6 +3005,76 @@ dan baris `sql_example`/`ddl` **tidak disentuh** (total tabel `tenant_vector_kb`
 `tenants.knowledge_base` (KB live tenant) tidak disentuh; tidak ada file kode lain yang diubah;
 `feat/vanna-poc` tidak disentuh. Lingkup tulis fase ini = **hanya** 9 baris
 `GLOBAL/domain_thesaurus`.
+
+### 3bv. Fix Fanout: Deteksi Frasa Perbandingan 2-Domain Lebih Luas (2026-09-25, commit `c800a7e`)
+
+**Konteks.** Insiden live `data perbandingan servis 20000km penjualan 2024`: dua topik
+operasional TANPA konektor (`terhadap`/`vs`/`dan`) sehingga `cek_apakah_perlu_komparasi`
+mengembalikan `False` → pertanyaan jatuh ke **satu query LLM monolitik** → ditolak verifier
+karena kedalaman AST (`EXPLAIN`/pre-flight gagal), bukan karena SQL-nya salah secara bisnis.
+Branch kerja **`master`** (HEAD saat itu `7bf2329`); `feat/vanna-poc` tidak disentuh.
+
+**1. Tiga perubahan di `backend/app/services/fanout_engine.py` (89 baris, +73/−16).**
+
+| Perubahan | Isi | Alasan |
+|---|---|---|
+| `POLA_KONJUNGSI` | + `berbanding` | Sinonim konektor yang sudah dipakai user nyata belum ikut terpecah |
+| `POLA_KATA_KOMPARASI` (**baru**) | `perbandingan\|komparasi\|bandingkan\|banding\|rasio\|proporsi\|berbanding\|dibandingkan\|dibanding\|versus\|vs\|terhadap` | Penanda komparasi eksplisit, terpisah dari konektor |
+| `_segmen_per_kemunculan_entitas` (**baru**) + fallback di `cocokkan_entitas_per_bagian` | Potong teks pada kemunculan kata kunci tiap entitas (`"servis 20000km"`, `"penjualan 2024"`) | Frasa berdampingan tak punya pemisah apa pun untuk di-split |
+
+**2. Blast radius sengaja sempit.** Fallback segmentasi **hanya** aktif bila (a) jalur
+konjungsi gagal memberi ≥ 2 entitas berbeda, **DAN** (b) ada kata penanda komparasi eksplisit.
+Kontrol negatif dijaga test: `penjualan mobil honda dan toyota` dan `tampilkan sisa stok saat ini`
+tetap `None` (satu entitas tidak boleh jadi 2 tab).
+
+**3. Test baru (+64 baris di `backend/tests/test_fanout_engine.py`).**
+`test_multi_query_komparasi_tanpa_konektor` (4 frasa termasuk insiden live, wajib ≥ 2 tab dan
+`category == "multi_request"`) dan `test_multi_query_konjungsi_tanpa_komparasi_tetap_utuh`
+(kontrol negatif). `pytest tests/ -q` = **1.028 passed** (exit 0).
+
+**4. Sisa akar ambigu (ditemukan saat memverifikasi fase ini) → §3bw.** Fallback di atas
+"kebetulan menyelamatkan" frasa `bandingkan omzet servis dan penjualan unit 2024`, tetapi
+**pemetaan topiknya masih salah**: kata `omzet` masih terdaftar sebagai kata kunci entitas
+`mobil`, sehingga potongan `omzet` diklaim mobil dan tab servis menerima sisa frasa milik unit.
+
+### 3bw. Fix Bug Taxonomy: "omzet"/"omset" Bukan Entitas Mobil (2026-09-25)
+
+**Konteks.** `ENTITY_TAXONOMY["mobil"]["patterns"]` memuat `omzet|omset` — **metrik** (ukuran
+nilai) diperlakukan sebagai **entitas domain**. Akibatnya `omzet servis` dibaca sebagai `mobil`:
+klausa "omzet" diklaim mobil, lalu potongan teks berikutnya (yang justru berisi topik unit)
+menempel ke tab servis. Fallback §3bv menutupi gejalanya di kasus paling umum, tetapi akarnya
+ambigu dan ada kasus yang **benar-benar kehilangan tab servis**. Branch kerja **`master`**;
+`feat/vanna-poc` tidak disentuh. Lingkup tulis: `fanout_engine.py` + test + dokumen ini.
+
+**1. Diff sebelum → sesudah (pertanyaan `bandingkan omzet servis dan penjualan unit 2024`).**
+
+| | Sebelum (c800a7e) | Sesudah |
+|---|---|---|
+| `cocokkan_entitas_per_bagian` | `[("omzet", "mobil"), ("servis dan penjualan unit 2024", "servis")]` | `[("bandingkan omzet servis", "servis"), ("penjualan unit 2024", "mobil")]` |
+| Tab hasil | `sub_mobil` + `sub_servis` (**via fallback**, urutan tertukar) | `sub_servis` + `sub_mobil` (**langsung dari jalur konjungsi**) |
+| Judul tab servis | `Jasa Servis Bengkel` (frasa `omzet` hilang dari segmennya) | `Pendapatan Servis Bengkel` (kata `omzet` benar milik servis) |
+| `bandingkan omzet servis dengan stok part` | `sub_mobil` + `sub_sparepart` — **tab servis hilang total** | `sub_servis` + `sub_sparepart` |
+
+**2. Perubahan (2 baris efektif).** `omzet|omset` **dihapus** dari pattern entitas `mobil`
+(+ komentar guard di `ENTITY_TAXONOMY` supaya tidak "diperbaiki" balik). Kata itu **tidak**
+dipindahkan ke entitas lain: `omzet` bersifat **domain-neutral** — kualifier domain
+(`servis`, `unit`, `part`) yang menentukan entitasnya, dan hal ini diuji eksplisit untuk
+**semua** entri `ENTITY_TAXONOMY`. `penjualan|revenue|spk` tetap di pattern mobil (bukan metrik
+netral, melainkan domain sales) sehingga perilaku lama yang sah tidak berubah.
+
+**3. Test baru (2 fungsi, `backend/tests/test_fanout_engine.py`).**
+`test_taxonomy_omzet_bukan_mobil` — menguji **pattern-nya langsung** (bukan hanya jumlah tab,
+karena fallback bisa menutupi bug lagi), urutan entitas, isi segmen tiap tab, judul tab servis,
+kasus `stok part` yang dulu kehilangan servis, dan larangan `omzet`/`omset` di semua entri
+taksonomi. `test_taxonomy_omzet_tidak_mengubah_komparasi_berdampingan_c800a7e` — regresi §3bv:
+segmentasi `servis 20000km` + `penjualan 2024`, `cek_apakah_perlu_komparasi` tetap `True`, dan
+komparasi temporal satu topik (`perbandingan penjualan 2024 vs 2025`) tetap `False`.
+
+**4. Verifikasi.** `pytest tests/ -q` = **1.030 passed** (exit 0, 43,84s; baseline §3bv
+**1.028** → +2 test baru, **nol** test lama berubah/rebuild). `pytest tests/test_fanout_engine.py -q`
+= 66 passed. `compileall app` bersih. Yang **tidak** disentuh: blok `FANOUT_RULES` 3S
+(kategori makro `penjualan` sengaja masih memicu `omzet|omset` sebagai *trigger*, bukan
+*taxonomy*), komparasi temporal, `feat/vanna-poc`.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
