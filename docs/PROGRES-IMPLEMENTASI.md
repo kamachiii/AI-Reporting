@@ -3236,8 +3236,8 @@ Vanna single query. Screenshot E2E servis tersedia di
 
 ### 3c0. Triage Lanjutan Log Aktivitas: Metadata dan Follow-up Query (2026-09-25)
 
-**Audit terkini.** Snapshot read-only setelah uji HTTP memuat 4.407 baris sampai ID **4475**:
-3.417 success, 981 error, 4 no-context, 3 clarification, dan 2 rejected. Error pengguna paling
+**Audit terkini.** Snapshot read-only setelah uji HTTP memuat 4.412 baris sampai ID **4480**:
+3.422 success, 981 error, 4 no-context, 3 clarification, dan 2 rejected. Error pengguna paling
 baru adalah ID **4475**: koneksi ke gateway AI gagal pada query servis 2025 (5,4 s) saat uji
 follow-up. Ini kegagalan provider/jaringan yang terjadi sebelum SQL dibuat; konfigurasi global
 ByNara tidak diubah. Banyak error lebih lama mengarah ke model promo yang tidak valid atau
@@ -3257,17 +3257,34 @@ Prompt Vanna sekarang meminta SQL datar dan melarang CTE/nested query/UNION/bari
 sintetis yang tidak dibutuhkan. Untuk follow-up yang meminta hasil lebih lengkap atau tabel/
 grafik, prompt mempertahankan domain, periode, dan filter query sebelumnya, dan melarang
 penggabungan domain fakta yang tidak diminta. Ini menargetkan SQL berlebihan/keluar domain di
-audit 4189/4243. E2E follow-up baru belum terverifikasi karena provider gagal pada query
-dasarnya, bukan karena SQL/verifier.
+audit 4189/4243. E2E follow-up pertama tertunda karena provider gagal pada query dasarnya.
+Setelah gateway pulih, base servis 2025 dan follow-up "berikan lebih lengkap disertai dengan
+tabel dan grafiknya" sama-sama HTTP 200; follow-up menghasilkan 11 baris bulanan. Audit
+**4478** memakai `srvt_faktur`, mempertahankan filter faktur 2025, dan mengelompokkan per bulan
+tanpa menggabungkan domain lain.
+
+Untuk error supplier pembelian (audit historis 1206/1207), fakta skema tenant dimasukkan ke
+prompt hanya bila objeknya tersedia di skema efektif: `untt_pembelian` tidak mempunyai kolom
+`supplier`/`kodesupplier`; view `vw_untt_pembelian` menyediakan `nomor` dan `supplier`. E2E
+HTTP terbaru sukses dan audit **4476** berisi SQL yang join view ke tabel dasar lewat `nomor`,
+filter periode, dan tanpa kolom rekaan. Respons mengembalikan supplier **FOUR BEST SYNERGY**,
+338 unit, nilai pembelian Rp 72.960.660.080.
 
 **Verifikasi.** Test terarah `test_vanna_engine.py test_fanout_engine.py test_sql_guard.py`:
 **263 passed**, termasuk pagar query depth 32 tetap ditolak. E2E HTTP pada kode terbaru:
 "berapa jumlah tabel..." HTTP 200; "kondisi perusahaan 2026" HTTP 200 dengan tiga tab;
 "hasil analitik 2023" HTTP 200 dengan tiga tab berisi 12 baris termasuk servis; dan
-"bandingkan penjualan 2023 vs 2024" tetap HTTP 200 single query. Uji tambahan query servis
-2025 berhenti di 502 karena gateway tidak dapat dihubungi. Suite penuh **1.046 passed** dan
+"bandingkan penjualan 2023 vs 2024" tetap HTTP 200 single query; query supplier pembelian
+HTTP 200 dengan SQL sesuai skema; follow-up servis juga HTTP 200 dengan domain dan periode tetap.
+Query customer top-5 yang pernah gagal `KeyError: user_id` dan komparasi pembelian yang pernah
+gagal mengikat tanggal kini juga HTTP 200 (masing-masing 5 baris dan 2 tahun). Audit **4479**
+dan **4480** masing-masing success; SQL customer memakai join aktual ke pesanan/customer,
+sedangkan SQL komparasi menggunakan rentang tahun.
+Percobaan servis pertama berhenti di 502 karena gateway, tetapi retry manual berikutnya
+berhasil. Suite penuh **1.047 passed** dan
 `python -m compileall app` exit 0. Snapshot `audit_logs` sebelum/sesudah suite tetap sama:
-maksimum ID **4475**, tanpa test yang menulis ke DB core.
+maksimum ID **4480**, tanpa test yang menulis ke DB core. E2E HTTP tercatat sebagai success
+ID 4477–4480; sesudahnya suite terbaru tidak menambah baris atau error.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
