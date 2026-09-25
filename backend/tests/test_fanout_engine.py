@@ -3,6 +3,7 @@
 import pytest
 from app.services.fanout_engine import (
     cek_apakah_perlu_fanout,
+    cek_apakah_minta_multi_query,
     susun_multi_sql_prompt,
     ekstrak_multi_sql,
     susun_ringkasan_eksekutif_multi,
@@ -18,6 +19,28 @@ def test_cek_apakah_perlu_fanout_penjualan():
     assert info["mode"] == "3s"
     domain_ids = [d["id"] for d in info["domains"]]
     assert domain_ids == ["unit", "service", "part"]
+
+
+def test_analitik_tanpa_domain_memicu_tiga_tab_3s():
+    """Permintaan ringkas 'hasil analitik 2023' berarti ringkasan dealer 3S."""
+    info = cek_apakah_perlu_fanout("hasil analitik 2023")
+    assert info is not None
+    assert [d["id"] for d in info["domains"]] == ["unit", "service", "part"]
+    route = cek_apakah_minta_multi_query("hasil analitik 2023")
+    assert route is not None
+    assert [d["id"] for d in route["domains"]] == ["unit", "service", "part"]
+
+
+def test_kata_penjualan_saja_tidak_memicu_multi_query():
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+
+    assert cek_apakah_minta_multi_query("tampilkan penjualan 2025 termasuk yang batal") is None
+
+
+def test_komparasi_tahun_penjualan_tetap_single_query():
+    """Komparasi temporal satu domain tidak berubah menjadi fanout 3S."""
+    question = "bandingkan penjualan 2023 vs 2024"
+    assert cek_apakah_perlu_fanout(question) is None
 
 
 def test_cek_apakah_perlu_fanout_stok():

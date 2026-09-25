@@ -5070,7 +5070,12 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     logger.warning("Replay SQL memory gagal (%s), lanjut ke LLM...", e_mem)
 
         # 0.4. Cek Kueri Rincian Terpisah (Gaya 2) atau Kueri Multi-Laporan Dinamis
-        fanout_info = cek_apakah_minta_rincian_terpisah(question, inherited_topic=inherited_topic, allowed_tables=allowed_tables) or cek_apakah_minta_multi_query(question)
+        fanout_info = (
+            cek_apakah_minta_rincian_terpisah(
+                question, inherited_topic=inherited_topic,
+                allowed_tables=allowed_tables)
+            or cek_apakah_minta_multi_query(question)
+        )
         if not fanout_info:
             # Fallback intent-LLM: regex buta bahasa santai ("kasih tau X sama Y").
             # Hanya bila ada konjungsi + tepat 1 entitas regex; gagal -> None.

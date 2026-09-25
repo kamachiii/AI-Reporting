@@ -500,6 +500,21 @@ async def test_jalankan_mode_vanna_fanout_3s():
         assert "Unit Kendaraan" in res["ringkasan"] or "Penjualan" in res["ringkasan"]
         assert "Jasa Servis Bengkel" in res["ringkasan"] or "Servis" in res["ringkasan"]
 
+        llm_json = json.dumps({
+            "unit": "SELECT count(*) AS total_unit, sum(hjakhir) AS omzet FROM untt_penjualan WHERE batal = false",
+            "service": "SELECT count(*) AS total_pkb, sum(grandtotal) AS pendapatan FROM srvt_faktur WHERE batal = false",
+            "part": "SELECT count(*) AS kuantiti, sum(part) AS nilai FROM srvt_wodetail WHERE part > 0",
+        })
+        res_analitik = await jalankan_mode_vanna(
+            fake_core_pool, fake_tpm, user, "hasil analitik 2023", "TST_01",
+            llm_call_fn=mock_llm
+        )
+        assert res_analitik["is_multi_tab"] is True
+        assert res_analitik["metode"] == "fanout_multi_tab"
+        assert [tab["id"] for tab in res_analitik["tabs"]] == ["unit", "service", "part"]
+        assert all(tab["row_count"] > 0 and tab["error"] is None
+                   for tab in res_analitik["tabs"])
+
 
 @pytest.mark.anyio
 async def test_single_llm_pg_sleep_diblokir_tanpa_eksekusi():

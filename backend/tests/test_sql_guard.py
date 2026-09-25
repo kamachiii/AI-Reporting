@@ -268,6 +268,12 @@ class TestVerifierV2:
         besar = {"kedalaman_ast": 60}
         assert verify_sql(dalam, schema_config_dealer, budget=besar)["ok"] is True
 
+    def test_query_depth_32_tetap_ditolak_verifier(self, schema_config_dealer):
+        """Perbaikan performa fanout tidak boleh membuka query bersarang berat."""
+        verdict = verify_sql(_subquery_bertumpuk(32), schema_config_dealer)
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "budget"
+
     def test_profil_versioned_dan_budget_default(self):
         assert SQL_FEATURE_PROFILE_V1["version"] == 1
         assert SQL_FEATURE_PROFILE_V2["version"] == 2

@@ -158,8 +158,8 @@ def test_non_servis_tidak_terdampak():
 # Integrasi DB tenant nyata: bukti total > 0 (bukan Rp 0)
 # ---------------------------------------------------------------------------
 
-async def _pool_tenant():
-    """Pool tenant TST_01 + knowledge_base-nya; skip bila DB tidak tersedia."""
+async def _pool_tenant(branch="TST_01"):
+    """Pool tenant + knowledge_base-nya; skip bila DB tidak tersedia."""
     import asyncpg
 
     from app.core.config import settings
@@ -181,12 +181,12 @@ async def _pool_tenant():
     # Manager terpisah supaya singleton global app tidak tercemar test ini.
     manager = TenantPoolManager(max_pools=1, pool_max_size=2)
     try:
-        tenant = await resolve_tenant(core, "TST_01")
+        tenant = await resolve_tenant(core, branch)
         pool = await manager.get_pool(tenant)
     except Exception:
         await manager.close_all()
         await core.close()
-        pytest.skip("DB tenant TST_01 tidak dapat dijangkau, lewati integrasi DB.")
+        pytest.skip(f"DB tenant {branch} tidak dapat dijangkau, lewati integrasi DB.")
         return
     return manager, pool, core, tenant
 
@@ -262,6 +262,70 @@ async def test_db_komparasi_tahunan_servis_total_positif():
             assert row["jumlah_wo"] > 0, (tahun, row["jumlah_wo"])
         assert hasil[2025]["total_biaya_servis"] == pytest.approx(
             OMZET_SERVIS_2025, rel=0.01), hasil[2025]["total_biaya_servis"]
+    finally:
+        await manager.close_all()
+        await core.close()
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+@pytest.mark.parametrize("branch", ["TST_01", "TST_02"])
+async def test_db_fanout_servis_km_2023_di_bawah_statement_timeout(branch):
+    """Regresi live untuk substring tasklist yang sebelumnya scan 927 ribu baris."""
+    import re
+    import time
+
+    from app.core.config import settings
+
+    manager, pool, core, _tenant = await _pool_tenant(branch)
+    sql = """
+        SELECT COUNT(DISTINCT w.nomor) AS jumlah_pkb,
+               COUNT(DISTINCT f.nomor) AS jumlah_faktur,
+               COALESCE(SUM(f.grandtotal), 0) AS omzet
+        FROM srvt_wo w
+        JOIN (
+            SELECT DISTINCT d.nomor_wo
+            FROM srvt_wodetail d
+            WHERE (
+                d.nama_tasklist ILIKE '% 20.000%'
+                OR d.nama_tasklist ILIKE '20.000%'
+                OR d.nama_tasklist ILIKE '% 20K%'
+                OR d.nama_tasklist ILIKE '20K%'
+                OR d.nama_tasklist ILIKE '%(20K)%'
+                OR d.nama_tasklist ILIKE '% 20000%'
+                OR d.nama_tasklist ILIKE '20000%'
+            )
+            AND d.nama_tasklist NOT ILIKE '%120K%'
+            AND d.nama_tasklist NOT ILIKE '%220K%'
+            AND d.nama_tasklist NOT ILIKE '%120.000%'
+            AND d.nama_tasklist NOT ILIKE '%220.000%'
+        ) d20 ON d20.nomor_wo = w.nomor
+        JOIN srvt_faktur f ON f.nomor_wo = w.nomor
+        WHERE w.batal = false
+          AND NOT COALESCE(f.batal, false)
+          AND f.tanggal >= DATE '2023-01-01'
+          AND f.tanggal < DATE '2024-01-01'
+    """
+    timeout = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(ms|s|min)?\s*", settings.statement_timeout)
+    assert timeout, f"format STATEMENT_TIMEOUT tidak dikenali: {settings.statement_timeout!r}"
+    timeout_ms = float(timeout.group(1)) * {None: 1, "ms": 1, "s": 1000, "min": 60_000}[timeout.group(2)]
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction(readonly=True):
+                await conn.execute(
+                    f"SET LOCAL statement_timeout = '{settings.statement_timeout}'"
+                )
+                started = time.perf_counter()
+                plan = await conn.fetch("EXPLAIN (ANALYZE, BUFFERS) " + sql)
+                wall_ms = (time.perf_counter() - started) * 1000
+
+        plan_text = "\n".join(row[0] for row in plan)
+        match = re.search(r"Execution Time: ([0-9.]+) ms", plan_text)
+        assert match, plan_text
+        execution_ms = float(match.group(1))
+        assert "Bitmap Index Scan on idx_srvt_wodetail_nama_tasklist_trgm" in plan_text, plan_text
+        assert execution_ms < timeout_ms, (branch, execution_ms, timeout_ms, plan_text)
+        assert wall_ms < timeout_ms, (branch, wall_ms, timeout_ms, plan_text)
     finally:
         await manager.close_all()
         await core.close()

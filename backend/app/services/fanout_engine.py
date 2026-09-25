@@ -26,6 +26,7 @@ FANOUT_RULES: List[Dict[str, Any]] = [
             r"\bdata\s+(?:semua|seluruh)\b",
             r"\b(?:semua|seluruh)\s+divisi\b",
             r"\b(?:rekap|performa|kinerja)\s+(?:semua|seluruh|dealer)\b",
+            r"\b(?:hasil|laporan|ringkasan)\s+analitik\b",
             r"^(?:gw\s+mau\s+|minta\s+|tampilkan\s+)?(?:semua|seluruh)(?:\s+data)?$",
         ],
         # Jika salah satu qualifier ini ada, pertanyaan SUDAH SPESIFIK -> Jalankan single query normal!
@@ -409,6 +410,12 @@ def cek_apakah_minta_multi_query(question: str) -> Optional[Dict[str, Any]]:
     if _ekstrak_dua_periode(question) is not None:
         if not re.search(r"\b(?:terpisah|pisahkan|dipisah|pisah|pecah|masing-masing\s+tabel|tiap\s+tabel|per\s+tabel)\b", q_lower):
             return None
+
+    # Istilah "hasil analitik [tahun]" meminta ringkasan semua lini 3S,
+    # walau user tidak menyebut nama domain satu per satu. Detector umum hanya
+    # dipakai di bawah guard ini agar kueri satu-domain lama tidak berubah rute.
+    if re.search(r"\b(?:hasil|laporan|ringkasan)\s+analitik\b", q_lower):
+        return cek_apakah_perlu_fanout(question)
 
     # Pecah N-bagian; picu bila >= 2 entitas BISNIS BERBEDA (cap MAKS_TAB_FANOUT)
     cocok = cocokkan_entitas_per_bagian(question)
