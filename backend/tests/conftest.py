@@ -17,6 +17,39 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+@pytest.fixture
+def admin_audit_test_sink():
+    """Sink audit lokal untuk tes endpoint admin."""
+    class _AuditSink:
+        def __init__(self):
+            self.writes = []
+
+        async def execute(self, query, *args, **_kwargs):
+            self.writes.append((query, args))
+            return "INSERT 0 1"
+
+    return _AuditSink()
+
+
+@pytest.fixture(autouse=True)
+def isolate_admin_audit_writes(monkeypatch, admin_audit_test_sink):
+    """Jangan biarkan TestClient menulis aksi sintetis ke DB core lokal.
+
+    Router tests biasanya mem-mock pool milik routernya, sedangkan
+    ``@audit_admin`` memanggil ``get_core_pool`` miliknya sendiri. Tanpa mock
+    ini, setiap tes admin (termasuk kasus 404/500 yang disengaja) menambah
+    baris ke ``audit_logs`` dan mengotori Log Aktivitas developer.
+    Tes decorator yang menguji tulis audit secara eksplisit tetap dapat
+    mengganti dependency ini lewat monkeypatch mereka sendiri.
+    """
+    from app.services import admin_audit
+
+    async def _pool_test_only():
+        return admin_audit_test_sink
+
+    monkeypatch.setattr(admin_audit, "get_core_pool", _pool_test_only)
+
+
 # ---------------------------------------------------------------------------
 # Fixture skema tenant (bentuk schema_config_json, lihat schema_introspector)
 # yang mencerminkan skema dealer_dummy (seed_tenant_dummy.py) — dipakai test

@@ -66,6 +66,34 @@ def test_susun_multi_sql_prompt():
     assert "service" in prompt
     assert "part" in prompt
     assert "JSON" in prompt
+    assert "Do NOT add long NOT ILIKE lists" in prompt
+    assert "space, an opening parenthesis, or the start of the value" in prompt
+
+
+def test_filter_km_ringkas_di_bawah_budget_ast_llm():
+    """Filter KM fanout memakai batas token agar tak butuh daftar negasi panjang."""
+    from sqlglot import parse_one
+    from app.services.sql_guard import _kedalaman_ast
+
+    sql = """
+        SELECT COUNT(DISTINCT w.nomor)
+        FROM srvt_wo w
+        JOIN (
+            SELECT DISTINCT d.nomor_wo
+            FROM srvt_wodetail d
+            WHERE (d.nama_tasklist ILIKE '% 5.000%'
+                OR d.nama_tasklist ILIKE '5.000%'
+                OR d.nama_tasklist ILIKE '%(5.000%'
+                OR d.nama_tasklist ILIKE '% 5K%'
+                OR d.nama_tasklist ILIKE '5K%'
+                OR d.nama_tasklist ILIKE '%(5K)%'
+                OR d.nama_tasklist ILIKE '% 5000%'
+                OR d.nama_tasklist ILIKE '5000%')
+        ) km ON km.nomor_wo = w.nomor
+        WHERE w.batal = false
+    """
+    tree = parse_one(sql, read="postgres")
+    assert _kedalaman_ast(tree) <= 25
 
 
 def test_hint_servis_larang_exists_wajibkan_join():

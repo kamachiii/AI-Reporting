@@ -420,14 +420,14 @@ Your response should be based on the given context and follow the response guide
    - Address the user's intent with full situational awareness of previous numbers and data on screen.
 4. CRITICAL AUTOMOTIVE MAINTENANCE FILTERING (SEMUA kelipatan KM):
    - Berlaku untuk SEMUA kelipatan servis berkala: 5.000, 10.000, 20.000, 40.000, 120.000 — dengan/tanpa titik dan dengan/tanpa akhiran K (mis. '20.000', '20000', '20K').
-   - JANGAN pakai pola longgar '%20K%' sendirian karena ikut mencocokkan '120K'/'220K'.
-   - Cocokkan varian yang aman dengan ILIKE lalu KECUALIKAN varian lebih besar. Contoh 20.000 KM: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%' OR nama_tasklist ILIKE '% 20000%' OR nama_tasklist ILIKE '20000%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
+   - Jangan gunakan pola longgar '%20K%' sendirian. Cocokkan varian dengan ILIKE yang meminta batas kiri berupa spasi, tanda kurung buka, atau awal nilai: (nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '%(20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%' OR nama_tasklist ILIKE '% 20000%' OR nama_tasklist ILIKE '20000%'). Gunakan bentuk sama untuk kilometer yang diminta, termasuk 5.000, 10.000, dan 40.000.
+   - Jangan tambahkan daftar panjang NOT ILIKE untuk mengecualikan interval lebih besar. Batas kiri tadi sudah mencegah 5K cocok dengan 15K/25K dan 20K cocok dengan 120K/220K; daftar NOT ILIKE berulang juga membuat kedalaman SQL melewati budget AST verifier.
 5. KONTRUKSI SQL YANG DILARANG (PASTI ditolak verifier keamanan — JANGAN pernah dipakai):
    - Regex: ~, ~*, !~, REGEXP_LIKE, SIMILAR TO
    - HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE, CROSS JOIN (produk kartesian — dilarang verifier)
    - Multi-statement (pemisah ';')
    YANG DIIZINKAN untuk string matching:
-   - ILIKE / LIKE + NOT ILIKE (untuk KM: nama_tasklist ILIKE '% 5.000%' OR nama_tasklist ILIKE '% 5K%')
+   - ILIKE / LIKE (untuk KM pakai pola batas kiri seperti '% 5.000%', '5.000%', '% 5K%', '5K%', '%(5K)%'; jangan gunakan daftar NOT ILIKE panjang)
    - COALESCE, FILTER, CASE WHEN
 6. KOMPARASI 2 DOMAIN (mis. servis vs penjualan, bengkel vs unit kendaraan):
    - JANGAN pakai UNION ALL untuk menggabungkan dua domain dalam satu query —

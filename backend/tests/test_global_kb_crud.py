@@ -96,7 +96,7 @@ def client_admin(monkeypatch):
     app.dependency_overrides.clear()
 
 
-def test_create_global_kb_item_sukses(client_admin):
+def test_create_global_kb_item_sukses(client_admin, admin_audit_test_sink):
     client, pool = client_admin
     payload = {
         "kind": "text",
@@ -110,6 +110,11 @@ def test_create_global_kb_item_sukses(client_admin):
     assert data["item"]["kind"] == "text"
     assert data["item"]["content"] == payload["content"]
     assert data["item"]["external_id"].startswith("manual_")
+    assert len(admin_audit_test_sink.writes) == 1
+    audit_sql, audit_args = admin_audit_test_sink.writes[0]
+    assert "INSERT INTO audit_logs" in audit_sql
+    assert audit_args[2] == "[global-kb-create] 1"
+    assert audit_args[6] == "success"
 
 
 def test_create_global_kb_item_field_asing_ditolak_422(client_admin):
