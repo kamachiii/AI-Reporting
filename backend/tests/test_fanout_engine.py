@@ -31,6 +31,20 @@ def test_analitik_tanpa_domain_memicu_tiga_tab_3s():
     assert [d["id"] for d in route["domains"]] == ["unit", "service", "part"]
 
 
+@pytest.mark.parametrize("question", [
+    "bagaimana performa transaksi tahun 2025",
+    "tolong tampilkan performa transaksi tahun 2025 secara keseluruhan",
+])
+def test_performa_transaksi_umum_memicu_tiga_tab_3s(question):
+    route = cek_apakah_minta_multi_query(question)
+    assert route is not None
+    assert [d["id"] for d in route["domains"]] == ["unit", "service", "part"]
+
+
+def test_performa_transaksi_dengan_domain_spesifik_tetap_single_query():
+    assert cek_apakah_minta_multi_query("performa transaksi servis tahun 2025") is None
+
+
 def test_kata_penjualan_saja_tidak_memicu_multi_query():
     from app.services.fanout_engine import cek_apakah_minta_multi_query
 

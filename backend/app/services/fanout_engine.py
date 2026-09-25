@@ -417,6 +417,21 @@ def cek_apakah_minta_multi_query(question: str) -> Optional[Dict[str, Any]]:
     if re.search(r"\b(?:hasil|laporan|ringkasan)\s+analitik\b", q_lower):
         return cek_apakah_perlu_fanout(question)
 
+    # Permintaan performa transaksi/perusahaan tanpa domain spesifik adalah
+    # ringkasan dealer lintas 3S. Route eksplisit ini mencegah LLM membuat satu
+    # SQL lintas tabel yang memicu repair mahal atau gagal pada kolom domain lain.
+    domain_spesifik = re.search(
+        r"\b(?:mobil|unit|penjualan|servis|service|bengkel|suku\s*cadang|spare\s*part|part)\b",
+        q_lower,
+    )
+    permintaan_umum = re.search(
+        r"\b(?:performa|kinerja|kondisi)\b.*\b(?:transaksi|dealer|perusahaan)\b|"
+        r"\b(?:transaksi|dealer|perusahaan)\b.*\b(?:performa|kinerja|kondisi)\b",
+        q_lower,
+    )
+    if permintaan_umum and not domain_spesifik:
+        return cek_apakah_perlu_fanout(question)
+
     # Pecah N-bagian; picu bila >= 2 entitas BISNIS BERBEDA (cap MAKS_TAB_FANOUT)
     cocok = cocokkan_entitas_per_bagian(question)
     unik = []

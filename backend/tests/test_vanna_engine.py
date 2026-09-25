@@ -517,6 +517,16 @@ async def test_jalankan_mode_vanna_fanout_3s():
         assert all(tab["row_count"] > 0 and tab["error"] is None
                    for tab in res_analitik["tabs"])
 
+        res_performa = await jalankan_mode_vanna(
+            fake_core_pool, fake_tpm, user,
+            "tolong tampilkan performa transaksi tahun 2025 secara keseluruhan",
+            "TST_01", llm_call_fn=mock_llm
+        )
+        assert res_performa["is_multi_tab"] is True
+        assert res_performa["metode"] == "fanout_multi_tab"
+        assert [tab["id"] for tab in res_performa["tabs"]] == ["unit", "service", "part"]
+        assert all(tab["error"] is None for tab in res_performa["tabs"])
+
 
 @pytest.mark.anyio
 async def test_single_llm_pg_sleep_diblokir_tanpa_eksekusi():
