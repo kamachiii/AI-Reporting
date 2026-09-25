@@ -34,6 +34,9 @@ export default function ConnectDbModal({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    // Saat dialog dibuka ulang, tampilkan loading agar registry lama tidak bisa dipilih
+    // sebelum daftar koneksi terbaru selesai dimuat.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     api.getDbConnections()
       .then((data) => {
@@ -50,8 +53,7 @@ export default function ConnectDbModal({
       .catch(() => notify.error('Gagal memuat daftar database'))
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, currentConnId]);
 
   if (!isOpen) return null;
 

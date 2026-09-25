@@ -51,11 +51,13 @@ export default function LoginModal({ onLoginSuccess }) {
 
         <form id="login-form" onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-body-strong mb-1.5">
+            <label htmlFor="login-username" className="block text-xs font-medium text-body-strong mb-1.5">
               Username
             </label>
             <input
+              id="login-username"
               type="text"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
@@ -65,11 +67,13 @@ export default function LoginModal({ onLoginSuccess }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-body-strong mb-1.5">
+            <label htmlFor="login-password" className="block text-xs font-medium text-body-strong mb-1.5">
               Password
             </label>
             <input
+              id="login-password"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"

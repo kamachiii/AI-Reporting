@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
@@ -27,11 +27,6 @@ export default function AIConfigTab() {
   // Konflik scope global (409): payload draft + info config global existing
   const [globalConflict, setGlobalConflict] = useState(null);
 
-  useEffect(() => {
-    fetchConfigs();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Keyboard: Esc menutup modal paling atas; "/" fokus pencarian
   useAdminShortcuts({
     onEscape: () => {
@@ -42,21 +37,8 @@ export default function AIConfigTab() {
     searchInputId: 'aiconfig-search',
   });
 
-  const fetchConfigs = async () => {
-    setLoading(true);
-    try {
-      const data = await api.getAIConfigs();
-      setConfigs(data || []);
-      testAllStatus(data || []);
-    } catch {
-      notify.error('Gagal memuat konfigurasi AI');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // SATU request batch untuk semua config (bukan N request saat load)
-  const testAllStatus = async (configList) => {
+  const testAllStatus = useCallback(async (configList) => {
     if (!configList.length) return;
     setStatusMap(prev => {
       const next = { ...prev };
@@ -83,7 +65,32 @@ export default function AIConfigTab() {
         return next;
       });
     }
-  };
+  }, []);
+
+  const loadConfigs = useCallback(async () => {
+    try {
+      const data = await api.getAIConfigs();
+      setConfigs(data || []);
+      void testAllStatus(data || []);
+    } catch {
+      notify.error('Gagal memuat konfigurasi AI');
+    } finally {
+      setLoading(false);
+    }
+  }, [testAllStatus]);
+
+  const fetchConfigs = useCallback(async () => {
+    setLoading(true);
+    await loadConfigs();
+  }, [loadConfigs]);
+
+  // Setter pada loadConfigs hanya berjalan setelah request jaringan selesai;
+  // loading awal sudah true, jadi effect tidak memicu render sinkron.
+  useEffect(() => {
+    // ESLint tidak menelusuri bahwa loadConfigs menunggu respons API sebelum setState.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadConfigs();
+  }, [loadConfigs]);
 
   const handleTestSingle = async (id) => {
     setStatusMap(prev => ({ ...prev, [id]: 'checking' }));

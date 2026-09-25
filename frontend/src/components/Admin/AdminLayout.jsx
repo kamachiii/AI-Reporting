@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -32,10 +32,10 @@ export default function AdminLayout({ user, onLogout }) {
     document.title = `${activeTabObj.label} · DMS AI Platform`;
   }, [activeTabObj.label]);
 
-  const setActiveTab = (id) => {
+  const setActiveTab = useCallback((id) => {
     const tab = TABS.find(t => t.id === id);
     if (tab) navigate(`/admin/${tab.path}`);
-  };
+  }, [navigate]);
 
   // Slug tidak dikenal -> alihkan ke tab pertama (URL benar-benar berubah)
   useEffect(() => {
@@ -52,7 +52,7 @@ export default function AdminLayout({ user, onLogout }) {
     };
     window.addEventListener('dms-navigate', onNavigate);
     return () => window.removeEventListener('dms-navigate', onNavigate);
-  }, []);
+  }, [setActiveTab]);
 
   const tabs = TABS;
 

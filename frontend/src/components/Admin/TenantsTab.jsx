@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Plus, Search, X, RefreshCw } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
@@ -78,8 +78,7 @@ export default function TenantsTab() {
     }
   };
 
-  const fetchData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async () => {
     try {
       const [conns, tns, brs] = await Promise.all([
         api.getDbConnections(), api.getTenants(), api.getBranches(),
@@ -97,9 +96,18 @@ export default function TenantsTab() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { fetchData(); }, []);
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    await loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    // Setter loadData baru berjalan setelah request database selesai.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData();
+  }, [loadData]);
 
   const handleTestRegistry = async (conn) => {
     setTestingId(conn.id);

@@ -47,7 +47,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
 
   // Muat opsi TargetPicker sesuai scope (sekali per perubahan scope)
   useEffect(() => {
-    if (!isOpen || form.scope === 'global') { setTargetOptions([]); return; }
+    if (!isOpen || form.scope === 'global') return;
     let cancelled = false;
     if (form.scope === 'tenant') {
       api.getBranchesWithTenants().then((rows) => {
@@ -65,7 +65,6 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       }).catch(() => setTargetOptions([]));
     }
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, form.scope]);
 
   if (!isOpen) return null;

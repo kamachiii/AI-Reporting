@@ -26,9 +26,8 @@ export default function useCompanyBranchData() {
   const tableContainerRef = useRef(null);
   const PAGE_SIZE = 15;
 
-  const fetchData = useCallback(async () => {
+  const loadData = useCallback(async () => {
     const scrollTop = tableContainerRef.current?.scrollTop || 0;
-    setLoading(true);
     try {
       const [companiesData, branchesData, connectionsData] = await Promise.all([
         api.getCompanies(),
@@ -84,10 +83,18 @@ export default function useCompanyBranchData() {
     }
   }, []);
 
+  // loadData menunggu API sebelum mengubah state; tidak ada render sinkron
+  // dari effect ini dan loading awal sudah true.
   useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // ESLint tidak menelusuri bahwa loadData menunggu respons API sebelum setState.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData();
+  }, [loadData]);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    await loadData();
+  }, [loadData]);
 
   // ---------- FILTER / SORT / PAGINATION ----------
   const companiesByCode = useMemo(() => {
@@ -145,7 +152,6 @@ export default function useCompanyBranchData() {
 
   const [companyPage, setCompanyPage] = useState(1);
   const companyTotalPages = Math.max(1, Math.ceil(sortedCompanies.length / PAGE_SIZE));
-  useEffect(() => { setCompanyPage(1); }, [debouncedSearch]);
   const safeCompanyPage = Math.min(companyPage, companyTotalPages);
   const paginatedCompanies = useMemo(() => {
     const start = (safeCompanyPage - 1) * PAGE_SIZE;
@@ -182,11 +188,15 @@ export default function useCompanyBranchData() {
       if (aVal > bVal) return branchSortConfig.direction === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [filteredBranches, branchSortConfig, companiesByCode, connectionStatus, tenantData]);
+  }, [filteredBranches, branchSortConfig, companiesByCode, tenantData]);
 
   const [branchPage, setBranchPage] = useState(1);
   const branchTotalPages = Math.max(1, Math.ceil(sortedBranches.length / PAGE_SIZE));
-  useEffect(() => { setBranchPage(1); }, [debouncedSearch]);
+  const handleSearchTermChange = useCallback((value) => {
+    setSearchTerm(value);
+    setCompanyPage(1);
+    setBranchPage(1);
+  }, []);
   const safeBranchPage = Math.min(branchPage, branchTotalPages);
   const paginatedBranches = useMemo(() => {
     const start = (safeBranchPage - 1) * PAGE_SIZE;
@@ -199,7 +209,7 @@ export default function useCompanyBranchData() {
     tenantData, connectionStatus, dbConnections, dbConnectionsById,
     companiesByCode, tableContainerRef,
     // search
-    searchTerm, setSearchTerm, debouncedSearch,
+    searchTerm, setSearchTerm: handleSearchTermChange, debouncedSearch,
     // company list
     paginatedCompanies, companyPage, setCompanyPage, companyTotalPages, filteredCompanies,
     companySortConfig, handleCompanySort,

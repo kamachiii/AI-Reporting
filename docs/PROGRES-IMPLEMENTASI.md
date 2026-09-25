@@ -2,7 +2,9 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (triage lanjutan **Log Aktivitas**: pertanyaan kondisi umum
+> Terakhir diperbarui: 2026-09-25 (review kesiapan rilis dan optimasi **bundle frontend**:
+> rute admin/user di-lazy-load, warning hooks ditutup, E2E browser user/admin; lihat §3c1.
+> Sebelumnya triage lanjutan **Log Aktivitas**: pertanyaan kondisi umum
 > dan hitung tabel dialihkan ke jalur yang tepat; prompt follow-up diarahkan agar menjaga domain
 > dan kompleksitas query; lihat §3c0.
 > Sebelumnya audit **Log Aktivitas**: tes admin tidak lagi menulis
@@ -3285,6 +3287,58 @@ berhasil. Suite penuh **1.047 passed** dan
 `python -m compileall app` exit 0. Snapshot `audit_logs` sebelum/sesudah suite tetap sama:
 maksimum ID **4480**, tanpa test yang menulis ke DB core. E2E HTTP tercatat sebagai success
 ID 4477–4480; sesudahnya suite terbaru tidak menambah baris atau error.
+
+### 3c1. Review Kesiapan Rilis dan Optimasi UI Frontend (2026-09-25)
+
+**Cakupan lingkungan.** Pengujian dilakukan pada API/frontend lokal dan tenant TST, bukan server
+production perusahaan. Tidak ada kredensial atau URL production yang dipakai. Tujuan fase ini
+adalah memperbaiki temuan frontend yang aman, mengukur tenant TST_03, dan mencatat hal yang masih
+menghalangi keputusan go-live.
+
+**1. Ukur tenant TST_03 tanpa mengubah DB.** Registry lokal menunjukkan TST_03 aktif, namun tidak
+ada user aktif yang ditugaskan ke cabang tersebut. Tabel `srvt_wodetail` mempunyai estimasi
+38.182 baris; extension `pg_trgm` dan index tasklist memang tidak ada. Query servis tahun 2023
+yang sama dengan diagnosis §3bx dijalankan dalam transaksi read-only. EXPLAIN ANALYZE memakai
+sekitar **495,177 ms**, total cost **2.519,99**, satu baris agregat, dan hasilnya 0 PKB/0 faktur.
+Itu di bawah `statement_timeout` 10 detik; index tidak dipasang karena cabang ini tidak punya
+user aktif dan belum menjadi target rilis yang terkonfirmasi. Jika cabang ini akan dibuka untuk
+user atau datasetnya tumbuh, ukur ulang dan terapkan tenant migration sebelum akses dibuka.
+
+**2. Pecah bundle berdasarkan rute dan tutup warning React Hooks.** `App.jsx` kini memakai
+`React.lazy` + `Suspense` untuk `AdminLayout` dan `UserWorkspace`; login awal tidak memuat seluruh
+halaman admin/chat. Bundle entry turun dari **1.195,33 KB (335,85 KB gzip)** menjadi
+**307,79 KB (100,93 KB gzip)**, sekitar 74% lebih kecil untuk JS entry. Build mengeluarkan chunk
+admin 253,24 KB, chat 152,31 KB, dan chart 484,77 KB; tidak ada peringatan chunk >500 KB.
+Warning Hooks dari load data effect dan perubahan halaman pencarian diperbaiki; tiga pemanggilan
+loader async mendapat pengecualian lint lokal dengan alasan eksplisit karena state baru berubah
+setelah request selesai. `npm run lint:strict` kini exit 0 tanpa warning.
+
+Login juga menambahkan asosiasi label dan `autocomplete` username/password setelah console browser
+menemukan field sandi tanpa metadata autofill.
+
+**3. Uji browser dan responsive.** Playwright membuka aplikasi di `127.0.0.1`: login tester01
+berhasil menuju `/chat`; halaman chat dan hasil fanout tampil. Logout lalu login admin berhasil
+memuat rute `/admin/perusahaan-cabang`, membuktikan chunk lazy kedua termuat. Console pada sesi
+browser baru setelah atribut autofill login diperbaiki melaporkan **0 error dan 0 warning**.
+Pada viewport **390 × 844**, halaman
+admin dapat dirender, tetapi tabel kolom rapat dan navigasi tab horizontal tampak terpotong.
+Ini tindak lanjut UX mobile yang belum diubah pada fase ini.
+
+**4. Verifikasi setelah perubahan.** Backend `pytest tests/ -q`: **1.047 passed** (71,87 s);
+`compileall app` exit 0. Frontend: **20 test passed**, `npm run lint:strict` exit 0, dan
+`npm run build` exit 0. E2E HTTP TST_01 pada versi yang diuji: `hasil analitik 2023` HTTP 200,
+`source=vanna`, `fanout_multi_tab`, tiga tab masing-masing 12 baris termasuk servis; durasi
+sekitar 17,7–18,4 s. Regresi penjualan 2023 vs 2024 HTTP 200 dalam 0,26 s. E2E browser juga
+membuktikan rute user/admin bisa login dan render setelah code splitting.
+
+**5. Batas go-live yang tersisa.** Import konfigurasi backend lokal melaporkan HSTS nonaktif,
+CORS origin belum dikonfigurasi, `STATEMENT_TIMEOUT=10s`, dan `LLM_TIMEOUT_SECONDS=120s`.
+HSTS/CORS harus disetel sesuai hostname HTTPS production; nilai lokal bukan bukti konfigurasi
+deployment. Latensi fanout API 17–18 s masih didominasi LLM/provider dan perlu SLO serta uji
+concurrency. Item akurasi yang sudah menunggu keputusan owner tetap terbuka di §6: perilaku
+klarifikasi pertanyaan ambigu, routing bahasa bisnis yang santai, dan kebijakan filter transaksi
+batal/retur untuk builder internal. Tidak ada pengujian production, beban paralel, atau penerapan
+migrasi tenant production dalam fase ini.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
