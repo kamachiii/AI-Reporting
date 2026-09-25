@@ -2818,6 +2818,48 @@ def _is_schema_map_or_count_question(question: str) -> bool:
     ))
 
 
+def _tambahkan_konteks_supplier_pembelian(
+    question: str, context: str, schema_efektif: dict | None
+) -> str:
+    """Tambahkan relasi supplier hanya saat objeknya ada di skema efektif.
+
+    Beberapa tenant mengekspos nama supplier melalui view, bukan kolom pada
+    tabel transaksi. Gunakan introspeksi tenant agar LLM tidak mengarang kolom
+    `supplier` atau `kodesupplier` pada `untt_pembelian`.
+    """
+    q = (question or "").lower()
+    if not (re.search(r"\b(?:supplier|suplier|vendor)\b", q)
+            and re.search(r"\b(?:pembelian|dibeli|beli|membeli)\b", q)):
+        return context
+
+    tables = (schema_efektif or {}).get("tables") or {}
+    purchase = tables.get("untt_pembelian") or {}
+    purchase_cols = {str(c.get("name", "")).lower()
+                     for c in purchase.get("columns", []) if isinstance(c, dict)}
+    view = tables.get("vw_untt_pembelian") or {}
+    view_cols = {str(c.get("name", "")).lower()
+                 for c in view.get("columns", []) if isinstance(c, dict)}
+    if ("supplier" in purchase_cols or "kodesupplier" in purchase_cols):
+        return context
+    if not ("nomor" in purchase_cols and "nomor" in view_cols
+            and "supplier" in view_cols):
+        return context
+
+    kolom_tanggal = [c for c in ("tanggal", "tglinvoice") if c in purchase_cols]
+    ringkasan_tanggal = ", ".join(kolom_tanggal) if kolom_tanggal else "(tidak ada)"
+    hint = (
+        "\n\n=== VERIFIED TENANT SCHEMA — SUPPLIER PURCHASE ===\n"
+        "In this tenant's effective schema, `untt_pembelian` has no supplier or "
+        "kodesupplier column. `vw_untt_pembelian` exposes `nomor` and `supplier`; "
+        "the view is derived from the purchase row and supplier master. Join the "
+        "view to `untt_pembelian` with `vw_untt_pembelian.nomor = untt_pembelian.nomor` "
+        "when filtering by purchase date or aggregating purchase amounts. Use only "
+        f"date columns present on the base table ({ringkasan_tanggal}); never invent "
+        "a supplier column on the base table.\n"
+    )
+    return f"{context or ''}{hint}"
+
+
 def _is_general_guide_question(question: str, has_prior_chat: bool = False) -> bool:
     """Deteksi apakah pertanyaan pengguna merupakan sapaan, percakapan santai, atau permintaan panduan umum."""
     if not question:
@@ -5445,6 +5487,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 glos = teks_glosarium_untuk_prompt(kb_vanna, question)
                 if glos:
                     context_text = (context_text + "\n\n" + glos) if context_text else glos
+                context_text = _tambahkan_konteks_supplier_pembelian(
+                    question, context_text, sc_vanna
+                )
 
                 # 2. Susun Prompt Vanna dengan Situational Awareness Konteks Percakapan Terakhir
                 history_msgs = await ambil_riwayat_percakapan_terakhir(core_pool, conversation_id, limit=4)

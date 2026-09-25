@@ -12,6 +12,7 @@ from app.services.vanna_engine import (
     _format_ringkasan_otomatis,
     _format_rupiah_human,
     _is_schema_map_or_count_question,
+    _tambahkan_konteks_supplier_pembelian,
     jalankan_mode_vanna,
 )
 
@@ -28,6 +29,37 @@ def test_pertanyaan_jumlah_tabel_menggunakan_jalur_metadata(question):
 
 def test_pertanyaan_data_operasional_bukan_jalur_peta_skema():
     assert _is_schema_map_or_count_question("berapa total penjualan tahun 2025") is False
+
+
+def test_konteks_supplier_hanya_diinjeksikan_jika_view_ada_di_skema_efektif():
+    skema = {"tables": {
+        "untt_pembelian": {"columns": [
+            {"name": "nomor"}, {"name": "tanggal"}, {"name": "kode_asal"},
+        ]},
+        "vw_untt_pembelian": {"columns": [
+            {"name": "nomor"}, {"name": "supplier"},
+        ]},
+    }}
+    ctx = _tambahkan_konteks_supplier_pembelian(
+        "Dari supplier mana saja kita membeli unit pada tahun 2025?", "DDL", skema
+    )
+    assert "vw_untt_pembelian.nomor = untt_pembelian.nomor" in ctx
+    assert "has no supplier or kodesupplier column" in ctx
+    assert "(tanggal)" in ctx
+    assert _tambahkan_konteks_supplier_pembelian(
+        "Dari supplier mana saja kita membeli unit pada tahun 2025?", "DDL",
+        {"tables": {"untt_pembelian": {"columns": [{"name": "nomor"}]}}},
+    ) == "DDL"
+    schema_with_supplier_column = {"tables": {
+        **skema["tables"],
+        "untt_pembelian": {"columns": [
+            {"name": "nomor"}, {"name": "supplier"},
+        ]},
+    }}
+    assert _tambahkan_konteks_supplier_pembelian(
+        "Dari supplier mana saja kita membeli unit pada tahun 2025?",
+        "DDL", schema_with_supplier_column,
+    ) == "DDL"
 
 
 def test_komparasi_tidak_mengarang_tahun_untuk_tren_intra_tahun():
