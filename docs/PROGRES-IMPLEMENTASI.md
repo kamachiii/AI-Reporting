@@ -2,7 +2,9 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (audit **Log Aktivitas**: tes admin tidak lagi menulis
+> Terakhir diperbarui: 2026-09-25 (fanout **performa transaksi umum**: permintaan tanpa domain
+> spesifik kini diarahkan ke 3S untuk mencegah SQL lintas domain dan retry mahal; lihat §3bz.
+> Sebelumnya audit **Log Aktivitas**: tes admin tidak lagi menulis
 > baris sintetis ke DB core; filter KM fanout disederhanakan agar servis 5.000 km lolos budget
 > AST. Lihat **§3by**, commit `66ec381`). Sebelumnya 2026-09-25 (fix **fanout servis 2023
 > timeout**: index GIN trigram untuk `srvt_wodetail.nama_tasklist`, deteksi frasa `hasil
@@ -3205,6 +3207,31 @@ valid, query LLM yang benar ditolak verifier, serta percobaan admin sintetis seb
 test. Baris audit tidak dihapus atau ditulis ulang. Perbaikan ini mencegah sumber test baru
 dan mengatasi kasus servis yang dapat direproduksi; gangguan layanan provider dan pilihan
 model global berada di luar perubahan fase ini.
+
+### 3bz. Fanout Performa Transaksi Umum (2026-09-25)
+
+**Temuan.** Prompt umum seperti "bagaimana performa transaksi tahun 2025" sebelumnya tidak
+terdeteksi sebagai fanout. LLM lalu mencoba satu SQL lintas domain; catatan audit menunjukkan
+verifier repair berulang dan waktu eksekusi sekitar 81,6–153,7 detik. Frasa ini bermakna
+ringkasan performa dealer, bukan satu metrik domain.
+
+**Perbaikan.** `cek_apakah_minta_multi_query` kini mengarahkan kombinasi performa/kinerja/
+kondisi dengan transaksi/dealer/perusahaan ke tiga tab 3S bila user tidak menyebut domain
+spesifik. Guard periode tetap lebih dulu sehingga "bandingkan penjualan 2023 vs 2024" tetap
+single query; frasa dengan `servis`, `penjualan`, `unit`, dan domain spesifik lain juga tidak
+berubah jalurnya. Test unit mencakup dua bentuk bahasa umum dan guard domain; test Vanna
+memastikan hasil fanout membawa tiga tab sukses.
+
+**Verifikasi kode.** Test terarah `tests/test_fanout_engine.py tests/test_vanna_engine.py`:
+**143 passed**; suite penuh **1.040 passed**; `python -m compileall app` exit 0.
+
+**E2E HTTP.** Login `tester01` berhasil. "bagaimana performa transaksi tahun 2025"
+menghasilkan HTTP 200, `source=vanna`, `metode=fanout_multi_tab`, dan tiga tab `unit`,
+`service`, `part` tanpa error (54,6 s). "hasil analitik 2023" menghasilkan HTTP 200 dalam
+13,9 s dengan tiga tab berisi masing-masing 12 baris, termasuk `Jasa Servis Bengkel` tanpa
+timeout. Regression "bandingkan penjualan 2023 vs 2024" juga HTTP 200 (0,7 s) melalui jalur
+Vanna single query. Screenshot E2E servis tersedia di
+`output/playwright/jasa-servis-2023-tst01.png`.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
