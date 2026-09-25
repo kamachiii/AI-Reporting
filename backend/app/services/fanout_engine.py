@@ -26,6 +26,7 @@ FANOUT_RULES: List[Dict[str, Any]] = [
             r"\bdata\s+(?:semua|seluruh)\b",
             r"\b(?:semua|seluruh)\s+divisi\b",
             r"\b(?:rekap|performa|kinerja)\s+(?:semua|seluruh|dealer)\b",
+            r"\b(?:kondisi|performa|kinerja)\s+(?:bisnis|perusahaan|dealer)\b",
             r"\b(?:hasil|laporan|ringkasan)\s+analitik\b",
             r"^(?:gw\s+mau\s+|minta\s+|tampilkan\s+)?(?:semua|seluruh)(?:\s+data)?$",
         ],

@@ -11,8 +11,23 @@ from app.services.vanna_engine import (
     _deteksi_kueri_komparasi_periode,
     _format_ringkasan_otomatis,
     _format_rupiah_human,
+    _is_schema_map_or_count_question,
     jalankan_mode_vanna,
 )
+
+
+@pytest.mark.parametrize("question", [
+    "berapa jumlah tabel yang ada di database ini",
+    "berapa banyak tabel di database cabang",
+    "jumlah tabel dalam basis data",
+    "tampilkan peta database",
+])
+def test_pertanyaan_jumlah_tabel_menggunakan_jalur_metadata(question):
+    assert _is_schema_map_or_count_question(question) is True
+
+
+def test_pertanyaan_data_operasional_bukan_jalur_peta_skema():
+    assert _is_schema_map_or_count_question("berapa total penjualan tahun 2025") is False
 
 
 def test_komparasi_tidak_mengarang_tahun_untuk_tren_intra_tahun():
@@ -124,6 +139,8 @@ def test_susun_prompt_vanna():
     assert "You are a Postgres expert" in p
     assert "Table untt_pembelian" in p
     assert "berapa pembelian?" in p
+    assert "Prefer one flat SELECT" in p
+    assert "Never join unrelated fact domains" in p
 
 
 def test_prompt_template_memuat_kontrak():
@@ -1876,6 +1893,8 @@ async def test_refine_query_pakai_previous_sql():
     assert "Columns: bulan, jumlah" in prompt
     assert "HANYA perubahan yang diminta" in prompt
     assert "JANGAN buat query baru dari nol" in prompt
+    assert "perlakukan sebagai elaborasi kueri sebelumnya" in prompt
+    assert "pertahankan domain, periode, dan filter" in prompt
 
 def test_previous_query_dipotong_500_char_dan_tanpa_sql_tidak_disisipkan():
     """Pagarnya: SQL dipotong 500 char; tanpa SQL sebelumnya blok tidak muncul."""

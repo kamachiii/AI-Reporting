@@ -337,6 +337,10 @@ def _blok_previous_query(conversation_history: list | str | None) -> str:
             "  HANYA jika user meminta PERUBAHAN dari kueri itu (ubah ORDER BY, "
             "tambah/hapus filter, limit, ganti kolom): kembalikan query sebelumnya "
             "dengan HANYA perubahan yang diminta — JANGAN buat query baru dari nol.\n"
+            "  Jika user meminta hasil lebih lengkap/rinci atau meminta tabel/grafik, "
+            "perlakukan sebagai elaborasi kueri sebelumnya: pertahankan domain, "
+            "periode, dan filter; tambahkan rincian hanya dari domain yang sama. "
+            "JANGAN menggabungkan modul/tabel fakta domain lain tanpa diminta.\n"
             "  Jika permintaannya berbeda/baru, ABAIKAN blok ini dan tulis kueri "
             "baru dari konteks database.\n"
             "  JANGAN mengubah kolom tanggal omzet servis: periode omzet/pendapatan "
@@ -407,6 +411,8 @@ Your response should be based on the given context and follow the response guide
    - Generate ONE valid PostgreSQL SELECT query.
    - Return ONLY the SQL query enclosed in ```sql ... ``` code block.
    - Use the tables, columns, and relationships provided in the context.
+   - Prefer one flat SELECT; avoid unnecessary CTEs, nested queries, UNIONs, and synthetic calendar rows. Never join unrelated fact domains just to make a report look complete.
+   - For a follow-up requesting more detail or a chart/table, keep the prior domain, period, and filters; add only relevant columns or grouping from that same domain.
    - Do not include explanations outside the SQL code block.
    - CRITICAL TEMPORAL GROUPING: Operational tables do NOT have a column named 'bulan' or 'tahun'. For monthly grouping, you MUST use EXTRACT(MONTH FROM tanggal) AS bulan or to_char(tanggal, 'YYYY-MM'). NEVER reference a non-existent column 'bulan' directly.
 2. If the user's input is a casual conversation, greeting, capability question, clarification, or question about concepts/terms that DOES NOT require querying database tables:
@@ -2795,6 +2801,23 @@ def _cocokkan_kata_kunci_bisnis(w: str) -> bool:
     )
 
 
+def _is_schema_map_or_count_question(question: str) -> bool:
+    """Arahkan pertanyaan jumlah tabel ke inspeksi metadata, bukan prompt SQL.
+
+    Skema tenant besar dapat melampaui TPM provider bila pertanyaan metadata
+    sederhana dikirim ke LLM. Jawab lewat jalur peta skema yang sudah membaca
+    information_schema secara langsung.
+    """
+    if is_schema_map_question(question):
+        return True
+    q = re.sub(r"\s+", " ", (question or "").strip().lower())
+    return bool(re.search(
+        r"\b(?:berapa\s+(?:(?:jumlah|banyak)\s+)?|jumlah\s+)tabel\b.*"
+        r"\b(?:database|basis\s+data)\b",
+        q,
+    ))
+
+
 def _is_general_guide_question(question: str, has_prior_chat: bool = False) -> bool:
     """Deteksi apakah pertanyaan pengguna merupakan sapaan, percakapan santai, atau permintaan panduan umum."""
     if not question:
@@ -4737,7 +4760,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
             )
 
         # 0.0.1. Mode Peta Database Otomatis (Menampilkan ~2.387 tabel ERP terkelompokkan secara instan)
-        if is_schema_map_question(question):
+        if _is_schema_map_or_count_question(question):
             pool_tenant = await tenant_pool_manager.get_pool(tenant)
             db_map = await dapatkan_peta_database_tenant(pool_tenant, db_name=tenant.get("db_name", "Otobitz Cloud"))
             durasi_ms = int((time.monotonic() - t0) * 1000)
@@ -5762,7 +5785,7 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
             or response.get("source") == "conversational"
             or _is_conversational_question(question, has_prior_chat=has_prior_chat)
             or _is_explanatory_question(question)
-            or is_schema_map_question(question)
+            or _is_schema_map_or_count_question(question)
             or any(w in question.lower() for w in ["semua data", "seluruh data", "semisal", "misal"])
             or not response.get("rows")
         )

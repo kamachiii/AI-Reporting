@@ -45,6 +45,14 @@ def test_performa_transaksi_dengan_domain_spesifik_tetap_single_query():
     assert cek_apakah_minta_multi_query("performa transaksi servis tahun 2025") is None
 
 
+def test_kondisi_perusahaan_umum_memicu_tiga_tab_3s():
+    route = cek_apakah_minta_multi_query(
+        "mau tau kondisi perusahaan di tahun 2026 ini gimaan"
+    )
+    assert route is not None
+    assert [d["id"] for d in route["domains"]] == ["unit", "service", "part"]
+
+
 def test_kata_penjualan_saja_tidak_memicu_multi_query():
     from app.services.fanout_engine import cek_apakah_minta_multi_query
 
