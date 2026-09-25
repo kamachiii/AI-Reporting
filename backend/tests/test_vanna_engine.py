@@ -136,6 +136,9 @@ def test_prompt_template_memuat_kontrak():
     # Generalisasi panduan KM: SEMUA kelipatan, dengan/tanpa titik & akhiran K.
     assert "5.000" in p and "10.000" in p and "40.000" in p and "120.000" in p
     assert "20K" in p and "20000" in p
+    # CROSS JOIN default-deny di verifier (denylist_constructions profil V2) —
+    # prompt WAJIB memberi tahu LLM, jangan sampai hanya ditolak diam-diam (audit 4223).
+    assert "CROSS JOIN" in p
 
 
 def test_repair_hint_per_gate():

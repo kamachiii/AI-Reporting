@@ -420,7 +420,7 @@ Your response should be based on the given context and follow the response guide
    - Cocokkan varian yang aman dengan ILIKE lalu KECUALIKAN varian lebih besar. Contoh 20.000 KM: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%' OR nama_tasklist ILIKE '% 20000%' OR nama_tasklist ILIKE '20000%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
 5. KONTRUKSI SQL YANG DILARANG (PASTI ditolak verifier keamanan — JANGAN pernah dipakai):
    - Regex: ~, ~*, !~, REGEXP_LIKE, SIMILAR TO
-   - HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE
+   - HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE, CROSS JOIN (produk kartesian — dilarang verifier)
    - Multi-statement (pemisah ';')
    YANG DIIZINKAN untuk string matching:
    - ILIKE / LIKE + NOT ILIKE (untuk KM: nama_tasklist ILIKE '% 5.000%' OR nama_tasklist ILIKE '% 5K%')
