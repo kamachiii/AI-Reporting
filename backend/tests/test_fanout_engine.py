@@ -224,6 +224,70 @@ def test_multi_query_konjungsi_tanpa_komparasi_tetap_utuh():
     assert cek_apakah_minta_multi_query("tampilkan sisa stok saat ini") is None
 
 
+def test_taxonomy_omzet_bukan_mobil():
+    """Bug taxonomy: 'omzet'/'omset' metrik lintas domain, BUKAN sinonim mobil.
+
+    Sebelum fix, pattern entitas 'mobil' memuat 'omzet|omset' sehingga
+    "bandingkan omzet servis dan penjualan unit 2024" memetakan potongan
+    "omzet" ke mobil dan menempelkan sisa frasa milik unit ke tab servis
+    ("servis dan penjualan unit 2024"). Fallback segmentasi berdampingan
+    c800a7e menutupi gejalanya (tetap 2 tab), tetapi akar pemetaannya salah:
+    "omzet servis" bukan mobil. Karena itu pattern-nya diuji langsung, bukan
+    hanya jumlah tab-nya.
+    """
+    from app.services.fanout_engine import (
+        ENTITY_TAXONOMY, cocokkan_entitas_per_bagian,
+        cek_apakah_minta_multi_query)
+
+    pola_mobil = " ".join(ENTITY_TAXONOMY["mobil"]["patterns"])
+    assert "omzet" not in pola_mobil and "omset" not in pola_mobil
+
+    cocok = cocokkan_entitas_per_bagian(
+        "bandingkan omzet servis dan penjualan unit 2024")
+    assert [ent for _, ent in cocok] == ["servis", "mobil"], cocok
+    segmen_servis = next(potong for potong, ent in cocok if ent == "servis")
+    segmen_mobil = next(potong for potong, ent in cocok if ent == "mobil")
+    assert "omzet" in segmen_servis and "servis" in segmen_servis
+    assert "servis" not in segmen_mobil and "unit" in segmen_mobil
+
+    # Perilaku end-to-end: 2 tab dengan topik yang benar.
+    hasil = cek_apakah_minta_multi_query(
+        "bandingkan omzet servis dan penjualan unit 2024")
+    assert hasil is not None
+    ids = [d["id"] for d in hasil["domains"]]
+    assert ids == ["sub_servis", "sub_mobil"], ids
+    judul = {d["id"]: d["title"] for d in hasil["domains"]}
+    assert judul["sub_servis"] == "Pendapatan Servis Bengkel"
+    assert "Penjualan Mobil" in judul["sub_mobil"]
+
+    # 'omzet' tidak boleh dipindahkan ke entitas lain (domain-neutral):
+    # kualifier domain yang menentukan, bukan kata metriknya.
+    for ent, data in ENTITY_TAXONOMY.items():
+        pola = " ".join(data["patterns"])
+        assert "omzet" not in pola and "omset" not in pola, ent
+
+    # Kasus yang dulu kehilangan tab servis sepenuhnya (fallback memberi
+    # mobil + sparepart, "omzet servis" hilang sama sekali).
+    lain = cek_apakah_minta_multi_query("bandingkan omzet servis dengan stok part")
+    assert lain is not None
+    assert {d["id"] for d in lain["domains"]} == {"sub_servis", "sub_sparepart"}
+
+
+def test_taxonomy_omzet_tidak_mengubah_komparasi_berdampingan_c800a7e():
+    """Regresi c800a7e: frasa berdampingan tanpa konektor tetap 2 tab."""
+    from app.services.fanout_engine import (
+        _segmen_per_kemunculan_entitas, cek_apakah_minta_multi_query,
+        cek_apakah_perlu_komparasi)
+    assert _segmen_per_kemunculan_entitas(
+        "data perbandingan servis 20000km penjualan 2024"
+    ) == [("servis 20000km", "servis"), ("penjualan 2024", "mobil")]
+    assert cek_apakah_perlu_komparasi(
+        "data perbandingan servis 20000km penjualan 2024") is True
+    assert cek_apakah_perlu_komparasi(
+        "bandingkan omzet servis dan penjualan unit 2024") is True
+    assert cek_apakah_perlu_komparasi("perbandingan penjualan 2024 vs 2025") is False
+
+
 def test_smart_context_note_tahun_berjalan():
     domain_results = [
         {

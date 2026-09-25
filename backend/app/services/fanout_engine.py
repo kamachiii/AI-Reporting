@@ -206,7 +206,15 @@ POLA_KATA_KOMPARASI = (
 
 ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
     "mobil": {
-        "patterns": [r"\b(?:mobil|unit|kendaraan|chassis|norangka|tipe\s+mobil|model\s+mobil|penjualan|omzet|omset|revenue|spk)\b"],
+        # CATATAN: "omzet"/"omset" SENGAJA tidak ada di sini. Keduanya metrik
+        # (ukuran nilai), bukan entitas domain — "omzet servis" adalah domain
+        # servis, "omzet unit" baru domain mobil. Sempat masuk (bug taxonomy):
+        # "bandingkan omzet servis dan penjualan unit 2024" memetakan potongan
+        # "omzet" ke mobil sehingga tab servis kehilangan frasa "omzet"-nya;
+        # fallback berdampingan menutupi gejalanya, tetapi akar pemetaannya salah.
+        # Jangan tambahkan "omzet"/"omset" ke entitas mana pun — biarkan kualifier
+        # domain ("servis", "unit", "part") yang menentukan entitasnya.
+        "patterns": [r"\b(?:mobil|unit|kendaraan|chassis|norangka|tipe\s+mobil|model\s+mobil|penjualan|revenue|spk)\b"],
         "title_default": "Unit Kendaraan",
         "icon": "Car",
         "hint": "Gunakan tabel 'untt_penjualan' (filter untt_penjualan.batal = false AND untt_penjualan.retur = false). Nilai omzet = SUM(hjakhir), jumlah unit = COUNT(*)."
