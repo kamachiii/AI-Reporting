@@ -2,8 +2,9 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (fanout **performa transaksi umum**: permintaan tanpa domain
-> spesifik kini diarahkan ke 3S untuk mencegah SQL lintas domain dan retry mahal; lihat §3bz.
+> Terakhir diperbarui: 2026-09-25 (triage lanjutan **Log Aktivitas**: pertanyaan kondisi umum
+> dan hitung tabel dialihkan ke jalur yang tepat; prompt follow-up diarahkan agar menjaga domain
+> dan kompleksitas query; lihat §3c0.
 > Sebelumnya audit **Log Aktivitas**: tes admin tidak lagi menulis
 > baris sintetis ke DB core; filter KM fanout disederhanakan agar servis 5.000 km lolos budget
 > AST. Lihat **§3by**, commit `66ec381`). Sebelumnya 2026-09-25 (fix **fanout servis 2023
@@ -3232,6 +3233,41 @@ menghasilkan HTTP 200, `source=vanna`, `metode=fanout_multi_tab`, dan tiga tab `
 timeout. Regression "bandingkan penjualan 2023 vs 2024" juga HTTP 200 (0,7 s) melalui jalur
 Vanna single query. Screenshot E2E servis tersedia di
 `output/playwright/jasa-servis-2023-tst01.png`.
+
+### 3c0. Triage Lanjutan Log Aktivitas: Metadata dan Follow-up Query (2026-09-25)
+
+**Audit terkini.** Snapshot read-only setelah uji HTTP memuat 4.407 baris sampai ID **4475**:
+3.417 success, 981 error, 4 no-context, 3 clarification, dan 2 rejected. Error pengguna paling
+baru adalah ID **4475**: koneksi ke gateway AI gagal pada query servis 2025 (5,4 s) saat uji
+follow-up. Ini kegagalan provider/jaringan yang terjadi sebelum SQL dibuat; konfigurasi global
+ByNara tidak diubah. Banyak error lebih lama mengarah ke model promo yang tidak valid atau
+provider rate limit/outage. Kasus penolakan verifier dan request admin negatif tetap dicatat
+sebagai error/rejected karena memang tidak berhasil, dan bukan kesalahan verifier.
+
+**Perbaikan tambahan dari pola gagal berulang.** Audit lama menunjukkan pertanyaan
+"berapa jumlah tabel yang ada di database ini" berulang kali masuk prompt LLM berisi skema
+besar dan gagal 413. Helper di `vanna_engine.py` kini mengarahkan variasi pertanyaan hitung
+tabel ke jalur peta skema/information_schema yang sudah ada. Uji HTTP versi kode terbaru
+menghasilkan HTTP 200, 2.387 tabel/views, `metode=schema_map` dalam 0,5 s. Pola
+"kondisi perusahaan tahun 2026" juga sebelumnya tidak cocok dengan trigger kategori 3S;
+trigger kini mengenali kondisi bisnis/perusahaan/dealer umum. E2E HTTP menghasilkan tiga tab
+(unit, servis, part) tanpa error dalam 49,7 s.
+
+Prompt Vanna sekarang meminta SQL datar dan melarang CTE/nested query/UNION/baris kalender
+sintetis yang tidak dibutuhkan. Untuk follow-up yang meminta hasil lebih lengkap atau tabel/
+grafik, prompt mempertahankan domain, periode, dan filter query sebelumnya, dan melarang
+penggabungan domain fakta yang tidak diminta. Ini menargetkan SQL berlebihan/keluar domain di
+audit 4189/4243. E2E follow-up baru belum terverifikasi karena provider gagal pada query
+dasarnya, bukan karena SQL/verifier.
+
+**Verifikasi.** Test terarah `test_vanna_engine.py test_fanout_engine.py test_sql_guard.py`:
+**263 passed**, termasuk pagar query depth 32 tetap ditolak. E2E HTTP pada kode terbaru:
+"berapa jumlah tabel..." HTTP 200; "kondisi perusahaan 2026" HTTP 200 dengan tiga tab;
+"hasil analitik 2023" HTTP 200 dengan tiga tab berisi 12 baris termasuk servis; dan
+"bandingkan penjualan 2023 vs 2024" tetap HTTP 200 single query. Uji tambahan query servis
+2025 berhenti di 502 karena gateway tidak dapat dihubungi. Suite penuh **1.046 passed** dan
+`python -m compileall app` exit 0. Snapshot `audit_logs` sebelum/sesudah suite tetap sama:
+maksimum ID **4475**, tanpa test yang menulis ke DB core.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
