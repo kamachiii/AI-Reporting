@@ -192,6 +192,37 @@ def test_multi_query_preposisi_komparasi_terhadap_vs():
         assert len(ids) >= 2, (q, ids)
 
 
+def test_multi_query_komparasi_tanpa_konektor():
+    """Insiden live: 'data perbandingan servis 20000km penjualan 2024'.
+
+    Dua topik ditempelkan TANPA konektor ('terhadap'/'vs'/'dan'), sehingga
+    regex lama tidak melihat pemisah apa pun -> query jatuh ke satu query LLM
+    monolitik -> ditolak verifier (kedalaman AST). Harus fanout 2 domain.
+    """
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+    for q in [
+        "data perbandingan servis 20000km penjualan 2024",
+        "perbandingan data servis 10000km penjualan 2025",
+        "bandingkan omzet servis dan penjualan unit 2024",
+    ]:
+        res = cek_apakah_minta_multi_query(q)
+        assert res is not None, q
+        ids = [d["id"] for d in res["domains"]]
+        assert len(set(ids)) >= 2, (q, ids)
+
+    # Pertanyaan insiden: servis + penjualan unit, keduanya hadir sebagai tab.
+    insiden = cek_apakah_minta_multi_query(
+        "data perbandingan servis 20000km penjualan 2024")
+    assert {d["id"] for d in insiden["domains"]} == {"sub_servis", "sub_mobil"}
+    assert insiden["category"] == "multi_request"
+
+
+def test_multi_query_konjungsi_tanpa_komparasi_tetap_utuh():
+    """Kontrol negatif: 'dan' pada SATU entitas tidak boleh jadi 2 tab."""
+    from app.services.fanout_engine import cek_apakah_minta_multi_query
+    assert cek_apakah_minta_multi_query("penjualan mobil honda dan toyota") is None
+    assert cek_apakah_minta_multi_query("tampilkan sisa stok saat ini") is None
+
 
 def test_smart_context_note_tahun_berjalan():
     domain_results = [
@@ -561,6 +592,39 @@ class TestLayer2RelationalComparisonParser:
         assert cek_apakah_perlu_komparasi("perbandingan servis 2023 terhadap 2024") is False
         assert cek_apakah_perlu_komparasi("berapa total penjualan tahun 2025?") is False
         assert cek_apakah_perlu_komparasi("tampilkan stok sparepart") is False
+
+    def test_komparasi_tanpa_konektor_dua_entitas(self):
+        """Frasa komparasi yang menempelkan 2 topik tanpa konektor tetap komparasi.
+
+        Insiden live 'data perbandingan servis 20000km penjualan 2024':
+        regex lama menuntut konektor eksplisit -> False -> satu query monolitik.
+        """
+        assert cek_apakah_perlu_komparasi(
+            "data perbandingan servis 20000km penjualan 2024") is True
+        assert cek_apakah_perlu_komparasi(
+            "perbandingan data servis 10000km berbanding penjualan 2025") is True
+        assert cek_apakah_perlu_komparasi(
+            "bandingkan omzet servis dan penjualan unit 2024") is True
+        # Sinonim konektor yang sudah ada tidak boleh ikut rusak.
+        assert cek_apakah_perlu_komparasi(
+            "perbandingan service 20000km terhadap penjualan tahun 2024") is True
+        assert cek_apakah_perlu_komparasi(
+            "perbandingan penjualan vs servis tahun 2024") is True
+
+    def test_komparasi_satu_entitas_tanpa_konektor_tetap_false(self):
+        """Satu entitas (tahun apa pun) bukan komparasi antar divisi."""
+        assert cek_apakah_perlu_komparasi("perbandingan penjualan 2024 dan 2025") is False
+        assert cek_apakah_perlu_komparasi("perbandingan penjualan mobil") is False
+        assert cek_apakah_perlu_komparasi("rasio servis") is False
+
+    def test_segmen_entitas_berdampingan(self):
+        """Segmentasi per kemunculan entitas: tiap topik dapat potongan teksnya."""
+        from app.services.fanout_engine import _segmen_per_kemunculan_entitas
+        seg = _segmen_per_kemunculan_entitas(
+            "data perbandingan servis 20000km penjualan 2024")
+        assert seg == [("servis 20000km", "servis"), ("penjualan 2024", "mobil")]
+        # Satu entitas saja -> bukan ranah segmentasi berdampingan.
+        assert _segmen_per_kemunculan_entitas("perbandingan penjualan 2024 vs 2025") == []
 
 
 class TestLayer3DeterministicRatioEngineAndNarrative:

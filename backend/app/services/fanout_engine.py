@@ -191,8 +191,18 @@ def cek_apakah_perlu_fanout(question: str) -> Optional[Dict[str, Any]]:
 # Batas tab fanout: cukup untuk ringkasan eksekutif, bounded untuk pool/LLM.
 MAKS_TAB_FANOUT = 6
 
-# Konjungsi pemisah permintaan (diperluas: 'sama', 'dengan', koma).
-POLA_KONJUNGSI = r"\b(?:dan|serta|sekaligus|sama|dengan|terhadap|versus|vs|dibanding|dibandingkan)\b|,"
+# Konjungsi pemisah permintaan (diperluas: 'sama', 'dengan', 'berbanding', koma).
+POLA_KONJUNGSI = r"\b(?:dan|serta|sekaligus|sama|dengan|terhadap|versus|vs|dibanding|dibandingkan|berbanding)\b|,"
+
+# Kata penanda komparasi eksplisit antar-topik/divisi (sinonim + konektor).
+# Dipakai untuk memicu segmentasi per-entitas pada frasa yang MENEMPELKAN dua
+# topik TANPA konjungsi: "data perbandingan servis 20000km penjualan 2024"
+# (insiden live: regex lama butuh "terhadap"/"vs" sehingga query jatuh ke satu
+# query LLM monolitik -> ditolak verifier karena kedalaman AST).
+POLA_KATA_KOMPARASI = (
+    r"\b(?:perbandingan|komparasi|bandingkan|banding|rasio|proporsi|"
+    r"berbanding|dibandingkan|dibanding|versus|vs|terhadap)\b"
+)
 
 ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
     "mobil": {
@@ -251,6 +261,40 @@ ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _segmen_per_kemunculan_entitas(q_lower: str) -> list:
+    """Potong teks pada kemunculan kata kunci tiap entitas (tanpa konjungsi).
+
+    Frasa komparasi berdampingan (juxtaposition) tidak memakai pemisah apa pun:
+    "data perbandingan servis 20000km penjualan 2024" -> tiap entitas memiliki
+    potongan teks sendiri, mulai dari kata kuncinya sampai kata kunci entitas
+    berikutnya. Hanya entitas dengan kemunculan paling awal yang dipakai, agar
+    satu entitas tidak terpotong dua kali.
+
+    Return list [(bagian_teks, kunci_entitas)] minimal 2 entitas, atau [] bila
+    tidak cukup entitas berbeda (pemanggil yang memutuskan kapan memakainya).
+    """
+    posisi = []
+    for ent, data in ENTITY_TAXONOMY.items():
+        awal = None
+        for p in data["patterns"]:
+            m = re.search(p, q_lower)
+            if m and (awal is None or m.start() < awal):
+                awal = m.start()
+        if awal is not None:
+            posisi.append((awal, ent))
+    posisi.sort(key=lambda x: x[0])
+    if len({ent for _, ent in posisi}) < 2:
+        return []
+
+    hasil = []
+    for i, (awal, ent) in enumerate(posisi):
+        akhir = posisi[i + 1][0] if i + 1 < len(posisi) else len(q_lower)
+        potong = q_lower[awal:akhir].strip(" ,;:-")
+        if potong:
+            hasil.append((potong, ent))
+    return hasil
+
+
 def cocokkan_entitas_per_bagian(question: str) -> list:
     """Pecah pertanyaan per konjungsi, cocokkan tiap bagian ke entitas.
 
@@ -262,14 +306,24 @@ def cocokkan_entitas_per_bagian(question: str) -> list:
     if not q_lower or len(q_lower) < 5:
         return []
     bagian = [p.strip() for p in re.split(POLA_KONJUNGSI, q_lower) if p.strip()]
-    if len(bagian) < 2:
-        return []
+
     hasil = []
-    for potong in bagian:
-        for ent, data in ENTITY_TAXONOMY.items():
-            if any(re.search(p, potong) for p in data["patterns"]):
-                hasil.append((potong, ent))
-                break
+    if len(bagian) >= 2:
+        for potong in bagian:
+            for ent, data in ENTITY_TAXONOMY.items():
+                if any(re.search(p, potong) for p in data["patterns"]):
+                    hasil.append((potong, ent))
+                    break
+
+    # Fallback komparasi berdampingan: user menempelkan dua topik tanpa
+    # konjungsi ("perbandingan servis 20000km penjualan 2024"). Hanya aktif bila
+    # (a) ada kata penanda komparasi eksplisit, DAN (b) jalan konjungsi gagal
+    # memberi >= 2 entitas berbeda -> blast-radius tetap sempit.
+    if len({ent for _, ent in hasil}) < 2 and re.search(POLA_KATA_KOMPARASI, q_lower):
+        berdampingan = _segmen_per_kemunculan_entitas(q_lower)
+        if len({ent for _, ent in berdampingan}) >= 2:
+            return berdampingan
+
     return hasil
 
 
@@ -753,15 +807,18 @@ def cek_apakah_perlu_komparasi(question: str) -> bool:
         if len(entitas_terdeteksi) < 2:
             return False
 
-    # Pola relasional gramatikal universal komparasi antar entitas/divisi
-    relational_pattern = r"\b(?:perbandingan|komparasi|bandingkan|rasio|proporsi)\b.*?\b(?:terhadap|dibandingkan|dibanding|dengan|versus|vs|antara)\b"
-    if re.search(relational_pattern, q_lower):
+    # Pola relasional gramatikal universal komparasi antar entitas/divisi.
+    # Konektor ("terhadap", "dibandingkan", "berbanding", "vs", "dan", ...)
+    # bersifat OPSIONAL: frasa "perbandingan servis 20000km penjualan 2024"
+    # menempelkan dua topik tanpa konektor dan tetap komparasi 2 domain.
+    entitas_terdeteksi = set()
+    for ent, data in ENTITY_TAXONOMY.items():
+        if any(re.search(p, q_lower) for p in data["patterns"]):
+            entitas_terdeteksi.add(ent)
+
+    if re.search(POLA_KATA_KOMPARASI, q_lower):
         if "divisi" in q_lower:
             return True
-        entitas_terdeteksi = set()
-        for ent, data in ENTITY_TAXONOMY.items():
-            if any(re.search(p, q_lower) for p in data["patterns"]):
-                entitas_terdeteksi.add(ent)
         if len(entitas_terdeteksi) >= 2:
             return True
 
