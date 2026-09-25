@@ -2,7 +2,9 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (fix **bug taxonomy**: `omzet`/`omset` dihapus dari pattern
+> Terakhir diperbarui: 2026-09-25 (fix **fanout servis 2023 timeout**: index GIN trigram untuk
+> `srvt_wodetail.nama_tasklist`, deteksi frasa `hasil analitik`, E2E TST_01/TST_02 3 tab sukses;
+> lihat **§3bx**, commit `b193aa3`). Sebelumnya 2026-09-25 (fix **bug taxonomy**: `omzet`/`omset` dihapus dari pattern
 > entitas `mobil` — keduanya **metrik**, bukan entitas, sehingga `omzet servis` kembali utuh ke
 > domain servis; sekaligus mencatat fix frasa perbandingan 2-domain `c800a7e` — lihat **§3bv + §3bw**).
 > Sebelumnya 2026-09-25 (reseed **thesaurus "TANGGAL OMZET SERVIS"** ke
@@ -3075,6 +3077,83 @@ komparasi temporal satu topik (`perbandingan penjualan 2024 vs 2025`) tetap `Fal
 = 66 passed. `compileall app` bersih. Yang **tidak** disentuh: blok `FANOUT_RULES` 3S
 (kategori makro `penjualan` sengaja masih memicu `omzet|omset` sebagai *trigger*, bukan
 *taxonomy*), komparasi temporal, `feat/vanna-poc`.
+
+### 3bx. Fix Fanout "hasil analitik 2023": Servis Timeout karena ILIKE Tanpa Index (2026-09-25)
+
+**Konteks.** Branch `master`; tidak ada checkout atau perubahan pada `feat/vanna-poc`.
+Service tab mencari tasklist berkala di `srvt_wodetail` (927.136 baris, sekitar 162 MB)
+dengan beberapa substring `ILIKE`. Timeout bukan disebabkan join kartesian, SQL UNION/nested,
+atau perbedaan besar performa tenant remote. Index hanya primary key sebelumnya.
+
+**1. Bukti before/after pada tenant TST_01 dan TST_02.** Diagnosa dijalankan dalam sesi
+read-only, `statement_timeout=0` hanya untuk pengukuran tersebut. EXPLAIN ANALYZE query servis
+2023 sebelum perubahan memakai `Parallel Seq Scan on srvt_wodetail`, cost TST_01 **44.144,78** /
+TST_02 **43.794,94**, actual **3,381 s** / **3,905 s**, menghasilkan 870 PKB dan omzet
+Rp584.459.302. Query penjualan pembanding (`untt_penjualan`, 2023) selesai **4,212 ms** /
+**7,272 ms**. Biaya dominan adalah filter substring tanpa index; remote hanya sekitar 0,5 s
+lebih lambat. Join menggunakan key `nomor_wo` dan tidak membentuk kartesian.
+
+Sesudah migration `001_srvt_wodetail_tasklist_trgm.sql`, planner memakai `Bitmap Heap Scan`,
+`BitmapOr`, dan tujuh `Bitmap Index Scan` pada `idx_srvt_wodetail_nama_tasklist_trgm`.
+EXPLAIN ANALYZE: TST_01 cost **26.189,14**, **309,987 ms**; TST_02 cost **24.264,17**,
+**185,489 ms**. Hasil agregat tetap 870 PKB / Rp584.459.302. Itu sekitar **11x** dan **21x**
+lebih cepat. Index dibuat `GIN (nama_tasklist gin_trgm_ops)` dan extension `pg_trgm` dipasang;
+skrip `apply_servis_tasklist_index.py --branch TST_01 --branch TST_02` menerapkan migration
+secara idempotent pada dua tenant.
+
+**2. SQL diagnostik servis.** Audit historis 4294 memuat bentuk lengkap query servis yang
+timeout. Audit lama 4383 menyimpan error tab tanpa kolom SQL untuk tab gagal, jadi SQL yang
+gagal tersebut tidak bisa dipulihkan persis dari `audit_logs`. Query ini merepresentasikan
+filter dan join yang sama, dengan rentang tahun 2023 yang eksplisit:
+
+```sql
+SELECT COUNT(DISTINCT w.nomor) AS jumlah_pkb,
+       COUNT(DISTINCT f.nomor) AS jumlah_faktur,
+       COALESCE(SUM(f.grandtotal), 0) AS omzet
+FROM srvt_wo w
+JOIN (
+    SELECT DISTINCT d.nomor_wo
+    FROM srvt_wodetail d
+    WHERE (d.nama_tasklist ILIKE '% 20.000%'
+       OR d.nama_tasklist ILIKE '20.000%'
+       OR d.nama_tasklist ILIKE '% 20K%'
+       OR d.nama_tasklist ILIKE '20K%'
+       OR d.nama_tasklist ILIKE '%(20K)%'
+       OR d.nama_tasklist ILIKE '% 20000%'
+       OR d.nama_tasklist ILIKE '20000%')
+      AND d.nama_tasklist NOT ILIKE '%120K%'
+      AND d.nama_tasklist NOT ILIKE '%220K%'
+      AND d.nama_tasklist NOT ILIKE '%120.000%'
+      AND d.nama_tasklist NOT ILIKE '%220.000%'
+) d20 ON d20.nomor_wo = w.nomor
+JOIN srvt_faktur f ON f.nomor_wo = w.nomor
+WHERE w.batal = false
+  AND NOT COALESCE(f.batal, false)
+  AND f.tanggal >= DATE '2023-01-01'
+  AND f.tanggal < DATE '2024-01-01';
+```
+
+**3. Perubahan kode dan regresi.** Migration tenant menambah trigram GIN beserta rollback.
+Deteksi fanout sekarang mengenali "hasil analitik" sebagai ringkasan tiga lini 3S, dan
+penggunaan detector umum dibatasi pada frasa tersebut supaya query satu domain tetap di rute
+lama. Test live menjalankan EXPLAIN ANALYZE dengan `settings.statement_timeout` pada TST_01
+dan TST_02 dan memastikan index dipakai serta waktu di bawah timeout. Test verifier memastikan
+query depth 32 tetap ditolak.
+
+**4. Verifikasi dan E2E.** `backend/.venv/Scripts/python.exe -m pytest tests/ -q` =
+**1.036 passed** (exit 0, 51,81 s); `compileall app` exit 0. HTTP login tester01/TST_01 dan
+tester03/TST_02 lalu POST `hasil analitik 2023` menghasilkan HTTP 200, `source=vanna`,
+`metode=fanout_multi_tab`, tiga tab (`unit`, `service`, `part`) tanpa `tab_gagal`. Tab servis
+memuat 12 baris bulanan; screenshot hasil TST_01 ada di
+`output/playwright/jasa-servis-2023-tst01.png`. Regresi `bandingkan penjualan 2023 vs 2024`
+juga HTTP 200, dua baris tahunan benar.
+
+Catatan E2E: konfigurasi global saat pengujian menunjuk model ByNara
+`gpt-5.6-luna-promo`, yang tidak tersedia di daftar `/models` dan menjawab 502. E2E dijalankan
+ke endpoint ByNara yang sama dengan override model **sementara di proses lokal** ke
+`gpt-5.6-luna`; konfigurasi tersimpan tidak diubah. Karena itu E2E membuktikan fanout dan query
+servis di TST_01/TST_02 dengan model ByNara aktif, tetapi bukan verifikasi konfigurasi model
+global saat ini.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
