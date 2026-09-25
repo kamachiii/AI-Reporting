@@ -2,7 +2,11 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-24 (**snapshot cabang kedua `SNAPSHOT_TST_02`** ditambahkan ke
+> Terakhir diperbarui: 2026-09-25 (reseed **thesaurus "TANGGAL OMZET SERVIS"** ke
+> `tenant_vector_kb` — 9 baris lama ID 2518–2526 → 9 baris baru ID 2527–2535, total tabel **±0**,
+> E2E omzet servis 2025 **Rp 14.650.498.858**; plus larangan `CROSS JOIN` di `susun_prompt_vanna`
+> — lihat §3bq).
+> Sebelumnya 2026-09-24 (**snapshot cabang kedua `SNAPSHOT_TST_02`** ditambahkan ke
 > `backend/scripts/apply_kb_tenant.py` — bootstrap tenant baru TST_02 kini bisa dari skrip; hanya
 > data + test, logika `SNAPSHOT_PER_BRANCH`/`--branch` sudah multi-cabang sejak §3bn — lihat §3bp).
 > Sebelumnya 2026-09-24 (cleanup **teks lama KB live TST_01**: `tenants.knowledge_base` 2 path dikoreksi `SUM(srvt_wo.totalestimasibiaya)` → `SUM(srvt_faktur.grandtotal)` via SQL `jsonb_set` ber-guard + backup, E2E omzet servis 2025 **Rp 14.650.498.858** — lihat §3bo). Sebelumnya 2026-09-24 (cleanup sisa bug thesaurus: fix `seed_kb_3s.py` + `inspect_kb.py` + hapus 2 entri `sql_memory` E2E — lihat §3bn). Sebelumnya 2026-09-24 (fix(kb): reseed KB vektor — hapus 9 baris basi, migration 019 + E2E omzet servis 2025 Rp 14,65 M — lihat §3bm). Sebelumnya 2026-09-23 (dokumentasi saja, TANPA perubahan kode: **T-4/T-5/item baru eks-T-6b akhirnya TERDEFINISI** — rekonstruksi dari catatan sesi uji manual pemilik proyek, dinomori ulang & diverifikasi ke HEAD `2ad7c7a`; **T-7…T-12 DITUTUP** sebagai "tidak dapat direproduksi" (tidak ada definisi di repo, petunjuk `git log -S` = false positive `Etc/GMT-*`). Lihat **§6 butir 7–10** + catatan provenance §3bl. Sebelumnya 2026-09-22: HIGH-5/T-2+T-3: humanisasi pesan verifier 422, prompt contract SQL + repair hint per-gate — 929 test backend, 8 test frontend; lihat §3bj. Sebelumnya lagi: Sprint-1 Security Hardening SELESAI total: 14 commit logis — 12 temuan ditutup = 3 CRITICAL + 3 HIGH + 4 MEDIUM + 2 LOW, security header 4/4 + CSP terdiferensiasi + runner test frontend baru — backend 812 → 916 test (+104) & 5 test frontend `node --test`).
@@ -2902,6 +2906,102 @@ me-refresh `SNAPSHOT_TST_01`, tidak mengubah guard/exit code/`--dump`, tidak men
 `global_knowledge_base`/`tenant_vector_kb`/DB tenant, frontend, maupun branch `feat/vanna-poc`.
 Hanya 3 file tersentuh: `backend/scripts/apply_kb_tenant.py`,
 `backend/tests/test_seed_kb_tenant_isolation.py`, dan dokumen ini.
+
+
+### 3bq. Reseed Thesaurus "Tanggal Faktur" ke pgvector + Larangan `CROSS JOIN` di `susun_prompt_vanna` (2026-09-25)
+
+**Konteks.** Dua commit fix sudah mengubah **sumber** aturan domain: `46e4fc9`
+(`fix(omzet): hitung omzet servis dari tanggal faktur`) dan `10ec025`
+(`fix(fanout): samakan definisi omzet servis = grandtotal faktur`). Yang belum ikut bergerak
+adalah **KB vektor LIVE**: `tenant_vector_kb` (`branch_code='GLOBAL'`, `item_type='domain_thesaurus'`)
+masih menyimpan 9 aturan versi lama yang **sama sekali tidak memuat** aturan TANGGAL OMZET SERVIS
+(`srvt_faktur.tanggal`) — jadi LLM tidak pernah diberi tahu koreksi itu. Branch kerja **`master`**
+(HEAD `10ec025`); `feat/vanna-poc` tidak disentuh.
+
+**1. Keputusan lingkup: `seed_kb_3s.py` PENUH sengaja TIDAK dijalankan.** Brief awal meminta
+`python backend/seed_kb_3s.py`; setelah blast radius-nya diukur ke DB live, jalur itu **ditolak**
+karena melanggar batasan "HANYA sentuh `tenant_vector_kb`":
+
+| Aksi bila `seed_kb_3s.py` dijalankan penuh | Dampak terukur |
+|---|---|
+| `seed_global_kb()` → tabel `global_knowledge_base` | **+2 INSERT & 6 UPDATE** baris `kind='example'` (25 → 27) — di luar `tenant_vector_kb` |
+| `vectorize_golden_templates()` → `GLOBAL/sql_example` | **+2 INSERT** (md5 baru) & **6 UPDATE** embedding |
+| `vectorize_thesaurus()` → `GLOBAL/domain_thesaurus` | 9 DELETE + 9 INSERT (satu-satunya bagian yang diinginkan) |
+
+Docstring `seed_kb_3s.py` sendiri dan header `019_reseed_kb_vector_basi.sql` sudah menulis
+"JANGAN dipakai untuk sinkronisasi thesaurus / pakai `injeksi_thesaurus_ke_pgvector`".
+Yang dijalankan = **fungsi yang sama persis** dengan baris 287 script itu dan dengan
+`POST /admin/vanna/sync-thesaurus` — jadi hasil thesaurus **identik** tanpa efek samping.
+Keputusan ini dikonfirmasi owner sebelum eksekusi.
+
+**2. Backup (wajib, sebelum tulis).** 9 baris `domain_thesaurus` (content penuh + metadata +
+embedding tercatat) → `backend/backups/tenant_vector_kb_backup_20260925.json`. Folder
+`backend/backups/` sudah ter-gitignore (`baris backups/` di `.gitignore` root) sehingga tidak masuk
+commit.
+
+**3. Diff KB — 9 baris lama dihapus, 9 baris baru (jumlah tabel TIDAK berubah).**
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| `GLOBAL/domain_thesaurus` | 9 baris, ID **2518–2526** | 9 baris, ID **2527–2535** |
+| total `tenant_vector_kb` | 2.458 | 2.458 (**±0**) |
+| baris menyebut `srvt_faktur.tanggal` | **0** | **3** (ID 2528, 2529, 2534) |
+| baris "beracun" (`srvt_wo.tanggal` tanpa `srvt_faktur.tanggal`) | — | **0** |
+| baris menyebut `totalestimasibiaya` | 0 | **0** |
+| `sql_example` memuat `totalestimasibiaya`/`CROSS JOIN` | 0 | **0** |
+| sisa baris ID lama 2518–2526 | — | **0** |
+
+Aturan baru masuk ke entri `Aturan Transaksi Servis, Perawatan, & Bengkel (Aftersales)`,
+`Aturan Komparasi Performa & Tren Operasional Tahunan`, dan entri rata-rata revenue per faktur —
+yakni aturan `PENTING TANGGAL OMZET SERVIS`: periode omzet memakai **`srvt_faktur.tanggal`**,
+`srvt_wo.tanggal` hanya untuk kunjungan/unit entry. Tiga baris yang menyebut `srvt_wo.tanggal`
+adalah **konteks larangan** ("DILARANG memfilter omzet … dengan `srvt_wo.tanggal`"), bukan aturan
+lama — karena itu pemeriksaan kebocoran memakai pola "menyebut `srvt_wo.tanggal` TANPA
+`srvt_faktur.tanggal`", yang hasilnya 0.
+
+**4. Retriever terbukti membawa aturan baru.** `cari_konteks_pgvector(branch='TST_01',
+'berapa total omzet servis 2025')` = **7.036 char** (sebelumnya 6.745 char) dan memuat blok
+`PENTING TANGGAL OMZET SERVIS` secara utuh.
+
+**5. E2E `tester01` (login → `POST /chat/query`, branch `TST_01`).**
+
+| Pertanyaan | Hasil |
+|---|---|
+| `berapa total omzet servis 2025` | `source=vanna`, `confidence=A`, 1 baris **14.650.498.858** (= Rp 14,65 M) |
+| `tampilkan penjualan unit dan omzet servis bengkel terpisah 2025` | `vanna`, `A`, 2 baris terpisah: Penjualan Unit 350 unit / 69.825.000.000, Omzet Servis Bengkel 14.650.498.858 |
+| `tampilkan rincian transaksi penjualan tahun 2024 dan 2025 secara terpisah` | `metode=fanout_multi_tab`, **2 tab** (Rincian Tahun 2024 & 2025) — jalur fanout/multi-tab sehat |
+
+**Bukti SQL dari `audit_logs`** (SQL di-mask untuk role `user`, jadi dibaca dari audit): audit
+**4245** = `SELECT COALESCE(SUM(f.grandtotal),0) FROM srvt_faktur f WHERE f.tanggal >= DATE
+'2025-01-01' AND f.tanggal < DATE '2026-01-01'` — **filter tahun di `f.tanggal`
+(`srvt_faktur.tanggal`)**, bukan `w.tanggal`. Audit 4246 (pertanyaan 2) memakai `UNION ALL` dua
+metrik dengan omzet servis juga difilter `f.tanggal`. **Tidak ada** `CROSS JOIN` di keduanya.
+
+**6. Bonus lintas jalur: larangan `CROSS JOIN` di prompt Vanna.** Blok
+`KONTRUKSI SQL YANG DILARANG` di `susun_prompt_vanna` (`backend/app/services/vanna_engine.py`)
+tidak pernah menyebut `CROSS JOIN`, padahal verifier **default-deny** untuk itu: `CROSS JOIN` ada di
+`denylist_constructions` profil aktif `SQL_FEATURE_PROFILE_V2` (`sql_guard.py`) dan ditolak dengan
+alasan `"CROSS JOIN tidak diizinkan (produk kartesian)"`. Akibatnya LLM mencobanya tanpa tahu:
+`audit_logs` memuat **3 insiden** `CROSS JOIN` semuanya `status=error` (verifier menolak) pada
+2026-09-24 — audit **4223, 4226, 4228**. Perbaikannya **1 baris**:
+`- HAVING, EXISTS, OFFSET, FOR UPDATE, WITH RECURSIVE, CROSS JOIN (produk kartesian — dilarang verifier)`.
+Commit kode terpisah: `fix(prompt): larang CROSS JOIN di susun_prompt_vanna`
+(+1 assertion baru di `tests/test_vanna_engine.py::test_prompt_template_memuat_kontrak`).
+
+*Catatan akurasi:* klaim brief "dampak lintas jalur (single + fanout)" **hanya benar separuh** —
+jalur fanout punya prompt sendiri (`susun_multi_sql_prompt` di `fanout_engine.py`) yang **sudah**
+melarang `CROSS JOIN` ("CROSS JOIN is ALWAYS rejected by the security verifier… use SCALAR
+SUBQUERIES"). Yang bolong hanya jalur single/Vanna (`susun_prompt_vanna`), dan itulah yang
+diperbaiki.
+
+**7. Verifikasi akhir.** `pytest tests/ -q` = **1.012 passed** (exit 0, 51,86s; baseline §3bp 999).
+`compileall` bersih. Audit `CROSS JOIN` tidak bertambah setelah fix (tetap 3, semuanya pra-fix).
+
+**Yang tidak dilakukan (sengaja).** `seed_kb_3s.py` **tidak** dijalankan; `global_knowledge_base`
+dan baris `sql_example`/`ddl` **tidak disentuh** (total tabel `tenant_vector_kb` terbukti ±0);
+`tenants.knowledge_base` (KB live tenant) tidak disentuh; tidak ada file kode lain yang diubah;
+`feat/vanna-poc` tidak disentuh. Lingkup tulis fase ini = **hanya** 9 baris
+`GLOBAL/domain_thesaurus`.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
