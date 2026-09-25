@@ -56,7 +56,11 @@ from app.services.fanout_engine import (
     _is_verification_question,
 )
 from app.services.schema_mapper import is_schema_map_question, dapatkan_peta_database_tenant
-from app.services.sql_guard import SqlGuardError, _has_dangerous_function
+from app.services.sql_guard import (
+    BUDGET_LLM_TIER2,
+    SqlGuardError,
+    _has_dangerous_function,
+)
 from app.models.result_contract import MetricValue, CanonicalResultContract
 from app.services.result_normalizer import ResultNormalizer
 from app.services.scope_resolver import SemanticScope, SemanticScopeResolver
@@ -192,7 +196,7 @@ async def _eksekusi_vanna_terverifikasi(pool_tenant, sql: str, sc: dict,
     single-query boleh repair maks 2x, fanout gagal per-tab). Transient
     (timeout/executor/asyncpg) -> propagasi ke pemanggil apa adanya.
     """
-    anggaran = {"kedalaman_ast": 18}
+    anggaran = dict(BUDGET_LLM_TIER2)  # kedalaman AST 25 (join/CTE/UNION tetap)
     hasil = await verify_and_execute(pool_tenant, sql, sc, params=None,
                                      kb_forbidden=kb_forbidden, row_cap=row_cap,
                                      budget=anggaran)
@@ -425,7 +429,19 @@ Your response should be based on the given context and follow the response guide
    YANG DIIZINKAN untuk string matching:
    - ILIKE / LIKE + NOT ILIKE (untuk KM: nama_tasklist ILIKE '% 5.000%' OR nama_tasklist ILIKE '% 5K%')
    - COALESCE, FILTER, CASE WHEN
-6. PERIODE OMZET SERVIS (standar akuntansi / revenue recognition — WAJIB):
+6. KOMPARASI 2 DOMAIN (mis. servis vs penjualan, bengkel vs unit kendaraan):
+   - JANGAN pakai UNION ALL untuk menggabungkan dua domain dalam satu query —
+     UNION ALL + subquery bersarang membuat kueri terlalu dalam dan DITOLAK
+     verifier (gate budget), sehingga user tidak mendapat jawaban sama sekali.
+   - Pakai 1 query sederhana dengan CASE WHEN (agregasi bersyarat, mis.
+     SUM(CASE WHEN ... THEN 1 ELSE 0 END)) atau scalar subquery ringkas
+     (satu tingkat saja) untuk tiap metrik. Bila tetap tidak muat, jawab
+     satu domain dulu, jangan paksakan dua domain dalam satu query.
+   - Utamakan agregasi SEKALI-JALAN (COUNT(*) FILTER (WHERE ...) /
+     SUM(CASE WHEN ... THEN ... ELSE 0 END)) di atas SATU FROM + JOIN,
+     bukan beberapa scalar subquery terpisah: tiap scalar subquery dieksekusi
+     sendiri sehingga kueri lambat dan bisa kena batas waktu eksekusi.
+7. PERIODE OMZET SERVIS (standar akuntansi / revenue recognition — WAJIB):
    - Bila pertanyaan memuat omzet/pendapatan/revenue servis bengkel untuk suatu tahun atau bulan (murni omzet, maupun rekap gabungan omzet + jumlah WO/faktur): filter periode WAJIB memakai TANGGAL FAKTUR kolom 'srvt_faktur.tanggal'.
      Benar: WHERE srvt_faktur.tanggal >= '2025-01-01' AND srvt_faktur.tanggal < '2026-01-01' — atau EXTRACT(YEAR FROM srvt_faktur.tanggal) = 2025.
      Salah: memfilter periode omzet dengan kolom tanggal pada tabel work order servis (tanggal buka WO bukan periode pengakuan pendapatan).

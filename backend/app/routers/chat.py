@@ -99,6 +99,13 @@ _PETA_PESAN_VERIFIER: tuple[tuple[str, str, str], ...] = (
     ("whitelist", "kolom",
      "Pertanyaan menyebut kolom yang tidak tersedia di data cabang. "
      "Coba sebut metrik lain: 'penjualan unit' atau 'omzet servis'."),
+    # Insiden: komparasi 2 domain (servis vs penjualan) ditolak gate budget
+    # karena kedalaman AST. Saran konkret = pecah per domain, bukan "terlalu
+    # kompleks" yang tidak memberi jalan keluar ke user awam.
+    ("budget", "kedalaman ast",
+     "Pertanyaan melibatkan perbandingan yang cukup rumit. "
+     "Coba pisahkan jadi 2 pertanyaan terpisah: (1) data servis, "
+     "(2) data penjualan."),
     ("budget", "",
      "Pertanyaan terlalu kompleks untuk dijawab sekaligus. "
      "Coba pecah menjadi beberapa pertanyaan yang lebih sederhana."),

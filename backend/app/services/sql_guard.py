@@ -295,6 +295,18 @@ DEFAULT_BUDGET = {
     "jumlah_union": 3,
 }
 
+# Budget khusus SQL BUATAN LLM (jalur tier-2 / vanna + self-repair).
+# Insiden nyata: "data perbandingan servis 20000km penjualan 2024" -> LLM
+# menulis UNION ALL + subquery bersarang (kedalaman AST 22) dan ditolak
+# budget lama 18 padahal kueri SAH. Komparasi 2 domain (servis vs penjualan)
+# wajar butuh nesting lebih dalam, jadi HANYA kedalaman AST yang dinaikkan
+# 18 -> 25. Anggaran lain TIDAK dilonggarkan (join 6, CTE 4, UNION 3 tetap
+# dari DEFAULT_BUDGET) dan nalar-DoS tetap dijaga gerbang #5 (EXPLAIN cost),
+# LIMIT 500 yang dipaksa verifier, row cap, serta statement_timeout executor.
+BUDGET_LLM_TIER2 = {
+    "kedalaman_ast": 25,
+}
+
 
 def _verdict(ok: bool, gate: str | None, reason: str, **detail) -> dict:
     """Bentuk Verdict seragam: {ok, gate, reason, detail}."""
@@ -627,7 +639,8 @@ def verify_sql(sql: str, schema_config: dict,
         kb_forbidden: `tabel_dilarang` dari knowledge base tenant (opsional).
         budget: override budget kompleksitas; kunci yang tidak diisi memakai
             DEFAULT_BUDGET (kedalaman_ast=12, jumlah_join=6, jumlah_cte=4,
-            jumlah_union=3).
+            jumlah_union=3). Jalur SQL buatan LLM memakai BUDGET_LLM_TIER2
+            (kedalaman_ast=25, sisanya default).
 
     Returns:
         Verdict dict {ok, gate, reason, detail}:

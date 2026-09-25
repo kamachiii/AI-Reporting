@@ -95,11 +95,19 @@ def test_galat_verifier_422_pesan_humanized(client_user):
     assert "dk.tipe" not in p_kolom
     assert "penjualan unit" in p_kolom
 
-    # Budget + AST -> saran memecah pertanyaan, tanpa istilah AST.
+    # Budget + AST -> saran memecah pertanyaan per domain (komparasi 2 domain),
+    # tanpa istilah AST.
     p_budget = _pesan_verifier_humanis(
-        "budget", "kedalaman AST 33 melebihi budget 18")
+        "budget", "kedalaman AST 33 melebihi budget 25")
     assert "AST" not in p_budget
-    assert "pecah" in p_budget
+    assert "2 pertanyaan terpisah" in p_budget
+    assert "data servis" in p_budget and "data penjualan" in p_budget
+
+    # Budget non-kedalaman (join/CTE/UNION) tetap pesan umum "pecah".
+    p_budget_umum = _pesan_verifier_humanis(
+        "budget", "jumlah UNION 5 melebihi budget 3")
+    assert "pecah" in p_budget_umum
+    assert "UNION" not in p_budget_umum
 
     # Default fallback untuk kasus lain (tetap pesan awam).
     p_default = _pesan_verifier_humanis("bentuk", "Multi-statement tidak diizinkan")
