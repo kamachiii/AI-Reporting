@@ -2,9 +2,12 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (fix **fanout servis 2023 timeout**: index GIN trigram untuk
-> `srvt_wodetail.nama_tasklist`, deteksi frasa `hasil analitik`, E2E TST_01/TST_02 3 tab sukses;
-> lihat **§3bx**, commit `b193aa3`). Sebelumnya 2026-09-25 (fix **bug taxonomy**: `omzet`/`omset` dihapus dari pattern
+> Terakhir diperbarui: 2026-09-25 (audit **Log Aktivitas**: tes admin tidak lagi menulis
+> baris sintetis ke DB core; filter KM fanout disederhanakan agar servis 5.000 km lolos budget
+> AST. Lihat **§3by**, commit `66ec381`). Sebelumnya 2026-09-25 (fix **fanout servis 2023
+> timeout**: index GIN trigram untuk `srvt_wodetail.nama_tasklist`, deteksi frasa `hasil
+> analitik`, E2E TST_01/TST_02 3 tab sukses; lihat **§3bx**, commit `b193aa3`). Sebelumnya
+> 2026-09-25 (fix **bug taxonomy**: `omzet`/`omset` dihapus dari pattern
 > entitas `mobil` — keduanya **metrik**, bukan entitas, sehingga `omzet servis` kembali utuh ke
 > domain servis; sekaligus mencatat fix frasa perbandingan 2-domain `c800a7e` — lihat **§3bv + §3bw**).
 > Sebelumnya 2026-09-25 (reseed **thesaurus "TANGGAL OMZET SERVIS"** ke
@@ -3154,6 +3157,54 @@ ke endpoint ByNara yang sama dengan override model **sementara di proses lokal**
 `gpt-5.6-luna`; konfigurasi tersimpan tidak diubah. Karena itu E2E membuktikan fanout dan query
 servis di TST_01/TST_02 dengan model ByNara aktif, tetapi bukan verifikasi konfigurasi model
 global saat ini.
+
+### 3by. Triage Log Aktivitas: Isolasi Audit Test dan Query Servis 5.000 KM (2026-09-25)
+
+**Konteks dan temuan.** Pemeriksaan read-only `audit_logs` core menemukan 980 status
+`error` dari 4.394 baris (snapshot setelah suite sebelum E2E terakhir). Banyak error admin
+merupakan kasus uji sengaja: branch `CABANG_GHAIB`, promosi ID 7 yang sudah diputus, item KB
+yang tidak ada, dan percobaan training `DROP` yang benar ditolak verifier. Sumber polusi:
+test API mem-mock `get_core_pool` milik router, tetapi decorator `@audit_admin` memakai
+dependency pool terpisah dan menulis ke DB core developer.
+
+**1. Isolasi penulisan test.** Fixture autouse `isolate_admin_audit_writes` di
+`backend/tests/conftest.py` mengalihkan pool decorator ke sink memory. Tes Global KB juga
+memastikan aksi admin tetap tercatat pada sink lokal. Tes khusus 16 kasus lulus. Sebelum dan
+sesudah suite penuh, DB tetap **4.394** audit, maksimum ID **4462**, jumlah kategori admin
+**3295**. Jadi suite penuh (**1.037 passed**) tidak menambah satu pun audit ke DB nyata;
+`compileall app` juga exit 0. Riwayat lama tetap dipertahankan untuk audit.
+
+**2. Perbaikan query servis yang masih gagal parsial.** Audit 4447 untuk
+`perbandingan data servis 5000km berbanding penjualan 2024` berstatus success tetapi
+`tab_gagal` menunjukkan servis ditolak karena kedalaman AST **32 > 25**. Prompt fanout dan
+Vanna kini meminta pola `ILIKE` dengan batas kiri spasi/tanda kurung/awal nilai, dan
+melarang daftar `NOT ILIKE` berulang yang memperdalam AST. Verifier dan budget tidak berubah.
+E2E pasca-fix melalui HTTP lokal memunculkan tiga tab (komparasi, servis, penjualan), tanpa
+`tab_gagal`; SQL servis pada audit **4448** memiliki kedalaman AST **20**. TST_02 memang tidak
+memiliki kunjungan 5.000 km untuk tanggal WO tahun 2024 dengan pola yang diminta, sehingga
+agregat servis nol adalah hasil data tenant saat ini, bukan tab yang gagal.
+
+**3. Pemeriksaan ulang insiden pengguna.** `hasil analitik 2023` pada TST_02 berhasil HTTP
+200 dengan tiga tab dan tanpa kegagalan. Query servis 20.000 km vs penjualan 2024 yang pernah
+timeout (`audit_logs` 4293/4294) kini berhasil pada TST_02 setelah index trigram §3bx. Query
+performa transaksi 2025, top-5 sparepart, dan pencarian customer yang sebelumnya tercatat
+gagal juga menghasilkan HTTP 200 saat diulang. Penolakan verifier untuk SQL berbahaya atau
+di luar profil tetap diperlakukan sebagai penjagaan yang berhasil, bukan dibuka agar status
+log menjadi success.
+
+**4. Status masalah provider.** Error provider historis menggunakan model ByNara yang sudah
+tidak menjadi konfigurasi aktif. Config aktif saat pemeriksaan (`muse-spark-1.3-contributor`)
+terdaftar di endpoint `/models`; chat 3 tab TST_02 berhasil. Uji sementara `gpt-5.6-luna`
+juga menghasilkan tiga tab, tetapi satu run membutuhkan sekitar **44,5 s**. Run query
+kompleks dengan model aktif mencatat **81,6 s** dan **143,7 s** walau berhasil.
+Latensi bergantung model/provider; belum ada alternatif yang terbukti konsisten lebih cepat,
+dan konfigurasi global tidak diubah.
+
+**Batas triage.** Log historis tetap memuat provider outage, request model lama yang tidak
+valid, query LLM yang benar ditolak verifier, serta percobaan admin sintetis sebelum isolasi
+test. Baris audit tidak dihapus atau ditulis ulang. Perbaikan ini mencegah sumber test baru
+dan mengatasi kasus servis yang dapat direproduksi; gangguan layanan provider dan pilihan
+model global berada di luar perubahan fase ini.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
