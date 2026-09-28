@@ -9,6 +9,7 @@ from app.services.fanout_engine import (
     susun_ringkasan_eksekutif_multi,
     cek_apakah_perlu_komparasi,
     susun_tab_komparasi_divisi,
+    susun_sql_fanout_analitik_tahunan,
 )
 
 
@@ -29,6 +30,38 @@ def test_analitik_tanpa_domain_memicu_tiga_tab_3s():
     route = cek_apakah_minta_multi_query("hasil analitik 2023")
     assert route is not None
     assert [d["id"] for d in route["domains"]] == ["unit", "service", "part"]
+
+
+def test_sql_analitik_tahunan_deterministik_dengan_filter_dan_join_terpisah():
+    route = cek_apakah_minta_multi_query("hasil analitik 2023")
+    schema = {"tables": {
+        "untt_penjualan": {"columns": [{"name": c} for c in
+            ("tanggal", "batal", "retur", "hjakhir")]},
+        "srvt_faktur": {"columns": [{"name": c} for c in
+            ("tanggal", "nomor_wo", "batal", "grandtotal")]},
+        "srvt_wo": {"columns": [{"name": c} for c in
+            ("nomor", "batal", "tanggal")]},
+        "srvt_wodetail": {"columns": [{"name": c} for c in
+            ("nomor_wo", "part")]},
+    }}
+    result = susun_sql_fanout_analitik_tahunan("hasil analitik 2023", route, schema)
+    assert result is not None
+    sql = {d["id"]: d["sql"] for d in result["domains"]}
+    assert "batal = FALSE AND retur = FALSE" in sql["unit"]
+    assert "f.nomor_wo = w.nomor" in sql["service"]
+    assert "COUNT(DISTINCT w.nomor)" in sql["service"]
+    assert "f.tanggal >= DATE '2023-01-01' AND f.tanggal < DATE '2024-01-01'" in sql["service"]
+    assert "srvt_wodetail" not in sql["service"]
+    assert "JOIN srvt_wo w ON d.nomor_wo = w.nomor" in sql["part"]
+    assert "d.part > 0" in sql["part"]
+    assert "w.tanggal >= DATE '2023-01-01' AND w.tanggal < DATE '2024-01-01'" in sql["part"]
+
+
+def test_sql_analitik_tahunan_fail_closed_jika_skema_kurang_atau_periode_ambigu():
+    route = cek_apakah_minta_multi_query("hasil analitik 2023")
+    assert susun_sql_fanout_analitik_tahunan("hasil analitik 2023", route, {}) is None
+    assert susun_sql_fanout_analitik_tahunan(
+        "hasil analitik 2023 vs 2024", route, {"tables": {}}) is None
 
 
 @pytest.mark.parametrize("question", [

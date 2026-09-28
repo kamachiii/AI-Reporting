@@ -460,6 +460,14 @@ export const api = {
     const response = await apiClient.delete('/admin/memories/' + id);
     return response.data;
   },
+  approveMemory: async (id) => {
+    const response = await apiClient.post('/admin/memories/' + id + '/setujui');
+    return response.data;
+  },
+  rejectPendingMemory: async (id) => {
+    const response = await apiClient.post('/admin/memories/' + id + '/tolak');
+    return response.data;
+  },
   restoreMemory: async (id) => {
     const response = await apiClient.post('/admin/memories/' + id + '/pulihkan');
     return response.data;

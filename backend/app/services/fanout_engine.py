@@ -189,6 +189,82 @@ def cek_apakah_perlu_fanout(question: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def susun_sql_fanout_analitik_tahunan(
+    question: str, fanout_info: Dict[str, Any], schema: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Susun SQL bulanan 3S untuk permintaan analitik satu tahun yang eksplisit.
+
+    Jalur ini sengaja sempit: hanya frasa ``hasil analitik`` dengan satu tahun,
+    seluruh tabel/kolom bisnis harus ada di skema efektif, dan hasilnya tetap
+    masuk verifier penuh sebelum dieksekusi. ``None`` berarti pakai jalur LLM.
+    """
+    q = (question or "").strip().lower()
+    if not re.search(r"\bhasil\s+analitik\b", q):
+        return None
+    tahun = re.findall(r"\b(?:19|20)\d{2}\b", q)
+    if len(tahun) != 1:
+        return None
+    if fanout_info.get("category") != "penjualan" or fanout_info.get("mode") != "3s":
+        return None
+    domains = fanout_info.get("domains") or []
+    if [d.get("id") for d in domains] != ["unit", "service", "part"]:
+        return None
+
+    tables = schema.get("tables") if isinstance(schema, dict) else None
+    if not isinstance(tables, dict):
+        return None
+    required = {
+        "untt_penjualan": {"tanggal", "batal", "retur", "hjakhir"},
+        "srvt_faktur": {"tanggal", "nomor_wo", "batal", "grandtotal"},
+        "srvt_wo": {"nomor", "batal", "tanggal"},
+        "srvt_wodetail": {"nomor_wo", "part"},
+    }
+    for table, columns in required.items():
+        info = tables.get(table)
+        if not isinstance(info, dict):
+            return None
+        names = {str(c.get("name", "")).lower() for c in info.get("columns", [])
+                 if isinstance(c, dict)}
+        if not columns.issubset(names):
+            return None
+
+    year = int(tahun[0])
+    if year >= 9999:
+        return None
+    start = f"{year:04d}-01-01"
+    end = f"{year + 1:04d}-01-01"
+    batas = f"tanggal >= DATE '{start}' AND tanggal < DATE '{end}'"
+    batas_f = f"f.tanggal >= DATE '{start}' AND f.tanggal < DATE '{end}'"
+    batas_w = f"w.tanggal >= DATE '{start}' AND w.tanggal < DATE '{end}'"
+    sql = {
+        "unit": (
+            "SELECT EXTRACT(MONTH FROM tanggal)::int AS bulan, "
+            "COUNT(*) AS jumlah_unit, COALESCE(SUM(hjakhir), 0) AS omzet "
+            "FROM untt_penjualan WHERE batal = FALSE AND retur = FALSE AND "
+            f"{batas} GROUP BY EXTRACT(MONTH FROM tanggal) "
+            "ORDER BY bulan"
+        ),
+        "service": (
+            "SELECT EXTRACT(MONTH FROM f.tanggal)::int AS bulan, "
+            "COALESCE(SUM(f.grandtotal), 0) AS grand_total_servis, "
+            "COUNT(DISTINCT w.nomor) AS jumlah_pkb_wo "
+            "FROM srvt_faktur f JOIN srvt_wo w ON f.nomor_wo = w.nomor "
+            "WHERE NOT COALESCE(f.batal, FALSE) "
+            "AND NOT COALESCE(w.batal, FALSE) AND "
+            f"{batas_f} GROUP BY EXTRACT(MONTH FROM f.tanggal) "
+            "ORDER BY bulan"
+        ),
+        "part": (
+            "SELECT EXTRACT(MONTH FROM w.tanggal)::int AS bulan, "
+            "COALESCE(SUM(d.part), 0) AS total_penjualan_part, COUNT(*) AS kuantiti "
+            "FROM srvt_wodetail d JOIN srvt_wo w ON d.nomor_wo = w.nomor "
+            "WHERE d.part > 0 AND NOT COALESCE(w.batal, FALSE) AND "
+            f"{batas_w} GROUP BY EXTRACT(MONTH FROM w.tanggal) ORDER BY bulan"
+        ),
+    }
+    return {**fanout_info, "domains": [{**d, "sql": sql[d["id"]]} for d in domains]}
+
+
 
 # Batas tab fanout: cukup untuk ringkasan eksekutif, bounded untuk pool/LLM.
 MAKS_TAB_FANOUT = 6

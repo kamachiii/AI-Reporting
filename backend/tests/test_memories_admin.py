@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock
 
 from app.core.security import require_admin_role
 from app.main import app
@@ -45,6 +46,17 @@ class FakeMemPool:
         return []
 
     async def fetchrow(self, query, *args):
+        if query.lstrip().startswith("UPDATE sql_memory"):
+            for r in self.rows:
+                if r["id"] == args[0] and r["status"] == "pending":
+                    r["status"] = "approved" if "'approved'" in query else "rejected"
+                    return {"id": r["id"]}
+            return None
+        if "WHERE m.id = $1" in query:
+            for r in self.rows:
+                if r["id"] == args[0]:
+                    return r
+            return None
         rows = await self.fetch(query, *args)
         if isinstance(rows, dict):
             return rows
@@ -164,3 +176,127 @@ def test_save_vanna_memakai_status_pending():
     blok = src[idx:idx + 600]
     assert "'pending'" in blok, "save Vanna harus status pending (QA2-01)"
     assert "'approved'" not in blok, "save Vanna dilarang auto-approved"
+
+
+def test_admin_review_approve_verifikasi_ulang_dan_audit(client_admin, monkeypatch):
+    client, pool = client_admin
+    from app.routers.admin import memories as mem_router
+    monkeypatch.setattr(
+        mem_router, "_verifikasi_ulang_untuk_review",
+        AsyncMock(return_value={"ok": True, "detail": {"explain": {}}}),
+    )
+
+    resp = client.post("/admin/memories/2/setujui")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "approved"
+    assert pool.rows[1]["status"] == "approved"
+    assert any("memory-review-approve" in str(a) for a in pool.audits)
+
+
+def test_admin_review_approve_gagal_verifier_tetap_pending(client_admin, monkeypatch):
+    client, pool = client_admin
+    from app.routers.admin import memories as mem_router
+    monkeypatch.setattr(
+        mem_router, "_verifikasi_ulang_untuk_review",
+        AsyncMock(return_value={"ok": False, "gate": "whitelist",
+                                "reason": "tabel tidak diizinkan"}),
+    )
+
+    resp = client.post("/admin/memories/2/setujui")
+
+    assert resp.status_code == 422
+    assert pool.rows[1]["status"] == "pending"
+    assert any("memory-review-approve" in str(a) for a in pool.audits)
+
+
+def test_admin_review_reject_pending_terminal_dan_audit(client_admin):
+    client, pool = client_admin
+
+    resp = client.post("/admin/memories/2/tolak")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "rejected"
+    assert pool.rows[1]["status"] == "rejected"
+    assert any("memory-review-reject" in str(a) for a in pool.audits)
+
+
+def test_admin_review_tidak_boleh_mengubah_status_non_pending(client_admin, monkeypatch):
+    client, pool = client_admin
+    from app.routers.admin import memories as mem_router
+    verifier = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(mem_router, "_verifikasi_ulang_untuk_review", verifier)
+
+    resp = client.post("/admin/memories/1/setujui")
+
+    assert resp.status_code == 409
+    verifier.assert_not_awaited()
+    assert pool.rows[0]["status"] == "approved"
+
+
+def test_admin_review_endpoints_memakai_guard_admin():
+    expected = {
+        ("/admin/memories/{memory_id}/setujui", "POST"),
+        ("/admin/memories/{memory_id}/tolak", "POST"),
+    }
+    actual = set()
+    for route in app.routes:
+        key = (getattr(route, "path", ""), next(iter(getattr(route, "methods", set())), ""))
+        if key in expected:
+            actual.add(key)
+            deps = getattr(getattr(route, "dependant", None), "dependencies", [])
+            assert require_admin_role in [getattr(d, "call", None) for d in deps]
+    assert actual == expected
+
+
+@pytest.mark.anyio
+async def test_verifikasi_review_hanya_menjalankan_explain(monkeypatch):
+    from app.routers.admin import memories as mem_router
+
+    class _Conn:
+        def __init__(self):
+            self.queries = []
+
+        async def fetch(self, query):
+            self.queries.append(query)
+            return [("[{\"Plan\":{\"Total Cost\":1,\"Plan Rows\":1}}]",)]
+
+    class _TenantPool:
+        def __init__(self):
+            self.conn = _Conn()
+            self.released = []
+
+        async def acquire(self):
+            return self.conn
+
+        async def release(self, conn):
+            self.released.append(conn)
+
+    tenant_pool = _TenantPool()
+
+    async def _resolve(*_args):
+        return {
+            "branch_code": "TST_01",
+            "schema_config_json": {"tables": {"t": {"columns": [{"name": "a"}]}}},
+            "knowledge_base": {},
+        }
+
+    async def _kb(*_args):
+        return {"tabel_dilarang": [], "tabel_diizinkan": [],
+                "kolom_dikecualikan": []}
+
+    class _Manager:
+        async def get_pool(self, _tenant):
+            return tenant_pool
+
+    monkeypatch.setattr(mem_router, "resolve_tenant", _resolve)
+    monkeypatch.setattr(mem_router, "muat_kb_gabungan", _kb)
+    monkeypatch.setattr(mem_router, "get_tenant_pool_manager", lambda: _Manager())
+
+    verdict = await mem_router._verifikasi_ulang_untuk_review(
+        object(), "TST_01", "SELECT a FROM t")
+
+    assert verdict["ok"] is True
+    assert len(tenant_pool.conn.queries) == 1
+    assert tenant_pool.conn.queries[0].startswith("EXPLAIN (FORMAT JSON) SELECT")
+    assert tenant_pool.released == [tenant_pool.conn]

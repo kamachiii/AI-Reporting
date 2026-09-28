@@ -90,6 +90,31 @@ def parse_stored_kb(raw) -> dict:
     return clean
 
 
+def parse_access_control_kb(raw) -> dict:
+    """Parse KB untuk jalur yang memakai field sebagai kontrol akses.
+
+    Parser presentasi `parse_stored_kb` sengaja toleran dan mengganti data
+    rusak dengan default kosong. Itu tidak aman untuk tabel_dilarang,
+    tabel_diizinkan, atau kolom_dikecualikan karena default kosong dapat
+    memperlebar skema. NULL tetap berarti tenant belum mengatur KB; bentuk
+    selain objek atau field kontrol dengan tipe salah ditolak.
+    """
+    if raw is None:
+        return _empty_kb()
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError) as e:
+        raise ValueError("KB tenant bukan JSON valid") from e
+    if not isinstance(data, dict):
+        raise ValueError("KB tenant harus berupa objek JSON")
+    for key in ("tabel_dilarang", "tabel_diizinkan", "kolom_dikecualikan"):
+        value = data.get(key, [])
+        if not isinstance(value, list) or any(
+                not isinstance(item, str) or not item.strip() for item in value):
+            raise ValueError(f"KB tenant field {key} harus berupa array string valid")
+    return parse_stored_kb(data)
+
+
 async def load_kb(pool, branch_code: str) -> dict:
     """Baca KB satu tenant dari kolom tenants.knowledge_base.
 

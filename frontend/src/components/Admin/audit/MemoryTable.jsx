@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Trash2, Search, Brain, RotateCcw } from 'lucide-react';
+import { Trash2, Search, Brain, RotateCcw, Check, X } from 'lucide-react';
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import EmptyState from '../common/EmptyState';
@@ -35,6 +35,8 @@ export default function MemoryTable() {
   const [menghapus, setMenghapus] = useState(false);
   const [pulihId, setPulihId] = useState(null);
   const [memulihkan, setMemulihkan] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
 
   const muat = useCallback(async (hal = page, cab = cabang, st = status) => {
     setLoading(true);
@@ -123,6 +125,27 @@ export default function MemoryTable() {
     }
   };
 
+  const prosesReview = async () => {
+    if (!reviewTarget) return;
+    setReviewing(true);
+    try {
+      if (reviewTarget.action === 'approve') {
+        await api.approveMemory(reviewTarget.id);
+        notify.success(`SQL #${reviewTarget.id} disetujui setelah diverifikasi ulang.`);
+      } else {
+        await api.rejectPendingMemory(reviewTarget.id);
+        notify.success(`SQL #${reviewTarget.id} ditolak.`);
+      }
+      setReviewTarget(null);
+      await muat(page, cabang, status);
+    } catch (e) {
+      const detail = e?.response?.data?.detail;
+      notify.error(typeof detail === 'string' ? detail : (detail?.message || 'Review gagal; status tetap pending.'));
+    } finally {
+      setReviewing(false);
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -130,9 +153,9 @@ export default function MemoryTable() {
       <div className="bg-white border border-hairline rounded-xl p-4 shadow-xs">
         <h3 className="font-serif text-base text-ink">Kelola SQL Memory</h3>
         <p className="text-xs text-muted mt-0.5">
-          Jawaban tersimpan yang me-replay tanpa token. Hapus permanen entri yang salah
-          (mis. jawaban yang telanjur approved sebelum diverifikasi manusia).
-          Pulihkan entri stale ke pending bila stale-nya akibat gangguan sesaat.
+          SQL baru yang lolos verifier dapat ditinjau di sini. Persetujuan memeriksa ulang
+          skema dan EXPLAIN tanpa menjalankan query bisnis; setiap replay tetap melewati verifier.
+          Tolak entri yang tidak layak dipakai ulang.
         </p>
         <div className="flex items-end gap-2 mt-3 flex-wrap">
           <label className="flex flex-col gap-1 text-xs font-medium text-body">
@@ -185,6 +208,7 @@ export default function MemoryTable() {
                   <th className="px-4 py-3">ID</th>
                   <th className="px-4 py-3">Cabang</th>
                   <th className="px-4 py-3">Pertanyaan</th>
+                  <th className="px-4 py-3">SQL untuk review</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Dipakai</th>
                   <th className="px-4 py-3 text-right">Aksi</th>
@@ -198,6 +222,16 @@ export default function MemoryTable() {
                     <td className="px-4 py-3 text-xs text-body max-w-xs truncate" title={m.pertanyaan}>
                       {m.pertanyaan}
                     </td>
+                    <td className="px-4 py-3 max-w-sm">
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-primary hover:underline focus-visible:ring-1 focus-visible:ring-primary/40 rounded">
+                          Tampilkan SQL
+                        </summary>
+                        <pre className="mt-2 p-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-soft text-[11px] text-body font-mono">
+                          {m.sql || 'SQL tidak tersedia'}
+                        </pre>
+                      </details>
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium border ${BADGE_STATUS[m.status] || BADGE_STATUS.stale}`}>
                         {m.status}
@@ -205,6 +239,28 @@ export default function MemoryTable() {
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-muted">{m.times_used}x</td>
                     <td className="px-4 py-3 text-right">
+                      {m.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setReviewTarget({ id: m.id, action: 'approve' })}
+                            title={`Setujui SQL #${m.id} setelah verifikasi ulang`}
+                            aria-label={`Setujui SQL #${m.id}`}
+                            className="p-1.5 rounded-md text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors cursor-pointer mr-1 focus-visible:ring-1 focus-visible:ring-primary/40"
+                          >
+                            <Check size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReviewTarget({ id: m.id, action: 'reject' })}
+                            title={`Tolak SQL #${m.id}`}
+                            aria-label={`Tolak SQL #${m.id}`}
+                            className="p-1.5 rounded-md text-error hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer mr-1 focus-visible:ring-1 focus-visible:ring-primary/40"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
                       {m.status === 'stale' && (
                         <button
                           type="button"
@@ -249,6 +305,21 @@ export default function MemoryTable() {
         message="Jawaban tersimpan dihapus permanen dan tercatat di audit. Pertanyaan yang sama akan dijawab ulang oleh AI."
         confirmText="Hapus"
         isLoading={menghapus}
+      />
+
+      <ConfirmationDialog
+        isOpen={reviewTarget !== null}
+        onClose={() => { if (!reviewing) setReviewTarget(null); }}
+        onConfirm={prosesReview}
+        title={reviewTarget?.action === 'approve'
+          ? `Setujui SQL #${reviewTarget?.id}?`
+          : `Tolak SQL #${reviewTarget?.id}?`}
+        message={reviewTarget?.action === 'approve'
+          ? 'Sistem akan memeriksa ulang SQL terhadap skema tenant dan EXPLAIN. Query bisnis tidak dijalankan saat review. Setelah disetujui, query dapat dijalankan saat pengguna mengulang pertanyaan; verifier tetap berlaku.'
+          : 'SQL ini akan ditandai rejected dan tidak dapat dipakai untuk replay. Keputusan tercatat di audit log.'}
+        confirmText={reviewTarget?.action === 'approve' ? 'Verifikasi & Setujui' : 'Tolak SQL'}
+        confirmVariant={reviewTarget?.action === 'approve' ? 'primary' : 'danger'}
+        isLoading={reviewing}
       />
 
       <ConfirmationDialog

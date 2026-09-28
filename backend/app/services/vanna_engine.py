@@ -32,7 +32,11 @@ from app.services.role_guard import (
     komposisikan_izin,
     saring_konteks_untuk_role,
 )
-from app.services.knowledge_base import muat_kb_gabungan, teks_glosarium_untuk_prompt
+from app.services.knowledge_base import (
+    muat_kb_gabungan,
+    parse_access_control_kb,
+    teks_glosarium_untuk_prompt,
+)
 from app.services.query_executor import _konversi_nilai, verify_and_execute
 from app.services.query_planner import AIConfigError, panggil_llm_default, resolve_ai_config
 from app.services.vanna_pgvector import cari_konteks_pgvector
@@ -45,6 +49,7 @@ from app.services.fanout_engine import (
     bangun_domain_dari_entitas,
     ENTITY_TAXONOMY,
     susun_multi_sql_prompt,
+    susun_sql_fanout_analitik_tahunan,
     ekstrak_multi_sql,
     sanitasi_kueri_kilometer,
     susun_ringkasan_eksekutif_multi,
@@ -116,11 +121,16 @@ async def _sc_berperan(core_pool, tenant, user):
         sc_full = {}
     schema_tables = set((sc_full.get("tables") or {}).keys())
     try:
-        kb = await muat_kb_gabungan(core_pool, tenant.get("knowledge_base"),
+        kb_access = parse_access_control_kb(tenant.get("knowledge_base"))
+        kb = await muat_kb_gabungan(core_pool, kb_access,
                                     schema_tables)
         kb_forbidden = kb.get("tabel_dilarang") or []
-    except Exception:
-        kb, kb_forbidden = {}, []
+    except Exception as e:
+        # KB tenant membawa batas akses tabel. Kegagalan memuatnya tidak boleh
+        # mengubah daftar terlarang menjadi kosong lalu memakai skema penuh.
+        logger.error("KB tenant gagal dimuat/validasi; tolak query Vanna: %s", e)
+        raise SqlGuardError(
+            "Knowledge Base tenant tidak tersedia; query ditolak demi keamanan.") from e
     role = bisnis_role_user(user)
     if not role:
         return sc_full, kb_forbidden, False, sc_full, kb
@@ -1400,14 +1410,10 @@ def validasi_readonly_ast_vanna(sql: str) -> None:
     try:
         statements = [s for s in sqlglot.parse(sql_clean, read="postgres") if s is not None]
     except Exception as e:
-        # Fallback regex jika sqlglot parsing error karena dialek spesifik
-        if not re.match(r"^\s*(select|with)\b", sql_clean, re.IGNORECASE):
-            raise SqlGuardError(f"Hanya query SELECT atau WITH yang diizinkan: {e}")
-        # Cek blacklist kata kunci mutasi berbahaya
-        destructive_words = ["insert ", "update ", "delete ", "drop ", "alter ", "truncate ", "grant ", "revoke "]
-        if any(w in sql_clean.lower() for w in destructive_words):
-            raise SqlGuardError("Kueri memuat kata kunci mutasi yang dilarang")
-        return
+        # Parser gagal berarti struktur dan fungsi SQL tidak bisa diperiksa.
+        # Regex SELECT/blacklist bukan pengganti AST: default-deny.
+        raise SqlGuardError(
+            f"SQL tidak dapat diverifikasi oleh parser: {e}") from e
 
     if not statements:
         raise SqlGuardError("Tidak ada statement SQL yang valid")
@@ -1492,9 +1498,15 @@ async def eksekusi_subdomain_fanout(pool_tenant, domain_def: dict, sql_query: st
         logger.warning("fanout %s ditolak validasi: %s", domain_def["id"], e)
         return _baris_gagal(domain_def, sql_query, str(e))
     async with pool_tenant.acquire() as conn:
-        await conn.execute("SET statement_timeout = '15000'")
         try:
-            records = await conn.fetch(sql_query)
+            # Jalur AST-only hanya untuk query internal atau tenant tanpa
+            # skema. Tetap kurung eksekusi sebagai read-only, gunakan timeout
+            # lokal transaksi, dan ambil paling banyak 501 record untuk
+            # mendeteksi pemotongan tanpa mem-buffer seluruh hasil.
+            async with conn.transaction(readonly=True):
+                await conn.execute("SET LOCAL statement_timeout = '15s'")
+                cursor = await conn.cursor(sql_query)
+                records = await cursor.fetch(501)
             hidden_cols = {"total_transaksi_tahun", "total_omzet_tahun"}
             total_full_count = None
             total_full_money = None
@@ -1516,9 +1528,12 @@ async def eksekusi_subdomain_fanout(pool_tenant, domain_def: dict, sql_query: st
             else:
                 visible_cols = []
 
-            is_trunc = len(records) >= 500
-            converted = [[_konversi_nilai_vanna(r[c]) for c in visible_cols] for r in records[:500]]
-            raw_recs = [{c: r[c] for c in visible_cols} for r in records]
+            is_trunc = len(records) > 500
+            displayed_records = records[:500]
+            converted = [[_konversi_nilai_vanna(r[c]) for c in visible_cols]
+                         for r in displayed_records]
+            raw_recs = [{c: r[c] for c in visible_cols}
+                        for r in displayed_records]
 
             return {
                 "id": domain_def["id"],
@@ -1528,7 +1543,7 @@ async def eksekusi_subdomain_fanout(pool_tenant, domain_def: dict, sql_query: st
                 "sql": sql_query,
                 "columns": visible_cols,
                 "rows": converted,
-                "row_count": len(records),
+                "row_count": len(displayed_records),
                 "displayed_count": len(converted),
                 "truncated": is_trunc,
                 "is_truncated": is_trunc,
@@ -5161,6 +5176,14 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
             # konteks prompt (di bawah) + eksekusi per-tab. Tanpa role = penuh.
             sc_fanout, kb_forbidden_fanout, dibatasi_fanout, sc_full_fanout, kb_fanout = \
                 await _sc_berperan(core_pool, tenant, user)
+            # Permintaan analitik 3S satu tahun punya definisi domain yang
+            # sudah baku. SQL dibangun tanpa panggilan ByNara hanya jika semua
+            # tabel/kolom ada di skema efektif; query tetap melalui verifier
+            # penuh. Pola lain tetap menggunakan generator multi-SQL.
+            fanout_analitik_tahunan = susun_sql_fanout_analitik_tahunan(
+                question, fanout_info, sc_fanout)
+            if fanout_analitik_tahunan:
+                fanout_info = fanout_analitik_tahunan
             async with VANNA_SEMAPHORE:
                 if all("sql" in d and d["sql"] for d in fanout_info["domains"]):
                     sql_dict = {d["id"]: d["sql"] for d in fanout_info["domains"]}
@@ -5208,7 +5231,8 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     return await eksekusi_subdomain_fanout(
                         pool_tenant, domain_def, sql_query,
                         sc=sc_fanout, kb_forbidden=kb_forbidden_fanout,
-                        verifikasi_penuh=not sql_deterministik)
+                        verifikasi_penuh=(not sql_deterministik
+                                          or bool(fanout_analitik_tahunan)))
 
                 urutan = [d["id"] for d in fanout_info["domains"]]
                 await _lapor(lapor, "status", tahap="query",

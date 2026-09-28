@@ -530,13 +530,28 @@ async def test_jalankan_mode_vanna_fanout_3s():
         "sub_mobil": "SELECT count(*) AS total_unit, sum(hjakhir) AS omzet FROM untt_penjualan WHERE batal = false;",
         "sub_servis": "SELECT count(*) AS total_pkb, sum(total_biaya) AS pendapatan FROM womt_wo WHERE batal = false;",
     })
+    llm_calls = []
 
     async def mock_llm(sys_msg, prompt, cfg):
+        llm_calls.append(prompt)
         return f"```json\n{llm_json}\n```"
+
+    schema_analitik = {"tables": {
+        "untt_penjualan": {"columns": [{"name": c} for c in
+            ("tanggal", "batal", "retur", "hjakhir")]},
+        "srvt_faktur": {"columns": [{"name": c} for c in
+            ("tanggal", "nomor_wo", "batal", "grandtotal")]},
+        "srvt_wo": {"columns": [{"name": c} for c in
+            ("nomor", "batal", "tanggal")]},
+        "srvt_wodetail": {"columns": [{"name": c} for c in
+            ("nomor_wo", "part")]},
+    }}
 
     with patch("app.services.vanna_engine.resolve_tenant", return_value={"tenant_id": 1, "branch_code": "TST_01", "schema_config_json": {"tables": {"untt_penjualan": {"columns": [{"name": "tahun"}, {"name": "total"}]}}}}), \
          patch("app.services.vanna_engine.resolve_ai_config", return_value={}), \
          patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("Context...", [])), \
+         patch("app.services.vanna_engine._sc_berperan", new=AsyncMock(return_value=(
+             schema_analitik, [], False, schema_analitik, {}))), \
          patch("app.services.vanna_engine.muat_kb_gabungan", return_value={"tabel_dilarang": []}), \
          patch("app.services.vanna_engine.verify_and_execute", new=AsyncMock(side_effect=_verify_fanout_ok)):
         res = await jalankan_mode_vanna(
@@ -560,11 +575,14 @@ async def test_jalankan_mode_vanna_fanout_3s():
             fake_core_pool, fake_tpm, user, "hasil analitik 2023", "TST_01",
             llm_call_fn=mock_llm
         )
+        assert len(llm_calls) == 1, "jalur analitik tahunan seharusnya tidak memanggil LLM"
         assert res_analitik["is_multi_tab"] is True
         assert res_analitik["metode"] == "fanout_multi_tab"
         assert [tab["id"] for tab in res_analitik["tabs"]] == ["unit", "service", "part"]
         assert all(tab["row_count"] > 0 and tab["error"] is None
                    for tab in res_analitik["tabs"])
+        assert all("DATE '2023-01-01'" in tab["sql"] for tab in res_analitik["tabs"])
+        assert all(tab["error"] is None for tab in res_analitik["tabs"])
 
         res_performa = await jalankan_mode_vanna(
             fake_core_pool, fake_tpm, user,
@@ -1213,6 +1231,58 @@ def test_validasi_readonly_ast_vanna():
         validasi_readonly_ast_vanna("SELECT pg_sleep(10)")
 
 
+def test_validasi_readonly_ast_parser_error_fail_closed(monkeypatch):
+    import app.services.vanna_engine as vanna_engine
+    from app.services.sql_guard import SqlGuardError
+
+    def _parser_gagal(*_args, **_kwargs):
+        raise ValueError("unsupported SQL syntax")
+
+    monkeypatch.setattr(vanna_engine.sqlglot, "parse", _parser_gagal)
+    with pytest.raises(SqlGuardError, match="tidak dapat diverifikasi"):
+        vanna_engine.validasi_readonly_ast_vanna("SELECT custom_syntax()")
+
+
+@pytest.mark.anyio
+async def test_sc_berperan_kb_error_fail_closed(monkeypatch):
+    import app.services.vanna_engine as vanna_engine
+    from app.services.sql_guard import SqlGuardError
+
+    async def _kb_gagal(*_args, **_kwargs):
+        raise RuntimeError("core KB unavailable")
+
+    monkeypatch.setattr(vanna_engine, "muat_kb_gabungan", _kb_gagal)
+    with pytest.raises(SqlGuardError, match="Knowledge Base tenant tidak tersedia"):
+        await vanna_engine._sc_berperan(
+            AsyncMock(),
+            {"schema_config_json": {"tables": {"rahasia": {"columns": []}}},
+             "knowledge_base": {"tabel_dilarang": ["rahasia"]}},
+            {"user_id": 12},
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kb_rusak", [
+    "{invalid-json",
+    {"tabel_dilarang": "rahasia"},
+    {"tabel_diizinkan": ["untt_penjualan", 7]},
+])
+async def test_sc_berperan_kb_kontrol_rusak_fail_closed(monkeypatch, kb_rusak):
+    import app.services.vanna_engine as vanna_engine
+    from app.services.sql_guard import SqlGuardError
+
+    loader = AsyncMock(return_value={"tabel_dilarang": []})
+    monkeypatch.setattr(vanna_engine, "muat_kb_gabungan", loader)
+    with pytest.raises(SqlGuardError, match="Knowledge Base tenant tidak tersedia"):
+        await vanna_engine._sc_berperan(
+            AsyncMock(),
+            {"schema_config_json": {"tables": {"rahasia": {"columns": []}}},
+             "knowledge_base": kb_rusak},
+            {"user_id": 12},
+        )
+    loader.assert_not_awaited()
+
+
 def test_zero_cross_session_bleed():
     import asyncio
     from unittest.mock import AsyncMock
@@ -1365,8 +1435,11 @@ async def test_fanout_menolak_dml_tanpa_eksekusi():
 async def test_fanout_select_bersih_dieksekusi():
     from app.services.vanna_engine import eksekusi_subdomain_fanout
     fake_conn = AsyncMock()
-    fake_conn.fetch = AsyncMock(return_value=[{"a": 1}])
     fake_conn.execute = AsyncMock()
+    fake_cursor = AsyncMock()
+    fake_cursor.fetch = AsyncMock(return_value=[{"a": 1}])
+    fake_conn.cursor = AsyncMock(return_value=fake_cursor)
+    fake_conn.transaction = MagicMock(return_value=_AsyncContextManager(None))
     fake_pool = MagicMock()
     fake_pool.acquire.return_value = _AsyncContextManager(fake_conn)
     dom = {"id": "sub_x", "title": "X", "icon": "Car"}
@@ -1374,7 +1447,31 @@ async def test_fanout_select_bersih_dieksekusi():
         fake_pool, dom, "SELECT a FROM t WHERE b = 1")
     assert hasil["error"] is None
     assert hasil["rows"] == [[1]]
-    fake_conn.fetch.assert_called_once()
+    fake_conn.cursor.assert_awaited_once_with("SELECT a FROM t WHERE b = 1")
+    fake_cursor.fetch.assert_awaited_once_with(501)
+    fake_conn.transaction.assert_called_once_with(readonly=True)
+
+
+@pytest.mark.anyio
+async def test_fanout_row_cap_membatasi_rows_dan_raw_records():
+    from app.services.vanna_engine import eksekusi_subdomain_fanout
+    fake_conn = AsyncMock()
+    fake_conn.execute = AsyncMock()
+    fake_cursor = AsyncMock()
+    fake_cursor.fetch = AsyncMock(return_value=[{"a": i} for i in range(501)])
+    fake_conn.cursor = AsyncMock(return_value=fake_cursor)
+    fake_conn.transaction = MagicMock(return_value=_AsyncContextManager(None))
+    fake_pool = MagicMock()
+    fake_pool.acquire.return_value = _AsyncContextManager(fake_conn)
+    dom = {"id": "sub_x", "title": "X", "icon": "Car"}
+
+    hasil = await eksekusi_subdomain_fanout(fake_pool, dom, "SELECT a FROM t")
+
+    assert hasil["row_count"] == 500
+    assert hasil["displayed_count"] == 500
+    assert hasil["truncated"] is True
+    assert len(hasil["rows"]) == len(hasil["raw_records"]) == 500
+    fake_cursor.fetch.assert_awaited_once_with(501)
 
 
 @pytest.mark.anyio
