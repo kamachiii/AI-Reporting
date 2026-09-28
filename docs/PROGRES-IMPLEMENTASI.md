@@ -2,7 +2,12 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-09-25 (review kesiapan rilis dan optimasi **bundle frontend**:
+> Terakhir diperbarui: 2026-09-28 (jalur SQL deterministik untuk **hasil analitik 3S satu tahun**:
+> tanpa panggilan ByNara saat skema efektif lengkap, tetap verifier penuh; lihat §3c3.
+> Sebelumnya 2026-09-27 (penutupan tiga temuan audit read-only + alur **review admin SQL Memory**:
+> KB/parser gagal kini fail-closed, fanout memakai cursor read-only ber-cap, dan approval admin
+> memverifikasi ulang SQL dengan EXPLAIN tanpa menjalankan query bisnis; lihat §3c2.
+> Sebelumnya 2026-09-25 (review kesiapan rilis dan optimasi **bundle frontend**:
 > rute admin/user di-lazy-load, warning hooks ditutup, E2E browser user/admin; lihat §3c1.
 > Sebelumnya triage lanjutan **Log Aktivitas**: pertanyaan kondisi umum
 > dan hitung tabel dialihkan ke jalur yang tepat; prompt follow-up diarahkan agar menjaga domain
@@ -3339,6 +3344,75 @@ concurrency. Item akurasi yang sudah menunggu keputusan owner tetap terbuka di �
 klarifikasi pertanyaan ambigu, routing bahasa bisnis yang santai, dan kebijakan filter transaksi
 batal/retur untuk builder internal. Tidak ada pengujian production, beban paralel, atau penerapan
 migrasi tenant production dalam fase ini.
+
+### 3c2. Penutupan Temuan Audit dan Review Admin SQL Memory (2026-09-27)
+
+**1. Jalur SQL Vanna fail-closed.** Kegagalan memuat gabungan KB tenant kini menghentikan
+pemrosesan dengan `SqlGuardError`; daftar `tabel_dilarang` tidak lagi berubah menjadi kosong.
+Jika parser sqlglot gagal, pemeriksaan AST-only juga menolak query dan tidak memakai fallback
+regex yang dapat meloloskan SELECT tanpa pemeriksaan fungsi.
+
+**2. Batas eksekusi fanout AST-only.** Jalur trusted/internal dan tenant tanpa introspeksi memakai
+transaksi PostgreSQL `READ ONLY`, `SET LOCAL statement_timeout = '15s'`, dan cursor yang membaca
+maksimal 501 baris. Hanya 500 baris pratinjau yang dikirim pada `rows` maupun `raw_records`; baris
+ke-501 hanya menjadi penanda `truncated`. Ini menghindari pem-bufferan seluruh hasil ke memory proses.
+
+**3. Review admin SQL Memory.** Panel Knowledge Base > Jawaban Tersimpan menampilkan SQL pending
+dan menyediakan aksi setujui/tolak dengan dialog konfirmasi. Approval memuat ulang tenant, skema,
+KB dan allowlist saat ini, menjalankan gerbang verifier + EXPLAIN (tanpa query bisnis), lalu
+mengubah `pending -> approved` secara compare-and-set. Skema/KB/verifier gagal berarti status tetap
+pending. Penolakan mengubah `pending -> rejected`; status terminal tidak dapat diputus ulang.
+Setiap keputusan berhasil/gagal dicatat melalui audit. Replay user tetap melewati verifier dan
+executor READ ONLY. Alur ini adalah review untuk penggunaan ulang SQL Memory; kebijakan chat
+`auto` tetap sesuai keputusan desain, sehingga review admin tidak menahan eksekusi pertama yang
+sudah lolos verifier.
+
+**4. Verifikasi lokal.** Tes regresi mencakup KB load error dan parser error fail-closed, cursor
+fanout cap, guard endpoint admin, approval verifier gagal/sukses, penolakan, dan pemeriksaan bahwa
+review hanya mengirim EXPLAIN ke koneksi tenant. Suite backend penuh dengan core lokal, tenant
+TST_01 lokal, dan dua test migrasi idempotent: **1058 passed, 1 deselected** (hanya parameter
+integrasi TST_02 yang menunjuk host eksternal). `compileall app`, frontend `lint:strict`, `npm test`
+(**20 passed**), dan `npm run build` exit 0. E2E HTTP + browser pada core lokal dan tenant TST_01
+lokal: `hasil analitik 2023` **HTTP 200**, `source=vanna`, `metode=fanout_multi_tab`, tiga
+tab berisi data (servis 12 baris), audit **4488** mencatat **34.281 ms**; uji terukur ulang audit
+**4492** berhasil dalam **32.735 ms**. `bandingkan penjualan 2023 vs 2024` **HTTP 200**, **280 ms**.
+Instrumentasi ulang satu request mengukur retrieval konteks/embedding **17.223 ms**, panggilan
+ByNara **14.635 ms**, dan query+verifikasi tab masing-masing **236 / 478 / 627 ms**. EXPLAIN ANALYZE
+read-only atas tiga SQL dari audit 4488 mencatat execution time **9,7 ms (unit), 170,0 ms
+(servis), 180,1 ms (part)**. Artinya durasi tinggi pada pengukuran ini berada di retrieval/model,
+bukan eksekusi query tenant. Sepasang request berikutnya dalam satu proses: audit **4493** cold
+**30.140 ms** (embedding **17.636 ms**, ByNara **11.725 ms**), lalu audit **4494** warm **15.125 ms**
+(embedding **23 ms**, ByNara **14.295 ms**). Log mengonfirmasi model embedding dimuat dan metadata
+model diperiksa ke Hugging Face saat cold-start; request warm menunjukkan biaya itu hilang setelah
+model resident. Latensi provider tetap sekitar 14 detik per fanout baru. Persetujuan
+pending #343 dibuka di UI, dialog konfirmasi ditampilkan lalu dibatalkan; status tetap `pending`.
+Antrean lokal mengandung 243 pending. Screenshot user: `.playwright-cli/page-2026-09-27T02-05-14-677Z.png`;
+dialog admin: `.playwright-cli/page-2026-09-27T02-13-11-956Z.png`. TST_02 tidak diuji karena
+registrinya menunjuk host eksternal yang tidak dapat dipastikan non-production. Tidak ada migrasi
+diperlukan; tidak ada database production yang disentuh.
+
+### 3c3. SQL Deterministik untuk Hasil Analitik Tahunan 3S (2026-09-28)
+
+**Akar latensi fanout yang tersisa** setelah query servis diperbaiki adalah panggilan ByNara dan
+retrieval konteks untuk tiga SQL pada pertanyaan makro yang punya definisi tetap. Jalur khusus hanya
+aktif untuk frasa `hasil analitik` dengan tepat satu tahun dan domain 3S kanonik. Ia memastikan
+semua tabel serta kolom yang dibutuhkan ada dalam skema efektif; jika tidak, alur kembali ke LLM.
+
+SQL disusun dengan rentang tanggal setengah-terbuka agar filter dapat memakai indeks tanggal.
+Tab servis mengagregasi `srvt_faktur.grandtotal` menurut tanggal faktur, menghitung WO berbeda,
+dan menggabungkan faktur ke WO tanpa tabel detail. Tab part mengagregasi nilai `srvt_wodetail.part`
+setelah join WO dan memakai tanggal WO. Filter batal unit, faktur, dan WO tetap eksplisit; retur
+unit tetap dikecualikan. Ketiga query jalur baru diwajibkan melewati verifier penuh dan executor
+terkurung yang sama dengan SQL buatan LLM.
+
+**Verifikasi lokal:** unit/regresi terkait fanout **77 passed**; tes integrasi DB TST_01 yang
+dipilih **2 passed**. Full backend suite pada core lokal + tenant TST_01 lokal: **1060 passed,
+1 deselected**; satu parameter TST_02 menunjuk host eksternal dan tidak dijalankan. E2E HTTP dengan
+akun tester di localhost: `hasil analitik 2023` **HTTP 200**, `source=vanna`,
+`metode=fanout_multi_tab`, tiga tab masing-masing 12 baris, termasuk `Jasa Servis Bengkel` tanpa
+error; durasi server **1.531 ms**. Jalur analitik tidak memanggil LLM, dijaga test integrasi
+fanout. Regresi `bandingkan penjualan 2023 vs 2024` **HTTP 200**, perbandingan tetap single result,
+**360 ms** (447 ms wall). TST_02 dan production tidak diuji/disentuh; tidak ada commit pada fase ini.
 
 ## 4. Pelajaran teknis & jebakan (baca sebelum menyentuh backend)
 
