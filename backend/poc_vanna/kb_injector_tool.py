@@ -77,10 +77,12 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
         catatan: Optional[list[dict[str, Any]]] = None,
         kecuali_jenis: Optional[set[str]] = None,
+        runtime_items: Optional[list[dict]] = None,
     ) -> None:
         self.maks_item = maks_item
         self.catatan = catatan
         self.kecuali_jenis = kecuali_jenis
+        self.runtime_items = runtime_items
 
     @property
     def name(self) -> str:
@@ -90,10 +92,10 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
     def description(self) -> str:
         return (
             "Ambil aturan bisnis domain, skema tabel resmi, relasi JOIN, larangan, "
-            "dan contoh SQL tervalidasi untuk sebuah pertanyaan. PANGGIL tool ini "
-            "SEBELUM menulis SQL apa pun: tabel di database ini berjumlah 2.387 dengan "
-            "penamaan ERP (untt_*, srvt_*, srvm_*, glbm_*) sehingga menebak nama tabel "
-            "atau kolom hampir selalu salah. Tool ini tidak mengakses database."
+            "untuk sebuah pertanyaan. Gunakan jika konteks awal belum memuat "
+            "definisi, kolom atau hubungan yang diperlukan. Tidak wajib dipanggil "
+            "bila informasi sudah cukup. Jangan menebak mapping. Tool hanya "
+            "membaca metadata cabang yang tersedia, bukan data transaksi."
         )
 
     def get_args_schema(self):  # type: ignore[override]
@@ -102,7 +104,7 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
     async def execute(self, context: ToolContext, args: KBInjectorArgs) -> ToolResult:
         items = kb_context.ambil_kb_relevan(
             args.pertanyaan, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
-        )
+        ) if self.runtime_items is None else self._runtime_retrieve(args.pertanyaan)
         teks = kb_context.susun_teks_kb(items)
         ids = [it["id"] for it in items]
 
@@ -119,8 +121,13 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
             success=True,
             result_for_llm=teks,
             ui_component=None,
-            metadata={"jumlah_item": len(items), "ids": ids, "sumber": "kb_context"},
+            metadata={"jumlah_item": len(items), "ids": ids,
+                      "sumber": "runtime_tenant_kb" if self.runtime_items is not None else "kb_context"},
         )
+
+    def _runtime_retrieve(self, question, *, search_columns=True):
+        from app.services.vanna_context import retrieve_runtime_items
+        return retrieve_runtime_items(self.runtime_items, question, search_columns=search_columns)
 
 
 # ---------------------------------------------------------------------------
@@ -140,11 +147,13 @@ class KBInjectorEnhancer(LlmContextEnhancer):
         catatan: Optional[list[dict[str, Any]]] = None,
         aktif: bool = True,
         kecuali_jenis: Optional[set[str]] = None,
+        runtime_items: Optional[list[dict]] = None,
     ) -> None:
         self.maks_item = maks_item
         self.catatan = catatan
         self.aktif = aktif
         self.kecuali_jenis = kecuali_jenis
+        self.runtime_items = runtime_items
 
     async def enhance_system_prompt(
         self, system_prompt: str, user_message: str, user: User
@@ -154,7 +163,7 @@ class KBInjectorEnhancer(LlmContextEnhancer):
 
         items = kb_context.ambil_kb_relevan(
             user_message, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
-        )
+        ) if self.runtime_items is None else KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(user_message, search_columns=False)
         blok = kb_context.susun_teks_kb(items)
         ids = [it["id"] for it in items]
 
@@ -189,10 +198,11 @@ def pasang_kb_injector(
     catatan: Optional[list[dict[str, Any]]] = None,
     access_groups: Optional[list[str]] = None,
     kecuali_jenis: Optional[set[str]] = None,
+    runtime_items: Optional[list[dict]] = None,
 ) -> KBInjectorTool:
     """Daftarkan `KBInjectorTool` ke registry Vanna lewat API resmi."""
     tool = KBInjectorTool(
-        maks_item=maks_item, catatan=catatan, kecuali_jenis=kecuali_jenis
+        maks_item=maks_item, catatan=catatan, kecuali_jenis=kecuali_jenis, runtime_items=runtime_items
     )
     registry.register_local_tool(tool, access_groups or [])
     return tool
@@ -202,10 +212,11 @@ def buat_enhancer(
     maks_item: int = kb_context.MAKS_ITEM_DEFAULT,
     catatan: Optional[list[dict[str, Any]]] = None,
     kecuali_jenis: Optional[set[str]] = None,
+    runtime_items: Optional[list[dict]] = None,
 ) -> KBInjectorEnhancer:
     """Buat enhancer untuk diteruskan ke `Agent(llm_context_enhancer=...)`."""
     return KBInjectorEnhancer(
-        maks_item=maks_item, catatan=catatan, kecuali_jenis=kecuali_jenis
+        maks_item=maks_item, catatan=catatan, kecuali_jenis=kecuali_jenis, runtime_items=runtime_items
     )
 
 

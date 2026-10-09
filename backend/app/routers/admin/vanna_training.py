@@ -32,6 +32,8 @@ async def admin_vanna_train(
     admin: dict = Depends(require_admin_role)
 ):
     """Latih AI seketika: simpan contoh kueri (question -> SQL) ke pgvector."""
+    if payload.branch_code=='GLOBAL':
+        raise HTTPException(status_code=422,detail='Pilih cabang tenant untuk contoh SQL.')
     core_pool = await get_core_pool()
     try:
         result = await latih_pertanyaan_sql(

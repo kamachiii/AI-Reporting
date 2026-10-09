@@ -12,6 +12,7 @@ import logging
 from urllib.parse import urljoin
 
 import httpx
+from app.services.kb_scope import global_scope_error
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,10 @@ async def sync_dari_vanna(core_pool, vanna_url: str,
                     content = item.get("content", "")
                     question = item.get("question") if kind == "example" else None
                     sql_example = item.get("sql") if kind == "example" else None
+                    if global_scope_error({'kind':kind,'content':content,'sql_example':sql_example,
+                        'branch_code':item.get('branch_code'),'metadata':item.get('metadata')}):
+                        stats['skipped_tenant']=stats.get('skipped_tenant',0)+1
+                        continue
                     
                     metadata = {
                         "tool_name": item.get("tool_name"),

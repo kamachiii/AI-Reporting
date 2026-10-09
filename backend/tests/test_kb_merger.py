@@ -29,6 +29,35 @@ class _StubPool:
 
 
 class TestKbMerger:
+    def test_kb_vanna_tidak_mengirim_larangan_having_yang_usang(self):
+        from poc_vanna.kb_context import KB_SEMUA
+
+        having = next(item for item in KB_SEMUA if item["id"] == "TER-06")
+
+        assert having["jenis"] == "aturan_domain"
+        assert "didukung" in having["isi"].lower()
+        assert "ditolak oleh verifier" not in having["isi"].lower()
+
+    def test_override_kb_gr_bp_lama_yang_mappingnya_belum_terverifikasi(self):
+        global_rows = [
+            {
+                "id": 9657,
+                "kind": "text",
+                "content": "bodypaint false maps to general repair and true maps to BP",
+                "question": None,
+                "sql_example": None,
+            }
+        ]
+        merged = _run(muat_kb_gabungan(_StubPool(rows=global_rows), {}, set()))
+
+        assert any(
+            "pemetaan gr vs bp belum terverifikasi" in item["arti"].lower()
+            and "jangan menyimpulkan kategori" in item["arti"].lower()
+            for item in merged["glossary"]
+        )
+        assert not any("bodypaint false maps to general repair" in item["arti"]
+                       for item in merged["glossary"])
+
     def test_merge_glossary_tenant_menang_jika_konflik(self):
         global_rows = [
             {"kind": "text", "content": "omzet maps to total seluruh penjualan", "question": None, "sql_example": None},

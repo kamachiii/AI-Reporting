@@ -330,7 +330,8 @@ class FakeCorePool:
             conv_id = args[0]
             rows = [dict(m) for m in self.messages
                     if m["conversation_id"] == conv_id]
-            return sorted(rows, key=lambda m: -m["id"])[:50]
+            if len(args)>1 and args[1] is not None:rows=[m for m in rows if m['id']<args[1]]
+            return sorted(rows, key=lambda m: -m["id"])[:51 if 'LIMIT 51' in sql else 50]
         raise AssertionError(f"fetch tak dikenal: {sql[:90]}")
 
     def seed_memory(self, *, q_norm, sql, plan_json=None, status="approved",
@@ -462,27 +463,14 @@ class TestChatQueryTier1:
         # planner menerima ai_config dgn api_key sudah didekripsi
         assert lingkungan.planner_catatan[0]["ai_config"]["api_key"] == "sk-test"
 
-    def test_sukses_menyimpan_memory_pending_dan_audit(self, lingkungan):
+    def test_sukses_tanpa_memory_baru_tetap_menyimpan_audit(self, lingkungan):
         lingkungan.core.seed_config_global()
         resp = _post(lingkungan.client)
         assert resp.status_code == 200
-        mem = lingkungan.core.sql_memory
-        assert len(mem) == 1
-        assert mem[0]["status"] == "pending"
-        assert mem[0]["sumber"] == "tier1"
-        assert mem[0]["fingerprint_tabel"] == "penjualan"
-        assert json.loads(mem[0]["plan_json"])["tables"] == ["penjualan"]
-        # F4: id baris pending yang baru dibuat ikut dalam response
-        assert resp.json()["memory_id"] == mem[0]["id"]
-        # percakapan: 2 pesan (user + assistant)
-        roles = [m["role"] for m in lingkungan.core.messages]
-        assert roles == ["user", "assistant"]
-        # audit sukses
-        audit = lingkungan.core.audit_logs
-        assert len(audit) == 1
-        assert audit[0]["status"] == "success"
-        assert audit[0]["generated_sql"] == resp.json()["sql"]
-        assert audit[0]["user_id"] == 7 and audit[0]["branch_code"] == "JKT_01"
+        assert resp.json()["memory_id"] is None
+        assert lingkungan.core.sql_memory == []
+        assert lingkungan.core.audit_logs[0]["status"] == "success"
+        assert len(lingkungan.core.messages) == 2
 
     def test_tanpa_config_503_teraudit(self, lingkungan):
         resp = _post(lingkungan.client)  # tanpa ai_configs, tanpa memory
@@ -549,88 +537,40 @@ class TestChatQueryTier1:
         assert "belum terhubung" in resp.json()["detail"]
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestChatQueryMemory:
-    def _seed(self, lingkungan, now=NOW_TETAP):
-        composed = compose_sql(RENCANA, SCHEMA_CONFIG_DEALER, now=now)
-        lingkungan.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql=composed["sql"], plan_json=json.dumps(RENCANA))
-        return composed
-
-    def test_memory_hit_tanpa_llm(self, lingkungan):
-        self._seed(lingkungan)
-        resp = _post(lingkungan.client, question="OMZET BULAN INI!!!")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["source"] == "memory"
-        assert data["confidence"] == "A"
-        assert "$1" in data["sql"] or "$2" in data["sql"]
-        # F4: replay tidak membuat entri pending baru -> memory_id null
-        assert data["memory_id"] is None
-        # VERIFIER TETAP JALAN pada SQL tersimpan (bukti: EXPLAIN dipanggil)
-        assert any(c[0] == "fetch" and "EXPLAIN" in c[1]
-                   for c in lingkungan.conn.catatan)
-        # tidak ada resolve_ai_config / planner (ai_configs kosong pun lolos)
-        assert lingkungan.planner_catatan == []
-        # times_used bertambah
-        assert lingkungan.core.sql_memory[0]["times_used"] == 1
-
-    def test_memory_hit_params_dihitung_ulang_dari_now(self, lingkungan):
-        # entri disetujui ~3 bulan lalu; replay hari ini -> jendela waktu baru
-        from datetime import date, timedelta
-        tiga_bulan_lalu = date.today() - timedelta(days=95)
-        composed_lama = self._seed(
-            lingkungan, now=datetime(tiga_bulan_lalu.year,
-                                     tiga_bulan_lalu.month,
-                                     tiga_bulan_lalu.day, 9, 0))
-        resp = _post(lingkungan.client, question="omzet bulan ini")
-        assert resp.status_code == 200
-        data = resp.json()
-        # SQL tetap byte-identik (deterministik terhadap rencana) ...
-        assert data["sql"] == composed_lama["sql"]
-        # ... tetapi params dihitung ULANG: batas bawah = awal bulan berjalan
-        awal_bulan_ini = date.today().replace(day=1)
-        assert data["params"][0] == str(awal_bulan_ini)
-        assert data["params"] != [str(p) for p in composed_lama["params"]]
-
-    def test_memory_hit_komposisi_berubah_tandai_stale(self, lingkungan):
-        composed = compose_sql(RENCANA, SCHEMA_CONFIG_DEALER, now=NOW_TETAP)
-        entri = lingkungan.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql=composed["sql"].replace("LIMIT 200", "LIMIT 200 ") + " ",
-            plan_json=json.dumps(RENCANA))
+    @pytest.mark.parametrize("stored_sql", [
+        "SELECT COUNT(*) FROM penjualan", "SELECT * FROM tabel_hantu", "SELECT pg_sleep(5)",
+        "SELECT SUM(harga_deal) FROM penjualan WHERE tanggal >= '2020-01-01'",
+        "SELECT nama_sales FROM penjualan",
+    ])
+    def test_approved_memory_tidak_mempengaruhi_jawaban_baru(self, lingkungan, stored_sql):
+        entri = lingkungan.core.seed_memory(q_norm=normalisasi_pertanyaan("omzet bulan ini"),
+                                            sql=stored_sql, plan_json=None)
         lingkungan.core.seed_config_global()
         resp = _post(lingkungan.client)
-        # SQL tersimpan tidak cocok komposisi ulang -> stale, jalur tier1
         assert resp.status_code == 200
         assert resp.json()["source"] == "tier1"
-        assert entri["status"] == "stale"
+        assert resp.json()["memory_id"] is None
+        assert lingkungan.planner_catatan
+        assert entri["times_used"] == 0 and entri["status"] == "approved"
+        assert any(c[0] == "fetch" and "EXPLAIN" in c[1] for c in lingkungan.conn.catatan)
+        assert ("transaction", {"readonly": True}) in lingkungan.conn.catatan
 
-    def test_memory_verifier_tolak_422_stale_audit(self, lingkungan):
-        # entri approved berisi tabel yang tidak lagi ada di whitelist
-        lingkungan.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql="SELECT * FROM tabel_hantu LIMIT 10", plan_json=None)
-        entri = lingkungan.core.sql_memory[0]
+    def test_tanpa_config_ai_tidak_fallback_ke_memory(self, lingkungan):
+        lingkungan.core.seed_memory(q_norm=normalisasi_pertanyaan("omzet bulan ini"),
+                                    sql="SELECT COUNT(*) FROM penjualan", plan_json=None)
         resp = _post(lingkungan.client)
-        assert resp.status_code == 422
-        assert resp.json()["detail"]["gate"] == "whitelist"
-        assert entri["status"] == "stale"  # invalidasi otomatis
-        assert lingkungan.core.audit_logs[0]["status"] == "rejected"
+        assert resp.status_code == 503
+        assert lingkungan.core.sql_memory[0]["times_used"] == 0
+        assert lingkungan.core.audit_logs[-1]["status"] == "error"
 
-    def test_memory_hit_dengan_now_tetap_service_level(self, lingkungan):
-        # uji service langsung: now di-inject -> params deterministik
-        composed = self._seed(lingkungan, now=NOW_TETAP)
-        conn_baru = FakeTenantConn(hasil=[(1.0,)])
-        lingkungan.tpm.conn = conn_baru
-        from app.services import chat_pipeline as cp
-        resp = asyncio.run(proses_pertanyaan(
-            lingkungan.core, lingkungan.tpm, PAYLOAD_USER,
-            "omzet bulan ini", "JKT_01", now=NOW_TETAP))
-        assert resp["source"] == "memory"
-        assert [str(p) for p in resp["params"]] == [
-            str(p) for p in composed["params"]]
+    def test_params_tetap_mengikuti_waktu_query_baru(self, lingkungan):
+        lingkungan.core.seed_config_global()
+        composed = compose_sql(RENCANA, SCHEMA_CONFIG_DEALER, now=NOW_TETAP)
+        resp = asyncio.run(proses_pertanyaan(lingkungan.core, lingkungan.tpm,
+            PAYLOAD_USER, "omzet bulan ini", "JKT_01", now=NOW_TETAP))
+        assert resp["source"] == "tier1"
+        assert [str(p) for p in resp["params"]] == [str(p) for p in composed["params"]]
 
 
 @pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
@@ -678,22 +618,16 @@ class TestSkemaEfektifTenant:
         assert catatan["tables_effective"] == 3
         assert catatan["plan"]["tables"] == ["penjualan"]
 
-    def test_verify_hanya_menerima_tabel_allowlist(self, lingkungan):
-        # SQL memory approved merujuk tabel skema penuh di LUAR allowlist ->
-        # whitelist verifier otomatis menyempit (tanpa perubahan verifier) ->
-        # verdict tolak -> 422 + invalidasi stale
-        lingkungan.core.tenant["knowledge_base"] = json.dumps(
-            {"tabel_diizinkan": ["penjualan", "kendaraan", "pelanggan"]})
-        lingkungan.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql="SELECT COUNT(*) FROM service_records LIMIT 10", plan_json=None)
-        entri = lingkungan.core.sql_memory[0]
+    def test_verify_hanya_menerima_tabel_allowlist(self, lingkungan, monkeypatch):
+        from app.services import chat_pipeline
+        lingkungan.core.tenant["knowledge_base"] = json.dumps({'tabel_diizinkan': ['penjualan', 'kendaraan', 'pelanggan']})
+        lingkungan.core.seed_config_global()
+        monkeypatch.setattr(chat_pipeline, "compose_sql", lambda *a, **k:
+                            {"sql": 'SELECT COUNT(*) FROM service_records LIMIT 10', "params": []})
         resp = _post(lingkungan.client)
         assert resp.status_code == 422
-        detail = resp.json()["detail"]
-        assert detail["gate"] == "whitelist"
-        assert "service_records" in detail["reason"]
-        assert entri["status"] == "stale"
+        assert resp.json()["detail"]["gate"] == "whitelist"
+        assert 'service_records' in resp.json()["detail"]["reason"]
         assert lingkungan.core.audit_logs[0]["status"] == "rejected"
 
     def test_tabel_dilarang_menang_atas_diizinkan(self, lingkungan):
@@ -739,22 +673,16 @@ class TestSkemaEfektifTenant:
         catatan = json.loads(lingkungan.core.audit_logs[0]["ai_json_filter"])
         assert catatan["tables_effective"] == 5  # tabel tidak ikut terbuang
 
-    def test_kolom_dikecualikan_ditolak_verifier(self, lingkungan):
-        # SQL memory approved memakai kolom yang sudah dikecualikan -> skema
-        # efektif yang sama dipakai verifier -> whitelist menolak (tanpa
-        # perubahan verifier) -> 422 + invalidasi stale
-        lingkungan.core.tenant["knowledge_base"] = json.dumps(
-            {"kolom_dikecualikan": ["penjualan.nama_sales"]})
-        lingkungan.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql="SELECT nama_sales FROM penjualan LIMIT 10", plan_json=None)
-        entri = lingkungan.core.sql_memory[0]
+    def test_kolom_dikecualikan_ditolak_verifier(self, lingkungan, monkeypatch):
+        from app.services import chat_pipeline
+        lingkungan.core.tenant["knowledge_base"] = json.dumps({'kolom_dikecualikan': ['penjualan.nama_sales']})
+        lingkungan.core.seed_config_global()
+        monkeypatch.setattr(chat_pipeline, "compose_sql", lambda *a, **k:
+                            {"sql": 'SELECT nama_sales FROM penjualan LIMIT 10', "params": []})
         resp = _post(lingkungan.client)
         assert resp.status_code == 422
-        detail = resp.json()["detail"]
-        assert detail["gate"] == "whitelist"
-        assert "nama_sales" in detail["reason"]
-        assert entri["status"] == "stale"
+        assert resp.json()["detail"]["gate"] == "whitelist"
+        assert 'nama_sales' in resp.json()["detail"]["reason"]
         assert lingkungan.core.audit_logs[0]["status"] == "rejected"
 
     def test_allowlist_nama_tak_ada_diabaikan_dengan_catatan(self, lingkungan):
@@ -870,25 +798,12 @@ class TestKeputusanMemory:
                            json={"branch_code": branch,
                                  "memory_id": memory_id})
 
-    def test_confirm_id_dari_response_query(self, lingkungan):
-        # Alur UI nyata: /chat/query tier1 -> memory_id -> tombol "benar"
+    def test_jawaban_baru_tidak_menawarkan_konfirmasi_memory(self, lingkungan):
         lingkungan.core.seed_config_global()
         resp = _post(lingkungan.client)
         assert resp.status_code == 200
-        memory_id = resp.json()["memory_id"]
-        assert isinstance(memory_id, int)
-
-        resp2 = self._keputusan(lingkungan.client, "confirm", memory_id)
-        assert resp2.status_code == 200
-        assert resp2.json() == {"ok": True, "status": "approved"}
-        assert lingkungan.core.sql_memory[0]["status"] == "approved"
-        # audit: query sukses + confirm sukses
-        statuses = [a["status"] for a in lingkungan.core.audit_logs]
-        assert statuses == ["success", "success"]
-        assert "confirm-memory" in lingkungan.core.audit_logs[1]["prompt_text"]
-        # SQL tersimpan tidak berubah oleh confirm (hanya status dinaikkan)
-        assert lingkungan.core.audit_logs[1]["generated_sql"] == \
-            lingkungan.core.audit_logs[0]["generated_sql"]
+        assert resp.json()["memory_id"] is None
+        assert lingkungan.core.sql_memory == []
 
     def test_confirm_pending_langsung_sukses(self, lingkungan):
         entri = lingkungan.core.seed_memory(
@@ -1074,6 +989,25 @@ class TestRateLimitDanHistory:
         assert resp_clear.status_code == 200
         resp_empty = lingkungan.client.get("/chat/conversations", params={"branch_code": "JKT_01"})
         assert len(resp_empty.json()) == 0
+
+
+def test_conversation_pagination_returns_all_messages_once_and_preserves_ownership(lingkungan):
+    now=datetime.now()
+    lingkungan.core.conversations.append({'id':101,'user_id':7,'branch_code':'JKT_01','title':'Long history','created_at':now,'updated_at':now})
+    lingkungan.core.messages.extend({'id':i,'conversation_id':101,'role':'user','content':f'Pesan {i}','created_at':now} for i in range(1,131))
+    pages=[];before=None
+    while True:
+        r=lingkungan.client.get('/chat/conversations/101',params={'before_id':before} if before else {})
+        assert r.status_code==200
+        b=r.json();ids=[m['id'] for m in b['messages']]
+        assert ids==sorted(ids) and len(ids)<=50
+        pages=ids+pages
+        if not b['has_more']:break
+        before=b['next_before_id']
+    assert pages==list(range(1,131))
+    assert lingkungan.client.get('/chat/conversations/101',params={'before_id':0}).status_code==422
+    lingkungan.core.conversations[0]['user_id']=8
+    assert lingkungan.client.get('/chat/conversations/101').status_code==404
 
 
 @pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")

@@ -37,3 +37,10 @@ backup_*/
 frontend/qa-toolbar.png
 frontend/test-results/
 frontend/playwright-report/
+
+# Artefak lokal pengujian dan worktree agent, bukan sumber aplikasi.
+output/
+backend/output/
+.playwright-cli/
+frontend/.playwright-cli/
+.claude/

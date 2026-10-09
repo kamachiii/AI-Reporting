@@ -18,7 +18,7 @@ permintaan "test Vanna tanpa verifier", melainkan sisi A dari perbandingan.
 SQL TIDAK dieksekusi manual oleh kami (hanya oleh Vanna sendiri di clone).
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\02a_generate_verifier.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\02a_generate_verifier.py
 """
 from __future__ import annotations
 

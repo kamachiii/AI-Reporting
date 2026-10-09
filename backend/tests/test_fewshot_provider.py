@@ -32,30 +32,10 @@ class _StubPool:
 
 
 class TestFewshotProvider:
-    def test_ambil_fewshot_memory(self):
-        async def fake_fetch(sql, *args):
-            assert "WHERE tenant_id = $1 AND status = 'approved'" in sql
-            return [
-                {
-                    "pertanyaan_ternormalisasi": "omzet bulan ini",
-                    "plan_json": json.dumps({"tables": ["penjualan"]}),
-                    "sql": "SELECT SUM(harga_deal) FROM penjualan",
-                    "sumber": "tier1"
-                },
-                {
-                    "pertanyaan_ternormalisasi": "total unit",
-                    "plan_json": {"tables": ["kendaraan"]},  # dict langsung
-                    "sql": "SELECT COUNT(*) FROM kendaraan",
-                    "sumber": "tier1"
-                }
-            ]
-
-        pool = _StubPool(fetch_fn=fake_fetch)
-        res = _run(ambil_fewshot_memory(pool, tenant_id=1, limit=3))
-        assert len(res) == 2
-        assert res[0]["pertanyaan"] == "omzet bulan ini"
-        assert res[0]["plan_json"] == {"tables": ["penjualan"]}
-        assert res[1]["plan_json"] == {"tables": ["kendaraan"]}
+    def test_sql_memory_tidak_dibaca_untuk_fewshot(self):
+        async def forbidden_fetch(*args):
+            raise AssertionError("SQL Memory tidak boleh diakses")
+        assert _run(ambil_fewshot_memory(_StubPool(forbidden_fetch), 1)) == []
 
     def test_ambil_fewshot_global(self):
         async def fake_fetch(sql, *args):
@@ -69,49 +49,22 @@ class TestFewshotProvider:
 
         pool = _StubPool(fetch_fn=fake_fetch)
         res = _run(ambil_fewshot_global(pool, limit=2))
-        assert len(res) == 1
-        assert res[0]["pertanyaan"] == "penjualan 2026"
-        assert res[0]["sql"] == "SELECT * FROM untt_penjualan WHERE thn = '2026'"
+        assert res == []  # Global no longer carries physical SQL examples.
 
-    def test_ambil_fewshot_gabungan_prioritas_memory(self):
+    def test_fewshot_hanya_dari_kb_tenant_yang_diminta(self):
+        calls = []
         async def fake_fetch(sql, *args):
-            if "sql_memory" in sql:
-                limit = args[1] if len(args) > 1 else 3
-                return [
-                    {
-                        "pertanyaan_ternormalisasi": "q1 memory",
-                        "plan_json": None,
-                        "sql": "SELECT 1",
-                        "sumber": "tier1"
-                    },
-                    {
-                        "pertanyaan_ternormalisasi": "q2 memory",
-                        "plan_json": None,
-                        "sql": "SELECT 2",
-                        "sumber": "tier1"
-                    }
-                ][:limit]
-            elif "global_knowledge_base" in sql:
-                limit = args[0] if len(args) > 0 else 2
-                return [
-                    {
-                        "question": "q3 global",
-                        "sql_example": "SELECT 3"
-                    },
-                    {
-                        "question": "q4 global",
-                        "sql_example": "SELECT 4"
-                    }
-                ][:limit]
-            return []
-
-        pool = _StubPool(fetch_fn=fake_fetch)
-        # Total limit 3: 2 dari memory (max 3), 1 dari global
-        res = _run(ambil_fewshot(pool, tenant_id=1, max_total=3))
-        assert len(res) == 3
-        assert res[0]["pertanyaan"] == "q1 memory"
-        assert res[1]["pertanyaan"] == "q2 memory"
-        assert res[2]["pertanyaan"] == "q3 global"
+            calls.append(sql)
+            assert "sql_memory" not in sql
+            assert 'FROM tenants' in sql and args==(1,)
+            return [{'branch_code':'TST_01','knowledge_base':{'knowledge_items':[
+                {'kind':'example','question':'q tenant','sql_example':'SELECT COUNT(*) FROM penjualan',
+                 'metadata':{'branch_code':'TST_01'}},
+                {'kind':'example','question':'q other','sql_example':'SELECT COUNT(*) FROM penjualan',
+                 'metadata':{'branch_code':'TST_03'}}]}}]
+        result = _run(ambil_fewshot(_StubPool(fake_fetch), tenant_id=1, max_total=3))
+        assert result == [{"pertanyaan": "q tenant", "sql": "SELECT COUNT(*) FROM penjualan"}]
+        assert calls
 
     def test_error_handling_graceful(self):
         async def failing_fetch(sql, *args):

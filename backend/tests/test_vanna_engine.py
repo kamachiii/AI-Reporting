@@ -8,6 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from app.services.vanna_engine import (
     ekstrak_sql,
     susun_prompt_vanna,
+    _alasan_grain_tidak_cocok,
+    _grain_diminta_pertanyaan,
+    susun_prompt_perbaikan,
     _deteksi_kueri_komparasi_periode,
     _format_ringkasan_otomatis,
     _format_rupiah_human,
@@ -124,6 +127,54 @@ def test_susun_prompt_vanna():
     assert "You are a Postgres expert" in p
     assert "Table untt_pembelian" in p
     assert "berapa pembelian?" in p
+    assert "Match the result grain to the user's request" in p
+    assert "do NOT collapse it into a single COUNT/SUM" in p
+    assert "For a report over one named year" in p
+    assert "do not merge every january across different years" in p.lower()
+
+
+def test_grain_kueri_mengikuti_rincian_yang_diminta_dan_menolak_total_keliru():
+    sql_total = (
+        "SELECT COUNT(*) AS jumlah FROM untt_penjualan "
+        "WHERE tanggal >= '2024-01-01' AND tanggal < '2025-01-01'"
+    )
+    sql_bulanan_2024 = (
+        "SELECT EXTRACT(MONTH FROM p.tanggal)::int AS bulan, "
+        "COUNT(*) AS unit_terjual FROM untt_penjualan p "
+        "WHERE p.tanggal >= '2024-01-01' AND p.tanggal < '2025-01-01' "
+        "GROUP BY 1 ORDER BY 1"
+    )
+    sql_bulanan_semua_tahun = (
+        "SELECT DATE_TRUNC('month', p.tanggal)::date AS periode_bulan, "
+        "COUNT(*) AS unit_terjual FROM untt_penjualan p "
+        "GROUP BY 1 ORDER BY 1"
+    )
+    sql_filter_tahun_dalam_or = (
+        "SELECT EXTRACT(MONTH FROM p.tanggal)::int AS bulan, COUNT(*) AS unit_terjual "
+        "FROM untt_penjualan p WHERE p.tanggal >= '2024-01-01' "
+        "OR p.tanggal < '2025-01-01' GROUP BY 1"
+    )
+
+    assert _grain_diminta_pertanyaan("hasil analitik penjualan 2024") == (
+        "annual_monthly", "2024")
+    assert _alasan_grain_tidak_cocok("hasil analitik penjualan 2024", sql_total)
+    assert _alasan_grain_tidak_cocok("hasil analitik penjualan 2024", sql_bulanan_semua_tahun)
+    assert _alasan_grain_tidak_cocok(
+        "hasil analitik penjualan 2024", sql_filter_tahun_dalam_or)
+    assert _alasan_grain_tidak_cocok("tren penjualan per bulan", sql_total)
+    assert _alasan_grain_tidak_cocok(
+        "tren penjualan per bulan", sql_bulanan_semua_tahun) is None
+    assert _alasan_grain_tidak_cocok(
+        "hasil analitik penjualan 2024", sql_bulanan_2024) is None
+    assert _alasan_grain_tidak_cocok(
+        "tren penjualan per bulan 2024", sql_bulanan_2024) is None
+    assert _alasan_grain_tidak_cocok(
+        "berapa total penjualan tahun 2024", sql_total) is None
+    repair = susun_prompt_perbaikan(
+        sql_total,
+        "verifier menolak (gate intent): permintaan laporan memerlukan pengelompokan per bulan",
+    )
+    assert "jangan ubah laporan bulanan menjadi satu angka total" in repair
 
 
 def test_prompt_template_memuat_kontrak():
@@ -209,7 +260,7 @@ async def test_jalankan_mode_vanna_mock():
     fake_tpm = AsyncMock()
     fake_conn = AsyncMock()
     fake_conn.execute = AsyncMock()
-    fake_conn.fetch = AsyncMock(return_value=[{"tahun": 2025, "total": 1000}])
+    fake_conn.fetch = AsyncMock(return_value=[{"model_mobil": "Avanza", "unit_terjual": 5}])
     
     fake_pool_tenant = MagicMock()
     fake_pool_tenant.acquire.return_value = _AsyncContextManager(fake_conn)
@@ -225,11 +276,20 @@ async def test_jalankan_mode_vanna_mock():
              "verdict": {"ok": True, "gate": None, "reason": "lolos",
                          "detail": {"final_sql": "SELECT tahun, total FROM vw_pembelian",
                                     "tabel_direferensikan": ["vw_pembelian"]}},
-             "result": {"columns": ["tahun", "total"], "rows": [[2025, 1000]],
+             "result": {"columns": ["model_mobil", "unit_terjual"],
+                        "rows": [["Avanza", 5]],
                         "row_count": 1, "duration_ms": 5, "truncated": False}}):
         
         async def fake_llm(sys, usr, cfg):
-            return "```sql\nSELECT tahun, total FROM vw_pembelian;\n```"
+            return (
+                "SELECT m.nama AS model_mobil, COUNT(*) AS unit_terjual "
+                "FROM untt_penjualan p "
+                "JOIN untt_datakendaraan d ON p.norangka=d.norangka "
+                "JOIN untm_tipe t ON d.kode_tipe=t.kode "
+                "JOIN untm_model m ON t.kode_model=m.kode "
+                "WHERE p.tanggal >= '2025-01-01' AND p.tanggal < '2026-01-01' "
+                "GROUP BY m.nama;"
+            )
 
         res = await jalankan_mode_vanna(
             fake_core_pool, fake_tpm, user, "tampilkan 5 model mobil terlaris tahun 2025", "TST_01",
@@ -238,7 +298,7 @@ async def test_jalankan_mode_vanna_mock():
 
         assert res["source"] == "vanna"
         assert res["confidence"] == "A"
-        assert "SELECT tahun, total" in res["sql"]
+        assert "AS model_mobil" in res["sql"]
         assert res["row_count"] == 1
 
 
@@ -320,14 +380,11 @@ async def test_jalankan_mode_vanna_memory_replay():
              "result": {"columns": ["tahun", "total"], "rows": [[2025, 2000]],
                         "row_count": 1, "duration_ms": 5, "truncated": False}}), \
          patch("app.services.vanna_engine.muat_kb_gabungan", return_value={"tabel_dilarang": []}):
-        res = await jalankan_mode_vanna(
-            fake_core_pool, fake_tpm, user, "berikan data penjualan 2025 vs 2026", "TST_01"
-        )
-
-        assert res["source"] == "memory"
-        assert res["confidence"] == "A"
-        assert res["memory_id"] == 99
-        assert "untt_penjualan" in res["sql"]
+        from app.services.query_planner import AIConfigError
+        with pytest.raises(AIConfigError):
+            await jalankan_mode_vanna(fake_core_pool, fake_tpm, user,
+                "berikan data penjualan 2025 vs 2026", "TST_01")
+        assert not any("sql_memory" in str(c) for c in fake_core_pool.fetchrow.await_args_list)
 
 
 @pytest.mark.anyio
@@ -355,19 +412,27 @@ async def test_replay_pending_tidak_dipakai():
     user = {"user_id": 1, "username": "testuser"}
     with patch("app.services.vanna_engine.resolve_tenant", return_value={"tenant_id": 1, "branch_code": "TST_01", "schema_config_json": {"tables": {"untt_penjualan": {"columns": [{"name": "tahun"}, {"name": "total"}]}}}}), \
          patch("app.services.vanna_engine.resolve_ai_config", return_value={"model": "test-model"}), \
-         patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])):
+         patch("app.services.vanna_engine.ambil_konteks_vanna", return_value=("ctx", [])), \
+         patch("app.services.vanna_engine.verify_and_execute", return_value={
+             "verdict": {"ok": True, "gate": None, "reason": "lolos",
+                         "detail": {"final_sql": "SELECT nama_model, COUNT(*) "
+                                                   "FROM untt_penjualan GROUP BY nama_model"}},
+             "result": {"columns": ["nama_model", "unit_terjual"],
+                        "rows": [["Avanza", 5]], "row_count": 1,
+                        "duration_ms": 5, "truncated": False}}):
         async def fake_llm(sys, usr, cfg):
-            return "```sql\nSELECT 1;\n```"
+            return (
+                "SELECT nama_model, COUNT(*) AS unit_terjual "
+                "FROM untt_penjualan "
+                "WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01' "
+                "GROUP BY nama_model;"
+            )
         res = await jalankan_mode_vanna(
             fake_core_pool, fake_tpm, user, "tampilkan 5 model mobil terlaris pending xyz", "TST_01",
             llm_call_fn=fake_llm)
         # Bukan replay memory (tidak ada approved) -> jatuh ke LLM
         assert res["source"] != "memory"
-        # Filter replay wajib approved-only
-        assert any("status = 'approved'" in q for q in queries), \
-            "filter replay harus approved-only (K1a)"
-        assert not any("pending" in q for q in queries if "sql_memory" in q), \
-            "pending tidak boleh masuk filter replay"
+        assert not any("sql_memory" in q for q in queries)
 
 
 @pytest.mark.anyio
@@ -416,7 +481,7 @@ async def test_replay_verdict_gagal_jadi_stale_dan_miss():
         assert res["source"] != "memory", "SQL berbahaya tidak boleh di-replay"
         # stale ditandai
         calls = [str(c) for c in fake_core_pool.execute.await_args_list]
-        assert any("stale" in c for c in calls), "entri berbahaya harus ditandai stale"
+        assert not any("sql_memory" in c for c in calls), "arsip memori tidak boleh mempengaruhi jalur AI"
 
 
 @pytest.mark.anyio
@@ -593,7 +658,12 @@ async def test_single_tanpa_skema_fallback_ast_paritas():
          patch("app.services.vanna_engine.deteksi_topik_eksplisit", return_value=None), \
          patch("app.services.vanna_engine.deteksi_topik_riwayat_percakapan", new=AsyncMock(return_value=None)):
         async def fake_llm(sys, usr, cfg):
-            return "```sql\nSELECT tahun FROM untt_penjualan;\n```"
+            return (
+                "SELECT nama_model, COUNT(*) AS unit_terjual "
+                "FROM untt_penjualan "
+                "WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01' "
+                "GROUP BY nama_model;"
+            )
         res = await jalankan_mode_vanna(
             fake_core_pool, fake_tpm, user, "tampilkan 5 model mobil terlaris tanpa skema xyz", "TST_01",
             llm_call_fn=fake_llm)
@@ -1443,13 +1513,11 @@ def test_deteksi_revenue_dealer():
     assert _deteksi_revenue_dealer("halo") is None
 
 
-def test_builder_revenue_dealer_union_tiga_lini():
+def test_builder_revenue_dealer_tidak_mengasumsikan_sumber_terpisah():
     from app.services.vanna_engine import susun_kueri_revenue_dealer
-    sql = susun_kueri_revenue_dealer("2025")
-    assert sql.count("UNION ALL") == 2
-    assert "'2025-01-01'" in sql and "'2026-01-01'" in sql
-    assert "srvt_wodetail" in sql and "srvt_faktur" in sql
-    # tabel tak lengkap -> None (fail-closed)
+    assert susun_kueri_revenue_dealer("2025") is None
+    assert susun_kueri_revenue_dealer("2024", allowed_tables={
+        "untt_penjualan", "srvt_faktur", "srvt_wo", "srvt_wodetail"}) is None
     assert susun_kueri_revenue_dealer("2025", allowed_tables={"a"}) is None
 
 

@@ -61,6 +61,12 @@ export function pesanErrorChat(error) {
     if (typeof detail === 'string' && detail.includes('Database tenant')) {
       return 'Database cabang sedang tidak tersedia — coba lagi nanti.';
     }
+    if (typeof detail === 'string' && detail.includes('Akses provider AI ditolak')) {
+      return 'Layanan AI menolak akses. Minta admin memeriksa izin akun API.';
+    }
+    if (typeof detail === 'string' && detail.includes('gangguan sementara')) {
+      return detail;
+    }
     return 'AI belum dikonfigurasi — hubungi admin.';
   }
   if (status === 504) return 'Query terlalu lama — persempit pertanyaan.';
@@ -74,4 +80,13 @@ export function pesanErrorChat(error) {
     return typeof detail === 'string' ? detail : 'Cabang belum siap — hubungi administrator.';
   }
   return 'Maaf, terjadi kesalahan saat memproses pertanyaan. Silakan coba lagi.';
+}
+
+export function kategoriErrorChat(error) {
+  const status = error?.response?.status;
+  const detail = error?.response?.data?.detail;
+  if (status === 503 && typeof detail === 'string'
+      && detail.includes('Akses provider AI ditolak')) return 'provider';
+  if (status === 422) return 'verifier';
+  return 'general';
 }

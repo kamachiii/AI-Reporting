@@ -70,6 +70,14 @@ def test_cors_preflight_tetap_berfungsi():
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
+@pytest.mark.parametrize('origin',['http://localhost:5173','http://127.0.0.1:5173'])
+def test_browser_boleh_membaca_nama_file_ekspor(origin):
+    response=TestClient(app).get('/',headers={'Origin':origin})
+    exposed={h.strip().lower() for h in response.headers.get('access-control-expose-headers','').split(',')}
+    assert 'content-disposition' in exposed
+    assert 'authorization' not in exposed and '*' not in exposed
+
+
 def test_susunan_header_murni():
     """_header_untuk() murni: HSTS mengikuti flag, frame_options divalidasi."""
     tanpa = _header_untuk(_Palsu(hsts_enabled=False))

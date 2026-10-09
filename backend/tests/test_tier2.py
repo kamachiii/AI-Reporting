@@ -550,15 +550,12 @@ class TestPipelineTier2:
         assert resp.status_code == 200
         data = resp.json()
         assert data["source"] == "tier1" and data["confidence"] == "B"
-        assert data["memory_id"] is not None
+        assert data["memory_id"] is None
         # compose TIDAK dipanggil ulang di pipeline (sudah selesai di generator)
         assert compose_panggilan == []
         # planner lama TIDAK dipanggil (router satu panggilan LLM)
         assert lingkungan_t2.planner_catatan == []
-        # memory tersimpan dengan plan hasil router (bukan plan planner)
-        mem = lingkungan_t2.core.sql_memory[0]
-        assert mem["sumber"] == "tier1"
-        assert json.loads(mem["plan_json"])["tables"] == ["penjualan"]
+        assert lingkungan_t2.core.sql_memory == []
 
     # ---------------- flag ON: jalur tier 2 -------------------------------
     def test_flag_on_tier2_sukses_response_memory_audit(
@@ -576,13 +573,7 @@ class TestPipelineTier2:
         assert data["confidence"] == "C"
         assert data["attempts"] == 2
         assert "SELECT" in data["sql"]
-        # memory pending baru: sumber tier2, plan {"tier2": true}
-        mem = lingkungan_t2.core.sql_memory
-        assert len(mem) == 1
-        assert mem[0]["status"] == "pending"
-        assert mem[0]["sumber"] == "tier2"
-        assert json.loads(mem[0]["plan_json"]) == {"tier2": True}
-        assert data["memory_id"] == mem[0]["id"]
+        assert lingkungan_t2.core.sql_memory == []
         # audit sukses membawa SQL tier2
         audit = lingkungan_t2.core.audit_logs
         assert len(audit) == 1 and audit[0]["status"] == "success"
@@ -627,7 +618,7 @@ class TestPipelineTier2:
         # fallback berarti planner lama dipakai
         assert lingkungan_t2.planner_catatan == ["omzet bulan ini"]
         # memory tertulis dari jalur tier1 (bukan tier2)
-        assert lingkungan_t2.core.sql_memory[0]["sumber"] == "tier1"
+        assert lingkungan_t2.core.sql_memory == []
         assert lingkungan_t2.core.audit_logs[0]["status"] == "success"
 
     def test_flag_on_keduanya_gagal_502_pesan_gabungan(
@@ -656,22 +647,17 @@ class TestPipelineTier2:
         assert lingkungan_t2.core.audit_logs[0]["status"] == "error"
 
     # ---------------- memory replay tier2 ---------------------------------
-    def test_memory_tier2_tanpa_tanggal_replay_tanpa_generator(
-            self, lingkungan_t2):
-        entri = lingkungan_t2.core.seed_memory(
-            q_norm=normalisasi_pertanyaan("omzet bulan ini"),
-            sql="SELECT COUNT(*) AS c FROM penjualan",
-            plan_json=json.dumps({"tier2": True}), sumber="tier2")
-        resp = self._post(lingkungan_t2.client, question="OMZET BULAN INI!!!")
-        assert resp.status_code == 200
-        data = resp.json()
-        # replay normal seperti tier1: 0 LLM, level A
-        assert data["source"] == "memory" and data["confidence"] == "A"
-        # generator (dan planner) tidak dipanggil — gen spy bawaan melempar
-        # AssertionError bila dipanggil, jadi lolos = bukti tidak dipanggil
-        assert entri["times_used"] == 1
-        assert any(c[0] == "fetch" and "EXPLAIN" in c[1]
-                   for c in lingkungan_t2.conn.catatan)  # verify tetap jalan
+    def test_memory_tier2_tanpa_tanggal_tetap_memanggil_generator(self, lingkungan_t2, monkeypatch):
+        self._pasang_flag(lingkungan_t2, True)
+        lingkungan_t2.core.seed_config_global()
+        entri = lingkungan_t2.core.seed_memory(q_norm=normalisasi_pertanyaan("omzet bulan ini"),
+            sql="SELECT COUNT(*) AS c FROM penjualan", plan_json=json.dumps({"tier2": True}), sumber="tier2")
+        gen = FakeGenerator(hasil={"tier": 2, "sql": SQL_TIER2_VALID, "verdict": {"ok": True}, "attempts": 1})
+        self._pasang_generator(monkeypatch, lingkungan_t2, gen)
+        resp = self._post(lingkungan_t2.client)
+        assert resp.status_code == 200 and resp.json()["source"] == "tier2"
+        assert len(gen.panggilan) == 1
+        assert entri["times_used"] == 0
 
     def test_memory_tier2_dengan_tanggal_miss_regenerate(
             self, lingkungan_t2, monkeypatch):
@@ -694,7 +680,7 @@ class TestPipelineTier2:
         # baris lama TIDAK dihapus, TIDAK di-stale-kan, tidak dihitung dipakai
         assert entri["status"] == "approved"
         assert entri["times_used"] == 0
-        assert len(lingkungan_t2.core.sql_memory) == 2  # lama + baru
+        assert len(lingkungan_t2.core.sql_memory) == 1  # arsip lama tetap utuh
 
     # ---------------- integrasi generator ASLI di pipeline ----------------
     def test_integrasi_generator_asli_tier2_verify_dua_kali(

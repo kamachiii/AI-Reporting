@@ -14,7 +14,7 @@ CATATAN PENTING (temuan arsitektur):
 Guard keras: menolak jalan kalau target bukan DB clone `poc_vanna_tenant`.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\02_generate.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\02_generate.py
 """
 from __future__ import annotations
 

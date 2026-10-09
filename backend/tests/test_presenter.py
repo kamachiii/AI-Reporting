@@ -349,107 +349,45 @@ def _seed_memory(lingkungan, **kwargs):
 
 
 class TestPipelineRingkasan:
-    def test_tier1_response_memuat_ringkasan_saran_tersimpan_memory(
-            self, lingkungan):
+    @pytest.mark.parametrize("old_summary", [None, "Omzet fiktif 999.", "Jawaban lama."])
+    def test_presenter_selalu_menggunakan_hasil_baru(self, lingkungan, old_summary):
+        entri = _seed_memory(lingkungan, ringkasan=old_summary)
         lingkungan.core.seed_config_global()
-        catatan = _pasang_presenter(lingkungan, hasil={
-            "ringkasan": "Omzet Rp850.000.000.", "saran": ["a", "b"],
-            "metode": "llm"})
+        calls = _pasang_presenter(lingkungan, hasil={
+            "ringkasan": "Omzet Rp850.000.000.", "saran": ["a", "b"], "metode": "llm"})
         resp = _post(lingkungan.client)
         assert resp.status_code == 200
         data = resp.json()
         assert data["source"] == "tier1"
         assert data["ringkasan"] == "Omzet Rp850.000.000."
         assert data["saran"] == ["a", "b"]
-        assert data["metode"] == "llm"
-        # presenter menerima ai_config ter-resolve (api_key terdekripsi)
-        assert catatan[0]["ai_config"]["api_key"] == "sk-test"
-        # upsert sql_memory menyertakan ringkasan + saran
-        mem = lingkungan.core.sql_memory
-        assert mem[0]["ringkasan"] == "Omzet Rp850.000.000."
-        assert json.loads(mem[0]["saran"]) == ["a", "b"]
-        # pesan assistant (conversation + history) memuat field F2.5
-        asisten = [m for m in lingkungan.core.messages
-                   if m["role"] == "assistant"][0]
-        pesan = json.loads(asisten["content"])
-        assert pesan["ringkasan"] == "Omzet Rp850.000.000."
-        assert pesan["saran"] == ["a", "b"]
+        assert calls[0]["rows"] == [[850000000.0]]
+        assert entri["ringkasan"] == old_summary and entri["times_used"] == 0
+        assert data["memory_id"] is None
+        stored = json.loads([m for m in lingkungan.core.messages if m["role"] == "assistant"][0]["content"])
+        assert stored["ringkasan"] == data["ringkasan"]
 
-    def test_tier1_rows_1x1_template_asli_tanpa_llm(self, lingkungan):
-        # rows 1x1 numerik -> presenter ASLI memberi template tanpa LLM
+    def test_template_1x1_menggunakan_hasil_baru(self, lingkungan):
         lingkungan.core.seed_config_global()
         resp = _post(lingkungan.client)
         assert resp.status_code == 200
-        data = resp.json()
-        assert data["ringkasan"] == "Hasil: 850000000."  # float integral
-        assert data["metode"] == "template"
-        assert lingkungan.core.sql_memory[0]["ringkasan"] == \
-            "Hasil: 850000000."
+        assert resp.json()["ringkasan"] == "Hasil: 850000000."
+        assert resp.json()["metode"] == "template"
+        assert lingkungan.core.sql_memory == []
 
-    def test_replay_dengan_ringkasan_tersimpan_metode_cache_tanpa_llm(
-            self, lingkungan):
-        _seed_memory(
-            lingkungan, ringkasan="Omzet bulan ini Rp850.000.000.",
-            saran=json.dumps(["omzet minggu ini?", "omzet bulan lalu?"]))
-        # presenter di-patch agar MENYALA bila dipanggil — bukti cache 0 LLM
-        catatan = _pasang_presenter(lingkungan, hasil={
-            "ringkasan": "X", "saran": [], "metode": "llm"})
-        resp = _post(lingkungan.client, question="OMZET BULAN INI!!!")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["source"] == "memory" and data["confidence"] == "A"
-        assert data["metode"] == "cache"
-        assert data["ringkasan"] == "Omzet bulan ini Rp850.000.000."
-        assert data["saran"] == ["omzet minggu ini?", "omzet bulan lalu?"]
-        assert catatan == []            # presenter tidak pernah dipanggil
-        assert lingkungan.planner_catatan == []  # dan planner juga tidak
-        assert lingkungan.core.sql_memory[0]["times_used"] == 1
-
-    def test_replay_tanpa_ringkasan_self_heal_update(self, lingkungan):
-        entri = _seed_memory(lingkungan)  # ringkasan NULL
-        assert entri["ringkasan"] is None
-        lingkungan.core.seed_config_global()  # self-heal butuh ai_config
-        _pasang_presenter(lingkungan, hasil={
-            "ringkasan": "Omzet bulan ini Rp850.000.000.",
-            "saran": ["s1", "s2"], "metode": "template"})
-        resp = _post(lingkungan.client)
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["metode"] == "template"  # metode dari presenter
-        assert data["ringkasan"] == "Omzet bulan ini Rp850.000.000."
-        # kolom di baris memory itu ter-UPDATE (replay berikutnya = cache)
-        assert entri["ringkasan"] == "Omzet bulan ini Rp850.000.000."
-        assert json.loads(entri["saran"]) == ["s1", "s2"]
-
-    def test_replay_self_heal_tanpa_ai_config_tetap_200(self, lingkungan):
-        # ringkasan NULL + tidak ada config AI -> tanpa LLM; rows 1x1 tetap
-        # dapat template asli dari presenter
-        _seed_memory(lingkungan)
-        resp = _post(lingkungan.client)
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["metode"] == "template"
-        assert data["ringkasan"] == "Hasil: 850000000."
-        assert lingkungan.core.sql_memory[0]["ringkasan"] == \
-            "Hasil: 850000000."
-
-    def test_presenter_throw_tier1_200_tanpa_ringkasan(self, lingkungan):
-        lingkungan.core.seed_config_global()
-        _pasang_presenter(lingkungan, error=RuntimeError("LLM meledak"))
-        resp = _post(lingkungan.client)
-        assert resp.status_code == 200  # jawaban tetap sukses
-        data = resp.json()
-        assert data["ringkasan"] is None
-        assert data["saran"] == []
-        assert data["rows"] == [[850000000.0]]  # jawaban data utuh
-        assert lingkungan.core.sql_memory[0]["ringkasan"] is None
-
-    def test_presenter_throw_replay_200_tanpa_ringkasan(self, lingkungan):
-        _seed_memory(lingkungan)
+    @pytest.mark.parametrize("has_memory", [False, True])
+    def test_presenter_error_tidak_mengembalikan_ringkasan_lama(self, lingkungan, has_memory):
+        if has_memory:
+            _seed_memory(lingkungan, ringkasan="Jawaban lama 999.")
         lingkungan.core.seed_config_global()
         _pasang_presenter(lingkungan, error=RuntimeError("LLM meledak"))
         resp = _post(lingkungan.client)
         assert resp.status_code == 200
         data = resp.json()
-        assert data["ringkasan"] is None and data["saran"] == []
-        assert data["source"] == "memory"
+        assert data["source"] == "tier1" and data["ringkasan"] is None
+        assert data["rows"] == [[850000000.0]]
+
+    def test_memory_tidak_menggantikan_config_ai_yang_hilang(self, lingkungan):
+        _seed_memory(lingkungan, ringkasan="Jawaban lama.")
+        resp = _post(lingkungan.client)
+        assert resp.status_code == 503

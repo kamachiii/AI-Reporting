@@ -11,7 +11,62 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { hitungSmartInsights } from '../src/utils/smartInsights.js';
+import { hitungSmartInsights, isKolomUang, isPerbandinganTahunan, parseAngkaLokal } from '../src/utils/smartInsights.js';
+
+test('metadata SQL memilih total pembelian walaupun alias tidak menyebut harga', () => {
+  const result = hitungSmartInsights(['bulan', 'dpp', 'nilai_termasuk_pajak'],
+    [[1, 100, 111], [2, 200, 222]], {
+      dpp: { kind: 'money', label: 'DPP Pembelian', money_priority: 30 },
+      nilai_termasuk_pajak: { kind: 'money', label: 'Nilai Pembelian Termasuk Pajak', money_priority: 100 },
+    });
+  assert.equal(result.metricName, 'Nilai Pembelian Termasuk Pajak');
+  assert.match(result.totalFormatted, /333/);
+});
+
+test('NULL tidak menjadi transaksi nol atau menurunkan rata-rata KPI', () => {
+  const hasil=hitungSmartInsights(['model','total_omzet'],[['A',100],['B',null],['C',0]]);
+  assert.equal(hasil.jumlahData,2);
+  assert.equal(hasil.missingCount,1);
+  assert.equal(hasil.rataRataFormatted,'Rp 50');
+  assert.equal(hasil.isTimeSeries,false);
+  assert.equal(hasil.categoryLabel,'model');
+  assert.equal(hitungSmartInsights(['model','total_omzet'],[['A',null]]).hasInsights,false);
+});
+
+test('KPI bulan angka maupun timestamp menggunakan nama bulan dan tahun yang tepat', () => {
+  assert.equal(hitungSmartInsights(['month','unit_terjual'], [[1,5],[2,10]]).tertinggi.label, 'Februari');
+  assert.equal(hitungSmartInsights(['year','month','unit_terjual'], [[2023,1,5],[2024,1,10]]).tertinggi.label, 'Januari 2024');
+  assert.equal(hitungSmartInsights(['month','total_omzet'], [['2016-08-01T00:00:00',100],['2017-08-01T00:00:00',50]]).tertinggi.label, 'Agustus 2016');
+});
+
+test('label angka yang mengandung spasi tetap membedakan unit dan Rupiah', () => {
+  assert.equal(isKolomUang('unit terjual'), false);
+  assert.equal(isKolomUang('unit_terjual'), false);
+  assert.equal(isKolomUang('total omzet'), true);
+  assert.equal(parseAngkaLokal('1.032'), 1032);
+  assert.equal(parseAngkaLokal('1.032.500,75'), 1032500.75);
+  assert.equal(parseAngkaLokal('7,8'), 7.8);
+});
+
+test('perbandingan dua tahun tidak menampilkan KPI total gabungan lintas tahun', () => {
+  assert.equal(isPerbandinganTahunan(
+    'bandingkan penjualan 2023 vs 2024',
+    ['tahun', 'unit_terjual', 'total_omzet'],
+    [[2023, 1032, 205884000000], [2024, 952, 189924000000]],
+  ), true);
+
+  assert.equal(isPerbandinganTahunan(
+    'bandingkan tren per bulan 2023 vs 2024',
+    ['bulan', 'unit_2023', 'unit_2024'],
+    [[1, 68, 100], [2, 56, 47]],
+  ), true);
+
+  assert.equal(isPerbandinganTahunan(
+    'tren penjualan 2024',
+    ['bulan', 'unit_terjual'],
+    [[1, 68], [2, 56]],
+  ), false);
+});
 
 test('SUB-1: nilai metrik identik/0 tidak diklaim sebagai puncak', () => {
   const hasil = hitungSmartInsights(
@@ -53,4 +108,13 @@ test('SUB-3: 0 -> 0 bukan tren (tetap netral, tanpa crash)', () => {
   const hasil = hitungSmartInsights(['tahun', 'jumlah_wo'], [[2024, 0], [2025, 0]]);
   assert.equal(hasil.trenDariNol, false);
   assert.equal(hasil.deltaPersen, null);
+});
+
+test('servis agregat memilih grand total, bukan hanya komponen jasa', () => {
+  const hasil = hitungSmartInsights(
+    ['jumlah_pkb_wo', 'total_pendapatan_jasa', 'total_sparepart', 'total_bahan', 'grand_total_servis'],
+    [[12398, 2572447584, 43106793000, 64031641000, 109710881584]],
+  );
+  assert.equal(hasil.metricName, 'grand total servis');
+  assert.equal(hasil.totalFormatted, 'Rp 109,71 Miliar');
 });

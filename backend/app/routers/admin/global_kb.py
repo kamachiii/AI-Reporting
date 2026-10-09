@@ -19,6 +19,7 @@ from app.core.database import get_core_pool
 from app.core.security import require_admin_role
 from app.services.vanna_sync import VannaSyncError, sync_dari_vanna
 from app.services.admin_audit import audit_admin
+from app.services.kb_scope import global_scope_error
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Global KB"])
@@ -177,6 +178,8 @@ async def list_global_kb_items(kind: str | None = None,
 async def create_global_kb_item(payload: GlobalKBItemCreate,
                                 user: dict = Depends(require_admin_role)):
     """Buat item KB global baru secara manual."""
+    scope_error=global_scope_error(payload.model_dump())
+    if scope_error:raise HTTPException(status_code=422,detail=scope_error)
     try:
         pool = await get_core_pool()
         external_id = f"manual_{uuid.uuid4().hex[:12]}"
@@ -268,6 +271,9 @@ async def update_global_kb_item(item_id: int,
         new_content = payload.content if payload.content is not None else existing["content"]
         new_question = payload.question if payload.question is not None else existing["question"]
         new_sql = payload.sql_example if payload.sql_example is not None else existing["sql_example"]
+        scope_error=global_scope_error({'kind':new_kind,'content':new_content,'sql_example':new_sql,
+            'metadata':payload.metadata if payload.metadata is not None else existing['metadata']})
+        if scope_error:raise HTTPException(status_code=422,detail=scope_error)
         new_meta = json.dumps(payload.metadata, ensure_ascii=False) if payload.metadata is not None else (
             existing["metadata"] if isinstance(existing["metadata"], str) else (
                 json.dumps(existing["metadata"]) if existing["metadata"] else None

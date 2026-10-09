@@ -63,6 +63,9 @@ class TestQueryVerifier:
         assert verdict["ok"] is True
         assert verdict["gate"] is None
         assert verdict["detail"]["explain"] == {"total_cost": 250.5, "plan_rows": 42}
+        timing = verdict["detail"]["timing_ms"]
+        assert set(timing) == {"offline", "connection_acquire", "explain"}
+        assert all(value >= 0 for value in timing.values())
         # EXPLAIN dijalankan pada SQL final (LIMIT sudah dipaksa)
         assert len(conn.query_dipanggil) == 1
         assert conn.query_dipanggil[0].startswith("EXPLAIN (FORMAT JSON)")

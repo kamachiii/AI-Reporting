@@ -8,6 +8,8 @@
  * 4. Rekomendasi 3 pertanyaan lanjutan kontekstual berbasis domain otomotif
  */
 
+import { isMonthColumn, isYearColumn, periodSortKey, periodLabelForRow } from './periodLabels.js';
+
 const IDENTIFIER_KEYWORDS = [
   'nomor', 'kode', 'id', 'tahun', 'thn', 'year', 'bulan', 'bln',
   'month', 'tgl', 'tanggal', 'date', 'telepon', 'phone', 'telp', 'nik', 'ktp',
@@ -34,6 +36,7 @@ const EKSPLISIT_UANG = [
   'jumlah_nominal', 'jumlah_uang', 'jumlah_biaya', 'jumlah_rupiah', 'jumlah_rp',
   'total_nominal', 'total_biaya', 'total_rupiah', 'total_rp', 'total_nilai',
   'nilai_transaksi', 'hpunit', 'hpdpp', 'hpppn', 'hppbm', 'hp_unit', 'harga_unit', 'harga_per_unit',
+  'grand_total_servis', 'total_sparepart', 'total_bahan',
 ];
 
 function isIdentifierColumn(colName) {
@@ -45,24 +48,59 @@ function isIdentifierColumn(colName) {
 
 function isKolomKuantitas(colName) {
   if (!colName) return false;
-  const col = String(colName).toLowerCase();
+  const col = String(colName).toLowerCase().replace(/[\s-]+/g, '_');
   if (EKSPLISIT_UANG.some((k) => col.includes(k))) return false;
   return KUANTITAS_KEYWORDS.some((k) => col.includes(k));
 }
 
-function isKolomUang(colName) {
+export function isKolomUang(colName) {
   if (!colName) return false;
-  const col = String(colName).toLowerCase();
+  const col = String(colName).toLowerCase().replace(/[\s-]+/g, '_');
   if (EKSPLISIT_UANG.some((k) => col.includes(k))) return true;
   if (KUANTITAS_KEYWORDS.some((k) => col.includes(k))) return false;
   return UANG_KEYWORDS.some((k) => col.includes(k));
 }
 
-function formatAngkaAtauUang(num, colName = '') {
+export function parseAngkaLokal(value) {
+  const text = String(value ?? '').trim();
+  if (/[eE]/.test(text)) return Number(text);
+  if (/^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(text)) {
+    return Number(text.replace(/\./g, '').replace(',', '.'));
+  }
+  return Number(text.replace(',', '.'));
+}
+
+/** Sembunyikan KPI akumulasi yang menjumlahkan dua periode pada laporan komparasi tahunan. */
+export function isPerbandinganTahunan(question, columns = [], rows = []) {
+  if (!/\b(?:bandingkan|perbandingan|dibandingkan|versus|vs\.?)(?:\b|$)/i.test(question || '')) {
+    return false;
+  }
+
+  const tahun = new Set();
+  for (const column of columns || []) {
+    for (const match of String(column).matchAll(/(?<!\d)(20\d{2})(?!\d)/g)) {
+      tahun.add(match[0]);
+    }
+  }
+
+  const yearIndex = (columns || []).findIndex((column) =>
+    /^(?:tahun|year|thn)$/i.test(String(column).trim()),
+  );
+  if (yearIndex >= 0) {
+    for (const row of rows || []) {
+      const value = Array.isArray(row) ? row[yearIndex] : row?.[columns[yearIndex]];
+      if (/^20\d{2}$/.test(String(value ?? '').trim())) tahun.add(String(value).trim());
+    }
+  }
+
+  return tahun.size >= 2;
+}
+
+function formatAngkaAtauUang(num, colName = '', kind = null) {
   if (num === null || num === undefined || Number.isNaN(num)) return '0';
   const isKuantitas = isKolomKuantitas(colName);
   const isId = isIdentifierColumn(colName);
-  const isUang = !isKuantitas && !isId && (isKolomUang(colName) || Math.abs(num) >= 1000000);
+  const isUang = kind === 'money' || (kind !== 'quantity' && !isKuantitas && !isId && (isKolomUang(colName) || Math.abs(num) >= 1000000));
   
   const absNum = Math.abs(num);
 
@@ -89,7 +127,7 @@ function formatAngkaAtauUang(num, colName = '') {
 /**
  * Hitung metrik ringkas matematis dari data tabel (Zero-Token).
  */
-export function hitungSmartInsights(columns, rows) {
+export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMetadata = {}) {
   if (!columns || !rows || rows.length === 0) {
     return { hasInsights: false };
   }
@@ -108,6 +146,18 @@ export function hitungSmartInsights(columns, rows) {
       categoryColName = col;
     }
   });
+
+  // A year alone repeats in monthly comparisons. Use the month and its row year.
+  const monthColumn=c=>isMonthColumn(c) || columnMetadata[c]?.period_unit==='month';
+  const yearColumn=c=>isYearColumn(c) || columnMetadata[c]?.period_unit==='year';
+  const monthIndex = columns.findIndex(monthColumn);
+  if (monthIndex >= 0) {
+    categoryColIdx = monthIndex;
+    categoryColName = columns[monthIndex];
+  } else {
+    const yearIndex=columns.findIndex(yearColumn);
+    if(yearIndex>=0){categoryColIdx=yearIndex;categoryColName=columns[yearIndex];}
+  }
 
   // Prioritas 2: kolom non-numerik pertama
   if (categoryColIdx === -1) {
@@ -130,6 +180,27 @@ export function hitungSmartInsights(columns, rows) {
   // Cari kolom metrik (numerik, bukan kolom kategori)
   let metricColIdx = -1;
   let metricColName = '';
+  const typedMoney = columns
+    .map((column, index) => ({ column, index, info: columnMetadata[column] }))
+    .filter(({ column, index, info }) => info?.kind === 'money'
+      && index !== categoryColIdx && hasNumericValues(index, column))
+    .sort((a, b) => (b.info.money_priority ?? 0) - (a.info.money_priority ?? 0));
+  if (typedMoney.length) {
+    metricColIdx = typedMoney[0].index;
+    metricColName = typedMoney[0].column;
+  }
+  const primaryIndex=columns.findIndex((column,index)=>columnMetadata[column]?.primary && hasNumericValues(index,column));
+  if (primaryIndex>=0) { metricColIdx=primaryIndex;metricColName=columns[primaryIndex]; }
+
+  // Grand total servis sudah mencakup komponen jasa, part, dan bahan.
+  columns.forEach((col, idx) => {
+    if (idx !== categoryColIdx && metricColIdx === -1
+        && String(col).toLowerCase() === 'grand_total_servis'
+        && hasNumericValues(idx, col)) {
+      metricColIdx = idx;
+      metricColName = col;
+    }
+  });
 
   // Prioritas metrik 1: Kolom Uang eksplisit yang memiliki nilai
   columns.forEach((col, idx) => {
@@ -178,7 +249,7 @@ export function hitungSmartInsights(columns, rows) {
   }
 
   // Ekstrak data
-  const parsedData = rows.map((r, i) => {
+  let parsedData = rows.map((r, i) => {
     const rawVal = Array.isArray(r) ? r[metricColIdx] : r?.[metricColName];
     let rawCat = categoryColIdx !== -1
       ? (Array.isArray(r) ? r[categoryColIdx] : r?.[categoryColName])
@@ -186,8 +257,9 @@ export function hitungSmartInsights(columns, rows) {
 
     if (rawCat !== null && rawCat !== undefined && String(rawCat).trim() !== '') {
       const catLower = String(categoryColName || '').toLowerCase();
-      if ((catLower === 'bulan' || catLower.includes('bulan') || catLower === 'bln') && !Number.isNaN(Number(rawCat))) {
-        rawCat = `Bulan ${rawCat}`;
+      const period = periodLabelForRow(columns, r, categoryColIdx,columnMetadata);
+      if (monthColumn(categoryColName) && period !== null) {
+        rawCat = period;
       } else if ((catLower === 'tahun' || catLower.includes('tahun') || catLower === 'thn') && !Number.isNaN(Number(rawCat))) {
         rawCat = `Tahun ${rawCat}`;
       }
@@ -195,20 +267,74 @@ export function hitungSmartInsights(columns, rows) {
       rawCat = `Baris ${i + 1}`;
     }
 
-    let num = Number(rawVal);
-    if (Number.isNaN(num) && typeof rawVal === 'string') {
+    let num = rawVal === null || rawVal === undefined || rawVal === '' ? NaN : Number(rawVal);
+    if (Number.isNaN(num) && typeof rawVal === 'string' && rawVal.trim() !== '') {
       const clean = rawVal.replace(/Rp\.?\s*/i, '').replace(/\./g, '').replace(/,/g, '.').trim();
       const parsedClean = Number(clean);
-      if (!Number.isNaN(parsedClean)) {
+      if (clean !== '' && Number.isFinite(parsedClean)) {
         num = parsedClean;
       }
     }
 
     return {
       label: String(rawCat),
-      value: Number.isNaN(num) ? 0 : num,
+      value: Number.isFinite(num) ? num : null,
     };
-  });
+  }).filter((item) => item.value !== null);
+  const missingCount = rows.length - parsedData.length;
+  if (!parsedData.length) return { hasInsights: false };
+  const measureInfo=columnMetadata[metricColName] || {};
+  const nonadditive=measureInfo.additive===false || ['avg','min','max','ratio','count_distinct'].includes(measureInfo.aggregation);
+  let comparableNonadditive=false;
+  const dateIndex=columns.findIndex(column=>['day','week'].includes(columnMetadata[column]?.period_unit)
+    || /^(?:tanggal|tgl\w*|date|periode_hari|periode_minggu)$/i.test(column)
+       && rows.some(row=>/^\d{4}-\d{2}-\d{2}/.test(String(Array.isArray(row)?row[columns.indexOf(column)]:row?.[column]))));
+  const temporalIndex=dateIndex>=0 ? dateIndex : monthIndex>=0 ? monthIndex : columns.findIndex(yearColumn);
+  let trendFromLabel=null;
+  let trendToLabel=null;
+  let trendEligible=resultMetadata.complete!==false;
+  if (temporalIndex>=0) {
+    const read=(r,index)=>Array.isArray(r)?r[index]:r?.[columns[index]];
+    const yearIndex=columns.findIndex(yearColumn);
+    const periods=new Map();
+    const selectedGroups=new Map();
+    const entityIndices=columns.map((column,index)=>({column,index})).filter(({column,index})=>index!==metricColIdx && index!==temporalIndex
+      && !monthColumn(column) && !yearColumn(column) && columnMetadata[column]?.kind!=='annotation'
+      && !['money','quantity'].includes(columnMetadata[column]?.kind) && rows.some(row=>typeof read(row,index)==='string')).map(({index})=>index);
+    for (const row of rows) {
+      const raw=read(row,temporalIndex), year=yearIndex>=0?read(row,yearIndex):null;
+      const dateMatch=String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const key=dateIndex===temporalIndex && dateMatch ? Number(dateMatch[1]+dateMatch[2]+dateMatch[3])
+        : monthColumn(columns[temporalIndex])?periodSortKey(raw,'month',year):Number(raw);
+      if (key===null || !Number.isFinite(key)) { trendEligible=false;break; }
+      const value=read(row,metricColIdx);
+      if (value===null || value===undefined || value==='' || !Number.isFinite(Number(value))) {trendEligible=false;break;}
+      const group=periods.get(key) || {label:yearColumn(columns[temporalIndex])?`Tahun ${raw}`:periodLabelForRow(columns,row,temporalIndex,columnMetadata) ?? String(raw),value:0,count:0};
+      group.value+=Number(value);group.count+=1;periods.set(key,group);
+      if(entityIndices.length) {
+        const identities=selectedGroups.get(key) || new Set();identities.add(JSON.stringify(entityIndices.map(index=>read(row,index))));selectedGroups.set(key,identities);
+      }
+    }
+    if(resultMetadata.coverage==='selected_groups' && resultMetadata.ranking?.cohort==='per_period' && selectedGroups.size>1) {
+      const sets=[...selectedGroups.values()].map(set=>JSON.stringify([...set].sort()));
+      if(sets.some(set=>set!==sets[0]))trendEligible=false;
+    }
+    const repeated=[...periods.values()].some(p=>p.count>1);
+    comparableNonadditive=nonadditive && !repeated;
+    if (repeated && measureInfo.additive!==true) trendEligible=false;
+    if (repeated && !trendEligible) {
+      const dimensions=columns.map((column,index)=>({column,index})).filter(({column,index})=>index!==metricColIdx
+        && columnMetadata[column]?.kind!=='annotation'
+        && !['money','quantity'].includes(columnMetadata[column]?.kind)
+        && (index===temporalIndex || rows.some(row=>typeof read(row,index)==='string')));
+      parsedData=rows.map(row=>({label:dimensions.map(({index})=>periodLabelForRow(columns,row,index,columnMetadata) ?? String(read(row,index)??'Tidak tersedia')).join(' · '),value:read(row,metricColIdx)}))
+        .filter(item=>item.value!==null && item.value!==undefined && item.value!=='' && Number.isFinite(Number(item.value))).map(item=>({...item,value:Number(item.value)}));
+    }
+    if (trendEligible && (!nonadditive || comparableNonadditive)) {
+      parsedData=[...periods.entries()].sort(([a],[b])=>a-b).map(([,p])=>p);
+      trendFromLabel=parsedData[0]?.label.replace(/^Tahun /,'');trendToLabel=parsedData.at(-1)?.label.replace(/^Tahun /,'');
+    }
+  }
 
   // Urutkan untuk mencari tertinggi dan terendah
   const sorted = [...parsedData].sort((a, b) => b.value - a.value);
@@ -224,9 +350,9 @@ export function hitungSmartInsights(columns, rows) {
   let arahTren = 'sama'; // 'naik' | 'turun' | 'sama'
   let trenDariNol = false; // SUB-3 (MEDIUM-3): nilai awal 0 -> Δ% tak berhingga
 
-  const isTimeSeriesCategory = /tahun|thn|year|bulan|bln|month|periode|semester|kuartal|triwulan|q[1-4]|tgl|tanggal|date/i.test(String(categoryColName || ''));
+  const isTimeSeriesCategory = temporalIndex>=0;
 
-  if (isTimeSeriesCategory && parsedData.length >= 2) {
+  if (isTimeSeriesCategory && parsedData.length >= 2 && missingCount === 0 && trendEligible && (!nonadditive || comparableNonadditive)) {
     const valAwal = parsedData[0].value;
     const valAkhir = parsedData[parsedData.length - 1].value;
 
@@ -254,16 +380,21 @@ export function hitungSmartInsights(columns, rows) {
 
   return {
     hasInsights: true,
-    metricName: metricColName.replace(/_/g, ' '),
-    totalFormatted: formatAngkaAtauUang(total, metricColName),
-    rataRataFormatted: isMultiRow ? formatAngkaAtauUang(rataRata, metricColName) : null,
+    isTimeSeries: isTimeSeriesCategory && trendEligible,
+    categoryLabel: categoryColName.replace(/_/g, ' ') || 'kelompok',
+    missingCount,
+    metricName: columnMetadata[metricColName]?.label || metricColName.replace(/_/g, ' '),
+    totalFormatted: nonadditive || !trendEligible ? null : formatAngkaAtauUang(total, metricColName, columnMetadata[metricColName]?.kind),
+    rataRataFormatted: isMultiRow && !nonadditive && trendEligible ? formatAngkaAtauUang(rataRata, metricColName, columnMetadata[metricColName]?.kind) : null,
+    trendFromLabel,trendToLabel,
+    coverage:resultMetadata.coverage || 'returned_scope',
     tertinggi: isMultiRow && !semuaNilaiSama ? {
       label: tertinggi.label,
-      nilaiFormatted: formatAngkaAtauUang(tertinggi.value, metricColName),
+      nilaiFormatted: formatAngkaAtauUang(tertinggi.value, metricColName, columnMetadata[metricColName]?.kind),
     } : null,
     terendah: isMultiRow && !semuaNilaiSama ? {
       label: terendah.label,
-      nilaiFormatted: formatAngkaAtauUang(terendah.value, metricColName),
+      nilaiFormatted: formatAngkaAtauUang(terendah.value, metricColName, columnMetadata[metricColName]?.kind),
     } : null,
     deltaPersen,
     arahTren,
@@ -271,6 +402,7 @@ export function hitungSmartInsights(columns, rows) {
     semuaNilaiSama,
     semuaNilaiNol,
     jumlahData: parsedData.length,
+    groupLabel: isTimeSeriesCategory && trendEligible ? 'periode' : 'kelompok hasil',
   };
 }
 

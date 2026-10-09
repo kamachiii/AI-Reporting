@@ -100,7 +100,7 @@ def test_create_global_kb_item_sukses(client_admin):
     client, pool = client_admin
     payload = {
         "kind": "text",
-        "content": "Definisi omzet adalah total penjualan kotor.",
+        "content": "Definisi omzet mengikuti sumber dan kebijakan tenant yang dipilih.",
         "metadata": {"sumber": "manual"}
     }
     resp = client.post("/admin/global-kb/items", json=payload)
@@ -123,20 +123,36 @@ def test_create_global_kb_item_field_asing_ditolak_422(client_admin):
     assert resp.status_code == 422
 
 
+def test_physical_sql_and_schema_must_be_saved_to_tenant(client_admin):
+    client,pool=client_admin
+    for payload in [{'kind':'text','content':'Table sales columns: id, amount'},
+                    {'kind':'example','content':'sales','question':'sales','sql_example':'SELECT COUNT(*) FROM sales'}]:
+        response=client.post('/admin/global-kb/items',json=payload)
+        assert response.status_code==422
+    assert pool.items==[]
+
+
+def test_global_edit_cannot_turn_portable_rule_into_schema_mapping(client_admin):
+    client,pool=client_admin
+    created=client.post('/admin/global-kb/items',json={'kind':'text','content':'Gunakan sumber tenant yang sesuai.'})
+    item_id=created.json()['item']['id']
+    response=client.put(f'/admin/global-kb/items/{item_id}',json={'content':'SUM(srvt_faktur.total_jasa)'})
+    assert response.status_code==422
+    assert pool.items[0]['content']=='Gunakan sumber tenant yang sesuai.'
+
+
 def test_get_global_kb_item_detail(client_admin):
     client, pool = client_admin
     # Buat item dulu
     post_resp = client.post("/admin/global-kb/items", json={
-        "kind": "example",
-        "content": "Contoh omzet",
-        "question": "Berapa omzet?",
-        "sql_example": "SELECT SUM(total) FROM penjualan"
+        "kind": "text",
+        "content": "Gunakan definisi tenant untuk menentukan sumber omzet."
     })
     item_id = post_resp.json()["item"]["id"]
 
     resp = client.get(f"/admin/global-kb/items/{item_id}")
     assert resp.status_code == 200
-    assert resp.json()["question"] == "Berapa omzet?"
+    assert resp.json()["content"] == "Gunakan definisi tenant untuk menentukan sumber omzet."
 
     # 404 untuk ID tidak ada
     assert client.get("/admin/global-kb/items/9999").status_code == 404

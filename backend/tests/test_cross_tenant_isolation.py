@@ -72,23 +72,29 @@ class TestSchemaAwareFewshotFilter:
         assert _sql_relevan_dengan_skema(sql_cocok, skema_dealer) is True
         assert _sql_relevan_dengan_skema(sql_asing, skema_dealer) is False
 
-    def test_ambil_fewshot_global_menyaring_tabel_asing(self):
+    def test_ambil_fewshot_tenant_menyaring_tabel_dan_cabang_asing(self):
+        from app.services.fewshot_provider import ambil_fewshot
         class _StubPool:
             async def fetch(self, sql, *args):
-                return [
+                assert 'FROM tenants' in sql and args==(3,)
+                return [{'branch_code':'JKT_01','knowledge_base':{'knowledge_items':[
                     {
+                        'kind':'example','metadata':{'branch_code':'JKT_01'},
                         "question": "pembelian part",
                         "sql_example": "SELECT * FROM untt_pembelian WHERE part_id = 1"
                     },
                     {
+                        'kind':'example','metadata':{'branch_code':'JKT_01'},
                         "question": "penjualan unit",
                         "sql_example": "SELECT * FROM penjualan WHERE harga_deal > 0"
-                    }
-                ]
+                    },
+                    {'kind':'example','metadata':{'branch_code':'TST_03'},'question':'other tenant',
+                     'sql_example':'SELECT COUNT(*) FROM penjualan'}
+                ]}}]
 
         pool = _StubPool()
         # Tenant hanya memiliki tabel 'penjualan'
-        res = _run(ambil_fewshot_global(pool, limit=2, schema_tables={"penjualan"}))
+        res = _run(ambil_fewshot(pool, tenant_id=3, max_total=2, schema_tables={"penjualan"}))
         assert len(res) == 1
         assert res[0]["pertanyaan"] == "penjualan unit"
 

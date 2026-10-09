@@ -324,9 +324,10 @@ async def test_payload_applied_dan_sql_dieksekusi_sudah_difilter():
 
 @pytest.mark.anyio
 async def test_payload_user_requested_include_tidak_dipaksa_filter():
-    """Step 3 end-to-end: permintaan eksplisit user dihormati + didisclose."""
-    sql_llm = ("SELECT EXTRACT(YEAR FROM tanggal)::INT AS tahun, "
-               "COUNT(nomor) AS unit_terjual FROM untt_penjualan "
+    """Permintaan inklusi batal tetap menjaga rincian bulanan laporan."""
+    sql_llm = ("SELECT DATE_TRUNC('month', tanggal)::date AS bulan, "
+               "COUNT(nomor) AS unit_terjual, SUM(hjakhir) AS total_omzet "
+               "FROM untt_penjualan "
                "WHERE EXTRACT(YEAR FROM tanggal) = 2025 GROUP BY 1")
     res, dieksekusi = await _jalankan_vanna(
         "tampilkan penjualan 2025 termasuk yang batal", sql_llm)

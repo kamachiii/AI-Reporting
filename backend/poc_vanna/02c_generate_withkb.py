@@ -33,7 +33,7 @@ Karena itu laporan menyajikan v1 dan v2 berdampingan, bukan menyembunyikan v1.
 Guard keras: menolak jalan kalau target bukan DB clone `poc_vanna_tenant`.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\02c_generate_withkb.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\02c_generate_withkb.py
     # kontrol tanpa KB di harness yang sama:
     $env:POC_PAKAI_KB="0"; ...
 

@@ -20,7 +20,7 @@ Script membuktikan: SQL berbahaya DITOLAK dan TIDAK sampai ke database.
 Guard keras: menolak jalan kalau target bukan DB clone `poc_vanna_tenant`.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\03_verifier_hook.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\03_verifier_hook.py
 """
 from __future__ import annotations
 

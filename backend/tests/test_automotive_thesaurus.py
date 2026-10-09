@@ -88,11 +88,15 @@ async def test_injeksi_thesaurus_ke_pgvector():
     mock_pool = MagicMock()
     mock_pool.execute = AsyncMock()
     mock_pool.fetchrow = AsyncMock(return_value={"id": 999})
+    mock_pool.fetch=AsyncMock(return_value=[{'branch_code':'TST_01','schema_config_json':{}},
+                                          {'branch_code':'TST_03','schema_config_json':{}}])
 
-    with patch("app.services.vanna_pgvector.hitung_embedding", AsyncMock(return_value=[0.1] * 384)):
+    with patch("app.services.vanna_pgvector.hitung_embedding", AsyncMock(return_value=[0.1] * 384)), \
+         patch('app.services.kb_scope.item_applies',return_value=True):
         count = await injeksi_thesaurus_ke_pgvector(mock_pool)
-        assert count == len(AUTOMOTIVE_DOMAIN_RULES)
-        assert mock_pool.fetchrow.call_count == len(AUTOMOTIVE_DOMAIN_RULES)
+        assert count == 2*len(AUTOMOTIVE_DOMAIN_RULES)
+        assert mock_pool.fetchrow.call_count == count
+        assert {c.args[1] for c in mock_pool.fetchrow.call_args_list}=={'TST_01','TST_03'}
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +141,20 @@ def test_aturan_servis_bengkel_pakai_grandtotal_srvt_faktur():
     assert "srvt_faktur" in tabel_servis
 
 
+def test_aturan_rincian_mekanik_memakai_identitas_transaksi_yang_tepat():
+    rules = deteksi_konteks_domain(
+        "laporan jumlah servis per mekanik tahun 2025")
+    service_rule = next(
+        rule for rule in rules if rule["category"] == "servis_bengkel")
+    text = susun_instruksi_domain([service_rule]).lower()
+
+    assert "srvt_fakturdetail.kode_mechanic" in text
+    assert "srvt_fakturdetail.nomor_faktur = srvt_faktur.nomor" in text
+    assert "count(distinct srvt_faktur.nomor_wo)" in text
+    assert "jangan menganggap srvt_wo.nama_foreman" in text
+    assert "srvt_fakturdetail" in service_rule["primary_tables"]
+
+
 def test_kriteria_komparasi_performa_tahunan_pakai_grandtotal_srvt_faktur():
     """Kriteria verdict Q4 (komparasi divisi tahunan) tidak lagi menuntut kolom mati."""
     rules = deteksi_konteks_domain("bandingkan performa tiap divisi dalam tiap tahunnya")
@@ -158,6 +176,21 @@ def test_aturan_revenue_per_faktur_pakai_grandtotal_srvt_faktur():
     teks = susun_instruksi_domain(rules)
     assert "SUM(srvt_faktur.grandtotal) / COUNT(srvt_faktur.nomor)" in teks
     assert KOLOM_MATI not in teks.lower()
+
+
+def test_aturan_gr_bp_tidak_mengarang_mapping_atau_menyebut_detail_sebagai_omzet():
+    rule = next(
+        item for item in AUTOMOTIVE_DOMAIN_RULES
+        if item["category"] == "bengkel_gr_bp_dan_sa"
+    )
+    text = " ".join(rule["guidelines"]).lower()
+
+    assert "belum terverifikasi" in text
+    assert "jangan menafsirkan srvt_wo.jenisservice atau bodypaint" in text
+    assert "nilai komponen detail pekerjaan" in text
+    assert "bukan omzet faktur" in text
+    assert "srvt_faktur.grandtotal" in text
+    assert "bodypaint = false untuk general repair" not in text
 
 
 @pytest.mark.integration

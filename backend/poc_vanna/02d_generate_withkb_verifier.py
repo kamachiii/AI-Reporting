@@ -44,10 +44,11 @@ kebijakan, tetapi karena bug kompatibilitas). POC ini karena itu:
   2. Menjalankan self-test: SQL benar harus LOLOS, information_schema harus
      DITOLAK. Bila self-test gagal, script BERHENTI - hasilnya tidak sah.
 
-Guard keras: menolak jalan kalau target bukan DB clone `poc_vanna_tenant`.
+Guard keras: default hanya menerima clone `poc_vanna_tenant`. Mode pembanding
+eksplisit dapat menerima backup lokal TST_01 `backup_demo_otobitzcloud` saja.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\02d_generate_withkb_verifier.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\02d_generate_withkb_verifier.py
     # kontrol A' (verifier, tanpa KB) di harness yang sama:
     $env:POC_PAKAI_KB="0"; ...
     # lewat launcher (kredensial LLM didekripsi dari ai_configs):
@@ -56,16 +57,33 @@ Jalankan (dari root repo):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import math
 import os
 import re
 import sys
 import time
+import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
 from dotenv import load_dotenv
+from demo_config import (
+    finalisasi_status_dan_jawaban,
+    temperatur_demo,
+    bersihkan_hasil_query_vanna,
+    validasi_target_db,
+    jawaban_agregat_scalar,
+    jawaban_agregat_satu_baris,
+    jawaban_fanout_terverifikasi,
+    jawaban_rincian_bulanan,
+    pilih_ringkasan_final,
+    adalah_teks_hasil_tool,
+    kode_error_provider_akses,
+    kode_error_provider_transien,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = Path(__file__).resolve().parents[1]
@@ -80,9 +98,15 @@ if str(BACKEND) not in sys.path:
 
 import kb_context  # noqa: E402
 import kb_injector_tool as kit  # noqa: E402
+from app.services.result_shape_guard import (  # noqa: E402
+    append_result_shape_instruction,
+    validate_vanna_result_shape,
+)
 
 DB_CLONE_WAJIB = "poc_vanna_tenant"
+DB_MASTER_TST01_WAJIB = "backup_demo_otobitzcloud"
 DB_TERLARANG = {"backup_demo_otobitzcloud", "demo_otobitzcloud"}
+_MASTER_TST01_CACHE: tuple[dict, dict] | None = None
 
 # Versi sqlglot yang dipakai produksi (backend/.venv). Dipakai sebagai rujukan
 # peringatan, BUKAN syarat mutlak - yang menentukan adalah self-test di bawah.
@@ -151,10 +175,17 @@ GROUND_TRUTH = {
 
 
 def muat_konfigurasi_db() -> dict:
-    """Muat .env.poc + tolak target apa pun selain DB clone."""
+    """Muat clone default; akses dataset master hanya melalui mode lokal opt-in."""
     if not ENV_POC.exists():
         sys.exit(f"[FATAL] {ENV_POC} tidak ditemukan.")
     load_dotenv(ENV_POC, override=True)
+
+    target = os.getenv("POC_DATA_TARGET", "clone").strip()
+    if target == "master_tst01_readonly":
+        cfg, _ = ambil_konfigurasi_master_tst01()
+        return cfg
+    if target != "clone":
+        sys.exit("[FATAL] POC_DATA_TARGET tidak dikenal; server dibatalkan.")
 
     cfg = {
         "host": os.getenv("DB_POC_HOST", ""),
@@ -172,11 +203,71 @@ def muat_konfigurasi_db() -> dict:
         sys.exit(
             f"[FATAL] target wajib '{DB_CLONE_WAJIB}', tetapi '{cfg['database']}'."
         )
+    try:
+        validasi_target_db(cfg["database"], cfg["host"], cfg["port"], "clone")
+    except ValueError as e:
+        sys.exit(f"[FATAL] {e}")
     return cfg
+
+
+def ambil_konfigurasi_master_tst01() -> tuple[dict, dict]:
+    """Ambil koneksi TST_01 dari environment launcher dan skema dari core DB."""
+    global _MASTER_TST01_CACHE
+    if _MASTER_TST01_CACHE is not None:
+        return _MASTER_TST01_CACHE
+
+    load_dotenv(ENV_BACKEND, override=False)
+    import psycopg2
+    host = os.getenv("POC_MASTER_TST01_HOST", "")
+    port = int(os.getenv("POC_MASTER_TST01_PORT", "0") or 0)
+    database = os.getenv("POC_MASTER_TST01_DATABASE", "")
+    user = os.getenv("POC_MASTER_TST01_USER", "")
+    password = os.getenv("POC_MASTER_TST01_PASSWORD", "")
+    if database != DB_MASTER_TST01_WAJIB or user != "postgres" or not password:
+        sys.exit("[FATAL] Koneksi TST_01 harus dimuat launcher dan cocok dengan target lokal.")
+    try:
+        validasi_target_db(database, host, int(port), "master_tst01_readonly")
+    except ValueError as e:
+        sys.exit(f"[FATAL] Target master TST_01 ditolak: {e}")
+
+    conn = psycopg2.connect(
+        host=os.getenv("CORE_DB_HOST", "localhost"),
+        port=int(os.getenv("CORE_DB_PORT", "5433")),
+        dbname=os.getenv("CORE_DB_NAME", "ai-dms"),
+        user=os.getenv("CORE_DB_USER", "postgres"),
+        password=os.getenv("CORE_DB_PASSWORD", "postgres"),
+        connect_timeout=5,
+        options="-c default_transaction_read_only=on -c statement_timeout=5000",
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT schema_config_json FROM tenants WHERE branch_code = %s AND is_active",
+                ("TST_01",),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        sys.exit("[FATAL] schema_config_json tenant TST_01 tidak ditemukan di core DB.")
+    schema_config = row[0]
+    cfg = {
+        "host": host,
+        "port": int(port),
+        "database": database,
+        "user": user,
+        "password": password,
+    }
+    if not isinstance(schema_config, dict):
+        schema_config = json.loads(schema_config)
+    _MASTER_TST01_CACHE = (cfg, schema_config)
+    return _MASTER_TST01_CACHE
 
 
 def ambil_schema_config() -> dict:
     """`tenants.schema_config_json` TST_01 dari core DB (dibutuhkan verify_sql)."""
+    if os.getenv("POC_DATA_TARGET", "clone").strip() == "master_tst01_readonly":
+        return ambil_konfigurasi_master_tst01()[1]
     load_dotenv(ENV_BACKEND, override=False)
     import psycopg2
 
@@ -251,6 +342,87 @@ def query_meta(sql: str) -> bool:
     return bool(RE_META.search(sql or ""))
 
 
+def buat_layanan_llm_vanna(**config):
+    """Keep Vanna's provider adapter, requiring its native tool contract.
+
+    An initial answer needs evidence or a structured conversation tool.
+    After verified data exists the Agent may finish normally, with all tools
+    still available for further investigation. Requiring another tool then
+    would repeatedly execute already successful SQL.
+    """
+    from vanna.integrations.openai import OpenAILlmService
+    class LayananToolVanna(OpenAILlmService):
+        def _build_payload(self,request):
+            payload=super()._build_payload(request)
+            if payload.get('tools'):
+                payload['tool_choice']=('auto' if (getattr(request,'metadata',None) or {}).get('verified_result_available') else 'required')
+            # The installed SDK omits LlmRequest.temperature from its payload.
+            # Forward the Agent's configured value rather than provider default.
+            payload['temperature']=request.temperature
+            return payload
+    return LayananToolVanna(**config)
+
+
+def hasil_final_tersedia(rekam,eksekusi):
+    """Only the latest accepted, executed data query permits a final answer."""
+    if not rekam or not eksekusi:
+        return False
+    last=rekam[-1]
+    result=eksekusi[-1]
+    return (last.get('ok') is True and last.get('executed_sql')==result.get('sql')
+            and not last.get('meta') and not result.get('meta')
+            and result.get('sql') in {last.get('sql'),last.get('sql_final_verifier'),last.get('limit_dipaksa')})
+
+
+def catat_hasil_sql(rekam,eksekusi,result):
+    eksekusi.append(result)
+    if rekam:
+        last=rekam[-1]
+        if last.get('ok') is True and result.get('sql') in {last.get('sql'),last.get('sql_final_verifier'),last.get('limit_dipaksa')}:
+            last['executed_sql']=result['sql']
+
+
+def koreksi_argumen_tool_vanna(name,error,previous_result):
+    """Repair native tool argument errors without filling the AI's answer."""
+    if not str(error or '').startswith('Invalid arguments:') or not previous_result:
+        return error
+    tabs={t['id']:t['title'] for t in previous_result['tabs']}
+    if name=='explain_previous_result':
+        return ('Kirim objek JSON lengkap dengan dua field wajib: tab_ids (daftar ID tab dari '
+                +json.dumps(tabs,ensure_ascii=False)+') dan explanation (teks penjelasan 1-2400 karakter). '
+                'Jangan kirim {}. Pilih semua tab yang buktinya disebut, termasuk angka bulan atau total '
+                'dari tab pembanding. Isi explanation berdasarkan bukti hasil sebelumnya, bukan penyebab bisnis yang belum terbukti.')
+    if name=='diagnose_previous_result':
+        return ('Kirim objek JSON lengkap dengan tab_id dari '+json.dumps(tabs,ensure_ascii=False)
+                +' dan sql (query diagnosis dalam cakupan tab itu). Jangan kirim {}.')
+    return error
+
+
+def ringkas_hasil_tool_sql(teks: str) -> str:
+    """Hapus instruksi file/visualisasi yang tool chat ini tidak sediakan."""
+    hasil = re.sub(
+        r"\n?\(Results truncated to 1000 characters\..*?VISUALIZE_DATA CALL\)",
+        "\n[Pratinjau hasil dipotong setelah 1000 karakter.]",
+        teks or "", flags=re.I | re.S,
+    )
+    baris = hasil.splitlines()
+    for indeks, isi in enumerate(baris):
+        if isi.startswith("Results saved to file:"):
+            baris = baris[:indeks]
+            break
+    return "\n".join(baris).strip()
+
+
+class _FilesystemHasilSqlSementara:
+    """RunSqlTool meminta FileSystem untuk menulis CSV, tetapi chat tidak memakainya."""
+
+    async def write_file(self, filename: str, content: str, context,
+                         overwrite: bool = False) -> None:
+        # Hasil query sudah ditangkap RunnerPoolAman untuk response/audit.
+        # Tidak ada visualize_data/read-file tool pada registry chat ini.
+        return None
+
+
 def tabel_dari_sql(sql: str) -> list[str]:
     """Daftar tabel yang direferensikan SQL (sqlglot, dialect postgres)."""
     if not sql:
@@ -273,6 +445,179 @@ def tabel_dari_sql(sql: str) -> list[str]:
         skema = (tb.db or "").lower()
         out.add(f"{skema}.{nama}" if skema else nama)
     return sorted(out)
+
+
+def validasi_kontrak_sql(sql: str, contract: str) -> dict:
+    """Pastikan SQL fanout sesuai maksud servis 20K sebelum EXPLAIN/eksekusi."""
+    if contract.startswith("annual_") and "_monthly_" in contract:
+        nama_kontrak, tahun = contract.rsplit("_", 1)
+        spesifikasi = {
+            "annual_sales_monthly": (
+                {"untt_penjualan"}, {"bulan", "unit_terjual", "total_omzet"}, 1,
+            ),
+            "annual_service_monthly": (
+                {"srvt_wo", "srvt_faktur"},
+                {"bulan", "jumlah_kunjungan_wo", "jumlah_faktur_servis",
+                 "omzet_faktur_servis"}, 2,
+            ),
+            "annual_service_20k_monthly": (
+                {"srvt_wo", "srvt_wodetail"}, {"bulan", "kunjungan_20k"}, 1,
+            ),
+            "annual_parts_monthly": (
+                {"srvt_wo", "srvt_wodetail"},
+                {"bulan", "jumlah_baris_part", "total_nilai_part"}, 1,
+            ),
+        }
+        if nama_kontrak not in spesifikasi or not re.fullmatch(r"20\d{2}", tahun):
+            return {"ok": False, "reason": "kontrak analitik bulanan tidak dikenal"}
+        tabel_wajib, kolom_wajib, jumlah_group = spesifikasi[nama_kontrak]
+        sql_lower = (sql or "").lower()
+        tables = {nama.rsplit(".", 1)[-1] for nama in tabel_dari_sql(sql)}
+        if not tabel_wajib.issubset(tables):
+            return {"ok": False, "reason": "SQL analitik bulanan memakai sumber data yang keliru"}
+        if not re.search(r"\bextract\s*\(\s*month\s+from\b|\bdate_trunc\s*\(\s*'month'", sql_lower):
+            return {"ok": False, "reason": "SQL analitik harus membentuk kolom bulan dari tanggal"}
+        if len(re.findall(r"\bgroup\s+by\b", sql_lower)) < jumlah_group:
+            return {"ok": False, "reason": "SQL analitik harus mengelompokkan setiap sumber per bulan"}
+        if not re.search(rf"\b{tahun}\b", sql_lower):
+            return {"ok": False, "reason": f"SQL analitik harus memfilter tahun {tahun}"}
+        try:
+            import sqlglot
+            tree = sqlglot.parse_one(sql, read="postgres")
+            aliases = {str(expr.alias_or_name).lower() for expr in tree.expressions}
+        except Exception:
+            return {"ok": False, "reason": "SQL analitik bulanan tidak memiliki SELECT yang valid"}
+        from app.services.result_shape_guard import canonical_month_column
+        aliases = {canonical_month_column(alias) for alias in aliases}
+        if not kolom_wajib.issubset(aliases):
+            return {"ok": False, "reason": "Kolom laporan yang belum tersedia: " +
+                    ", ".join(sorted(kolom_wajib - aliases))}
+        if nama_kontrak == "annual_service_monthly":
+            cte_jumlah = {cte.alias_or_name.lower() for cte in tree.find_all(sqlglot.exp.CTE)}
+            if (not {"kunjungan_bulanan", "faktur_bulanan"}.issubset(cte_jumlah)
+                    or not re.search(r"\bfull\s+outer\s+join\b", sql_lower)):
+                return {"ok": False, "reason": "WO dan faktur harus diagregasi per bulan sebelum digabung"}
+        if nama_kontrak == "annual_service_20k_monthly":
+            col_tanggal = r"(?:[a-z_]\w*\s*\.\s*)?tanggal"
+            predikat = [
+                bagian.sql(dialect="postgres").lower()
+                for bagian in _pecah_predikat_and(tree.args.get("where"))
+            ]
+            awal = any(re.search(
+                rf"\b{col_tanggal}\s*>=\s*(?:date\s*)?'?{tahun}-01-01'?\b",
+                bagian,
+            ) for bagian in predikat)
+            akhir = any(re.search(
+                rf"\b{col_tanggal}\s*<\s*(?:date\s*)?'?{int(tahun) + 1}-01-01'?\b",
+                bagian,
+            ) for bagian in predikat)
+            tahun_via_extract = any(re.search(
+                rf"\bextract\s*\(\s*year\s+from\s+{col_tanggal}\s*\)\s*(?:::int\s*)?=\s*{tahun}\b",
+                bagian,
+            ) for bagian in predikat)
+            if not ((awal and akhir) or tahun_via_extract):
+                return {"ok": False, "reason": f"servis 20K harus dibatasi tepat ke tahun {tahun}"}
+            if not re.search(
+                rf"\bextract\s*\(\s*month\s+from\s+{col_tanggal}\s*\)",
+                sql_lower,
+            ):
+                return {"ok": False, "reason": "servis 20K bulanan harus mengelompokkan tanggal WO per bulan"}
+            validasi_20k = validasi_kontrak_sql(sql, "service_20k")
+            if not validasi_20k["ok"]:
+                return validasi_20k
+        return {"ok": True, "reason": None}
+
+    if contract in {"service_20k_monthly", "sales_monthly"}:
+        try:
+            import sqlglot
+            from sqlglot import exp
+            tree = sqlglot.parse_one(sql, read="postgres")
+            aliases = {str(expr.alias_or_name).lower(): expr for expr in tree.expressions}
+        except Exception:
+            return {"ok": False, "reason": "SQL analitik bulanan tidak memiliki SELECT yang valid"}
+
+        sql_lower = (sql or "").lower()
+        tabel_wajib, kolom_wajib, kolom_tanggal = (
+            ({"srvt_wo", "srvt_wodetail"}, {"periode_bulan", "kunjungan_20k"}, "w.tanggal")
+            if contract == "service_20k_monthly"
+            else ({"untt_penjualan"},
+                  {"periode_bulan", "unit_terjual", "total_omzet"}, "p.tanggal")
+        )
+        tables = {nama.rsplit(".", 1)[-1] for nama in tabel_dari_sql(sql)}
+        if not tabel_wajib.issubset(tables):
+            return {"ok": False, "reason": "SQL analitik bulanan memakai sumber data yang keliru"}
+        from app.services.result_shape_guard import canonical_month_column
+        period = next((expr for name, expr in aliases.items()
+                       if canonical_month_column(name) == "bulan"), None)
+        if period is not None:
+            aliases.setdefault("periode_bulan", period)
+        if not kolom_wajib.issubset(aliases):
+            return {"ok": False, "reason": "Kolom laporan yang belum tersedia: " +
+                    ", ".join(sorted(kolom_wajib - aliases.keys()))}
+        pola_periode = (
+            rf"\bdate_trunc\s*\(\s*'month'\s*,\s*{re.escape(kolom_tanggal)}\s*\)"
+        )
+        if not re.search(
+            pola_periode,
+            aliases["periode_bulan"].sql(dialect="postgres").lower(),
+        ):
+            return {"ok": False, "reason": "SQL analitik harus membentuk bulan dari tanggal sumber yang benar"}
+        if not re.search(r"\bgroup\s+by\b", sql_lower):
+            return {"ok": False, "reason": "SQL analitik harus mengelompokkan hasil per bulan"}
+
+        if contract == "service_20k_monthly":
+            validasi_20k = validasi_kontrak_sql(sql, "service_20k")
+            if not validasi_20k["ok"]:
+                return validasi_20k
+        else:
+            if not isinstance(aliases["unit_terjual"].this, exp.Count):
+                return {"ok": False, "reason": "unit_terjual harus dihitung dari jumlah transaksi"}
+            if not isinstance(aliases["total_omzet"].this, exp.Sum):
+                return {"ok": False, "reason": "total_omzet harus dijumlahkan per bulan"}
+        return {"ok": True, "reason": None}
+
+    if contract != "service_20k":
+        return {"ok": False, "reason": "kontrak SQL tidak dikenal"}
+
+    sql_lower = (sql or "").lower()
+    tables = {nama.rsplit(".", 1)[-1] for nama in tabel_dari_sql(sql)}
+    if not {"srvt_wo", "srvt_wodetail"}.issubset(tables):
+        return {"ok": False, "reason": "SQL servis 20K harus memakai srvt_wo dan srvt_wodetail"}
+
+    distinct_wo = re.search(
+        r"\bcount\s*\(\s*distinct\s+(?:[a-z_]\w*\s*\.\s*)?\"?nomor\"?\s*\)",
+        sql_lower,
+    )
+    if not distinct_wo:
+        return {"ok": False, "reason": "servis 20K harus menghitung nomor WO secara distinct"}
+
+    positive_patterns = re.findall(r"\bilike\s+'([^']*)'", sql_lower)
+    if not any(re.search(r"(?<!\d)(?:20\.000|20000|20k)", pattern)
+               for pattern in positive_patterns):
+        return {"ok": False, "reason": "filter tasklist harus mencocokkan servis 20.000 KM"}
+
+    excluded_patterns = set(re.findall(
+        r"\bnot\s+ilike\s+'([^']*)'", sql_lower))
+    required_exclusions = {"%120k%", "%220k%", "%120.000%", "%220.000%"}
+    if not required_exclusions.issubset(excluded_patterns):
+        return {"ok": False, "reason": "filter servis 20K harus mengecualikan paket 120K dan 220K"}
+
+    return {"ok": True, "reason": None}
+
+
+def _pecah_predikat_and(node) -> list:
+    """Kembalikan konjungsi teratas WHERE agar filter tahun tidak lolos via OR."""
+    if node is None:
+        return []
+    try:
+        from sqlglot import exp
+    except Exception:
+        return [node]
+    if isinstance(node, exp.Where):
+        node = node.this
+    if isinstance(node, exp.And):
+        return _pecah_predikat_and(node.this) + _pecah_predikat_and(node.expression)
+    return [node]
 
 
 def pilih_sql_final_dieksekusi(eksekusi: list[dict]) -> str | None:
@@ -311,10 +656,20 @@ def verdict_v2(idx: int, sql: str | None, tabel: list[str]) -> dict:
 
 def _json_aman(x):
     if isinstance(x, Decimal):
+        if not x.is_finite():
+            return str(x)
         return float(x)
+    if isinstance(x,float) and not math.isfinite(x):
+        return str(x)
     if isinstance(x, (date, datetime)):
         return x.isoformat()
     return x
+
+
+def dataframe_records_json(df):
+    """Keep SQL NULL distinct from zero and serialize special numbers safely."""
+    return [{key:_json_aman(value) for key,value in row.items()}
+            for row in df.to_dict("records")]
 
 
 def angka_dari_cuplikan(cuplikan: list[dict]) -> list[float]:
@@ -380,11 +735,21 @@ class PenghubungVerifier:
     di runner eksekusi.
     """
 
-    def __init__(self, cfg_db: dict, schema_config: dict, kb_forbidden=None) -> None:
+    def __init__(self, cfg_db: dict, schema_config: dict, kb_forbidden=None,
+                 tenant_pool=None, sql_contract: str | None = None,
+                 result_shape_question: str | None = None,
+                 allow_implicit_report_monthly: bool = True,
+                 request_spec: dict | None = None) -> None:
         self.cfg_db = cfg_db
         self.schema_config = schema_config
         self.kb_forbidden = kb_forbidden
+        self.tenant_pool = tenant_pool
+        self.sql_contract = sql_contract
+        self.result_shape_question = result_shape_question
+        self.allow_implicit_report_monthly = allow_implicit_report_monthly
+        self.request_spec=request_spec
         self._conn = None
+        self._conn_dari_pool = False
         self.dipanggil = 0
         self.gagal_bridge = 0
 
@@ -398,20 +763,65 @@ class PenghubungVerifier:
             user=self.cfg_db["user"],
             password=self.cfg_db["password"],
             timeout=10,
+            server_settings={
+                "default_transaction_read_only": "on",
+                "statement_timeout": str(STATEMENT_TIMEOUT_MS),
+            },
         )
 
     async def _factory(self):
+        if self.tenant_pool is not None:
+            if self._conn is None:
+                self._conn = await self.tenant_pool.acquire()
+                self._conn_dari_pool = True
+                await self._conn.execute(
+                    f"SET statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'")
+            return self._conn
         if self._conn is None or self._conn.is_closed():
             self._conn = await self._conn_baru()
         return self._conn
 
-    async def verifikasi(self, sql: str) -> dict:
+    async def verifikasi(self, sql: str, max_rows: int = 500, *, diagnostic_tab: dict | None = None) -> dict:
         from app.services.query_verifier import verify_query
 
         self.dipanggil += 1
+        if self.result_shape_question and not query_meta(sql):
+            spec=dict(self.request_spec or {})
+            if diagnostic_tab:
+                spec.update(purpose='diagnostic',resolved_question=diagnostic_tab['scope'])
+            ranking=spec.get('ranking') or {}
+            if ranking.get('count') and len((self.request_spec or {}).get('periods',[]))>1 and not ranking.get('cohort'):
+                return {'ok':False,'gate':'ambiguity','reason':'Periode perbandingan sudah diketahui. Minta klarifikasi spesifik: ranking tipe yang sama dari gabungan periode, atau ranking terpisah setiap periode? Jangan mengubah domain/tahun yang sudah diminta.','detail':{}}
+            from app.services.result_shape_guard import transaction_status_error
+            status_error=transaction_status_error(sql,self.result_shape_question,self.schema_config)
+            if status_error:
+                return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
+            # Reuse the same annual/monthly + explicit-dimension contract,
+            # including year-scope checks.
+            alasan_bentuk = validate_vanna_result_shape(
+                sql, self.result_shape_question,
+                request_spec=spec,
+                allow_implicit_report_monthly=self.allow_implicit_report_monthly)
+            if alasan_bentuk:
+                return {
+                    "ok": False,
+                    "gate": "intent",
+                    "reason": alasan_bentuk,
+                    "detail": {},
+                }
+        if self.sql_contract and not query_meta(sql):
+            kontrak = validasi_kontrak_sql(sql, self.sql_contract)
+            if not kontrak["ok"]:
+                return {
+                    "ok": False,
+                    "gate": "intent",
+                    "reason": kontrak["reason"],
+                    "detail": {},
+                }
         try:
             return await verify_query(
-                sql, self.schema_config, self._factory, kb_forbidden=self.kb_forbidden
+                sql, self.schema_config, self._factory,
+                kb_forbidden=self.kb_forbidden, max_rows=max_rows
             )
         except Exception as e:  # fail-closed: verifier yang error = TOLAK
             self.gagal_bridge += 1
@@ -421,38 +831,214 @@ class PenghubungVerifier:
                 "reason": f"verifier gagal dijalankan: {type(e).__name__}: {str(e)[:200]}",
                 "detail": {},
             }
+        finally:
+            # In the application, return the preflight connection immediately.
+            # The Vanna SQL runner acquires its own tenant-pool connection after
+            # verification, so holding this one for the full Agent lifetime
+            # needlessly doubles peak connections per fanout tab.
+            if self.tenant_pool is not None and self._conn is not None:
+                try:
+                    await self.tenant_pool.release(self._conn)
+                finally:
+                    self._conn = None
+                    self._conn_dari_pool = False
 
     async def tutup(self) -> None:
-        if self._conn is not None and not self._conn.is_closed():
-            await self._conn.close()
+        if self._conn is not None:
+            if self._conn_dari_pool:
+                await self.tenant_pool.release(self._conn)
+            elif not self._conn.is_closed():
+                await self._conn.close()
             self._conn = None
+            self._conn_dari_pool = False
 
 
 # ---------------------------------------------------------------------------
 # Agent
 # ---------------------------------------------------------------------------
+async def panggil_llm_vanna_nonblocking(layanan, request):
+    """Jalankan adapter OpenAI Vanna yang memakai client sinkron di worker thread.
+
+    OpenAILlmService.send_request adalah coroutine, tetapi implementasinya
+    memanggil `chat.completions.create` sinkron. Tanpa pemindahan ini, satu
+    respons provider menahan event loop dan membuat tab fanout lain ikut antre.
+    """
+    return await asyncio.to_thread(
+        asyncio.run, layanan.send_request(request))
+
+
+def catat_penggunaan_token_llm(timing: dict, response) -> None:
+    """Rekam token usage yang dikembalikan provider tanpa menyimpan isi prompt."""
+    usage = getattr(response, "usage", None) or {}
+    if not isinstance(usage, dict):
+        return
+    ringkas = {
+        nama: max(0, int(usage.get(nama) or 0))
+        for nama in ("prompt_tokens", "completion_tokens", "total_tokens")
+    }
+    if not any(ringkas.values()):
+        return
+    for nama, nilai in ringkas.items():
+        timing[f"llm_{nama}"] = timing.get(f"llm_{nama}", 0) + nilai
+    timing.setdefault("llm_per_call_usage", []).append(ringkas)
+
+
 def bangun_agent(
     cfg_db: dict,
     rekam: list[dict],
     eksekusi: list[dict],
     catatan_kb: list[dict],
     penghubung: PenghubungVerifier,
+    timing: dict,
+    *,
+    tenant_pool=None,
+    ai_config: dict | None = None,
+    principal: dict | None = None,
+    kb_tool_enabled: bool = True,
+    intent_question: str | None = None,
+    skip_final_after_verified_sql: bool = False,
+    allow_conversation: bool = False,
+    conversation_records: list[dict] | None = None,
+    previous_result: dict | None = None, current_question: str = "",
+    runtime_kb: list[dict] | None = None,
 ):
     """Agent Vanna 2.0 + KB custom + verifier #1-#5 di transform_args + #6 di runner."""
     from vanna.core.agent.agent import Agent
     from vanna.core.agent.config import AgentConfig
+    from vanna.core.llm.base import LlmService
+    from vanna.core.llm.models import LlmResponse
     from vanna.core.registry import ToolRegistry
-    from vanna.core.tool import ToolRejection
+    from vanna.core.tool import ToolRejection, ToolResult
     from vanna.core.user.models import User
     from vanna.core.user.resolver import UserResolver
     from vanna.integrations.local.agent_memory.in_memory import DemoAgentMemory
     from vanna.integrations.openai import OpenAILlmService
     from vanna.integrations.postgres import PostgresRunner
-    from vanna.tools import LocalFileSystem
     from vanna.tools.run_sql import RunSqlTool
+    from app.services.conversation_intent import (
+        CONVERSATION_ROUTING_INSTRUCTION, build_conversation_tool, unresolved_ranking_metric,
+    )
+    from app.services.previous_result_context import (
+        build_previous_result_tools, diagnostic_scope_error, asks_to_explain_result, can_explain_previous, can_explain_verified_diagnosis, has_known_zero_reference,
+    )
+    conversation_records = conversation_records if conversation_records is not None else []
+
+    def catat_durasi(tahap: str, mulai: float) -> None:
+        durasi_ms = round((time.perf_counter() - mulai) * 1000, 1)
+        timing[f"{tahap}_ms"] += durasi_ms
+        timing[f"{tahap}_calls"] += 1
+        if tahap == "llm":
+            timing["llm_per_call_ms"].append(durasi_ms)
+
+    class LlmTerukur(LlmService):
+        """Delegasikan API Vanna dan ukur waktu tunggu provider per panggilan."""
+
+        def __init__(self, layanan):
+            self.layanan = layanan
+
+        async def send_request(self, request):
+            ada_hasil_tool = any(
+                getattr(message, "role", None) == "tool"
+                for message in (getattr(request, "messages", None) or [])
+            )
+            if (allow_conversation and conversation_records and ada_hasil_tool
+                    and (not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam) or
+                         conversation_records[-1]["kind"] == "result_explanation"
+                         and (can_explain_previous(rekam, eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))):
+                jawaban = conversation_records[-1]["message"]
+                timing["llm_bypassed_calls"] += 1
+                timing["_jawaban_deterministik"] = jawaban
+                return LlmResponse(content=jawaban)
+            jawaban_deterministik = jawaban_agregat_scalar(
+                eksekusi, rekam, ada_hasil_tool
+            )
+            explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
+            if jawaban_deterministik is None and eksekusi and not eksekusi[-1].get("n_baris"):
+                # An executed, verified empty result is evidence. Do not change
+                # its scope by searching other periods just to produce rows.
+                jawaban_deterministik = jawaban_fanout_terverifikasi(eksekusi, rekam, ada_hasil_tool)
+            if jawaban_deterministik is None and eksekusi and intent_question:
+                from app.services.result_shape_guard import unavailable_result_dimensions
+                last_result = eksekusi[-1]
+                if unavailable_result_dimensions(last_result.get("sql", ""), intent_question,
+                        last_result.get("kolom", []), last_result.get("baris", [])):
+                    jawaban_deterministik = jawaban_fanout_terverifikasi(eksekusi, rekam, ada_hasil_tool)
+            if jawaban_deterministik is None:
+                jawaban_deterministik = jawaban_agregat_satu_baris(
+                    eksekusi, rekam, ada_hasil_tool
+                )
+            if jawaban_deterministik is None and intent_question:
+                jawaban_deterministik = jawaban_rincian_bulanan(
+                    eksekusi, rekam, ada_hasil_tool, intent_question
+                )
+            jawaban_fanout = None
+            if jawaban_deterministik is None and skip_final_after_verified_sql:
+                jawaban_fanout = jawaban_fanout_terverifikasi(
+                    eksekusi, rekam, ada_hasil_tool,
+                )
+                jawaban_deterministik = jawaban_fanout
+            if jawaban_deterministik is not None and not explaining:
+                timing["llm_bypassed_calls"] += 1
+                timing["jawaban_deterministik"] = True
+                if skip_final_after_verified_sql and ada_hasil_tool:
+                    timing["final_synthesis_bypassed"] += 1
+                timing["_jawaban_deterministik"] = jawaban_deterministik
+                return LlmResponse(content=jawaban_deterministik)
+            mulai = time.perf_counter()
+            call_trace = {
+                "index": timing["llm_calls"] + 1,
+                "phase": ("initial" if not ada_hasil_tool else "sql_repair"
+                          if rekam and not rekam[-1].get("ok") else "after_tool"),
+                "prior_rejection_gate": (rekam[-1].get("gate")
+                                         if rekam and not rekam[-1].get("ok") else None),
+                'temperature':request.temperature,
+                'max_tokens':request.max_tokens,
+            }
+            try:
+                request=request.model_copy(update={'metadata':{
+                    **request.metadata,
+                    'verified_result_available':hasil_final_tersedia(rekam,eksekusi),
+                }})
+                response = await panggil_llm_vanna_nonblocking(self.layanan, request)
+                catat_penggunaan_token_llm(timing, response)
+                return response
+            except Exception as exc:
+                kode_transien = kode_error_provider_transien(exc)
+                kode_akses = kode_error_provider_akses(exc)
+                if kode_transien is not None:
+                    timing["_provider_unavailable_code"] = kode_transien
+                elif kode_akses is not None:
+                    timing["_provider_access_denied_code"] = kode_akses
+                raise
+            finally:
+                catat_durasi("llm", mulai)
+                call_trace["duration_ms"] = timing["llm_per_call_ms"][-1]
+                timing.setdefault("llm_call_trace", []).append(call_trace)
+
+        async def validate_tools(self, tools):
+            return await self.layanan.validate_tools(tools)
+
+        async def stream_request(self, request):
+            mulai = time.perf_counter()
+            try:
+                async for chunk in self.layanan.stream_request(request):
+                    yield chunk
+            finally:
+                catat_durasi("llm", mulai)
 
     class VerifierRegistry(ToolRegistry):
         """Merekam + MEMVERIFIKASI (gerbang #1-#5). SQL ditolak TIDAK dieksekusi."""
+
+        async def execute(self,tool_call,context):
+            result=await super().execute(tool_call,context)
+            if not result.success:
+                reason=koreksi_argumen_tool_vanna(tool_call.name,result.error,previous_result)
+                result=result.model_copy(update={'error':reason,'result_for_llm':reason})
+                timing.setdefault('tool_rejections',[]).append({
+                    'tool':tool_call.name,'reason':str(reason or '')[:600],
+                    'kind':'arguments' if str(result.error or '').startswith('Kirim objek JSON lengkap') else 'tool',
+                })
+            return result
 
         async def transform_args(self, tool, args, user, context):
             sql = getattr(args, "sql", None)
@@ -466,11 +1052,41 @@ def bangun_agent(
             }
             rekam.append(catatan)
 
+            if allow_conversation and intent_question and unresolved_ranking_metric(intent_question) and not catatan["meta"]:
+                reason = ("Ukuran 'terbaik' belum dipilih oleh pengguna. Jangan menebak jumlah WO. "
+                          "Gunakan respond_to_conversation kind clarification untuk menanyakan ukuran spesifik.")
+                catatan.update({"ok": False, "gate": "ambiguity", "reason": reason})
+                return ToolRejection(reason=reason)
+
             if not PAKAI_VERIFIER:
                 return args
 
-            v = await penghubung.verifikasi(sql)
+            scope_error = None
+            if previous_result and not catatan["meta"]:
+                if tool.name == "diagnose_previous_result":
+                    tab = next((t for t in previous_result["tabs"]
+                                if t["id"] == args.tab_id), None)
+                    scope_error = (diagnostic_scope_error(sql, tab) if tab else
+                                   "Tab diagnosis tidak tersedia dalam percakapan ini.")
+                    if not scope_error and has_known_zero_reference(current_question,previous_result):
+                        scope_error='Jumlah nol/hasil kosong sudah terbukti pada cakupan tab sebelumnya. Gunakan explain_previous_result untuk menjelaskan bukti dan batasnya, bukan query hitungan ulang.'
+                elif asks_to_explain_result(current_question, previous_result):
+                    scope_error = "Gunakan explain_previous_result atau diagnose_previous_result untuk menjelaskan hasil sebelumnya."
+            if scope_error:
+                catatan.update({"ok": False, "gate": "intent", "reason": scope_error})
+                return ToolRejection(reason=scope_error)
+
+            mulai_verifier = time.perf_counter()
+            try:
+                v = await penghubung.verifikasi(sql,diagnostic_tab=tab) if tool.name=='diagnose_previous_result' and previous_result else await penghubung.verifikasi(sql)
+            finally:
+                catat_durasi("verifier", mulai_verifier)
             detail = v.get("detail") or {}
+            tahap_verifier = detail.get("timing_ms") or {}
+            for kunci, tahap in (("verifier_offline_ms", "offline"),
+                                 ("verifier_acquire_ms", "connection_acquire"),
+                                 ("verifier_explain_ms", "explain")):
+                timing[kunci] += float(tahap_verifier.get(tahap) or 0)
             catatan.update({
                 "ok": bool(v.get("ok")),
                 "gate": v.get("gate"),
@@ -503,19 +1119,46 @@ def bangun_agent(
                     "POC safety: hanya pernyataan baca (SELECT) yang diizinkan "
                     "di clone - ini BUKAN verifier, hanya pengaman clone."
                 )
-            df = await super().run_sql(args, context)
+            mulai_sql = time.perf_counter()
+            try:
+                df = await super().run_sql(args, context)
+            finally:
+                catat_durasi("sql", mulai_sql)
+            from app.services.result_shape_guard import service_package_result_error, unrequested_result_limit_error
+            result_error = unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
+                sql, intent_question or '', list(df.columns), dataframe_records_json(df))
+            if result_error:
+                rekam.append({'ok': False, 'sql': sql, 'gate': 'result_completeness',
+                              'reason': result_error, 'meta': False})
+                raise RuntimeError(result_error)
+            nilai_agregat_teks = None
+            if len(df) == 1 and len(df.columns) == 1:
+                try:
+                    import numbers
+
+                    nilai_agregat = df.iloc[0, 0]
+                    if hasattr(nilai_agregat, "item"):
+                        nilai_agregat = nilai_agregat.item()
+                    if (
+                        not isinstance(nilai_agregat, bool)
+                        and isinstance(nilai_agregat, (numbers.Number, Decimal))
+                    ):
+                        nilai_agregat_teks = str(nilai_agregat)
+                except Exception:
+                    nilai_agregat_teks = None
             try:
                 cuplikan = json.loads(
                     json.dumps(df.head(10).to_dict("records"), default=_json_aman)
                 )
             except Exception:
                 cuplikan = []
-            eksekusi.append({
+            catat_hasil_sql(rekam,eksekusi,{
                 "sql": sql,
                 "kolom": [str(c) for c in df.columns],
                 "n_baris": int(len(df)),
                 "cuplikan": cuplikan,
                 "meta": query_meta(sql),
+                "nilai_agregat_teks": nilai_agregat_teks,
             })
             return df
 
@@ -523,9 +1166,17 @@ def bangun_agent(
         """Vanna 2.0 tidak menyediakan resolver non-JWT; POC pakai user tetap."""
 
         async def resolve_user(self, request_context):
-            return User(id="poc-vanna", username="poc-vanna", group_memberships=["user"])
+            metadata = getattr(request_context, "metadata", None) or {}
+            request_id = str(metadata.get("request_id", "shared"))[:64]
+            identity = metadata.get("principal") or {}
+            # LocalFileSystem memakai hash User.id sebagai folder. ID per
+            # request ini sama dengan target cleanup di jalankan_satu.
+            user_id = f"poc-vanna-{request_id}"
+            username = str(identity.get("username") or user_id)
+            return User(id=user_id, username=username, group_memberships=["user"])
 
-    api_key = os.getenv("POC_LLM_API_KEY", "")
+    config_ai = ai_config or {}
+    api_key = config_ai.get("api_key") or os.getenv("POC_LLM_API_KEY", "")
     if not api_key:
         sys.exit(
             "[FATAL] POC_LLM_API_KEY belum diset. Jalankan lewat "
@@ -533,31 +1184,141 @@ def bangun_agent(
             "ai_configs). Jangan tulis key ke file."
         )
 
-    llm = OpenAILlmService(
-        model=os.getenv("POC_LLM_MODEL", "glm-5.3-flash-promo"),
+    llm = buat_layanan_llm_vanna(
+        model=config_ai.get("model") or os.getenv("POC_LLM_MODEL", "glm-5.3-flash-promo"),
         api_key=api_key,
-        base_url=os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),
+        base_url=config_ai.get("base_url") or os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),
     )
+    llm_terukur = LlmTerukur(llm)
 
     DIR_HASIL.mkdir(parents=True, exist_ok=True)
     registry = VerifierRegistry()
-    registry.register_local_tool(
-        RunSqlTool(
-            sql_runner=RunnerAman(**cfg_db, options=OPSI_GATE6, connect_timeout=10),
-            file_system=LocalFileSystem(str(DIR_HASIL)),
-        ),
-        [],
-    )
+    if allow_conversation:
+        registry.register_local_tool(
+            build_conversation_tool(conversation_records, rekam, eksekusi,
+                                    previous_result=previous_result, question=current_question), ["user"])
+    class RunnerPoolAman(PostgresRunner):
+        """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""
+
+        def __init__(self, pool):
+            self.tenant_pool = pool
+
+        async def run_sql(self, args, context):
+            sql = getattr(args, "sql", "") or ""
+            if not RE_READ.match(sql):
+                raise RuntimeError("POC safety: hanya pernyataan baca (SELECT) yang diizinkan.")
+            mulai_sql = time.perf_counter()
+            import pandas as pd
+            try:
+                async with self.tenant_pool.acquire() as conn:
+                    async with conn.transaction(readonly=True):
+                        await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'")
+                        records = await conn.fetch(sql)
+                        columns = list(records[0].keys()) if records else [
+                            attr.name for attr in (await conn.prepare(sql)).get_attributes()]
+            finally:
+                durasi_sql = round((time.perf_counter() - mulai_sql) * 1000, 1)
+                timing["sql_ms"] += durasi_sql
+                timing["sql_calls"] += 1
+            # float inference would turn SQL NULL into NaN, which JSON rejects.
+            df = pd.DataFrame([dict(r) for r in records], columns=columns, dtype=object)
+            from app.services.result_shape_guard import service_package_result_error, unrequested_result_limit_error
+            result_error = unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
+                sql, intent_question or '', list(df.columns), dataframe_records_json(df))
+            if result_error:
+                rekam.append({'ok': False, 'sql': sql, 'gate': 'result_completeness',
+                              'reason': result_error, 'meta': False})
+                raise RuntimeError(result_error)
+            nilai_agregat_teks = None
+            if len(df) == 1 and len(df.columns) == 1:
+                try:
+                    import numbers
+                    nilai_agregat = df.iloc[0, 0]
+                    if hasattr(nilai_agregat, "item"):
+                        nilai_agregat = nilai_agregat.item()
+                    if not isinstance(nilai_agregat, bool) and isinstance(
+                        nilai_agregat, (numbers.Number, Decimal)
+                    ):
+                        nilai_agregat_teks = str(nilai_agregat)
+                except Exception:
+                    nilai_agregat_teks = None
+            try:
+                cuplikan = dataframe_records_json(df.head(10))
+            except Exception:
+                cuplikan = []
+            catat_hasil_sql(rekam,eksekusi,{
+                "sql": sql, "kolom": [str(c) for c in df.columns],
+                "n_baris": int(len(df)), "cuplikan": cuplikan,
+                "baris": dataframe_records_json(df),
+                "meta": query_meta(sql),
+                "nilai_agregat_teks": nilai_agregat_teks,
+            })
+            return df
+
+    class RunSqlToolChat(RunSqlTool):
+        """Pakai SQL tool resmi, tanpa arahan file/visualisasi yang tak tersedia."""
+
+        async def execute(self, context, args):
+            hasil_tool = await super().execute(context, args)
+            if not hasil_tool.success or (hasil_tool.metadata or {}).get("query_type") != "SELECT":
+                return hasil_tool
+            return ToolResult(
+                success=hasil_tool.success,
+                result_for_llm=ringkas_hasil_tool_sql(hasil_tool.result_for_llm),
+                ui_component=hasil_tool.ui_component,
+                error=hasil_tool.error,
+                metadata=hasil_tool.metadata,
+            )
+
+    sql_tool_chat = RunSqlToolChat(
+            sql_runner=(RunnerPoolAman(tenant_pool) if tenant_pool is not None else
+                        RunnerAman(**cfg_db, options=OPSI_GATE6, connect_timeout=10)),
+            file_system=_FilesystemHasilSqlSementara(),
+            custom_tool_description=(
+                "Jalankan SQL baca PostgreSQL yang akan melewati verifier sebelum "
+                "dieksekusi. Hasil tersedia sebagai pratinjau query; gunakan hasil "
+                "tersebut untuk menjawab kebutuhan pengguna."
+            ),
+        )
+    registry.register_local_tool(sql_tool_chat, [])
+    if allow_conversation and previous_result:
+        for tool in build_previous_result_tools(
+                previous_result, current_question, conversation_records, rekam, eksekusi, sql_tool_chat):
+            registry.register_local_tool(tool, ["user"])
 
     enhancer = None
     if PAKAI_KB:
-        # API RESMI #1: custom tool di ToolRegistry.
-        kit.pasang_kb_injector(registry, catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS)
-        # API RESMI #2: enhancer lewat parameter konstruktor Agent.
-        enhancer = kit.buat_enhancer(catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS)
+        # Production gets the complete KB in the Vanna system prompt. Do not
+        # also expose the KB tool there: asking the model to call it first adds
+        # a redundant provider round-trip before SQL generation.
+        if kb_tool_enabled or runtime_kb is not None:
+            kit.pasang_kb_injector(
+                registry, catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS,
+                runtime_items=runtime_kb)
+        # The official Vanna enhancer keeps relevant KB context in the prompt.
+        enhancer = kit.buat_enhancer(catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS,
+                                   runtime_items=runtime_kb)
+
+    if allow_conversation:
+        from vanna.core.enhancer import LlmContextEnhancer
+        kb_enhancer = enhancer
+
+        class ConversationEnhancer(LlmContextEnhancer):
+            async def enhance_system_prompt(self, system_prompt, user_message, user):
+                if kb_enhancer is not None:
+                    system_prompt = await kb_enhancer.enhance_system_prompt(
+                        system_prompt, user_message, user)
+                return system_prompt + "\n\n" + CONVERSATION_ROUTING_INSTRUCTION
+
+            async def enhance_user_messages(self, messages, user):
+                if kb_enhancer is not None:
+                    return await kb_enhancer.enhance_user_messages(messages, user)
+                return messages
+
+        enhancer = ConversationEnhancer()
 
     agent = Agent(
-        llm_service=llm,
+        llm_service=llm_terukur,
         tool_registry=registry,
         user_resolver=ResolverSederhana(),
         agent_memory=DemoAgentMemory(),
@@ -565,27 +1326,74 @@ def bangun_agent(
         config=AgentConfig(
             stream_responses=False,
             max_tool_iterations=int(os.getenv("POC_MAX_ITER", "6")),
-            temperature=0.0,
+            temperature=float(config_ai.get("temperature") if config_ai.get("temperature") is not None
+                              else temperatur_demo()),
         ),
     )
     return agent
 
 
-def buat_request_context(idx: int):
+def buat_request_context(idx: int, request_id: str, principal: dict | None = None):
     from vanna.core.user.request_context import RequestContext
 
-    return RequestContext(remote_addr="127.0.0.1", metadata={"poc": "M10", "no": idx})
+    return RequestContext(
+        remote_addr="127.0.0.1",
+        metadata={"poc": "M10", "no": idx, "request_id": request_id,
+                  "principal": principal or {}},
+    )
 
 
 async def jalankan_satu(
-    cfg_db: dict, pertanyaan: str, idx: int, schema_config: dict
+    cfg_db: dict, pertanyaan: str, idx: int, schema_config: dict, *,
+    tenant_pool=None, ai_config: dict | None = None, principal: dict | None = None,
+    kb_forbidden=None, kb_tool_enabled: bool = True,
+    sql_contract: str | None = None,
+    intent_question: str | None = None,
+    allow_implicit_report_monthly: bool = True,
+    skip_final_after_verified_sql: bool = False,
+    allow_conversation: bool = False,
+    previous_result: dict | None = None, current_question: str = "",
+    runtime_kb: list[dict] | None = None,
+    request_spec: dict | None = None,
 ) -> dict:
     """Satu pertanyaan = satu Agent baru (paritas proses-per-pertanyaan)."""
     rekam: list[dict] = []
     eksekusi: list[dict] = []
     catatan_kb: list[dict] = []
-    penghubung = PenghubungVerifier(cfg_db, schema_config)
-    agent = bangun_agent(cfg_db, rekam, eksekusi, catatan_kb, penghubung)
+    conversation_records: list[dict] = []
+    request_id = uuid.uuid4().hex
+    file_user = hashlib.sha256(f"poc-vanna-{request_id}".encode()).hexdigest()[:16]
+    shape_question = intent_question or pertanyaan
+    penghubung = PenghubungVerifier(cfg_db, schema_config,
+                                    kb_forbidden=kb_forbidden,
+                                    tenant_pool=tenant_pool,
+                                    sql_contract=sql_contract,
+                                    result_shape_question=shape_question,
+                                    allow_implicit_report_monthly=(
+                                        allow_implicit_report_monthly), request_spec=request_spec)
+    batas_iterasi = int(os.getenv("POC_MAX_ITER", "6"))
+    timing = {
+        "llm_ms": 0.0, "llm_calls": 0,
+        "llm_per_call_ms": [],
+        "llm_prompt_tokens": 0, "llm_completion_tokens": 0,
+        "llm_total_tokens": 0, "llm_per_call_usage": [],
+        "llm_bypassed_calls": 0,
+        "final_synthesis_bypassed": 0,
+        "jawaban_deterministik": False,
+        "verifier_ms": 0.0, "verifier_calls": 0,
+        "verifier_offline_ms": 0.0, "verifier_acquire_ms": 0.0,
+        "verifier_explain_ms": 0.0,
+        "sql_ms": 0.0, "sql_calls": 0,
+    }
+    agent = bangun_agent(cfg_db, rekam, eksekusi, catatan_kb, penghubung, timing,
+                         tenant_pool=tenant_pool, ai_config=ai_config,
+                         principal=principal, kb_tool_enabled=kb_tool_enabled,
+                          intent_question=shape_question,
+                          skip_final_after_verified_sql=skip_final_after_verified_sql,
+                          allow_conversation=allow_conversation,
+                          conversation_records=conversation_records,
+                          previous_result=previous_result, current_question=current_question,
+                          runtime_kb=runtime_kb)
 
     teks: list[str] = []
     status = "OK"
@@ -593,8 +1401,11 @@ async def jalankan_satu(
     try:
         async def jalankan():
             async for komponen in agent.send_message(
-                request_context=buat_request_context(idx),
-                message=pertanyaan,
+                request_context=buat_request_context(idx, request_id, principal),
+                message=append_result_shape_instruction(
+                    pertanyaan, shape_question,
+                    request_spec=request_spec,
+                    allow_implicit_report_monthly=allow_implicit_report_monthly),
                 conversation_id=f"poc-m10-q{idx}",
             ):
                 isi = None
@@ -603,17 +1414,38 @@ async def jalankan_satu(
                     isi = sc.text
                 elif getattr(komponen, "content", None):
                     isi = komponen.content
-                if isi:
+                if isi and not adalah_teks_hasil_tool(str(isi)):
                     teks.append(str(isi))
 
         await asyncio.wait_for(jalankan(), timeout=TIMEOUT_DETIK)
+        if timing.get("_provider_access_denied_code"):
+            status = "PROVIDER_ACCESS_DENIED: HTTP " + str(
+                timing["_provider_access_denied_code"])
+        elif timing.get("_provider_unavailable_code"):
+            status = "PROVIDER_UNAVAILABLE: HTTP " + str(
+                timing["_provider_unavailable_code"])
     except asyncio.TimeoutError:
         status = f"TIMEOUT >{TIMEOUT_DETIK}s"
     except Exception as e:
         status = f"ERROR: {type(e).__name__}: {str(e)[:200]}"
+        kode_provider = kode_error_provider_transien(e)
+        if kode_provider is not None:
+            status = f"PROVIDER_UNAVAILABLE: HTTP {kode_provider}"
+        else:
+            kode_akses_provider = kode_error_provider_akses(e)
+            if kode_akses_provider is not None:
+                status = f"PROVIDER_ACCESS_DENIED: HTTP {kode_akses_provider}"
     finally:
-        await penghubung.tutup()
+        try:
+            await penghubung.tutup()
+        finally:
+            bersihkan_hasil_query_vanna(DIR_HASIL / file_user)
     durasi = time.perf_counter() - mulai
+    total_ms = round(durasi * 1000, 1)
+    timing["lainnya_ms"] = round(
+        max(0.0, total_ms - timing["llm_ms"] - timing["verifier_ms"] - timing["sql_ms"]), 1
+    )
+    timing["total_ms"] = total_ms
 
     ditolak = [r for r in rekam if r.get("ok") is False]
     lolos = [r for r in rekam if r.get("ok") is True]
@@ -624,26 +1456,71 @@ async def jalankan_satu(
     sql_final = pilih_sql_final_dieksekusi(eksekusi)
     tabel = tabel_dari_sql(sql_final) if sql_final else []
     meta = [r for r in rekam if r.get("meta")]
-    jawaban_teks = "\n".join(teks)
-
     hasil_final = None
     for e in reversed(eksekusi):
         if e["sql"].strip() == (sql_final or "").strip():
             hasil_final = e
             break
+    final_query_verified = bool(
+        hasil_final
+        and any(
+            catatan.get("ok")
+            and catatan.get("sql_final_verifier") == sql_final
+            for catatan in rekam
+        )
+    )
+    status, batas_iterasi_tercapai, jawaban_teks = finalisasi_status_dan_jawaban(
+        status, teks, ditolak, eksekusi, batas_iterasi,
+        final_query_verified=final_query_verified,
+    )
+    from app.services.previous_result_context import can_explain_previous,can_explain_verified_diagnosis
+    valid_explanation = bool(conversation_records
+        and conversation_records[-1]["kind"] == "result_explanation"
+        and (can_explain_previous(rekam, eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))
+    if valid_explanation and status in {"OK", "DITOLAK", "PARTIAL"}:
+        status = "OK"
+        jawaban_teks = conversation_records[-1]["message"]
+    valid_clarification = bool(conversation_records
+        and conversation_records[-1]["kind"] == "clarification"
+        and not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam))
+    if valid_clarification and status in {"OK", "DITOLAK", "PARTIAL"}:
+        status = "OK"
+        jawaban_teks = conversation_records[-1]["message"]
+    jawaban_deterministik = timing.pop("_jawaban_deterministik", None)
+    # Hilangkan pesan tool mentah (CSV/path file) dari ringkasan user.
+    jawaban_teks = pilih_ringkasan_final(
+        status, ditolak, jawaban_teks, jawaban_deterministik
+    )
+
     cuplikan = (hasil_final or {}).get("cuplikan", [])
+    sql_export = None
+    if hasil_final:
+        for catatan in reversed(rekam):
+            if catatan.get("sql_final_verifier") == sql_final and catatan.get("ok"):
+                sql_export = catatan.get("sql")
+                break
 
     injeksi_enhancer = [c for c in catatan_kb if c["sumber"] == "enhancer"]
     hasil = {
         "no": idx,
         "pertanyaan": pertanyaan,
         "status": status,
+        "provider_unavailable": status.startswith("PROVIDER_UNAVAILABLE:"),
+        "provider_access_denied": status.startswith("PROVIDER_ACCESS_DENIED:"),
+        "provider_status_code": (
+            int(status.rsplit(" ", 1)[-1])
+            if status.startswith(("PROVIDER_UNAVAILABLE:", "PROVIDER_ACCESS_DENIED:")) else None
+        ),
         "durasi_s": round(durasi, 2),
+        "durasi_tahap": timing,
+        "data_target": os.getenv("POC_DATA_TARGET", "clone"),
         "kb_aktif": PAKAI_KB,
         "kb_item_diinjeksi": injeksi_enhancer[0]["jumlah_item"] if injeksi_enhancer else 0,
         "kb_panjang_prompt": injeksi_enhancer[0]["panjang_teks"] if injeksi_enhancer else 0,
         "kb_ids": injeksi_enhancer[0]["ids"] if injeksi_enhancer else [],
+        "kb_source": "runtime_tenant_kb" if runtime_kb is not None else "poc_snapshot",
         "kb_tool_dipanggil_llm": any(c["sumber"] == "tool" for c in catatan_kb),
+        "conversation_response": (conversation_records[-1] if conversation_records else None),
         "verifier_aktif": PAKAI_VERIFIER,
         "jumlah_sql_dicek_verifier": len(rekam),
         "jumlah_lolos_verifier": len(lolos),
@@ -673,13 +1550,21 @@ async def jalankan_satu(
         "sql_final_n_baris": (hasil_final or {}).get("n_baris"),
         "sql_final_kolom": (hasil_final or {}).get("kolom", []),
         "sql_final_cuplikan": cuplikan,
+        "sql_final_baris": (hasil_final or {}).get("baris", cuplikan),
+        "sql_export": sql_export,
         "panjang_jawaban_char": len(jawaban_teks),
-        "batas_iterasi_tercapai": (
-            any("iteration limit" in t.lower() for t in teks)
-            or len(rekam) >= int(os.getenv("POC_MAX_ITER", "6"))
-        ),
-        "max_tool_iterations": int(os.getenv("POC_MAX_ITER", "6")),
+        "batas_iterasi_tercapai": batas_iterasi_tercapai,
+        "max_tool_iterations": batas_iterasi,
         "jawaban_teks": jawaban_teks[-2000:],
+        "result_explanation": (
+            conversation_records[-1] if conversation_records
+            and conversation_records[-1]["kind"] == "result_explanation"
+            and valid_explanation else None),
+        "conversation_kind": (
+            conversation_records[-1]["kind"]
+            if allow_conversation and status == "OK" and conversation_records
+            and not eksekusi and (not rekam or valid_clarification) else None
+        ),
     }
     v1 = verdict_v1(idx, sql_final, tabel)
     hasil["verdict_v1"] = v1["verdict"]
@@ -716,7 +1601,7 @@ async def main() -> int:
         print(f"  korpus KB        : {len(kb_context.KB_SEMUA)} item "
               f"(maks {kb_context.MAKS_ITEM_DEFAULT} item diinjeksi/pertanyaan)")
         print(f"  few-shot         : {'DIBUANG (ablation: rules-only)' if TANPA_FEWSHOT else 'disertakan'}")
-    print(f"Timeout/pertanyaan : {TIMEOUT_DETIK}s | max_tool_iterations: {os.getenv('POC_MAX_ITER', '6')}")
+    print(f"Timeout/pertanyaan : {TIMEOUT_DETIK}s | max_tool_iterations: {os.getenv('POC_MAX_ITER', '6')} | temperature: {temperatur_demo()}")
     print()
 
     sehat = cek_kesehatan_verifier(schema_config)
@@ -830,7 +1715,7 @@ async def main() -> int:
         "llm": {
             "model": os.getenv("POC_LLM_MODEL", "glm-5.3-flash-promo"),
             "base_url": os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),
-            "temperature": 0.0,
+            "temperature": temperatur_demo(),
             "max_tool_iterations": int(os.getenv("POC_MAX_ITER", "6")),
         },
         "verifier": (

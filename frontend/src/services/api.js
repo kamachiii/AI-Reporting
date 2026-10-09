@@ -274,9 +274,9 @@ export const api = {
   // sebagai error berbentuk axios ({response:{status, data:{detail}}})
   // agar pesanErrorChat di UserWorkspace bisa dipakai ulang.
   // Gagal stream non-galat (network/terputus) -> throw biasa (fallback).
-  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent }) => {
+  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, mode = 'auto' }) => {
     const token = localStorage.getItem('access_token');
-    const payload = { branch_code: branchCode, question, mode: 'auto' };
+    const payload = { branch_code: branchCode, question, mode: (typeof mode === 'string' && mode) ? mode : 'auto' };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
@@ -308,7 +308,7 @@ export const api = {
         if (ev.jenis === 'selesai') {
           final = ev.jawaban;
         } else if (ev.jenis === 'galat') {
-          throw { response: { status: ev.status || 500, data: { detail: ev.detail } } };
+            throw { response: { status: ev.status || 500, data: { detail: ev.detail, conversation_id:ev.conversation_id } } };
         } else if (onEvent) {
           onEvent(ev);
         }
@@ -317,8 +317,8 @@ export const api = {
     if (!final) throw new Error('stream berakhir tanpa jawaban akhir');
     return final;
   },
-  getConversationMessages: async (conversationId) => {
-    const response = await apiClient.get(`/chat/conversations/${conversationId}`);
+   getConversationMessages: async (conversationId, beforeId = null) => {
+      const response = await apiClient.get(`/chat/conversations/${conversationId}`, { params: beforeId ? {before_id:beforeId} : {} });
     return response.data;
   },
   deleteConversation: async (conversationId) => {

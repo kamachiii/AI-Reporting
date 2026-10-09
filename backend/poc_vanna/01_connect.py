@@ -7,7 +7,7 @@ Guard keras: script MENOLAK jalan kalau target bukan `poc_vanna_tenant`,
 dan MENOLAK kalau targetnya DB tenant asli.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\01_connect.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\01_connect.py
 """
 from __future__ import annotations
 

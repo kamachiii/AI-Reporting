@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 # Field tingkat atas yang dikenal — field lain = error (validasi ketat).
 KNOWN_KEYS = ("glossary", "catatan_kolom", "nilai_map", "contoh_tanya",
               "tabel_dilarang", "tabel_diizinkan", "kolom_dikecualikan",
-              "relasi_tabel")
+              "relasi_tabel", "knowledge_items")
 
 # Struktur kosong default: dipakai saat kolom NULL / tenant belum mengisi KB.
 EMPTY_KB = {
@@ -36,6 +36,7 @@ EMPTY_KB = {
     "tabel_diizinkan": [],
     "kolom_dikecualikan": [],
     "relasi_tabel": [],
+    "knowledge_items": [],
 }
 
 # Pola ident aman untuk nama tabel pada tabel_diizinkan (allowlist). Allowlist
@@ -145,6 +146,28 @@ def _validate_catatan_kolom(catatan, errors: list[str]) -> dict | None:
     if not ok:
         return None
     return {k.strip(): v.strip() for k, v in catatan.items()}
+
+
+def _validate_knowledge_items(items, errors):
+    """Owned tenant documents; never executable/replayed by this validator."""
+    if not isinstance(items,list):
+        errors.append('knowledge_items: harus array');return None
+    seen=set()
+    for i,item in enumerate(items):
+        if not isinstance(item,dict):errors.append(f'knowledge_items[{i}]: harus objek');continue
+        if set(item)-{'id','kind','content','question','sql_example','metadata'}:
+            errors.append(f'knowledge_items[{i}]: field tidak dikenal')
+        key=item.get('id')
+        if not isinstance(key,str) or not key or key in seen:errors.append(f'knowledge_items[{i}]: id wajib unik')
+        seen.add(str(key))
+        if item.get('kind') not in {'text','example'} or not _is_nonempty_str(item.get('content')):
+            errors.append(f'knowledge_items[{i}]: kind/content tidak valid')
+        for field in ['question','sql_example']:
+            if item.get(field) is not None and not _is_nonempty_str(item[field]):errors.append(f'knowledge_items[{i}]: {field} tidak valid')
+        meta=item.get('metadata')
+        if not isinstance(meta,dict) or meta.get('kb_scope')!='tenant' or not _is_nonempty_str(meta.get('branch_code')):
+            errors.append(f'knowledge_items[{i}]: scope tenant/cabang wajib')
+    return items
 
 
 def _validate_nilai_map(nilai_map, errors: list[str]) -> dict | None:
@@ -336,6 +359,7 @@ _SECTION_VALIDATORS = {
     "tabel_diizinkan": _validate_tabel_diizinkan,
     "kolom_dikecualikan": _validate_kolom_dikecualikan,
     "relasi_tabel": _validate_relasi_tabel,
+    "knowledge_items": _validate_knowledge_items,
 }
 
 
@@ -368,7 +392,8 @@ def validate_kb(payload) -> tuple[dict, list[str]]:
     return clean, errors
 
 
-async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set) -> dict:
+async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
+                          branch_code: str | None = None) -> dict:
     """Gabungkan KB global + KB per-tenant (F3).
 
     Aturan merge (tenant menang jika konflik):
@@ -390,21 +415,44 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set) -> dict
 
     try:
         global_rows = await core_pool.fetch(
-            "SELECT kind, content, question, sql_example FROM global_knowledge_base"
+            "SELECT id, kind, content, question, sql_example, metadata FROM global_knowledge_base"
         )
     except Exception as e:
         logger.warning(f"Gagal memuat KB global (mungkin tabel belum ada): {e}")
         return tenant_kb
 
     global_glossary = {}
+    global_provenance = {}
     global_catatan = {}
     global_contoh = []
 
-    for row in global_rows:
+    owned=[]
+    for item in tenant_kb.get('knowledge_items',[]):
+        if not isinstance(item,dict):continue
+        meta=item.get('metadata') or {}
+        if meta.get('kb_scope')!='tenant' or (branch_code and meta.get('branch_code')!=branch_code):continue
+        owned.append(item)
+    for row in list(global_rows)+owned:
+        metadata = row.get('metadata') or {}
+        if isinstance(metadata, str):
+            try: metadata = json.loads(metadata)
+            except (TypeError, ValueError): metadata = {}
+        review = metadata.get('kb_review', {}) if isinstance(metadata, dict) else {}
+        if review.get('category') == 'archived':
+            continue
         kind = row["kind"]
         if kind == "text":
             content = row["content"].strip()
-            table_match = re.match(r"^Table\s+([A-Za-z0-9_]+)\s+columns:", content, re.IGNORECASE)
+            # Legacy core KB entry 9657 inferred GR/BP from bodypaint. That
+            # mapping is unverified, so keep both engines on the same safe rule.
+            if row.get("id") == 9657:
+                content = (
+                    "Pemetaan GR vs BP belum terverifikasi. Jangan menyimpulkan "
+                    "kategori dari srvt_wo.jenisservice maupun srvt_wo.bodypaint "
+                    "sampai mapping disahkan. Jika diminta komparasi, jelaskan "
+                    "keterbatasan ini."
+                )
+            table_match = re.match(r"^Table\s+(.+?)\s+columns:", content, re.IGNORECASE)
             if table_match:
                 tabel = table_match.group(1)
                 if tabel in schema_tables:
@@ -417,6 +465,11 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set) -> dict
                 else:
                     istilah = (content[:30] + "...") if len(content) > 30 else content
                     global_glossary[istilah] = content
+                if row.get('id') is not None:
+                    source=(f'tenant_knowledge_base:{metadata.get("branch_code")}:{row["id"]}'
+                            if metadata.get('kb_scope')=='tenant' else f'global_knowledge_base:{row["id"]}')
+                    global_provenance[istilah] = {'sumber': source,
+                                                 '_kb_review': review}
         elif kind == "example":
             if row.get("question"):
                 contoh = {"tanya": row["question"]}
@@ -431,10 +484,12 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set) -> dict
         "tabel_diizinkan": list(tenant_kb.get("tabel_diizinkan", [])),
         "kolom_dikecualikan": list(tenant_kb.get("kolom_dikecualikan", [])),
         "nilai_map": dict(tenant_kb.get("nilai_map", {})),
+        "knowledge_items": owned,
     }
 
     # Merge glossary
-    merged_glossary = {k: {"istilah": k, "arti": v} for k, v in global_glossary.items()}
+    merged_glossary = {k: {"istilah": k, "arti": v, **global_provenance.get(k, {})}
+                       for k, v in global_glossary.items()}
     for entry in tenant_kb.get("glossary", []):
         istilah = entry.get("istilah")
         if istilah:

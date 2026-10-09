@@ -155,12 +155,6 @@ def test_memories_berada_di_belakang_guard_admin():
     assert paths == {"/admin/memories", "/admin/memories/{memory_id}"}
 
 
-def test_save_vanna_memakai_status_pending():
-    """Regresi QA2-01: jawaban Vanna baru WAJIB 'pending', bukan 'approved'."""
-    src = (Path(__file__).parent.parent / "app" / "services"
-           / "vanna_engine.py").read_text(encoding="utf-8")
-    idx = src.find("INSERT INTO sql_memory")
-    assert idx != -1, "query simpan memori hilang dari vanna_engine"
-    blok = src[idx:idx + 600]
-    assert "'pending'" in blok, "save Vanna harus status pending (QA2-01)"
-    assert "'approved'" not in blok, "save Vanna dilarang auto-approved"
+def test_vanna_tidak_membuat_memory_baru():
+    src = (Path(__file__).parent.parent / "app" / "services" / "vanna_engine.py").read_text(encoding="utf-8")
+    assert "INSERT INTO sql_memory" not in src

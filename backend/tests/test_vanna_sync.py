@@ -136,7 +136,8 @@ class TestVannaSync:
         stats = _run(sync_dari_vanna(stub_pool, "http://vanna-test", "user", "pass"))
 
         assert stats["total_fetched"] == 2
-        assert stats["inserted"] == 2
+        assert stats["inserted"] == 0
+        assert stats["skipped_tenant"] == 2
         assert stats["deleted"] == 1
         assert stats["errors"] == 0
 

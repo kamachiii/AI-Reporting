@@ -66,6 +66,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Frontend must read the export filename across ports without exposing auth headers.
+    expose_headers=["Content-Disposition"],
 )
 
 # HIGH-2: security header di setiap respons (CSP, X-Frame-Options, nosniff,

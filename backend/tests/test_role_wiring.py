@@ -311,7 +311,7 @@ async def test_prompt_memuat_glosarium_kb():
 
     async def fake_llm(sys_msg, prompt, cfg):
         tertangkap["prompt"] = prompt
-        return "```sql\nSELECT nomor FROM untt_penjualan;\n```"
+        return "```sql\nSELECT w.nomor FROM srvt_wo w WHERE w.tanggal >= DATE '2024-01-01' AND w.tanggal < DATE '2025-01-01' AND EXISTS (SELECT 1 FROM srvt_wodetail d WHERE d.nomor_wo=w.nomor AND d.nama_tasklist ILIKE '% 20.000%');\n```"
 
     fake_core_pool = AsyncMock()
     fake_core_pool.fetchrow = AsyncMock(return_value=None)
@@ -320,7 +320,8 @@ async def test_prompt_memuat_glosarium_kb():
     tenant = {"tenant_id": 3, "branch_code": "TST_01",
               "knowledge_base": "kb",
               "schema_config_json": {"tables": {
-                  "untt_penjualan": {"columns": [{"name": "nomor"}]}}}}
+                  "srvt_wo": {"columns": [{"name": "nomor"},{"name":"tanggal"}]},
+                  "srvt_wodetail": {"columns": [{"name":"nomor_wo"},{"name":"nama_tasklist"}]}}}}
     kb = {"tabel_dilarang": [],
           "glossary": [{"istilah": "service 20000km",
                         "arti": "Tertulis '20.000 KM', filter '%20.000%'."}]}

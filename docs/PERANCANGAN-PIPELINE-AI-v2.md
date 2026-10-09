@@ -162,6 +162,9 @@ versioned, diuji, dan didokumentasikan — tidak pernah dibuka diam-diam.
 - Awal diizinkan: SELECT, WHERE, JOIN (via peta FK), GROUP BY, ORDER BY,
   LIMIT, CTE non-rekursif, agregasi (SUM/COUNT/AVG/MIN/MAX), fungsi string &
   tanggal umum, CASE, DISTINCT, UNION ALL (kolom hasil sama).
+- Profil aktif v2 juga mengizinkan HAVING untuk menyaring hasil agregasi dan
+  EXISTS untuk pemeriksaan keberadaan. Keduanya tetap tunduk pada whitelist
+  tabel/kolom, batas kompleksitas, EXPLAIN, dan timeout; v1 tetap dibekukan.
 - Awal dilarang: fungsi administrasi/file/jaringan (pg_sleep, dblink,
   pg_read_file, …), DDL/DML apa pun, RECURSIVE tanpa batas kedalaman, fungsi
   di luar daftar.
@@ -185,6 +188,23 @@ Verifier dibangun SEBELUM generator — saat Tier 2 datang, gerbangnya sudah
 teruji.
 
 ## 11. Keputusan terbuka
+
+### Revisi implementasi profil SQL V3 (2026-10-02)
+
+Profil aktif `SQL_FEATURE_PROFILE_V3` mempertahankan default-deny dan profil
+historis V1/V2. Kemampuan tambahan diuji dengan katalog serangan: kalender
+`generate_series` dengan literal statis maksimal 500 elemen, UNION deduplikasi,
+CROSS hanya jika kedua sumber terbukti maksimal satu baris, dan maksimal delapan
+CTE datar dengan rantai dependency tetap maksimal empat. Pembatasan tabel/kolom,
+fungsi, AST, EXPLAIN cost, transaksi read-only, timeout, serta cap baris tetap
+berlaku. Input dinamis, series terlalu besar, CROSS tabel mentah, dan rantai CTE
+lebih dalam tetap ditolak. Bukti SQL aktual dan pengujian ada di PROGRESS §3bq.
+
+Pada jalur Vanna SDK, permintaan rincian lanjutan menggunakan konteks terselesaikan
+milik user dan cabang yang sama sebelum memilih fanout. Cakupan setiap domain
+dipertahankan kecuali user menggantinya secara eksplisit. Hasil valid nol baris
+merupakan jawaban kosong, bukan pelanggaran verifier. Kandidat SQL yang ditolak
+dicatat beserta gerbang dan alasannya di audit admin agar diagnosis dapat diulang.
 
 | # | Keputusan | Usulan awal |
 |---|---|---|

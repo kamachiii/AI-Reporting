@@ -1,71 +1,13 @@
-"""F3 — Chat Pipeline: pertanyaan user -> jawaban + audit (docs v2 §1/§3).
+"""Chat Pipeline: pertanyaan data -> AI -> SQL terverifikasi -> hasil + audit.
 
-Urutan tahap (milestone perangkuman):
-
-1.  Normalisasi pertanyaan (lowercase + strip tanda baca, v2 §11 #2).
-2.  Load tenant by branch (join tenants+db_connections) — 409 bila belum
-    terhubung / nonaktif / schema_config belum diintrospeksi. Lalu skema
-    EFEKTIF: `tabel_dilarang` dipotong lebih dulu, bila KB memuat
-    `tabel_diizinkan` skema disempitkan HANYA ke tabel itu (tenant skema
-    raksasa, mis. 2.387 tabel, tetap terpakai), lalu `kolom_dikecualikan`
-    membuang kolom tak relevan (api key, token, logo, ...) — hemat token
-    prompt planner. Allowlist kosong + skema
-    > 150 tabel -> gagal cepat (422, gate "skema") meminta admin menetapkan
-    allowlist. Skema efektif dipakai SEMUA tahap downstream (replay,
-    planner, composer, verifier) — whitelist verifier otomatis menyempit.
-3.  SQL Memory replay: entri `approved` dengan pertanyaan ternormalisasi sama
-    -> `verify_and_execute` SQL tersimpan (VERIFIER TETAP JALAN — keamanan
-    tidak pernah di-skip) -> source="memory", confidence="A", times_used++.
-    Params preset waktu dihitung ULANG dari plan_json (SQL replay memakai
-    jendela waktu relatif "now", bukan tanggal saat SQL disetujui — docs v2
-    §3). SQL hasil komposisi ulang != SQL tersimpan -> tandai 'stale'
-    (invalidasi otomatis, docs v2 §3) dan anggap MISS.
-4.  MISS -> planner LLM (panggilan #1) -> compose_sql (now dari pemanggil —
-    TZ server) -> verify_and_execute -> source="tier1", confidence="B".
-    SQL baru lolos verifier -> upsert sql_memory status 'pending' (mode auto,
-    v2 §7 — tanpa antrean admin).
-5.  Audit SELALU (sukses & gagal) ke audit_logs — nama kolom nyata skema:
-    user_id, branch_code, prompt_text, ai_json_filter, generated_sql,
-    execution_time_ms, status, error_message. plan JSON disimpan di
-    ai_json_filter (warisan kolom lama filter AI — dokumentasi keputusan).
-6.  Percakapan: 1 conversation per (user, branch) — pakai tabel
-    conversations/messages existing; sukses = append 2 pesan (user +
-    assistant). Gagal tidak menulis pesan (audit sudah mencatat).
-7.  Response selalu menyertakan SQL (kejujuran UI, docs v2 §4):
-    {source, confidence, sql, params, columns, rows, row_count, truncated,
-    duration_ms, memory_id} — memory_id = id baris sql_memory PENDING yang
-    baru dibuat (hanya jalur tier1; null untuk replay, karena entri replay
-    sudah approved dan tidak butuh konfirmasi user).
-8.  F2.5 presenter (ringkasan + saran): tier1 menjalankan buat_ringkasan
-    (LLM #2, fail-open ke template) SEBELUM upsert agar ikut tersimpan di
-    sql_memory; replay memakai ringkasan tersimpan (metode "cache") atau
-    self-heal sekali bila NULL. Response menambah field {ringkasan, saran,
-    metode} — metode: "llm" | "template" | "cache". Kegagalan presenter
-    TIDAK PERNAH menggagalkan jawaban (log + lanjut tanpa ringkasan).
-9.  F2.6 Tier 2 (flag `tenants.chat_tier2`, default FALSE — docs v2 §1):
-    - Flag OFF: alur lama apa adanya (planner -> composer), tanpa perubahan.
-    - Flag ON: pada MISS, router+generator (`tier2_generator.generate_sql`,
-      SATU panggilan LLM) dipanggil dulu — generator yang memutuskan tier:
-      hasil tier 1 = compose SUDAH selesai di generator (di-reuse, tidak
-      compose dua kali) lalu lanjut alur lama persis; hasil tier 2 = SQL
-      baru diverifikasi LAGI oleh verify_and_execute (defense-in-depth —
-      verifier murah, keamanan tidak bergantung pada keputusan generator)
-      lalu dieksekusi langsung (mode auto, docs v2 §7): source="tier2",
-      confidence="C", attempts=n, memory pending (sumber="tier2",
-      plan_json={"tier2": true}), presenter seperti biasa, ter-audit.
-    - Tier2Error (self-repair habis, maks 2x) -> fallback ke alur Tier 1
-      lama; fallback juga gagal (Planning/Composer) -> 502 dengan pesan
-      gabungan yang jujur.
-    - Replay entri memory tier2 (plan_json berisi {"tier2": true}): bila SQL
-      tersimpan memuat literal tanggal (regex YYYY-MM-DD — menangkap literal
-      string maupun cast ::date) -> anggap MISS (jangan replay data basi)
-      TAPI baris TIDAK dihapus/di-stale-kan; tanpa literal tanggal -> replay
-      normal (verify ulang tetap jalan).
-
-F4 (tombol UI chat): `ubah_status_memory` menaikkan/menolak entri pending —
-confirm: pending -> approved (approved = no-op sukses); reject: pending ->
-rejected (rejected = no-op). Status TIDAK PERNAH diturunkan (docs v2 §3):
-approved tidak boleh jadi rejected, dst. — ditolak dengan pesan jelas.
+Tenant, role, skema efektif dan KB membatasi akses sesuai konfigurasi.
+Tier 1 membuat plan JSON dan SQL composer. Tier 2 membuat SQL melalui AI
+dan tetap diverifikasi ulang sebelum eksekusi baca-saja.
+SQL Memory historis tidak dipakai untuk replay, contoh prompt, atau fallback.
+Tidak membuat entri pending baru dari jawaban chat. Helper pengelolaan
+catatan lama dipertahankan untuk API admin yang sudah ada.
+Presenter memakai hasil query baru dengan number check dan fallback template.
+Audit ditulis untuk sukses maupun gagal. Response memory_id tetap None.
 
 Exception service-layer -> router memetakan ke HTTP (lihat routers/chat.py):
 TenantTidakAda/SkemaTidakTersedia -> 409, AIConfigError -> 503,
@@ -506,16 +448,20 @@ async def _nominasikan_promosi(core_pool, tenant_id: int, memory_id: int,
 
 async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
                       ai_json_filter, generated_sql, execution_time_ms,
-                      status, error_message) -> int | None:
+                      status, error_message, atomic_id: bool = False) -> int | None:
     """Audit keputusan pipeline — dipanggil pada sukses DAN kegagalan."""
     json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
-    await core_pool.execute(
+    insert_sql = (
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "
         "ai_json_filter, generated_sql, execution_time_ms, status, "
-        "error_message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "error_message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
+    values = (
         user_id, branch_code, prompt_text,
         json_filter,
         generated_sql, execution_time_ms, status, error_message)
+    if atomic_id:
+        return await core_pool.fetchval(insert_sql + " RETURNING id", *values)
+    await core_pool.execute(insert_sql, *values)
     try:
         if hasattr(core_pool, "fetchval"):
             return await core_pool.fetchval(
@@ -685,12 +631,8 @@ async def _jalur_tier2(core_pool, pool_tenant, *, tenant_id: int, q_norm: str,
     # Presenter seperti biasa (fail-open); hasil ikut tersimpan di memory.
     ringkasan, saran, metode_r = await _ringkasan_tier1(
         question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
-    memory_id_baru = await simpan_memory_pending(
-        core_pool, tenant_id, q_norm, sql, {"tier2": True},
-        sumber=_SOURCE_TIER2, fingerprint_tabel=fingerprint,
-        ringkasan=ringkasan, saran=saran)
     response = _bentuk_response(_SOURCE_TIER2, _CONF_C, sql, None,
-                                hasil["result"], memory_id=memory_id_baru)
+                                hasil["result"])
     response["attempts"] = attempts
     _pasang_ringkasan(response, ringkasan, saran, metode_r)
     plan_terpakai = {"tier2": True, "attempts": attempts}
@@ -777,7 +719,7 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         # skema efektif memotong, agar filter KB global mengacu skema penuh.
         schema_tables = set((schema_config or {}).get("tables", {}).keys())
         kb = await muat_kb_gabungan(core_pool, tenant["knowledge_base"],
-                                    schema_tables)
+                                   schema_tables, branch_code=branch_code)
         kb_forbidden = kb.get("tabel_dilarang") or []
 
         # ---------- Skema efektif (allowlist tabel_diizinkan KB + izin role) --
@@ -811,174 +753,111 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         if tenant.get("chat_mode") == "tier1":
             chat_tier2_aktif = False
 
-        # ---------- Tahap 3: SQL Memory replay (0 panggilan LLM) ----------
-        entri = await cari_memory_approved(core_pool, tenant["tenant_id"],
-                                           q_norm)
-        if entri is not None:
-            pakai_memory, params = True, None
-            plan_tersimpan = _parse_json_mungkin_str(entri["plan_json"])
-            sql_tersimpan = entri["sql"]
-            if isinstance(plan_tersimpan, dict) and plan_tersimpan.get("tier2"):
-                # F2.6 — entri tier2: SQL literal (tanpa plan composer, tanpa
-                # placeholder $n). Bila SQL memuat literal tanggal, replay
-                # akan memakai jendela waktu BEKU saat SQL dibuat (data basi)
-                # -> anggap MISS agar pertanyaan dijawab ulang; baris tetap
-                # disimpan apa adanya (tidak dihapus, tidak di-stale-kan).
-                # Tanpa literal tanggal -> replay normal seperti tier1
-                # (verify ulang tetap jalan di verify_and_execute).
-                if _TANGGAL_LITERAL_RE.search(sql_tersimpan or ""):
-                    pakai_memory = False
-            elif plan_tersimpan is not None:
+        # Semua pertanyaan data dibuat ulang oleh AI, tanpa SQL Memory.
+        await _cek_kuota_token(core_pool, branch_code, tenant.get("daily_token_quota"))
+
+        ai_config = await resolve_ai_config(core_pool, user["username"],
+                                            branch_code)
+        # Contoh terkurasi dari global KB saja, disaring terhadap skema efektif.
+        fewshot = await ambil_fewshot(
+            core_pool, tenant["tenant_id"],
+            schema_tables=schema_tables,
+            max_total=settings.fewshot_max_examples)
+
+        # F2.6: flag ON -> router+generator SATU panggilan LLM dulu
+        # (docs v2 §1/§5); generator yang memutuskan tier 1 atau 2.
+        hasil_router = None
+        pesan_tier2 = None
+        if chat_tier2_aktif:
+            conn = await pool_tenant.acquire()
+            try:
+                async def _factory():
+                    return conn
                 try:
-                    composed = compose_sql(plan_tersimpan, schema_config,
-                                           now=sekarang)
-                    if composed["sql"] != sql_tersimpan:
-                        # Komposisi ulang membedakan SQL tersimpan (versi
-                        # composer/skema berubah) -> invalidasi otomatis.
-                        await tandai_memory_stale(core_pool, entri["id"])
-                        pakai_memory = False
-                    else:
-                        params = composed["params"]
-                except SqlComposerError:
-                    pakai_memory = False
-            elif _PLACEHOLDER_RE.search(sql_tersimpan or ""):
-                # SQL berparameter tanpa plan_json = tidak bisa dihitung
-                # params-nya -> anggap MISS (planner akan membuat baru).
-                pakai_memory = False
-
-            if pakai_memory:
-                hasil = await verify_and_execute(
-                    pool_tenant, sql_tersimpan, schema_config, params=params,
-                    kb_forbidden=kb_forbidden, row_cap=row_cap)
-                if not hasil["verdict"]["ok"]:
-                    # Entri approved seharusnya selalu lolos; kegagalan berarti
-                    # skema berubah -> stale (audit tetap mencatat penolakan).
-                    await tandai_memory_stale(core_pool, entri["id"])
-                    raise VerifierDitolak(hasil["verdict"])
-                await tandai_memory_dipakai(core_pool, entri["id"])
-                plan_terpakai = plan_tersimpan
-                sql_final = sql_tersimpan
-                durasi_ms = hasil["result"]["duration_ms"]
-                response = _bentuk_response(_SOURCE_MEMORY, _CONF_A,
-                                            sql_tersimpan, params,
-                                            hasil["result"])
-                # F2.5: ringkasan dari cache memory, atau self-heal sekali
-                # bila masih NULL (lihat _ringkasan_replay).
-                _pasang_ringkasan(response, *(await _ringkasan_replay(
-                    core_pool, entri, question, hasil["result"],
-                    user["username"], branch_code, llm_call_fn=llm_call_fn)))
-
-        # ---------- Tahap 4: MISS -> router dua tier (F2.6) / planner lama -
-        if entri is None or not pakai_memory:
-            await _cek_kuota_token(core_pool, branch_code, tenant.get("daily_token_quota"))
-
-            ai_config = await resolve_ai_config(core_pool, user["username"],
-                                                branch_code)
-            # F3: few-shot contoh dari sql_memory (approved) + global KB (schema-filtered)
-            fewshot = await ambil_fewshot(
-                core_pool, tenant["tenant_id"],
-                schema_tables=schema_tables,
-                max_total=settings.fewshot_max_examples)
-
-            # F2.6: flag ON -> router+generator SATU panggilan LLM dulu
-            # (docs v2 §1/§5); generator yang memutuskan tier 1 atau 2.
-            hasil_router = None
-            pesan_tier2 = None
-            if chat_tier2_aktif:
-                conn = await pool_tenant.acquire()
-                try:
-                    async def _factory():
-                        return conn
                     try:
-                        try:
+                        hasil_router = await generate_sql(
+                            question, schema_config, kb, ai_config, _factory,
+                            llm_call_fn=llm_call_fn, now=sekarang,
+                            fewshot=fewshot)
+                    except TypeError as te:
+                        if "fewshot" in str(te):
                             hasil_router = await generate_sql(
                                 question, schema_config, kb, ai_config, _factory,
-                                llm_call_fn=llm_call_fn, now=sekarang,
-                                fewshot=fewshot)
-                        except TypeError as te:
-                            if "fewshot" in str(te):
-                                hasil_router = await generate_sql(
-                                    question, schema_config, kb, ai_config, _factory,
-                                    llm_call_fn=llm_call_fn, now=sekarang)
-                            else:
-                                raise
-                    except Tier2Error as e:
-                        # Self-repair habis -> fallback alur Tier 1 lama;
-                        # alasan dibawa agar pesan 502 akhir jujur.
-                        pesan_tier2 = str(e)
-                        logger.warning("chat_pipeline: Tier 2 habis percobaan"
-                                       ", fallback Tier 1: %s", e)
-                finally:
-                    await pool_tenant.release(conn)
+                                llm_call_fn=llm_call_fn, now=sekarang)
+                        else:
+                            raise
+                except Tier2Error as e:
+                    # Self-repair habis -> fallback alur Tier 1 lama;
+                    # alasan dibawa agar pesan 502 akhir jujur.
+                    pesan_tier2 = str(e)
+                    logger.warning("chat_pipeline: Tier 2 habis percobaan"
+                                   ", fallback Tier 1: %s", e)
+            finally:
+                await pool_tenant.release(conn)
 
-            if hasil_router is not None and hasil_router["tier"] == 2:
-                response, plan_terpakai, sql_final, durasi_ms = \
-                    await _jalur_tier2(
-                        core_pool, pool_tenant, tenant_id=tenant["tenant_id"],
-                        q_norm=q_norm, question=question,
-                        sql=hasil_router["sql"],
-                        attempts=hasil_router["attempts"],
-                        schema_config=schema_config,
-                        kb_forbidden=kb_forbidden, ai_config=ai_config,
-                        row_cap=row_cap, llm_call_fn=llm_call_fn)
+        if hasil_router is not None and hasil_router["tier"] == 2:
+            response, plan_terpakai, sql_final, durasi_ms = \
+                await _jalur_tier2(
+                    core_pool, pool_tenant, tenant_id=tenant["tenant_id"],
+                    q_norm=q_norm, question=question,
+                    sql=hasil_router["sql"],
+                    attempts=hasil_router["attempts"],
+                    schema_config=schema_config,
+                    kb_forbidden=kb_forbidden, ai_config=ai_config,
+                    row_cap=row_cap, llm_call_fn=llm_call_fn)
+        else:
+            # ---- Jalur Tier 1: flag OFF, hasil router tier 1, atau
+            # fallback setelah Tier2Error — alur lama persis.
+            if hasil_router is not None:
+                # Router memilih tier 1: compose SUDAH selesai di
+                # generator — reuse hasilnya, JANGAN compose dua kali.
+                plan = hasil_router["plan"]
+                plan_terpakai = plan
+                sql_final = hasil_router["sql"]
+                params_final = hasil_router["params"]
             else:
-                # ---- Jalur Tier 1: flag OFF, hasil router tier 1, atau
-                # fallback setelah Tier2Error — alur lama persis.
-                if hasil_router is not None:
-                    # Router memilih tier 1: compose SUDAH selesai di
-                    # generator — reuse hasilnya, JANGAN compose dua kali.
-                    plan = hasil_router["plan"]
-                    plan_terpakai = plan
-                    sql_final = hasil_router["sql"]
-                    params_final = hasil_router["params"]
-                else:
+                try:
                     try:
-                        try:
+                        plan = await plan_query(
+                            question, schema_config, kb, ai_config,
+                            llm_call_fn=llm_call_fn, fewshot=fewshot)
+                    except TypeError as te:
+                        if "fewshot" in str(te):
                             plan = await plan_query(
                                 question, schema_config, kb, ai_config,
-                                llm_call_fn=llm_call_fn, fewshot=fewshot)
-                        except TypeError as te:
-                            if "fewshot" in str(te):
-                                plan = await plan_query(
-                                    question, schema_config, kb, ai_config,
-                                    llm_call_fn=llm_call_fn)
-                            else:
-                                raise
-                        plan_terpakai = plan
-                        composed = compose_sql(plan, schema_config,
-                                               now=sekarang)
-                    except (PlanningError, SqlComposerError) as e:
-                        if pesan_tier2 is None:
-                            raise  # flag OFF — pemetaan lama apa adanya
-                        # 502 jujur: kegagalan Tier 2 + kegagalan fallback.
-                        raise PlanningError(
-                            f"Tier 2 gagal ({pesan_tier2}); fallback Tier 1 "
-                            f"juga gagal: {e}") from e
-                    sql_final = composed["sql"]
-                    params_final = composed["params"]
+                                llm_call_fn=llm_call_fn)
+                        else:
+                            raise
+                    plan_terpakai = plan
+                    composed = compose_sql(plan, schema_config,
+                                           now=sekarang)
+                except (PlanningError, SqlComposerError) as e:
+                    if pesan_tier2 is None:
+                        raise  # flag OFF — pemetaan lama apa adanya
+                    # 502 jujur: kegagalan Tier 2 + kegagalan fallback.
+                    raise PlanningError(
+                        f"Tier 2 gagal ({pesan_tier2}); fallback Tier 1 "
+                        f"juga gagal: {e}") from e
+                sql_final = composed["sql"]
+                params_final = composed["params"]
 
-                hasil = await verify_and_execute(
-                    pool_tenant, sql_final, schema_config,
-                    params=params_final, kb_forbidden=kb_forbidden,
-                    row_cap=row_cap)
-                if not hasil["verdict"]["ok"]:
-                    raise VerifierDitolak(hasil["verdict"])
+            hasil = await verify_and_execute(
+                pool_tenant, sql_final, schema_config,
+                params=params_final, kb_forbidden=kb_forbidden,
+                row_cap=row_cap)
+            if not hasil["verdict"]["ok"]:
+                raise VerifierDitolak(hasil["verdict"])
 
-                durasi_ms = hasil["result"]["duration_ms"]
-                fingerprint = ",".join(
-                    hasil["verdict"]["detail"].get("tabel_direferensikan") or [])
-                # F2.5: ringkasan + saran (LLM #2, fail-open ke template)
-                # dibentuk SEBELUM upsert agar ikut tersimpan di sql_memory.
-                ringkasan, saran, metode_r = await _ringkasan_tier1(
-                    question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
-                memory_id_baru = await simpan_memory_pending(
-                    core_pool, tenant["tenant_id"], q_norm, sql_final, plan,
-                    sumber=_SOURCE_TIER1, fingerprint_tabel=fingerprint,
-                    ringkasan=ringkasan, saran=saran)
-                response = _bentuk_response(_SOURCE_TIER1, _CONF_B, sql_final,
-                                            params_final, hasil["result"],
-                                            memory_id=memory_id_baru)
-                _pasang_ringkasan(response, ringkasan, saran, metode_r)
+            durasi_ms = hasil["result"]["duration_ms"]
+            fingerprint = ",".join(
+                hasil["verdict"]["detail"].get("tabel_direferensikan") or [])
+            # F2.5: ringkasan + saran (LLM #2, fail-open ke template)
+            # dibentuk dari hasil query baru, tanpa menyimpan SQL Memory.
+            ringkasan, saran, metode_r = await _ringkasan_tier1(
+                question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
+            response = _bentuk_response(_SOURCE_TIER1, _CONF_B, sql_final,
+                                        params_final, hasil["result"])
+            _pasang_ringkasan(response, ringkasan, saran, metode_r)
 
         # ---------- Tahap 6: percakapan (2 pesan) + audit sukses ----------
         cid = await ambil_atau_buat_conversation(
@@ -994,9 +873,9 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         decision_trace = {
             "source": response.get("source"),
             "confidence": response.get("confidence"),
-            "memory_hit": (entri is not None and pakai_memory),
+            "memory_hit": False,
             "tier_selected": 2 if (hasil_router and hasil_router.get("tier") == 2) else 1,
-            "fewshot_injected": len(fewshot) if (entri is None or not pakai_memory) and 'fewshot' in locals() and fewshot else 0,
+            "fewshot_injected": len(fewshot),
             "presenter_method": response.get("metode", "template"),
             "tables_effective": jumlah_tabel_efektif,
         }

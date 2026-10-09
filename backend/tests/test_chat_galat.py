@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from app.core.security import require_admin_role, require_user_role
 from app.main import app
 from app.services.sql_guard import SqlGuardError
+from app.services.conversation_intent import VannaOutputError
 
 
 @pytest.fixture
@@ -47,6 +48,27 @@ def test_query_timeout_jadi_504(client_user):
                side_effect=TimeoutError("Kueri membutuhkan waktu kalkulasi terlalu lama")):
         resp = _tanya(client_user)
     assert resp.status_code == 504, resp.text[:200]
+
+
+def test_vanna_tanpa_output_bukan_penolakan_keamanan(client_user):
+    with patch("app.services.vanna_engine.jalankan_mode_vanna",
+               side_effect=VannaOutputError("detail internal")):
+        resp = _tanya(client_user)
+    assert resp.status_code == 502, resp.text
+    assert "Vanna belum berhasil" in resp.json()["detail"]
+    assert "detail internal" not in resp.text
+    assert "keamanan" not in resp.text
+
+
+def test_stream_vanna_tanpa_output_bukan_penolakan_keamanan(client_user):
+    with patch("app.services.vanna_engine.jalankan_mode_vanna",
+               side_effect=VannaOutputError("detail internal")):
+        resp = client_user.post("/chat/query-stream", json={
+            "branch_code": "TST_01", "question": "data xyz", "mode": "vanna"})
+    assert resp.status_code == 200
+    assert '"status": 502' in resp.text or '"status":502' in resp.text
+    assert "Vanna belum berhasil" in resp.text
+    assert "detail internal" not in resp.text
 
 
 def test_stream_verifier_ditolak_jadi_galat_422(client_user):
@@ -100,6 +122,12 @@ def test_galat_verifier_422_pesan_humanized(client_user):
         "budget", "kedalaman AST 33 melebihi budget 18")
     assert "AST" not in p_budget
     assert "pecah" in p_budget
+
+    p_intent = _pesan_verifier_humanis(
+        "intent", "hasil wajib mengelompokkan metrik berdasarkan dimensi 'model'")
+    assert "rincian yang Anda minta" in p_intent
+    assert "satu total" in p_intent
+    assert "ubah kalimat" not in p_intent
 
     # Default fallback untuk kasus lain (tetap pesan awam).
     p_default = _pesan_verifier_humanis("bentuk", "Multi-statement tidak diizinkan")

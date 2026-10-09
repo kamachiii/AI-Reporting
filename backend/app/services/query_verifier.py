@@ -22,8 +22,9 @@ pemilik factory (pool) yang mengelola siklus hidupnya.
 """
 import json
 import logging
+import time
 
-from app.services.sql_guard import verify_sql
+from app.services.sql_guard import MAX_EXPORT_LIMIT, verify_sql
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,8 @@ def _tolak_explain(reason: str, **detail) -> dict:
 
 
 async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
-                       kb_forbidden=None, budget: dict | None = None) -> dict:
+                       kb_forbidden=None, budget: dict | None = None,
+                       max_rows: int = 500) -> dict:
     """Jalankan gerbang #1–#4 (offline) lalu #5 (EXPLAIN pre-flight).
 
     Args:
@@ -51,45 +53,87 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
             `fetch(sql)`. Di-inject supaya test tidak butuh DB nyata.
         kb_forbidden: `tabel_dilarang` dari knowledge base tenant (opsional).
         budget: override budget kompleksitas (opsional).
+        max_rows: batas hasil. Default tetap 500; ekspor POC memakai batas
+            khusus yang tetap memiliki hard cap 100.001 termasuk sentinel.
 
     Returns:
         Verdict dict {ok, gate, reason, detail} — bentuk sama dengan
         `sql_guard.verify_sql`; ok=True menambah `detail["explain"]`
         = {"total_cost", "plan_rows"}.
     """
+    if type(max_rows) is not int or not 1 <= max_rows <= MAX_EXPORT_LIMIT:
+        return {"ok": False, "gate": "bentuk",
+                "reason": f"Batas baris verifier harus 1..{MAX_EXPORT_LIMIT}", "detail": {}}
+
     # --- Gerbang #1–#4: offline, tidak menyentuh DB ---
-    verdict = verify_sql(sql, schema_config, kb_forbidden=kb_forbidden, budget=budget)
+    mulai_offline = time.perf_counter()
+    verdict = verify_sql(sql, schema_config, kb_forbidden=kb_forbidden,
+                         budget=budget, max_rows=max_rows)
+    offline_ms = round((time.perf_counter() - mulai_offline) * 1000, 1)
     if not verdict["ok"]:
+        verdict.setdefault("detail", {})["timing_ms"] = {
+            "offline": offline_ms, "connection_acquire": 0.0, "explain": 0.0,
+        }
         return verdict
     final_sql = verdict["detail"]["final_sql"]
 
     # --- Gerbang #5: EXPLAIN pre-flight pada koneksi tenant ---
+    mulai_acquire = time.perf_counter()
     conn = await tenant_conn_factory()
+    acquire_ms = round((time.perf_counter() - mulai_acquire) * 1000, 1)
+    mulai_explain = time.perf_counter()
     try:
         rows = await conn.fetch(f"EXPLAIN (FORMAT JSON) {final_sql}")
     except Exception as e:  # fail-closed: kegagalan apa pun = tolak
+        explain_ms = round((time.perf_counter() - mulai_explain) * 1000, 1)
         logger.info("verifier: EXPLAIN gagal (gate %s): %s", _GATE_EXPLAIN, e)
-        return _tolak_explain(f"EXPLAIN gagal (SQL salah semantik terhadap DB): {e}",
-                              final_sql=final_sql)
+        ditolak = _tolak_explain(
+            f"EXPLAIN gagal (SQL salah semantik terhadap DB): {e}",
+            final_sql=final_sql)
+        ditolak["detail"]["timing_ms"] = {
+            "offline": offline_ms, "connection_acquire": acquire_ms,
+            "explain": explain_ms,
+        }
+        return ditolak
+    explain_ms = round((time.perf_counter() - mulai_explain) * 1000, 1)
 
     try:
         cost, rows_est = _baca_explain(rows)
     except Exception as e:
         logger.info("verifier: output EXPLAIN tak terbaca: %s", e)
-        return _tolak_explain(f"output EXPLAIN tidak terbaca: {e}",
-                              final_sql=final_sql)
+        ditolak = _tolak_explain(f"output EXPLAIN tidak terbaca: {e}",
+                                 final_sql=final_sql)
+        ditolak["detail"]["timing_ms"] = {
+            "offline": offline_ms, "connection_acquire": acquire_ms,
+            "explain": explain_ms,
+        }
+        return ditolak
 
     if cost > EXPLAIN_MAX_COST:
-        return _tolak_explain(
+        ditolak = _tolak_explain(
             f"estimasi cost {cost:.0f} melebihi budget {EXPLAIN_MAX_COST:.0f}",
             final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est})
+        ditolak["detail"]["timing_ms"] = {
+            "offline": offline_ms, "connection_acquire": acquire_ms,
+            "explain": explain_ms,
+        }
+        return ditolak
     if rows_est > EXPLAIN_MAX_ROWS:
-        return _tolak_explain(
+        ditolak = _tolak_explain(
             f"estimasi baris {rows_est} melebihi budget {EXPLAIN_MAX_ROWS}",
             final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est})
+        ditolak["detail"]["timing_ms"] = {
+            "offline": offline_ms, "connection_acquire": acquire_ms,
+            "explain": explain_ms,
+        }
+        return ditolak
 
     logger.debug("verifier: lolos gerbang #5 (cost=%.0f rows=%d)", cost, rows_est)
     verdict["detail"]["explain"] = {"total_cost": cost, "plan_rows": rows_est}
+    verdict["detail"]["timing_ms"] = {
+        "offline": offline_ms, "connection_acquire": acquire_ms,
+        "explain": explain_ms,
+    }
     return verdict
 
 

@@ -1,11 +1,19 @@
 # Panduan Demo Vanna POC — "2 Versi"
 
+> **Pembaruan 2026-10-08:** aplikasi yang dipakai sehari-hari menjalankan backend
+> `app.main:app` pada port 8000 dan frontend pada port 5173, dengan chat Vanna SDK.
+> Panduan ini untuk eksperimen/demo POC terpisah pada port 9000. Seluruh jalur
+> sekarang memakai **`backend/.venv`** dan `backend/requirements.txt` yang sama.
+> Environment duplikat `.venv-vanna` sudah dipensiunkan; bukti historis di bawah
+> tetap merujuk pengujian pada tanggal yang tercantum.
+
 > **Status:** demo-ready & terverifikasi (4/4 pertanyaan, verifier 6 gerbang aktif)
 > **Branch:** `feat/vanna-poc` @ `aeafa0f` + commit demo
 > **Tanggal verifikasi:** 2026-09-24
 > **Entry point:** `backend/poc_vanna/run_demo.py` (FastAPI, port **9000**)
 > **Bukan bagian dari custom engine.** File ini hanya menyentuh `backend/poc_vanna/` dan
-> tidak mengubah `app/`, KB, maupun branch `master`.
+> tidak mengubah jalur engine aplikasi atau branch `master`. Untuk ekspor, verifier bersama
+> mendapat parameter batas baris opsional; perilaku default Custom Engine tetap 500.
 
 ---
 
@@ -23,15 +31,15 @@ Dua "versi" yang bisa dijalankan **berdampingan** dan dibandingkan langsung:
 | Keamanan | verifier 6 gerbang + executor terkurung + SQL Memory + rate limit | verifier 6 gerbang (dipakai ulang dari `app.services`) + runner read-only |
 | Auth | JWT + role guard + `allowed_branches` | basic auth tunggal dari env |
 | Audit | tabel audit di core DB | file JSONL (sengaja, di luar lingkup demo) |
-| DB target | DB tenant nyata (`backup_demo_otobitzcloud`) | **clone terisolasi** `poc_vanna_tenant` |
+| DB target | DB tenant TST_01 (`backup_demo_otobitzcloud`) | clone default `poc_vanna_tenant`; mode perbandingan dapat memakai backup lokal TST_01 yang sama |
 | UI | React (browser) | JSON API (curl/PowerShell) |
 
-**Catatan penting soal keadilan perbandingan.** Kedua versi **tidak** membaca database yang
-sama: custom engine membaca DB tenant asli, demo Vanna membaca clone `poc_vanna_tenant`
-(4375 MB, hasil `pg_dump`/restore, fidelity diverifikasi di
-[`POC-VANNA-HASIL.md`](./POC-VANNA-HASIL.md) §3). Angka 2025 seharusnya identik karena
-clone-nya setia, tetapi ini tetap **bukan** head-to-head pada DB yang sama — dan Vanna
-memang **tidak boleh** diarahkan ke DB tenant asli (`docs/POC-VANNA-HASIL.md` §2).
+**Catatan keadilan perbandingan.** Untuk head-to-head gunakan launcher dengan
+`-GunakanMasterTST01`. Vanna lalu membaca database lokal `backup_demo_otobitzcloud` yang
+sama dengan konfigurasi `master` untuk TST_01. Koneksi dibatasi ke host loopback, database
+spesifik itu, transaksi baca-saja, timeout 10 detik, dan verifier 6 gerbang. Mode default
+tetap memakai clone. Mode TST_01 ini hanya untuk backup lokal; host tenant remote dan
+database production tetap ditolak.
 
 ---
 
@@ -52,7 +60,8 @@ run_demo.py  (FastAPI, 127.0.0.1:9000)
    └── RunnerAman (PostgresRunner)     → gerbang #6: READ ONLY + statement_timeout 10s
                                           + tolak non-SELECT
    ▼
-PostgreSQL clone `poc_vanna_tenant` @ localhost:5432 (2387 tabel/view)
+PostgreSQL clone `poc_vanna_tenant` @ localhost:5432 (default), atau backup lokal TST_01
+`backup_demo_otobitzcloud` @ localhost:5432 (opt-in baca-saja untuk perbandingan)
 ```
 
 Yang **tidak** dilakukan: tidak ada satu baris pun di `vanna/` yang diubah, tidak ada
@@ -73,24 +82,27 @@ yang dipakai adalah `02d` — logika KB-nya identik dengan `02c`.
 
 | Komponen | Nilai | Catatan |
 |---|---|---|
-| Python | 3.12.10 (dua venv) | `backend/.venv` & `backend/.venv-vanna` |
-| `backend/.venv-vanna` | vanna 2.0.2, openai 3.19.2, psycopg2-binary 2.9.13, **sqlglot 26.3.0**, asyncpg, python-dotenv 1.2.3, **fastapi 0.115.11**, **starlette 0.46.2**, **uvicorn 0.34.0** | venv khusus POC |
+| Python | 3.12 | Satu environment `backend/.venv` |
+| `backend/.venv` | vanna 2.0.2, openai 3.20.0, psycopg2-binary 2.9.13, **sqlglot 26.3.0**, asyncpg, python-dotenv 1.1.0, **fastapi 0.115.11**, **uvicorn 0.34.0** | Dipakai platform, tes dan POC |
 | DB clone | `poc_vanna_tenant` @ `localhost:5432` | 2387 tabel/view di `public` |
 | Core DB | `ai-dms` @ `localhost:5433` (Docker `dms_pg`) | sumber kredensial LLM (`ai_configs`, Fernet) + `schema_config_json` TST_01 |
 | File env | `.env.poc` (root, ter-gitignore) & `backend/.env` | kredensial DB clone |
 
-### Dependency yang ditambahkan untuk demo ini (`backend/.venv-vanna` SAJA)
+### Dependency bersama platform dan POC
 
 ```
-fastapi==0.115.11
-uvicorn==0.34.0
-starlette==0.46.2   (ikut fastapi)
+vanna[openai]==2.0.2
+sqlglot==26.3.0
+psycopg2-binary==2.9.13
 ```
 
-`backend/.venv` (venv platform + test suite) **tidak disentuh sama sekali**. Setelah instalasi:
+Pasang dependency dari satu manifest. `psycopg2-binary` diperlukan skrip POC
+lama yang memakai Vanna PostgresRunner; koneksi tenant platform tetap melalui
+tenant_pool/asyncpg. Untuk instalasi awal atau setelah requirements berubah:
 
 ```powershell
-backend\.venv-vanna\Scripts\python.exe -m pip check
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+backend\.venv\Scripts\python.exe -m pip check
 # -> No broken requirements found.
 ```
 
@@ -112,7 +124,7 @@ pwsh -NoProfile -File backend\poc_vanna\_jalankan_demo.ps1
 
 Launcher akan: mendekripsi kredensial LLM dari core DB `ai_configs` (lewat
 `backend/.venv` + `_kredensial_llm.py`) → menyuntikkannya ke environment variable proses →
-menjalankan `run_demo.py` dengan `backend/.venv-vanna`. **API key tidak pernah ditulis ke file.**
+menjalankan `run_demo.py` dengan `backend/.venv`. **API key tidak pernah ditulis ke file.**
 
 Opsi launcher:
 
@@ -137,13 +149,13 @@ $env:VANNA_DEMO_USER  = "demo"
 $env:VANNA_DEMO_PASSWORD = "sandi-demo-ku"
 $env:POC_PAKAI_KB = "1"; $env:POC_VERIFIER = "1"  # wajib untuk demo ini
 
-backend\.venv-vanna\Scripts\python.exe backend\poc_vanna\run_demo.py
+backend\.venv\Scripts\python.exe backend\poc_vanna\run_demo.py
 ```
 
 ### 4.3 Mode `--cek` (self-test, tanpa LLM)
 
 ```powershell
-backend\.venv-vanna\Scripts\python.exe backend\poc_vanna\run_demo.py --cek
+backend\.venv\Scripts\python.exe backend\poc_vanna\run_demo.py --cek
 ```
 
 Keluar `0` + `SIAP DEMO` bila: DB clone valid, KB retrieval mengembalikan item, verifier
@@ -156,7 +168,7 @@ lolos self-test, dan jembatan gerbang #5 (EXPLAIN) sehat. Ini yang dipakai untuk
 
 | Variabel | Default | Fungsi |
 |---|---|---|
-| `VANNA_DEMO_HOST` | `127.0.0.1` | alamat bind (default lokal saja) |
+| `VANNA_DEMO_HOST` | `127.0.0.1` | alamat bind loopback saja (`localhost`, `127.0.0.1`, atau `::1`) |
 | `VANNA_DEMO_PORT` | `9000` | port demo (terpisah dari platform 8000) |
 | `VANNA_DEMO_USER` | *(wajib)* | user basic auth |
 | `VANNA_DEMO_PASSWORD` | *(wajib)* | sandi basic auth |
@@ -169,7 +181,7 @@ lolos self-test, dan jembatan gerbang #5 (EXPLAIN) sehat. Ini yang dipakai untuk
 | `POC_TIMEOUT` | `300` | timeout per pertanyaan (detik) |
 | `POC_STATEMENT_TIMEOUT_MS` | `10000` | gerbang #6: `statement_timeout` |
 
-**Fail-closed.** Server **menolak start** (exit ≠ 0) bila: basic auth belum diset,
+**Fail-closed.** Server **menolak start** (exit ≠ 0) bila: bind host bukan loopback, basic auth belum diset,
 `POC_LLM_API_KEY` kosong, `POC_VERIFIER=0`, DB target bukan `poc_vanna_tenant`, KB
 mengembalikan 0 item, self-test verifier gagal, atau jembatan gerbang #5 gagal.
 
@@ -185,8 +197,13 @@ mengembalikan 0 item, self-test verifier gagal, atau jembatan gerbang #5 gagal.
 | `GET` | `/` | ✅ | deskripsi service + contoh pemakaian |
 | `GET` | `/info` | ✅ | konfigurasi efektif (DB, LLM, KB, verifier, self-test) |
 | `POST` | `/chat` | ✅ | `{"pertanyaan": "..."}` → SQL + hasil + jejak verifier & KB |
+| `POST` | `/export` | ✅ | body `{"token":"..."}` → ekspor ulang SQL terverifikasi; token sekali pakai |
 
 Body `/chat` menerima `pertanyaan` (utama) atau `question` (alias). Maksimum 500 karakter.
+
+Demo API Vanna menyediakan endpoint autentikasi dan pengujian langsung. Integrasi ke halaman
+Chat Analitik aplikasi utama belum selesai; jangan gunakan route demo terpisah sebagai pengganti
+chat platform.
 
 ### 6.2 Contoh pemanggilan
 
@@ -268,9 +285,25 @@ hasil demo bisa dibandingkan langsung dengan `POC-VANNA-HASIL.md`.
 dibandingkan dengan `secrets.compare_digest` (konstan-waktu). Tanpa kredensial → `401` +
 header `WWW-Authenticate`. Server **menolak start** kalau keduanya kosong.
 
-**Isolasi DB.** Target DB divalidasi ulang oleh guard milik `02d`: wajib
-`poc_vanna_tenant`. DB tenant asli (`backup_demo_otobitzcloud`, `demo_otobitzcloud`)
-ditolak keras. Demo ini **tidak pernah** menyentuh data tenant nyata.
+**Bind hanya lokal.** Server menggunakan HTTP biasa, jadi aplikasi dan launcher menolak host
+non-loopback meskipun kredensial diganti. Demo dapat dibuka dari browser di mesin yang sama;
+akses jaringan memerlukan terminasi TLS di depan server dan berada di luar konfigurasi demo ini.
+
+**Isolasi DB.** Mode default tetap mewajibkan `poc_vanna_tenant` dan role
+`vanna_poc_ro`. Pengecualian eksplisit `-GunakanMasterTST01` mengambil konfigurasi aktif
+TST_01 dari core DB lalu mengizinkan hanya `backup_demo_otobitzcloud` lokal di loopback
+port `5432`; database remote `demo_otobitzcloud` tetap ditolak. Untuk mode ini koneksi
+menggunakan kredensial tenant TST_01 (saat diverifikasi bernama `postgres`), tetapi runner
+dan koneksi verifier menyetel `default_transaction_read_only=on`, batas 10 detik, dan
+verifier menolak query yang tidak lolos. Ini hanya untuk benchmark pada backup lokal,
+bukan konfigurasi production atau penggunaan jaringan.
+
+**Aliran hasil ke provider.** `RunSqlTool` menyimpan CSV hasil query di disk lokal
+sementara agent berjalan dan mengirim pratinjau hasil (maksimal 1.000 karakter)
+sebagai pesan tool pada permintaan ByNara berikutnya. Jadi nilai hasil dari clone atau
+backup lokal TST_01 dikirim ke provider untuk diringkas. Owner mengizinkan aliran ini
+untuk pengujian tersebut; jangan arahkan ke host remote atau production. CSV hasil per
+permintaan dibersihkan setelah agent selesai; seluruh file sisa dibersihkan saat startup.
 
 **Verifier 6 gerbang wajib aktif.** `POC_VERIFIER=0` ditolak saat start — skenario tanpa
 verifier sudah diukur terpisah di `02c`; mematikannya di demo akan menghapus justru hal
@@ -316,7 +349,7 @@ core DB, retensi/rotasi, korelasi dengan `audit_logs` platform, dan UI pembaca a
 | **Audit ke DB + metrik admin** | ❌ hanya file JSONL | tidak ada dashboard/kueri audit |
 | **UI chat (React)** | ❌ hanya JSON API | demo lewat curl/PowerShell, bukan browser |
 | **Eksekusi terkurung penuh (cap baris, isolasi proses)** | ⚠️ read-only + timeout 10s + `LIMIT 500` (dipaksa verifier) | cukup untuk demo, bukan hardening produksi |
-| **HTTPS/ TLS & deployment** | ❌ bind `127.0.0.1`, HTTP polos | hanya untuk demo lokal |
+| **HTTPS/ TLS & deployment** | ❌ server hanya bind loopback, HTTP polos | hanya untuk demo lokal |
 
 ### 8.2 Batasan yang melekat pada POC-nya (jujur, dari `POC-VANNA-HASIL.md`)
 
@@ -348,7 +381,7 @@ core DB, retensi/rotasi, korelasi dengan `audit_logs` platform, dan UI pembaca a
 ### 9.1 Self-test tanpa LLM (`--cek`)
 
 ```
-DB clone      : postgres@localhost:5432/poc_vanna_tenant (OK)
+DB clone      : vanna_poc_ro@localhost:5432/poc_vanna_tenant (OK)
 KB            : AKTIF - korpus 156 item
 Verifier      : AKTIF - SQL benar lolos=True, meta-query ditolak=True (gate whitelist)
 Gerbang #5    : ok=True
@@ -370,7 +403,7 @@ VANNA POC DEMO SERVER (FastAPI) - terpisah dari custom engine
 ==============================================================================
 URL           : http://127.0.0.1:9000
 Basic auth    : user='demo' sandi=<dari env>
-DB target     : postgres@localhost:5432/poc_vanna_tenant
+DB target     : vanna_poc_ro@localhost:5432/poc_vanna_tenant
 LLM           : glm-5.3-flash-promo @ https://router.bynara.id/v1
 KB            : AKTIF (156 item, maks 40/pertanyaan)
 Verifier      : verifier 6 gerbang: #1-#5 di ToolRegistry.transform_args (query_verifier),
@@ -460,6 +493,66 @@ INFO:     127.0.0.1:64772 - "POST /chat HTTP/1.1" 401 Unauthorized
 
 ---
 
+### 9.7 Uji agregat servis berkala 20.000 KM (2026-09-28)
+
+Prompt `data servis berkala 20.000 KM 2024` telah dijalankan ulang ke server lokal POC setelah perbaikan KB dan status parsial:
+
+- HTTP 200, `status=OK`, durasi 20,2 detik.
+- Verifier: 1 SQL diperiksa, 1 lolos, 0 ditolak.
+- Satu baris agregat: `unit_entry_20k_2024 = 981`; tidak memilih kolom pelanggan, plat nomor, atau VIN.
+- Clone tujuan: `poc_vanna_tenant` di localhost. Bukan production.
+- Suhu default POC tetap `0.0` untuk kompatibilitas eksperimen sebelumnya. Untuk perbandingan dengan profil custom saat ini, jalankan launcher memakai `-Temperature 0.1`; `/info` melaporkan temperatur efektif.
+- Protokol tiga mode yang adil serta ground truth read-only ada di [`EVALUASI-ENGINE-ADIL.md`](./EVALUASI-ENGINE-ADIL.md).
+
+Regresi sebelum fix pernah berstatus sukses walau SQL lain ditolak, dan ringkasannya mengandung klaim yang tidak terikat ke query lolos. Status kini menjadi `PARTIAL` bila ada query ditolak atau batas tool; narasi model tidak ditampilkan dalam hasil parsial.
+
+Perbandingan custom vs Vanna harus memakai routing yang benar. `mode=tier1` hanya melewati route Vanna di API; pipeline masih mengikuti `tenants.chat_mode`. Pada TST_01 yang diuji saat itu, respons menyatakan `source=tier2`, jadi hasil tersebut bukan uji composer Tier 1 murni.
+
+### 9.9 Jawaban deterministik untuk agregat scalar (2026-09-28)
+
+Setelah hasil query kembali dari tool, POC melewati panggilan final ke LLM hanya jika
+semua syarat berikut terpenuhi: tepat satu query dijalankan dan lolos verifier, SQL
+berupa satu ekspresi agregat tanpa `GROUP BY`, join, subquery, atau window, serta hasilnya
+tepat satu baris dan satu nilai numerik. Ringkasan dibuat dari nama kolom dan nilai SQL
+yang dikembalikan, misalnya `Hasil agregat: unit terjual = 350.`. Hasil lain tetap memakai
+alur LLM biasa. Respons tidak menampilkan teks tool mentah atau nama file hasil sementara.
+
+Uji live terhadap backup lokal TST_01, prompt/model/temperature sama dengan §9.8:
+
+| Run Vanna | Panggilan ByNara | Durasi total | SQL | Verifier | Hasil |
+|---|---:|---:|---:|---:|---:|
+| Sebelum bypass | 3 | 93,57 dtk | 53,9 ms | 152 ms | 350 |
+| Setelah bypass | 2 + 1 dilewati | 76,84 dtk | 61,4 ms | 101,8 ms | 350 |
+
+Pada run setelah bypass, satu panggilan final benar-benar tidak dikirim ke provider dan
+ringkasan deterministik ditampilkan. Penurunan 16,73 detik adalah hasil satu sampel;
+latensi provider bervariasi, jadi angka itu bukan jaminan untuk setiap request.
+
+### 9.8 Uji perbandingan pada dataset master TST_01 (2026-09-28)
+
+Prompt identik `berapa jumlah unit terjual tahun 2025` dijalankan terhadap backup lokal
+`backup_demo_otobitzcloud` milik TST_01, dengan model ByNara `muse-spark-1.3-contributor`
+dan temperature `0.1` pada kedua engine:
+
+| Engine | Endpoint | Durasi | Hasil |
+|---|---|---:|---:|
+| Custom engine platform | `127.0.0.1:8000/chat/query` | 50,14 dtk | 350 unit |
+| Vanna 2.0 POC | `127.0.0.1:9004/chat` | 93,57 dtk | 350 unit |
+
+Vanna menghabiskan 93,33 dtk pada tiga panggilan ByNara (45,73 / 13,18 / 34,41 dtk),
+152 ms pada verifier, 53,9 ms pada SQL, dan 33,1 ms pada bagian lain. Dengan demikian
+selisih waktu run ini berada di round-trip provider; bukan lambatnya query tenant.
+Pengukuran awal Vanna pada temperature `0.0` memerlukan 115,55 dan 102,40 dtk; pada dua
+run tersebut LLM tetap menyumbang 115,35 dan 102,11 dtk. Audit lama 127,47 dtk tidak
+menyimpan breakdown, jadi angka tepat per tahap untuk request lama tidak dapat dipulihkan.
+
+Ini baru satu prompt per engine, bukan tolok ukur statistik atau klaim pemenang umum.
+Platform custom mengembalikan label internal `source=vanna`; implementasinya adalah
+custom engine pada `app.services.vanna_engine`, sedangkan POC memakai Vanna 2.0 SDK.
+Request custom pada layanan lokal port 8000 belum membuktikan commit/build hash dari
+proses tersebut; hasil ini sah untuk pemeriksaan data/model/prompt satu sampel, tetapi
+perlu dicatat sebelum dipakai sebagai hasil final terhadap commit `master` tertentu.
+
 ## 10. Troubleshooting
 
 | Gejala | Penyebab & solusi |
@@ -467,9 +560,9 @@ INFO:     127.0.0.1:64772 - "POST /chat HTTP/1.1" 401 Unauthorized
 | `[FATAL] Basic auth belum diset` | `VANNA_DEMO_USER`/`VANNA_DEMO_PASSWORD` kosong. Jalankan lewat `_jalankan_demo.ps1`. |
 | `[FATAL] POC_LLM_API_KEY belum ada` | Dijalankan tanpa launcher. Pakai `_jalankan_demo.ps1` (dekripsi dari `ai_configs`). |
 | `[FATAL] POC_VERIFIER=0 ditolak` | Demo wajib verifier aktif. Hapus `POC_VERIFIER=0`. |
-| `[FATAL] target wajib 'poc_vanna_tenant'` | `.env.poc` salah arah. Perbaiki ke clone (jangan ke DB tenant asli). |
-| `[FATAL] Self-test verifier GAGAL` | Cek `sqlglot==26.3.0` di `backend/.venv-vanna` (`pip install "sqlglot==26.3.0"`). Lihat §14.3 POC-VANNA-HASIL. |
-| `[FATAL] Jembatan verifier gerbang #5 gagal` | `asyncpg` tidak ada / DB clone tidak bisa dihubungi / `schema_config_json` TST_01 kosong (butuh core DB 5433). |
+| `[FATAL] target wajib 'poc_vanna_tenant'` / host atau port ditolak | `.env.poc` harus menunjuk clone lokal `poc_vanna_tenant` di loopback port 5432. |
+| `[FATAL] Self-test verifier GAGAL` | Cek `sqlglot==26.3.0` di `backend/.venv` (`pip install "sqlglot==26.3.0"`). Lihat §14.3 POC-VANNA-HASIL. |
+| `[FATAL] Jembatan verifier gerbang #5 gagal` | `asyncpg` tidak ada / target yang dipilih tidak bisa dihubungi / `schema_config_json` TST_01 kosong (butuh core DB 5433). |
 | `[FATAL] KB ... 0 item` | `POC_PAKAI_KB=1` tapi retrieval kosong — `kb_context.py` bermasalah. |
 | `401` padahal sandi benar | `-User`/`-Password` launcher beda dengan yang dipakai client. |
 | `address already in use` | Port 9000 terpakai → `-Port 9100`. |
@@ -501,3 +594,41 @@ Remove-Item backend\poc_vanna\_artefak\audit\demo_audit.jsonl
 - Arsitektur platform (custom engine): [`docs/PERANCANGAN-PIPELINE-AI-v2.md`](./PERANCANGAN-PIPELINE-AI-v2.md)
 - Kode demo: `backend/poc_vanna/run_demo.py`, launcher `backend/poc_vanna/_jalankan_demo.ps1`,
   harness `backend/poc_vanna/02d_generate_withkb_verifier.py`
+
+## 13. Cakupan hasil dan ekspor CSV
+
+Respons `/chat` menyertakan `cakupan_hasil`: klasifikasi indikatif agregat/daftar,
+jumlah baris hasil query, jumlah baris pratinjau, batas chat 500, dan tanda
+`mungkin_dibatasi` bila hasil mencapai 500 baris. Label agregat tidak membuktikan
+bahwa definisi metrik atau filter yang dipilih Vanna benar. Daftar yang mencapai
+500 baris harus dianggap mungkin terpotong.
+
+Jika query final berstatus `OK`, respons memberikan token ekspor CSV UTF-8.
+Kirim token lewat body `POST /export` bersama Basic Auth yang sama; token terikat
+ke user, berlaku 15 menit, hanya dapat dipakai sekali, dan tidak ditaruh di URL.
+Ekspor menjalankan ulang SQL mentah yang sebelumnya melewati verifier, lalu
+memverifikasinya kembali dengan batas ekspor khusus;
+eksekusi tetap read-only. Batas POC: 100.000 baris, 100 MB, timeout statement
+60 detik, dan satu ekspor bersamaan. Nilai string yang dapat dibaca spreadsheet
+sebagai formula diberi awalan aman. File sementara dihapus setelah respons
+selesai; file ekspor sisa yang lebih tua dari 24 jam dibersihkan saat server mulai.
+
+Jika ekspor melewati batas baris, ukuran, atau waktu, server membatalkan ekspor
+dan tidak mengirim file parsial. User diminta mempersempit pertanyaan atau
+menghubungi pihak berwenang untuk kebutuhan lebih besar. Smoke test clone
+2026-09-28 berhasil mengekspor 50 baris (pratinjau chat 10 baris), HTTP 200;
+token ulang ditolak HTTP 404. Batas maksimum belum diuji beban di clone dan
+bukan rekomendasi kapasitas production.
+
+## 14. Integrasi ke Chat Analitik aplikasi utama (status 2026-09-29)
+
+Target integrasi adalah mengganti engine pada halaman Chat Analitik yang sudah ada, bukan
+menambah halaman atau service frontend baru. Saat ini `/chat/query` menerima pilihan `mode=vanna`,
+namun implementasi `app/services/vanna_engine.py` masih jalur text-to-SQL milik aplikasi dan
+bukan Agent dari library Vanna yang diuji pada POC. Agent Vanna POC masih memakai runner dan
+konfigurasi demo tersendiri. Penggantian engine ke Agent Vanna asli di `/chat/query` belum selesai.
+
+Sebelum bisa dipakai oleh user aplikasi, integrasi harus memakai autentikasi JWT dan izin cabang
+existing, mengambil koneksi tenant melalui `tenant_pool.py`, serta mengembalikan kontrak response
+yang dipakai UI chat (riwayat, feedback, dan status query). Batasan TST_01 saja dan kredensial Basic
+Auth service demo tidak boleh menjadi jalur akses untuk user platform.

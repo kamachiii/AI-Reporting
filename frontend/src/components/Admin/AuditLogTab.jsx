@@ -16,15 +16,37 @@ import PaginationBar from './common/PaginationBar';
 import SkeletonTable from './common/SkeletonTable';
 import SortIcon from './common/SortIcon';
 import BranchQuotaModal from './audit/BranchQuotaModal';
+import { diagnoseAuditError } from '../../utils/auditDiagnosis';
+import { formatDurationMs } from '../../utils/formatDuration';
 
 const PAGE_SIZE = 20;
+
+function formatTraceDurations(value) {
+  if (Array.isArray(value)) return value.map(formatTraceDurations);
+  if (!value || typeof value !== 'object') return value;
+
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (!key.endsWith('_ms')) return [key, formatTraceDurations(item)];
+    const displayKey = `${key.slice(0, -3)}_durasi`;
+    if (Array.isArray(item)) {
+      return [displayKey, item.map((entry) => formatDurationMs(entry) ?? entry)];
+    }
+    if (item && typeof item === 'object') {
+      return [displayKey, Object.fromEntries(Object.entries(item).map(([stage, ms]) => [
+        stage,
+        formatDurationMs(ms) ?? ms,
+      ]))];
+    }
+    return [displayKey, formatDurationMs(item) ?? item];
+  }));
+}
 
 // asyncpg mengembalikan jsonb sebagai string — pretty-print dengan aman
 const prettyJson = (v) => {
   if (v == null) return '-';
   try {
     const obj = typeof v === 'string' ? JSON.parse(v) : v;
-    return JSON.stringify(obj, null, 2);
+    return JSON.stringify(formatTraceDurations(obj), null, 2);
   } catch {
     return String(v);
   }
@@ -255,43 +277,32 @@ export default function AuditLogTab() {
     );
   };
 
-  const diagnosaError = (errMsg) => {
-    if (!errMsg) return null;
-    const lower = errMsg.toLowerCase();
-    let tipe = 'Kendala Sistem Umum';
-    let rekomendasi = 'Periksa log trace internal untuk investigasi lebih lanjut.';
-    let severity = 'border-rose-200 bg-rose-50/70 text-rose-800';
-
-    if (lower.includes('429') || lower.includes('tpm') || lower.includes('rate limit') || lower.includes('quota')) {
-      tipe = 'Batas Kecepatan / Token Terlampaui (TPM Rate Limit 429)';
-      rekomendasi = 'Batas Token Per Menit (TPM) dari provider AI (seperti Groq / OpenAI) telah tercapai. Harap tunggu beberapa detik atau alihkan ke provider/model dengan batas kuota lebih besar.';
-      severity = 'border-amber-200 bg-amber-50/70 text-amber-800';
-    } else if (lower.includes('503') || lower.includes('service unavailable') || lower.includes('overloaded')) {
-      tipe = 'Server AI Tidak Tersedia (HTTP 503 Service Unavailable)';
-      rekomendasi = 'Server AI penyedia sedang down, sibuk, atau mengalami overload sementara. Coba lagi dalam beberapa saat.';
-      severity = 'border-rose-200 bg-rose-50/70 text-rose-800';
-    } else if (lower.includes('canceling statement') || lower.includes('timeout')) {
-      tipe = 'Query Timeout (>15 detik)';
-      rekomendasi = 'Kueri kalkulasi database membutuhkan waktu terlalu lama. Sarankan user untuk mempersempit rentang tanggal atau filter cabang.';
-      severity = 'border-amber-200 bg-amber-50/70 text-amber-800';
-    } else if (lower.includes('syntax error') || lower.includes('does not exist') || lower.includes('relation') || lower.includes('column')) {
-      tipe = 'Kesalahan Skema Database / SQL Error';
-      rekomendasi = 'Tabel atau kolom yang dituju tidak ditemukan pada database cabang operasional. Periksa definisi skema di Knowledge Base.';
-    } else if (lower.includes('verifier') || lower.includes('ditolak')) {
-      tipe = 'Diblokir oleh Verifier Keamanan';
-      rekomendasi = 'Kueri dicegah demi keamanan (misal: perintah non-SELECT, akses tabel dilarang, atau filter tidak sah).';
-      severity = 'border-orange-200 bg-orange-50/70 text-orange-800';
-    }
-
+  const diagnosaError = (log) => {
+    const diagnosis = diagnoseAuditError(log.error_message, log);
+    if (!diagnosis) return null;
     return (
-      <div className={`p-3 rounded-lg border text-xs space-y-1 ${severity}`}>
+      <div className={`p-3 rounded-lg border text-xs space-y-1 ${diagnosis.severity}`}>
         <div className="flex items-center gap-1.5 font-semibold">
           <AlertTriangle size={13} className="shrink-0" />
-          <span>Diagnosa Masalah: {tipe}</span>
+          <span>Diagnosa Masalah: {diagnosis.type}</span>
         </div>
-        <p className="text-[11px] leading-relaxed opacity-90">{rekomendasi}</p>
+        <p className="text-[11px] leading-relaxed opacity-90">{diagnosis.recommendation}</p>
+        {diagnosis.tabs.length > 0 && (
+          <ul className="list-disc pl-5 space-y-1 pt-1">
+            {diagnosis.tabs.map((tab) => (
+              <li key={tab.id}>
+                <span className="font-semibold">{tab.title}:</span> {tab.description}
+                {tab.reasons.length > 0 && (
+                  <span> Alasan tercatat: {tab.reasons.join('; ')}.</span>
+                )}
+                {tab.timingSummary && <span> Durasi tahap: {tab.timingSummary}.</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {diagnosis.auditNote && <p className="text-[11px] opacity-80">{diagnosis.auditNote}</p>}
         <div className="pt-1 text-[11px] font-mono whitespace-pre-wrap break-all border-t border-current/20 mt-1.5 opacity-80">
-          Pesan Asli: {errMsg}
+          Pesan Asli: {log.error_message}
         </div>
       </div>
     );
@@ -431,20 +442,18 @@ export default function AuditLogTab() {
         {/* Card 4: Latency */}
         <div className="bg-white border border-hairline rounded-xl p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted uppercase tracking-wider">Rata-rata Durasi</span>
+            <span className="text-xs font-medium text-muted uppercase tracking-wider">Rata-rata Respons Berhasil</span>
             <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Clock size={16} />
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold text-ink">
-              {loadingMetrics ? '...' : (overview?.avg_latency_ms ?? 0)}
+              {loadingMetrics ? '...' : (formatDurationMs(overview?.avg_latency_ms) ?? '0 detik')}
             </span>
-            <span className="text-xs text-muted">ms</span>
           </div>
-          <div className="mt-2 flex items-center gap-1 text-xs text-emerald-600 font-medium">
-            <CheckCircle size={12} />
-            <span>Eksekusi query teroptimasi</span>
+          <div className="mt-2 text-xs text-muted">
+            Rata-rata semua query sukses, termasuk waktu provider AI.
           </div>
         </div>
       </div>
@@ -840,7 +849,7 @@ export default function AuditLogTab() {
                             {categoryBadge(l.log_category)}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap text-muted text-xs">
-                            {l.execution_time_ms != null ? `${l.execution_time_ms} ms` : '-'}
+                            {formatDurationMs(l.execution_time_ms) || '-'}
                           </td>
                           <td className="px-3 py-2.5">{statusBadge(l.status)}</td>
                         </motion.tr>
@@ -869,14 +878,14 @@ export default function AuditLogTab() {
                                     {categoryBadge(l.log_category)}
                                   </div>
                                   <div className="flex items-center gap-1.5 ml-auto text-muted text-[11px]">
-                                    <span>Durasi Eksekusi: <strong className="text-ink">{l.execution_time_ms != null ? `${l.execution_time_ms} ms` : '-'}</strong></span>
+                                    <span>Durasi Eksekusi: <strong className="text-ink">{formatDurationMs(l.execution_time_ms) || '-'}</strong></span>
                                   </div>
                                 </div>
 
                                 {/* Box Diagnosa Masalah jika ada error */}
                                 {l.error_message && (
                                   <div>
-                                    {diagnosaError(l.error_message)}
+                                    {diagnosaError(l)}
                                   </div>
                                 )}
 
@@ -899,7 +908,7 @@ export default function AuditLogTab() {
                                   </pre>
                                 </div>
                                 <p className="text-muted text-[11px] pt-1">
-                                  Diajukan oleh {l.user_name || (l.user_id ? `#${l.user_id}` : 'Anonim')} · Cabang {l.branch_code} · {l.execution_time_ms != null ? `${l.execution_time_ms} ms` : 'durasi -'} · {formatDate(l.created_at)}
+                                  Diajukan oleh {l.user_name || (l.user_id ? `#${l.user_id}` : 'Anonim')} · Cabang {l.branch_code} · {formatDurationMs(l.execution_time_ms) || 'durasi -'} · {formatDate(l.created_at)}
                                 </p>
                               </div>
                             </td>

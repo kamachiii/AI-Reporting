@@ -7,6 +7,7 @@ memaksa pengguna memilih tombol klarifikasi kaku.
 
 from typing import Optional, Dict, Any, List
 import re
+from app.services.result_semantics import money_rank
 import json
 import logging
 from app.models.result_contract import CanonicalResultContract
@@ -48,14 +49,14 @@ FANOUT_RULES: List[Dict[str, Any]] = [
                 "title": "Jasa Servis Bengkel",
                 "icon": "Wrench",
                 "focus": "Pendapatan jasa servis & perawatan bengkel",
-                "hint": "Gunakan tabel 'srvt_wo w' (filter w.batal = false) di-JOIN dengan 'srvt_wodetail d' ON w.nomor = d.nomor_wo. Finansial riil: total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0), total_sparepart = COALESCE(SUM(d.part), 0), total_bahan = COALESCE(SUM(d.bahan), 0), grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0), jumlah_pkb_wo = COUNT(DISTINCT w.nomor). DILARANG subkueri EXISTS — selalu JOIN eksplisit.",
+                "hint": "Agregasikan kunjungan srvt_wo dan faktur srvt_faktur secara terpisah. Kembalikan jumlah_kunjungan_wo = COUNT(DISTINCT w.nomor), jumlah_faktur_servis = COUNT(DISTINCT f.nomor), dan omzet_faktur_servis = COALESCE(SUM(f.grandtotal), 0). Terapkan periode pada tanggal WO untuk kunjungan dan tanggal faktur untuk jumlah/omzet faktur; kecualikan batal pada tabel sumber masing-masing. Jangan gabungkan tabel rincian pekerjaan ke agregat faktur atau menyebut jumlah komponen detail sebagai omzet faktur. Jika perlu menyaring jenis pekerjaan, gunakan EXISTS atau IN berdasarkan nomor_wo agar setiap faktur dihitung satu kali.",
             },
             {
                 "id": "part",
                 "title": "Suku Cadang & Sparepart",
                 "icon": "Package",
                 "focus": "Penjualan suku cadang, pelumas, dan aksesoris melalui bengkel",
-                "hint": "Gunakan tabel 'srvt_wodetail' (filter srvt_wodetail.part > 0; catatan penting: srvt_wodetail TIDAK memiliki kolom batal, kolom batal ada di srvt_wo). Total nilai penjualan part = COALESCE(SUM(part), 0), kuantiti = COUNT(*).",
+                "hint": "Untuk komponen parts pada faktur servis gunakan srvt_fakturdetail jenis=1, SUM(subtotal) sebagai nilai DPP dan SUM(qty) sebagai kuantitas. Tanggal/status dari srvt_faktur melalui nomor_faktur. Ini komponen faktur servis, bukan revenue tambahan di atas grandtotal. Counter/shop adalah sumber berbeda bila diminta. nama_tasklist menjelaskan pekerjaan, bukan identitas pasti produk.",
             },
         ]
     },
@@ -76,14 +77,14 @@ FANOUT_RULES: List[Dict[str, Any]] = [
                 "title": "Stok Unit Kendaraan",
                 "icon": "Car",
                 "focus": "Persediaan fisik unit mobil di dealer",
-                "hint": "Gunakan tabel 'untt_datakendaraan' untuk menghitung total unit kendaraan. COUNT(norangka) AS total_stok_unit.",
+                "hint": "Stok fisik unit memakai saldo stockawal+masuk-keluar pada untt_stockfisikkendaraan, periode terakhir tersedia dalam scope lokasi/cabang. Seluruh master kendaraan bukan stok ready; jika diminta ready gunakan sumber/status ketersediaan yang terkonfirmasi.",
             },
             {
                 "id": "stok_part",
                 "title": "Stok Sparepart Gudang",
                 "icon": "Package",
                 "focus": "Persediaan komponen dan suku cadang di gudang/bengkel",
-                "hint": "Gunakan tabel 'srvt_stockparts' untuk persediaan sparepart. COUNT(DISTINCT kode_parts) AS total_item_part, SUM(stockawal + masuk - keluar) AS total_qty_part.",
+                "hint": "Gunakan snapshot srvt_stockparts pada satu periode terakhir tersedia per identitas lokasi/cabang lengkap. Saldo fisik=stockawal+masuk-keluar, SUM saldo untuk total kuantitas. COUNT SKU adalah ukuran berbeda, jangan menjumlah saldo antar-periode.",
             },
         ]
     },
@@ -212,13 +213,23 @@ ENTITY_TAXONOMY: Dict[str, Dict[str, Any]] = {
         "title_default": "Jasa Servis Bengkel",
         "icon": "Wrench",
         "hint": (
-            "Gunakan tabel 'srvt_wo w' (filter w.batal = false) JOIN srvt_wodetail d ON w.nomor = d.nomor_wo. "
-            "Finansial riil dihitung dari srvt_wodetail d: total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0), total_sparepart = COALESCE(SUM(d.part), 0), total_bahan = COALESCE(SUM(d.bahan), 0), grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0), jumlah_pkb_wo = COUNT(DISTINCT w.nomor). "
-            "Untuk filter servis berkala kilometer (misal 20.000 KM / 20K): WAJIB gunakan: "
-            "((d.nama_tasklist ILIKE '% 20.000%' OR d.nama_tasklist ILIKE '20.000%' OR d.nama_tasklist ILIKE '% 20K%' OR d.nama_tasklist ILIKE '20K%' OR d.nama_tasklist ILIKE '%(20K)%') "
-            "AND d.nama_tasklist NOT ILIKE '%120K%' AND d.nama_tasklist NOT ILIKE '%220K%' AND d.nama_tasklist NOT ILIKE '%120.000%' AND d.nama_tasklist NOT ILIKE '%220.000%'). "
-            "JANGAN PERNAH gunakan '%20K%' polos karena akan salah mencocokkan 'KM 120K' dan 'KM 220K'! "
-            "DILARANG subkueri EXISTS (ditolak verifier) — selalu JOIN eksplisit."
+            "Untuk kunjungan gunakan srvt_wo w; untuk jumlah faktur dan omzet resmi gunakan "
+            "srvt_faktur f LEFT JOIN srvt_wo w ON f.nomor_wo = w.nomor. Hitung "
+            "COUNT(DISTINCT w.nomor) untuk kunjungan, COUNT(DISTINCT f.nomor) untuk faktur, "
+            "dan SUM(f.grandtotal) untuk omzet faktur. Filter kunjungan berdasarkan tanggal WO "
+            "dan metrik faktur berdasarkan tanggal faktur, serta kecualikan batal pada sumbernya. "
+            "Jangan gabungkan tabel detail pekerjaan ke agregat faktur atau menyebut jumlah "
+            "komponen jasa/part/bahan sebagai omzet faktur. Untuk metrik komponen detail yang "
+            "diminta secara eksplisit, gunakan srvt_wodetail secara terpisah. "
+            "Untuk filter servis berkala kilometer, sesuaikan interval dengan permintaan "
+            "pengguna, bukan selalu 20.000 KM. Pada d.nama_tasklist, cocokkan ejaan bertitik, tanpa titik dan K "
+            "dengan batas awal teks atau spasi agar 20K tidak mencocokkan 120K/220K. "
+            "Pilih nomor WO melalui EXISTS berkorelasi atau IN SELECT DISTINCT dari "
+            "srvt_wodetail agar beberapa pekerjaan tidak menggandakan omzet faktur. "
+            "Untuk rincian bulanan, agregasikan kunjungan menurut w.tanggal dan faktur "
+            "menurut f.tanggal dalam CTE terpisah lalu gabungkan periode bulan. "
+            "Tanpa batas tahun, DATE_TRUNC('month', tanggal) mempertahankan tahun "
+            "dan bulan, jangan menyatukan Januari dari tahun berbeda."
         )
     },
     "sparepart": {
@@ -262,7 +273,20 @@ def cocokkan_entitas_per_bagian(question: str) -> list:
     if len(bagian) < 2:
         return []
     hasil = []
+    # A metric (omzet/faktur) does not name the vehicle-sales domain. Bind a
+    # neutral metric fragment to the single explicit operational domain.
+    qualified_service = bool(re.search(r"\b(?:servis|service|bengkel|pkb|wo|mekanik|pekerjaan)\b", q_lower))
+    qualified_vehicle = bool(re.search(r"\b(?:mobil|unit|kendaraan|penjualan|spk)\b", q_lower))
     for potong in bagian:
+        if (re.search(r"\b(?:servis|service|bengkel|pkb|wo|mekanik|pekerjaan)\b", potong)
+                and not re.search(r"\b(?:mobil|unit|kendaraan|penjualan|spk)\b", potong)):
+            hasil.append((potong, "servis"))
+            continue
+        if (qualified_service and not qualified_vehicle
+                and re.search(r"\b(?:omzet|omset|revenue|pendapatan|faktur|jasa)\b", potong)
+                and not re.search(r"\b(?:part|sparepart|stok|customer|pelanggan|salesman)\b", potong)):
+            hasil.append((potong, "servis"))
+            continue
         for ent, data in ENTITY_TAXONOMY.items():
             if any(re.search(p, potong) for p in data["patterns"]):
                 hasil.append((potong, ent))
@@ -315,6 +339,7 @@ def bangun_domain_dari_entitas(permintaan: list) -> list:
             "id": f"sub_{ent}",
             "title": judul,
             "icon": ENTITY_TAXONOMY[ent]["icon"],
+            "user_scope": part,
             "focus": f"Analisis data {judul} berdasarkan permintaan: '{part}'",
             "hint": ENTITY_TAXONOMY[ent]["hint"],
         })
@@ -473,8 +498,8 @@ CRITICAL REQUIREMENTS:
 6. CRITICAL TEMPORAL GROUPING: Tables ('srvt_wo', 'untt_penjualan', 'srvt_stockparts', etc.) do NOT have a column named 'bulan' or 'tahun'. For monthly grouping, you MUST use EXTRACT(MONTH FROM tanggal) AS bulan or to_char(tanggal, 'YYYY-MM'). NEVER reference a non-existent column 'bulan' directly.
 7. CRITICAL PERIODIC SERVICE FILTERING: For kilometer-based periodic service (e.g. 20.000 KM / 20K), NEVER use loose '%20K%' alone because it will erroneously match '120K' and '220K'. Always explicitly exclude them: ((nama_tasklist ILIKE '% 20.000%' OR nama_tasklist ILIKE '20.000%' OR nama_tasklist ILIKE '% 20K%' OR nama_tasklist ILIKE '20K%' OR nama_tasklist ILIKE '%(20K)%') AND nama_tasklist NOT ILIKE '%120K%' AND nama_tasklist NOT ILIKE '%220K%' AND nama_tasklist NOT ILIKE '%120.000%' AND nama_tasklist NOT ILIKE '%220.000%').
 8. CRITICAL SALESMAN SCHEMA: 'untt_penjualan' does NOT have a column named 'salesman'. To query salesman, JOIN untm_salesman s ON untt_penjualan.kode_salesman = s.kode, and select s.nama.
-9. CRITICAL HPP/MARGIN SCHEMA: 'untt_penjualan' does NOT have a column 'hpp' or 'harga_beli'. Cost is in 'untt_pembelian b' column 'b.hpunit', joined via norangka: untt_penjualan p JOIN untt_pembelian b ON p.norangka = b.norangka. Gross profit is SUM(p.hjakhir - b.hpunit).
-10. CRITICAL SPAREPART SCHEMA: Spareparts/suku cadang in service are recorded directly in 'srvt_wodetail' where d.part > 0, and the part name is 'd.nama_tasklist'. Do NOT use 'srvt_wopartsdetail' (which lacks nama_tasklist and is empty). Count replacement frequency with COUNT(*) GROUP BY d.nama_tasklist.
+9. HPP/MARGIN: hpunit is stored gross purchase value, not automatically accounting cost. Use the selected verified report/ledger definition, or ask a specific clarification. Never label gross selling-minus-purchase value as official profit without evidence. Preserve cost coverage and JOIN cardinality.
+10. PARTS: nama_tasklist describes a job, not a verified product identity. Service invoice parts use srvt_fakturdetail jenis=1, kode_referensi, qty and subtotal under the verified branch mapping; date/status from invoice header. Counter/shop and WO components are distinct sources. Do not add invoice parts again on top of grandtotal.
 11. CRITICAL UNIT READY STOCK SCHEMA: For ready stock unit in warehouse / inventory, use physical table 'untt_datakendaraan' (filter nopenjualan IS NULL OR nopenjualan = ''). NEVER use the view 'vw_inventorystockunit' (which violates query complexity budgets and takes tens of seconds).
 
 Format:
@@ -779,7 +804,7 @@ def _is_column_qty(col_name: str) -> bool:
     # Jika mengandung kata-kata penanda harga/mata uang/omzet, BUKAN kolom kuantitas
     if any(m in c for m in ("harga", "omzet", "omset", "nominal", "rupiah", "rp", "nilai", "biaya", "pendapatan", "dpp", "ppn", "hjunit", "hpunit", "hjakhir", "totalestimasibiaya", "grand_total", "grandtotal")):
         return False
-    if any(q in c for q in ("volume", "qty", "kuantiti", "kuantitas", "banyak", "count", "pkb", "transaksi", "item", "wo", "spk")):
+    if any(q in c for q in ("volume", "qty", "kuantiti", "kuantitas", "banyak", "count", "kunjungan", "pkb", "transaksi", "item", "wo", "spk")):
         return True
     if "jumlah" in c:
         return True
@@ -815,10 +840,16 @@ def _rank_money_column(col_name: str) -> int:
     c = str(col_name).lower().strip()
     if not _is_column_money(c):
         return -1
+    # A component remains a component even when its alias starts with total
+    # or pendapatan. It must not outrank the complete invoice amount.
+    if re.search(r"(?:^|_)(?:jasa|part|sparepart|bahan)(?:_|$)", c):
+        return 30
     # Tier 1: Grand total konsolidasi akhir / omzet keseluruhan (100)
     if any(g in c for g in ("grand_total", "grandtotal", "total_omzet", "totalakhir", "hjakhir", "total_uang", "total_servis", "total_biaya")):
         return 100
     if c in ("total_penjualan", "total_pembelian", "total_pendapatan"):
+        return 90
+    if c in ('hpunit','total_hpunit','nilai_pembelian','nilai_total_pembelian'):
         return 90
     # Tier 2: Primary omzet / revenue (70)
     if any(o in c for o in ("omzet", "omset", "pendapatan", "penjualan", "subtotal")):
@@ -840,7 +871,7 @@ def _rank_qty_column(col_name: str) -> int:
         return -1
     if any(q in c for q in ("jumlah_unit", "total_unit", "jumlah_pkb", "total_pkb", "jumlah_wo", "total_wo", "kuantiti_part", "total_qty", "total_transaksi", "jumlah_transaksi", "volume")):
         return 100
-    if any(q in c for q in ("qty", "kuantiti", "kuantitas", "count", "pkb", "wo", "spk", "item")):
+    if any(q in c for q in ("qty", "kuantiti", "kuantitas", "count", "kunjungan", "pkb", "wo", "spk", "item")):
         return 70
     return 50
 
@@ -855,6 +886,84 @@ def _is_time_series_breakdown(columns: list, rows: list) -> bool:
     }
     cols_clean = [str(c).lower().strip() for c in columns]
     return any(c in time_series_cols or any(t in c for t in ("bulan", "month", "periode", "minggu", "kuartal", "quarter", "triwulan")) for c in cols_clean)
+
+
+def _ringkasan_puncak_bulanan(rows: list, columns: list, column_metadata: dict | None = None) -> str:
+    """Narasi tren singkat berbasis hasil bulanan, tanpa menyimpulkan penyebab."""
+    nama_bulan = (
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    )
+    cols_lower = [str(col).lower().strip() for col in columns]
+    month_idx = next((i for i, col in enumerate(cols_lower)
+                      if col in {"bulan", "month", "bln"}), None)
+    if month_idx is None:
+        return ""
+
+    def as_row_dict(row):
+        if isinstance(row, dict):
+            return {str(k).lower().strip(): v for k, v in row.items()}
+        if isinstance(row, (list, tuple)):
+            return dict(zip(cols_lower, row))
+        return {}
+
+    month_values = {}
+    for row in rows:
+        values = as_row_dict(row)
+        raw_month = values.get(cols_lower[month_idx])
+        try:
+            month_num = int(float(raw_month))
+        except (TypeError, ValueError):
+            continue
+        if 1 <= month_num <= 12:
+            month_values[month_num] = values
+    if len(month_values) < 2:
+        return ""
+
+    money_cols = sorted(
+        (col for col in cols_lower if money_rank(col,column_metadata,_rank_money_column)>=0),
+        key=lambda col:money_rank(col,column_metadata,_rank_money_column), reverse=True,
+    )
+    qty_cols = sorted(
+        (col for col in cols_lower if _is_column_qty(col)),
+        key=_rank_qty_column, reverse=True,
+    )
+    findings = [f"rincian tersedia untuk {len(month_values)} bulan pada hasil"]
+    for candidates, label in ((money_cols, "omzet"), (qty_cols, "volume")):
+        col = next((name for name in candidates
+                    if any(_angka(row.get(name)) is not None for row in month_values.values())), None)
+        if not col:
+            continue
+        measured = [(month, _angka(values.get(col)))
+                    for month, values in month_values.items()]
+        measured = [(month, value) for month, value in measured if value is not None]
+        if not measured:
+            continue
+        peak = max(value for _, value in measured)
+        if len({value for _, value in measured}) == 1:
+            continue
+        month = min(month for month, value in measured if value == peak)
+        month_name = nama_bulan[month - 1]
+        if label == "omzet":
+            metric_label = ("pendapatan jasa" if re.search(r"(?:^|_)jasa(?:_|$)",col)
+                            else "nilai part" if re.search(r"(?:^|_)(?:part|sparepart)(?:_|$)",col)
+                            else "nilai bahan" if re.search(r"(?:^|_)bahan(?:_|$)",col)
+                            else (column_metadata or {}).get(col,{}).get('label','omzet').lower())
+            findings.append(f"{metric_label} tertinggi {month_name} ({_format_rupiah_singkat(peak)})")
+        else:
+            unit = ("kunjungan" if re.search(r"kunjungan|pkb|(?:^|_)wo(?:_|$)",col) else
+                    "faktur" if "faktur" in col else "transaksi" if "transaksi" in col else
+                    "baris detail" if "baris" in col else "item" if re.search(r"part|qty|item",col) else
+                    "unit" if "unit" in col else "data")
+            findings.append(f"volume tertinggi {month_name} ({int(peak):,} {unit})".replace(",", "."))
+    return "; ".join(findings)
+
+
+def _angka(value):
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _cari_kolom_tahun(columns: list) -> Optional[str]:
@@ -875,7 +984,7 @@ def _cari_kolom_tahun(columns: list) -> Optional[str]:
     return None
 
 
-def _agregasi_baris_time_series(rows: list, columns: list, question: str = "") -> dict:
+def _agregasi_baris_time_series(rows: list, columns: list, question: str = "", column_metadata: dict | None = None) -> dict:
     """Agregasi volume dan omzet dari seluruh baris time-series (bukan hanya baris terakhir/Desember)."""
     cols_lower = [str(c).lower().strip() for c in columns]
 
@@ -918,7 +1027,8 @@ def _agregasi_baris_time_series(rows: list, columns: list, question: str = "") -
     best_qty_col = None
     best_qty_rank = -1
     for c in cols_lower:
-        mr = _rank_money_column(c)
+        from app.services.result_semantics import money_rank
+        mr = money_rank(c,column_metadata,_rank_money_column)
         if mr > best_money_rank:
             best_money_rank = mr
             best_money_col = c
@@ -928,7 +1038,7 @@ def _agregasi_baris_time_series(rows: list, columns: list, question: str = "") -
             best_qty_col = c
 
     component_cols = [c for c in cols_lower if any(s in c for s in ("jasa", "total_sparepart", "total_bahan", "sparepart", "bahan")) and not any(g in c for g in ("grand", "totalakhir", "hjakhir"))]
-    has_grand_total = any(any(g in c for g in ("grand_total", "grandtotal", "totalakhir", "hjakhir", "total_omzet", "total_uang", "total_servis")) for c in cols_lower)
+    has_grand_total = any(_rank_money_column(c) >= 70 for c in cols_lower)
     sum_components = (len(component_cols) >= 2 and not has_grand_total)
 
     total_vol = 0
@@ -1057,7 +1167,7 @@ def _ekstrak_metrik_domain(item: Dict[str, Any], question: str = "") -> tuple[in
         return 0, 0.0, "Transaksi", None
 
     if _is_time_series_breakdown(columns, rows):
-        target_row = _agregasi_baris_time_series(rows, columns, question)
+        target_row = _agregasi_baris_time_series(rows, columns, question, item.get('column_metadata'))
     else:
         target_row = _seleksi_baris_target(rows, columns, question) if question else rows[-1]
     row_dict = target_row if isinstance(target_row, dict) else dict(zip(columns, target_row)) if isinstance(target_row, (list, tuple)) and columns else {}
@@ -1085,7 +1195,8 @@ def _ekstrak_metrik_domain(item: Dict[str, Any], question: str = "") -> tuple[in
             best_qty_rank = q_rank
             best_qty_col = k
 
-        m_rank = _rank_money_column(k_l)
+        from app.services.result_semantics import money_rank
+        m_rank = money_rank(k_l,item.get('column_metadata'),_rank_money_column)
         if m_rank > best_money_rank:
             best_money_rank = m_rank
             best_money_col = k
@@ -1341,7 +1452,8 @@ def susun_tab_komparasi_divisi(domain_results: List[Dict[str, Any]], question: s
         best_qty_rank = -1
 
         for idx, col in enumerate(columns):
-            m_r = _rank_money_column(col)
+            from app.services.result_semantics import money_rank
+            m_r = money_rank(col,item.get('column_metadata'),_rank_money_column)
             if m_r > best_money_rank:
                 best_money_rank = m_r
                 best_money_idx = idx
@@ -1500,6 +1612,9 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
         title = item.get("title", "Kategori")
         rows = item.get("raw_records", []) or item.get("rows", [])
         columns = item.get("columns", [])
+        if item.get("truncated") or item.get("is_truncated"):
+            parts.append(f"{title}: pratinjau {len(rows)} baris, hasil terpotong; bukan total seluruh data")
+            continue
         if not rows:
             parts.append(f"{title}: (Data tidak tercatat pada periode ini)")
             continue
@@ -1564,7 +1679,8 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                 parts.append(f"{title}: Menampilkan pratinjau {disp_count_str} transaksi")
             continue
 
-        target_row = _seleksi_baris_target(rows, columns, question)
+        target_row = (_agregasi_baris_time_series(rows,columns,question,item.get('column_metadata'))
+                      if is_ts else _seleksi_baris_target(rows, columns, question))
         stat_items = []
         if isinstance(target_row, dict):
             row_dict = target_row
@@ -1591,6 +1707,8 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                             label_str = "unit mobil"
                         else:
                             label_str = "unit terjual"
+                    elif 'baris' in clean_label and 'part' in clean_label:
+                        label_str = "baris detail part"
                     elif 'part' in clean_label or 'suku cadang' in clean_label:
                         label_str = "part terjual"
                     elif 'pkb' in clean_label or 'wo' in clean_label or 'servis' in clean_label:
@@ -1600,9 +1718,13 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                     else:
                         label_str = clean_label
                     vol_items.append((_rank_qty_column(k_lower), f"{int(num_v):,} {label_str}".replace(",", ".")))
-                elif _is_column_money(k_lower):
+                elif _is_column_money(k_lower) or (item.get('column_metadata') or {}).get(k,{}).get('kind')=='money':
                     if num_v > 0 or not mon_items:
-                        mon_items.append((_rank_money_column(k_lower), f"{_format_rupiah_singkat(num_v)}"))
+                        component_label = ("pendapatan jasa " if re.search(r"(?:^|_)jasa(?:_|$)", k_lower)
+                                           else "nilai part " if re.search(r"(?:^|_)(?:part|sparepart)(?:_|$)", k_lower)
+                                           else "nilai bahan " if re.search(r"(?:^|_)bahan(?:_|$)", k_lower) else "")
+                        from app.services.result_semantics import money_rank
+                        mon_items.append((money_rank(k,item.get('column_metadata'),_rank_money_column), f"{component_label}{_format_rupiah_singkat(num_v)}"))
             except (ValueError, TypeError):
                 pass
 
@@ -1620,16 +1742,21 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
             stat_items.append(mon_items[1][1])
 
         if stat_items:
-            parts.append(f"{title}: {', '.join(stat_items)}")
+            summary = f"{title}: {', '.join(stat_items)}"
+            if is_ts:
+                tren = _ringkasan_puncak_bulanan(rows, columns,item.get('column_metadata'))
+                if tren:
+                    summary += f"; {tren}"
+            parts.append(summary)
         else:
             parts.append(f"{title}: {len(rows)} baris data")
 
     ringkasan_teks = " • ".join(parts)
     is_rincian = any("Rincian" in str(d.get("title", "")) for d in valid_items) or bool(re.search(r"\b(?:rincian|detail|rinci|breakdown|transaksi)\b", (question or "").lower()))
     if is_rincian:
-        base_narasi = f"Menampilkan rincian data transaksi operasional: {ringkasan_teks}. Rincian lengkap tiap transaksi dapat ditinjau pada masing-masing tab atau diunduh via Excel."
+        base_narasi = f"Menampilkan rincian sesuai cakupan permintaan: {ringkasan_teks}. Rincian yang tersedia dapat ditinjau pada masing-masing tab atau diunduh via Excel."
     elif len(valid_items) > 1:
-        base_narasi = f"Ringkasan performa mencakup seluruh data operasional: {ringkasan_teks}."
+        base_narasi = f"Ringkasan sesuai cakupan laporan: {ringkasan_teks}."
     elif len(valid_items) == 1:
         base_narasi = f"Hasil analitik {valid_items[0].get('title', 'data')}: {ringkasan_teks}."
     else:
@@ -1654,18 +1781,7 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
             v2_disp = f"{v2:,} {ratio_data['label_2']}".replace(",", ".")
             ratio_sentence = f"Rasio {ratio_data['title_1']} terhadap {ratio_data['title_2']} tercatat sebesar {r_str}x ({v1_disp} berbanding {v2_disp})."
 
-            # Konteks Bengkel Otomotif: Free Service / Paket Hemat ATPM subsidi
-            is_svc_1 = any(w in ratio_data["title_1"].lower() for w in ["servis", "service", "bengkel", "wo", "pkb"]) or ratio_data["label_1"] == "PKB"
-            is_svc_2 = any(w in ratio_data["title_2"].lower() for w in ["servis", "service", "bengkel", "wo", "pkb"]) or ratio_data["label_2"] == "PKB"
-
-            if is_svc_1 or is_svc_2:
-                svc_vol = v1 if is_svc_1 else v2
-                svc_jasa = ratio_data.get("jasa_1" if is_svc_1 else "jasa_2")
-                if svc_jasa is None:
-                    svc_jasa = ratio_data["omzet_1"] if is_svc_1 else ratio_data["omzet_2"]
-                # Jika jasa 0 atau relatif kecil dibanding volume (< 50rb / PKB)
-                if svc_vol > 0 and (svc_jasa == 0 or (svc_jasa / svc_vol < 50_000)):
-                    ratio_sentence += " Catatan: Volume servis mencakup program Free Service / Paket Hemat dengan subsidi ATPM."
+            # A low amount per visit is not evidence of an ATPM subsidy/free service.
 
     # Fallback jika kueri rincian transaksi membawa metrik induk yang valid (DRILL_DOWN)
     if not ratio_sentence and parent_metrics and len(valid_items) == 2:

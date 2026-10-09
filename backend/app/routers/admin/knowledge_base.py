@@ -79,6 +79,9 @@ async def put_knowledge_base(branch_code: str, payload: dict,
                              user: dict = Depends(require_admin_role)):
     """Simpan KB tenant: validate -> UPDATE parameterized -> kembalikan hasil."""
     clean, errors = validate_kb(payload)
+    for item in clean.get('knowledge_items',[]):
+        if item.get('metadata',{}).get('branch_code')!=branch_code:
+            errors.append('knowledge_items: cabang item harus sama dengan cabang yang disimpan')
     if errors:
         raise HTTPException(status_code=422, detail={
             "message": "Knowledge base tidak valid",

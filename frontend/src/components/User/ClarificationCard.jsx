@@ -1,4 +1,5 @@
 import { HelpCircle, Car, Wrench, Layers } from 'lucide-react';
+import { formatDurationMs } from '../../utils/formatDuration';
 
 const ICON_MAP = {
   Car,
@@ -27,7 +28,7 @@ export default function ClarificationCard({ answer, onAsk }) {
         </div>
         {answer?.duration_ms !== undefined && (
           <span className="text-[11px] text-muted font-mono tabular-nums">
-            {answer.duration_ms < 10 ? '< 10 ms' : `${answer.duration_ms} ms`}
+            {formatDurationMs(answer.duration_ms) || '-'}
           </span>
         )}
       </div>

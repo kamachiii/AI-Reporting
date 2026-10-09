@@ -38,6 +38,8 @@ Catatan sqlglot: parse dilakukan dengan read="postgres" karena tenant DB
 adalah PostgreSQL. Unparsable input tetap ditolak (fail-closed).
 """
 import logging
+from datetime import datetime
+import math
 
 import sqlglot
 from sqlglot import exp
@@ -56,6 +58,7 @@ _DANGEROUS_FUNCTIONS = {
 }
 
 MAX_LIMIT = 500
+MAX_EXPORT_LIMIT = 100_001  # 100.000 baris + satu baris sentinel untuk deteksi potong
 DEFAULT_LIMIT = 500
 
 
@@ -164,7 +167,7 @@ def validate_readonly_query(sql: str, allowed_tables: set[str]) -> str:
 # atas tetap utuh demi kompatibilitas pemanggil existing.
 # ============================================================================
 
-PROFILE_VERSION = 2
+PROFILE_VERSION = 6
 
 # --- Gerbang 3: profil fitur SQL versioned (docs v2 §9) ---------------------
 # Analogi: whitelist "kosakata" SQL reporting. DEFAULT-DENY: node AST yang
@@ -255,28 +258,131 @@ SQL_FEATURE_PROFILE_V2 = {
         # Dibatasi LIMIT 500 + budget + EXPLAIN; tanpa kemampuan eksfiltrasi
         # baru di luar SELECT yang sudah diizinkan.
         # "Filter" = klausa agregasi FILTER (WHERE ...) standar PostgreSQL
-        "Window", "RowNumber", "Filter",
+        "Window", "RowNumber", "Filter", "Having", "Exists",
     ],
     "functions": list(SQL_FEATURE_PROFILE_V1["functions"]),
     "anonymous_functions": list(SQL_FEATURE_PROFILE_V1["anonymous_functions"]),
     "denylist_functions": list(SQL_FEATURE_PROFILE_V1["denylist_functions"]),
-    # v2: "JOIN di luar peta FK" + "window function" keluar dari daftar larang;
+    # v2: "JOIN di luar peta FK", window, HAVING, dan EXISTS dibuka setelah
+    # whitelist tabel/kolom, budget kompleksitas, EXPLAIN, dan timeout tersedia;
     # JOIN tanpa FK ditangani aturan FK-BILA-ADA di _cek_join_fk.
     "denylist_constructions": [
         "DDL/DML apa pun", "WITH RECURSIVE", "UNION (dedup, non-ALL)",
         "CROSS JOIN", "JOIN tanpa ON",
-        "HAVING", "OFFSET", "EXISTS", "set-returning func",
+        "OFFSET", "set-returning func",
     ],
     # Kebijakan JOIN v2: "fk-bila-ada" (lihat _cek_join_fk).
     "join_policy": "fk-bila-ada",
 }
 
-_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V2
+# V3: bounded calendars and UNION dedup are read-only reporting operations.
+# Static series bounds prevent expansion before EXPLAIN. UNION retains the
+# existing branch-count, AST-depth, EXPLAIN cost and execution limits.
+SQL_FEATURE_PROFILE_V3 = {
+    **SQL_FEATURE_PROFILE_V2,
+    "version": 3,
+    "functions": SQL_FEATURE_PROFILE_V2["functions"] + ["ExplodingGenerateSeries"],
+    "denylist_constructions": [
+        "DDL/DML apa pun", "WITH RECURSIVE", "unbounded CROSS JOIN", "JOIN tanpa ON",
+        "OFFSET", "unbounded set-returning func",
+    ],
+    "series_max_rows": 500,
+    "cross_join_policy": "single-row-sources-only",
+    "max_independent_ctes": 8,
+}
+# V4: PostgreSQL ~ and ~* are read-only predicates, including numeric
+# boundaries for service intervals. Table/column checks, EXPLAIN, budget and
+# statement timeout still apply. Historical profiles remain unchanged.
+SQL_FEATURE_PROFILE_V4 = {
+    **SQL_FEATURE_PROFILE_V3,
+    "version": 4,
+    "node_types": SQL_FEATURE_PROFILE_V3["node_types"] + ["RegexpLike", "RegexpILike"],
+}
+# V5: BOOL_OR classifies a service package once per WO before aggregation.
+# This read-only boolean aggregate replaces equivalent CASE/FILTER forms.
+# Regex/table/column checks, AST budgets, EXPLAIN and execution limits remain.
+SQL_FEATURE_PROFILE_V5 = {
+    **SQL_FEATURE_PROFILE_V4,
+    "version": 5,
+    "functions": SQL_FEATURE_PROFILE_V4["functions"] + ["LogicalOr"],
+}
+# V6: literal VALUES provides a fixed package/calendar domain for LEFT JOIN.
+# Only literal scalar cells are accepted, at most 500 rows and 64 columns.
+# Column aliases are resolved per scope. Functions, subqueries and identifiers
+# inside cells remain denied, alongside the existing attack catalog and budgets.
+SQL_FEATURE_PROFILE_V6 = {
+    **SQL_FEATURE_PROFILE_V5, 'version': 6,
+    'node_types': SQL_FEATURE_PROFILE_V5['node_types'] + ['Values', 'Tuple'],
+    'values_max_rows': 500, 'values_max_columns': 64,
+}
+_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V6
 
 _STRUKTUR_WHITELIST = frozenset(_ACTIVE_PROFILE["node_types"])
 _FUNGSI_WHITELIST = frozenset(_ACTIVE_PROFILE["functions"])
 _FUNGSI_ANONIM_WHITELIST = frozenset(_ACTIVE_PROFILE["anonymous_functions"])
 _DENYLIST_FUNGSI = frozenset(_ACTIVE_PROFILE["denylist_functions"])
+
+
+def _cek_series_terbatas(node) -> str | None:
+    """Prove a literal series has <=500 rows before any database call.
+
+    No variables, table columns, nested queries or arbitrary functions may
+    define its bounds. Timestamp calendars use fixed literal intervals.
+    """
+    reason = "generate_series memerlukan batas literal dan maksimal 500 baris"
+    def literal(value):
+        while isinstance(value, exp.Cast):
+            value = value.this
+        return value if isinstance(value, exp.Literal) else None
+    start, end = literal(node.args.get("start")), literal(node.args.get("end"))
+    step = node.args.get("step")
+    try:
+        if start is None or end is None:
+            return reason
+        if not start.is_string and not end.is_string:
+            amount = literal(step) if step is not None else exp.Literal.number(1)
+            if amount is None or amount.is_string:
+                return reason
+            first, last, increment = int(start.this), int(end.this), int(amount.this)
+            if increment == 0:
+                return reason
+            delta = (last - first) / increment
+            count = math.floor(delta) + 1 if delta >= 0 else 0
+        else:
+            if not (start.is_string and end.is_string and isinstance(step, exp.Interval)):
+                return reason
+            for endpoint in (node.args.get("start"), node.args.get("end")):
+                while isinstance(endpoint, exp.Cast):
+                    if endpoint.args["to"].this not in {exp.DataType.Type.DATE, exp.DataType.Type.TIMESTAMP}:
+                        return reason
+                    endpoint = endpoint.this
+            first, last = datetime.fromisoformat(start.this), datetime.fromisoformat(end.this)
+            # Timestamp without time zone only: timezone/DST calendars need a
+            # separate proof rather than assuming a fixed duration.
+            if first.tzinfo or last.tzinfo:
+                return reason
+            amount = literal(step.this)
+            if amount is None:
+                return reason
+            increment = int(amount.this)
+            if increment == 0:
+                return reason
+            unit = str(step.args.get("unit") or "").lower().rstrip("s")
+            if unit in {"month", "year"}:
+                if first.day != 1 or last.day != 1 or first.time() != last.time():
+                    return reason
+                months = (last.year-first.year)*12 + last.month-first.month
+                delta = months / (increment * (12 if unit == "year" else 1))
+            else:
+                seconds = {"day": 86400, "week": 604800, "hour": 3600,
+                           "minute": 60, "second": 1}.get(unit)
+                if not seconds:
+                    return reason
+                delta = (last-first).total_seconds() / (increment*seconds)
+            count = math.floor(delta)+1 if delta >= 0 else 0
+        return None if count <= SQL_FEATURE_PROFILE_V3["series_max_rows"] else reason
+    except (ValueError, TypeError, OverflowError):
+        return reason
 
 # Node yang dilarang DI POSISI MANA PUN (gerbang #1, defense-in-depth untuk
 # DML yang disembunyikan di dalam CTE, mis. WITH x AS (DELETE ...) SELECT ...).
@@ -288,8 +394,12 @@ _NODE_TERLARANG_DI_MANA_PUN = frozenset({
 })
 
 # --- Gerbang 4: budget kompleksitas (default; bisa dioverride per panggilan) -
+SOFT_DEPTH_WARNING = 12
+HARD_DEPTH_LIMIT = 32
 DEFAULT_BUDGET = {
-    "kedalaman_ast": 12,   # node terdalam dari root (termasuk daun literal)
+    # Depth 12 menghasilkan peringatan, bukan penolakan. Batas keras 32 tetap
+    # melindungi parser/verifier dari nesting ekstrem dan tidak dapat dioverride.
+    "kedalaman_ast": HARD_DEPTH_LIMIT,
     "jumlah_join": 6,
     "jumlah_cte": 4,
     "jumlah_union": 3,
@@ -371,6 +481,7 @@ class _KonteksSkema:
         self.dilarang = {t.lower() for t in (tabel_dilarang or [])}
 
         # CTE: nama -> body AST (Select/Union); nama CTE = referensi lokal
+        self.tree = tree
         self.cte_body: dict[str, object] = {}
         for w in tree.find_all(exp.With):
             for cte in w.expressions:
@@ -391,6 +502,8 @@ class _KonteksSkema:
         if tb.db or tb.catalog:
             return (f"referensi skema non-public tidak diizinkan: "
                     f"{tb.sql(dialect='postgres')}")
+        if isinstance(tb.this, exp.ExplodingGenerateSeries):
+            return _cek_series_terbatas(tb.this)
         nama = _norm_identifier(tb.this)
         if nama in self.cte_body:
             return None  # referensi CTE lokal — body-nya divalidasi terpisah
@@ -403,7 +516,11 @@ class _KonteksSkema:
 
     # -- sumber scope: ("tabel", nama) | ("cte", nama) | ("sub", Subquery) ----
     def _sumber_dari_node(self, node):
+        if isinstance(node, exp.Values):
+            return ('values', node)
         if isinstance(node, exp.Table):
+            if isinstance(node.this, exp.ExplodingGenerateSeries):
+                return ("series", node)
             nama = _norm_identifier(node.this)
             return ("cte", nama) if nama in self.cte_body else ("tabel", nama)
         if isinstance(node, exp.Subquery):
@@ -442,6 +559,15 @@ class _KonteksSkema:
         diserahkan ke gerbang #5 (EXPLAIN) yang mengecek DB sungguhan."""
         jenis, kunci = sumber
         kosong = (set(), set())
+        if jenis == 'values':
+            alias = kunci.args.get('alias')
+            named = [c.name for c in (alias.args.get('columns') or [])] if alias else []
+            width = len(kunci.expressions[0].expressions) if kunci.expressions else 0
+            return (_dua_set(named or [f'column{i+1}' for i in range(width)]), kosong)
+        if jenis == "series":
+            alias = kunci.args.get("alias")
+            named = [c.name for c in (alias.args.get("columns") or [])] if alias else []
+            return (_dua_set(named or ["generate_series", kunci.alias or "generate_series"]), kosong)
         if jenis == "tabel":
             return (self.kolom_tabel.get(kunci, kosong), kosong)
         if jenis == "cte":
@@ -510,7 +636,7 @@ class _KonteksSkema:
                     hasil[alias] = s
                 elif isinstance(node, exp.Table):
                     # tanpa alias: tabel bisa dikualifikasi pakai namanya sendiri
-                    hasil[s[1].lower()] = s
+                    hasil["generate_series" if s[0] == "series" else s[1].lower()] = s
             self._scope_alias[key] = hasil
         return self._scope_alias[key]
 
@@ -617,7 +743,8 @@ class _KonteksSkema:
 
 
 def verify_sql(sql: str, schema_config: dict,
-               kb_forbidden=None, budget: dict | None = None) -> dict:
+               kb_forbidden=None, budget: dict | None = None,
+               max_rows: int = MAX_LIMIT) -> dict:
     """Verifikasi offline gerbang #1–#4 (F2.3' Verifier v2) — TANPA DB.
 
     Args:
@@ -626,7 +753,8 @@ def verify_sql(sql: str, schema_config: dict,
             schema_introspector.introspect_schema).
         kb_forbidden: `tabel_dilarang` dari knowledge base tenant (opsional).
         budget: override budget kompleksitas; kunci yang tidak diisi memakai
-            DEFAULT_BUDGET (kedalaman_ast=12, jumlah_join=6, jumlah_cte=4,
+            DEFAULT_BUDGET (kedalaman_ast=32; peringatan lunak di 12,
+            jumlah_join=6, jumlah_cte=4,
             jumlah_union=3).
 
     Returns:
@@ -642,6 +770,8 @@ def verify_sql(sql: str, schema_config: dict,
     statement_timeout + user DB read-only). EXPLAIN pre-flight (gerbang #5)
     dijalankan oleh app.services.query_verifier.verify_query, bukan di sini.
     """
+    if type(max_rows) is not int or not 1 <= max_rows <= MAX_EXPORT_LIMIT:
+        return _verdict(False, "bentuk", f"Batas baris verifier harus 1..{MAX_EXPORT_LIMIT}")
     anggaran = {**DEFAULT_BUDGET, **(budget or {})}
 
     # --- Gerbang 1: parser & bentuk ------------------------------------------
@@ -663,6 +793,21 @@ def verify_sql(sql: str, schema_config: dict,
         kind = type(tree).__name__
         return _verdict(False, "bentuk", f"Hanya SELECT yang diizinkan (ditemukan: {kind})")
 
+    for values in tree.find_all(exp.Values):
+        rows = values.expressions
+        widths = {len(row.expressions) for row in rows}
+        aliases = (values.args.get('alias') or exp.TableAlias()).args.get('columns') or []
+        if (not rows or len(rows) > SQL_FEATURE_PROFILE_V6['values_max_rows']
+                or len(widths) != 1 or not 1 <= next(iter(widths)) <= SQL_FEATURE_PROFILE_V6['values_max_columns']
+                or aliases and len(aliases) != next(iter(widths))):
+            return _verdict(False, 'profil', 'VALUES memerlukan ukuran dan alias kolom konsisten, maksimal 500 baris dan 64 kolom')
+        for row in rows:
+            for cell in row.expressions:
+                if isinstance(cell, exp.Neg):
+                    cell = cell.this
+                if not isinstance(cell, (exp.Literal, exp.Boolean, exp.Null)):
+                    return _verdict(False, 'profil', 'VALUES hanya menerima literal skalar, bukan fungsi, subquery, atau kolom')
+
     for n in tree.walk():
         if type(n).__name__ in _NODE_TERLARANG_DI_MANA_PUN:
             return _verdict(False, "bentuk",
@@ -674,15 +819,15 @@ def verify_sql(sql: str, schema_config: dict,
             return _verdict(False, "bentuk",
                             "lock clause (FOR UPDATE/SHARE) tidak diizinkan")
 
-    # LIMIT policy v1 dipertahankan: cap 500 di SEMUA exp.Limit (root maupun
-    # subquery); bila akar tanpa LIMIT, default disisipkan di akhir.
+    # Batas normal tetap 500; pemanggil ekspor terautentikasi dapat meminta
+    # batas khusus yang dibatasi keras oleh MAX_EXPORT_LIMIT.
     for lim in tree.find_all(exp.Limit):
         e = lim.expression
         if not isinstance(e, exp.Literal) or not e.is_int:
             return _verdict(False, "bentuk", "LIMIT harus berupa angka tetap")
-        if int(e.this) > MAX_LIMIT:
+        if int(e.this) > max_rows:
             return _verdict(False, "bentuk",
-                            f"LIMIT maksimal {MAX_LIMIT} (ditemukan: {int(e.this)})")
+                            f"LIMIT maksimal {max_rows} (ditemukan: {int(e.this)})")
 
     # --- Gerbang 2: whitelist objek menyeluruh (tabel & kolom) ---------------
     ctx = _KonteksSkema(tree, schema_config, kb_forbidden)
@@ -695,7 +840,7 @@ def verify_sql(sql: str, schema_config: dict,
         if pesan:
             return _verdict(False, "whitelist", pesan, objek=nama_objek(col))
 
-    # --- Gerbang 3: profil fitur SQL (SQL_FEATURE_PROFILE_V1) ----------------
+    # --- Gerbang 3: profil fitur SQL versi aktif -----------------------------
     pesan = _verifikasi_profil(tree, ctx)
     if pesan:
         return _verdict(False, "profil", pesan)
@@ -705,19 +850,28 @@ def verify_sql(sql: str, schema_config: dict,
     if pesan:
         return _verdict(False, "budget", pesan)
 
-    # --- LIMIT wajib pada akar (perilaku v1: paksa cap 500) ------------------
+    # --- LIMIT wajib pada akar (500 normal; batas ekspor terkontrol) ----------
     if tree.args.get("limit") is None:
-        tree = tree.limit(DEFAULT_LIMIT)
+        tree = tree.limit(max_rows)
     final_sql = tree.sql(dialect="postgres")
 
     tabel_ref = sorted({_norm_identifier(tb.this)
                         for tb in ctx.tree_sumber
+                        if not isinstance(tb.this, exp.ExplodingGenerateSeries)
                         if _norm_identifier(tb.this) not in ctx.cte_body})
     logger.debug("verifier: query lolos gerbang #1-#4 (%d tabel)", len(tabel_ref))
-    return _verdict(True, None, "lolos semua gerbang offline",
-                    final_sql=final_sql,
-                    tabel_direferensikan=tabel_ref,
-                    profil=f"SQL_FEATURE_PROFILE_V{PROFILE_VERSION}")
+    detail = {
+        "final_sql": final_sql,
+        "tabel_direferensikan": tabel_ref,
+        "profil": f"SQL_FEATURE_PROFILE_V{PROFILE_VERSION}",
+    }
+    kedalaman = _kedalaman_ast(tree)
+    if kedalaman > SOFT_DEPTH_WARNING:
+        detail["warnings"] = [
+            f"kedalaman AST {kedalaman} melewati ambang peringatan "
+            f"{SOFT_DEPTH_WARNING}; batas keras {HARD_DEPTH_LIMIT}"
+        ]
+    return _verdict(True, None, "lolos semua gerbang offline", **detail)
 
 
 def nama_objek(col) -> str:
@@ -728,16 +882,14 @@ def nama_objek(col) -> str:
 
 
 def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
-    """Gerbang 3 — SQL_FEATURE_PROFILE_V1, default-deny. None = lolos."""
+    """Gerbang 3 — profil fitur SQL aktif, default-deny. None = lolos."""
     # CTE rekursif dilarang (v2 §9: RECURSIVE tanpa batas kedalaman)
     for w in tree.find_all(exp.With):
         if w.args.get("recursive"):
             return "WITH RECURSIVE tidak diizinkan pada profil v1"
 
-    # UNION: hanya UNION ALL, dan jumlah kolom antar cabang harus sama
+    # UNION/UNION ALL: equal output arity, bounded by gates 4-6.
     for u in tree.find_all(exp.Union):
-        if u.args.get("distinct"):
-            return "hanya UNION ALL yang diizinkan (UNION dedup di luar profil)"
         hitungan = {len(d.expressions) for d in _daun_union(u)}
         if len(hitungan) > 1:
             return "kolom hasil UNION ALL harus sama jumlahnya antar cabang"
@@ -745,7 +897,10 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
     # JOIN: wajib ON/USING, tanpa CROSS, dan terhubung lewat peta FK skema
     for j in tree.find_all(exp.Join):
         if j.kind == "CROSS":
-            return "CROSS JOIN tidak diizinkan (produk kartesian)"
+            left, right = _sisi_join(j)
+            if _sumber_maksimal_satu_baris(left, ctx) and _sumber_maksimal_satu_baris(right, ctx):
+                continue  # Two scalar aggregates cannot multiply facts.
+            return "CROSS JOIN tidak diizinkan untuk sumber lebih dari satu baris"
         if j.args.get("on") is None and j.args.get("using") is None:
             return "JOIN wajib punya kondisi ON/USING"
         pesan = _cek_join_fk(j, ctx)
@@ -755,6 +910,10 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
     # whitelist node: apa pun yang tidak tercantum di profil = tolak
     for n in tree.walk():
         tipe = type(n).__name__
+        if isinstance(n, exp.ExplodingGenerateSeries):
+            reason = _cek_series_terbatas(n)
+            if reason:
+                return reason
         if tipe in _STRUKTUR_WHITELIST or tipe in _FUNGSI_WHITELIST:
             continue
         if isinstance(n, exp.Anonymous):
@@ -766,6 +925,31 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
             return f"fungsi di luar profil (v{PROFILE_VERSION}): {nama}"
         return f"konstruksi di luar profil (v{PROFILE_VERSION}): {tipe}"
     return None
+
+
+def _sumber_maksimal_satu_baris(node, ctx) -> bool:
+    if isinstance(node, exp.Subquery):
+        body = node.this
+    elif isinstance(node, exp.Table):
+        name = _norm_identifier(node.this)
+        definitions = [cte for cte in ctx.tree.find_all(exp.CTE)
+                       if _nama_cte(cte) == name]
+        if len(definitions) != 1:
+            return False
+        body = definitions[0].this
+    else:
+        return False
+    if not isinstance(body, exp.Select):
+        return False
+    limit = body.args.get("limit")
+    if limit and isinstance(limit.expression, exp.Literal) and str(limit.expression.this) in {"0", "1"}:
+        return True
+    if body.args.get("group") or body.args.get("having"):
+        return False
+    if any(p.find(exp.Window) or p.find(exp.ExplodingGenerateSeries) for p in body.expressions):
+        return False
+    return any(a.find_ancestor(exp.Select) is body
+               for p in body.expressions for a in p.find_all(exp.AggFunc))
 
 
 def _sisi_join(j):
@@ -814,17 +998,35 @@ def _cek_join_fk(j, ctx: _KonteksSkema) -> str | None:
 def _verifikasi_budget(tree, anggaran: dict) -> str | None:
     """Gerbang 4 — budget kompleksitas (nalar-DoS). None = lolos."""
     kedalaman = _kedalaman_ast(tree)
-    if kedalaman > anggaran["kedalaman_ast"]:
+    batas_kedalaman = min(anggaran["kedalaman_ast"], HARD_DEPTH_LIMIT)
+    if kedalaman > batas_kedalaman:
         return (f"kedalaman AST {kedalaman} melebihi budget "
-                f"{anggaran['kedalaman_ast']}")
+                f"{batas_kedalaman}")
     jumlah_join = len(list(tree.find_all(exp.Join)))
     if jumlah_join > anggaran["jumlah_join"]:
         return (f"jumlah join {jumlah_join} melebihi budget "
                 f"{anggaran['jumlah_join']}")
     jumlah_cte = sum(len(w.expressions) for w in tree.find_all(exp.With))
     if jumlah_cte > anggaran["jumlah_cte"]:
-        return (f"jumlah CTE {jumlah_cte} melebihi budget "
-                f"{anggaran['jumlah_cte']}")
+        # Independent fact aggregates are not a deep expansion chain. V3
+        # permits up to eight named stages, retaining the original chain
+        # depth and stricter caller overrides as well as EXPLAIN/timeout.
+        ctes = list(tree.find_all(exp.CTE))
+        names = [cte.alias_or_name.lower() for cte in ctes]
+        graph = {cte.alias_or_name.lower(): {
+            tb.name.lower() for tb in cte.this.find_all(exp.Table) if tb.name.lower() in names
+        } for cte in ctes}
+        def depth(name, path):
+            if name in path:
+                return jumlah_cte + 1
+            return 1 + max((depth(dep, path | {name}) for dep in graph[name]), default=0)
+        independent = (anggaran["jumlah_cte"] == DEFAULT_BUDGET["jumlah_cte"]
+                       and jumlah_cte <= SQL_FEATURE_PROFILE_V3["max_independent_ctes"]
+                       and len(names) == len(set(names))
+                       and max((depth(name, set()) for name in names), default=0) <= anggaran["jumlah_cte"])
+        if not independent:
+            return (f"jumlah CTE {jumlah_cte} melebihi budget "
+                    f"{anggaran['jumlah_cte']}")
     jumlah_union = len(list(tree.find_all(exp.Union)))
     if jumlah_union > anggaran["jumlah_union"]:
         return (f"jumlah UNION {jumlah_union} melebihi budget "

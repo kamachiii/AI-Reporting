@@ -127,6 +127,7 @@ async def cari_konteks_pgvector(
                1 - (embedding <=> $1::vector) AS similarity
         FROM tenant_vector_kb
         WHERE (branch_code = $2 OR branch_code = 'GLOBAL')
+          AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived'
         ORDER BY embedding <=> $1::vector ASC
         LIMIT $3;
     """
@@ -149,7 +150,8 @@ async def cari_konteks_pgvector(
     if not contexts:
         fb_rows = await core_pool.fetch(
             "SELECT content FROM global_knowledge_base "
-            "WHERE content ILIKE '%penjualan%' OR content ILIKE '%pembelian%' "
+            "WHERE (content ILIKE '%penjualan%' OR content ILIKE '%pembelian%') "
+            "AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived' "
             "LIMIT 5"
         )
         for r in fb_rows:
@@ -163,6 +165,7 @@ async def cari_konteks_pgvector(
         FROM tenant_vector_kb
         WHERE (branch_code = $1 OR branch_code = 'GLOBAL')
           AND item_type = 'sql_example'
+          AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived'
         ORDER BY embedding <=> $2::vector ASC
         LIMIT 2;
     """
@@ -287,6 +290,8 @@ async def latih_pertanyaan_sql(
             skema tenant tidak tersedia.
     """
     # --- Gerbang verifier #1-#4 (default-deny) ---
+    if branch_code=='GLOBAL':
+        raise LatihSqlDitolak('Contoh SQL memerlukan cabang tenant, bukan GLOBAL.',gate='scope')
     if schema_config is None:
         schema_config, kb_forbidden = await ambil_skema_untuk_latih(
             core_pool, branch_code)
@@ -336,7 +341,7 @@ async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
 
     # Ambil item yang belum ada atau kontennya telah berubah di global_knowledge_base
     rows = await core_pool.fetch("""
-        SELECT g.id, g.content, g.kind, g.question, g.sql_example, t.id AS existing_vector_id
+        SELECT g.id, g.content, g.kind, g.question, g.sql_example, g.metadata, t.id AS existing_vector_id
         FROM global_knowledge_base g
         LEFT JOIN tenant_vector_kb t 
           ON t.branch_code = 'GLOBAL' 
@@ -368,6 +373,9 @@ async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
         payloads = []
 
         for r in batch:
+            from app.services.kb_scope import global_scope_error
+            if global_scope_error(r):
+                continue
             if r["kind"] == "example" and r["sql_example"]:
                 item_type = "sql_example"
                 content = r["sql_example"].strip()
@@ -377,7 +385,9 @@ async def sync_global_kb_ke_pgvector(core_pool, batch_size: int = 64) -> dict:
                 item_type = "ddl"
                 content = r["content"].strip()
                 embed_text = content
-                metadata = {"kind": r["kind"], "global_kb_id": r["id"]}
+                existing_meta=r.get('metadata') or {}
+                if isinstance(existing_meta,str):existing_meta=json.loads(existing_meta)
+                metadata = {**existing_meta,"kind": r["kind"], "global_kb_id": r["id"],"kb_scope":"global"}
 
             texts_to_embed.append(embed_text)
             payloads.append((r["id"], r["existing_vector_id"], item_type, content, metadata))
@@ -419,7 +429,9 @@ async def injeksi_thesaurus_ke_pgvector(core_pool, embedding_provider: str = "lo
     Imunisasi: Selalu bersihkan aturan lama domain_thesaurus GLOBAL sebelum reinjeksi
     agar aturan usang/beracun tidak menumpuk akibat perbedaan hash MD5.
     """
+    from app.services.kb_scope import item_applies,SCOPE_VERSION
     entries = ambil_semua_aturan_thesaurus()
+    tenants=await core_pool.fetch('SELECT branch_code,schema_config_json FROM tenants WHERE is_active=true')
     # Bersihkan entri thesaurus lama agar aturan yang telah dimodifikasi tidak menumpuk
     del_res = core_pool.execute(
         "DELETE FROM tenant_vector_kb WHERE branch_code = 'GLOBAL' AND item_type = 'domain_thesaurus'"
@@ -429,15 +441,15 @@ async def injeksi_thesaurus_ke_pgvector(core_pool, embedding_provider: str = "lo
     count = 0
     for entry in entries:
         vec = await hitung_embedding(entry["content"], provider=embedding_provider)
-        await simpan_vektor_item(
-            core_pool,
-            branch_code="GLOBAL",
-            item_type="domain_thesaurus",
-            content=entry["content"],
-            embedding=vec,
-            metadata={"category": entry["category"], "title": entry["title"], "tables": entry["tables"]}
-        )
-        count += 1
-    logger.info("Berhasil menginjeksi %d aturan domain thesaurus ke pgvector (GLOBAL)", count)
+        for tenant in tenants:
+            schema=tenant['schema_config_json'] or {}
+            if isinstance(schema,str):schema=json.loads(schema)
+            cols={t:{c['name'] for c in info.get('columns',[])} for t,info in schema.get('tables',{}).items()}
+            if not item_applies(entry,cols):continue
+            await simpan_vektor_item(core_pool,branch_code=tenant['branch_code'],item_type='domain_thesaurus',
+                content=entry['content'],embedding=vec,metadata={'category':entry['category'],'title':entry['title'],
+                'tables':entry['tables'],'kb_scope':'tenant','branch_code':tenant['branch_code'],'scope_version':SCOPE_VERSION})
+            count += 1
+    logger.info("Berhasil menginjeksi %d aturan domain ke tenant yang sesuai", count)
     return count
 

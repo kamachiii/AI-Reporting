@@ -3,7 +3,7 @@
 # Tugas:
 #   1. Dekripsi kredensial LLM dari core DB `ai_configs` (Fernet) lewat venv backend.
 #   2. Suntikkan ke environment variable proses ini (KEY TIDAK PERNAH ditulis ke file).
-#   3. Jalankan script POC dengan venv-vanna.
+#   3. Jalankan script POC dengan .venv backend.
 #
 # Contoh:
 #   .\backend\poc_vanna\_jalankan_poc.ps1 -Script 02b_generate_noverifier.py
@@ -24,10 +24,9 @@ $backend = Split-Path $pocDir -Parent
 $root = Split-Path $backend -Parent
 
 $pyBackend = Join-Path $backend ".venv\Scripts\python.exe"
-$pyVanna = Join-Path $backend ".venv-vanna\Scripts\python.exe"
 $helper = Join-Path $pocDir "_kredensial_llm.py"
 
-foreach ($p in @($pyBackend, $pyVanna, $helper)) {
+foreach ($p in @($pyBackend, $helper)) {
   if (-not (Test-Path $p)) { throw "Tidak ditemukan: $p" }
 }
 
@@ -52,5 +51,5 @@ Write-Host "[launcher] timeout  : ${Timeout}s/pertanyaan, max_iter=$MaxIter"
 Write-Host "[launcher] KB       : $(if ($TanpaKb) { 'TIDAK AKTIF (kontrol)' } else { 'AKTIF' })"
 Write-Host ""
 
-& $pyVanna (Join-Path $pocDir $Script)
+& $pyBackend (Join-Path $pocDir $Script)
 exit $LASTEXITCODE

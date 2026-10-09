@@ -45,14 +45,23 @@ def test_susun_multi_sql_prompt():
     assert "JSON" in prompt
 
 
-def test_hint_servis_larang_exists_wajibkan_join():
-    """Insiden live: LLM menulis EXISTS(tasklist) -> verifier menolak ->
-    tab servis hilang. Hint wajib mengarahkan JOIN eksplisit."""
+def test_hint_servis_memilih_wo_tanpa_menggandakan_faktur():
+    """EXISTS supported by the current profile filters without multiplying invoices."""
     from app.services.fanout_engine import ENTITY_TAXONOMY
     hint = ENTITY_TAXONOMY["servis"]["hint"]
     assert "JOIN" in hint
     assert "EXISTS" in hint
     assert "nama_tasklist" in hint
+    assert "DILARANG subkueri EXISTS" not in hint
+    assert "bukan selalu 20.000" in hint
+
+
+def test_hint_servis_fanout_3s_konsisten_dengan_profil_sql():
+    info = cek_apakah_perlu_fanout("berapa total penjualan tahun 2025?")
+    hint = next(domain['hint'] for domain in info['domains'] if domain['id'] == 'service')
+    assert 'secara terpisah' in hint
+    assert 'EXISTS atau IN' in hint
+    assert 'DILARANG subkueri EXISTS' not in hint
 
 
 def test_ekstrak_multi_sql_valid_json():
@@ -515,17 +524,26 @@ class TestLayer1ServiceRevenueTaxonomyHint:
         service_rule = next(d for r in FANOUT_RULES if r["category"] == "penjualan" for d in r["domains"] if d["id"] == "service")
         assert "totalestimasibiaya" not in service_rule["hint"]
 
-    def test_service_hint_real_financial_columns(self):
-        """Hint servis wajib mengarahkan ke srvt_wodetail d dengan rumus finansial riil."""
+    def test_service_hint_uses_invoice_revenue_and_separates_detail_metrics(self):
+        """Omzet servis berasal dari faktur dan tidak terduplikasi oleh baris detail."""
         from app.services.fanout_engine import ENTITY_TAXONOMY
         hint = ENTITY_TAXONOMY["servis"]["hint"]
-        assert "total_pendapatan_jasa = COALESCE(SUM(d.jasa), 0)" in hint
-        assert "total_sparepart = COALESCE(SUM(d.part), 0)" in hint
-        assert "total_bahan = COALESCE(SUM(d.bahan), 0)" in hint
-        assert "grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0)" in hint
-        assert "jumlah_pkb_wo = COUNT(DISTINCT w.nomor)" in hint
-        assert "JOIN srvt_wodetail d ON w.nomor = d.nomor_wo" in hint
+        assert "srvt_faktur" in hint
+        assert "SUM(f.grandtotal)" in hint
+        assert "COUNT(DISTINCT f.nomor)" in hint
+        assert "COUNT(DISTINCT w.nomor)" in hint
+        assert "tanggal faktur" in hint
+        assert "Jangan gabungkan tabel detail pekerjaan ke agregat faktur" in hint
+        assert "grand_total_servis = COALESCE(SUM(d.jasa + d.part + d.bahan), 0)" not in hint
         assert "EXISTS" in hint
+
+        from app.services.fanout_engine import FANOUT_RULES
+        service_rule = next(
+            d for rule in FANOUT_RULES if rule["category"] == "penjualan"
+            for d in rule["domains"] if d["id"] == "service"
+        )
+        assert "SUM(f.grandtotal)" in service_rule["hint"]
+        assert "srvt_wodetail" not in service_rule["hint"]
 
 
 class TestLayer2RelationalComparisonParser:
@@ -641,7 +659,7 @@ class TestLayer3DeterministicRatioEngineAndNarrative:
         # Rasio sintetis
         assert "Rasio Jasa Servis Bengkel terhadap Unit Kendaraan tercatat sebesar 1,14x (1.090 PKB berbanding 952 Unit)." in summary
         # Catatan Free Service ATPM
-        assert "Free Service / Paket Hemat dengan subsidi ATPM" in summary
+        assert "Free Service / Paket Hemat dengan subsidi ATPM" not in summary
 
 
 class TestLayer4RobustnessAndEdgeCases:
@@ -776,7 +794,7 @@ class TestLayer4RobustnessAndEdgeCases:
         ]
         summary = susun_ringkasan_eksekutif_multi(domain_results, "perbandingan servis terhadap penjualan tahun 2024")
         assert "Rasio Jasa Servis Bengkel terhadap Unit Kendaraan tercatat sebesar 1,14x" in summary
-        assert "Catatan: Volume servis mencakup program Free Service / Paket Hemat dengan subsidi ATPM." in summary
+        assert "Catatan: Volume servis mencakup program Free Service / Paket Hemat dengan subsidi ATPM." not in summary
 
     def test_word_boundary_domain_order_prevents_false_substring_match(self):
         """Kata 'showroom' atau 'two' tidak boleh memicu term 'wo' untuk domain servis."""
@@ -881,9 +899,45 @@ class TestLayer1TimeSeriesPresenterAlignment:
         assert "1,14x" in summary
         # Tidak boleh menyebut 12 baris sebagai "12 transaksi"
         assert "12 transaksi" not in summary
-        # Tidak boleh hanya mengambil baris bulan 12 (100 PKB / 83 unit)
-        assert "100 PKB" not in summary
-        assert "83 unit" not in summary
+        # Nilai puncak boleh disebut sebagai tren, bukan dipresentasikan sebagai total.
+        assert "volume tertinggi Desember (83 unit)" in summary
+        assert "volume tertinggi" in summary
+
+    def test_ringkasan_tahunan_menyebut_bulan_puncak_dari_rincian(self):
+        from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
+
+        rows = [
+            {"bulan": 1, "unit_terjual": 3, "total_omzet": 1_000_000},
+            {"bulan": 2, "unit_terjual": 9, "total_omzet": 4_000_000},
+        ]
+        result = [{
+            "id": "unit", "title": "Penjualan Mobil",
+            "columns": ["bulan", "unit_terjual", "total_omzet"],
+            "raw_records": rows,
+            "rows": [[row["bulan"], row["unit_terjual"], row["total_omzet"]]
+                     for row in rows],
+            "row_count": len(rows),
+        }]
+
+        summary = susun_ringkasan_eksekutif_multi(result, "hasil analitik 2023")
+
+        assert "12 unit terjual" in summary
+        assert "Rp 5 Juta" in summary
+        assert "rincian tersedia untuk 2 bulan pada hasil" in summary
+        assert "omzet tertinggi Februari (Rp 4 Juta)" in summary
+        assert "volume tertinggi Februari (9 unit)" in summary
+
+    def test_ringkasan_servis_20k_menyebut_jumlah_kunjungan_bukan_hanya_baris(self):
+        from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
+
+        summary = susun_ringkasan_eksekutif_multi([{
+            "id": "sub_servis", "title": "Servis Berkala 20.000 KM",
+            "columns": ["kunjungan_20k"], "rows": [[9585]],
+            "raw_records": [{"kunjungan_20k": 9585}], "row_count": 1,
+        }], "perbandingan servis 20.000 km")
+
+        assert "9.585 kunjungan 20k" in summary.lower()
+        assert "1 baris data" not in summary.lower()
 
 
 class TestLayer2VerificationIntentFilter:

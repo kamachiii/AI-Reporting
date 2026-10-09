@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { pesanErrorChat, debugVerifierChat } from '../src/utils/errorChat.js';
+import { pesanErrorChat, debugVerifierChat, kategoriErrorChat } from '../src/utils/errorChat.js';
 
 const detailHumanis = {
   message: "Sistem belum bisa memakai pencocokan pola lanjutan. Coba: 'data servis berkala 5.000 KM 2024'.",
@@ -52,4 +52,30 @@ test('T-2: 422 tanpa message (payload lama) tidak membocorkan gate/reason', () =
   assert.doesNotMatch(teks, /kedalaman/);
   const dbg = debugVerifierChat(err);
   assert.equal(dbg.gate, 'budget');
+});
+
+test('503 provider transient memberi pesan gangguan, bukan AI belum dikonfigurasi', () => {
+  const err = {
+    response: {
+      status: 503,
+      data: { detail: 'Layanan AI sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat.' },
+    },
+  };
+  const teks = pesanErrorChat(err);
+  assert.match(teks, /gangguan sementara/);
+  assert.match(teks, /coba lagi beberapa saat/);
+  assert.doesNotMatch(teks, /belum dikonfigurasi/);
+});
+
+test('provider 403 meminta admin memeriksa akses tanpa menyuruh user mengubah prompt', () => {
+  const err = {
+    response: {
+      status: 503,
+      data: { detail: 'Akses provider AI ditolak. Minta admin memeriksa izin akun API.' },
+    },
+  };
+  const teks = pesanErrorChat(err);
+  assert.match(teks, /Minta admin memeriksa izin akun API/);
+  assert.doesNotMatch(teks, /ubah kalimat|ubah prompt/i);
+  assert.equal(kategoriErrorChat(err), 'provider');
 });

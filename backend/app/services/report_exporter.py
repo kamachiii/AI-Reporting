@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 import openpyxl
 from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.data_source import AxDataSource, StrRef
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -23,6 +24,60 @@ TIME_SERIES_PATTERNS = [
     r'\bkuartal\b', r'\bquarter\b', r'\bq[1-4]\b', r'\bsemester\b',
     r'\btgl\b', r'\btanggal\b', r'\bdate\b', r'\bperiode\b'
 ]
+
+MONTH_NAMES = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+               'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember')
+MONTH_COLUMNS = {'bulan', 'month', 'bln', 'periode_bulan', 'month_period',
+                 'bulan_tahun', 'tahun_bulan', 'year_month', 'bulan_servis',
+                 'bulan_penjualan', 'nama_bulan', 'month_name'}
+YEAR_COLUMNS = {'tahun', 'year', 'thn'}
+
+
+def _month_label(value: Any, column: str, year: Any = None) -> Optional[str]:
+    """Render calendar dimensions only, without changing metric/date columns."""
+    if column.strip().lower() not in MONTH_COLUMNS or value is None or isinstance(value, bool):
+        return None
+    month = label_year = None
+    if isinstance(value, (date, datetime)):
+        month, label_year = value.month, str(value.year)
+    else:
+        text = str(value).strip()
+        if re.fullmatch(r'\d{1,2}', text):
+            month = int(text)
+        elif re.fullmatch(r'\d{1,2}\.0+', text):
+            # asyncpg may return EXTRACT(month) as Decimal.
+            month = int(Decimal(text))
+        else:
+            iso = re.fullmatch(r'(\d{4})-(\d{2})(?:-(\d{2})(?:[T ].*)?)?', text)
+            if iso:
+                label_year, month = iso.group(1), int(iso.group(2))
+                try:
+                    date(int(label_year), month, int(iso.group(3) or 1))
+                except ValueError:
+                    return None
+            else:
+                english = ('january', 'february', 'march', 'april', 'may', 'june',
+                           'july', 'august', 'september', 'october', 'november', 'december')
+                named = re.fullmatch(r'([A-Za-z]+)\.?\s*(\d{4})?', text)
+                if named:
+                    for index, name in enumerate(MONTH_NAMES):
+                        if named.group(1).lower() in {name.lower(), name[:3].lower(), english[index], english[index][:3]}:
+                            month, label_year = index + 1, named.group(2)
+                            break
+    if month is None or not 1 <= month <= 12:
+        return None
+    if label_year is None and re.fullmatch(r'\d{4}(?:\.0+)?', str(year)):
+        label_year = str(int(Decimal(str(year))))
+    return MONTH_NAMES[month - 1] + (f' {label_year}' if label_year else '')
+
+
+def _column_label(column: str) -> str:
+    key = column.strip().lower()
+    if key in MONTH_COLUMNS:
+        return 'Bulan'
+    if key in YEAR_COLUMNS:
+        return 'Tahun'
+    return column.replace('_', ' ').title()
 
 QUANTITY_PATTERNS = [
     r'qty', r'kuantiti', r'kuantitas', r'quantity',
@@ -192,7 +247,8 @@ def _populate_worksheet(
     branch_code: str,
     tab_name: Optional[str],
     rows: list[Any],
-    columns: list[str]
+    columns: list[str],
+    column_metadata: Optional[dict] = None,
 ) -> None:
     """Isi satu worksheet Excel dengan header eksekutif, tabel berformat akuntansi, dan chart native."""
     ws.views.sheetView[0].showGridLines = True
@@ -250,7 +306,8 @@ def _populate_worksheet(
 
     # 3. Tulis Header Tabel
     for col_idx, col_name in enumerate(columns, 1):
-        cell = ws.cell(row=start_row, column=col_idx, value=_sel_teks_aman(col_name.replace('_', ' ').title()))
+        label=(column_metadata or {}).get(col_name,{}).get('label') or _column_label(col_name)
+        cell = ws.cell(row=start_row, column=col_idx, value=_sel_teks_aman(label))
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -260,10 +317,25 @@ def _populate_worksheet(
     # 4. Tulis Baris Data
     numeric_cols: dict[int, bool] = {}  # col_idx -> is_currency
     category_col_idx: Optional[int] = None
+    def calendar_unit(name):
+        unit=(column_metadata or {}).get(name,{}).get('period_unit')
+        if unit:return unit
+        if name.strip().casefold() in YEAR_COLUMNS:return 'year'
+        if name.strip().casefold() in MONTH_COLUMNS:return 'month'
+        return None
 
     # Tentukan kolom kategori (kolom non-numerik pertama atau time series)
     for c_idx, c_name in enumerate(columns, 1):
-        is_curr = _is_currency_column(c_name)
+        if calendar_unit(c_name)=='month':
+            category_col_idx = c_idx
+            continue
+        if calendar_unit(c_name)=='year':
+            continue
+        kind=(column_metadata or {}).get(c_name,{}).get('kind')
+        if kind=='dimension' or calendar_unit(c_name):
+            if category_col_idx is None:category_col_idx=c_idx
+            continue
+        is_curr = kind=='money' if kind else _is_currency_column(c_name)
         # Cek apakah dominan numerik
         num_count = sum(1 for r in rows if _parse_numeric(r.get(c_name))[0])
         if num_count >= max(1, len(rows) * 0.7):
@@ -289,8 +361,17 @@ def _populate_worksheet(
 
             is_num, num_val = _parse_numeric(raw_val)
             is_dt, dt_val, dt_fmt = _parse_date_or_time(raw_val)
+            year = next((row_data.get(col) for col in columns if calendar_unit(col)=='year'), None)
+            period = _month_label(raw_val, 'month' if calendar_unit(col_name)=='month' else col_name, year)
 
-            if is_num and c_idx in numeric_cols:
+            if period is not None:
+                cell.value = period
+                cell.alignment = Alignment(horizontal='left', vertical='center')
+            elif calendar_unit(col_name)=='year' and is_num:
+                cell.value = num_val
+                cell.number_format = '0'
+                cell.alignment = Alignment(horizontal='left', vertical='center')
+            elif is_num and c_idx in numeric_cols:
                 cell.value = num_val
                 cell.alignment = Alignment(horizontal="right", vertical="center")
                 if numeric_cols[c_idx]:
@@ -316,11 +397,21 @@ def _populate_worksheet(
         ws.column_dimensions[col_letter].width = max(max_len + 4, 13)
 
     # 5. Native Excel Chart Generation (Bila data memenuhi syarat)
+    calendar_columns={c for c in columns if c.strip().casefold() in YEAR_COLUMNS | MONTH_COLUMNS
+                      or (column_metadata or {}).get(c,{}).get('period_unit')}
+    categorical=[i for i,c in enumerate(columns) if i+1 not in numeric_cols and c not in calendar_columns]
+    if categorical and calendar_columns or len(categorical)>1:
+        # Keep every exported row, but do not connect distinct entities with a
+        # single repeated year/month axis. The UI supplies grouped series.
+        ws.cell(row=start_row+len(rows)+3,column=1,value='Grafik otomatis tidak dibuat untuk beberapa dimensi per periode. Seluruh kelompok dan angka tetap tersedia pada tabel.')
+        return
+    units={is_currency for index,is_currency in numeric_cols.items() if index!=category_col_idx}
     if rows and numeric_cols and len(rows) <= 100:
-        val_col_indices = [idx for idx in numeric_cols.keys() if idx != category_col_idx]
-        if val_col_indices:
+        metric_groups=[[idx for idx,is_currency in numeric_cols.items()
+                        if idx!=category_col_idx and is_currency==unit] for unit in sorted(units)]
+        for chart_number,val_col_indices in enumerate(metric_groups):
             cat_col_name = columns[category_col_idx - 1]
-            is_time_series = _is_time_series_column(cat_col_name) or any(
+            is_time_series = bool(calendar_unit(cat_col_name)) or _is_time_series_column(cat_col_name) or any(
                 re.search(pat, question.lower()) for pat in TIME_SERIES_PATTERNS
             )
 
@@ -328,16 +419,18 @@ def _populate_worksheet(
             if is_time_series and len(rows) >= 3:
                 chart = LineChart()
                 chart.style = 13
-                chart.y_axis.title = "Nilai"
-                chart.x_axis.title = cat_col_name.replace('_', ' ').title()
+                chart.y_axis.title = "Rupiah" if numeric_cols[val_col_indices[0]] else "Jumlah"
+                chart.x_axis.title = _column_label(cat_col_name)
             else:
                 chart = BarChart()
                 chart.type = "col"
                 chart.style = 10
-                chart.y_axis.title = "Nilai"
-                chart.x_axis.title = cat_col_name.replace('_', ' ').title()
+                chart.y_axis.title = "Rupiah" if numeric_cols[val_col_indices[0]] else "Jumlah"
+                chart.x_axis.title = _column_label(cat_col_name)
 
             chart_title = f"Grafik {tab_name or 'Perbandingan'}"
+            if len(metric_groups)>1:
+                chart_title += ' — Rupiah' if numeric_cols[val_col_indices[0]] else ' — Jumlah'
             chart.title = chart_title
             chart.width = 16
             chart.height = 11
@@ -349,10 +442,8 @@ def _populate_worksheet(
                 min_row=start_row + 1,
                 max_row=start_row + len(rows)
             )
-            chart.set_categories(cats_ref)
-
             # Referensi Data (Hanya metrik numerik terpilih)
-            for v_col in val_col_indices[:3]:  # Maksimal 3 metrik agar chart tidak sesak
+            for v_col in val_col_indices:
                 data_ref = Reference(
                     ws,
                     min_col=v_col,
@@ -361,12 +452,19 @@ def _populate_worksheet(
                 )
                 chart.add_data(data_ref, titles_from_data=True)
 
+            # Categories attach to existing series. Setting them before add_data
+            # leaves every series without its month labels in the exported file.
+            chart.set_categories(cats_ref)
+            if calendar_unit(cat_col_name)=='month':
+                for series in chart.series:
+                    series.cat = AxDataSource(strRef=StrRef(f=str(cats_ref)))
+
             if len(val_col_indices) == 1:
                 chart.legend = None
 
             # Letakkan grafik di samping tabel data
             chart_col_letter = get_column_letter(len(columns) + 2)
-            chart_anchor = f"{chart_col_letter}5"
+            chart_anchor = f"{chart_col_letter}{5+chart_number*23}"
             ws.add_chart(chart, chart_anchor)
 
 
@@ -376,7 +474,8 @@ def generate_excel_report(
     tab_name: Optional[str] = None,
     rows: Optional[list[dict[str, Any]]] = None,
     columns: Optional[list[str]] = None,
-    tabs: Optional[list[dict[str, Any]]] = None
+    tabs: Optional[list[dict[str, Any]]] = None,
+    column_metadata: Optional[dict] = None,
 ) -> bytes:
     """Buat file spreadsheet Excel .xlsx dengan tabel berformat dan grafik native.
 
@@ -425,7 +524,8 @@ def generate_excel_report(
                 branch_code=branch_code,
                 tab_name=str(raw_title),
                 rows=t_rows,
-                columns=t_cols
+                columns=t_cols,
+                column_metadata=tab.get('column_metadata'),
             )
     else:
         ws = wb.active
@@ -437,7 +537,8 @@ def generate_excel_report(
             branch_code=branch_code,
             tab_name=tab_name,
             rows=rows or [],
-            columns=columns or []
+            columns=columns or [],
+            column_metadata=column_metadata,
         )
 
     bio = io.BytesIO()

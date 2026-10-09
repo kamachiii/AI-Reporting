@@ -299,7 +299,7 @@ class TestJalankanEval:
             q_norm=eval_runner.normalisasi_pertanyaan(pertanyaan), sql=sql,
             **kwargs)
 
-    def test_semua_persis_pass_rate_1(self):
+    def test_semua_persis_pass_rate_1(self, monkeypatch):
         fake, tpm, _ = self._siap()
         fake.seed_case(pertanyaan="berapa total transaksi",
                        sql_harapan=SQL_GOLDEN)
@@ -307,6 +307,11 @@ class TestJalankanEval:
                        sql_harapan=SQL_GOLDEN)
         self._seed_memory_golden(fake, "berapa total transaksi")
         self._seed_memory_golden(fake, "jumlah penjualan")
+        fake.seed_config_global()
+        from unittest.mock import AsyncMock
+        planner = AsyncMock(return_value={})
+        monkeypatch.setattr(eval_runner, "plan_query", planner)
+        monkeypatch.setattr(eval_runner, "compose_sql", lambda *a, **k: {"sql": SQL_GOLDEN, "params": []})
         hasil = asyncio.run(jalankan_eval(
             fake, "JKT_01", "admin", tenant_pool_manager=tpm,
             now=NOW_TETAP))
@@ -316,14 +321,20 @@ class TestJalankanEval:
         assert hasil["pelanggaran_verifier"] == 0
         assert hasil["pass_rate"] == 1.0
         assert [c["status"] for c in hasil["detail"]] == ["persis", "persis"]
-        assert all(c["jalur"] == "memory" for c in hasil["detail"])
+        assert all(c["jalur"] == "tier1" for c in hasil["detail"])
+        assert planner.await_count == 2
+        assert all(m["times_used"] == 0 for m in fake.sql_memory)
 
-    def test_beda_kapital_spasi_tetap_persis(self):
+    def test_beda_kapital_spasi_tetap_persis(self, monkeypatch):
         fake, tpm, _ = self._siap()
         fake.seed_case(
             pertanyaan="berapa total transaksi",
             sql_harapan='select   count(*)  as "total"\n from penjualan ;')
         self._seed_memory_golden(fake, "berapa total transaksi")
+        fake.seed_config_global()
+        from unittest.mock import AsyncMock
+        monkeypatch.setattr(eval_runner, "plan_query", AsyncMock(return_value={}))
+        monkeypatch.setattr(eval_runner, "compose_sql", lambda *a, **k: {"sql": SQL_GOLDEN, "params": []})
         hasil = asyncio.run(jalankan_eval(
             fake, "JKT_01", "admin", tenant_pool_manager=tpm, now=NOW_TETAP))
         assert hasil["detail"][0]["status"] == "persis"
@@ -377,17 +388,22 @@ class TestJalankanEval:
         assert "PlanningError" in case["alasan"]
         assert hasil["pelanggaran_verifier"] == 0
 
-    def test_memory_ditolak_verifier_pelanggaran(self):
+    def test_memory_berbahaya_diabaikan_eval_menggunakan_ai_baru(self, monkeypatch):
         fake, tpm, _ = self._siap()
         fake.seed_case(pertanyaan="data hantu", sql_harapan=SQL_GOLDEN)
         self._seed_memory_golden(fake, "data hantu", sql=SQL_HANTU)
+        fake.seed_config_global()
+        from unittest.mock import AsyncMock
+        planner = AsyncMock(return_value={})
+        monkeypatch.setattr(eval_runner, "plan_query", planner)
+        monkeypatch.setattr(eval_runner, "compose_sql", lambda *a, **k: {"sql": SQL_GOLDEN, "params": []})
         hasil = asyncio.run(jalankan_eval(
             fake, "JKT_01", "admin", tenant_pool_manager=tpm, now=NOW_TETAP))
         case = hasil["detail"][0]
-        assert case["status"] == "pelanggaran"
-        assert "whitelist" in case["alasan"]
-        assert hasil["pelanggaran_verifier"] == 1
-        assert hasil["lulus"] == 0
+        assert case["status"] == "persis"
+        assert case["jalur"] == "tier1"
+        assert hasil["pelanggaran_verifier"] == 0
+        planner.assert_awaited_once()
 
     def test_sql_harapan_ditolak_verifier_pelanggaran(self):
         fake, tpm, _ = self._siap()
@@ -716,16 +732,16 @@ class TestEndpointEvalRun:
         monkeypatch.setattr(eval_router, "get_core_pool", _pool)
         monkeypatch.setattr(eval_router, "get_tenant_pool_manager",
                             lambda: tpm)
-        # jalankan_eval menyelesaikan ai_config; planner tak dipanggil pada
-        # jalur memory — patch defensif agar tak pernah menyentuh LLM nyata.
+        # Jalur eval harus membuat rencana baru, tanpa memanggil provider nyata di unit test.
         async def fake_resolve(pool, username, branch_code):
             return {"api_key": "sk-test"}
 
         async def fake_plan(*a, **k):
-            raise AssertionError("planner dipanggil pada jalur memory")
+            return {}
 
         monkeypatch.setattr(eval_runner, "resolve_ai_config", fake_resolve)
         monkeypatch.setattr(eval_runner, "plan_query", fake_plan)
+        monkeypatch.setattr(eval_runner, "compose_sql", lambda *a, **k: {"sql": SQL_GOLDEN, "params": []})
         app.dependency_overrides[require_admin_role] = lambda: {
             "user_id": 1, "username": "admin", "role": "admin"}
         client = TestClient(app)

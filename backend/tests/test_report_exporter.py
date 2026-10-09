@@ -2,7 +2,82 @@
 import io
 import openpyxl
 import pytest
+from decimal import Decimal
 from app.services.report_exporter import generate_excel_report, _parse_numeric, _is_currency_column, _sel_teks_aman
+
+
+@pytest.mark.parametrize('columns', [['year','model','quantity','amount'],['model','quantity','year','amount']])
+def test_excel_does_not_connect_models_with_repeated_periods(columns):
+    data=[dict(year=2024,model='A',quantity=5,amount=100),dict(year=2025,model='A',quantity=3,amount=80),dict(year=2024,model='OTHER',quantity=2,amount=40)]
+    ws=openpyxl.load_workbook(io.BytesIO(generate_excel_report('pembelian','TST_01',rows=data,columns=columns))).active
+    assert not ws._charts
+    assert any('Grafik otomatis' in str(row[0]) for row in ws.values)
+    assert list(ws.values)[5:8]==[tuple(r[c] for c in columns) for r in data]
+
+
+def test_excel_does_not_combine_money_and_quantity_in_one_axis():
+    meta={'quantity':{'kind':'quantity'},'amount':{'kind':'money'}}
+    ws=openpyxl.load_workbook(io.BytesIO(generate_excel_report('jumlah dan nilai','TST_01',rows=[[2024,5,100],[2025,3,80]],columns=['year','quantity','amount'],column_metadata=meta))).active
+    assert len(ws._charts)==2
+    assert all(len(chart.series)==1 for chart in ws._charts)
+    assert ws._charts[0].series[0].val.numRef.f.endswith('$B$6:$B$7')
+    assert ws._charts[1].series[0].val.numRef.f.endswith('$C$6:$C$7')
+
+
+def test_excel_calendar_aliases_use_verified_metadata():
+    meta={'yr':{'kind':'dimension','period_unit':'year'},'mo':{'kind':'dimension','period_unit':'month'},'n':{'kind':'quantity'}}
+    ws=openpyxl.load_workbook(io.BytesIO(generate_excel_report('bulanan','TST_01',rows=[[2024,1,5],[2024,2,6],[2024,3,7]],columns=['yr','mo','n'],column_metadata=meta))).active
+    assert ws['B6'].value=='Januari 2024'
+    assert ws['A6'].value==2024 and ws['A6'].number_format=='0'
+    assert len(ws._charts)==1 and len(ws._charts[0].series)==1
+    assert ws._charts[0].series[0].val.numRef.f.endswith('$C$6:$C$8')
+
+
+def test_excel_lineage_labels_money_and_quantity_without_alias_guessing():
+    from app.services.result_semantics import result_column_metadata
+    columns=['bulan','x','y','z']
+    sql="SELECT EXTRACT(MONTH FROM tglinvoice) AS bulan,COUNT(*) AS x,SUM(hpunit) AS y,SUM(hpdpp) AS z FROM untt_pembelian GROUP BY 1"
+    data=generate_excel_report('pembelian 2023','TST_01',rows=[[1,104,26636947500,23997250000]],columns=columns,column_metadata=result_column_metadata(sql,columns))
+    ws=openpyxl.load_workbook(io.BytesIO(data)).active
+    assert ws['C5'].value=='Nilai Pembelian Tercatat'
+    assert ws['D5'].value=='DPP Pembelian'
+    assert ws['C6'].value==26636947500 and 'Rp' in ws['C6'].number_format
+    assert ws['B6'].value==104 and 'Rp' not in ws['B6'].number_format
+
+
+@pytest.mark.parametrize('value,column,year,expected', [
+    (1, 'month', None, 'Januari'), (12, 'bulan', None, 'Desember'),
+    ('02', 'bln', 2024, 'Februari 2024'),
+    (Decimal('1.000000'), 'month', Decimal('2024.000000'), 'Januari 2024'),
+    ('2016-08-01T00:00:00', 'month', None, 'Agustus 2016'),
+    ('2024-01-01T00:00:00+07:00', 'periode_bulan', None, 'Januari 2024'),
+    ('2023-12', 'month_period', None, 'Desember 2023'),
+    ('August 2024', 'month', None, 'Agustus 2024'),
+    (0, 'month', None, None), (13, 'month', None, None),
+    (None, 'month', None, None), (True, 'month', None, None),
+    ('2024-02-31', 'month', None, None),
+    (1, 'unit_terjual', None, None), (1, 'jumlah_bulan', None, None),
+    (1, 'month_id', None, None), ('2024-01-01', 'tanggal', None, None),
+])
+def test_month_labels_only_for_calendar_dimensions(value, column, year, expected):
+    from app.services.report_exporter import _month_label
+    assert _month_label(value, column, year) == expected
+
+
+def test_excel_month_names_headers_and_native_chart_exclude_year_metric():
+    rows = [[2023, 1, 68], [2024, 1, 100], [2024, 2, 47]]
+    excel = generate_excel_report('tren bulanan', 'TST_01', None, rows, ['year','month','unit_terjual'])
+    ws = openpyxl.load_workbook(io.BytesIO(excel)).active
+    assert ws['A5'].value == 'Tahun'
+    assert ws['B5'].value == 'Bulan'
+    assert ws['B6'].value == 'Januari 2023'
+    assert ws['B7'].value == 'Januari 2024'
+    assert ws['B8'].value == 'Februari 2024'
+    assert ws['A6'].number_format == '0'
+    assert ws['C7'].value == 100
+    assert len(ws._charts[0].series) == 1
+    assert '$B$6:$B$8' in ws._charts[0].series[0].cat.strRef.f
+    assert rows == [[2023,1,68],[2024,1,100],[2024,2,47]]
 
 
 def test_parse_numeric_indonesian_and_raw():

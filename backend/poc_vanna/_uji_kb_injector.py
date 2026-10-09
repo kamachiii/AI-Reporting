@@ -14,7 +14,7 @@ Plus pemeriksaan integritas: system prompt TIDAK boleh memuat angka jawaban
 ground truth (kalau bocor, pengukuran akurasi jadi tidak sah).
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\_uji_kb_injector.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\_uji_kb_injector.py
 """
 from __future__ import annotations
 

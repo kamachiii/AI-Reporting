@@ -31,7 +31,7 @@ CATATAN ETIKA/EKSEKUSI
 Guard keras: menolak jalan kalau target bukan DB clone `poc_vanna_tenant`.
 
 Jalankan (dari root repo):
-    backend\\.venv-vanna\\Scripts\\python.exe backend\\poc_vanna\\02b_generate_noverifier.py
+    backend\\.venv\\Scripts\\python.exe backend\\poc_vanna\\02b_generate_noverifier.py
 
 Kredensial LLM disuntikkan lewat environment variable (lihat _jalankan_poc.ps1),
 TIDAK PERNAH ditulis ke file.

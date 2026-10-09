@@ -8,7 +8,7 @@ Skema tabel & contoh SQL diambil dari tabel core `global_knowledge_base`
 (2.447 item) dengan ID eksplisit. Fakta angka diverifikasi ke DB clone.
 
 Hasilnya ditulis sebagai `kb_context.py` yang **mandiri** (tanpa dependensi
-`app` maupun `asyncpg`) supaya bisa diimpor dari venv-vanna.
+`app` maupun `asyncpg`) supaya bisa diimpor dari skrip POC mandiri.
 
 Jalankan (dari folder backend/):
     .venv\\Scripts\\python.exe poc_vanna\\_gen_kb_context.py
@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +33,7 @@ sys.path.insert(0, str(BACKEND))
 from app.services.automotive_thesaurus import (  # noqa: E402
     AUTOMOTIVE_DOMAIN_RULES,
 )
+from app.services.kb_corrections import GLOBAL_TEXT_CORRECTIONS, EVIDENCE_SOURCE  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # ID item `global_knowledge_base` yang dipakai (dipilih manual: relevan untuk
@@ -41,6 +43,8 @@ KB_SKEMA_ID = {
     1596: "untt_penjualan",
     1291: "srvt_wo",
     1040: "srvt_faktur",
+    1045: "srvt_fakturdetail",
+    922: "srvm_mechanic",
     1297: "srvt_wodetail",
     1432: "untm_salesman",
     1480: "untt_datakendaraan",
@@ -53,6 +57,11 @@ KB_SKEMA_ID = {
     1567: "untt_pembelian",
     7222: "untt_pembelian (kolom kunci)",
     7223: "untt_penjualan (kolom kunci)",
+}
+
+KB_SKEMA_KATA_KUNCI = {
+    "srvt_fakturdetail": ["servis", "mekanik", "teknisi", "mechanic", "technician"],
+    "srvm_mechanic": ["mekanik", "teknisi", "mechanic", "technician"],
 }
 
 # Item KB global berupa "aturan/glosarium" (kind='text', bukan daftar kolom).
@@ -84,6 +93,9 @@ def muat_env() -> None:
 async def ambil_kb_global() -> dict[int, dict]:
     import asyncpg
 
+    if os.getenv('CORE_DB_HOST') not in {'localhost', '127.0.0.1'} or int(os.getenv('CORE_DB_PORT','5433')) != 5433:
+        raise RuntimeError('KB generator restricted to local core port 5433')
+
     conn = await asyncpg.connect(
         host=os.getenv("CORE_DB_HOST"),
         port=int(os.getenv("CORE_DB_PORT", "5433")),
@@ -92,16 +104,36 @@ async def ambil_kb_global() -> dict[int, dict]:
         database=os.getenv("CORE_DB_NAME"),
     )
     try:
-        ids = sorted(set(KB_SKEMA_ID) | set(KB_ATURAN_GLOBAL_ID) | set(KB_CONTOH_ID))
+        ids_wajib = set(KB_SKEMA_ID) | set(KB_ATURAN_GLOBAL_ID)
+        ids = sorted(ids_wajib | set(KB_CONTOH_ID))
         rows = await conn.fetch(
-            "SELECT id, kind, content, question, sql_example "
-            "FROM global_knowledge_base WHERE id = ANY($1::int[])",
+            "SELECT id, kind, content, question, sql_example, metadata "
+            "FROM global_knowledge_base WHERE id = ANY($1::int[]) OR metadata->>'kb_scope'=$2",
             ids,
+            'global',
         )
         hasil = {r["id"]: dict(r) for r in rows}
-        hilang = [i for i in ids if i not in hasil]
-        if hilang:
-            raise SystemExit(f"[FATAL] id global_knowledge_base tidak ditemukan: {hilang}")
+        tenant=await conn.fetchrow('SELECT knowledge_base FROM tenants WHERE branch_code=$1','TST_01')
+        raw=(tenant['knowledge_base'] or {}) if tenant else {}
+        if isinstance(raw,str):raw=json.loads(raw)
+        for item in raw.get('knowledge_items',[]):
+            meta=item.get('metadata') or {}
+            if meta.get('branch_code')!='TST_01':continue
+            source_ids=meta.get('source_global_ids') or [meta.get('source_global_id')]
+            for source_id in source_ids:
+                if source_id in ids:
+                    hasil[source_id]={**item,'id':source_id}
+        hilang_wajib = sorted(i for i in ids_wajib if i not in hasil)
+        if hilang_wajib:
+            raise SystemExit(
+                f"[FATAL] id skema/aturan wajib tidak ditemukan: {hilang_wajib}"
+            )
+        contoh_hilang = sorted(i for i in set(KB_CONTOH_ID) if i not in hasil)
+        if contoh_hilang:
+            print(
+                "[WARN] Contoh SQL opsional yang sudah tidak ada dilewati: "
+                f"{contoh_hilang}"
+            )
         return hasil
     finally:
         await conn.close()
@@ -230,11 +262,29 @@ def buat_glosarium() -> list[dict]:
          ["laba bengkel", "laba kotor servis", "margin bengkel"],
          ["srvt_faktur"], "global_knowledge_base:9649", 1),
     ]
+    corrected_sources = {'GL-01': 9643, 'GL-03': 9648, 'GL-06': 9644,
+                         'GL-10': 9657, 'GL-11': 9656, 'GL-12': 9656,
+                         'GL-15': 9651, 'GL-17': 9646, 'GL-18': 16895,
+                         'GL-20': 9649}
+    corrected_titles = {'GL-11': 'Harga pembelian dan sumber biaya unit',
+                        'GL-12': 'Laba unit menurut sumber laporan',
+                        'GL-20': 'Laba bengkel dan kebutuhan sumber biaya'}
+    G = [(g[0], corrected_titles.get(g[0], g[1]),
+          GLOBAL_TEXT_CORRECTIONS[corrected_sources[g[0]]][1] if g[0] in corrected_sources else g[2],
+          g[3], g[4], EVIDENCE_SOURCE if g[0] in corrected_sources else g[5], g[6])
+         for g in G]
+    G = [(g[0],g[1],
+          'Transaksi valid memakai flag yang tersedia pada skema cabang: non-batal dan non-retur bila ada. '
+          'Inklusi status lain yang eksplisit tetap diikuti. Kebetulan retur tidak memengaruhi snapshot clone '
+          'tidak membuktikan tidak material untuk periode/tenant lain; neto memakai kebijakan ledger yang terkonfirmasi.',
+          *g[3:]) if g[0]=='GL-16' else g for g in G]
     return [
         {
             "id": g[0], "jenis": "glosarium", "judul": g[1], "isi": g[2],
-            "kata_kunci": g[3], "tabel": g[4], "sumber": g[5], "prioritas": g[6],
-            "selalu": g[0] in {"GL-01", "GL-03", "GL-16"},
+            "kata_kunci": g[3], "tabel": g[4], "sumber": g[5].replace('global_knowledge_base:', 'tenant_knowledge_base:TST_01:'), "prioritas": g[6],
+            # Hanya aturan lintas-domain yang benar-benar universal dipaksa masuk.
+            # Definisi omzet unit/servis tetap diambil saat domainnya cocok.
+            "selalu": g[0] == "GL-16",
         }
         for g in G
     ]
@@ -280,6 +330,7 @@ def buat_relasi() -> list[dict]:
             "id": r[0], "jenis": "relasi", "judul": r[1], "isi": r[2],
             "kata_kunci": r[3], "tabel": r[4], "sumber": "automotive_thesaurus + global_knowledge_base",
             "prioritas": r[5], "selalu": False,
+            "catatan_kardinalitas": "Equality kolom bukan bukti target unik. Periksa PK komposit/cabang, pasangan yang hilang dan beberapa pasangan sebelum JOIN nominal.",
         }
         for r in R
     ]
@@ -295,25 +346,25 @@ def buat_terlarang() -> list[dict]:
         ("TER-02", "DILARANG view `vw_inventorystockunit`",
          "Untuk stok unit ready di gudang JANGAN pakai view vw_inventorystockunit (sangat lambat, "
          "melanggar budget perencana query PostgreSQL). Pakai tabel fisik untt_datakendaraan.",
-         ["stok unit", "ready stock", "inventori", "gudang"], ["untt_datakendaraan"], 3, True),
+         ["stok unit", "ready stock", "inventori", "gudang"], ["untt_datakendaraan"], 3, False),
         ("TER-03", "DILARANG mengarang kolom yang tidak ada",
          "Kolom berikut TIDAK ADA dan sering dikarang: untt_penjualan.salesman (yang benar kode_salesman), "
          "untt_penjualan.kode_barang / nama_barang (pakai jalur 3 tabel ke untm_tipe), "
          "untt_penjualan.kode_customer (pakai 2-hop SPK), untt_penjualan.hpp / harga_beli (pakai untt_pembelian.hpunit), "
          "srvt_stockparts.saldoakhir (pakai stockawal+masuk-keluar), srvm_parts.namapart (yang benar nama).",
-         ["kolom", "salah kolom", "tidak ada"], ["untt_penjualan"], 3, True),
+         ["kolom", "salah kolom", "tidak ada"], ["untt_penjualan"], 3, False),
         ("TER-04", "Kolom `srvt_wo.totalestimasibiaya` selalu 0",
          "Di database ini seluruh 138.738 baris srvt_wo punya totalestimasibiaya = 0. "
          "Query yang memakai kolom ini akan mengembalikan 0 dan salah. "
          "Gunakan srvt_faktur.grandtotal untuk omzet servis.",
-         ["totalestimasibiaya", "omzet servis", "estimasi biaya"], ["srvt_wo", "srvt_faktur"], 3, True),
+         ["totalestimasibiaya", "omzet servis", "estimasi biaya"], ["srvt_wo", "srvt_faktur"], 3, False),
         ("TER-05", "DILARANG tabel `srvt_wopartsdetail`",
          "Tabel srvt_wopartsdetail kosong di database operasional dan tidak punya kolom nama_tasklist. "
          "Pemakaian part saat servis ada di srvt_wodetail (kolom part > 0, nama di nama_tasklist).",
          ["sparepart", "part", "servis"], ["srvt_wodetail"], 2, False),
-        ("TER-06", "DILARANG klausa `HAVING`",
-         "Klausa HAVING ditolak oleh verifier mesin custom. Untuk filter agregat (mis. customer repeat order) "
-         "pakai subkueri: SELECT * FROM (SELECT ... GROUP BY ...) sub WHERE kolom > 1.",
+        ("TER-06", "Dukungan klausa `HAVING`",
+         "HAVING didukung oleh verifier v2 untuk memfilter hasil agregasi setelah GROUP BY. "
+         "Contoh: GROUP BY customer HAVING COUNT(*) > 1. Tabel dan kolom tetap mengikuti whitelist skema.",
          ["having", "agregat", "filter"], [], 2, False),
         ("TER-07", "Hindari view tipis `vw_*` dan `srv_vw_find_*`",
          "Banyak view tipis (vw_untt_penjualan, vw_srvt_faktur, srv_vw_find_srvm_parts, ...) hanya memuat "
@@ -326,11 +377,22 @@ def buat_terlarang() -> list[dict]:
          "untuk user WAJIB menyentuh tabel domain (untt_*, srvt_*, glbm_*, srvm_*).",
          ["information_schema", "pg_catalog", "skema", "struktur"], [], 2, False),
     ]
+    guidance = {
+        'TER-01': ('Pemilihan tabel atau view berdasarkan bukti', 'Nama/prefix view tidak membuktikan lambat atau tidak sah. Pilih sumber yang sesuai definisi dan skema efektif; verifier, EXPLAIN dan timeout tetap berlaku.'),
+        'TER-02': ('Stok fisik dan ketersediaan ready berbeda', 'Gunakan snapshot stok dengan periode/lokasi untuk stok fisik. Tidak adanya referensi penjualan pada kendaraan bukan bukti ready availability. Jika diminta ready, sumber/status ketersediaan harus terkonfirmasi.'),
+        'TER-03': ('Kolom harus tersedia pada skema cabang', 'Jangan mengarang kolom. Ikuti skema efektif; nilai pembelian hpunit bukan otomatis HPP akuntansi. Model memakai untm_model, varian memakai untm_tipe bila relasinya tersedia.'),
+        'TER-04': ('Estimasi WO dan nilai faktur berbeda', 'totalestimasibiaya adalah estimasi, bukan grandtotal faktur atau pendapatan jasa. Snapshot nol historis tidak membuktikan nilai selalu nol atau permintaan estimasi tidak sah.'),
+        'TER-05': ('Identitas parts dan pekerjaan berbeda', 'nama_tasklist bukan identitas pasti produk parts. Periksa sumber kode parts dan master; jangan menukar produk dengan pekerjaan, atau menganggap tabel kosong pada setiap tenant tanpa bukti.'),
+        'TER-07': ('Sumber laporan dan tabel fisik', 'Tabel maupun view dapat sah jika skema, sumber metrik, periode dan kardinalitasnya sesuai. Jangan menolak hanya karena prefix view, jangan menganggap view resmi bebas duplikasi.'),
+        'TER-08': ('Metadata lewat tool yang diizinkan', 'Tool KB menyediakan skema efektif. Query katalog tidak otomatis diizinkan hanya karena PostgreSQL mendukungnya. Jawaban bisnis memerlukan fakta domain, bukan jumlah metadata.'),
+    }
+    T = [(t[0], guidance[t[0]][0], guidance[t[0]][1], *t[3:]) if t[0] in guidance else t for t in T]
     return [
         {
-            "id": t[0], "jenis": "terlarang", "judul": t[1], "isi": t[2],
+            "id": t[0], "jenis": "aturan_domain",
+            "judul": t[1], "isi": t[2],
             "kata_kunci": t[3], "tabel": t[4], "sumber": "automotive_thesaurus + schema_mapper.py + verifikasi clone",
-            "prioritas": t[5], "selalu": t[6],
+            "prioritas": t[5], "selalu": False,
         }
         for t in T
     ]
@@ -368,7 +430,9 @@ def buat_fakta() -> list[dict]:
     ]
     return [
         {
-            "id": f[0], "jenis": "fakta", "judul": f[1], "isi": f[2],
+            "id": f[0], "jenis": "fakta", "judul": f[1],
+            "isi": 'Observasi clone POC historis, bukan bukti cabang/permintaan saat ini: '+f[2],
+            "kb_review": {'category':'archived','reason':'Historical clone snapshot; recompute facts from actual tenant'},
             "kata_kunci": f[3], "tabel": f[4], "sumber": "verifikasi langsung ke DB clone poc_vanna_tenant",
             "prioritas": f[5], "selalu": f[6],
         }
@@ -381,13 +445,18 @@ def buat_aturan_domain() -> list[dict]:
     items: list[dict] = []
     for rule in AUTOMOTIVE_DOMAIN_RULES:
         for n, g in enumerate(rule["guidelines"], 1):
+            guideline_lower = g.lower()
+            tabel_guideline = [
+                table for table in rule["primary_tables"]
+                if table.lower() in guideline_lower
+            ]
             items.append({
                 "id": f"AD-{rule['category']}-{n:02d}",
                 "jenis": "aturan_domain",
                 "judul": f"{rule['title']} (§{n})",
                 "isi": g,
                 "kata_kunci": list(rule["keywords"]),
-                "tabel": list(rule["primary_tables"]),
+                "tabel": tabel_guideline,
                 "sumber": f"automotive_thesaurus.py:AUTOMOTIVE_DOMAIN_RULES[{rule['category']}]",
                 "prioritas": 3 if n == 1 else 2,
                 "selalu": False,
@@ -403,13 +472,14 @@ def buat_skema(kb: dict[int, dict]) -> list[dict]:
             "id": f"SK-{i:02d}",
             "jenis": "skema",
             "judul": f"Skema tabel {nama}",
-            "isi": rec["content"],
-            "kata_kunci": [],
+            "isi": GLOBAL_TEXT_CORRECTIONS[kid][1] if kid in GLOBAL_TEXT_CORRECTIONS else rec["content"],
+            "kata_kunci": KB_SKEMA_KATA_KUNCI.get(nama.split(" ")[0], []),
             "tabel": [nama.split(" ")[0]],
-            "sumber": f"global_knowledge_base:{kid}",
+            "sumber": f"tenant_knowledge_base:TST_01:{kid}",
             "prioritas": 3 if nama.split(" ")[0] in {
                 "untt_penjualan", "srvt_wo", "srvt_faktur", "untm_salesman", "untt_datakendaraan",
                 "untm_tipe", "glbm_customer", "untt_pesanankendaraan", "srvt_wodetail",
+                "srvt_fakturdetail", "srvm_mechanic",
                 "srvt_stockparts", "srvm_parts", "glbm_cabang", "untt_pembelian",
             } else 2,
             "selalu": False,
@@ -419,35 +489,78 @@ def buat_skema(kb: dict[int, dict]) -> list[dict]:
 
 def buat_aturan_global(kb: dict[int, dict]) -> list[dict]:
     items = []
+    # Entri global #9657 bertentangan dengan thesaurus pada pemetaan GR/BP.
+    # Sampai owner mengesahkan mapping bisnisnya, Vanna harus bersikap konservatif.
+    overrides = {
+        9657: (
+            "Pemetaan GR vs BP belum terverifikasi. Jangan menyimpulkan kategori "
+            "dari srvt_wo.jenisservice maupun srvt_wo.bodypaint sampai mapping "
+            "disahkan. Jika diminta komparasi, jelaskan keterbatasan ini."
+        ),
+    }
     for i, kid in enumerate(KB_ATURAN_GLOBAL_ID, 1):
         rec = kb[kid]
+        if isinstance(rec.get('metadata'),str):rec={**rec,'metadata':json.loads(rec['metadata'])}
+        if rec.get('metadata',{}).get('kb_scope')=='global':continue
         items.append({
             "id": f"GB-{i:02d}",
-            "jenis": "aturan_global",
+            "jenis": "aturan_global" if rec.get('metadata',{}).get('kb_scope')=='global' else "aturan_domain",
             "judul": f"Aturan KB global #{kid}",
-            "isi": rec["content"],
+            "isi": GLOBAL_TEXT_CORRECTIONS[kid][1] if kid in GLOBAL_TEXT_CORRECTIONS else overrides.get(kid, rec["content"]),
             "kata_kunci": [],
             "tabel": [],
-            "sumber": f"global_knowledge_base:{kid}",
+            "sumber": (f"global_knowledge_base:{kid}" if rec.get('metadata',{}).get('kb_scope')=='global' else f"tenant_knowledge_base:TST_01:{kid}"),
             "prioritas": 2,
             "selalu": False,
         })
+    general=[]
+    for kid,rec in kb.items():
+        meta=rec.get('metadata') or {}
+        if isinstance(meta,str):meta=json.loads(meta)
+        if meta.get('kb_scope')=='global':general.append((kid,rec['content']))
+    if general:
+        items.append({'id':'GP-scope','jenis':'aturan_global','judul':'Aturan umum lintas tenant',
+                      'isi':'\n'.join(text for _,text in general),'kata_kunci':[],'tabel':[],
+                      'sumber':','.join(f'global_knowledge_base:{kid}' for kid,_ in general),
+                      'prioritas':2,'selalu':True})
     return items
 
 
 def buat_contoh(kb: dict[int, dict]) -> list[dict]:
     items = []
+    # Keep generated IDs tied to the source list. Missing optional examples
+    # must not renumber every later KB item on each regeneration.
     for i, kid in enumerate(KB_CONTOH_ID, 1):
+        if kid not in kb:
+            continue
         rec = kb[kid]
         sql = (rec["sql_example"] or "").strip()
+        metadata = rec.get('metadata') or {}
+        if isinstance(metadata,str): metadata = json.loads(metadata)
+        review = metadata.get('kb_review',{})
+        if review.get('category') == 'archived': continue
+        if not sql:
+            items.append({'id':f'CS-{i:02d}','jenis':'glosarium',
+                          'judul':f'Klarifikasi: {rec["question"]}', 'isi':rec['content'],
+                          'kata_kunci':[], 'tabel':[], 'sumber':f'tenant_knowledge_base:TST_01:{kid}',
+                          'kb_review':review,'prioritas':2,'selalu':False})
+            continue
+        tabel = sorted({
+            nama.lower()
+            for nama in re.findall(
+                r"\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)",
+                sql,
+                flags=re.IGNORECASE,
+            )
+        })
         items.append({
             "id": f"CS-{i:02d}",
             "jenis": "contoh_sql",
-            "judul": f"Contoh SQL tervalidasi: {rec['question']}",
+            "judul": f"Contoh SQL dengan sumber dan scope: {rec['question']}",
             "isi": f"Pertanyaan: {rec['question']}\nSQL:\n{sql}",
             "kata_kunci": [],
-            "tabel": [],
-            "sumber": f"global_knowledge_base:{kid} (kind=example, sudah pernah disetujui)",
+            "tabel": tabel,
+            "sumber": f"tenant_knowledge_base:TST_01:{kid}", "kb_review":review,
             "prioritas": 3 if kid in {9658, 9659, 9641, 9632, 9633, 16897} else 2,
             "selalu": False,
         })
@@ -468,11 +581,11 @@ def buat_contoh_golden() -> list[dict]:
          "WHERE NOT COALESCE(batal,false) AND NOT COALESCE(retur,false) "
          "GROUP BY DATE_TRUNC('month', tanggal) ORDER BY 1 DESC",
          ["tren", "bulanan", "penjualan", "omzet"], ["untt_penjualan"]),
-        ("GS-03", "Unit entry & pendapatan servis per bulan (pakai srvt_faktur, BUKAN totalestimasibiaya)",
+        ("GS-03", "Jumlah faktur dan omzet faktur servis per bulan",
          "SELECT TO_CHAR(DATE_TRUNC('month', f.tanggal), 'YYYY-MM') AS bulan, COUNT(DISTINCT f.nomor) AS faktur, "
          "COALESCE(SUM(f.grandtotal),0) AS omzet_servis FROM srvt_faktur f "
          "WHERE NOT COALESCE(f.batal,false) GROUP BY DATE_TRUNC('month', f.tanggal) ORDER BY 1 DESC",
-         ["servis", "omzet servis", "bengkel", "bulanan", "unit entry"], ["srvt_faktur"]),
+         ["omzet faktur servis", "omzet servis", "faktur servis", "bengkel", "bulanan"], ["srvt_faktur"]),
         ("GS-04", "Top sparepart bengkel",
          "SELECT d.nama_tasklist AS nama_sparepart, COUNT(d.nomor_wo) AS frekuensi, "
          "COALESCE(SUM(d.part),0) AS total FROM srvt_wodetail d JOIN srvt_wo w ON d.nomor_wo = w.nomor "
@@ -500,12 +613,25 @@ def buat_contoh_golden() -> list[dict]:
          "GROUP BY s.nama ORDER BY omzet DESC LIMIT 5",
          ["salesman", "top sales", "peringkat"], ["untt_penjualan", "untm_salesman"]),
     ]
+    from app.services.kb_query_examples import EXAMPLE_CORRECTIONS
+    ids={'GS-02':9632,'GS-04':9634,'GS-05':9635,'GS-06':9637,'GS-07':9638}
+    G=[(g[0],EXAMPLE_CORRECTIONS[ids[g[0]]].get('question',g[1]),
+        EXAMPLE_CORRECTIONS[ids[g[0]]]['sql'],g[3],g[4]) if g[0] in ids else g for g in G]
+    G=[(g[0],'Top customer berdasarkan jumlah unit',*g[2:]) if g[0]=='GS-05' else g for g in G]
+    G=[(g[0],g[1],g[2].replace('GROUP BY s.nama','GROUP BY s.kode,s.nama').replace(
+        'WHERE NOT COALESCE(p.batal,false) AND p.tanggal','WHERE NOT COALESCE(p.batal,false) AND NOT COALESCE(p.retur,false) AND p.tanggal'),g[3],g[4]) if g[0]=='GS-08' else g for g in G]
+    import sqlglot
+    from sqlglot import exp
+    def physical_tables(sql):
+        parsed=sqlglot.parse_one(sql,read='postgres')
+        aliases={c.alias_or_name for c in parsed.find_all(exp.CTE)}
+        return sorted({t.name for t in parsed.find_all(exp.Table) if t.name not in aliases})
     return [
         {
-            "id": g[0], "jenis": "contoh_sql", "judul": f"Golden query terverifikasi: {g[1]}",
-            "isi": f"Pertanyaan: {g[1]}\nSQL (sudah dijalankan & lolos di DB clone):\n{g[2]}",
-            "kata_kunci": g[3], "tabel": g[4],
-            "sumber": "inspect_kb.py golden set, dijalankan ulang & diverifikasi di poc_vanna_tenant",
+            "id": g[0], "jenis": "contoh_sql", "judul": f"Contoh query, ikuti scope permintaan: {g[1]}",
+            "isi": f"Pertanyaan: {g[1]}\nSQL:\n{g[2]}",
+            "kata_kunci": g[3], "tabel": physical_tables(g[2]),
+            "sumber": "Reviewed query definitions; local proofs in output/kb-query-example-validation.json",
             "prioritas": 3, "selalu": False,
         }
         for g in G
@@ -527,7 +653,7 @@ Sumber (semua read-only, mesin custom tidak diubah):
   4. `inspect_kb.py` golden set              -> 8 query, dijalankan ulang di DB clone
   5. Verifikasi langsung ke DB clone `poc_vanna_tenant` (ground truth angka)
 
-Modul ini SENGAJA mandiri (hanya stdlib) supaya bisa diimpor dari venv-vanna
+Modul ini SENGAJA mandiri (hanya stdlib) supaya bisa diimpor dari skrip POC mandiri
 tanpa menarik dependensi `app` / asyncpg.
 
 Pemakaian:
@@ -548,13 +674,13 @@ MAKS_ITEM_DEFAULT = 40
 def tulis_modul(daftar: dict[str, list[dict]]) -> None:
     judul_bagian = {
         "KB_ATURAN_DOMAIN": "1. ATURAN DOMAIN - seluruh guideline automotive_thesaurus.py (satu item per aturan)",
-        "KB_GLOSARIUM": "2. GLOSARIUM - definisi istilah bisnis & metrik resmi",
-        "KB_RELASI": "3. RELASI - jalur JOIN yang sah antar tabel",
-        "KB_TERLARANG": "4. LARANGAN KERAS - view/tabel/kolom/klausa yang dilarang",
+        "KB_GLOSARIUM": "2. GLOSARIUM - definisi menurut sumber, scope dan status bukti",
+        "KB_RELASI": "3. RELASI - periksa kunci komposit dan kardinalitas",
+        "KB_TERLARANG": "4. PANDUAN PEMILIHAN SUMBER - verifier tetap aktif",
         "KB_SKEMA": "5. SKEMA TABEL KUNCI - daftar kolom dari KB global",
         "KB_ATURAN_GLOBAL": "6. ATURAN BISNIS KB GLOBAL",
-        "KB_CONTOH_SQL": "7. CONTOH SQL TERVALIDASI - approved examples + golden query terverifikasi",
-        "KB_FAKTA": "8. FAKTA TERVERIFIKASI - hasil cek langsung ke DB clone",
+        "KB_CONTOH_SQL": "7. CONTOH SQL DAN KLARIFIKASI - baca scope dan bukti masing-masing",
+        "KB_FAKTA": "8. ARSIP OBSERVASI CLONE - bukan hasil current tenant",
     }
     b: list[str] = [KEPALA]
     for nama, items in daftar.items():
@@ -573,6 +699,9 @@ def tulis_modul(daftar: dict[str, list[dict]]) -> None:
             b.append(f'        "sumber": {json.dumps(it["sumber"], ensure_ascii=False)},')
             b.append(f'        "prioritas": {it["prioritas"]},')
             b.append(f'        "selalu": {it["selalu"]},')
+            for extra in ['kb_review','catatan_kardinalitas']:
+                if extra in it:
+                    b.append(f'        "{extra}": {repr(it[extra])},')
             b.append("    },")
         b.append("]")
         b.append("")
@@ -655,18 +784,113 @@ def ambil_kb_relevan(
 ) -> list[dict[str, Any]]:
     """Pilih item KB relevan untuk sebuah pertanyaan.
 
-    - Item bertanda `selalu` (aturan integritas & larangan) SELALU ikut.
+    - Item `selalu` lintas-domain ikut kecuali tabelnya tidak sesuai scope eksplisit.
     - Sisanya diurutkan skor relevansi, lalu prioritas, lalu id (deterministik).
-    - Diisi sampai `min_item` agar prompt tidak kekurangan konteks dasar.
+    - Query yang menyebut tabel eksplisit tidak diisi filler dari domain lain.
     - `kecuali_jenis` untuk ablation study, mis. {"contoh_sql"} = KB tanpa few-shot.
     """
     q_norm = _normalisasi(pertanyaan)
     q_tokens = {t for t in q_norm.split() if t}
+    interval_servis = {
+        int(match.group(1))
+        for match in re.finditer(
+            r"\\b(\\d{1,3})\\s*(?:\\.?\\s*000|k|ribu)\\s*(?:km|kilometer)?\\b",
+            q_norm,
+        )
+    }
 
-    korpus = KB_SEMUA
+    korpus = [it for it in KB_SEMUA if it.get('kb_review',{}).get('category') != 'archived']
     if kecuali_jenis:
         buang = set(kecuali_jenis)
-        korpus = [it for it in KB_SEMUA if it["jenis"] not in buang]
+        korpus = [it for it in korpus if it["jenis"] not in buang]
+
+    tabel_disebut = {
+        _normalisasi(t)
+        for item in korpus
+        for t in item.get("tabel") or []
+        if t and _normalisasi(t) in q_norm
+    }
+
+    def di_scope(item: dict[str, Any]) -> bool:
+        item_id = str(item.get("id") or "")
+        if item.get('kb_review',{}).get('category') == 'clarification':
+            title = _normalisasi(item.get('judul',''))
+            for topic in ['leasing','customer','pembelian']:
+                if topic in title and not re.search(r'\\b'+topic+r'\\b',q_norm):
+                    return False
+            if 'performa transaksi' in title and re.search(r'\\b(servis|service|penjualan|pembelian|bengkel)\\b',q_norm):
+                return False
+        # Aturan khusus tidak ikut hanya karena berbagi tabel servis yang sama.
+        if item_id.startswith("AD-komparasi_performa_tahunan-") and not re.search(
+            r"\\b(komparasi|bandingkan|perbandingan|performa|tren)\\b", q_norm
+        ):
+            return False
+        if item_id.startswith("AD-bengkel_gr_bp_dan_sa-") and not re.search(
+            r"\\b(gr|bp|general repair|body paint|service advisor|penerima)\\b", q_norm
+        ):
+            return False
+        servis_spesifik = bool(re.search(
+            r"\\b(servis|service|bengkel|faktur servis|kunjungan wo)\\b", q_norm
+        ))
+        sparepart_spesifik = bool(re.search(
+            r"\\b(sparepart|suku cadang|inventori|stok parts?)\\b", q_norm
+        ))
+        if servis_spesifik and not sparepart_spesifik:
+            if item_id.startswith(("AD-suku_cadang_inventori-", "AD-stok_")):
+                return False
+            if item_id in {"GL-18", "GL-20"}:
+                return False
+            gr_bp_sa = bool(re.search(
+                r"\\b(gr|bp|general repair|body paint|service advisor|penerima)\\b",
+                q_norm,
+            ))
+            rata_rata = bool(re.search(r"\\b(rata rata|rata-rata|average)\\b", q_norm))
+            detail_spesifik = bool(re.search(
+                r"\\b(detail|tasklist|komponen|sparepart|suku cadang)\\b", q_norm
+            ))
+            km_spesifik = bool(re.search(
+                r"\\b(?:20\\s*\\.?\\s*000|20k|10\\s*\\.?\\s*000|10k)\\s*(?:km)?\\b",
+                q_norm,
+            ))
+            if item_id in {"GL-09", "GL-10"} and not gr_bp_sa:
+                return False
+            if item_id == "GL-19" and not rata_rata:
+                return False
+            if item_id in {"REL-05"} and not detail_spesifik:
+                return False
+            if item_id == "REL-06" and not re.search(
+                r"\\b(customer|pelanggan|konsumen)\\b", q_norm
+            ):
+                return False
+            if item_id in {"AD-servis_bengkel-03", "AD-servis_bengkel-07"} and not detail_spesifik:
+                return False
+            if item_id == "AD-servis_bengkel-08" and not re.search(
+                r"\\b(customer|pelanggan|konsumen)\\b", q_norm
+            ):
+                return False
+            if item_id == "AD-servis_bengkel-06" and not km_spesifik:
+                return False
+            if item_id.startswith("AD-periode_waktu-") and not re.search(
+                r"\\b(bulan|triwulan|kuartal|musim|libur|lebaran|ramadan|ramadhan|nataru)\\b",
+                q_norm,
+            ):
+                return False
+            if item.get("jenis") == "contoh_sql":
+                judul = _normalisasi(item.get("judul", ""))
+                if re.search(r"\\b(sparepart|parts|suku cadang)\\b",judul) and not sparepart_spesifik:
+                    return False
+                if not re.search(r"(faktur servis|omzet servis|kunjungan servis|rata-rata jasa)", judul):
+                    return False
+                if "rata rata" in judul and not rata_rata:
+                    return False
+        if not tabel_disebut:
+            return True
+        item_tabel = {_normalisasi(t) for t in item.get("tabel") or [] if t}
+        if item_tabel and not (item_tabel & tabel_disebut):
+            return False
+        return True
+
+    korpus = [item for item in korpus if di_scope(item)]
 
     bernilai = [(skor_item(it, q_norm, q_tokens), it) for it in korpus]
     positif = [(s, it) for s, it in bernilai if s > 0]
@@ -674,8 +898,34 @@ def ambil_kb_relevan(
 
     kunci = lambda pair: (-pair[0], -int(pair[1].get("prioritas", 0)), pair[1]["id"])  # noqa: E731
     dipilih = [it for _, it in sorted(positif, key=kunci)]
-    if len(dipilih) < min_item:
+    if len(dipilih) < min_item and not tabel_disebut:
         dipilih += [it for _, it in sorted(nol, key=kunci)][: min_item - len(dipilih)]
+    if len(interval_servis) > 1:
+        label_interval = ", ".join(f"{nilai}.000 KM" for nilai in sorted(interval_servis))
+        pola_interval = []
+        for nilai in sorted(interval_servis):
+            pola = (
+                f"d.nama_tasklist ILIKE '% {nilai}.000%' OR "
+                f"d.nama_tasklist ILIKE '{nilai}.000%' OR "
+                f"d.nama_tasklist ILIKE '% {nilai}K%' OR "
+                f"d.nama_tasklist ILIKE '{nilai}K%' OR "
+                f"d.nama_tasklist ILIKE '%({nilai}K)%'"
+            )
+            pola_interval.append(f"{nilai}.000 KM: ({pola})")
+        for indeks, item in enumerate(dipilih):
+            if item.get("id") == "AD-servis_bengkel-06":
+                item_multi = dict(item)
+                item_multi["judul"] = "Aturan filter beberapa paket servis berkala"
+                item_multi["isi"] = (
+                    f"Pengguna meminta perbandingan interval {label_interval}. "
+                    "Klasifikasikan tiap interval dengan kondisi terpisah berikut: "
+                    + "; ".join(pola_interval)
+                    + ". Gunakan srvt_wodetail dan pertahankan semua interval yang "
+                    "diminta. Pola awal teks/spasi membedakan 20K dari 120K/220K. "
+                    "Jangan menerapkan aturan pengecualian paket lain dari query "
+                    "20K tunggal pada interval yang memang diminta."
+                )
+                dipilih[indeks] = item_multi
     return dipilih[:maks]
 
 
@@ -702,8 +952,8 @@ def susun_teks_kb(items: Iterable[dict[str, Any]], maks_char: int | None = None)
 
     baris: list[str] = [
         "=== KNOWLEDGE BASE DOMAIN (DMS OTOMOTIF - DATABASE OPERASIONAL) ===",
-        "Konteks di bawah diambil dari knowledge base resmi platform. PATUHI aturan di sini",
-        "di atas dugaanmu sendiri. Bila aturan berbenturan dengan tebakan umum, aturan KB menang.",
+        "Konteks berisi skema, definisi dan kebijakan dengan sumber/status pembuktiannya.",
+        "Gunakan skema efektif. Mapping/ukuran yang belum terverifikasi memerlukan bukti atau klarifikasi, bukan tebakan. Observasi historis bukan hasil query saat ini.",
     ]
     for jenis in URUTAN_JENIS:
         grup = per_jenis.get(jenis) or []
@@ -713,6 +963,12 @@ def susun_teks_kb(items: Iterable[dict[str, Any]], maks_char: int | None = None)
         baris.append(f"## {JUDUL_JENIS[jenis]} ({len(grup)} item)")
         for it in grup:
             baris.append(f"- [{it['id']}] {it['judul']}")
+            if it.get('sumber'):
+                baris.append(f"    Sumber: {it['sumber']}")
+            if it.get('kb_review'):
+                baris.append('    Status dan cakupan bukti: '+repr(it['kb_review']))
+            if it.get('catatan_kardinalitas'):
+                baris.append('    Kardinalitas: '+it['catatan_kardinalitas'])
             for ln in str(it["isi"]).splitlines():
                 baris.append(f"    {ln}")
     teks = "\\n".join(baris)

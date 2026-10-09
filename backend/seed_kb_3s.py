@@ -17,166 +17,47 @@ from app.services.vanna_pgvector import hitung_embedding, injeksi_thesaurus_ke_p
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
-# 8 Golden Few-Shot Dealership Templates
+# Reviewed templates share the same source as the KB correction package.
+from app.services.kb_query_examples import (EXAMPLE_CORRECTIONS, MONTHLY_SALES,
+    PARTS_RANKING, CUSTOMER_UNITS, PURCHASE_COMPARISON, current_stock)
+from app.services.kb_corrections import review_metadata, correct_tenant_kb
+
+ANNUAL_OPERATIONAL = """SELECT EXTRACT(YEAR FROM tanggal)::int AS tahun,'Penjualan unit valid' AS metrik,
+COUNT(*) AS jumlah,SUM(hjakhir) AS nilai_tercatat FROM untt_penjualan
+WHERE NOT COALESCE(batal,false) AND NOT COALESCE(retur,false) GROUP BY EXTRACT(YEAR FROM tanggal)::int
+UNION ALL SELECT EXTRACT(YEAR FROM tanggal)::int,'Faktur servis',COUNT(*),SUM(grandtotal)
+FROM srvt_faktur WHERE NOT COALESCE(batal,false) GROUP BY EXTRACT(YEAR FROM tanggal)::int
+UNION ALL SELECT EXTRACT(YEAR FROM tanggal)::int,'Kunjungan WO',COUNT(*),NULL::numeric
+FROM srvt_wo WHERE NOT COALESCE(batal,false) GROUP BY EXTRACT(YEAR FROM tanggal)::int
+ORDER BY tahun,metrik"""
+
+MONTHLY_VISITS_JASA = """WITH wo AS(SELECT DATE_TRUNC('month',tanggal) AS bulan,COUNT(*) AS kunjungan
+FROM srvt_wo WHERE NOT COALESCE(batal,false) GROUP BY DATE_TRUNC('month',tanggal)),
+f AS(SELECT DATE_TRUNC('month',tanggal) AS bulan,COUNT(*) AS faktur,SUM(total_jasa) AS jasa
+FROM srvt_faktur WHERE NOT COALESCE(batal,false) GROUP BY DATE_TRUNC('month',tanggal))
+SELECT COALESCE(wo.bulan,f.bulan) AS bulan,wo.kunjungan,f.faktur,f.jasa
+FROM wo FULL JOIN f ON wo.bulan=f.bulan ORDER BY bulan"""
+
 GOLDEN_TEMPLATES = [
-    {
-        "question": "Bandingkan performa tiap divisi dalam tiap tahunnya",
-        "category": "komparasi_performa_tahunan",
-        "title": "Komparasi Performa Tahunan Operasional",
-        "tables": ["untt_penjualan", "srvt_wo", "srvt_wodetail"],
-        "sql": """SELECT 
-    tahun,
-    COALESCE(SUM(omzet_unit), 0) AS omzet_penjualan_unit,
-    COALESCE(SUM(unit_terjual), 0) AS volume_unit_terjual,
-    COALESCE(SUM(omzet_servis), 0) AS omzet_servis_bengkel,
-    COALESCE(SUM(unit_servis), 0) AS volume_unit_entry,
-    COALESCE(SUM(omzet_sparepart), 0) AS omzet_sparepart_bengkel
-FROM (
-    SELECT 
-        EXTRACT(YEAR FROM tanggal)::INT AS tahun,
-        SUM(hjakhir) AS omzet_unit,
-        COUNT(nomor) AS unit_terjual,
-        0::NUMERIC AS omzet_servis,
-        0::BIGINT AS unit_servis,
-        0::NUMERIC AS omzet_sparepart
-    FROM untt_penjualan
-    WHERE NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)
-    GROUP BY EXTRACT(YEAR FROM tanggal)::INT
-    UNION ALL
-    SELECT 
-        EXTRACT(YEAR FROM tanggal)::INT AS tahun,
-        0::NUMERIC AS omzet_unit,
-        0::BIGINT AS unit_terjual,
-        SUM(totalestimasibiaya) AS omzet_servis,
-        COUNT(nomor) AS unit_servis,
-        0::NUMERIC AS omzet_sparepart
-    FROM srvt_wo
-    WHERE NOT COALESCE(batal, FALSE)
-    GROUP BY EXTRACT(YEAR FROM tanggal)::INT
-    UNION ALL
-    SELECT 
-        EXTRACT(YEAR FROM w.tanggal)::INT AS tahun,
-        0::NUMERIC AS omzet_unit,
-        0::BIGINT AS unit_terjual,
-        0::NUMERIC AS omzet_servis,
-        0::BIGINT AS unit_servis,
-        SUM(d.part) AS omzet_sparepart
-    FROM srvt_wodetail d
-    JOIN srvt_wo w ON d.nomor_wo = w.nomor
-    WHERE NOT COALESCE(w.batal, FALSE) AND d.part > 0
-    GROUP BY EXTRACT(YEAR FROM w.tanggal)::INT
-) sub
-GROUP BY tahun
-ORDER BY tahun DESC;"""
-    },
-    {
-        "question": "Tren penjualan unit dan omzet per bulan",
-        "category": "penjualan_unit",
-        "title": "Tren Omzet dan Volume Penjualan Unit Kendaraan Bulanan",
-        "tables": ["untt_penjualan"],
-        "sql": """SELECT 
-    TO_CHAR(DATE_TRUNC('month', tanggal), 'YYYY-MM') AS bulan,
-    COUNT(nomor) AS volume_unit,
-    COALESCE(SUM(hjakhir), 0) AS total_omzet
-FROM untt_penjualan
-WHERE NOT COALESCE(batal, FALSE) AND NOT COALESCE(retur, FALSE)
-GROUP BY DATE_TRUNC('month', tanggal)
-ORDER BY DATE_TRUNC('month', tanggal) DESC
-LIMIT 24;"""
-    },
-    {
-        "question": "Unit entry dan pendapatan jasa servis bengkel per bulan",
-        "category": "servis_bengkel",
-        "title": "Tren Unit Entry dan Total Estimasi Biaya Servis Bengkel Bulanan",
-        "tables": ["srvt_wo"],
-        "sql": """SELECT 
-    TO_CHAR(DATE_TRUNC('month', tanggal), 'YYYY-MM') AS bulan,
-    COUNT(nomor) AS unit_entry,
-    COALESCE(SUM(totalestimasibiaya), 0) AS total_estimasi_biaya
-FROM srvt_wo
-WHERE NOT COALESCE(batal, FALSE)
-GROUP BY DATE_TRUNC('month', tanggal)
-ORDER BY DATE_TRUNC('month', tanggal) DESC
-LIMIT 24;"""
-    },
-    {
-        "question": "Top 10 sparepart dengan nilai penjualan tertinggi di bengkel",
-        "category": "suku_cadang_inventori",
-        "title": "Peringkat 10 Suku Cadang Terlaris Berdasarkan Nilai Nominal Pemakaian WO",
-        "tables": ["srvt_wodetail", "srvt_wo"],
-        "sql": """SELECT 
-    d.nama_tasklist AS nama_sparepart,
-    COUNT(d.nomor_wo) AS frekuensi_pemakaian,
-    COALESCE(SUM(d.part), 0) AS total_nilai_penjualan
-FROM srvt_wodetail d
-JOIN srvt_wo w ON d.nomor_wo = w.nomor
-WHERE NOT COALESCE(w.batal, FALSE) AND d.part > 0
-GROUP BY d.nama_tasklist
-ORDER BY total_nilai_penjualan DESC
-LIMIT 10;"""
-    },
-    {
-        "question": "Top 10 customer dengan pembelian unit terbanyak",
-        "category": "pelanggan_customer",
-        "title": "Peringkat 10 Pelanggan dengan Pembelian Unit Kendaraan Terbanyak (2-Hop SPK)",
-        "tables": ["untt_penjualan", "untt_pesanankendaraan", "glbm_customer"],
-        "sql": """SELECT 
-    c.nomor AS kode_customer,
-    c.nama AS nama_customer,
-    c.kota,
-    COUNT(p.nomor) AS total_unit_dibeli,
-    COALESCE(SUM(p.hjakhir), 0) AS total_pembelian
-FROM untt_penjualan p
-JOIN untt_pesanankendaraan spk ON p.nomor_pesanan = spk.nomor
-JOIN glbm_customer c ON spk.nomor_customer = c.nomor
-WHERE NOT COALESCE(p.batal, FALSE) AND NOT COALESCE(p.retur, FALSE)
-GROUP BY c.nomor, c.nama, c.kota
-ORDER BY total_pembelian DESC
-LIMIT 10;"""
-    },
-    {
-        "question": "Bandingkan pembelian unit kendaraan tahun 2025 dan 2026",
-        "category": "pembelian_unit",
-        "title": "Perbandingan Pembelian Stok Unit Kendaraan Tahun 2025 vs 2026",
-        "tables": ["untt_pembelian"],
-        "sql": """SELECT 
-    EXTRACT(YEAR FROM tglinvoice)::INT AS tahun_invoice,
-    COUNT(nomor) AS total_unit_dibeli,
-    COALESCE(SUM(hpunit), 0) AS total_nilai_pembelian
-FROM untt_pembelian
-WHERE EXTRACT(YEAR FROM tglinvoice) IN (2025, 2026)
-GROUP BY EXTRACT(YEAR FROM tglinvoice)::INT
-ORDER BY tahun_invoice ASC;"""
-    },
-    {
-        "question": "Stok unit kendaraan per tipe mobil",
-        "category": "stok_unit",
-        "title": "Jumlah Ketersediaan Stok Unit Kendaraan Ready Berdasarkan Tipe Mobil",
-        "tables": ["untt_datakendaraan", "untm_tipe"],
-        "sql": """SELECT 
-    t.kode AS kode_tipe,
-    t.nama AS nama_tipe,
-    COUNT(k.norangka) AS total_unit_ready
-FROM untt_datakendaraan k
-JOIN untm_tipe t ON k.kode_tipe = t.kode
-GROUP BY t.kode, t.nama
-ORDER BY total_unit_ready DESC
-LIMIT 20;"""
-    },
-    {
-        "question": "Stok sparepart bengkel yang menipis",
-        "category": "suku_cadang_inventori",
-        "title": "Daftar Suku Cadang Bengkel dengan Sisa Stok Fisik Kritis (<= 5 Unit)",
-        "tables": ["srvt_stockparts"],
-        "sql": """SELECT 
-    kode_parts,
-    (stockawal + masuk - keluar) AS sisa_stok,
-    cogs AS harga_pokok
-FROM srvt_stockparts
-WHERE (stockawal + masuk - keluar) <= 5 AND (stockawal + masuk - keluar) >= 0
-ORDER BY sisa_stok ASC
-LIMIT 25;"""
-    }
+    {'question':'Bandingkan metrik penjualan unit, faktur servis dan kunjungan WO per tahun',
+     'category':'komparasi_performa_tahunan','title':'Metrik tahunan dengan sumber tanggal masing-masing',
+     'tables':['untt_penjualan','srvt_faktur','srvt_wo'],'sql':ANNUAL_OPERATIONAL},
+    {'question':'Tren penjualan unit dan omzet per bulan','category':'penjualan_unit',
+     'title':'Penjualan valid bulanan','tables':['untt_penjualan'],'sql':MONTHLY_SALES},
+    {'question':'Unit entry dan pendapatan jasa servis bengkel per bulan','category':'servis_bengkel',
+     'title':'Kunjungan WO dan komponen jasa faktur, tanggal sumber independen',
+     'tables':['srvt_wo','srvt_faktur'],'sql':MONTHLY_VISITS_JASA},
+    {'question':EXAMPLE_CORRECTIONS[9634]['question'],'category':'suku_cadang_inventori',
+     'title':'Ranking identitas parts menurut DPP faktur','tables':['srvt_faktur','srvt_fakturdetail','srvm_parts'],'sql':PARTS_RANKING},
+    {'question':'Top 10 customer dengan pembelian unit terbanyak','category':'pelanggan_customer',
+     'title':'Ranking jumlah unit per identitas pelanggan','tables':['untt_penjualan','untt_pesanankendaraan','glbm_customer'],'sql':CUSTOMER_UNITS},
+    {'question':'Bandingkan pembelian unit kendaraan tahun 2025 dan 2026','category':'pembelian_unit',
+     'title':'Pembelian valid menurut tahun invoice','tables':['untt_pembelian'],'sql':PURCHASE_COMPARISON},
+    {'question':EXAMPLE_CORRECTIONS[9637]['question'],'category':'stok_unit',
+     'title':'Stok fisik pada periode terakhir tersedia, bukan ready availability',
+     'tables':['untt_stockfisikkendaraan'],'sql':EXAMPLE_CORRECTIONS[9637]['sql']},
+    {'question':EXAMPLE_CORRECTIONS[9638]['question'],'category':'suku_cadang_inventori',
+     'title':'Snapshot parts <=5 termasuk anomali negatif','tables':['srvt_stockparts'],'sql':EXAMPLE_CORRECTIONS[9638]['sql']},
 ]
 
 # Definisi Tenant KB Terstruktur untuk TST_01
@@ -204,13 +85,11 @@ TENANT_KB_TST_01 = {
         "untt_penjualan.batal": "boolean, filter penjualan sah: batal = false",
         "untt_penjualan.retur": "boolean, filter penjualan sah: retur = false",
         "untt_penjualan.hjakhir": "Total omzet / harga jual akhir kendaraan",
-        "untt_penjualan.hjpokok": "Harga pokok penjualan kendaraan",
-        "untt_penjualan.hargajual": "Harga jual bruto kendaraan",
         "untt_penjualan.diskon": "Nilai potongan diskon penjualan unit",
         "untt_pembelian.nomor": "Nomor faktur pembelian unit kendaraan",
         "untt_pembelian.hpdpp": "Harga beli kendaraan sebelum pajak / DPP (Dasar Pengenaan Pajak)",
         "untt_pembelian.hpppn": "Nilai PPN pembelian unit kendaraan",
-        "untt_pembelian.hpunit": "Harga total pembelian unit kendaraan (total harga beli setelah DPP + PPN)",
+        "untt_pembelian.hpunit": "Nilai pembelian unit tersimpan, tidak selalu tepat sama dengan hpdpp+hpppn",
         "untt_pembelian.tanggal": "Tanggal pembelian unit kendaraan (tipe timestamp)",
         "untt_pembelian.tglinvoice": "Tanggal invoice/transaksi pembelian kendaraan (tipe timestamp, kolom utama untuk filter waktu pembelian/transaksi)",
         "untt_pesanankendaraan.nomor": "Nomor SPK / Surat Pesanan Kendaraan",
@@ -229,10 +108,10 @@ TENANT_KB_TST_01 = {
         "srvt_wo.nomor_customer": "Nomor referensi customer yang servis kendaraan (FK ke glbm_customer.nomor)",
         "srvt_wo.nopolisi": "Nomor polisi kendaraan yang diservis",
         "srvt_wo.norangka": "Nomor rangka kendaraan yang diservis (FK ke untt_datakendaraan.norangka)",
-        "srvt_wo.totalestimasibiaya": "Nilai total estimasi biaya servis / faktur WO bengkel",
+        "srvt_wo.totalestimasibiaya": "Estimasi biaya WO, bukan nilai faktur atau pendapatan terealisasi",
         "srvt_wo.batal": "boolean, filter work order bengkel yang valid: batal = false",
         "srvt_wodetail.nomor_wo": "Nomor WO referensi ke srvt_wo.nomor",
-        "srvt_wodetail.nama_tasklist": "Nama pekerjaan perbaikan, keluhan, atau nama suku cadang yang dipasang",
+        "srvt_wodetail.nama_tasklist": "Nama pekerjaan/keluhan dan klasifikasi paket kilometer, bukan identitas pasti produk parts",
         "srvt_wodetail.jasa": "Nilai moneter ongkos jasa servis bengkel (SUM(jasa) WHERE jasa > 0)",
         "srvt_wodetail.part": "Nilai moneter pemakaian suku cadang bengkel (SUM(part) WHERE part > 0)",
         "srvt_wodetail.bahan": "Nilai moneter pemakaian bahan (oli, cat, grease) di bengkel",
@@ -328,7 +207,7 @@ TENANT_KB_TST_01 = {
         },
         {
             "istilah": "omzet jasa servis",
-            "arti": "Total pendapatan jasa servis bengkel: SUM(srvt_wodetail.jasa) atau SUM(srvt_wo.totalestimasibiaya)"
+            "arti": "Nilai total faktur servis memakai srvt_faktur.grandtotal. Komponen pendapatan jasa memakai total_jasa. Keduanya memakai tanggal/status faktur, berbeda dari estimasi atau detail WO. Klarifikasi ukuran bila konteks belum menentukan pilihan."
         },
         {
             "istilah": "penjualan sparepart bengkel",
@@ -366,42 +245,30 @@ TENANT_KB_TST_01 = {
 
 
 async def seed_global_kb(conn):
-    logger.info("=== 1. MENYIMPAN 8 GOLDEN TEMPLATES KE global_knowledge_base ===")
+    # Name retained for callers, but physical SQL belongs only to TST_01.
+    from app.services.knowledge_base import parse_stored_kb
+    from app.services.kb_scope import SCOPE_VERSION
+    from hashlib import sha256
+    row=await conn.fetchrow('SELECT knowledge_base FROM tenants WHERE branch_code=$1','TST_01')
+    if not row:return
+    kb=parse_stored_kb(row['knowledge_base'])
+    items={item['id']:item for item in kb.get('knowledge_items',[])}
     for item in GOLDEN_TEMPLATES:
         q = item["question"]
         sql = item["sql"].strip()
         meta = json.dumps({
+            **review_metadata('query_example'),
             "category": item["category"],
             "title": item["title"],
             "tables": item["tables"]
         })
         content = f"Question: {q}\nSQL: {sql}"
 
-        # Periksa apakah sudah ada berdasarkan pertanyaan
-        existing = await conn.fetchrow(
-            "SELECT id FROM global_knowledge_base WHERE kind = 'example' AND question = $1",
-            q
-        )
-        if existing:
-            await conn.execute(
-                """
-                UPDATE global_knowledge_base
-                SET content = $1, sql_example = $2, metadata = $3::jsonb, updated_at = CURRENT_TIMESTAMP
-                WHERE id = $4
-                """,
-                content, sql, meta, existing["id"]
-            )
-            logger.info("Diperbarui: [%d] %s", existing["id"], q)
-        else:
-            new_id = await conn.fetchval(
-                """
-                INSERT INTO global_knowledge_base (kind, content, question, sql_example, metadata, created_at, updated_at)
-                VALUES ('example', $1, $2, $3, $4::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                RETURNING id
-                """,
-                content, q, sql, meta
-            )
-            logger.info("Ditambahkan: [%d] %s", new_id, q)
+        key='seed:'+sha256(q.encode()).hexdigest()[:16]
+        items[key]={'id':key,'kind':'example','content':content,'question':q,'sql_example':sql,
+                    'metadata':{**json.loads(meta),'kb_scope':'tenant','branch_code':'TST_01','scope_version':SCOPE_VERSION}}
+    kb['knowledge_items']=list(items.values())
+    await conn.execute('UPDATE tenants SET knowledge_base=$1::jsonb,updated_at=CURRENT_TIMESTAMP WHERE branch_code=$2',json.dumps(kb),'TST_01')
 
 
 async def vectorize_golden_templates(conn):
@@ -414,16 +281,18 @@ async def vectorize_golden_templates(conn):
         vec = await hitung_embedding(text_to_embed, provider="local")
         v_id = await simpan_vektor_item(
             conn,
-            branch_code="GLOBAL",
+            branch_code="TST_01",
             item_type="sql_example",
             content=sql,
             embedding=vec,
             metadata={
+                **review_metadata('query_example'),
                 "question": q,
                 "category": item["category"],
                 "title": item["title"],
                 "tables": item["tables"],
                 "trained_at": time.time()
+                ,"kb_scope":"tenant","branch_code":"TST_01"
             }
         )
         logger.info("Vektor tersimpan: [%d] for question '%s'", v_id, q)
@@ -437,14 +306,23 @@ async def vectorize_thesaurus(conn):
 
 async def update_tenant_kb_tst01(conn):
     logger.info("=== 4. MEMPERBARUI TENANT KB UNTUK TST_01 PADA TABEL tenants ===")
-    kb_json = json.dumps(TENANT_KB_TST_01)
+    row = await conn.fetchrow('SELECT knowledge_base,schema_config_json FROM tenants WHERE branch_code=$1','TST_01')
+    if not row: return
+    old = json.loads(row['knowledge_base']) if isinstance(row['knowledge_base'], str) else row['knowledge_base']
+    schema = json.loads(row['schema_config_json']) if isinstance(row['schema_config_json'], str) else row['schema_config_json']
+    # Preserve existing access policies and custom definitions. A seed must not
+    # reset a working tenant to the original 12-table prototype.
+    if old:
+        logger.info('Existing KB retained; use reviewed maintenance to correct specific entries')
+        return
+    kb_json = json.dumps(correct_tenant_kb(TENANT_KB_TST_01, schema or {}))
     await conn.execute(
         """
         UPDATE tenants
         SET knowledge_base = $1::jsonb, updated_at = CURRENT_TIMESTAMP
-        WHERE branch_code = 'TST_01'
+        WHERE branch_code = $2
         """,
-        kb_json
+        kb_json, 'TST_01'
     )
     logger.info("Berhasil memperbarui tenant KB TST_01 (Allowlist 12 tabel, catatan kolom, relasi, glossary)")
 
@@ -458,10 +336,10 @@ async def main():
         database=settings.core_db_name
     )
     try:
+        await update_tenant_kb_tst01(conn)
         await seed_global_kb(conn)
         await vectorize_golden_templates(conn)
         await vectorize_thesaurus(conn)
-        await update_tenant_kb_tst01(conn)
         logger.info("=== SEMUA PROSES SEEDING & SINKRONISASI KB 3S SELESAI DENGAN SUKSES! ===")
     finally:
         await conn.close()

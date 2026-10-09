@@ -1,4 +1,4 @@
-import { Component, useMemo, useState } from 'react';
+import { Component, memo, useMemo, useState, useRef, useEffect } from 'react';
 import {
   AlertTriangle, Check, ChevronRight, ChevronLeft, Database, Layers, X,
   Loader2, TrendingUp, TrendingDown, Lightbulb, Compass, Award,
@@ -10,15 +10,20 @@ import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts';
 import { api } from '../../services/api';
-import { hitungSmartInsights, buatRekomendasiPertanyaan } from '../../utils/smartInsights';
+import { formatDurationMs } from '../../utils/formatDuration';
+import { deteksiKecocokanGrafik } from '../../utils/chartData';
+import { validatedTabs } from '../../utils/validatedTabs';
+import { downloadExcel } from '../../utils/excelDownload';
+import { formatPeriodLabel, periodLabelForRow, periodHeader, isMonthColumn, isYearColumn, periodSortKey } from '../../utils/periodLabels';
+import { hitungSmartInsights, buatRekomendasiPertanyaan, isKolomUang, isPerbandinganTahunan, parseAngkaLokal } from '../../utils/smartInsights';
 import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
 import { barisTransparency } from '../../utils/konteksPresentasi';
 import toast from 'react-hot-toast';
 
-/** Durasi ms -> teks ringkas ("320 ms" / "1,4 dtk"). */
+/** Durasi API dalam detik/menit agar mudah dibaca. */
 function formatDurasi(ms) {
   if (ms === null || ms === undefined) return null;
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} dtk`;
+  return formatDurationMs(ms);
 }
 
 const COLUMN_LABEL_DICT = {
@@ -67,19 +72,13 @@ const COLUMN_LABEL_DICT = {
 function formatHeaderKolom(colName) {
   if (!colName) return '';
   const clean = String(colName).trim().toLowerCase();
+  const period = periodHeader(clean);
+  if (period) return period;
   if (COLUMN_LABEL_DICT[clean]) return COLUMN_LABEL_DICT[clean];
   return clean
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
-
-const UANG_KEYWORDS = [
-  'harga', 'omzet', 'omset', 'beli', 'jual', 'biaya', 'uang', 'dpp', 'ppn',
-  'nominal', 'saldo', 'total_pembelian', 'total_penjualan', 'total_nilai',
-  'pembelian', 'penjualan', 'hpunit', 'hpdpp', 'hpppn', 'hppbm', 'tarif', 'subtotal', 'diskon',
-  'selisih', 'laba', 'rugi', 'profit', 'margin', 'pendapatan', 'piutang', 'hutang',
-  'nilai_transaksi', 'hjakhir', 'hjunit',
-];
 
 // Kolom yang pasti kuantitas / hitungan unit — BUKAN uang
 const KUANTITAS_KEYWORDS = [
@@ -90,22 +89,6 @@ const KUANTITAS_KEYWORDS = [
   'item_terjual', 'part_terjual', 'terjual_unit', 'pcs', 'lembar',
   'orang', 'pelanggan', 'customer', 'antrean',
 ];
-
-// Pengecualian: kolom yang mengandung kata 'jumlah' / 'total' tapi eksplisit uang
-const EKSPLISIT_UANG = [
-  'jumlah_nominal', 'jumlah_uang', 'jumlah_biaya', 'jumlah_rupiah', 'jumlah_rp',
-  'total_nominal', 'total_biaya', 'total_rupiah', 'total_rp', 'total_nilai',
-  'nilai_transaksi', 'hpunit', 'hpdpp', 'hpppn', 'hppbm', 'hp_unit', 'harga_unit', 'harga_per_unit',
-  'total_pembelian', 'total_penjualan', 'total_omzet', 'nominal_pembelian', 'nominal_penjualan',
-];
-
-function isKolomUang(colName) {
-  if (!colName) return false;
-  const col = String(colName).toLowerCase();
-  if (EKSPLISIT_UANG.some((k) => col.includes(k))) return true;
-  if (KUANTITAS_KEYWORDS.some((k) => col.includes(k))) return false;
-  return UANG_KEYWORDS.some((k) => col.includes(k));
-}
 
 /** Format angka besar ke format Rupiah standar eksekutif (Triliun, Miliar, Juta). */
 function formatNominalSingkat(num) {
@@ -129,17 +112,19 @@ function formatNominalSingkat(num) {
   return `${prefix}${new Intl.NumberFormat('id-ID').format(Math.round(abs))}`;
 }
 
-/** Bersihkan notasi ilmiah dan angka di teks ringkasan agar rapi dengan format Rupiah human-readable (Juta, Miliar, Triliun). */
+/** Format angka di teks ringkasan berdasarkan label metrik, tanpa mengubah kuantitas menjadi Rupiah. */
 function bersihkanRingkasan(teks) {
   if (!teks) return '';
 
   let hasil = teks;
 
   // 1. Tangani format prefix key: value (mis. total_penjualan: 189924000000 atau omzet: 4.5e8)
-  hasil = hasil.replace(/([a-zA-Z0-9_]+:\s*)([+-]?\d+(?:\.\d+)?[eE][+-]?\d+|[+-]?\d+)/g, (match, prefix, numStr) => {
-    const num = Number(numStr);
+  hasil = hasil.replace(/([a-zA-Z0-9_]+(?:[ -]+[a-zA-Z0-9_]+){0,3}:\s*)([+-]?\d+(?:\.\d+)?[eE][+-]?\d+|[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[+-]?\d+(?:,\d+)?|[+-]?\d+\.\d+)/g, (match, prefix, numStr, offset, sourceText) => {
+    const num = parseAngkaLokal(numStr);
     if (Number.isNaN(num)) return match;
-    const isUang = isKolomUang(prefix);
+    const teksSetelahAngka = sourceText.slice(offset + match.length, offset + match.length + 40);
+    const diikutiSatuanKuantitas = /^\s+(?:unit|kunjungan|pkb|wo|faktur|transaksi|baris|item|pelanggan|customer)\b/i.test(teksSetelahAngka);
+    const isUang = isKolomUang(prefix) && !diikutiSatuanKuantitas;
     const isPersen = prefix.toLowerCase().includes('persen') || prefix.toLowerCase().includes('pct');
     if (isUang) {
       return `${prefix}${formatNominalSingkat(num)}`;
@@ -257,8 +242,10 @@ function formatTanggalWaktu(nilai) {
 }
 
 /** Sel tabel: null/undefined tampil sebagai garis, tanggal/waktu, angka dan uang diformat id-ID rapi. */
-function formatSel(nilai, colName = '') {
+function formatSel(nilai, colName = '', kind = undefined) {
   if (nilai === null || nilai === undefined) return '—';
+  const period = formatPeriodLabel(nilai, colName);
+  if (period !== null) return period;
 
   // Format otomatis tanggal dan waktu (cerdas: tanggal saja, waktu saja, atau keduanya)
   const tglWaktu = formatTanggalWaktu(nilai);
@@ -277,8 +264,8 @@ function formatSel(nilai, colName = '') {
     // Deteksi musiman / periode finansial: semester_..., kuartal_..., q1_..., q2_...
     const isPeriodeMusiman = /^(semester|kuartal|triwulan|q[1-4]|s[1-2])(_|\b)/i.test(colStr);
     const isNominalBesar = Math.abs(num) >= 100000;
-    const isKuantitas = KUANTITAS_KEYWORDS.some((k) => colStr.includes(k));
-    const isUang = !isKuantitas && (isKolomUang(colName) || (isPeriodeMusiman && isNominalBesar));
+    const isKuantitas = kind === 'quantity' || (kind !== 'money' && KUANTITAS_KEYWORDS.some((k) => colStr.includes(k)));
+    const isUang = kind === 'money' || (!isKuantitas && (isKolomUang(colName) || (isPeriodeMusiman && isNominalBesar)));
 
     const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Math.abs(num));
     if (isUang) {
@@ -315,93 +302,6 @@ function formatCompactAxis(val, isUang = false) {
   return `${currency}${prefix}${num.toLocaleString('id-ID')}`;
 }
 
-/** Deteksi apakah hasil data kueri cocok untuk ditampilkan sebagai grafik (0 token). */
-function deteksiKecocokanGrafik(columns, rows) {
-  if (!columns || !rows || rows.length === 0) return { cocok: false, shouldDefaultChart: false };
-
-  let categoryIdx = -1;
-  const numericIndices = [];
-
-  for (let i = 0; i < columns.length; i += 1) {
-    const colName = String(columns[i]).toLowerCase();
-    const sampleVal = rows[0]?.[i] !== undefined ? rows[0][i] : rows[0]?.[columns[i]];
-    const isNum = typeof sampleVal === 'number' || (!Number.isNaN(Number(sampleVal)) && String(sampleVal).trim() !== '');
-
-    const isPriorityCategory = /tahun|thn|year|bulan|bln|month|periode|cabang|nama|kategori|tipe|model|jenis|tanggal|tgl|date/i.test(colName);
-
-    if (isPriorityCategory && categoryIdx === -1) {
-      categoryIdx = i;
-    } else if (isNum && !isPriorityCategory) {
-      numericIndices.push(i);
-    } else if (!isNum && categoryIdx === -1) {
-      categoryIdx = i;
-    }
-  }
-
-  if (categoryIdx === -1 && columns.length > 1) {
-    categoryIdx = 0;
-  }
-
-  if (numericIndices.length === 0) {
-    for (let i = 0; i < columns.length; i += 1) {
-      if (i !== categoryIdx) {
-        const sampleVal = rows[0]?.[i] !== undefined ? rows[0][i] : rows[0]?.[columns[i]];
-        if (typeof sampleVal === 'number' || (!Number.isNaN(Number(sampleVal)) && String(sampleVal).trim() !== '')) {
-          numericIndices.push(i);
-        }
-      }
-    }
-  }
-
-  if (categoryIdx === -1 || numericIndices.length === 0) {
-    return { cocok: false, shouldDefaultChart: false };
-  }
-
-  const categoryCol = columns[categoryIdx];
-  const valueCols = numericIndices.map((idx) => columns[idx]);
-  const isTimeSeries = /tahun|thn|year|bulan|bln|month|periode|quarter|semester|tanggal|tgl|date/i.test(categoryCol);
-  const hasCurrencyCol = valueCols.some((c) => isKolomUang(c));
-
-  const chartData = rows.slice(0, 50).map((r) => {
-    const cells = Array.isArray(r) ? r : Object.values(r || {});
-    let catVal = cells[categoryIdx] ?? '';
-    // Ringkas format tanggal ISO menjadi YYYY-MM-DD
-    if (typeof catVal === 'string' && catVal.length > 10 && catVal.includes('T')) {
-      catVal = catVal.substring(0, 10);
-    }
-    const obj = { [categoryCol]: String(catVal) };
-    numericIndices.forEach((numIdx) => {
-      const colName = columns[numIdx];
-      const val = Number(cells[numIdx]);
-      obj[colName] = Number.isNaN(val) ? 0 : val;
-    });
-    return obj;
-  });
-
-  // Otomatis buka grafik jika time-series atau komparasi kategori (2 - 50 data points)
-  const shouldDefaultChart = Boolean(
-    rows.length > 1 &&
-    rows.length <= 50 &&
-    numericIndices.length > 0 &&
-    (isTimeSeries || rows.length >= 3)
-  );
-
-  const title = isTimeSeries
-    ? `Dinamika Tren Berdasarkan ${categoryCol.replace(/_/g, ' ')}`
-    : `Grafik Perbandingan ${valueCols[0]?.replace(/_/g, ' ') || 'Data'}`;
-
-  return {
-    cocok: true,
-    shouldDefaultChart,
-    isTimeSeries,
-    hasCurrencyCol,
-    categoryCol,
-    valueCols,
-    chartData,
-    title,
-  };
-}
-
 const BAR_COLORS = ['#cc785c', '#2e6f77', '#d97706', '#475569', '#059669', '#7c3aed'];
 
 /** Silent Error Boundary: Cegah error runtime chart agar tidak merusak UI user. */
@@ -427,7 +327,7 @@ class SilentChartErrorBoundary extends Component {
   }
 }
 
-function CustomChartTooltip({ active, payload, label }) {
+function CustomChartTooltip({ active, payload, label, columnMetadata = {} }) {
   if (active && payload && payload.length) {
     return (
       <div className="bg-canvas border border-hairline rounded-md p-2.5 shadow-sm text-xs space-y-1 z-50">
@@ -439,7 +339,7 @@ function CustomChartTooltip({ active, payload, label }) {
               <span>{entry.name}:</span>
             </span>
             <span className="font-semibold text-ink font-mono">
-              {formatSel(entry.value, entry.name)}
+              {formatSel(entry.value, entry.name, columnMetadata[entry.dataKey]?.kind)}
             </span>
           </div>
         ))}
@@ -804,6 +704,19 @@ function FormattedExecutiveAnalysis({ text }) {
  * Executive KPI Metric Banner (Zero-Token).
  * Menyajikan kartu ringkasan eksekutif 3-kolom: Total Akumulasi, Dinamika Tren / Rata-Rata, dan Rekor Puncak.
  */
+const ChartViewport = memo(function ChartViewport({ children }) {
+  const node=useRef(null);
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    const observer=new IntersectionObserver(entries=>{
+      if(entries[0].isIntersecting) {setVisible(true);observer.disconnect();}
+    },{rootMargin:'150px'});
+    if(node.current) observer.observe(node.current);
+    return ()=>observer.disconnect();
+  },[]);
+  return <div ref={node} className="h-full w-full">{visible?children:<div className="h-full flex items-center justify-center text-xs text-muted">Grafik tersedia saat bagian ini dibuka.</div>}</div>;
+}, (previous, next) => previous.contentKey === next.contentKey);
+
 function KpiMetricBanner({ smartInsights }) {
   if (!smartInsights || !smartInsights.hasInsights) return null;
 
@@ -818,6 +731,11 @@ function KpiMetricBanner({ smartInsights }) {
     semuaNilaiSama,
     semuaNilaiNol,
     jumlahData,
+    isTimeSeries,
+    categoryLabel,
+    missingCount,
+    trendFromLabel,trendToLabel,
+    coverage,
   } = smartInsights;
 
   const hasTren = deltaPersen !== null;
@@ -833,23 +751,24 @@ function KpiMetricBanner({ smartInsights }) {
           <Award size={13} className="text-primary" />
           <span>Indikator Kinerja Utama (KPI)</span>
         </span>
-        <span className="font-mono tabular-nums text-muted">{jumlahData} baris data</span>
+        <span className="font-mono tabular-nums text-muted">{jumlahData} {smartInsights.groupLabel || 'kelompok hasil'}</span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+      <div className={`grid grid-cols-1 ${hasMultiple ? 'sm:grid-cols-3' : ''} gap-2.5 pt-0.5`}>
         {/* Card 1: Total Akumulasi */}
         <div className="bg-canvas border border-hairline rounded-md p-3 flex flex-col justify-between">
           <div className="text-[10px] font-mono text-muted uppercase tracking-wider">
-            Total {metricName || 'Nilai'}
+            {missingCount ? `Subtotal ${metricName || 'Nilai'}` : metricName && /^(?:grand )?total\b/i.test(metricName) ? metricName : `Total ${metricName || 'Nilai'}`}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1">
-            {totalFormatted}
+            {totalFormatted || '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
-            {hasMultiple ? `Akumulasi dari ${jumlahData} baris data` : 'Total keseluruhan tercatat'}
+            {!totalFormatted ? 'Metrik/kelompok ini tidak dapat dijumlahkan sebagai total' : coverage==='selected_groups'?'Cakupan kelompok terpilih pada ranking':missingCount ? `${missingCount} nilai kosong tidak dihitung` : hasMultiple ? `Akumulasi dari ${jumlahData} kelompok periode` : 'Nilai pada hasil query'}
           </div>
         </div>
 
+        {hasMultiple && <>
         {/* Card 2: Rata-Rata atau Dinamika Tren */}
         <div className="bg-canvas border border-hairline rounded-md p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between">
@@ -872,12 +791,12 @@ function KpiMetricBanner({ smartInsights }) {
             )}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1">
-            {trenDariNol ? 'Baru' : rataRataFormatted || (hasTren ? `${deltaPersen}%` : totalFormatted)}
+            {trenDariNol ? 'Baru' : hasTren ? `${deltaPersen}%` : rataRataFormatted || '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
             {trenDariNol
               ? 'Nilai periode awal 0 — Δ% tak berhingga'
-              : hasTren && rataRataFormatted ? `Rata-rata: ${rataRataFormatted}` : hasMultiple ? 'Rata-rata per periode' : 'Nilai tercatat'}
+              : hasTren ? `${trendFromLabel || 'Periode awal'} → ${trendToLabel || 'periode akhir'} · ${metricName}` : hasMultiple ? `Rata-rata per ${isTimeSeries ? 'periode' : categoryLabel || 'kelompok'}` : 'Nilai tercatat'}
           </div>
         </div>
 
@@ -891,12 +810,13 @@ function KpiMetricBanner({ smartInsights }) {
           </div>
           <div className="text-[11px] text-muted truncate mt-1" title={tertinggi ? tertinggi.label : ''}>
             {tertinggi
-              ? `Periode: ${tertinggi.label}`
+              ? `${isTimeSeries ? 'Periode' : categoryLabel || 'Kelompok'}: ${tertinggi.label}`
               : semuaNilaiSama
-                ? (semuaNilaiNol ? 'Tidak ada nilai tercatat' : 'Semua periode bernilai sama')
+                ? (semuaNilaiNol ? 'Nilai hasil query sama-sama nol' : `Semua ${isTimeSeries ? 'periode' : 'kelompok'} bernilai sama`)
                 : 'Hanya satu baris data'}
           </div>
         </div>
+        </>}
       </div>
     </div>
   );
@@ -997,11 +917,7 @@ export default function AssistantAnswerCard({
   question,
   branchCode,
   createdAt,
-  memoryStatus,
-  feedbackBusy,
   onAsk,
-  onConfirm,
-  onReject,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
   const [chartType, setChartType] = useState('bar'); // 'bar' | 'line'
@@ -1018,14 +934,8 @@ export default function AssistantAnswerCard({
   const [showExportExcel] = useState(true);
   const [showAuditSql, setShowAuditSql] = useState(false);
 
-  // Filter hanya tab yang memiliki data nyata (>0 baris)
-  const validTabs = useMemo(() => {
-    if (!answer.is_multi_tab || !Array.isArray(answer.tabs)) return [];
-    return answer.tabs.filter((tab) => {
-      const rowCount = tab.row_count ?? tab.rows?.length ?? 0;
-      return rowCount > 0;
-    });
-  }, [answer.is_multi_tab, answer.tabs]);
+  // Empty verified results preserve the user's requested domain and period.
+  const validTabs = useMemo(() => validatedTabs(answer), [answer]);
 
   // Bar tab HANYA aktif jika ada minimal 2 tabel/domain yang memiliki data
   const isMultiTab = validTabs.length > 1;
@@ -1046,8 +956,6 @@ export default function AssistantAnswerCard({
   const activeSql = currentTab.sql || answer.sql || '';
 
   const durasi = formatDurasi(answer.duration_ms);
-  const terverifikasi = answer.source === 'memory' || memoryStatus === 'confirmed';
-  const ditolak = memoryStatus === 'rejected';
 
   // Mode Buku Rincian Transaksi (Ledger): Tiap baris adalah faktur/transaksi perorangan
   // Pada mode ini, KPI Metric Banner disembunyikan agar tidak memicu ilusi optik "total mengecil"
@@ -1066,16 +974,20 @@ export default function AssistantAnswerCard({
   }, [currentTab.title, currentTab.label, currentTab.total_full_count, activeRows.length, activeColumns]);
 
   const smartInsights = useMemo(
-    () => (isRincianTransaksi ? null : hitungSmartInsights(activeColumns, activeRows)),
-    [isRincianTransaksi, activeColumns, activeRows]
+    () => (isRincianTransaksi || currentTab.truncated || answer.truncated ? null : hitungSmartInsights(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
+    [isRincianTransaksi, currentTab.truncated, currentTab.column_metadata, currentTab.result_metadata, answer.truncated, answer.column_metadata, answer.result_metadata, activeColumns, activeRows]
+  );
+  const isKomparasiTahunan = useMemo(
+    () => isPerbandinganTahunan(question || answer.question || '', activeColumns, activeRows),
+    [question, answer.question, activeColumns, activeRows]
   );
 
   const smartSaran = useMemo(() => {
-    if (ditolak || !onAsk) return [];
+    if (!onAsk) return [];
     const rawSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
       ? answer.saran
       : buatRekomendasiPertanyaan(
-          question || answer.question || '',
+          currentTab.query_context || answer.query_context || question || answer.question || '',
           activeColumns,
           activeRows,
           activeSql
@@ -1094,15 +1006,15 @@ export default function AssistantAnswerCard({
       if (result.length >= 3) break;
     }
     return result;
-  }, [ditolak, onAsk, answer.saran, question, answer.question, activeColumns, activeRows, activeSql]);
+  }, [onAsk, answer.saran, answer.query_context, currentTab.query_context, question, answer.question, activeColumns, activeRows, activeSql]);
 
   const breakdownSaran = useMemo(() => {
-    if (!onAsk || ditolak) return [];
+    if (!onAsk) return [];
     if (!answer.is_comparison && !smartSaran.some((s) => s.toLowerCase().includes('terpisah'))) {
       return [];
     }
     return smartSaran.filter((s) => s.toLowerCase().includes('terpisah') || s.toLowerCase().includes('detail') || s.toLowerCase().includes('rincian'));
-  }, [answer.is_comparison, smartSaran, onAsk, ditolak]);
+  }, [answer.is_comparison, smartSaran, onAsk]);
 
   const regularSaran = useMemo(() => {
     if (breakdownSaran.length > 0) {
@@ -1112,8 +1024,14 @@ export default function AssistantAnswerCard({
   }, [smartSaran, breakdownSaran]);
 
   const grafikConfig = useMemo(
-    () => (isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows)),
-    [isRincianTransaksi, activeColumns, activeRows]
+    () => (isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata)),
+    [isRincianTransaksi, activeColumns, activeRows, currentTab.column_metadata, answer.column_metadata]
+  );
+  // View toggles preserve the mounted chart. Refresh it only when its actual
+  // data, presentation metadata or chart type changes.
+  const chartContentKey = useMemo(
+    () => ({ grafikConfig, chartType, metadata: currentTab.column_metadata || answer.column_metadata }),
+    [grafikConfig, chartType, currentTab.column_metadata, answer.column_metadata]
   );
 
   const activeTab = useMemo(() => {
@@ -1174,24 +1092,8 @@ export default function AssistantAnswerCard({
           queryId: answer.query_id,
         });
 
-        const disposition = res.headers ? res.headers['content-disposition'] : null;
-        let filename = `Laporan_${branchCode}.xlsx`;
-        if (disposition && disposition.includes('filename=')) {
-          const matches = /filename="?([^"]+)"?/.exec(disposition);
-          if (matches && matches[1]) {
-            filename = matches[1];
-          }
-        }
-
-        const url = window.URL.createObjectURL(new Blob([res.data]));
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', filename);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        toast.success('Laporan Excel multi-sheet berhasil diunduh!');
+        const filename = downloadExcel(res, branchCode);
+        toast.success(`${filename} berhasil diunduh (multi-sheet).`);
       } catch (err) {
         console.error('Gagal mengekspor Excel:', err);
         const errorMessage = await parseExportErrorMessage(err);
@@ -1219,24 +1121,8 @@ export default function AssistantAnswerCard({
         queryId: answer.query_id,
       });
 
-      const disposition = res.headers ? res.headers['content-disposition'] : null;
-      let filename = `Laporan_${branchCode}.xlsx`;
-      if (disposition && disposition.includes('filename=')) {
-        const matches = /filename="?([^"]+)"?/.exec(disposition);
-        if (matches && matches[1]) {
-          filename = matches[1];
-        }
-      }
-
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', filename);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('Laporan Excel berhasil diunduh!');
+      const filename = downloadExcel(res, branchCode);
+      toast.success(`${filename} berhasil diunduh.`);
     } catch (err) {
       console.error('Gagal mengekspor Excel:', err);
       const errorMessage = await parseExportErrorMessage(err);
@@ -1265,13 +1151,14 @@ export default function AssistantAnswerCard({
     if (!tableSearch.trim()) return activeRows;
     const q = tableSearch.toLowerCase().trim();
     return activeRows.filter((row) => {
-      const values = Array.isArray(row) ? row : Object.values(row || {});
-      return values.some((val) => {
+      const values = Array.isArray(row) ? row : activeColumns.map((column) => row?.[column]);
+      return values.some((val, index) => {
         if (val === null || val === undefined) return false;
-        return String(val).toLowerCase().includes(q);
+        return String(val).toLowerCase().includes(q)
+          || String(periodLabelForRow(activeColumns, row, index) ?? '').toLowerCase().includes(q);
       });
     });
-  }, [activeRows, tableSearch]);
+  }, [activeRows, activeColumns, tableSearch]);
 
   const sortedRows = useMemo(() => {
     if (!sortCol) return filteredRows;
@@ -1282,6 +1169,15 @@ export default function AssistantAnswerCard({
 
       if (valA === null || valA === undefined) return 1;
       if (valB === null || valB === undefined) return -1;
+
+      const yearIndex = activeColumns.findIndex(isYearColumn);
+      const yearA = yearIndex < 0 ? null : (Array.isArray(a) ? a[yearIndex] : a[activeColumns[yearIndex]]);
+      const yearB = yearIndex < 0 ? null : (Array.isArray(b) ? b[yearIndex] : b[activeColumns[yearIndex]]);
+      const periodA = periodSortKey(valA, sortCol, yearA);
+      const periodB = periodSortKey(valB, sortCol, yearB);
+      if (periodA !== null && periodB !== null) {
+        return sortDir === 'asc' ? periodA - periodB : periodB - periodA;
+      }
 
       const numA = Number(valA);
       const numB = Number(valB);
@@ -1304,11 +1200,13 @@ export default function AssistantAnswerCard({
 
   const handleCopyTable = () => {
     if (activeRows.length === 0) return;
-    const headerLine = activeColumns.join('\t');
+    const headerLine = activeColumns.map(formatHeaderKolom).join('\t');
     const rowLines = activeRows.map((row) => {
       const cells = Array.isArray(row) ? row : activeColumns.map((c) => row[c]);
-      return cells.map((c) => {
+      return cells.map((c, index) => {
         if (c === null || c === undefined) return '';
+        const period = periodLabelForRow(activeColumns, row, index);
+        if (period !== null) return period;
         const tglWaktu = formatTanggalWaktu(c);
         if (tglWaktu !== null) return tglWaktu;
         return String(c);
@@ -1341,6 +1239,7 @@ export default function AssistantAnswerCard({
   );
 
   if (isConversational) {
+    const isResultExplanation = answer?.intent === 'result_explanation';
     const isGuide = answer?.metode === 'conversational_guide' || isDummySqlResponse;
     const isVerification = answer?.source === 'audit_verification' || answer?.metode === 'meta_verification';
     let rawText = answer.ringkasan || '';
@@ -1384,6 +1283,8 @@ export default function AssistantAnswerCard({
             }`}>
               {isVerification
                 ? 'Terverifikasi 100% Riil'
+                : isResultExplanation
+                ? 'Penjelasan hasil sebelumnya'
                 : answer?.metode === 'conversational_explanation'
                 ? 'Penjelasan Konteks'
                 : 'Percakapan'}
@@ -1399,7 +1300,7 @@ export default function AssistantAnswerCard({
         <MarkdownNarrativeContent content={textContent} />
 
         {/* Optional Collapsible Audited SQL Inspection */}
-        {answer.sql && (
+        {answer.sql && !String(answer.sql).includes('SQL tidak ditampilkan') && (
           <div className="pt-2 border-t border-hairline">
             <button
               type="button"
@@ -1407,7 +1308,7 @@ export default function AssistantAnswerCard({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border border-hairline rounded-md text-muted hover:text-ink bg-canvas hover:bg-surface-soft transition-colors cursor-pointer"
             >
               <Code2 size={12} className="text-primary" />
-              <span>{showAuditSql ? 'Sembunyikan Logika Kueri SQL' : 'Periksa Logika Kueri SQL Audit'}</span>
+              <span>{showAuditSql ? 'Sembunyikan SQL' : isResultExplanation ? 'Lihat SQL hasil yang dirujuk' : 'Periksa Logika Kueri SQL Audit'}</span>
             </button>
             {showAuditSql && (
               <div className="mt-2.5 p-3 rounded-md bg-surface-card/90 border border-hairline font-mono text-[11px] text-ink overflow-x-auto">
@@ -1449,20 +1350,12 @@ export default function AssistantAnswerCard({
         {/* Executive Dossier Header */}
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            {terverifikasi ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50/80 border border-emerald-200/80 text-emerald-800 text-xs font-medium">
-                <Check size={12} className="text-emerald-700" />
-                <span>Memori Terverifikasi</span>
-              </span>
-            ) : ditolak ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50/80 border border-rose-200 text-rose-800 text-xs font-medium">
-                <X size={12} />
-                <span>Kueri Ditolak</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink text-xs font-medium">
-                <Database size={12} className="text-primary" />
-                <span>Hasil Basis Data Terverifikasi</span>
+            {answer.is_partial && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50/80 border border-amber-200 text-amber-800 text-xs font-medium">
+                <AlertTriangle size={12} />
+                <span>{answer.result_quality === 'dimension_data_unavailable'
+                  ? 'Rincian Dimensi Tidak Tersedia'
+                  : 'Hasil Parsial'}</span>
               </span>
             )}
           </div>
@@ -1562,7 +1455,9 @@ export default function AssistantAnswerCard({
         )}
 
         {/* Executive KPI Metric Banner — Eksklusif untuk mode ringkasan/komparasi data agregat */}
-        {!isRincianTransaksi && <KpiMetricBanner smartInsights={smartInsights} />}
+        {!isRincianTransaksi && !isKomparasiTahunan && (
+          <KpiMetricBanner smartInsights={smartInsights} />
+        )}
 
         {/* Transaction Ledger Header — Untuk tabel rincian transaksi mentah */}
         {isRincianTransaksi && currentTab.total_full_count && (
@@ -1688,19 +1583,25 @@ export default function AssistantAnswerCard({
         )}
 
         {/* Tampilan Konten: Grafik vs Tabel */}
+        {grafikConfig.reason && <p className="text-xs text-muted">{grafikConfig.reason}</p>}
+        {grafikConfig.chartTruncated && <p className="text-xs text-muted">Grafik menampilkan 50 dari {grafikConfig.sourceRowCount} kelompok. Tabel dan ekspor tetap memuat hasil yang tersedia.</p>}
         {activeRows.length === 0 ? (
           <div className="border border-dashed border-hairline rounded-lg px-4 py-6 text-center">
             <Database size={18} className="mx-auto text-muted/60 mb-1" aria-hidden="true" />
             <p className="text-sm text-body font-medium">Tidak ada data</p>
             <p className="text-xs text-muted mt-0.5">
-              Query berjalan tanpa kesalahan tetapi tidak mengembalikan baris —
-              coba ubah rentang waktu atau filter pertanyaan.
+              Tidak ditemukan data untuk cakupan laporan ini. Query selesai tanpa kesalahan.
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-4 relative">
             {/* Visualisasi Grafik (Tampil jika mode 'hybrid' atau 'chart') */}
-            {grafikConfig.cocok && (activeTab === 'hybrid' || activeTab === 'chart') && (
+            {grafikConfig.cocok && (
+              <div
+                aria-hidden={activeTab === 'table'}
+                inert={activeTab === 'table'}
+                className={activeTab === 'table' ? 'absolute top-0 left-0 w-full invisible pointer-events-none' : ''}
+              >
               <SilentChartErrorBoundary
                 fallback={(
                   <p className="text-xs text-muted text-center py-4">
@@ -1719,7 +1620,7 @@ export default function AssistantAnswerCard({
                     </span>
                   </div>
                   <div className="h-64 w-full pt-1">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ChartViewport contentKey={chartContentKey}><ResponsiveContainer width="100%" height="100%">
                       {chartType === 'line' ? (
                         <LineChart data={grafikConfig.chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8" />
@@ -1729,19 +1630,24 @@ export default function AssistantAnswerCard({
                             tickLine={{ stroke: '#e6dfd8' }}
                           />
                           <YAxis
+                            yAxisId="primary"
                             width={85}
                             tickMargin={6}
                             tick={{ fontSize: 11, fill: '#6c6a64' }}
                             tickLine={{ stroke: '#e6dfd8' }}
-                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol)}
+                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol && !grafikConfig.mixedUnits)}
                           />
-                          <Tooltip content={<CustomChartTooltip />} />
+                          {grafikConfig.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={(val) => formatCompactAxis(val, true)} />}
+                          <Tooltip content={<CustomChartTooltip columnMetadata={currentTab.column_metadata || answer.column_metadata} />} />
                           <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                           {grafikConfig.valueCols.map((col, idx) => (
                             <Line
                               key={col}
                               type="monotone"
                               dataKey={col}
+                              name={grafikConfig.series?.find(s=>s.key===col)?.label || (currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}
+                              isAnimationActive={false}
+                              yAxisId={grafikConfig.mixedUnits && grafikConfig.moneyCols.includes(col) ? 'money' : 'primary'}
                               stroke={BAR_COLORS[idx % BAR_COLORS.length]}
                               strokeWidth={2.5}
                               dot={{ r: 3.5, strokeWidth: 1.5, fill: '#faf9f5' }}
@@ -1758,18 +1664,23 @@ export default function AssistantAnswerCard({
                             tickLine={{ stroke: '#e6dfd8' }}
                           />
                           <YAxis
+                            yAxisId="primary"
                             width={85}
                             tickMargin={6}
                             tick={{ fontSize: 11, fill: '#6c6a64' }}
                             tickLine={{ stroke: '#e6dfd8' }}
-                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol)}
+                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol && !grafikConfig.mixedUnits)}
                           />
-                          <Tooltip content={<CustomChartTooltip />} />
+                          {grafikConfig.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={(val) => formatCompactAxis(val, true)} />}
+                          <Tooltip content={<CustomChartTooltip columnMetadata={currentTab.column_metadata || answer.column_metadata} />} />
                           <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                           {grafikConfig.valueCols.map((col, idx) => (
                             <Bar
                               key={col}
                               dataKey={col}
+                              name={grafikConfig.series?.find(s=>s.key===col)?.label || (currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}
+                              isAnimationActive={false}
+                              yAxisId={grafikConfig.mixedUnits && grafikConfig.moneyCols.includes(col) ? 'money' : 'primary'}
                               fill={BAR_COLORS[idx % BAR_COLORS.length]}
                               radius={[3, 3, 0, 0]}
                               maxBarSize={44}
@@ -1777,10 +1688,11 @@ export default function AssistantAnswerCard({
                           ))}
                         </BarChart>
                       )}
-                    </ResponsiveContainer>
+                    </ResponsiveContainer></ChartViewport>
                   </div>
                 </div>
               </SilentChartErrorBoundary>
+              </div>
             )}
 
             {/* Tabel Data (Tampil jika mode 'hybrid' atau 'table') */}
@@ -1863,14 +1775,14 @@ export default function AssistantAnswerCard({
               </div>
             )}
 
-            <div className="border border-hairline rounded-lg overflow-x-auto">
+            <div className="border border-hairline rounded-lg overflow-x-auto" tabIndex={0} aria-label="Tabel hasil analitik, dapat digeser mendatar">
               <table className="w-full text-left text-xs">
                 <thead className="bg-surface-card text-[11px] text-muted font-medium border-b border-hairline">
                   <tr>
                     {activeColumns.map((col, j) => {
                       const isSorted = sortCol === col;
                       const sampleCell = activeRows?.[0] ? (Array.isArray(activeRows[0]) ? activeRows[0][j] : activeRows[0][col]) : null;
-                      const isNum = typeof sampleCell === 'number' || (!Number.isNaN(Number(sampleCell)) && sampleCell !== null && sampleCell !== '' && typeof sampleCell !== 'boolean');
+                      const isNum = !isMonthColumn(col) && (typeof sampleCell === 'number' || (!Number.isNaN(Number(sampleCell)) && sampleCell !== null && sampleCell !== '' && typeof sampleCell !== 'boolean'));
                       return (
                         <th
                           key={col}
@@ -1881,7 +1793,7 @@ export default function AssistantAnswerCard({
                           title={`Klik untuk mengurutkan data berdasarkan ${col}`}
                         >
                           <div className={`inline-flex items-center gap-1 ${isNum ? 'justify-end w-full' : ''}`}>
-                            <span>{formatHeaderKolom(col)}</span>
+                            <span>{(currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}</span>
                             {isSorted ? (
                               sortDir === 'asc' ? (
                                 <ArrowUp size={12} className="text-primary" />
@@ -1906,11 +1818,12 @@ export default function AssistantAnswerCard({
                     </tr>
                   ) : (
                     paginatedRows.map((row, i) => {
-                      const cells = Array.isArray(row) ? row : Object.values(row || {});
+                      const cells = Array.isArray(row) ? row : activeColumns.map((column) => row?.[column]);
                       return (
                         <tr key={i} className="hover:bg-surface-card/40 transition-colors group">
                           {cells.map((cell, j) => {
-                            const isDateOrTime = formatTanggalWaktu(cell) !== null;
+                                const period = periodLabelForRow(activeColumns, row, j, currentTab.column_metadata || answer.column_metadata);
+                            const isDateOrTime = period !== null || formatTanggalWaktu(cell) !== null;
                             const isNum = !isDateOrTime && (typeof cell === 'number' || (typeof cell === 'string' && cell.trim() !== '' && !Number.isNaN(Number(cell))));
                             return (
                               <td
@@ -1925,7 +1838,7 @@ export default function AssistantAnswerCard({
                                         : 'text-body'
                                 }`}
                               >
-                                {formatSel(cell, activeColumns?.[j])}
+                                {period ?? formatSel(cell, activeColumns?.[j], (currentTab.column_metadata || answer.column_metadata)?.[activeColumns?.[j]]?.kind)}
                               </td>
                             );
                           })}
@@ -1936,6 +1849,9 @@ export default function AssistantAnswerCard({
                 </tbody>
               </table>
             </div>
+            {activeColumns.length > 4 && (
+              <p className="text-[11px] text-muted px-1">Geser tabel ke samping untuk melihat seluruh kolom.</p>
+            )}
 
             {/* Kontrol Paginasi */}
             {sortedRows.length > 0 && pageSize !== 'all' && (
@@ -1994,41 +1910,12 @@ export default function AssistantAnswerCard({
 
         {/* Meta info: baris + durasi + jam */}
         <p className="text-[11px] text-muted">
-          {answer.row_count} baris{durasi && ` · ${durasi}`}
+          {currentTab.row_count ?? activeRows.length} baris{durasi && ` · ${durasi}`}
           {createdAt &&
             ` · ${new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`}
         </p>
 
-        {/* Feedback (Human-in-the-Loop) */}
-        {answer.memory_id && !memoryStatus && (onConfirm || onReject) && (
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted">Apakah jawaban ini benar?</span>
-              {onConfirm && (
-                <button
-                  type="button"
-                  onClick={onConfirm}
-                  disabled={!!feedbackBusy}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-hairline rounded-md text-success hover:bg-success/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <Check size={13} />
-                  Jawaban benar
-                </button>
-              )}
-              {onReject && (
-                <button
-                  type="button"
-                  onClick={onReject}
-                  disabled={!!feedbackBusy}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-hairline rounded-md text-error hover:bg-error/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <X size={13} />
-                  Jawaban salah
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+
       </div>
 
       {/* Tawaran Proaktif Rincian Terpisah (Gaya 1 -> Gaya 2) - 100% Icon Lucide, Zero Emoji */}

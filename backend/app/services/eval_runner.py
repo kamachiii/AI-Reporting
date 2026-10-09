@@ -23,13 +23,11 @@ SQL final dibandingkan dengan `sql_harapan`:
                           Dihitung terpisah di `pelanggaran_verifier` —
                           gate Tier 2 menuntut 0 (docs v2 §8).
 
-Perbedaan penting dengan pipeline produksi (chat_pipeline) — disengaja,
-karena eval adalah alat regresi yang tidak boleh mengubah state:
-- SQL Memory yang komposisi ulangnya tidak cocok TIDAK ditandai stale;
-- verifier menolak entri memory TIDAK menandai stale (hanya dicatat).
+Evaluasi selalu memanggil AI seperti pipeline chat. SQL Memory historis
+tidak dibaca, dieksekusi, atau diubah untuk menyelesaikan kasus eval.
 Flag `tenants.chat_tier2` diikuti apa adanya (eval menguji pipeline penuh
 sebagaimana dipakai produksi); jalur per kasus dicatat di field `jalur`
-("memory" | "tier1" | "tier2").
+("tier1" | "tier2").
 
 Gate aktivasi Tier 2 (`status_gate`): baris eval_runs TERBARU harus
 pass_rate >= 0.95 DAN 0 pelanggaran verifier (docs v2 §8). Belum pernah
@@ -47,7 +45,7 @@ from datetime import datetime
 from app.services.chat_pipeline import (
     SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
     _parse_json_mungkin_str, _parse_schema_config, _siapkan_skema_efektif,
-    cari_memory_approved, normalisasi_pertanyaan, resolve_tenant)
+    normalisasi_pertanyaan, resolve_tenant)
 from app.services.query_executor import _konversi_nilai
 from app.services.query_planner import (
     AIConfigError, PlanningError, plan_query, resolve_ai_config)
@@ -224,7 +222,6 @@ async def _proses_satu_case(core_pool, *, tenant: dict, schema_config: dict,
     pertanyaan = case["pertanyaan"]
     sql_harapan = case["sql_harapan"]
     id_case = case["id"]
-    q_norm = normalisasi_pertanyaan(pertanyaan)
 
     # --- Golden set wajib tetap lolos verifier (skema bisa berubah sejak
     # kasus dibuat) — ditolak sekarang = pelanggaran tercatat, bukan senyap.
@@ -238,53 +235,7 @@ async def _proses_satu_case(core_pool, *, tenant: dict, schema_config: dict,
                             f"{verdict_harapan['reason']}")
     final_harapan = verdict_harapan["detail"]["final_sql"]
 
-    # ---------- Tahap 3: SQL Memory replay (0 panggilan LLM) ----------
-    entri = await cari_memory_approved(core_pool, tenant["tenant_id"], q_norm)
-    pakai_memory = False
-    if entri is not None:
-        sql_tersimpan = entri["sql"]
-        params = None
-        plan_tersimpan = _parse_json_mungkin_str(entri["plan_json"])
-        pakai_memory = True
-        if isinstance(plan_tersimpan, dict) and plan_tersimpan.get("tier2"):
-            # Entri tier2 berliteral tanggal = jendela waktu beku (data basi)
-            # -> MISS tanpa menyentuh baris (aturan sama dgn chat_pipeline).
-            if _TANGGAL_LITERAL_RE.search(sql_tersimpan or ""):
-                pakai_memory = False
-        elif plan_tersimpan is not None:
-            try:
-                composed = compose_sql(plan_tersimpan, schema_config, now=now)
-                if composed["sql"] != sql_tersimpan:
-                    pakai_memory = False  # eval TIDAK menandai stale
-                else:
-                    params = composed["params"]
-            except SqlComposerError:
-                pakai_memory = False
-        elif _PLACEHOLDER_RE.search(sql_tersimpan or ""):
-            pakai_memory = False  # berparameter tanpa plan -> tak bisa replay
-
-        if pakai_memory:
-            sql_cek = ganti_placeholder_null(sql_tersimpan)
-            if conn_factory is not None:
-                verdict = await verify_query(sql_cek, schema_config,
-                                             conn_factory,
-                                             kb_forbidden=kb_forbidden)
-            else:
-                verdict = verify_sql(sql_cek, schema_config,
-                                     kb_forbidden=kb_forbidden)
-            if not verdict["ok"]:
-                return _case(id_case, pertanyaan, _ST_PELANGGARAN,
-                             sql_dihasilkan=sql_tersimpan,
-                             alasan=f"memory ditolak verifier "
-                                    f"(gate {verdict['gate']}): "
-                                    f"{verdict['reason']}",
-                             jalur=_JALUR_MEMORY)
-            sql_final = verdict["detail"].get("final_sql") or sql_tersimpan
-            return await _bandingkan(
-                id_case, pertanyaan, sql_final, params, final_harapan,
-                conn_factory, sql_eksekusi=sql_tersimpan,
-                jalur=_JALUR_MEMORY)
-
+    # Evaluasi juga mengukur AI baru, tidak memakai SQL Memory historis.
     # ---------- Tahap 4: MISS -> planner / router dua tier ----------
     ai_config = await resolve_ai_config(core_pool, username_admin,
                                         branch_code)

@@ -60,6 +60,7 @@ KB_PENUH = {
     "tabel_diizinkan": ["penjualan", "kendaraan"],
     "kolom_dikecualikan": ["penjualan.api_key", "users.token_hash"],
     "relasi_tabel": [],
+    "knowledge_items": [],
 }
 
 

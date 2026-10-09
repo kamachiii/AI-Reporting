@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
-  Loader2, LogOut, Send, Bot, RotateCcw,
+  LogOut, Bot, RotateCcw,
   PanelLeftOpen, MessageSquareText,
   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
   TrendingUp, Compass,
@@ -11,10 +11,15 @@ import {
 
 import AssistantAnswerCard from './AssistantAnswerCard';
 import ClarificationCard from './ClarificationCard';
+import ChatComposer from './ChatComposer';
+import { readActiveConversation, saveActiveConversation } from '../../utils/activeConversation';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import DashboardTab from './Dashboard/DashboardTab';
 import { api } from '../../services/api';
-import { pesanErrorChat, debugVerifierChat } from '../../utils/errorChat';
+import { pesanErrorChat, debugVerifierChat, kategoriErrorChat } from '../../utils/errorChat';
+import { createHistoryRequestGate } from '../../utils/historyRequestGate';
+import { historyFailureMessage } from '../../utils/historyFailure';
+import { historyScrollTarget } from '../../utils/historyScroll';
 
 // Cabang aktif = penugasan PERTAMA user (App.jsx: user.allowed_branches =
 // list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
@@ -109,6 +114,8 @@ function pesanDariHistory(m, idx, allMsgs = []) {
   let answer = null;
   try {
     const parsed = JSON.parse(m.content);
+    const failure = historyFailureMessage(parsed, id, m.created_at);
+    if (failure) return failure;
     if (parsed && (Array.isArray(parsed.rows) || parsed.source === 'clarification' || parsed.status === 'clarification_needed' || parsed.is_conversational_text || parsed.source === 'conversational')) {
       answer = parsed;
     }
@@ -142,8 +149,8 @@ function ThinkingIndicator({ teks }) {
 }
 
 /** Satu blok pertukaran pesan: pesan user (kanan) atau dossier jawaban (kiri). */
-function MessageBubble({
-  message, branchCode, feedbackBusy, onAsk, onFeedback,
+const MessageBubble = memo(function MessageBubble({
+  message, branchCode, onAsk,
 }) {
   // HIGH-5/T-2: panel "Detail Teknis" (gate/reason mentah) khusus verifier 422.
   const [showDebug, setShowDebug] = useState(false);
@@ -185,7 +192,10 @@ function MessageBubble({
         </div>
         <span className="font-medium text-ink">Intelijen Dealer AI</span>
         <span className="text-hairline">•</span>
-        <span className="font-mono text-[10px] text-muted-soft">Core Engine</span>
+        <span className="font-mono text-[10px] text-muted-soft">
+          {message.answer?.metode?.startsWith('vanna_sdk') || message.mode === 'vanna'
+            ? 'Vanna SDK' : 'Core Engine'}
+        </span>
         {message.createdAt && (
           <span className="font-mono text-[10px] text-muted-soft ml-auto tabular-nums">
             {new Date(message.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -200,7 +210,8 @@ function MessageBubble({
       ) : message.status === 'error' ? (
         <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-2xs text-xs text-rose-900 leading-relaxed space-y-2">
           <div className="font-semibold flex items-center justify-between gap-1.5 text-red-800">
-            <span>Pemeriksaan Gagal</span>
+            <span>{message.errorKind === 'provider'
+              ? 'Layanan AI Bermasalah' : 'Pemeriksaan Gagal'}</span>
             {message.question && onAsk && (
               <button
                 type="button"
@@ -244,17 +255,13 @@ function MessageBubble({
             question={message.question}
             branchCode={branchCode}
             createdAt={message.createdAt}
-            memoryStatus={message.memoryStatus}
-            feedbackBusy={feedbackBusy}
             onAsk={onAsk}
-            onConfirm={() => onFeedback(message.id, 'confirm')}
-            onReject={() => onFeedback(message.id, 'reject')}
           />
         </div>
       )}
     </motion.div>
   );
-}
+});
 
 /**
  * Halaman chat untuk role `user` — tersambung ke Chat API nyata (F4):
@@ -268,12 +275,18 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [feedbackBusy, setFeedbackBusy] = useState(null);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyError,setHistoryError]=useState(false);
+  const [historyReload,setHistoryReload]=useState(0);
+  const historyGate = useRef(createHistoryRequestGate());
   const bottomRef = useRef(null);
   const mainRef = useRef(null);
-  const textareaRef = useRef(null);
+  const [historyCursor,setHistoryCursor]=useState(null);
+  const [loadingOlder,setLoadingOlder]=useState(false);
+  const sendRef=useRef(null);
+  const askFromMessage=useCallback(text=>sendRef.current?.(text),[]);
+  const userKey=String(user.user_id || user.id || user.username);
   const isAtBottomRef = useRef(true);
 
   const handleScroll = useCallback(() => {
@@ -295,33 +308,41 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
       setConversations(list);
       return list;
     } catch {
-      return [];
+      return null;
     }
   }, []);
 
-  // Hydrate percakapan cabang ini saat halaman dibuka
+  // Restore a choice, including an explicit new chat. Authorization stays server-side.
   useEffect(() => {
     if (!branchCode) return undefined;
-    let batal = false;
-    loadConversations(branchCode).then((list) => {
-      if (batal || !list || list.length === 0) return;
-      // Aktifkan sesi percakapan terbaru jika ada
-      const first = list[0];
-      setActiveConversationId(first.id);
-      api.getConversationMessages(first.id)
-        .then((data) => {
-          if (!batal) {
-            setMessages((data.messages || []).map((m, idx, arr) => pesanDariHistory(m, idx, arr)));
-          }
-        })
-        .catch(() => {
-          if (!batal) toast.error('Riwayat percakapan gagal dimuat.');
-        });
-    });
-    return () => {
-      batal = true;
-    };
-  }, [branchCode, loadConversations]);
+    let cancelled=false;
+    const gate=historyGate.current, requestId=gate.begin();
+    setIsLoadingHistory(true);setHistoryError(false);setLoadingOlder(false);
+    setMessages([]);setHistoryCursor(null);
+    const choice=readActiveConversation(sessionStorage,userKey,branchCode);
+    loadConversations(branchCode).then(async list=>{
+      if(cancelled || !gate.isCurrent(requestId)) return;
+      if(!list && !choice) {setHistoryError(true);return;}
+      const id=choice?.kind==='new'?null:choice?.id || list?.[0]?.id || null;
+      setActiveConversationId(id);
+      if(!id) return;
+      try {
+        const data=await api.getConversationMessages(id);
+        if(cancelled || !gate.isCurrent(requestId)) return;
+        setMessages((data.messages || []).map((m,i,arr)=>pesanDariHistory(m,i,arr)));
+        setHistoryCursor(data.next_before_id || null);
+        saveActiveConversation(sessionStorage,userKey,branchCode,id);
+      } catch(error) {
+        if(cancelled || !gate.isCurrent(requestId)) return;
+        if([403,404].includes(error?.response?.status)) {
+          setActiveConversationId(null);saveActiveConversation(sessionStorage,userKey,branchCode,null);
+        }
+        else setHistoryError(true);
+        toast.error('Riwayat percakapan gagal dimuat.');
+      }
+    }).finally(()=>{if(!cancelled && gate.finish(requestId)) setIsLoadingHistory(false);});
+    return ()=>{cancelled=true;gate.cancel();};
+  },[branchCode,userKey,loadConversations,historyReload]);
 
   // Auto-scroll pintar: HANYA scroll ke bawah jika user berada di dasar percakapan,
   // mencegah "scroll jumping" ketika user sedang membaca ke atas.
@@ -344,20 +365,33 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   }, []);
 
   const handleSelectConversation = async (convId) => {
-    if (isProcessing || convId === activeConversationId) return;
+    if (isProcessing || convId === activeConversationId && !historyError) return;
+    const gate = historyGate.current;
+    const requestId = gate.begin();
+    setIsLoadingHistory(true);setHistoryError(false);setLoadingOlder(false);setMessages([]);setHistoryCursor(null);
     setActiveConversationId(convId);
     try {
       const data = await api.getConversationMessages(convId);
-      setMessages((data.messages || []).map((m, idx, arr) => pesanDariHistory(m, idx, arr)));
+      if (gate.isCurrent(requestId)) {
+        setMessages((data.messages || []).map((m, idx, arr) => pesanDariHistory(m, idx, arr)));
+        setHistoryCursor(data.next_before_id || null);
+        saveActiveConversation(sessionStorage,userKey,branchCode,convId);
+      }
     } catch {
-      toast.error('Gagal memuat percakapan yang dipilih.');
+      if (gate.isCurrent(requestId)) {setHistoryError(true);toast.error('Gagal memuat percakapan yang dipilih.');}
+    } finally {
+      if (gate.finish(requestId)) setIsLoadingHistory(false);
     }
   };
 
   const handleNewChat = () => {
     if (isProcessing) return;
+    historyGate.current.cancel();
+    setIsLoadingHistory(false);
+    setHistoryError(false);setLoadingOlder(false);
     setActiveConversationId(null);
-    setMessages([]);
+    setMessages([]);setHistoryCursor(null);
+    saveActiveConversation(sessionStorage,userKey,branchCode,null);
   };
 
   const handleDeleteConversation = async (convId) => {
@@ -385,30 +419,29 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
     }
   };
 
-  const handleInputChange = (e) => {
-    setInput(e.target.value);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
-    }
+  const loadOlder=async()=>{
+    if(!historyCursor || loadingOlder || isProcessing) return;
+    const id=activeConversationId, revision=historyGate.current.begin();
+    const element=mainRef.current, previousHeight=element?.scrollHeight || 0, previousTop=element?.scrollTop || 0;
+    setLoadingOlder(true);
+    try {
+      const data=await api.getConversationMessages(id,historyCursor);
+      if(!historyGate.current.isCurrent(revision)) return;
+      isAtBottomRef.current=false;
+      setMessages(previous=>{
+        const seen=new Set(previous.map(m=>m.id));
+        return [...(data.messages || []).map((m,i,arr)=>pesanDariHistory(m,i,arr)).filter(m=>!seen.has(m.id)),...previous];
+      });
+      setHistoryCursor(data.next_before_id || null);
+      requestAnimationFrame(()=>{if(element && historyGate.current.isCurrent(revision)) element.scrollTop=historyScrollTarget(previousTop,previousHeight,element.scrollHeight);});
+    } catch {toast.error('Pesan sebelumnya gagal dimuat.');}
+    finally {if(historyGate.current.finish(revision)) setLoadingOlder(false);}
   };
 
-  const handleKeyDownInput = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
+  const handleSend = useCallback(async (rawText) => {
+    const trimmed = typeof rawText==='string'?rawText.trim():'';
+    if (!trimmed || isProcessing || historyError || historyGate.current.isPending() || !branchCode) return;
 
-  const handleSend = async (rawText) => {
-    const text = typeof rawText === 'string' ? rawText : input;
-    const trimmed = text.trim();
-    if (!trimmed || isProcessing || !branchCode) return;
-
-    setInput('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
     isAtBottomRef.current = true;
     setTimeout(() => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -419,7 +452,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
     setMessages((prev) => [
       ...prev,
       { id: nextMessageId(), role: 'user', text: trimmed },
-      { id: assistantId, role: 'assistant', status: 'processing' },
+      { id: assistantId, role: 'assistant', status: 'processing', mode: 'vanna' },
     ]);
 
     try {
@@ -431,6 +464,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           branchCode,
           question: trimmed,
           conversationId: activeConversationId,
+          mode: 'vanna',
           onEvent: (ev) => {
             if (ev.jenis === 'status' && ev.pesan) {
               const teks = ev.pesan;
@@ -442,7 +476,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
         });
       } catch (eStream) {
         if (eStream?.response) throw eStream;
-        answer = await api.askAssistant(branchCode, trimmed, activeConversationId);
+        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, 'vanna');
       }
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
@@ -451,47 +485,25 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
       )));
       if (answer.conversation_id) {
         setActiveConversationId(answer.conversation_id);
+        saveActiveConversation(sessionStorage,userKey,branchCode,answer.conversation_id);
       }
       loadConversations(branchCode);
     } catch (error) {
       // Bubble error ikut masuk riwayat lokal
+      const failedId=error?.response?.data?.conversation_id;
+      if(Number.isSafeInteger(failedId) && failedId>0){setActiveConversationId(failedId);saveActiveConversation(sessionStorage,userKey,branchCode,failedId);loadConversations(branchCode);}
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
-          ? { ...m, status: 'error', text: pesanErrorChat(error),
+          ? { ...m, status: 'error', question:trimmed, text: pesanErrorChat(error),
+              errorKind: kategoriErrorChat(error),
               debugDetail: debugVerifierChat(error) }
           : m
       )));
     } finally {
       setIsProcessing(false);
     }
-  };
-
-  /** Tombol "Jawaban benar/salah" -> confirm/reject SQL memory (F4). */
-  const handleFeedback = async (messageId, aksi) => {
-    const msg = messages.find((m) => m.id === messageId);
-    const memoryId = msg?.answer?.memory_id;
-    if (!memoryId || !branchCode || feedbackBusy) return;
-    setFeedbackBusy(aksi);
-    try {
-      if (aksi === 'confirm') {
-        await api.confirmMemory(branchCode, memoryId);
-        toast.success('Jawaban disimpan sebagai memori terverifikasi.');
-      } else {
-        await api.rejectMemory(branchCode, memoryId);
-        toast.success('Jawaban ditandai salah — terima kasih atas koreksinya.');
-      }
-      // Tombol hilang: memoryStatus terisi -> badge berubah / chip abu.
-      setMessages((prev) => prev.map((m) => (
-        m.id === messageId
-          ? { ...m, memoryStatus: aksi === 'confirm' ? 'confirmed' : 'rejected' }
-          : m
-      )));
-    } catch (error) {
-      toast.error(pesanErrorChat(error));
-    } finally {
-      setFeedbackBusy(null);
-    }
-  };
+  },[isProcessing,historyError,branchCode,activeConversationId,loadConversations,userKey]);
+  useEffect(()=>{sendRef.current=handleSend;},[handleSend]);
 
   return (
     <div className="h-screen bg-canvas flex flex-col overflow-hidden">
@@ -685,14 +697,14 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                 </motion.div>
               )}
 
+              {historyCursor && <button type="button" onClick={loadOlder} disabled={loadingOlder || isProcessing || isLoadingHistory} className="text-xs text-primary border border-hairline rounded-md px-3 py-2">{loadingOlder?'Memuat pesan…':'Muat pesan sebelumnya'}</button>}
+              {historyError && <div className="text-sm text-body border border-hairline p-3 rounded-md">Riwayat belum berhasil dimuat. <button type="button" className="text-primary underline" onClick={()=>activeConversationId?handleSelectConversation(activeConversationId):setHistoryReload(n=>n+1)}>Muat ulang riwayat</button></div>}
               {messages.map((m) => (
                 <MessageBubble
                   key={m.id}
                   message={m}
                   branchCode={branchCode}
-                  feedbackBusy={feedbackBusy}
-                  onAsk={handleSend}
-                  onFeedback={handleFeedback}
+                        onAsk={askFromMessage}
                 />
               ))}
 
@@ -724,42 +736,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                 ))}
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleSend();
-                }}
-                className="relative flex items-end bg-canvas border border-hairline rounded-md shadow-2xs focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15 transition-all p-1"
-              >
-                <textarea
-                  ref={textareaRef}
-                  id="chat-query"
-                  name="chat-query"
-                  rows={1}
-                  value={input}
-                  onChange={handleInputChange}
-                  onKeyDown={handleKeyDownInput}
-                  disabled={isProcessing || !branchCode}
-                  placeholder={
-                    !branchCode
-                      ? 'Pilih cabang aktif terlebih dahulu…'
-                      : isProcessing
-                        ? 'Sedang menganalisis basis data dealer…'
-                        : `Ajukan pertanyaan analitik untuk cabang ${branchCode}…`
-                  }
-                  className="flex-1 min-h-[38px] max-h-[160px] pl-3 pr-2 py-2 bg-transparent text-sm text-ink placeholder:text-muted-soft focus:outline-none disabled:opacity-60 font-sans resize-none leading-relaxed"
-                  aria-label="Pertanyaan analitik"
-                />
-                <button
-                  type="submit"
-                  disabled={isProcessing || !branchCode || !input.trim()}
-                  className="p-2 mb-0.5 rounded-md bg-primary hover:bg-primary-active text-on-primary disabled:bg-primary-disabled disabled:text-muted disabled:cursor-not-allowed transition-all active:scale-95 cursor-pointer shadow-2xs shrink-0"
-                  title="Kirim Pertanyaan (Enter)"
-                  aria-label="Kirim Pertanyaan"
-                >
-                  {isProcessing ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-                </button>
-              </form>
+              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">

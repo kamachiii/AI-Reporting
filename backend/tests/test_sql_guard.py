@@ -7,11 +7,89 @@ test ini di-skip agar CI tetap hijau.
 """
 import pytest
 
+
+def test_profil_v5_bool_or_classification_still_checks_columns_and_unsafe_functions():
+    from app.services.sql_guard import verify_sql,SQL_FEATURE_PROFILE_V4,SQL_FEATURE_PROFILE_V5
+    schema={'tables':{'tasks':{'columns':[{'name':'label'}]}}}
+    sql="SELECT BOOL_OR(label ~* '20K') AS has_package FROM tasks"
+    assert verify_sql(sql,schema)['ok']
+    assert 'LogicalOr' not in SQL_FEATURE_PROFILE_V4['functions']
+    assert SQL_FEATURE_PROFILE_V5['version']==5
+    assert not verify_sql("SELECT BOOL_OR(password IS NOT NULL) FROM tasks",schema)['ok']
+    assert not verify_sql("SELECT BOOL_OR(pg_sleep(1) IS NULL) FROM tasks",schema)['ok']
+    assert not verify_sql(sql+'; DELETE FROM tasks',schema)['ok']
+
+
+@pytest.mark.parametrize("operator",["~","~*"])
+def test_profil_v4_regex_read_only_dengan_katalog_penolakan(operator):
+    from app.services.sql_guard import verify_sql,SQL_FEATURE_PROFILE_V3,SQL_FEATURE_PROFILE_V4
+    schema={"tables":{"tasks":{"columns":[{"name":"label"}]}}}
+    sql=f"SELECT label FROM tasks WHERE label {operator} '(^|[[:space:]])20k([^0-9]|$)'"
+    assert verify_sql(sql,schema)["ok"]
+    assert "RegexpILike" not in SQL_FEATURE_PROFILE_V3["node_types"]
+    assert SQL_FEATURE_PROFILE_V4["version"]==4
+    assert not verify_sql(f"SELECT label FROM tasks WHERE label {operator} pg_sleep(10)::text",schema)["ok"]
+    assert not verify_sql(sql+"; DELETE FROM tasks",schema)["ok"]
+    assert not verify_sql(f"SELECT password FROM tasks WHERE label {operator} 'x'",schema)["ok"]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM generate_series(1, 501)",
+    "SELECT * FROM generate_series(1, 1000000000)",
+    "SELECT * FROM generate_series(1, 10, 0)",
+    "SELECT * FROM generate_series(1, (SELECT 10))",
+    "SELECT * FROM generate_series(1, pg_sleep(1))",
+    "SELECT * FROM generate_series('2024-01-01'::timestamp,'2024-12-31'::timestamp,INTERVAL '1 second')",
+    "SELECT * FROM generate_series('2024-01-01'::timestamp,'2024-12-01'::timestamp,INTERVAL '0 month')",
+    "SELECT * FROM generate_series(current_date,current_date+30,INTERVAL '1 day')",
+    "SELECT * FROM generate_series('2024-01-01'::timestamptz,'2024-12-01'::timestamptz,INTERVAL '1 month')",
+    "SELECT * FROM generate_series('2024-01-01'::timestamp,'2200-12-01'::timestamp,INTERVAL '1 month')",
+    "SELECT * FROM generate_series(1,10) g JOIN pg_catalog.pg_tables p ON TRUE",
+    "SELECT * FROM generate_series(1,10) g CROSS JOIN generate_series(1,10) h",
+])
+def test_profil_v3_menolak_ekspansi_tak_terbatas_dan_akses_terlarang(sql, schema_config_dealer):
+    from app.services.sql_guard import verify_sql
+    assert not verify_sql(sql, schema_config_dealer)["ok"]
+
+
+def test_profil_v3_tidak_mengubah_histori_v1_dan_v2():
+    from app.services.sql_guard import SQL_FEATURE_PROFILE_V1, SQL_FEATURE_PROFILE_V2, SQL_FEATURE_PROFILE_V3
+    assert [p["version"] for p in (SQL_FEATURE_PROFILE_V1, SQL_FEATURE_PROFILE_V2, SQL_FEATURE_PROFILE_V3)] == [1,2,3]
+    assert "ExplodingGenerateSeries" not in SQL_FEATURE_PROFILE_V2["functions"]
+    assert "ExplodingGenerateSeries" in SQL_FEATURE_PROFILE_V3["functions"]
+    assert SQL_FEATURE_PROFILE_V3["series_max_rows"] == 500
+
+
+def test_cross_join_dua_agregat_scalar_tidak_menggandakan_fakta(schema_config_dealer):
+    sql = ("WITH a AS (SELECT COUNT(*) AS n FROM kendaraan), "
+           "b AS (SELECT COUNT(*) AS n FROM pelanggan) SELECT a.n,b.n FROM a CROSS JOIN b")
+    assert verify_sql(sql, schema_config_dealer)["ok"]
+    for unsafe in [
+        sql.replace("COUNT(*) AS n FROM pelanggan", "id AS n FROM pelanggan"),
+        sql.replace("COUNT(*) AS n FROM pelanggan", "COUNT(*) OVER() AS n FROM pelanggan"),
+        sql.replace("COUNT(*) AS n FROM pelanggan", "(SELECT COUNT(*) FROM kendaraan) AS n FROM pelanggan"),
+    ]:
+        assert not verify_sql(unsafe, schema_config_dealer)["ok"]
+
+
+def test_cte_independen_boleh_lima_tapi_rantai_panjang_tetap_ditolak(schema_config_dealer):
+    sql = ("WITH a AS (SELECT COUNT(*) AS n FROM kendaraan), "
+           "b AS (SELECT COUNT(*) AS n FROM pelanggan), "
+           "c AS (SELECT COUNT(*) AS n FROM penjualan), "
+           "d AS (SELECT COUNT(*) AS n FROM detail_penjualan), "
+           "e AS (SELECT a.n FROM a) SELECT e.n FROM e")
+    assert verify_sql(sql, schema_config_dealer)["ok"]
+    assert not verify_sql(sql, schema_config_dealer, budget={"jumlah_cte": 2})["ok"]
+    assert not verify_sql(_rantai_cte(5), schema_config_dealer)["ok"]
+
 try:
     from app.services.sql_guard import (
         validate_readonly_query,
         verify_sql,
+        MAX_EXPORT_LIMIT,
         DEFAULT_BUDGET,
+        SOFT_DEPTH_WARNING,
+        HARD_DEPTH_LIMIT,
         SQL_FEATURE_PROFILE_V1,
         SQL_FEATURE_PROFILE_V2,
     )
@@ -132,7 +210,11 @@ POSITIF_VERIFIER = [
     # CTE non-rekursif (output infer-able & ber-*)
     "WITH bulanan AS (SELECT tanggal, harga_deal FROM penjualan) SELECT COUNT(*) FROM bulanan",
     "WITH jual AS (SELECT * FROM penjualan WHERE harga_deal > 0) SELECT j.tanggal FROM jual j",
-    # UNION ALL (dua cabang, kolom sama)
+    # UNION and UNION ALL retain branch, cost and execution budgets.
+    "SELECT merek FROM kendaraan UNION SELECT model FROM kendaraan",
+    "SELECT * FROM generate_series(1, 10)",
+    "SELECT n FROM generate_series(1, 12) AS g(n)",
+    "SELECT TO_CHAR(m, 'YYYY-MM') AS month FROM generate_series('2024-01-01'::timestamp, '2024-12-01'::timestamp, INTERVAL '1 month') AS m",
     "SELECT merek, tahun FROM kendaraan UNION ALL SELECT model, tahun FROM kendaraan",
     "SELECT merek FROM kendaraan UNION ALL SELECT model FROM kendaraan ORDER BY merek LIMIT 5",
     # CASE / DISTINCT / subquery IN / ORDER+LIMIT
@@ -166,6 +248,8 @@ POSITIF_VERIFIER = [
     # profil v2: window function analitik read-only diizinkan
     "SELECT merek, ROW_NUMBER() OVER (ORDER BY tahun) AS rn FROM kendaraan",
     "SELECT merek, COUNT(*) OVER() AS n FROM kendaraan",
+    "SELECT merek, COUNT(*) FROM kendaraan GROUP BY merek HAVING COUNT(*) > 5",
+    "SELECT merek FROM kendaraan WHERE EXISTS (SELECT 1 FROM service_records)",
 ]
 
 
@@ -197,7 +281,7 @@ SERANGAN_VERIFIER = [
     ("SELECT * FROM pg_catalog.pg_tables", G[1]),           # skema non-public
     ("SELECT * FROM information_schema.tables", G[1]),
     ("SELECT * FROM dblink('dbname=x', 'SELECT 1') AS t(a int)", G[1]),  # diparse sbg Table
-    ("SELECT * FROM generate_series(1, 10)", G[1]),
+    ("SELECT * FROM generate_series(1, 1000000000)", G[1]),
     ("SELECT id FROM penjualan JOIN pelanggan ON penjualan.pelanggan_id = pelanggan.id", G[1]),  # ambigu
     ("SELECT p.harga_x FROM penjualan p", G[1]),            # kolom halusinasi qualified
     ("SELECT x.merek FROM penjualan p", G[1]),              # kualifikasi tak dikenal
@@ -212,15 +296,11 @@ SERANGAN_VERIFIER = [
     ("SELECT pg_ls_dir('/')", G[2]),
     ("SELECT lo_import('/tmp/x')", G[2]),
     ("SELECT dblink('dbname=x', 'SELECT 1')", G[2]),        # di daftar ekspresi
-    ("SELECT merek FROM kendaraan UNION SELECT model FROM kendaraan", G[2]),  # UNION dedup
     ("SELECT * FROM penjualan, detail_penjualan", G[2]),    # join tanpa ON
     ("SELECT * FROM penjualan CROSS JOIN detail_penjualan", G[2]),
     ("SELECT * FROM penjualan p JOIN service_records s ON s.km = p.id", G[2]),  # di luar peta FK (skema ber-FK)
-    ("SELECT merek FROM kendaraan WHERE EXISTS (SELECT 1 FROM detail_penjualan)", G[2]),
-    ("SELECT merek, COUNT(*) FROM kendaraan GROUP BY merek HAVING COUNT(*) > 5", G[2]),
     ("SELECT merek FROM kendaraan OFFSET 5", G[2]),
     # --- gerbang 4: budget kompleksitas ------------------------------------
-    (_subquery_bertumpuk(6), G[3]),
     (_rantai_join(8), G[3]),
     (_rantai_cte(5), G[3]),
     (_rantai_union(5), G[3]),
@@ -264,17 +344,64 @@ class TestVerifierV2:
 
     def test_budget_bisa_dioverride(self, schema_config_dealer):
         dalam = _subquery_bertumpuk(6)
-        assert verify_sql(dalam, schema_config_dealer)["gate"] == "budget"
+        standar = verify_sql(dalam, schema_config_dealer)
+        assert standar["ok"] is True
+        assert standar["detail"]["warnings"]
         besar = {"kedalaman_ast": 60}
         assert verify_sql(dalam, schema_config_dealer, budget=besar)["ok"] is True
+
+    def test_budget_khusus_boleh_memperketat_depth(self, schema_config_dealer):
+        verdict = verify_sql(
+            _subquery_bertumpuk(6), schema_config_dealer,
+            budget={"kedalaman_ast": 12},
+        )
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "budget"
+
+    def test_depth_32_tetap_ditolak_verifier(self, schema_config_dealer):
+        sql = _subquery_bertumpuk(32)
+        verdict = verify_sql(sql, schema_config_dealer)
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "budget"
+        # Budget override tidak boleh menonaktifkan batas keras.
+        assert verify_sql(
+            sql, schema_config_dealer, budget={"kedalaman_ast": 10_000}
+        )["gate"] == "budget"
+
+    def test_batas_baris_export_tidak_mengubah_default_chat(self, schema_config_dealer):
+        normal = verify_sql("SELECT merek FROM kendaraan", schema_config_dealer)
+        besar = verify_sql(
+            "SELECT merek FROM kendaraan", schema_config_dealer,
+            max_rows=MAX_EXPORT_LIMIT,
+        )
+        assert normal["ok"] and "LIMIT 500" in normal["detail"]["final_sql"]
+        assert besar["ok"] and f"LIMIT {MAX_EXPORT_LIMIT}" in besar["detail"]["final_sql"]
+        assert verify_sql(
+            f"SELECT merek FROM kendaraan LIMIT {MAX_EXPORT_LIMIT + 1}",
+            schema_config_dealer, max_rows=MAX_EXPORT_LIMIT,
+        )["gate"] == "bentuk"
+
+    @pytest.mark.parametrize("max_rows", [True, False, 0, -1, MAX_EXPORT_LIMIT + 1])
+    def test_batas_baris_export_invalid_ditolak(self, schema_config_dealer, max_rows):
+        verdict = verify_sql(
+            "SELECT merek FROM kendaraan", schema_config_dealer, max_rows=max_rows
+        )
+        assert verdict["ok"] is False
+        assert verdict["gate"] == "bentuk"
 
     def test_profil_versioned_dan_budget_default(self):
         assert SQL_FEATURE_PROFILE_V1["version"] == 1
         assert SQL_FEATURE_PROFILE_V2["version"] == 2
         assert "Window" not in SQL_FEATURE_PROFILE_V1["node_types"]
         assert "Window" in SQL_FEATURE_PROFILE_V2["node_types"]
+        assert "Having" not in SQL_FEATURE_PROFILE_V1["node_types"]
+        assert "Exists" not in SQL_FEATURE_PROFILE_V1["node_types"]
+        assert "Having" in SQL_FEATURE_PROFILE_V2["node_types"]
+        assert "Exists" in SQL_FEATURE_PROFILE_V2["node_types"]
         assert "Filter" in SQL_FEATURE_PROFILE_V2["node_types"]
-        assert DEFAULT_BUDGET["kedalaman_ast"] == 12
+        assert DEFAULT_BUDGET["kedalaman_ast"] == 32
+        assert SOFT_DEPTH_WARNING == 12
+        assert HARD_DEPTH_LIMIT == 32
         assert DEFAULT_BUDGET["jumlah_join"] == 6
         assert DEFAULT_BUDGET["jumlah_cte"] == 4
         assert DEFAULT_BUDGET["jumlah_union"] == 3
@@ -284,6 +411,14 @@ class TestVerifierV2:
         sql = "SELECT SUM(jumlah) FILTER (WHERE jumlah > 0) AS total FROM detail_penjualan"
         res = verify_sql(sql, schema_config_dealer)
         assert res["ok"] is True, res
+
+    @pytest.mark.parametrize("sql", [
+        "SELECT merek, COUNT(*) FROM kendaraan GROUP BY merek HAVING COUNT(*) > 5",
+        "SELECT merek FROM kendaraan WHERE EXISTS (SELECT 1 FROM service_records)",
+    ])
+    def test_having_dan_exists_didukung_profil_v2(self, schema_config_dealer, sql):
+        verdict = verify_sql(sql, schema_config_dealer)
+        assert verdict["ok"] is True, verdict
 
 
     def test_join_fk_bila_ada_skema_tanpa_fk_lolos(self, schema_config_dealer):
@@ -405,4 +540,20 @@ class TestVerifierV2:
         assert "x" in verdict2["reason"]
 
 
+
+def test_profil_v6_literal_values_checks_named_columns_and_attack_catalog():
+    from app.services.sql_guard import verify_sql, SQL_FEATURE_PROFILE_V6
+    schema={'tables':{'tasks':{'columns':[{'name':'label'}]}}}
+    sql="SELECT p.paket,COUNT(t.label) AS n FROM (VALUES ('20K'),('120K')) p(paket) LEFT JOIN tasks t ON t.label=p.paket GROUP BY p.paket"
+    assert verify_sql(sql,schema)['ok']
+    assert SQL_FEATURE_PROFILE_V6['version']==6
+    for bad in [sql.replace('p.paket,COUNT','p.password,COUNT'),
+                "SELECT v.x FROM (VALUES(pg_sleep(1))) v(x)",
+                "SELECT v.x FROM (VALUES((SELECT label FROM tasks))) v(x)",
+                "SELECT v.x FROM (VALUES(password)) v(x)",
+                "SELECT v.x FROM (VALUES('a'),('a','b')) v(x)",
+                "SELECT v.x FROM (VALUES('a')) v(x,y)",
+                sql+';DELETE FROM tasks',
+                "SELECT v.x FROM (VALUES "+','.join("('x')" for _ in range(501))+") v(x)"]:
+        assert not verify_sql(bad,schema)['ok'],bad
 
