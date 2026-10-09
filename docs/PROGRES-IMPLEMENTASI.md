@@ -2,9 +2,13 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-10-09 (§3ch: checkpoint pekerjaan Vanna sebelumnya sesuai izin commit terbaru. Baseline 1.606 backend dan 67 frontend passed ulang. Penyelarasan timeout/tool KB dan panduan dilanjutkan sebagai fase terpisah. Bukti §3cf berlaku untuk kode saat pengujian itu, bukan jaminan universal. Riwayat §3cd tetap 71/84. Tidak mengubah master, CI, atau mengakses production).
+> Terakhir diperbarui: 2026-10-09 (§3ch–3cj: checkpoint working tree, penyelarasan timeout REST/SSE/tool KB dan panduan Vanna. Final 1.623 backend dan 72 frontend passed, compile/lint/build exit 0, probe disconnect dan browser/Excel lokal berhasil. `.claude` diarsipkan keluar repo, bukan dihapus permanen. Bukti §3cf berlaku pada pengujian fase itu; riwayat §3cd tetap 71/84. Tidak mengubah master, CI, atau mengakses production. Tidak ada push).
 
 ## 0. Cara cepat paham konteks (5 menit)
+
+Pada branch `feat/vanna-poc`, baca AGENTS.md terbaru dan §3ci–3cj terlebih dahulu.
+Arsitektur dua-tier/SQL Memory di bagian awal berikut adalah sejarah custom
+engine; chat Vanna aktif memakai Agent SDK resmi dan SQL Memory otomatis nonaktif.
 
 1. Baca `docs/PERANCANGAN-PIPELINE-AI-v2.md` — desain final yang disetujui owner (dua tier:
    Tier 1 constrained composer + Tier 2 verified text2sql, verifier 6 gerbang, SQL Memory,
@@ -5954,3 +5958,55 @@ baru dijalankan pada fase ini; dua putaran fase sebelumnya bukan dua putaran bar
 Fix shield final diuji dengan regresi ASGI/socket dan suite backend ulang, tanpa
 mengulang panggilan data browser yang jalur suksesnya tidak berubah. Tidak ada
 benchmark kecepatan baru, klaim seluruh bahasa bebas benar, atau kesiapan production.
+
+Commit runtime: `3277f4d2f77316fce820211cab41a46ca89e7cd5`.
+
+## 3cj. Sinkronisasi panduan Agent dan arsip worktree Claude (2026-10-09)
+
+Pengguna mengizinkan perubahan AGENTS.md, pengeluaran `.claude`, serta commit
+working tree untuk timeline. CI tetap ditunda. Tidak ada perubahan logika fase
+ini, push, perubahan master atau akses production.
+
+### Panduan yang diselaraskan
+
+AGENTS.md kini menyebut arsitektur branch Vanna yang benar, modul POC bersama
+yang masih dipakai platform, provider/model konfigurasi web, SQL Memory otomatis
+nonaktif, request context v2, kontrak timeout REST/SSE dan flag KB yang tegas.
+Dokumen sejarah tetap tersedia. Aturan verifier, tenant_pool, role/auth, bukti
+pengujian, migrasi dan penjagaan secret tetap dipertahankan. Perintah startup
+memakai satu `.venv` dengan port 8000/5173; init_db tidak perlu setiap startup.
+
+### `.claude` dan environment
+
+`.claude` hanya berisi dua worktree Git, bukan hook/aturan runtime aplikasi.
+Keduanya bersih termasuk file ignored. Lock agent lama merujuk PID yang sudah
+tidak hidup. Penghapusan permanen ditolak pemeriksaan otomatis (`blocked by
+policy`, tanpa alasan rinci), sehingga dipakai alternatif arsip yang dapat
+dibalik: unlock worktree lama, `git worktree move` ke luar repository, lalu
+pindahkan folder induk kosong. Tidak mencoba bypass penghapusan.
+
+Arsip: `D:\Kerja PKL\arsip-ai-report-database-mandiri\claude-worktrees-20261009`.
+Registrasi Git mengikuti lokasi baru, branch dan commit tetap ada:
+
+| Worktree | Branch | HEAD yang dipertahankan |
+| --- | --- | --- |
+| agent-ae9b36b33d07eb148 | worktree-agent-ae9b36b33d07eb148 | 370238f4368e5ce9713b8b4f8e8220a7d59976ed |
+| magical-hawking-4d7433 | claude/magical-hawking-4d7433 | dbe1996730f9b27ed1178bcbebba54ffd40cf558 |
+
+`.claude` tidak lagi ada di working tree. Ini pengarsipan, **belum membebaskan
+ruang disk**. Worktree custom-engine dan fix/servis-2023-timeout tidak dipindah.
+`.venv` aktif tetap ada. Arsip `.venv-vanna` dari §3cg tidak disentuh lagi;
+pertanyaan pengguna tentang kandidat environment dijawab dengan arsip duplikat
+tersebut, tanpa menghapus environment aktif atau arsip secara permanen.
+
+### Timeline dan pemeriksaan akhir
+
+- `aca65dd`: checkpoint pekerjaan lama, termasuk perbaikan jawaban, konteks,
+  KB, penyajian/ekspor dan konsolidasi environment. Tanggal histori tidak direkayasa.
+- `3277f4d`: budget chat, pembatalan REST/SSE, flag tool KB serta regresi §3ci.
+- Commit fase ini: AGENTS.md dan catatan progres/arsip, tanpa perubahan aplikasi.
+
+Suite terakhir §3ci: 1.623 backend/72 frontend passed, compile/lint/build exit 0.
+Pre-commit ESLint commit runtime bersih. Diff check bersih; `.env`, output,
+environment dan arsip/worktree tidak di-stage. Master tetap
+`331a0d9e9150033e87ef5509aaf1f11345bf64de`. CI tidak diubah.

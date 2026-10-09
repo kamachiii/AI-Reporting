@@ -1,152 +1,119 @@
-# AGENTS.md — Panduan untuk AI Agent & Engineer yang Melanjutkan Repo Ini
+# AGENTS.md — Panduan DMS AI Platform
 
-> Pintu masuk pertama. Jika kamu AI agent yang baru "bangun" di repo ini: baca file ini
-> sampai habis SEBELUM menulis kode apa pun, lalu ikuti urutan baca di §2.
-> Aturan emas repo ini: **jangan klaim selesai tanpa bukti** (exit code / output test nyata).
+> Diperbarui 2026-10-09 untuk working tree `feat/vanna-poc`.
+> Ikuti instruksi terbaru pengguna. Panduan ini menjelaskan implementasi branch
+> ini; jangan menerapkannya ke master/custom engine tanpa memeriksa kodenya.
+> Jangan mengklaim selesai, semua pertanyaan benar, atau siap production tanpa bukti.
 
----
+## 1. Urutan baca dan acuan
 
-## 1. Apa ini
+1. `docs/PROGRES-IMPLEMENTASI.md`: status fase terakhir, keputusan pengguna,
+   bukti pengujian dan pekerjaan tertunda. Riwayat lama tidak selalu menggambarkan kode aktif.
+2. Kode aktif: `backend/app/routers/chat.py`, `backend/app/services/vanna_engine.py`,
+   `backend/app/services/vanna_context.py`, `backend/poc_vanna/02d_generate_withkb_verifier.py`.
+3. `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB;
+   `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis belum disahkan.
+4. Handbook/README/desain dua-tier berguna sebagai referensi sejarah. Cocokkan
+   pernyataan arsitektur dengan branch dan kode sebelum mengikuti contoh lama.
 
-**DMS AI Platform** — platform multi-tenant (proyek PKL) yang menjawab pertanyaan bahasa
-natural dengan data nyata dari database per-cabang (dealer), dengan keamanan enterprise:
+## 2. Arsitektur aktif pada branch ini
 
-- **Bukan text2sql murni.** Arsitektur **dua tier** (desain final:
-  `docs/PERANCANGAN-PIPELINE-AI-v2.md`):
-  - **Tier 1** — LLM membuat *rencana JSON* → SQL dikomposisi deterministik (`sql_composer`).
-  - **Tier 2** — LLM menulis SQL bebas, tapi WAJIB lolos **verifier 6 gerbang**
-    (default-deny) + eksekusi terkurung (read-only, timeout, cap baris). Aktif per tenant
-    lewat flag `chat_tier2`, dan hanya bisa diaktifkan setelah **eval golden-set lulus**
-    (pass ≥ 95% & 0 pelanggaran verifier — dijaga kode, bukan disiplin).
-- **SQL Memory** — jawaban yang dikonfirmasi user ("Jawaban benar") diputar ulang persis
-  (0 panggilan LLM, Level Keyakinan A).
-- **Presenter + NUMBER CHECK** — ringkasan naratif yang angkanya dijamin tidak dikarang
-  (mekanis, format Indonesia; gagal → fallback template).
-- **Stack**: FastAPI + asyncpg (backend), React 19 + Vite + Tailwind 4 (frontend),
-  PostgreSQL core di Docker + database tenant eksternal.
+- FastAPI + asyncpg/PostgreSQL, React/Vite. Frontend existing pada 5173,
+  backend `app.main:app` pada 8000. Chat platform menggunakan Agent Vanna resmi,
+  `run_sql`, tool KB existing, percakapan/klarifikasi dan penjelasan hasil.
+- SDK platform memuat implementasi bersama dari `poc_vanna`; folder itu masih
+  berisi modul yang digunakan platform. Jangan menghapusnya karena namanya POC.
+  Demo mandiri 9000 adalah jalur eksperimen opsional.
+- Provider/model mengikuti konfigurasi web: user > tenant > global. Jangan
+  mengganti provider/model untuk meluluskan pengujian tanpa izin pengguna.
+- SQL Memory otomatis **nonaktif**: tidak replay, tidak mengambil contoh dari
+  entri memory approved, dan tidak fallback ke SQL lama ketika provider gagal.
+  Riwayat memory tetap disimpan. Contoh KB yang dikurasi adalah sumber berbeda.
+- Kontrak request v2 menyimpan domain, metrik/sumber/tanggal, periode, dimensi,
+  filter/negasi, ranking dan rujukan hasil. Modifier mengubah bagian yang disebut;
+  topik baru menghentikan pewarisan. Jangan membuat planner AI pengganti diam-diam.
+- Ambiguitas yang nyata diklarifikasi AI dengan pertanyaan spesifik. Kegagalan
+  teknis dilaporkan sebagai kegagalan; jangan disamarkan menjadi klarifikasi/data kosong.
 
-## 2. Status saat ini & urutan baca
+## 3. Ketepatan dan akses data
 
-**Status (2026-09-07): arsitektur v2 KOMPLET dan LIVE** — sudah dipakai nyata via browser
-(login user → pertanyaan → SQL → data nyata). Head: LIVE. Test: **558 passed**.
+- Cocokkan jawaban dengan query sumber baca-saja per kelompok/baris, bukan total
+  yang kebetulan sama. Jangan menebak rumus keuangan, arti kode atau relasi.
+- Verifier keamanan tetap default-deny. Penambahan SQL sah memakai profil
+  versioned dan regresi penerimaan/penolakan; tidak membuka bypass.
+- Koneksi tenant platform melalui `tenant_pool.py`. Skrip demo lama dengan
+  runner mandiri bukan jalur untuk melewati kebijakan platform.
+- Gunakan dependency auth/role existing. Chat role user, pengelolaan role admin;
+  perubahan kebijakan akses KB/role memerlukan keputusan pengguna yang jelas.
+- Core SQL aplikasi memakai parameter asyncpg $1, $2, dan seterusnya.
+  SQL hasil AI boleh memiliki literal yang telah diverifikasi. Jangan menyisipkan
+  input pengguna langsung melalui f-string/string concatenation.
+- Eksekusi tenant baca-saja, batas SQL/baris serta EXPLAIN tetap aktif. Total
+  timeout chat berbeda dari statement_timeout; jangan menaikkan timeout database
+  production hanya untuk menutupi query buruk.
+- Simpan SQL asli pada audit. Visibilitas SQL respons mengikuti kebijakan role
+  server, bukan User-Agent. Jangan membocorkan API key, password, token atau .env.
+- Bedakan kosong, NULL, transaksi nol, kalender nol, parsial dan terpotong.
+  Jangan menjumlahkan AVG/rasio/window/distinct yang belum terbukti aditif.
+  KPI/grafik/tabel/Excel harus memiliki metrik dan cakupan yang sama.
+- Pengujian tenant mengikuti izin terakhir pengguna. Jangan mengasumsikan
+  target remote aman atau mengubah data/indeks/izin production saat verifikasi.
 
-Urutan baca:
+## 4. Runtime dan konfigurasi
 
-1. **`docs/PANDUAN-PENGEMBANGAN-LENGKAP.md`** — HANDBOOK UTAMA bagi programmer yang baru
-   bergabung: ringkasan sistem, diagram alur Mermaid, setup dev, rincian komponen,
-   aturan emas, daftar API endpoint, dan roadmap sisa kerja.
-2. **`docs/PROGRES-IMPLEMENTASI.md`** — HISTORI TEKNIS LENGKAP. Status per fase + commit, detail
-   teknis per fase (§3a–3h: kontrak API, keputusan, bug yang pernah terjadi), jebakan
-   teknis (§4), checklist verifikasi standar (§5), sisa kerja (§6).
-3. **`docs/PERANCANGAN-PIPELINE-AI-v2.md`** — desain final yang disetujui owner (dua tier,
-   verifier, SQL Memory, taxonomy kegagalan, keputusan domain: hanya role `user` yang
-   boleh chat). v1 (`PERANCANGAN-PIPELINE-AI.md`) masih acuan bentuk Knowledge Base.
-4. `Readme.md` — arsitektur umum & setup awal.
+- Satu environment: `backend/.venv/Scripts/python.exe`, manifest
+  `backend/requirements.txt`. `.venv-vanna` lama diarsipkan di luar repo.
+- `CHAT_REQUEST_TIMEOUT_SECONDS`: budget seluruh permintaan, default 300,
+  rentang 1–600 detik. `/chat/runtime-config` terautentikasi memberi budget
+  backend dan grace client 30 detik untuk REST/SSE. Timeout membatalkan pekerjaan
+  dan menunggu cleanup. Tidak mengirim ulang query otomatis setelah stream putus.
+- `kb_tool_enabled` mengatur pendaftaran tool secara tegas. Platform mengirim
+  True; False menonaktifkan tool. Enrichment prompt KB tetap independen dan
+  sumber runtime harus sesuai tenant/skema efektif. Jangan memakai snapshot POC
+  sebagai pengganti KB tenant yang gagal dimuat.
+- Jangan menambah dependency tanpa kebutuhan yang terbukti. Optimasi tidak
+  boleh menghapus kontrak aktif, bukti hasil, dimensi atau mengubah angka.
+- Migrasi idempotent dengan rollback terpisah. Parser init_db saat ini masih
+  split berdasarkan titik koma: hindari titik koma pada komentar sampai parser
+  diperbaiki. Jangan menjalankan init_db pada setiap startup/cleanup.
 
-## 3. Kontrak teknis yang TIDAK boleh dilanggar
-
-**Backend:**
-- Python yang benar: `backend\.venv\Scripts\python.exe` — python global TIDAK punya pytest.
-- Semua query asyncpg **parameterized** (`$1, $2, ...`) — tanpa eksepsi.
-- Auth: pakai dependency `require_admin_role` / `require_user_role` yang ada (chat =
-  user guard; admin → 403 di chat). Jangan bikin mekanisme auth baru.
-- Koneksi ke DB tenant **WAJIB lewat `tenant_pool.py`** (interface tunggal, siap
-  deployment agent-outbound).
-- Migration: penomoran lanjut (`011`, `012`, ...), **idempotent**, komentar TIDAK BOLEH
-  mengandung karakter `;` (init_db memecah file per `;` — 2x insiden nyata), rollback
-  terpisah `*_rollback.sql` (di-skip otomatis oleh init_db).
-- Verifier (`sql_guard.py`, `query_verifier.py`) bersifat **default-deny**. Menambah
-  kemampuan = revisi profil versioned (`SQL_FEATURE_PROFILE_V1`) + test katalog serangan,
-  BUKAN membuka bypass.
-- Response chat selalu menyertakan SQL (transparansi) + audit selalu ditulis (sukses &
-  gagal).
-
-**Frontend:**
-- Token tema existing (`bg-canvas`, `border-hairline`, `font-serif`, `bg-surface-soft`,
-  `text-primary`, `surface-card`...) — jangan import palet Tailwind default liar.
-- `npm run lint`: 0 error wajib; file BARU/UBAHAN harus 0 warning (warning pre-existing
-  di file Admin/App lama boleh). `npm run build` harus exit 0.
-- Tidak menambah dependency tanpa kebutuhan nyata (backend & frontend sama).
-
-**Proses:**
-- 1 commit per fase, pesan `feat(scope)/fix(scope): ...` bahasa Indonesia.
-- **Update `docs/PROGRES-IMPLEMENTASI.md` SETIAP selesai fase** (baris status + section
-  detail §3x baru). Dokumen itu adalah memori lintas-sesi.
-- UI chat role `user`; admin tidak chat (keputusan domain owner, v1 §7).
-
-## 4. Checklist verifikasi (jalankan tiap selesai fase)
-
-```powershell
-# Backend (dari backend/)
-.venv\Scripts\python.exe -m compileall app          # exit 0
-.venv\Scripts\python.exe -m pytest tests/ -q        # semua passed (458 saat ini)
-# Frontend (dari frontend/)
-npm run lint                                        # exit 0, 0 error
-npm run build                                       # exit 0
-# Bila fase menyentuh skema/migration (dari backend/)
-.venv\Scripts\python.exe init_db.py                 # jalankan 2x — harus idempotent
-```
-
-## 5. Menjalankan dev stack
+## 5. Cara menjalankan lokal (PowerShell)
 
 ```powershell
-docker compose up -d                                    # postgres:15 core (port 5433)
-cd backend; .venv\Scripts\python.exe init_db.py         # skema + migrasi + seed
-.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
-cd ..\frontend; npm run dev                             # http://localhost:5173
+cd "D:/Kerja PKL/ai-report-database-mandiri"
+docker compose up -d
+cd backend
+.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- Akun: `admin/admin123` (panel admin) · `tester01/tester123` (user → cabang TST_01 →
-  DB "DB Backup" = `backup_demo_otobitzcloud`, **2.387 tabel**) · `user_jkt/user123`
-  (JKT_01 → `aleza-si`).
-- Database tenant nyata ada di host (port 5432), core di Docker (5433).
-- Config AI per user > tenant > global (Fernet-encrypted di `ai_configs`).
-  Batas provider nyata: Groq free TPM 8.000; B.AI punya daily activity limit (503).
+Di terminal kedua:
 
-## 6. Arsitektur alur (gambaran 1 menit)
-
-```
-user (allowed_branches) → /chat/query
-  → rate limit → load tenant+KB → SKEMA EFEKTIF (tabel_diizinkan − tabel_dilarang,
-     kolom_dikecualikan; skema >150 tabel tanpa allowlist = tolak cepat)
-  → SQL Memory replay (approved, pertanyaan ternormalisasi; verifier TETAP jalan;
-     entri tier2 dengan literal tanggal = MISS anti-data-basi)
-  → MISS: planner LLM (rencana JSON, retry 1x) ── flag chat_tier2 ON → tier2_generator
-     (router tier1/tier2 1 panggilan, self-repair maks 2x; Tier2Error → fallback tier1)
-  → composer (SQL parameterized) → VERIFIER gerbang #1–#5 (+EXPLAIN pre-flight)
-  → EXECUTOR gerbang #6 (READ ONLY, timeout 10s, cap 500) → PRESENTER (number check)
-  → memory pending → audit selalu → response {source: memory|tier1|tier2,
-     confidence: A|B|C, sql, params, rows, ringkasan, saran, metode, attempts}
+```powershell
+cd "D:/Kerja PKL/ai-report-database-mandiri/frontend"
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Detail kontrak & keputusan: `PROGRESS §3a–3g`.
+Docker Desktop harus siap; PostgreSQL tenant lokal harus berjalan. Dependency
+dan migrasi hanya dipasang/dijalankan ketika diperlukan oleh perubahan fase.
 
-## 7. Sisa kerja / keputusan terbuka
- 
-- **Backlog Tertunda (Tercatat untuk Dilanjutkan)**:
-  - **F5 Mode Laporan Eksekutif PDF**: Fitur cetak/ekspor PDF formal bertandatangan (ekspor Excel `.xlsx` akuntansi + chart native sudah tuntas di `7e90f73`).
-  - **F6 Hardening Skala Besar**: Redis Distributed Rate Limiter & Distributed Schema Cache (penegakan kuota token harian per tenant & dashboard metrik admin sudah tuntas di `94da6b0`).
-  - *(Catatan: Dedicated Executive Dashboard Page dibatalkan sesuai arahan user agar platform tetap fokus 100% pada Conversational AI Database Assistant)*.
-- Keputusan terbuka desain: `PERANCANGAN-PIPELINE-AI-v2.md` §11 (normalisasi replay
-  masih longgar: lowercase+strip tanda baca — pertanyaan beda kapitalisasi-angka dianggap
-  beda; retensi; number check numerik).
-- Kebersihan repo (butuh approval user): `git rm --cached frontend/test-results/.last-run.json`
-  (ter-track padahal di-gitignore, selalu muncul modified); 3 folder `backup_*/` di root
-  sebaiknya dipindah keluar repo; `backend/backups/` berisi dump pg_dump yang menumpuk.
-- README perlu sinkronisasi endpoint baru (KB, tier2, eval, chat, export-excel, ai-metrics).
+## 6. Pengujian dan proses kerja
 
-## 8. Jebakan yang pernah nyata (detail & pelajaran: PROGRESS §4)
-
-1. Komentar SQL migration memuat `;` → syntax error saat init_db (2x terjadi).
-2. File besar dari run AI terputus → wajib smoke-test dini, jangan tunggu "selesai".
-3. Model API merespons 413/429/503 → itu batas provider (TPM/kuota), bukan bug sistem;
-   error tetap harus ter-audit dan pesan ke user tetap ramah.
-4. Kolom tabel besar & prompt padat: skema efektif + format kolom `nama:tipe` sudah
-   menyelesaikan limit TPM — jangan kembalikan prompt verbatim array-of-objects.
-5. `git status` yang selalu menampilkan `frontend/test-results/.last-run.json` modified
-   itu pre-existing — abaikan, jangan ikut di-commit.
-
----
-
-*File ini di-maintain seperti kode: ubah lewat commit, jangan edit diam-diam di production
-branch. Terakhir diperbarui: 2026-09-07 (setelah Penerapan Claude Editorial Design System & Eliminasi AI-Slop).*
+- Buat regresi untuk penyebab yang terbukti, termasuk perilaku yang harus tetap.
+  Selama iterasi gunakan tes terkait; sebelum commit fase jalankan suite penuh.
+- Backend dari backend/: compileall app poc_vanna, pytest tests/ -q.
+- Frontend dari frontend/: npm test, npm run lint, npm run build.
+  File frontend baru/diubah tanpa warning lint; warning lama dicatat terpisah.
+- Jika menyentuh jawaban data, verifikasi alur aktual dan sumber lokal. HTTP 200
+  atau verifier lolos saja bukan bukti ketepatan. Test mock bukan bukti provider hidup.
+- Periksa pemilik listener sebelum menghentikan proses, dan validasi path
+  absolut sebelum menghapus/memindah direktori Windows. Jangan hapus worktree
+  dengan perubahan/artefak belum diamankan. Gunakan operasi Git worktree yang tepat.
+- Pertahankan perubahan pengguna. Jangan checkout/reset branch lain, membuat
+  commit atau push bila scope pengguna melarang. Bila diizinkan, commit per fase
+  logis dengan pesan Indonesia; jangan memalsukan tanggal sejarah pekerjaan.
+- Perbarui PROGRES setiap fase: akar masalah, berkas, test/exit code, bukti dan
+  batas pengujian. Simpan output/data/screenshot lokal, jangan stage .env,
+  environment, output, Playwright atau worktree agent. CI di luar scope fase
+  ini mengikuti arahan pengguna, bukan diasumsikan sudah mencakup branch Vanna.
+- UI memakai token tema existing, aksesibilitas/fokus jelas dan angka terbaca.
+  Panduan .agents/skills adalah pedoman desain; instruksi pengguna didahulukan.
