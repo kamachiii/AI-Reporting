@@ -275,6 +275,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [messages, setMessages] = useState([]);
+  const requestAbort = useRef(null);
+  useEffect(()=>()=>requestAbort.current?.abort(),[branchCode]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyError,setHistoryError]=useState(false);
@@ -448,6 +450,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
     }, 50);
 
     setIsProcessing(true);
+    const controller=new AbortController();
+    requestAbort.current=controller;
     const assistantId = nextMessageId();
     setMessages((prev) => [
       ...prev,
@@ -456,7 +460,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
     ]);
 
     try {
-      // Streaming dulu (napas progresif); gagal stream non-galat -> fallback query biasa.
+      // REST fallback is safe only when SSE is explicitly unsupported.
       // Galat terstruktur dari stream dilempar langsung ke tampilan error.
       let answer;
       try {
@@ -465,6 +469,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           question: trimmed,
           conversationId: activeConversationId,
           mode: 'vanna',
+          signal: controller.signal,
           onEvent: (ev) => {
             if (ev.jenis === 'status' && ev.pesan) {
               const teks = ev.pesan;
@@ -475,9 +480,10 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           },
         });
       } catch (eStream) {
-        if (eStream?.response) throw eStream;
-        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, 'vanna');
+        if (!eStream?.safeFallback || controller.signal.aborted) throw eStream;
+        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, 'vanna',controller.signal);
       }
+      if(controller.signal.aborted)return;
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
           ? { ...m, status: 'done', answer, question: trimmed, createdAt: new Date().toISOString() }
@@ -489,6 +495,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
       }
       loadConversations(branchCode);
     } catch (error) {
+      if(controller.signal.aborted)return;
       // Bubble error ikut masuk riwayat lokal
       const failedId=error?.response?.data?.conversation_id;
       if(Number.isSafeInteger(failedId) && failedId>0){setActiveConversationId(failedId);saveActiveConversation(sessionStorage,userKey,branchCode,failedId);loadConversations(branchCode);}
@@ -500,7 +507,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           : m
       )));
     } finally {
-      setIsProcessing(false);
+      if(requestAbort.current===controller){requestAbort.current=null;setIsProcessing(false);}
     }
   },[isProcessing,historyError,branchCode,activeConversationId,loadConversations,userKey]);
   useEffect(()=>{sendRef.current=handleSend;},[handleSend]);

@@ -883,6 +883,13 @@ def catat_penggunaan_token_llm(timing: dict, response) -> None:
     timing.setdefault("llm_per_call_usage", []).append(ringkas)
 
 
+def configure_kb_context(registry, catatan_kb, *, kb_tool_enabled, runtime_kb):
+    """The flag controls tool exposure; prompt enrichment stays independent."""
+    if kb_tool_enabled:
+        kit.pasang_kb_injector(registry,catatan=catatan_kb,kecuali_jenis=KECUALI_JENIS,runtime_items=runtime_kb)
+    return kit.buat_enhancer(catatan=catatan_kb,kecuali_jenis=KECUALI_JENIS,runtime_items=runtime_kb)
+
+
 def bangun_agent(
     cfg_db: dict,
     rekam: list[dict],
@@ -1288,16 +1295,7 @@ def bangun_agent(
 
     enhancer = None
     if PAKAI_KB:
-        # Production gets the complete KB in the Vanna system prompt. Do not
-        # also expose the KB tool there: asking the model to call it first adds
-        # a redundant provider round-trip before SQL generation.
-        if kb_tool_enabled or runtime_kb is not None:
-            kit.pasang_kb_injector(
-                registry, catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS,
-                runtime_items=runtime_kb)
-        # The official Vanna enhancer keeps relevant KB context in the prompt.
-        enhancer = kit.buat_enhancer(catatan=catatan_kb, kecuali_jenis=KECUALI_JENIS,
-                                   runtime_items=runtime_kb)
+        enhancer = configure_kb_context(registry,catatan_kb,kb_tool_enabled=kb_tool_enabled,runtime_kb=runtime_kb)
 
     if allow_conversation:
         from vanna.core.enhancer import LlmContextEnhancer
@@ -1355,6 +1353,7 @@ async def jalankan_satu(
     previous_result: dict | None = None, current_question: str = "",
     runtime_kb: list[dict] | None = None,
     request_spec: dict | None = None,
+    timeout_seconds: float | None = None,
 ) -> dict:
     """Satu pertanyaan = satu Agent baru (paritas proses-per-pertanyaan)."""
     rekam: list[dict] = []
@@ -1417,7 +1416,7 @@ async def jalankan_satu(
                 if isi and not adalah_teks_hasil_tool(str(isi)):
                     teks.append(str(isi))
 
-        await asyncio.wait_for(jalankan(), timeout=TIMEOUT_DETIK)
+        await asyncio.wait_for(jalankan(), timeout=timeout_seconds if timeout_seconds is not None else TIMEOUT_DETIK)
         if timing.get("_provider_access_denied_code"):
             status = "PROVIDER_ACCESS_DENIED: HTTP " + str(
                 timing["_provider_access_denied_code"])
@@ -1425,7 +1424,7 @@ async def jalankan_satu(
             status = "PROVIDER_UNAVAILABLE: HTTP " + str(
                 timing["_provider_unavailable_code"])
     except asyncio.TimeoutError:
-        status = f"TIMEOUT >{TIMEOUT_DETIK}s"
+        status = f"TIMEOUT >{timeout_seconds if timeout_seconds is not None else TIMEOUT_DETIK}s"
     except Exception as e:
         status = f"ERROR: {type(e).__name__}: {str(e)[:200]}"
         kode_provider = kode_error_provider_transien(e)

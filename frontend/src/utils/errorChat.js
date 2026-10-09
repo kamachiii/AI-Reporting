@@ -69,7 +69,11 @@ export function pesanErrorChat(error) {
     }
     return 'AI belum dikonfigurasi — hubungi admin.';
   }
-  if (status === 504) return 'Query terlalu lama — persempit pertanyaan.';
+  if (status === 504) {
+    if (typeof detail === 'string' && (detail.startsWith('Permintaan melebihi batas waktu keseluruhan')
+        || detail === 'Permintaan melewati batas waktu chat. Koneksi dihentikan.')) return detail;
+    return 'Query terlalu lama — persempit pertanyaan.';
+  }
   if (status === 429) {
     return typeof detail === 'string' ? detail : 'Terlalu sering, tunggu sebentar.';
   }

@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from app.core.config import settings
 
 from app.services.chat_pipeline import (
     resolve_tenant,
@@ -6982,7 +6983,9 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
         'question':question,'query_context':request_spec['resolved_question'],
         'request_context':request_spec,
         'ringkasan':'Permintaan ini belum berhasil diproses karena kegagalan teknis. Cakupan pertanyaan Anda tetap tersimpan.',
-        'error_kind':'verifier' if isinstance(exc,SqlGuardError) else 'provider',
+        'error_kind':('timeout' if isinstance(exc,TimeoutError) else
+                      'cancelled' if isinstance(exc,asyncio.CancelledError) or getattr(exc,'status_code',None)==499 else
+                      'verifier' if isinstance(exc,SqlGuardError) else 'provider'),
     }
     await simpan_pesan(core_pool,owned_id,'user',question)
     await simpan_pesan(core_pool,owned_id,'assistant',json.dumps(error,ensure_ascii=False,default=str))
@@ -7075,6 +7078,8 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                              tab_ids=[t['id'] for t in prior_result['tabs']])
         runtime_kb = runtime_kb_items(schema, merged_kb, full_schema=full_schema,
                                       forbidden=kb_forbidden)
+        from app.services.chat_deadline import track_request_context
+        track_request_context(request_spec)
         rencana_fanout = _fanout_analitik_3s(intent_question)
         jenis_fanout = "3s" if rencana_fanout else None
         if not rencana_fanout:
@@ -7158,7 +7163,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             cfg_pool, domain["prompt"], idx, schema,
                             tenant_pool=pool_tenant, ai_config=ai_config,
                             principal=principal, kb_forbidden=kb_forbidden,
-                            kb_tool_enabled=False,
+                            kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds,
                             sql_contract=domain.get("_sql_contract"),
                             intent_question=(domain.get("_shape_question")
                                              or domain.get("focus") or question),
@@ -7404,7 +7409,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
                     principal=principal, kb_forbidden=kb_forbidden,
                     intent_question=intent_question,
-                    kb_tool_enabled=False, allow_conversation=True,
+                    kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
                     previous_result=prior_result, current_question=question,
                     runtime_kb=runtime_kb,
                     request_spec=request_spec,

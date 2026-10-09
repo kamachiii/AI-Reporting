@@ -79,3 +79,8 @@ test('provider 403 meminta admin memeriksa akses tanpa menyuruh user mengubah pr
   assert.doesNotMatch(teks, /ubah kalimat|ubah prompt/i);
   assert.equal(kategoriErrorChat(err), 'provider');
 });
+test('whole-request deadline keeps its reason distinct from SQL timeout',()=>{
+  const detail='Permintaan melebihi batas waktu keseluruhan (300 detik). Proses dihentikan.';
+  assert.equal(pesanErrorChat({response:{status:504,data:{detail}}}),detail);
+  assert.doesNotMatch(pesanErrorChat({response:{status:504,data:{detail}}}),/persempit/);
+});

@@ -18,6 +18,7 @@ guard sama (role + allowed_branches), baris wajib milik tenant cabang itu
 (status tidak pernah diturunkan; pelanggaran -> 409). Return {ok, status}.
 """
 import asyncio
+import anyio
 import json
 import logging
 import time
@@ -27,7 +28,7 @@ import re
 from typing import Optional
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -44,6 +45,8 @@ from app.services.sql_composer import SqlComposerError
 from app.services.sql_guard import SqlGuardError
 from app.services.conversation_intent import VannaOutputError
 from app.services.tenant_pool import TenantPoolError, get_tenant_pool_manager
+from app.services.chat_deadline import (
+    ChatRequestTimeout, ChatClientDisconnected, run_chat_operation, request_state)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
@@ -268,8 +271,7 @@ def _public_message_content(role: str, content: str, user: dict) -> str:
     return json.dumps(_mask_sql_if_needed(data, user), ensure_ascii=False)
 
 
-@router.post("/query")
-async def chat_query(payload: ChatQueryRequest,
+async def _chat_query_impl(payload: ChatQueryRequest,
                      user: dict = Depends(require_user_role)):
     """Satu pertanyaan -> jawaban tabel + SQL + level keyakinan."""
     cek_rate_limit(user["user_id"])
@@ -357,6 +359,46 @@ async def chat_query(payload: ChatQueryRequest,
     except Exception as e:
         logger.error("chat_query error: %s", e)
         return _failure_response(e,500,"Terjadi kesalahan internal.")
+
+
+async def _with_chat_budget(operation, core_pool, payload, user, request=None):
+    state={};token=request_state.set(state);started=time.perf_counter()
+    try:
+        return await run_chat_operation(operation,timeout_seconds=settings.chat_request_timeout_seconds,request=request)
+    except (ChatRequestTimeout, ChatClientDisconnected, asyncio.CancelledError) as error:
+        spec=state.get('request_context')
+        if spec:
+            from app.services.vanna_engine import _simpan_konteks_gagal_vanna
+            await _simpan_konteks_gagal_vanna(core_pool,payload.conversation_id,payload.question,spec,error,
+                user=user,branch_code=payload.branch_code)
+        from app.services.chat_pipeline import tulis_audit
+        await tulis_audit(core_pool,user_id=user['user_id'],branch_code=payload.branch_code,
+            prompt_text=payload.question,generated_sql=None,status='error',
+            error_message='chat_request_timeout' if isinstance(error,ChatRequestTimeout) else 'chat_request_cancelled',
+            execution_time_ms=round((time.perf_counter()-started)*1000),
+            ai_json_filter={'mode':'chat_request_budget','category':'request_timeout' if isinstance(error,ChatRequestTimeout) else 'request_cancelled',
+                            'request_context':spec,'timeout_seconds':settings.chat_request_timeout_seconds})
+        raise
+    finally:
+        request_state.reset(token)
+
+
+@router.get('/runtime-config')
+async def chat_runtime_config(user: dict = Depends(require_user_role)):
+    """Public timing contract for the authenticated chat client, no secrets."""
+    return {'request_timeout_seconds':settings.chat_request_timeout_seconds,
+            'client_timeout_seconds':settings.chat_request_timeout_seconds+30}
+
+
+@router.post('/query')
+async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user_role),request: Request = None):
+    if payload.branch_code not in (user.get('allowed_branches') or []):
+        raise HTTPException(403,detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
+    core_pool=await get_core_pool()
+    try:
+        return await _with_chat_budget(_chat_query_impl(payload,user),core_pool,payload,user,request)
+    except ChatRequestTimeout as error:
+        return _failure_response(error,504,str(error))
 
 
 @router.get("/conversations")
@@ -918,7 +960,7 @@ def _bingkai_sse(data: dict) -> str:
 
 @router.post("/query-stream")
 async def chat_query_stream(payload: ChatQueryRequest,
-                            user: dict = Depends(require_user_role)):
+                            user: dict = Depends(require_user_role), request: Request = None):
     """Varian streaming SSE dari /chat/query (UX: napas progresif).
 
     Event: {"jenis":"status",...} adaptif jalur, {"jenis":"tab",...} per
@@ -943,7 +985,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
         async def lapor(event: dict):
             await antrean.put(event)
 
-        async def jalankan():
+        async def jalankan_impl():
             try:
                 if payload.mode == "vanna":
                     from app.services.vanna_engine import jalankan_mode_vanna
@@ -1022,6 +1064,14 @@ async def chat_query_stream(payload: ChatQueryRequest,
                 logger.exception("query-stream error: %s", e)
                 await antrean.put({"jenis": "galat", "status": 500,
                                    "detail": "Internal server error","conversation_id":getattr(e,'conversation_id',None)})
+
+        async def jalankan():
+            try:
+                # StreamingResponse owns the ASGI disconnect listener.
+                await _with_chat_budget(jalankan_impl(),core_pool,payload,user)
+            except ChatRequestTimeout as error:
+                await antrean.put({'jenis':'galat','status':504,'detail':str(error),
+                                   'conversation_id':getattr(error,'conversation_id',None)})
             finally:
                 await antrean.put(None)
 
@@ -1033,8 +1083,13 @@ async def chat_query_stream(payload: ChatQueryRequest,
                     break
                 yield _bingkai_sse(event)
         finally:
-            if not tugas.done():
-                tugas.cancel()
+            # StreamingResponse cancels its AnyIO scope on disconnect. Shield
+            # this await so repeated cancellation cannot interrupt the worker's
+            # async cleanup and cancellation audit after task.cancel().
+            with anyio.CancelScope(shield=True):
+                if not tugas.done():
+                    tugas.cancel()
+                await asyncio.gather(tugas,return_exceptions=True)
 
     return StreamingResponse(aliran(), media_type="text/event-stream")
 

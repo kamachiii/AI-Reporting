@@ -226,7 +226,7 @@ def test_pesan_campuran_utuh_diserahkan_ke_vanna(monkeypatch):
     assert call.args[1] == question
     assert call.kwargs["intent_question"] == question
     assert call.kwargs["allow_conversation"] is True
-    assert call.kwargs["kb_tool_enabled"] is False
+    assert call.kwargs["kb_tool_enabled"] is True
     assert vanna_engine.tulis_audit.await_args.kwargs["ai_json_filter"]["category"] == "generation_error"
 
 

@@ -5879,3 +5879,78 @@ Artefak output, respons data, screenshot, Playwright, environment dan worktree
 agent tetap lokal dan di-ignore. Kode, regresi dan dokumentasi yang relevan
 masuk checkpoint, termasuk konsolidasi environment §3cg. Tidak ada push atau
 perubahan master. Log baseline berada di output/timeline-baseline-*.log.
+Checkpoint tersimpan sebagai `aca65ddcc87c2b5e6e2c43925abc16e1abea1f4b`.
+
+## 3ci. Selaraskan timeout chat dan flag tool KB (2026-10-09)
+
+Branch `feat/vanna-poc`. CI ditunda, provider/model web dan izin KB/role tidak
+diubah. Pengujian data hanya TST_01 lokal, tanpa akses production atau push.
+
+### Akar masalah dan perubahan
+
+- Budget REST, SSE, client dan SDK sebelumnya tidak memiliki satu kontrak
+  konfigurasi. `CHAT_REQUEST_TIMEOUT_SECONDS` sekarang default **300 detik**,
+  valid 1–600 detik, mencakup antrean, KB, provider dan seluruh tab. Konfigurasi
+  server mengalir ke SDK. `GET /chat/runtime-config` dengan autentikasi user
+  memberi budget server dan tambahan client 30 detik (**330 detik** bawaan).
+  Ini terpisah dari PostgreSQL statement_timeout, yang tidak dinaikkan.
+- `chat_deadline.py` membatalkan pekerjaan lalu menunggu cleanup. REST membaca
+  pesan ASGI disconnect setelah body dikonsumsi FastAPI; polling
+  `is_disconnected()` terbukti dapat menelan cancellation melalui CancelScope
+  middleware. Regresi memastikan listener selesai saat hasil cepat tersedia.
+- SSE memakai listener disconnect milik StreamingResponse. Uji socket nyata
+  menemukan cancellation kedua memotong await cleanup worker. Await penutupan
+  kini dilindungi AnyIO CancelScope sehingga cleanup, penyimpanan konteks gagal
+  dan audit pembatalan selesai. Regresi ASGI menggunakan middleware asli.
+- Timeout keseluruhan menghasilkan 504 dengan alasan yang tepat. Request context
+  yang sudah teresolusi dipertahankan untuk kegagalan dan audit. Terminal SSE
+  dikirim setelah runner selesai, sehingga frame galat tidak hilang di belakang
+  sentinel penutup. Abort saat pindah cabang/unmount diteruskan ke transport.
+- Client tidak otomatis menjalankan ulang REST setelah network/stream putus
+  atau timeout. Fallback hanya ketika endpoint SSE tidak didukung (404/405/501),
+  sebelum query diproses. Endpoint runtime yang belum ada (404) memakai budget
+  bawaan untuk kompatibilitas; kegagalan autentikasi tidak disamarkan.
+- `kb_tool_enabled=False` sebelumnya masih mendaftarkan tool jika runtime KB
+  tersedia. Flag sekarang benar-benar mengatur pendaftaran tool; enrichment
+  prompt tetap independen. Platform mengirim **True** secara eksplisit,
+  mempertahankan perilaku tool yang memang sudah aktif sebelumnya. Tidak
+  mempersempit/memperluas akses tenant/role atau menambah tool/planner baru.
+
+### Berkas
+
+Backend: config dan .env.example, router chat, helper chat_deadline, vanna_engine,
+modul Agent bersama `poc_vanna/02d_generate_withkb_verifier.py`, serta regresi
+deadline/conversation/fanout. Frontend: api, chatRequestBudget, UserWorkspace,
+errorChat dan regresinya. AGENTS/arsip dipisahkan ke fase dokumentasi berikutnya.
+
+### Verifikasi dan bukti
+
+- Backend final: **1.623 passed**, exit 0. Compileall app poc_vanna exit 0.
+- Frontend: **72 passed**, exit 0. Lint/build exit 0; seluruh file frontend
+  fase ini 0 warning. 11 warning App/Admin lama dan bundle >500 kB tetap ada.
+- Regresi meliputi timeout REST/SSE, autentikasi konfigurasi, batas budget,
+  pembatalan caller/disconnect, konteks/audit, flag True/False dengan runtime KB,
+  abort client dan tidak mengirim ulang query setelah timeout.
+- Socket lokal dengan backend/middleware nyata dan AI/core mock: **cleanup=1,
+  context_saved=1, cancellation_audit=1** setelah SSE diputus. Tidak memanggil AI
+  atau database tenant pada probe ini. Kegagalan cleanup direproduksi sebelum fix.
+- HTTP runtime platform aktif mengembalikan budget **300/330**. Browser aktual
+  TST_01 memakai empat langkah: pembelian 2024/2025 -> top 10 jumlah per model
+  -> OTHER -> penjelasan total, ditambah refresh sesi baru/riwayat dan unduh Excel.
+  Hasil dan workbook **21 kelompok** cocok dengan query sumber baca-saja baru
+  melalui tenant_pool: 2024 = 947 transaksi/Rp225.713.358.000, 2025 = 338
+  transaksi/Rp72.960.660.080. Setiap kelompok model/tahun dicocokkan.
+- Bukti lokal: output/deadline-backend-final.log, deadline-compile.log,
+  deadline-frontend-full.log, deadline-{changed-lint,lint-full,build}.log,
+  deadline-browser-result.json, deadline-source-check.json, deadline-browser.xlsx,
+  playwright/deadline-browser-graph.png dan check_socket_disconnect.py.
+
+### Batas bukti
+
+Timeout memakai budget singkat pada regresi, bukan menunggu provider nyata 300
+detik. Probe disconnect memakai AI/core mock, sehingga tidak membuktikan refund
+token provider atau cancellation seluruh driver eksternal. Satu putaran browser
+baru dijalankan pada fase ini; dua putaran fase sebelumnya bukan dua putaran baru.
+Fix shield final diuji dengan regresi ASGI/socket dan suite backend ulang, tanpa
+mengulang panggilan data browser yang jalur suksesnya tidak berubah. Tidak ada
+benchmark kecepatan baru, klaim seluruh bahasa bebas benar, atau kesiapan production.

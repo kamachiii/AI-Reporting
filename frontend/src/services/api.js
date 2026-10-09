@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { DEFAULT_CHAT_BUDGET, withChatBudget } from '../utils/chatRequestBudget';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
@@ -8,6 +9,16 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+async function loadChatBudget(signal) {
+  try {
+    return (await apiClient.get('/chat/runtime-config',{timeout:5000,signal})).data;
+  } catch(error) {
+    // Compatibility with an older backend without this optional endpoint.
+    if(error.response?.status===404)return DEFAULT_CHAT_BUDGET;
+    throw error;
+  }
+}
 
 // Interceptor untuk menyisipkan token JWT ke setiap request
 apiClient.interceptors.request.use((config) => {
@@ -254,15 +265,13 @@ export const api = {
   //           truncated, duration_ms, memory_id}
   // memory_id hanya terisi untuk jawaban baru (SQL memory pending) —
   // dipakai tombol feedback "Jawaban benar/salah".
-  askAssistant: async (branchCode, question, conversationId = null, mode = 'auto') => {
-    // Timeout 180 dtk (3 menit): mengakomodasi model penalaran / thinking AI
+  askAssistant: async (branchCode, question, conversationId = null, mode = 'auto', signal = undefined) => {
     const payload = { branch_code: branchCode, question, mode: (typeof mode === 'string' && mode) ? mode : 'auto' };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
-    const response = await apiClient.post('/chat/query',
-      payload, { timeout: 180000 });
-    return response.data;
+    return withChatBudget(loadChatBudget,async (requestSignal,timeoutMs)=>
+      (await apiClient.post('/chat/query',payload,{timeout:timeoutMs,signal:requestSignal})).data,{signal});
   },
   getConversations: async (branchCode) => {
     const response = await apiClient.get('/chat/conversations', {
@@ -273,13 +282,14 @@ export const api = {
   // Streaming SSE: status progres + jawaban akhir. Event galat dilempar
   // sebagai error berbentuk axios ({response:{status, data:{detail}}})
   // agar pesanErrorChat di UserWorkspace bisa dipakai ulang.
-  // Gagal stream non-galat (network/terputus) -> throw biasa (fallback).
-  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, mode = 'auto' }) => {
+  // Retry as REST only if the backend explicitly does not support SSE.
+  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, mode = 'auto', signal }) => {
     const token = localStorage.getItem('access_token');
     const payload = { branch_code: branchCode, question, mode: (typeof mode === 'string' && mode) ? mode : 'auto' };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
+    return withChatBudget(loadChatBudget,async (requestSignal)=>{
     const resp = await fetch(`${API_BASE_URL}/chat/query-stream`, {
       method: 'POST',
       headers: {
@@ -287,15 +297,18 @@ export const api = {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(payload),
+      signal: requestSignal,
     });
     if (!resp.ok || !resp.body) {
-      throw new Error(`stream HTTP ${resp.status}`);
+      const error = { response: { status: resp.status, data: { detail: `stream HTTP ${resp.status}` } },
+        safeFallback: [404,405,501].includes(resp.status) };
+      throw error;
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buf = '';
     let final = null;
-    for (;;) {
+    try { for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       buf += decoder.decode(value, { stream: true });
@@ -313,9 +326,10 @@ export const api = {
           onEvent(ev);
         }
       }
-    }
+    } } finally { await reader.cancel().catch(()=>{}); }
     if (!final) throw new Error('stream berakhir tanpa jawaban akhir');
     return final;
+    },{signal});
   },
    getConversationMessages: async (conversationId, beforeId = null) => {
       const response = await apiClient.get(`/chat/conversations/${conversationId}`, { params: beforeId ? {before_id:beforeId} : {} });

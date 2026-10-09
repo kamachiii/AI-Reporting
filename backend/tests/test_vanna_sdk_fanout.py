@@ -641,7 +641,7 @@ def test_fanout_vanna_memecah_perbandingan_ke_dua_tab_terverifikasi(monkeypatch)
     assert result["is_comparison"] is True
     assert not result.get("is_partial", False)
     assert [t["id"] for t in result["tabs"]] == ["sub_servis", "sub_mobil"]
-    assert all(c.kwargs["kb_tool_enabled"] is False
+    assert all(c.kwargs["kb_tool_enabled"] is True
                for c in agent.jalankan_satu.await_args_list)
     assert all(c.kwargs["skip_final_after_verified_sql"] is True
                for c in agent.jalankan_satu.await_args_list)
@@ -1168,7 +1168,7 @@ def test_fanout_mempertahankan_tab_kosong_yang_sqlnya_sah(monkeypatch):
     assert not response.get("is_partial")
 
 
-def test_vanna_fanout_mempertahankan_enhancer_tanpa_kb_tool_roundtrip(monkeypatch):
+def test_vanna_fanout_mempertahankan_enhancer_dan_tool_kb_eksplisit(monkeypatch):
     def hasil(_cfg, prompt, idx, _schema, **_kwargs):
         columns = [
             ["bulan", "unit_terjual", "total_omzet"],
@@ -1193,7 +1193,7 @@ def test_vanna_fanout_mempertahankan_enhancer_tanpa_kb_tool_roundtrip(monkeypatc
 
     assert result["metode"] == "vanna_sdk_fanout_3s"
     assert [tab["id"] for tab in result["tabs"]] == ["unit", "service", "part"]
-    assert all(call.kwargs["kb_tool_enabled"] is False
+    assert all(call.kwargs["kb_tool_enabled"] is True
                for call in agent.jalankan_satu.await_args_list)
 
 

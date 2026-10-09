@@ -3,6 +3,7 @@ import sys
 import logging
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
+from pydantic import Field
 
 load_dotenv()
 
@@ -41,6 +42,10 @@ class Settings(BaseSettings):
 
     # Timeout Provider AI (detik)
     llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60.0"))
+    # Whole chat budget includes queue, KB, provider and all fanout tabs.
+    # Max 600 seconds prevents indefinite work. SQL timeout is separate.
+    chat_request_timeout_seconds: float = Field(
+        default=float(os.getenv('CHAT_REQUEST_TIMEOUT_SECONDS','300')),ge=1,le=600)
 
     # Tenant Pool Manager (LRU Cache Pool DB Tenant)
     tenant_max_pools: int = int(os.getenv("TENANT_MAX_POOLS", "8"))
