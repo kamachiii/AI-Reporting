@@ -12,6 +12,8 @@ import os
 import sys
 
 import pytest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 # Pastikan package app bisa diimport dari root backend/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,6 +29,28 @@ def isolated_vanna_runtime_defaults(monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings,'vanna_native_context_enabled',False)
     monkeypatch.setattr(settings,'vanna_answer_checks_enabled',True)
+
+
+@pytest.fixture(autouse=True)
+def no_database_network_in_unit_tests(monkeypatch, request):
+    """A missing fake must fail instead of using the developer's real DB."""
+    if request.node.get_closest_marker('integration'):
+        return
+    import asyncpg
+
+    async def unexpected_connection(*args, **kwargs):
+        raise AssertionError('Unit test attempted a real PostgreSQL connection; inject a fake pool or mark a genuine integration test.')
+
+    monkeypatch.setattr(asyncpg, 'connect', unexpected_connection)
+    monkeypatch.setattr(asyncpg, 'create_pool', unexpected_connection)
+
+
+@pytest.fixture
+def mock_admin_audit_pool(monkeypatch):
+    """Keep the audit decorator active, but use a separate in-memory pool."""
+    pool = SimpleNamespace(execute=AsyncMock(return_value='INSERT 0 1'))
+    monkeypatch.setattr('app.services.admin_audit.get_core_pool', AsyncMock(return_value=pool))
+    return pool
 
 
 # ---------------------------------------------------------------------------

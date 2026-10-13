@@ -70,7 +70,8 @@ async def test_latih_pertanyaan_sql_mock():
         assert res["branch_code"] == "TST_01"
 
 
-def test_chat_explain_endpoint():
+def test_chat_explain_endpoint(monkeypatch):
+    monkeypatch.setattr('app.routers.chat.get_core_pool', AsyncMock(return_value=object()))
     from fastapi.testclient import TestClient
     from app.main import app
     from app.core.security import require_user_role
@@ -96,7 +97,8 @@ def test_chat_explain_endpoint():
         app.dependency_overrides.pop(require_user_role, None)
 
 
-def test_admin_vanna_train_endpoint():
+def test_admin_vanna_train_endpoint(mock_admin_audit_pool, monkeypatch):
+    monkeypatch.setattr('app.routers.admin.vanna_training.get_core_pool', AsyncMock(return_value=object()))
     from fastapi.testclient import TestClient
     from app.main import app
     from app.core.security import require_admin_role

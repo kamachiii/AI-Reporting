@@ -725,6 +725,7 @@ def require_user_role_override():
 # ===========================================================================
 # Migration 008 — idempotent (HANYA bila DB dev docker hidup)
 # ===========================================================================
+@pytest.mark.integration
 class TestMigrasi008:
     def test_init_db_dua_kali_kolom_chat_tier2_idempotent(self):
         """Jalankan init_db 2x lalu pastikan kolom chat_tier2 ada TEPAT 1.

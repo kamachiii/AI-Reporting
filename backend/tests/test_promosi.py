@@ -130,6 +130,7 @@ def client_admin(monkeypatch):
         return pool
 
     monkeypatch.setattr(prom_router, "get_core_pool", _pool)
+    monkeypatch.setattr('app.services.admin_audit.get_core_pool', _pool)
     app.dependency_overrides[require_admin_role] = lambda: {
         "user_id": 1, "username": "admin", "role": "admin"}
     client = TestClient(app)

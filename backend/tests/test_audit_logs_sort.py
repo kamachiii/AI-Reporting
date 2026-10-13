@@ -5,9 +5,13 @@ from app.main import app
 from app.core.security import require_admin_role
 
 
-def test_get_audit_logs_invalid_sort_by():
+def test_get_audit_logs_invalid_sort_by(monkeypatch):
     """Memastikan sort_by di luar whitelist ditolak dengan 400 Bad Request."""
     app.dependency_overrides[require_admin_role] = lambda: {"role": "admin", "sub": "admin"}
+    mock_pool = MagicMock()
+    mock_pool.fetchval = AsyncMock(return_value=0)
+    mock_pool.fetch = AsyncMock(return_value=[])
+    monkeypatch.setattr('app.routers.admin.audit_logs.get_core_pool', AsyncMock(return_value=mock_pool))
     try:
         client = TestClient(app)
         res = client.get("/admin/audit-logs?sort_by=invalid_column&sort_dir=asc")

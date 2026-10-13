@@ -203,7 +203,11 @@ def test_generate_excel_netralisasi_formula_di_sel():
     assert all(isinstance(v, str) and not v[:1] in ("=", "+", "-", "@") for v in vals)
 
 
-def test_endpoint_export_excel():
+def test_endpoint_export_excel(monkeypatch):
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    pool = SimpleNamespace(fetchrow=AsyncMock(return_value=None))
+    monkeypatch.setattr('app.routers.chat.get_core_pool', AsyncMock(return_value=pool))
     from fastapi.testclient import TestClient
     from app.main import app
     from app.core.security import require_user_role
@@ -303,7 +307,11 @@ def test_generate_excel_multi_tab():
     assert "Suku Cadang" in sheet_names
 
 
-def test_endpoint_export_excel_multi_tab():
+def test_endpoint_export_excel_multi_tab(monkeypatch):
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    pool = SimpleNamespace(fetchrow=AsyncMock(return_value=None))
+    monkeypatch.setattr('app.routers.chat.get_core_pool', AsyncMock(return_value=pool))
     from fastapi.testclient import TestClient
     from app.main import app
     from app.core.security import require_user_role

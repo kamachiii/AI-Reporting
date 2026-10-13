@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.security import require_admin_role
+import pytest
+
+pytestmark = pytest.mark.usefixtures('mock_admin_audit_pool')
 
 
 def test_get_ai_metrics_overview():

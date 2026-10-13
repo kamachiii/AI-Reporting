@@ -17,6 +17,8 @@ Fix (dua lapis):
    tenant sebelum menyimpan apa pun (fail-closed).
 """
 import pytest
+from unittest.mock import AsyncMock
+pytestmark = pytest.mark.usefixtures('mock_admin_audit_pool')
 from fastapi.testclient import TestClient
 
 import app.routers.chat as chat_router
@@ -251,9 +253,11 @@ def test_train_admin_sql_berbahaya_422(monkeypatch):
     assert pool.inserts == [], "admin pun tidak boleh menyimpan DDL"
 
 
-def test_train_admin_pg_shadow_422(client_admin_none=None):
+def test_train_admin_pg_shadow_422(monkeypatch):
     """Admin + pg_shadow -> 422 gate whitelist."""
     client = _admin_client()
+    pool = _PoolLatih()
+    monkeypatch.setattr('app.routers.chat.get_core_pool', AsyncMock(return_value=pool))
     resp = client.post("/chat/train", json={
         "branch_code": "TST_01", "question": "probe",
         "sql": "SELECT usename, passwd FROM pg_shadow"})

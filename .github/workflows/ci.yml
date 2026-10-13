@@ -62,7 +62,7 @@ jobs:
           python -c "from cryptography.fernet import Fernet; print('FERNET_KEY='+Fernet.generate_key().decode())" >> .env
 
       - name: Compile all Python files
-        run: python -m compileall -q app init_db.py
+        run: python -m compileall -q app poc_vanna init_db.py
 
       - name: Import app (catches undefined refs & bad config)
         run: python -c "from app.main import app; print('routes:', len(app.routes))"
@@ -76,4 +76,6 @@ jobs:
         run: python -c "import importlib, pkgutil, app; mods=[m.name for m in pkgutil.walk_packages(app.__path__, 'app.')]; [importlib.import_module(m) for m in mods]; print('imported', len(mods), 'app modules OK')"
 
       - name: Unit tests (pytest, tanpa DB)
-        run: python -m pytest tests/ -q
+        # Integration tests require a core/tenant fixture, absent in this job.
+        # Unit tests fail if an unmocked connection is attempted.
+        run: python -m pytest tests/ -q -m "not integration"

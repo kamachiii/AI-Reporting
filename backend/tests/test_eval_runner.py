@@ -815,6 +815,7 @@ class TestEndpointEvalRun:
 # ===========================================================================
 # Migration 009/010 — idempotent (HANYA bila DB dev docker hidup)
 # ===========================================================================
+@pytest.mark.integration
 class TestMigrasi009010:
     def test_init_db_dua_kali_tabel_eval_idempotent(self):
         """Jalankan init_db 2x lalu pastikan tabel eval muncul TEPAT 1."""
