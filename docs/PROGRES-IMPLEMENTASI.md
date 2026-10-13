@@ -7599,3 +7599,61 @@ Publikasi ini mencatat keputusan versi utama, bukan menutup masalah tersisa:
 akun DB lokal superuser, definisi bisnis, narasi/perbandingan hasil lama,
 timeout yang belum terukur lengkap, dan cakupan pengujian terbatas tetap
 tercantum pada §3cx serta paket demo. Tidak mengklaim siap production.
+
+## 3cz. Perbaikan isolasi unit test dan portabilitas CI (2026-10-13)
+
+Pengguna melaporkan kegagalan CI setelah push. Run GitHub **38336128906** pada
+`da2e719` diverifikasi: frontend sukses, backend gagal pada pytest. Log pengguna
+mencatat 23 failed, 1919 passed dan 5 skipped. Warning SDK `utcnow()` bukan
+penyebab kegagalan job.
+
+### Akar masalah dan reproduksi
+
+- Tes API memakai fake pool pada router tetapi belum memock pool dekorator
+  `admin_audit`. Tes quota, KB global, promosi dan training akhirnya mencoba
+  PostgreSQL nyata pada localhost:5433. Tes chat-error, explain dan export juga
+  belum mencakup dependency pool chat. Database lokal yang hidup membuat
+  kekurangan isolasi ini terlewat pada pemeriksaan sebelum push.
+- Reproduksi dengan CORE_DB_PORT=65534 **hanya pada proses pytest** menghasilkan
+  22 kegagalan yang sama (73 passed). Trace menunjukkan audit decorator pada
+  `admin_audit.py:71` dan pengambilan pool pada router chat. Tidak mematikan DB,
+  mengubah .env/server, atau menyentuh production untuk reproduksi.
+- Kegagalan ke-23 di Linux berasal dari path laptop absolut dalam
+  `test_role_scope_validation.py`; kini path sumber dihitung dari `__file__`.
+
+### Perubahan
+
+- Mock dependency audit/chat dilengkapi pada modul tes terkait. Audit decorator
+  tetap dipanggil dan dicatat oleh fake pool; assertion akses terlarang, status
+  error, isi Excel dan SQL berbahaya tetap dijalankan.
+- Fixture unit autouse menolak koneksi melalui `asyncpg.connect/create_pool`.
+  Tes boleh memasang connector fake eksplisit. Ini mencegah unit kembali
+  bergantung pada database laptop tanpa diketahui. Empat regresi baru membuktikan
+  kedua connector ditolak sebelum jaringan dan audit success/error tetap tercatat.
+- Dua tes migrasi diberi marker integration yang sebelumnya belum ada. Job CI
+  tanpa DB menjalankan `-m "not integration"`. Empat tes integrasi tetap berada
+  dalam suite penuh: migrasi 008, migrasi 009/010, isolasi sesi core, dan sumber
+  omzet servis tenant TST_01. Fixture database untuk job integrasi Linux/GitHub
+  tersendiri belum disediakan; cakupan ini tidak diklaim diuji di runner CI.
+- Compile CI mencakup `poc_vanna` bersama `app/init_db.py`. Kode aplikasi,
+  verifier, otorisasi, provider dan konfigurasi runtime tidak diubah oleh fix ini.
+
+### Bukti sesudah perubahan terakhir, sebelum push perbaikan
+
+- Tes terkait tanpa DB: **109 passed**, exit 0.
+- Seluruh unit tanpa DB: **1947 passed, 4 deselected, 581 warning**, exit 0,
+  83,64 detik. Selector tidak mengeluarkan tes gagal: empat yang dikeluarkan
+  memang memerlukan database nyata dan diuji pada suite penuh lokal.
+- Suite penuh lokal: **1951 passed, 581 warning**, exit 0, 109,16 detik.
+  `compileall app poc_vanna` exit 0.
+- Frontend: **94 passed**, lint/build exit 0; build 3,20 detik. Sebelas warning
+  lint lama dan warning ukuran bundle masih ada.
+- Log: `output/ci-isolation-before-20261013.log`,
+  `ci-targeted-after-final-20261013.log`, `ci-unit-no-db-final-20261013.log`,
+  `ci-fix-full-backend-20261013.log`, dan `ci-integration-selection-20261013.log`.
+  Metadata run GitHub awal tersimpan di `output/ci-failed-run-20261013.json`.
+
+Perbaikan dipublikasikan ke master sesuai izin commit/push pengguna. Hasil
+runner GitHub pada commit perbaikan diperiksa setelah push dan diserahkan
+dengan tautan run; bukti lokal di atas tidak dianggap kelulusan runner Linux.
+Tidak melakukan deployment atau perubahan database production.
