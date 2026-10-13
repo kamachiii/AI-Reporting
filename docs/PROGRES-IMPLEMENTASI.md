@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-10-09 (§3ch–3cj: checkpoint working tree, penyelarasan timeout REST/SSE/tool KB dan panduan Vanna. Final 1.623 backend dan 72 frontend passed, compile/lint/build exit 0, probe disconnect dan browser/Excel lokal berhasil. `.claude` diarsipkan keluar repo, bukan dihapus permanen. Bukti §3cf berlaku pada pengujian fase itu; riwayat §3cd tetap 71/84. Tidak mengubah master, CI, atau mengakses production. Tidak ada push).
+> Terakhir diperbarui: 2026-10-09 (§3cm: konteks native, penanganan ambiguitas dan KB diterapkan; resolver CTE/alias, cohort ranking dan wildcard tabel fisik diperbaiki dengan regresi. Lihat hasil tes dan E2E terbaru di bawah. Tidak ada commit; master dan production tidak diubah).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -6010,3 +6010,1592 @@ Suite terakhir §3ci: 1.623 backend/72 frontend passed, compile/lint/build exit 
 Pre-commit ESLint commit runtime bersih. Diff check bersih; `.env`, output,
 environment dan arsip/worktree tidak di-stage. Master tetap
 `331a0d9e9150033e87ef5509aaf1f11345bf64de`. CI tidak diubah.
+
+## 3ck. Penonaktifan sementara pemeriksa makna dan riset konteks native (2026-10-09)
+
+Pengguna meminta pemeriksaan SQL yang bermasalah dinonaktifkan dulu dan solusi
+akar ditinjau kembali. Branch feat/vanna-poc, HEAD 9c3f2dc, tanpa commit baru,
+perubahan master/CI, akses atau perubahan production. AI tetap konfigurasi web.
+
+### Perubahan yang diterapkan
+
+- `VANNA_ANSWER_CHECKS_ENABLED` default kode true; `.env` lokal false. Switch
+  diteruskan ke SDK single/fanout, menonaktifkan blokir ambiguity/shape/source/
+  kontrak khusus, diagnosis scope, completeness dan penyembunyian hasil dimensi
+  dari checker tersebut. Checker tidak memaksa SQL repair/klarifikasi ulang.
+- Security verifier #1–#5 termasuk EXPLAIN serta runner #6 read-only/timeout/
+  cap tetap aktif. Platform menolak global POC_VERIFIER=0; kepemilikan tab
+  diagnosis dan pemeriksaan angka penjelasan tetap aktif.
+- Runtime endpoint terautentikasi menampilkan answer_checks_enabled dan
+  sql_security_checks_enabled. Audit single/fanout mencatat mode pemeriksaan
+  jawaban. Confidence mode off diturunkan ke C, tanpa klaim ketepatan terverifikasi.
+- Backend config/router/engine, modul SDK bersama, tool diagnosis sebelumnya,
+  .env.example, regresi switch/runtime, AGENTS dan rencana diperbarui. Frontend,
+  model/provider, SQL Memory otomatis, batas SQL serta kebijakan izin tidak berubah.
+
+### Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Backend suite penuh setelah perubahan terakhir | **1.631 passed**, exit 0, 431 warning dependency |
+| Regresi switch + previous result + SDK fanout | 107 passed, exit 0 |
+| Compileall app poc_vanna | Exit 0 |
+| Frontend tests | **72 passed**, exit 0 |
+| Frontend lint/build | Exit 0, 11 warning App/Admin lama dan ukuran bundle tetap ada |
+| HTTP runtime lokal | answer_checks_enabled=false, sql_security_checks_enabled=true, 300/330 detik |
+| Guard offline dalam mode off | DELETE, tabel terlarang, pg_sleep tetap ditolak sebelum EXPLAIN |
+| Native Vanna single/diagnosis mode off | Checker makna/completeness tidak dipanggil, security tetap dipanggil |
+
+Suite penuh memakai default enforce melalui environment proses test, terpisah
+dari environment aplikasi lokal off. Regresi baru secara eksplisit menguji off.
+Tidak mengendurkan assertion tes lama agar hasilnya tampak hijau.
+
+### E2E yang belum lulus ketepatan
+
+Tester01/TST_01 lokal, conversation 3670/audit 10865. Permintaan ranking jumlah
+unit 2024/2025 per model, top 10 terpisah tiap tahun dan OTHER. Provider Pak Jup,
+model deepseek/deepseek-v4.1-flash, satu panggilan AI, 18.740 token provider,
+tahap total 2,615 detik, 22 baris, HTTP 200. SQL memilih top 10 gabungan kedua
+tahun. Tahun 2024 cocok, 2025 memilih BR-V E CVT (2 unit) menggantikan All New
+Civic RS CVT (3 unit); OTHER 2025 menjadi 15 unit, acuan terpisah 14 unit.
+Total 952/350 tetap sama. **Menonaktifkan checker tidak menyelesaikan kesalahan
+interpretasi atau menjamin data benar.** Tidak menyatakan konteks/AI sudah diperbaiki.
+
+Bukti: output/answer-checks-off-e2e.json, answer-switch-e2e-source-match.json,
+answer-switch-backend-final.log, answer-switch-targeted-final.log,
+answer-switch-compile.log, answer-switch-frontend-tests.log,
+answer-switch-{lint,build}.log. Tidak menjalankan browser/Excel baru pada fase ini.
+
+### Solusi lanjutan yang belum diterapkan
+
+Riset dokumentasi resmi OpenAI/LangChain dan kode Vanna SDK terpasang membuktikan
+pola history/state dengan ID percakapan persisten. Vanna ConversationStore sudah
+tersedia, tetapi integrasi kini membuat store baru setiap pertanyaan dan replay
+teks ringkas. `docs/RENCANA-KONTEKS-NATIVE-VANNA.md` merancang adapter store ke
+core, transcript role/tool yang utuh, isolasi chat/user/tenant/domain, context
+budget, pilihan klarifikasi persisten dan pemisahan failed operation dari hasil.
+Tidak mengganti engine/provider atau menghidupkan SQL Memory replay.
+
+KB failure juga ditelusuri lebih jauh: probe loader global gagal mempertahankan
+denylist tenant, sedangkan exception pemrosesan entri rusak masuk fallback
+_sc_berperan yang mengosongkan seluruh KB/denylist. Probe bentuk entri di core
+lokal saat ini tidak menemukan content NULL atau metadata/kb_review bukan objek.
+Tidak ada bukti bahwa failure tersebut terjadi pada tester01. Rencana memisahkan
+policy dari retrieval KB, memvalidasi/mengarantina entri dan mengaudit health,
+tanpa mengganti konfigurasi akses. Bukti output/kb-failure-exact-path.json dan
+kb-current-shape-check.json. Perbaikan KB ini belum diterapkan.
+
+## 3cl. Pemeriksaan lanjut ranking, kategori penolakan dan penjelasan gagal (2026-10-09)
+
+Pemeriksaan lanjutan sesuai pertanyaan pengguna. Tidak ada perubahan kode
+aplikasi, commit, panggilan provider baru, akses tenant remote/production atau
+modifikasi database. Perubahan working tree fase §3ck tetap dipertahankan.
+Runtime diperiksa ulang: answer checks false, SQL security true, budget 300/330.
+
+- 120 audit terakhir tester01/TST_01 lokal (10865–9632, termasuk QA) diinventaris.
+  Audit yang mengandung gate intent 16, ambiguity 10, explain 3, profil 2 dan
+  kesalahan argumen tool 2. Kategori dapat overlap; ini bukan failure rate murni
+  penggunaan manual. Profil menolak RANK dan NullSafeNEQ/IS DISTINCT FROM,
+  yang merupakan konstruksi baca PostgreSQL sah. EXPLAIN menemukan SQL invalid
+  dan budget cost 134548 >100000; actual duration workload cost itu belum diukur.
+- Ranking audit 10865 ditelusuri: pilihan terpisah yang eksplisit tetap menjadi
+  cohort=null dalam request_context; query memilih top 10 dari SUM(unit)
+  gabungan kedua tahun. Per-model/OTHER 2025 salah, meski total tetap benar.
+  Native storage menyelesaikan persistence/isolation, sedangkan interpretasi
+  ranking/SQL single-turn tetap memerlukan penyelarasan tersendiri.
+- Probe setelah failure: "kenapa bisa error?"/"kenapa gagal?" terklasifikasi
+  penjelasan hasil, tetapi tidak ada evidence kegagalan yang memadai. "Coba lagi"
+  dan "masing masing" kehilangan kontrak. "Perbulan" mempertahankan tahun/domain
+  tetapi menghapus cohort setiap tahun. Ranking period_unit harus terpisah dari
+  output grain. Failure perlu rujukan audit, tahap, kode sebab aman dan status
+  eksekusi; penjelasan tidak menjalankan SQL bisnis baru atau mengarang penyebab.
+- Identitas SDK yang berubah per request juga dikonfirmasi pada ResolverSederhana.
+  Adapter store ke core harus memakai user ID stabil + conversation ID milik
+  user/branch, permission terkini, serta cleanup artefak per request. Mengganti
+  store tanpa memperbaiki identity tidak mengembalikan percakapan.
+- Rencana disempurnakan di docs/RENCANA-KONTEKS-NATIVE-VANNA.md §7, termasuk
+  lokasi core/pendamping state yang masih usulan, perluasan profil secara versioned,
+  ranking/OTHER, error explanation, isolasi, concurrency dan batas bukti.
+
+Bukti lokal: output/tester01-verifier-categories.json dan
+output/ranking-failure-context-probes.json serta dua skrip inspeksi/probe.
+Probe offline exit 0 dan diff check bersih. Suite penuh 1.631 backend/72 frontend
+di §3ck adalah pengujian fase sebelumnya; tidak diklaim dijalankan ulang untuk
+pemeriksaan dokumentasi ini. Seluruh implementasi store/ranking/failure/KB yang
+diusulkan di sini masih belum diterapkan.
+
+## 3cm. Perbaikan konteks, ambiguitas ranking dan resolver SQL (2026-10-09)
+
+Pekerjaan lanjutan pada working tree `feat/vanna-poc` tanpa commit. Pemeriksa
+makna tetap off di environment lokal sesuai arahan; verifier keamanan SQL,
+EXPLAIN, batas eksekusi dan kepemilikan tetap aktif. Provider/model tidak diganti.
+
+### Temuan baru dan akar penyebab
+
+- Audit live TST_01 menunjukkan pertanyaan `ambil 10 teratas` tidak selalu
+  meminta klarifikasi cohort. Parser jumlah sebelumnya menerima `top 10` atau
+  `10 tipe teratas`, tetapi melewatkan frasa `ambil 10 teratas`. Akibatnya model
+  kadang menebak cohort gabungan pada sesi baru, sementara sesi lain bertanya.
+- Ketika pemeriksaan awal ambiguitas dibekukan supaya model tidak bisa mengisi
+  pilihannya sendiri, balasan `masing masing` pada klarifikasi tertunda ikut
+  tertolak. Pilihan yang dijawab pengguna harus diizinkan melalui slot klarifikasi
+  milik percakapan itu; interpretasi AI di luar slot tersebut tetap tidak cukup.
+- SQL audit 11142 yang memakai enam CTE dengan `SELECT *` di CTE gabungan
+  ditolak sebagai kolom alias yang tidak ada. Resolver lama menyimpan nama CTE
+  global dan fallback `*` tidak menelusuri binding lexical tiap scope. Lima
+  upaya query ditolak di whitelist dan tidak ada SQL yang dieksekusi.
+- Pemeriksaan yang sama menemukan potensi bypass lain: CTE yang namanya sama
+  dengan tabel fisik dapat membuat pemeriksaan melewati denylist karena nama
+  global. Wildcard fisik juga dapat mengembalikan kolom yang dikeluarkan dari
+  skema efektif role. Keduanya kini memiliki regresi: CTE shadow tetap ditolak,
+  dan wildcard fisik diekspansi menjadi kolom skema efektif sebelum SQL final
+  diteruskan ke EXPLAIN/executor.
+
+### Perubahan kode
+
+- `backend/app/services/sql_guard.py`: resolver sqlglot scope mengikat setiap
+  referensi tabel ke sumber lexical yang benar; ekspansi `SELECT *` pada sumber
+  fisik mengikuti skema efektif; inferensi output star dan pemeriksaan arity
+  UNION memakai nama/kolom derived yang sudah diurai. Profil versioned V7–V9
+  mencatat pembukaan scope, DAG CTE ranking dangkal, dan kebijakan ekspansi star.
+  CTE plan maksimal tetap 8 tahap, kedalaman dependency khusus maksimal 5 hanya
+  untuk plan yang bercabang lalu digabung; rantai linear 6 tetap ditolak. Batas
+  AST 32, JOIN 6, UNION 3, EXPLAIN dan timeout tetap berlaku.
+- `backend/app/services/vanna_context.py`: parser `requested_count` kini mengenali
+  `ambil 10 teratas`, sehingga pilihan cohort lintas tahun menjadi klarifikasi.
+- `backend/poc_vanna/02d_generate_withkb_verifier.py` dan
+  `backend/app/services/vanna_request_state.py`: kebutuhan klarifikasi dihitung
+  dari kontrak awal sebelum interpretasi model. Model tidak bisa mengisi pilihan
+  ambigu sendiri; hanya jawaban atas klarifikasi yang tersimpan boleh melengkapi
+  slot itu. Perbaikan wiring meneruskan request_spec ke Agent.
+- `backend/tests/test_sql_guard_derived_scope.py`,
+  `backend/tests/test_sql_guard.py`, `backend/tests/test_common_chat_contract.py`,
+  `backend/tests/test_vanna_native_context.py`: regresi alias CTE/UNION, CTE
+  shadow pada denylist, wildcard kolom role, enam CTE bercabang, parser jumlah,
+  dan pilihan cohort hanya dari balasan klarifikasi.
+- `output/native-alias-rejections.json`, `output/native-clarification-e2e.json`,
+  `output/native-rank-source-match.json`: audit lokal dan hasil browser/API.
+  File output lokal bukan migrasi atau konfigurasi production.
+
+### Bukti ukur
+
+Sebelum perbaikan, audit 11142 mencatat 5 kegagalan whitelist, 0 eksekusi SQL,
+6 panggilan provider dan 154.058 token. SQL persis dari audit kemudian dijalankan
+di TST_01 dalam transaksi read-only untuk mengukur plan, tanpa menjalankan SQL
+bisnis dalam aplikasi. Setelah perbaikan, SQL lolos verifier V9; SQL final
+dinormalisasi dengan LIMIT 500 dan EXPLAIN ANALYZE menghasilkan 12 baris, cost
+2283.53, execution sekitar 33 ms, planning sekitar 5 ms. Plan root Sort dengan
+WindowAgg dan HashAggregate pada cabang; tiga JOIN LEFT menautkan penjualan,
+kendaraan, tipe dan model. Ini membuktikan query spesifik tersebut murah pada
+snapshot TST_01, bukan performa semua query/tenant.
+
+E2E baru melalui HTTP sebagai tester01 di TST_01, dua conversation/session baru,
+provider web aktif Pak Jup / `deepseek/deepseek-v4.1-flash`:
+
+- Kedua sesi menampilkan klarifikasi cohort sebelum SQL. Balasan `masing masing`
+  menghasilkan data; `tanpa OTHER` mempertahankan cohort/periode dan menghapus
+  hanya kelompok OTHER.
+- Putaran pertama: masing-masing 22 baris long termasuk OTHER, lalu 20 baris
+  tanpa OTHER. Putaran kedua: masing-masing 12 baris pivot termasuk OTHER, lalu
+  11 baris pivot tanpa OTHER. Seluruh pasangan tahun/model dan nilai setiap baris
+  cocok dengan query sumber read-only TST_01 (`every_group_matches=true`), termasuk
+  nilai NULL bagi model yang tidak masuk top 10 pada salah satu tahun.
+- Sebelum fix, satu sesi menghasilkan cohort gabungan tanpa bertanya. Arah hasil
+  itu tidak deterministik antar sesi; sekarang dua sesi baru sama-sama menanyakan
+  pilihan terlebih dahulu.
+
+EXPLAIN ANALYZE exact SQL dibuktikan setelah perubahan. Capture plan sebelum
+perubahan guard tidak diambil; bukti sebelum yang tersedia adalah alasan gate
+whitelist dan nol eksekusi SQL dari audit. Tidak mengklaim before/after timing
+database dari aplikasi karena sebelum guard, query audit memang tidak dieksekusi.
+
+### Pengujian terbaru
+
+- Regresi terpilih SQL guard, request context dan native context: **119 passed**
+  pada iterasi wiring terakhir. Setelah seluruh perubahan kode, suite backend
+  penuh: **1.701 passed**, 461 warning, exit 0.
+- Frontend: **74 passed**. Lint exit 0 dengan 11 warning lama di file lain;
+  tidak ada perubahan frontend pada fase ini. Build exit 0 dengan warning bundle
+  lama (>500 kB).
+- `compileall app poc_vanna`: exit 0 setelah perubahan kode terakhir.
+- Baseline backend sebelumnya 1.690 passed; hasil terbaru bertambah menjadi
+  1.701 passed.
+- User tester01/TST_01 lokal saja. TST_02, TST_03, production, dan provider
+  outage aktual tidak diuji. Tidak ada DB tenant/core schema atau data yang diubah.
+
+### Batas bukti yang tersisa
+
+- E2E dua sesi baru sudah dijalankan setelah profil V9 dan ekspansi wildcard
+  fisik. Kedua sesi lulus source matching; tidak ada perubahan kode setelahnya.
+- Browser lokal juga di-refresh pada percakapan hasil. Pilihan percakapan dan
+  pesan/hasil pulih setelah pemuatan riwayat asinkron; tangkapan layar disimpan
+  di `output/native-refresh-restored.png`. Snapshot awal sesaat setelah reload
+  masih menampilkan area pemuatan, lalu pohon aksesibilitas berikutnya
+  menunjukkan sesi aktif dan tabel 22/20 baris. Waktu pemulihan tidak diukur.
+- Belum menguji secara browser pengguna fitur memisahkan hasil menjadi dua tabel;
+  layout permintaan dua tabel tetap gap yang tercatat sebelumnya.
+- Profil tetap tidak menerima beberapa bentuk SQL PostgreSQL sah seperti RANK
+  dan `IS DISTINCT FROM` kecuali sudah dibuka lewat profil terkontrol; ini bukan
+  akar audit 11142. Bentuk yang tidak dikenal masih fail-closed.
+- Test sumber menggunakan snapshot lokal TST_01. Definisi bisnis yang belum
+  disahkan, kondisi remote, semua pertanyaan bahasa bebas dan kesiapan production
+  tidak dibuktikan oleh fase ini.
+
+## 3cn. Bukti penolakan ringkasan dan konteks hasil Agent (2026-10-10)
+
+Permintaan pengguna: cari evidence draf/angka yang ditolak sebelum menentukan
+kesalahan, kemudian lanjutkan diagnosis dan perbaikan. Working tree
+`feat/vanna-poc` @ `9c3f2dc` dipertahankan, tanpa commit/master/production.
+Pengujian tenant hanya TST_01 lokal melalui tenant_pool, transaksi read-only.
+Pengaturan web Pak Jup / `deepseek/deepseek-v4.1-flash` tidak diganti. Runtime
+answer checks false, SQL security true, native context true, budget 300/330 detik.
+
+### Bukti sebelum dan akar masalah
+
+- Pesan tester01 9544/conversation 3667/audit 10839 menyimpan fallback
+  `Rincian per model ... 22 kelompok`. SQL berhasil, 22 baris; verifier SQL
+  lolos. Draf narasi historis tidak disimpan pada audit/pesan. Transcript native
+  yang tersedia dimulai pada pertanyaan ranking berikutnya, bukan turn tersebut.
+  Angka pemicu pada audit historis 10839 tidak dapat dipastikan dari rekaman itu.
+- Setelah menambahkan audit privat `summary_validation`, percakapan yang sama
+  diulang pada sesi baru 3731: `bandingkan penjualan 2024 vs 2025` →
+  `ada unit apa aja?` → `daftar model kendaraan dan periode keduanya`.
+  Audit 11211/11212 mereproduksi fallback dengan 37 baris (bentuk SQL berbeda
+  dari rekaman historis). Draf AI, angka ditolak, label yang dikecualikan dan
+  nilai pembanding kini tersedia; tidak mengklaim rekonstruksi draf 10839.
+- Audit 11212: `Rp 70,6 M` ditolak karena pemeriksa membandingkan 70.6 dengan
+  rupiah mentah 70.623.000.000. Total 952/350 dan jumlah kelompok 20/17/22 yang
+  benar juga ditolak karena hanya nilai sel yang diizinkan. Tidak ada dukungan
+  satuan, pembulatan, total kelompok aditif, atau kardinalitas dimensi.
+- Transcript 3731 memperlihatkan hasil tool dipotong pada `2025,WR-V 1.5 RS`
+  dengan penanda batas 1000 karakter. Ini berasal dari RunSqlTool resmi: CSV
+  dipotong dalam sebuah baris. Backend masih mengirim 37 baris lengkap, sedangkan
+  Agent menerima cuplikan dan menyebut daftar 2025 terpotong. Adapter lama
+  menghapus arahan visualize_data, tetapi mempertahankan potongan tersebut.
+- Putaran setelah fix awal menemukan audit 11237 berbentuk pivot 22 baris:
+  angka tahun 2024/2025 ditolak walau FILTER dan WHERE SQL membuktikan periodenya.
+  Draf juga menyebut **16** model pada kedua tahun, sementara data dan daftar
+  yang ditulis AI menunjukkan **15**. Penolakan 16 benar; penolakan tahun palsu.
+  Kasus tersebut disimpan sebagai fixture dan evidence, lalu perbaikan diperluas
+  sebelum mengulang dua putaran akhir.
+
+### Perubahan
+
+- `backend/app/services/summary_evidence.py`: bukti bersama untuk konteks tool
+  dan pemeriksa narasi. Total hanya dari GROUP BY lengkap yang terbukti aditif;
+  AVG, rasio, distinct count, window dan sampel tidak dijumlahkan. Kardinalitas
+  dimensi dan keanggotaan per periode dihitung dari kelompok yang benar-benar
+  dikembalikan dengan COUNT positif. Tahun berasal dari predicate kalender SQL
+  reachable; alias angka, CTE tak dipakai, dan OR tidak menjadi bukti periode.
+  Batas atas eksklusif 2026-01-01 tidak menambahkan tahun 2026.
+- Nominal ringkas dengan Rp/satuan divalidasi terhadap kolom uang dan total uang
+  yang terbukti. Skala serta presisi pembulatan HALF_UP harus cocok. Tidak memakai
+  toleransi lebar atau menerima nominal karena angkanya kebetulan sama dengan
+  jumlah unit. Query, baris dan angka sumber tidak diganti.
+- `backend/poc_vanna/02d_generate_withkb_verifier.py`: Agent tetap memakai
+  RunSqlTool resmi. Adapter mengambil hasil lengkap dari runner yang telah
+  diverifikasi, mengirim baris utuh dalam budget 24.000 karakter untuk baris,
+  disertai fakta total/kelompok dan status `context_complete`/`display_truncated`.
+  Pemotongan terjadi pada batas baris, bukan di tengah label. SELECT melalui
+  WITH memakai bukti hasil read-only yang sama. Komponen tool tidak menjadi
+  teks ringkasan; draf akhir tidak lagi dipotong menjadi 2000 karakter terakhir.
+- `backend/app/services/vanna_engine.py`: memakai bukti tersebut dalam pemeriksaan
+  ringkasan; menyimpan draf, keputusan, angka/nominal ditolak, pembanding,
+  periode, kardinalitas dan sumber nominal cocok pada audit privat. Fanout
+  menyimpan bukti per tab. Bukti tersebut tidak masuk response/riwayat chat user.
+  Timing audit juga merekam jumlah baris/keterangan kelengkapan konteks Agent.
+- `backend/tests/test_vanna_summary_diagnostics.py`, dua fixture audit lokal,
+  dan assertions pada `test_vanna_sdk_fanout.py`: reproduksi audit 11212/11237,
+  uang berskala benar/salah, salah count 16 tetap ditolak, angka tahun pivot,
+  AVG/distinct/sampel, urutan baris, batas konteks utuh, dan privasi response.
+
+### Verifikasi setelah perubahan kode terakhir
+
+Dua sesi baru 3737 dan 3740 memakai tiga pesan yang sama. Tidak ada perubahan
+kode aplikasi di antara putaran. Audit 11240–11242 dan 11259–11261 semuanya
+HTTP 200, periode 2024/2025, tanpa fallback penolakan angka pada rincian model.
+Agent menerima seluruh 37/37 baris pada empat turn rincian (5554 karakter
+termasuk fakta/instruksi), bukan CSV 1000 karakter. Ringkasan menyebut 15
+kelompok bersama, 5 hanya di 2024, 2 hanya di 2025; tidak lagi menyebut hasil
+2025 terpotong. Regresi fixture juga menerima representasi pivot dengan count
+benar dan tetap menolak draf count 16.
+
+Query sumber read-only membandingkan setiap pasangan tahun/model, jumlah dan
+nominal pada keenam hasil. Semua cocok. JOIN mempertahankan jumlah/nominal
+terhadap tabel penjualan tanpa JOIN, COUNT sama dengan COUNT DISTINCT.
+Acuan: 2024 = 952 unit / Rp189.924.000.000, 2025 = 350 unit / Rp69.825.000.000.
+Terdapat 20/17 kelompok per tahun, 22 label kelompok unik termasuk placeholder
+`Model belum tersedia`; ini bukan klaim 22 model master yang terpetakan.
+
+Durasi HTTP enam turn 3,04–5,95 detik. Putaran pertama: 31.845 / 38.718 / 46.218
+token, masing-masing 2 panggilan. Putaran kedua: 31.868 / 38.793 / 68.160 token,
+panggilan 2 / 2 / 3. Angka aktual provider tersimpan pada stage_timing; bukan
+benchmark custom vs Vanna. Konteks lengkap dapat menambah token.
+
+- Backend penuh setelah perubahan terakhir: **1.724 passed**, 461 warning, exit 0
+  (baseline fase sebelumnya 1.701). Regresi terpilih terakhir: 77 passed.
+- `compileall app poc_vanna`: exit 0.
+- Frontend: **74 passed**, lint exit 0 dengan 11 warning lama, build exit 0 dengan
+  warning bundle lama >500 kB. Tidak mengedit frontend pada fase ini.
+- Browser aktual memuat kembali riwayat sesi 3733 dan memperlihatkan ringkasan
+  lengkap, nominal dan tabel sumber, bukan fallback. Panel browser sempit
+  memerlukan sidebar diciutkan agar kartu terbaca. Tidak menyimpan screenshot
+  baru untuk fase ini.
+- Bukti lokal: `output/summary-diagnostic-e2e.json` (reproduksi pertama),
+  `summary-diagnostic-pivot-failure.json`, `summary-diagnostic-after.json`,
+  `summary-diagnostic-after2.json`, `summary-diagnostic-source.json` dan dua
+  skrip HTTP/source. Server lokal backend 8000 dan frontend 5173 hidup.
+
+### Temuan lain dan batas bukti
+
+- Browser sesi 3733 menampilkan saran lanjutan tahun 2026 pada hasil 2024/2025.
+  Ini temuan nyata pada penyusunan saran yang belum diperbaiki di fase ringkasan.
+- Draf audit 11242/11261 memakai ungkapan model "berhenti setelah 2024". Bukti
+  hanya menunjukkan tidak ada transaksi model tersebut pada periode 2025 yang
+  ditanyakan; status penghentian model tidak dibuktikan. Pemeriksaan angka tidak
+  membuktikan tafsiran bisnis atau hubungan angka dengan setiap kalimat.
+- Pemeriksa makna/kontrak tetap off sesuai keputusan pengguna. Pencatatan audit
+  dan penerimaan angka yang bersumber tidak mengaktifkannya kembali.
+- Dua putaran akhir memakai bentuk long 37 baris; pivot 22 baris dibuktikan lewat
+  fixture audit dan regresi, belum putaran browser/provider baru yang dipaksa
+  berbentuk pivot. Tidak mengubah SQL agar bentuk keluaran seragam.
+- Tidak menguji tenant remote/production, semua domain finansial, semua format
+  angka atau seluruh pertanyaan bahasa bebas. Ini perbaikan jalur ringkasan
+  dengan bukti spesifik, bukan klaim kesiapan production.
+
+## 3co. Saran sesuai cakupan dan bukti ringkasan lengkap — 10 Oktober 2026
+
+### Penyebab yang direproduksi
+
+- Saran lanjutan frontend memakai tahun komputer (2026) walaupun hasil
+  membandingkan 2024/2025. Ini terbukti pada sesi 3733 di browser, bukan dugaan.
+- Audit 11286: COUNT DISTINCT tahun serta MIN/MAX tahun dianggap metrik bisnis
+  nonaditif, sehingga ringkasan kelompok yang benar ikut dibuang.
+- Audit 11292: angka 31 pada tanggal akhir "31 Des 2025" dianggap angka statistik
+  tanpa bukti. SQL sebenarnya membatasi tanggal sampai sebelum 2026-01-01.
+- Audit 11295: angka tahunan per model dibandingkan langsung dengan baris
+  bulanan, tanpa menghitung marginal model dari kelompok lengkap.
+- Audit 11316: penanda MAX(CASE YEAR(tanggal)=tahun THEN 1 ELSE 0 END) tidak
+  dikenali sebagai bukti keanggotaan periode. Jumlah 15 kelompok bersama dan
+  5 kelompok khusus 2024 ditolak meskipun cocok dengan hasil.
+- Audit 11318 sebelum perbaikan terakhir menunjukkan nama model yang salah
+  pada daftar khusus 2024. Angka 5/15 benar belum membuktikan nama anggotanya
+  benar. Konteks AI berisi 218 dari 234 baris tanpa daftar anggota lengkap.
+- Penjelasan status produk sebelumnya dapat mengganti request aktif dengan
+  query diagnosis. Browser juga menunjukkan KPI memakai "tahun awal tercatat"
+  sebagai kategori rata-rata pada kelompok model.
+
+### Perubahan
+
+- `public_result_scope.py` dan router chat memproyeksikan domain, periode,
+  seluruh-periode dan rentang bulan ke metadata publik. Saran per tab maupun
+  penjelasan hasil merujuk cakupan ini, tanpa membocorkan SQL/tabel fisik.
+- `smartInsights.js` dan `AssistantAnswerCard.jsx` mempertahankan dua tahun,
+  domain dan rentang bulan pada saran. Pertanyaan tanpa tahun tidak diberi
+  tahun komputer. Statistik kalender bertipe annotation tidak menggantikan
+  kategori model pada KPI, label akumulasi membedakan kelompok dan periode.
+- `summary_evidence.py` menyediakan total kelompok aditif yang terbukti,
+  marginal bulan/model, kardinalitas serta anggota persis per periode dari
+  hasil lengkap. Cuplikan konteks AI dibedakan dari tabel pengguna terpotong.
+  AVG/rasio/distinct dan hasil tidak lengkap tidak dijumlahkan diam-diam.
+- Tanggal natural dibuktikan sebagai tanggal, termasuk YEAR IN yang setara.
+  Regresi memastikan "31 transaksi" tidak diizinkan hanya karena tanggal31
+  tersedia. Penanda keanggotaan dikenali dari AST MAX CASE 1/0, bukan alias.
+- `result_semantics.py` membedakan statistik kalender dari hitungan bisnis.
+  Distinct pelanggan tetap metrik nonaditif walaupun aliasnya jumlah_tahun.
+- `previous_result_context.py`, `conversation_intent.py`, `vanna_engine.py`
+  memberi makna catatan hadir/absen beserta batas bukti, mengenali pertanyaan
+  interpretasi, menjaga kepemilikan rujukan, dan mempertahankan request aktif
+  setelah penjelasan. Tidak mengaktifkan pemeriksa makna SQL kembali.
+
+### Pengujian terakhir dan bukti data
+
+- Backend penuh: **1.743 passed**, 461 warning dependency lama, exit 0.
+  `compileall app poc_vanna`: exit 0. Regresi ringkasan terakhir 32 passed.
+- Frontend penuh: **84 passed**, exit 0. Lint/build exit 0, 11 warning lama
+  di file lain dan bundle >500kB tetap tercatat. ESLint dua file frontend
+  yang diubah dengan max-warnings=0: exit 0.
+- Dua rangkaian baru memakai provider web **Pak Jup /
+  deepseek/deepseek-v4.1-flash**, tanpa perubahan kode backend di antaranya:
+  perbandingan tahunan → unit/model → daftar periode → pertanyaan status
+  berhenti dijual → perbulan. Sesi 3751 (audit11337,11349,11350,11354,11355)
+  dan3754 (audit11357,11358,11359,11360,11362). Semua HTTP200, tetapi kelulusan
+  data diperiksa terpisah lewat query sumber.
+- Oracle lokal lewat tenant_pool, transaksi readonly, timeout10s membandingkan
+  setiap kelompok: tahunan2, tahun/model37, model dengan statistik tahun22
+  pada putaran1 atau tahun/model37 pada putaran2, bulan/model234 pada kedua
+  putaran. Seluruh kelompok cocok, nominal JOIN cocok dengan sumber tanpa
+  JOIN per bulan. 2024=952 unit/Rp189.924.000.000,
+  2025=350 unit/Rp69.825.000.000. 15 kelompok bersama, 5 khusus2024,
+  2 khusus2025, termasuk satu placeholder yang tidak dianggap entitas master.
+- Ringkasan kelompok akhir tidak mengalami penolakan angka. Pertanyaan status
+  dijawab sebagai penjelasan, bukan menyimpulkan penghentian produk. Setelah
+  itu query bulanan tetap2024–2025 dan seluruh model, tidak mewarisi filter
+  diagnosis kelompok yang absen.
+- Durasi HTTP putaran1:8,19/4,77/6,06/4,79/8,49detik; putaran2:
+  3,47/4,49/4,39/7,19/7,26detik. Token yang dilaporkan provider:
+  259.503 dan363.693 total per rangkaian. Bukan benchmark kecepatan.
+- Audit11362: empat panggilan AI total5,411detik, SQL0,019detik,
+  verifier0,055detik, antrean0. Alasan tambahan: argumen tool kosong dan
+  LIMIT1000 ditolak (batas500). Tidak mengubah batas untuk meluluskan SQL.
+- Browser memuat sesi3751 dari riwayat, menunjukkan saran2024/2025 serta
+  penjelasan sesuai bukti. Setelah HMR label KPI "Rata-rata per model" dan
+  "Akumulasi dari22 kelompok hasil" terverifikasi. Sesi sebelumnya tetap
+  pulih setelah refresh. Gambar lokal `output/suggestions-verified.jpg`,
+  `output/explanation-status-verified.jpg`, `output/model-kpi-verified.jpg`.
+- Bukti respons/audit lengkap: `output/summary-diagnostic-suggestions1.json`,
+  `summary-diagnostic-suggestions2.json`, `suggestions-source-proof.json`.
+  Fixture audit11286/11292/11295/11316 menjadi regresi permanen.
+
+### Sisa yang terbukti dan batas fase
+
+- Audit11362 tetap memakai ringkasan generik "Query final lolos verifier..."
+  setelah SQL dikoreksi. Penyebab kode terkonfirmasi di
+  `poc_vanna/demo_config.py:finalisasi_status_dan_jawaban`: query final sukses
+  dengan riwayat penolakan/limit mengganti teks model dengan teks generik.
+  Tabel234 kelompok cocok dengan sumber, tetapi ini belum ringkasan substantif.
+  Belum memperbaiki pemilihan narasi pascarepair pada fase ini.
+- Angka yang tersedia tidak otomatis membuktikan hubungan angka dengan setiap
+  kalimat, urutan ranking, sebab bisnis, atau status produk. Pengayaan bukti
+  memperbaiki keluaran yang diuji, bukan jaminan narasi bahasa bebas universal.
+- Fakta turunan dan daftar anggota menambah konteks/token. Cuplikan baris24k
+  karakter tidak membatasi keseluruhan payload fakta; audit bulanan38.756
+  karakter. Pengurangan token perlu menjaga fakta lengkap, belum dikerjakan.
+- Tidak menguji ulang ekspor, semua domain, remote/production maupun semua
+  bentuk SQL baru. Tidak membuat commit; HEAD9c3f2dc tetap feat/vanna-poc.
+  Server lokal8000/5173 hidup, pengaman akses/read-only tetap aktif,
+  VANNA_ANSWER_CHECKS_ENABLED tetapfalse sesuai arahan pengguna.
+
+## 3cp. Narasi akhir, rincian dan bukti urutan — 10–11 Oktober 2026
+
+Melanjutkan §3co di working tree `feat/vanna-poc`, HEAD `9c3f2dc`, tanpa commit.
+Perubahan lama dipertahankan. Pengujian database hanya TST_01 lokal dan core
+localhost:5433, tanpa perubahan data/struktur/index/izin tenant.
+
+### Akar masalah dan perbaikan yang direproduksi
+
+1. `demo_config.finalisasi_status_dan_jawaban` mengganti seluruh narasi dengan
+   pesan generik jika pernah ada query ditolak. Ini menghapus jawaban akhir
+   walaupun query koreksi berhasil (audit 11362 pada §3co).
+   `02d_generate_withkb_verifier.py` kini menyimpan hanya respons terminal
+   provider setelah hasil query saat ini tersedia. Kandidat diikat ke SQL
+   eksekusi, jumlah percobaan dan jumlah eksekusi. Tool call, output CSV/file,
+   jawaban terpotong, hasil skema, penolakan/eksekusi berikutnya tidak menjadi
+   narasi final. Provider/runtime gagal tidak diubah menjadi sukses karena
+   pernah ada query yang lolos. Jika narasi final tidak tersedia, fallback lama
+   tetap menjelaskan keterbatasan, bukan mengarang jawaban.
+2. Pemeriksaan kalimat transaksi kosong pada `explanation_error` tetap aktif
+   saat pemeriksa makna dimatikan. Audit 11379 menolak kalimat absennya model
+   tertentu karena tabel keseluruhan terisi. Pemeriksaan makna tersebut kini
+   mengikuti `VANNA_ANSWER_CHECKS_ENABLED` pada tool dan validasi respons engine.
+   Kepemilikan rujukan, privasi field internal, bukti angka/mata uang serta
+   seluruh pengaman eksekusi SQL tetap aktif. Tidak mengaktifkan flag kembali.
+3. Audit browser 11419 menghasilkan 234 kelompok bulan/model dan narasi AI
+   substantif, tetapi presenter menggantinya dengan total tahunan karena teks
+   pertanyaan menyebut dua tahun. `_ringkasan_vanna_sdk_aman` kini mempertahankan
+   rincian yang dibuktikan oleh metadata SQL/permintaan. Laporan tahunan dua
+   baris tetap mendapat ringkasan total/perubahan. Regresi suite penuh menemukan
+   jalur tahunan lama tanpa narasi AI ikut kosong, lalu fallback jalur tersebut
+   dipulihkan tanpa menimpa narasi rincian. Fixture 11419 mereproduksi perubahan.
+4. Audit 11474 memakai penanda boolean `MAX(CASE … THEN 1 ELSE 0 END)=1`, bukan
+   penanda numerik 0/1. Query benar, tetapi 15 kelompok bersama dan 5 khusus 2024
+   ditolak. Bukti keanggotaan menerima persamaan yang setara lewat AST, termasuk
+   operand dibalik, tanpa menganggap persamaan dengan 0 sebagai hadir.
+5. Audit 11494 menyebut HR-V sebagai model teratas 2025 meskipun hasilnya
+   BRIO SATYA E CVT=134, HR-V 1.5 E CVT=87. Pemeriksaan angka saja meloloskan
+   kalimat yang hubungan peringkatnya salah. `summary_evidence.py` menambahkan
+   fakta urutan dari marginal aditif hasil lengkap, terikat periode dan metrik,
+   dengan kelompok seri tetap bersama. Angka unit dan nominal tidak disatukan
+   sebagai satu dasar ranking. AVG, hasil tidak lengkap dan nilai tidak tersedia
+   tidak mendapat urutan total yang tidak terbukti. Agent mendapat fakta ini
+   walaupun baris mentah untuk konteks berupa cuplikan. Ini pengayaan bukti,
+   bukan pengaktifan pemeriksa makna atau SQL pengganti.
+
+### Regresi, runtime dan sumber
+
+- Regresi baru dibuat sebelum perbaikan, termasuk fixture 11419/11474 yang
+  awalnya merah. Suite penuh terakhir **1.763 passed**, 461 warning dependency
+  lama, exit 0. `compileall app poc_vanna` exit 0. Regresi ringkasan/penjelasan
+  terakhir 87 passed, mencakup fakta urutan dari hasil lengkap saat AI hanya
+  mendapat cuplikan, tie, metrik berbeda dan AVG nonaditif.
+- Frontend pada 11 Oktober: **84 passed**, lint/build exit 0. Sebelas warning
+  lama di file lain dan warning bundle >500kB masih ada. ESLint dua file UI
+  yang berubah pada §3co, dengan max-warnings=0: exit 0. Tidak mengubah frontend
+  tambahan pada fase narasi ini.
+- Setelah perubahan kode terakhir, dua sesi baru menjalankan lima pertanyaan:
+  bandingkan penjualan 2024 vs 2025 → ada unit apa aja? → daftar model kendaraan
+  dan periode keduanya → pertanyaan apakah model berhenti dijual → perbulan.
+  Tidak ada perubahan kode di antara kedua putaran.
+  Sesi 3774: audit 11502/11503/11504/11505/11509.
+  Sesi 3777: audit 11523/11524/11525/11526/11527.
+- Provider/config web tetap Pak Jup / deepseek/deepseek-v4.1-flash. Runtime
+  native context=true, answer checks=false, SQL security=true, budget300s,
+  client330s. Tidak mengganti model untuk meluluskan pengujian.
+- Semua HTTP200; seluruh kelompok dicocokkan dengan query sumber readonly via
+  tenant_pool. Tahunan2, tahun/model37, daftar periode37 pada putaran1 dan22
+  pada putaran2, bulan/model234 pada keduanya. JOIN juga dibandingkan dengan
+  sumber tanpa JOIN per bulan. Semua kelompok/nominal cocok, bukan total saja.
+- Ringkasan kelompok akhir diterima tanpa penolakan angka. BRIO ditempatkan
+  pertama dan HR-V kedua per tahun, sesuai sumber. Penjelasan tidak menyatakan
+  model pasti dihentikan. Query bulanan setelah penjelasan tetap2024–2025 dan
+  seluruh model. Putaran2 masih memiliki satu argumen tool kosong yang dikoreksi
+  oleh Agent; tidak dibuka bypass atau mengisi SQL bagi AI.
+- Durasi HTTP putaran1:4,39/4,49/4,20/4,73/6,27detik; putaran2:
+  2,84/4,07/5,68/4,57/6,97detik. Token yang dilaporkan provider per rangkaian:
+  241.582 dan271.956. Pengayaan urutan menambah konteks bulanan menjadi41.250
+  karakter; pengurangan token belum menjadi klaim hasil fase ini.
+- Browser nyata memuat sesi3777 dari riwayat, menampilkan narasi rincian dan
+  urutan BRIO134 → HR-V87. Refresh memulihkan sesi yang sama dan234 kelompok.
+  Saat melanjutkan pada11 Oktober, server sebelumnya memang mati dan sesi
+  login kedaluwarsa. Server dinyalakan setelah memastikan port kosong, akun
+  tester login ulang, dan riwayat pulih. Tidak memperpanjang token diam-diam.
+- Download `Laporan_perbulan_TST_01.xlsx` melalui browser berhasil. Workbook
+  terbuka dengan openpyxl; seluruh234 baris, nama bulan, jumlah unit dan nominal
+  sama dengan hasil audit11527, yang sudah cocok dengan sumber readonly.
+  Bukti `output/summary-order-excel-proof.json`.
+- Bukti lokal: `summary-diagnostic-suggestions-order1.json`,
+  `summary-diagnostic-suggestions-order2.json`, `suggestions-source-proof.json`,
+  `summary-order-verified-20261011.jpg`. Pengujian browser batas1000 sebelumnya
+  direkam pada audit11419 (SQL ditolak lalu dikoreksi ke500) dan11438 (narasi
+  rincian dipertahankan), dengan workbook234 baris yang juga cocok.
+
+### Batas bukti dan pekerjaan tersisa
+
+- Dua putaran akhir membuktikan keluarga percakapan penjualan yang disebut di
+  atas. Tidak menjadi klaim semua kemungkinan SQL/narasi benar. Variasi boolean
+  11474 dan jalur pascarepair diuji sebagai regresi, bukan dipaksa agar provider
+  selalu membuat SQL dengan bentuk tertentu.
+- Narasi masih dapat memberi kemungkinan sebab bisnis tanpa bukti terpisah.
+  Audit11505 menyebut kemungkinan kelengkapan data, sementara query tidak
+  membuktikan kelengkapan. Fakta urutan memperbaiki kasus ranking yang diuji,
+  tidak memvalidasi setiap hubungan/tafsiran bahasa bebas. Pemeriksa makna tetap
+  off sesuai arahan; angka yang cocok tidak membuktikan seluruh kalimat benar.
+- Ada narasi browser audit11438 yang menyebut batas1000 dari permintaan pengguna,
+  padahal SQL aktual dibatasi500. Semua234 kelompok tampil dan tidak terpotong,
+  tetapi penjelasan batas aplikasi perlu diperjelas. Ini bukan alasan menaikkan
+  limit/timeout database atau mengganti angka hasil.
+- Payload bukti masih besar; optimasi token perlu mempertahankan anggota,
+  urutan, total kelompok dan kelengkapan. Tampilan dua tabel serta keluarga
+  domain lain belum diuji ulang pada fase ini. Definisi bisnis tertunda dan
+  pengujian production tetap di luar klaim kelulusan ini.
+- Tidak membuat commit, tidak mengubah master atau production. Backend8000 dan
+  frontend5173 lokal hidup setelah verifikasi.
+
+## 3cq. Ringkasan AVG dan konsistensi KPI — 11 Oktober 2026
+
+Melanjutkan §3cp, hanya core lokal dan TST_01. HEAD tetap `9c3f2dc`,
+working tree `feat/vanna-poc`; perubahan sebelumnya dipertahankan.
+
+### Penyebab terbukti dan perubahan
+
+- Presenter menolak seluruh narasi metrik nonaditif, termasuk AVG per kelompok
+  yang angkanya sesuai hasil. Narasi tersebut sekarang melewati pemeriksaan
+  angka yang sama, tanpa menjumlahkan AVG. Narasi kosong tetap mendapatkan
+  penjelasan konservatif. Regresi menerima AVG sah dan menolak total gabungan
+  yang tidak dibuktikan hasil.
+- Metadata `ranking.cohort=per_period` dari frasa "masing-masing tahun" dianggap
+  permintaan ranking, walaupun tidak ada jumlah/direction ranking. Audit11528
+  membuktikan SQL AVG benar namun narasi diganti dengan fallback kelompok
+  ranking tidak sebanding. Jalur itu kini mensyaratkan ranking aktual.
+- Saat query mengembalikan COUNT, SUM dan AVG, presenter memilih SUM pertama
+  untuk KPI walaupun pengguna meminta rata-rata. Preferensi agregasi tampilan
+  opsional disimpan dalam request v2, diwarisi pada lanjutan periode saja dan
+  diubah hanya bila pengguna menyebut agregasi baru. Campuran total/rata-rata
+  tidak diberi preferensi tunggal. Tepat satu kolom AVG dapat menjadi metrik
+  utama jika tidak ada dasar ranking lain. Ini tidak membuat/mengganti SQL.
+- Label sumber nominal AVG kini diawali "Rata-rata". Frontend mempertahankan
+  metrik utama eksplisit meskipun nilainya semua NULL. KPI nonaditif menampilkan
+  nilai yang sama atau rentang nilai kelompok tersedia, bukan "Total Rata-rata"
+  atau rata-rata dari rata-rata. Jumlah kelompok yang mempunyai nilai dilabeli
+  sebagai kelompok hasil, bukan seluruh populasi. Regresi mencakup AVG seragam,
+  berbeda, dan NULL; jalur SUM tetap diuji oleh suite lama.
+
+### Bukti sumber dan alur aktual
+
+- Provider tetap konfigurasi web Pak Jup / deepseek/deepseek-v4.1-flash.
+  Agent/run_sql resmi tetap digunakan, SQL Memory otomatis off, answer checks
+  false, pengaman SQL/read-only serta kepemilikan rujukan tetap aktif.
+- Audit11572: rata-rata nilai penjualan tercatat per transaksi, per model,
+  masing-masing2024/2025, transaksi nonbatal/nonretur;37 kelompok.
+  Audit11573: "yang2024 saja";20 kelompok dengan AVG sebagai metrik utama.
+  Setiap kelompok AVG, COUNT dan SUM yang ditampilkan sama dengan query sumber
+  baca-saja lewat tenant_pool, bukan hanya total tahunan. Kedua narasi diterima.
+  Bukti lengkap `output/average-summary-e2e.json`; sebelum perbaikan
+  `output/average-summary-before.json`.
+- Setelah perubahan backend terakhir, dua rangkaian baru menjalankan perbandingan
+  penjualan2024/2025 → daftar unit → daftar model/periode → apakah model berhenti
+  dijual → perbulan. Sesi3782 audit11551–11555 dan sesi3786 audit11574–11578.
+  Semua HTTP200, seluruh kelompok cocok dengan sumber, narasi tidak ditolak
+  sebagai angka tak sesuai. Hasil bulanan234 kelompok pada kedua putaran.
+  Tidak ada perubahan backend di antara kedua putaran. Bukti
+  `summary-diagnostic-suggestions-average-final1.json`,
+  `summary-diagnostic-suggestions-average-final2.json`,
+  `output/suggestions-source-proof.json`.
+- Perubahan frontend dilakukan setelah dua putaran backend tersebut. Browser
+  kemudian direfresh, sesi AVG yang sama pulih, dan KPI terlihat berlabel
+  "Rata-rata Omzet Penjualan", Rp199,5 juta,20 kelompok hasil. Screenshot
+  `output/average-kpi-verified-20261011.jpg`. Tidak mengklaim dua putaran baru
+  browser setelah perubahan frontend.
+- Download browser `Laporan_yang_2024_saja_TST_01.xlsx` berhasil; openpyxl membuka
+  workbook. Header dan seluruh20 baris/semua kolom identik dengan respons11573
+  yang telah dibandingkan sumber. `output/average-excel-proof.json` mencatat
+  all_cells_match dan all_groups_match_source.
+- Backend suite penuh setelah perubahan backend:1768 passed,461 warning lama,
+  exit0; compileall app poc_vanna exit0. Frontend terbaru85 passed,exit0.
+  Lint/build exit0;11 warning lama di file lain dan bundle>500kB tetap ada.
+  ESLint smartInsights.js/AssistantAnswerCard.jsx dengan max-warnings0 exit0.
+  Log suite final tersimpan di output/summary-final-backend-tests.log dan
+  output/summary-final-frontend-tests.log. git diff --check exit0.
+
+### Batas bukti
+
+- Ini membuktikan keluarga penjualan dan bentuk AVG yang disebut; domain lain,
+  ranking AVG, rata-rata tertimbang dan preferensi agregasi berbeda per domain
+  belum diuji pada fase ini. Definisi metric_sources masih memakai default KB
+  pada beberapa bentuk permintaan; preferensi tampilan bukan penyelesaian penuh
+  normalisasi makna agregasi.
+- Narasi11572 menyimpulkan nilai transaksi konstan dari AVG per kelompok yang
+  seragam. AVG saja tidak membuktikan variasi setiap transaksi; query fase ini
+  belum memeriksa MIN/MAX harga per transaksi. Narasi juga menyebut rata-rata
+  "mencerminkan jumlah transaksi", hubungan yang tidak ditunjukkan oleh AVG.
+  Kecocokan angka tidak membuktikan seluruh tafsiran. Pemeriksa makna tetap off
+  sesuai keputusan pengguna; masalah ini dicatat, bukan dinyatakan selesai.
+- Narasi ranking aktual dengan kelompok pembanding berbeda masih memakai
+  fallback cakupan. Header ekspor lama dan seluruh narasi riwayat tidak ditulis
+  ulang. Optimasi token, dugaan sebab bisnis dan semua bahasa bebas belum lulus
+  universal. Tidak mengakses production/TST_02/TST_03 atau membuat commit.
+
+## 3cr. Cakupan daftar ranking dan penolakan ordinal — 11 Oktober 2026
+
+Melanjutkan §3cq pada working tree yang sama, tanpa commit/master/production.
+Pengujian tetap core lokal5433 dan TST_01 baca-saja melalui tenant_pool.
+
+### Bukti akar masalah dan perbaikan
+
+1. Presenter membuang semua narasi top-N terpisah bila anggota kelompok berbeda.
+   Dua regresi mereproduksi penggantian narasi benar sebelum perbaikan.
+   `vanna_engine.py` sekarang memeriksa angka narasi lalu menambahkan catatan
+   cakupan kelompok terpilih. Tanpa narasi tetap mendapat fallback yang jelas.
+   Angka karangan tetap ditolak; OTHER dan kelompok sebanding tidak mendapatkan
+   catatan ketidaksebandingan yang salah.
+2. Audit11597/11599 dan penjelasan11598/11600 menyimpulkan model tidak mempunyai
+   penjualan di tahun pembanding karena tidak ada pada daftar top10. Kalimat
+   tersebut berasal dari instruksi bersama `OBSERVATION_MEANING`, yang memang
+   mengatakan ketiadaan kelompok berarti tidak ada catatan yang cocok.
+   Sumber lokal membantahnya: BR-V E CVT2025=2 unit; All New Civic RS CVT2024=1.
+   `summary_evidence.py` dan `previous_result_context.py` kini membatasi makna
+   keanggotaan ke daftar hasil, memberi metadata population_absence_proven=false,
+   dan membedakan ranking/filter/HAVING/batas baris dari transaksi sumber.
+   Klaim tidak ada transaksi membutuhkan COUNT nol atau diagnosis yang relevan.
+   Konteks riwayat lama diperbarui saat dibaca tanpa mengganti SQL/baris/query_id.
+3. Pada sesi3792, penjelasan setelah audit11619 menyebut BR-V E CVT2024 berada
+   pada peringkat ke7, sesuai ranking. Pemeriksaan angka menolaknya karena7
+   tidak merupakan nilai unit pada kolom; Agent mengulang klaim tersebut hingga
+   limit6/6, endpoint akhirnya502. Transkrip menyimpan argumen tool dan alasan
+   yang sama, jadi ini penolakan ordinal yang terbukti, bukan dugaan provider.
+   Bukti posisi kini dihitung dari SQL ROW_NUMBER dengan prefix lengkap,
+   partisi dan kolom pengurutan yang sesuai hasil. Alias tahun diikuti, urutan
+   baris tidak menjadi dasar posisi. Nomor peringkat hanya diterima untuk label
+   kelompok/periode yang sesuai;7 tidak diberikan sebagai izin mengarang
+   "7 transaksi". Posisi salah, cuplikan, prefix terputus, filter setelah ranking,
+   penggantian kolom ukuran dan tie tanpa posisi eksplisit tidak menjadi bukti.
+4. Audit11625 memakai tabel Markdown dengan kolom # bernomor1–10; angka4/6/7
+   ditolak sebagai angka statistik. Helper bersama kini mengabaikan nomor baris
+   berurutan hanya di bawah header penomoran yang eksplisit dan separator tabel
+   yang sah. Nomor bukan ukuran bisnis. Angka unit/nominal di sel lainnya tetap
+   diperiksa. Regresi mengubah29 menjadi999 dan memastikan penolakan tetap ada.
+   Tabel dengan kolom pertama Unit atau nomor tidak berurutan tidak dimask.
+
+### Verifikasi akhir
+
+- Regresi dibuat merah sebelum perbaikan, dengan fixture audit11597/11619/11625.
+  Suite backend penuh terakhir **1781 passed**,461 warning dependency lama,
+  exit0; `compileall app poc_vanna` exit0. Log
+  `output/summary-markdown-backend-tests.log`. Frontend85 passed, lint/build
+  exit0;11 warning lama dan bundle>500kB masih ada. File UI yang berubah dalam
+  fase sebelumnya diperiksa ESLint max-warnings0. Tidak ada edit frontend baru.
+- Setelah perubahan aplikasi terakhir, dua sesi baru tanpa perubahan kode
+  di antaranya:3798 audit11655/11656,3799 audit11660/11661.
+  Pertanyaan ranking jumlah unit2024/2025, top10 terpisah, tanpaOTHER, seri A–Z,
+  satu baris tahun/model; dilanjutkan "kenapa daftar modelnya berbeda ...?".
+  Seluruh20 pasangan tahun/model cocok dengan sumber pada keduanya, semua
+  HTTP200. Narasi tabel bernomor diterima. Penjelasan pertama menyebut posisi7
+  dan10 dengan benar. Kedua penjelasan menyatakan keluar daftar bukan bukti
+  tidak ada penjualan; tidak ada tool rejection atau pengulangan repair.
+- Durasi HTTP5,56/3,45detik dan4,97/5,00detik. SQL0,020/0,016detik pada query
+  data; penjelasan0 SQL. Query data memakai dua panggilan AI (SQL lalu narasi),
+  penjelasan satu panggilan AI. Token aktual total provider per rangkaian:
+  70.322 dan70.044. Provider web tetap Pak Jup / deepseek/deepseek-v4.1-flash.
+  Budget300s, answer checksfalse, native contexttrue, keamanan SQLtrue.
+- Browser memuat sesi3799 dari riwayat: dua tabel narasi top10, tabel data20baris,
+  catatan cakupan, dan penjelasan lanjutan tampil. Screenshot
+  `output/ranking-membership-verified-20261011.jpg`. Unduh Excel melalui browser,
+  workbook terbuka dengan openpyxl; header dan seluruh20 baris data identik
+  dengan respons11660 yang sudah cocok sumber. Footer grafik tetap ada dan
+  dibedakan dari baris data, bukan dihitung sebagai transaksi.
+  `output/ranked-summary-excel-proof.json` menyimpan bukti per sel.
+- Bukti sebelum: `ranked-summary-before-meaning.json`,
+  `ranked-summary-before-ordinal.json`, `ranked-summary-before-markdown.json`,
+  `ranked-summary-failure-transcript.json`. Bukti akhir
+  `output/ranked-summary-e2e.json` memuat audit, SQL, runtime, sumber pembantah
+  klaim absennya transaksi, dan hasil per kelompok. Pengujian sumber MIN/MAX
+  juga membuktikan1302 transaksi valid2024/2025 memang mempunyai satu harga
+  tercatat Rp199,5juta (NULL0). Ini bukti source tambahan untuk data lokal,
+  bukan pembenaran menyimpulkan keseragaman individual dari AVG saja.
+
+### Batas dan pekerjaan tersisa
+
+- Fakta ordinal baru membuktikan ROW_NUMBER prefix langsung yang diperiksa;
+  ranking berlapis, pivot, posisi di dalam tie, RANK/DENSE_RANK, atau SQL dengan
+  filter lanjut tidak diberi posisi tebakan. Keamanan/profil SQL tidak diperluas
+  atau dinonaktifkan. Definisi akses KB/role tidak diubah.
+- Kalimat awal penjelasan11661 masih menyebut "satu posisi di peringkat10";
+  fakta tepatnya satu anggota berbeda pada setiap daftar, sedangkan BR-V E CVT
+  berperingkat7 di2024. Kalimat tersebut ambigu dan tidak membuktikan perubahan
+  hanya terjadi pada urutan terakhir. Narasi bahasa bebas belum tervalidasi
+  universal; angka yang cocok bukan bukti semua hubungan kalimat benar.
+- Hasil kosong/filter kalender, semua domain lain, agregasi campuran, ranking
+  AVG dan seluruh matriks rencana lama belum diuji ulang dalam fase ini.
+  Optimasi payload/token, KPI ranking kelompok berbeda dan batas representasi
+  grafik/Excel masih perlu audit lintas bentuk hasil. Tidak membuat klaim
+  siap production. Backend8000/frontend5173 lokal hidup; HEAD9c3f2dc tetap.
+
+## 3cs. Profil SQL V10 dan bukti ranking seri — 11 Oktober 2026
+
+Melanjutkan §3cr di working tree `feat/vanna-poc`, tanpa commit/master atau
+production. Core lokal5433 dan TST_01 saja. Perubahan terdahulu dipertahankan.
+
+### Penolakan sah yang direproduksi dan perubahan
+
+- Audit9970 dahulu menolak `RANK() OVER(...)` pada profilV6, lalu Agent membuat
+  subquery hitung berkorelasi sebagai pengganti. Audit9921 menolak NullSafeNEQ
+  (`IS DISTINCT FROM`) setelah pemeriksa maksud yang lama memaksa rincian faktur
+  menjadi bulanan. SQL asli serta seluruh alasan disimpan di
+  `output/sql-profile-v10-before-audits.json`.
+- Regresi baru awalnya9 gagal/16 lulus. `sql_guard.py` menambah profilV10 yang
+  menerima RANK/DENSE_RANK tanpa argumen, langsung dengan OVER, serta
+  NullSafeEQ/NullSafeNEQ. V1–V9 tetap historis; uji profil aktif diperbarui.
+  Overload, panggilan tanpa OVER, fungsi berbahaya, tabel/kolom tersembunyi,
+  denylist KB, DML, INTO, lock, batas baris dan budget tetap ditolak. Tidak
+  membuka bypass, menambah izin objek, atau mengubah timeout/cost database.
+- `result_semantics.py` mengenali representasi Anonymous RANK/DENSE_RANK dari
+  sqlglot yang terpasang sebagai anotasi Peringkat nonaditif. COUNT(peringkat)
+  tetap kuantitas. Nomor peringkat tidak diperlakukan sebagai nilai uang/unit.
+- Uji aktual11682/11684 benar mengembalikan36 baris, tetapi narasi mengatakan
+  Juni hanya2 baris karena2 peringkat berbeda. Hasil nyata1,2,2:3 baris.
+  `summary_evidence.py` menambah statistik baris/peringkat/seri per label
+  kalender dari hasil lengkap, tetap tersedia jika baris mentah untuk AI dicuplik.
+  Statistik tersebut mencakup baris hasil, bukan seluruh populasi sumber.
+- Audit11701 memakai daftar "peringkat1,2,2"; parser angka membacanya sebagai
+  desimal1,2. Audit11721 menjelaskan RANK melompat ke4 setelah seri1,2,2; angka4
+  ditolak walaupun merupakan aturan ranking yang benar. Helper bersama pada
+  ringkasan dan penjelasan kini membedakan daftar ordinal dari desimal serta
+  menyediakan next_possible_rank dari prefix ranking yang terbukti lengkap.
+  Nomor berikutnya bersifat hipotetis bila ada kelompok berikut, bukan bukti
+  baris tambahan. Prefix terputus, hasil dicuplik/terpotong atau urutan tie yang
+  tidak terbukti tidak diberi nomor tebakan. Nilai desimal uang/rasio tetap dicek.
+- Fixture11684/11701/11721 mereproduksi setiap celah sebelum perbaikan. Bukti
+  ordinal dapat mengikuti kolom posisi yang dikembalikan SQL RANK/DENSE_RANK;
+  perhitungan ordinal yang tidak diproyeksikan dibatasi bentuk yang terbukti.
+  Pemeriksa makna SQL tetapfalse; perubahan ini pengayaan sumber/pembacaan
+  angka, bukan pengaktifan kembali aturan kontrak jawaban.
+
+### SQL sumber dan pengukuran
+
+SQL lama diperiksa dengan skema efektif/denylist tester01 lewat `_sc_berperan`,
+kemudian EXPLAIN ANALYZE dalam transaksi baca-saja, timeout sesi10detik.
+
+| SQL dari audit | Preflight aplikasi | Cost | Execution lokal | Hasil |
+|---|---|---:|---:|---|
+| 9970: RANK bulanan | lolos V10 | 2349,94 | 0,027871 detik | 36 baris; identik setiap baris dengan pembanding hitung berkorelasi |
+| 9921: rincian asli | lolos V10 | 638,86 | 1,423758 detik | 0 baris; identik dengan pembanding NULL eksplisit |
+| 9921: versi bulanan yang dulu dipaksakan | tetap ditolak cost | 134547,53 | 3,091631 detik dalam diagnosis | 0 baris; tidak menaikkan budget untuk mengizinkannya |
+
+Ini diagnosis SQL spesifik pada snapshot lokal, bukan jaminan performa tenant
+lain. Analisis query berbiaya tinggi merupakan diagnosis terotorisasi baca-saja;
+gate cost aplikasi tetap100000. Bukti lengkap plan/SQL/data dan verdict di
+`output/sql-profile-v10-source-proof.json`.
+
+Sumber primer semantik fitur:
+- https://www.postgresql.org/docs/current/functions-window.html
+- https://www.postgresql.org/docs/current/functions-comparison.html
+
+### Suite, Agent dan browser aktual
+
+- Suite backend terakhir **1813 passed**,461 warning dependency lama,exit0;
+  `compileall app poc_vanna` exit0. Frontend85 passed; lint/build exit0 dengan
+ 11 warning lama dan warning bundle>500kB. Tidak ada perubahan frontend baru.
+  Log `profile-v10-ordinal-final-tests.log`, `profile-v10-frontend-tests.log`,
+  `profile-v10-frontend-lint.log`, `profile-v10-frontend-build.log` di output/.
+- Setelah perubahan aplikasi terakhir, dua putaran dengan sesi baru, tanpa
+  perubahan kode di antaranya. Ranking3 per bulan2024 memakai RANK, seri tetap
+  seri, tanpaOTHER, kode/nama/jumlah/peringkat: sesi3817/audit11740 dan
+  sesi3819/audit11745. Seluruh36 tuple bulan/kode/nama/unit/peringkat cocok
+  dengan oracle agregasi sumber yang menghitung competition rank independen.
+  Narasi diterima dan menjelaskan Juni sebagai3 baris, peringkat1,2,2.
+- Rincian beda jasa header/subtotal jasa, seluruh periode nonbatal:
+  sesi3818/audit11744 dan sesi3820/audit11746. Keduanya0 baris, cocok dengan
+  hitungan sumber pembanding. Tidak ditukar menjadi total bulanan. SemuaHTTP200.
+- Provider web tetap Pak Jup / deepseek/deepseek-v4.1-flash, Agent/run_sql resmi.
+  DurasiHTTP putaran1:6,48/4,87detik; putaran2:4,78/7,22detik. SQL ranking
+  0,018/0,031detik, SQL jasa1,868/2,862detik. Dua panggilan AI per permintaan
+  (SQL kemudian jawaban). Token aktual provider per putaran98.966 dan98.487.
+  Source/timing/config/audit di `output/profile-v10-agent-e2e.json`.
+- Browser memuat sesi3819 dari riwayat. Tabel memiliki bulan bernama, kode,
+  nama model, jumlah unit dan Peringkat. Filter tabel Juni menampilkan3 baris
+ 40/14/14 dengan peringkat1/2/2. KPI menunjukkan rentang kelompok5–57 dan
+  cakupan36 kelompok, tanpa total seluruh populasi. Grafik tidak dipaksakan
+  saat kombinasi dimensi tidak didukung; tabel seluruh kelompok tetap tersedia.
+  Screenshot `output/profile-v10-june-tie-verified.jpg`.
+- Excel diunduh sebelum filter tabel Juni, jadi cakupannya seluruh36 baris
+  query. Workbook terbuka dengan openpyxl; setiap sel sama dengan respons11745
+  yang sudah cocok sumber (bulan dikonversi ke nama Indonesia). Tidak ada baris
+  peringkat4 hipotetis ditambahkan. Footer grafik tidak dihitung sebagai data.
+  Bukti `output/profile-v10-excel-proof.json`.
+
+### Temuan tersisa dan batas bukti
+
+- Pemeriksaan cakupan tambahan:138017 faktur nonbatal;1 tidak memiliki rincian
+  jenis3, dengan header jasa nol. Query Agent terakhir memakai INNER JOIN,
+  sedangkan pembanding memakai LEFT JOIN/COALESCE. Pada snapshot ini hasil
+  perbedaan tetap0 karena header yang tidak terhubung bernilai0. Ini membuktikan
+  hasil lokal, bukan ketepatan struktur INNER JOIN untuk faktur tanpa rincian
+  yang bernilai lain di masa depan. `service-header-detail-coverage.json`
+  menyimpan bukti; kasus sintetis/prompt pelestarian populasi masih perlu audit.
+- Narasi11745 mencantumkan daftar bulan HR-V sebagai peringkat2 yang mencakup
+  April/Mei/Juli, padahal pada bulan tersebut ranknya3. Angka/data tabel benar
+  belum membuktikan hubungan peringkat dengan setiap bulan pada prosa. Fakta
+  lintas model/peringkat/periode perlu diperkuat; tidak menyatakan narasi sudah
+  lulus universal atau menutupi kesalahan dengan membuang seluruh jawaban.
+- DENSE_RANK sudah diuji grammar/metadata dan penolakannya, tetapi belum di-E2E
+  dengan Agent/provider aktual. Varian RANK dengan banyak urutan, AVG/ranking
+  berlapis, domain lain dan seluruh matriks lama tidak diuji ulang pada fase ini.
+  Definisi bisnis yang belum disahkan, KPI ranking kelompok berbeda, payload
+  besar, dan uji responsivitas lintas10jawaban tetap merupakan pekerjaan terbuka.
+- Tidak membuat commit atau menyentuh production/TST_02/TST_03. Budget300s,
+  native contexttrue, answer checksfalse, keamanan SQLtrue, SQL Memory otomatis
+  off tetap dipertahankan. Backend8000/frontend5173 lokal hidup; HEAD9c3f2dc.
+
+## 3ct. Hubungan model–peringkat–bulan dan populasi header/detail — 11 Oktober 2026
+
+Melanjutkan §3cs pada working tree `feat/vanna-poc` @ `9c3f2dc`. Tidak membuat
+commit, mengubah master, atau mengakses production/TST_02/TST_03. Pengaturan
+web tetap Pak Jup / deepseek/deepseek-v4.1-flash, answer checks false, native
+context true, keamanan SQL true, budget 300/330 detik, SQL Memory otomatis off.
+
+### Bukti penyimpangan dan perbaikan
+
+- Audit11745 mempunyai SQL/tabel36 baris yang cocok sumber, tetapi narasi
+  mengaitkan HR-V peringkat2 dengan11 bulan termasuk April/Mei/Juli. Data
+  menunjukkan peringkat2 hanya8 bulan (Feb/Mar/Jun/Agu/Sep/Okt/Nov/Des),
+  peringkat3 pada3 bulan (Apr/Mei/Jul). `summary_evidence.py` kini menyediakan
+  fakta lintas label/peringkat/periode dari hasil lengkap, mempertahankan
+  dimensi lain sebagai scope. Kehadiran dalam top3 tidak dipakai sebagai
+  bukti selalu berada di rank2. Hasil terpotong tidak diberi fakta frekuensi
+  lengkap; tanpa kalender yang diproyeksikan tidak mengarang jumlah bulan.
+  Regresi juga membuktikan invariansi urutan baris/kolom.
+- Audit11762 sudah benar secara hubungan tersebut, tetapi ungkapan
+  "pola1,2,2" ditolak sebagai desimal1,2. Pengenalan daftar ordinal sekarang
+  juga menerima pola bilangan bulat tanpa kata "peringkat", hanya bila
+  identik dengan vektor rank yang diamati. Nominal Rp, desimal satu koma,
+  identitas dan daftar salah tetap diperiksa. Fixture11745/11762 disimpan
+  dalam tests/fixtures; ini bukan bypass seluruh pemeriksaan angka.
+- Probe §3cs menemukan1 dari138017 faktur nonbatal tidak memiliki detail jasa,
+  kebetulan headernya0. INNER JOIN memberi hasil lokal yang sama, tetapi
+  dapat menghilangkan header nonzero/NULL yang belum mempunyai detail.
+  `vanna_context.py` memperkuat aturan runtime umum untuk mempertahankan
+  seluruh parent saat diminta, mengagregasi child dahulu, dan membedakan
+  populasi yang secara eksplisit mewajibkan child. Definisi detail kosong
+  sebagai nol tidak ditetapkan global: bila belum jelas harus diklarifikasi.
+  `test_parent_detail_population.py` mereproduksi kehilangan tersebut dengan
+  fixture in-memory, tanpa perubahan tenant.
+- Pengujian kontra-contoh terhadap SQL Agent menemukan penolakan palsu lain:
+  CTE dengan daftar nama kolom dan VALUES sah ditolak karena resolver
+  mengabaikan nama output yang dideklarasikan. `sql_guard.py` profilV11
+  meresolusikan output berdasarkan scope dan posisi yang telah terbukti,
+  termasuk daftar parsial/alias berantai. Nama lama sesudah rename ditolak.
+  Rename posisi langsung pada tabel fisik ditolak karena skema efektif role
+  tidak membuktikan posisi kolom tersembunyi; bentuk ekuivalen melalui
+  proyeksi kolom diizinkan ke CTE diterima. Regresi menahan hidden column,
+  denylist, fungsi berbahaya, ambiguitas dan perluasan star. V10 tetap profil
+  historis. Tidak mengubah ACL, budget/cost/timeout atau mengaktifkan makna SQL.
+
+### Verifikasi setelah perubahan aplikasi terakhir
+
+- Backend **1833 passed**,461 warning dependency,exit0 (fase sebelumnya1813).
+  Log `output/rank-parent-v11-backend-tests.log`. Tes verifier terkait191
+  passed. `compileall app poc_vanna` exit0. Frontend85 passed; lint exit0
+  dengan11 warning lama, build exit0 dengan warning bundle>500kB. Tidak ada
+  perubahan frontend pada fase ini. Log lain memakai prefix rank-parent-v11.
+- Dua putaran tanpa perubahan kode aplikasi di antaranya, sesi ranking baru
+ 3830/audit11805 dan3832/audit11809. Seluruh36 tuple bulan/kode/nama/unit/rank
+  cocok dengan agregasi sumber baca-saja dan hitungan competition rank
+  independen. Narasi keduanya diterima; HR-V rank2=8 bulan, rank3=3 bulan,
+  Juni3 baris dengan rank1,2,2. Semua36 baris tersedia dalam konteks Agent.
+- Rincian jasa: sesi3831/audit11806→11807 dan3835/audit11810→11811. Pesan
+  lanjutan secara eksplisit memilih detail tidak ada=0 dan headerNULL tetap
+  NULL, tanpa membuat keputusan bisnis global. Hasil0 baris cocok dengan
+  sumber lokal. SQL lanjutan memakai LEFT JOIN terhadap detail yang telah
+  diagregasi dan IS DISTINCT FROM, tetap seluruh periode/nonbatal; tidak
+  ditukar menjadi total bulanan.
+- SQL aktual11807/11811 diuji ulang pada CTE literal baca-saja di PostgreSQL
+  lokal: hanya sumber fisik diganti fixture observer, bukan query jawaban.
+  Keduanya menemukan F3 header10/detail0, F4 headerNULL/detail0, F5 100/90,
+  F6 50/60. HeaderNULL dan deltaNULL tetapNULL; child banyak tidak menggandakan
+  header, part/OPL tidak masuk subtotal jasa, faktur batal tidak masuk.
+  Query fixture tetap melewati guard yang sama; tidak membuat tabel/data.
+- HTTP enam turn:7,58/6,41/5,60 dan4,48/4,41/5,11detik. Dua panggilan AI
+  dan satu SQL per turn, tanpa repair akibat verifier. SQL ranking0,030/0,018
+  detik; SQL jasa1,263–2,869detik. Token aktual provider53051/47839/56918 dan
+ 53061/47826/56920. `output/rank-parent-context-e2e.json` menyimpan respons,
+  auditSQL, stage timing, fakta sumber lulus dan hasil kontra-contoh. Snapshot
+  sebelumV11 di `rank-parent-before-v11.json`.
+- Browser memuat sesi3832 dari riwayat setelah refresh: narasi8/3 bulan
+  terlihat, bukan fallback angka. Excel bernama .xlsx diunduh lewat browser,
+  workbook terbuka dengan openpyxl dan seluruh36 baris/kolom cocok respons
+  yang telah cocok sumber; Juni tetap1,2,2. Bukti
+  `output/rank-parent-v11-excel-proof.json`, screenshot
+  `output/rank-parent-v11-summary-verified.jpg`. Backend8000/frontend5173 hidup.
+
+### Batas dan pekerjaan tersisa
+
+- Draf historis10839 (22 kelompok) tetap tidak tersedia; tidak mengklaim
+  mengetahui angka pemicunya. Reproduksi dan bukti rinci ada di §3cn–3cs.
+- Enrichment relasi membuat dua narasi aktual benar; pemeriksaan angka saja
+  tetap tidak membuktikan seluruh hubungan bahasa bebas/tafsiran bisnis.
+  Pemeriksa makna SQL tetap off sesuai arahan pengguna.
+- Permintaan jasa awal11806/11810 langsung menghasilkan data, bukan klarifikasi.
+  Fase ini membuktikan SQL setelah pilihan nilai kosong eksplisit, belum
+  menjamin setiap ambiguitas nilai kosong akan selalu diklarifikasi AI.
+- Varian DENSE_RANK, ranking berlapis/AVG/domain lain, seluruh matriks30,
+  definisi keuangan belum disahkan dan p95 responsivitas setelah10 jawaban
+  belum diuji ulang. Tidak menyatakan kesiapan production atau semua
+  kemungkinan pertanyaan benar. Tidak ada commit atau perubahan database.
+
+## 3cu. Penolakan tanggal ISO, feedback biaya dan klarifikasi — 12 Oktober 2026
+
+Melanjutkan §3ct pada working tree yang sama. Tidak ada commit/master atau akses
+production/TST_02/TST_03. Pembacaan tenant melalui tenant_pool, transaksi baca-saja.
+Provider web tetap Pak Jup / deepseek/deepseek-v4.1-flash; answer checks false,
+native context true, SQL security true, budget300/330, SQL Memory otomatis off.
+
+### Bukti baru sebelum perbaikan
+
+- Pertanyaan jasa3836/audit11813 menghasilkan5 SQL identik yang ditolak cost,
+ 6 panggilan AI/142361 token,0 eksekusi SQL. CTE detail mengagregasi semua
+  periode sebelum JOIN ke header2024. Rejection hanya menyebut budget, tanpa
+  arahan struktur yang mempertahankan scope. Audit lokal lengkap tersimpan
+  pada `output/ambiguity-service-audit-11813.json`.
+- EXPLAIN ANALYZE baca-saja (timeout sesi10detik) query11813: cost118880,68,
+  execution1,338903detik,0 baris; agregasi detail139582 kelompok. Versi observer
+  dengan rumus/populasi sama tetapi semi-join rincian melalui kunci header
+  yang sudah dibatasi2024: cost84141,23,execution0,409650detik,0 baris dan
+ 14802 kelompok detail. Kedua hasil identik pada snapshot lokal. Scan fisik
+  tetap Seq Scan, penurunan berasal dari cakupan agregasi. Plan lengkap,
+  actual rows/time/node/SQL di `output/service-cost-11813-proof.json`.
+- Pertanyaan "Kenapa gagal?"3836/audit11816 menjawab PostgreSQL tidak dapat
+  merencanakan. Itu salah: rencana berhasil dibuat, tetapi cost ditolak aplikasi.
+- Audit11851: SUM penjualan189924000000 dan COUNT952 benar. Draf menyebut
+  filter `>=2024-01-01 dan <2025-01-01`; ringkasan ditolak karena angka2025
+  diperlakukan sebagai statistik, bukan tanggal batas eksklusif. Natural date
+ 31Des2024 sudah dikenali, format ISO belum. Fixture11851 mereproduksinya.
+- Probe laba bersih dan pembelian neto meminta klarifikasi sumber/rumus dan
+  periode retur. Lanjutan mengganti ukuran menjadi nilai penjualan valid atau
+  jumlah pembelian valid bulanan mempertahankan2024 dan cocok sumber.
+
+### Perubahan
+
+- `summary_evidence.py`: tanggal ISO dan tanggal numerik hari/bulan/tahun
+  dikenali hanya jika tanggal utuh terdapat pada hasil atau predicate scope
+  SQL reachable. Batas2025-01-01 tidak mengizinkan klaim statistik tahun2025.
+  Tanggal tidak didukung, tidak sah, identitas yang berisi tanggal serta CTE
+  tak dipakai tetap tidak menjadi angka yang diizinkan.
+- `02d_generate_withkb_verifier.py`: feedback cost/estimasi baris mengarahkan
+  AI memperbaiki struktur, membatasi child lewat kunci parent sebelum agregasi,
+  mempertahankan domain/periode/metrik/NULL/populasi, dan menjelaskan bahwa
+  mengirim SQL yang sama tidak memperbaiki estimasi. Backend tidak menulis
+  SQL pengganti atau menaikkan budget. Argumen KB kosong diberi arahan field
+  wajib `pertanyaan`, tanpa mengambil input dari chat lain.
+- `vanna_engine.py`: exception menyimpan kategori/verdict yang relevan dan
+  penjelasan membedakan planned-cost/planned-rows/preflight-unavailable.
+  Raw error tidak dimasukkan ke alasan aman. Kegagalan lama tanpa kategori
+  dapat ditelusuri ulang dari audit_id yang terikat user_id/branch_code.
+  Reklasifikasi bukan replay query; tidak berlaku pada operasi parsial yang
+  pernah mengeksekusi SQL. Riwayat pesan lama tidak ditulis ulang.
+- `conversation_intent.py`: memperjelas perlunya pilihan nilai tidak tersedia
+  pada perbandingan, mempertahankan NULL dan tidak menanyakan aturan SUM/COUNT
+  standar pada total biasa. Ini arahan AI, belum bukti seluruh ambiguitas lulus.
+- Pertanyaan16–17 di `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` membedakan
+  rincian tidak ada, semua subtotalNULL dan cara mengklasifikasikan headerNULL
+  dalam rekonsiliasi. Belum diaktifkan sebagai kebijakan KB atau aturan global.
+- Regresi awal5 gagal dan regresi tanggal2 gagal, kemudian hijau. Tes sumber
+  E2E diperbaiki karena SQL boleh menyertakan COUNT952 tambahan yang benar;
+  setiap kolom tambahan tetap dicocokkan sumber, bukan hanya sel pertama.
+
+### Suite dan alur lokal setelah perubahan aplikasi terakhir
+
+- **1846 passed**,461 warning dependency,exit0; compileall app poc_vanna exit0.
+  Tes terkait172 passed. Frontend85 passed, lint/build exit0;11 warning lama
+  dan bundle>500kB. Tidak ada perubahan frontend pada fase ini. Log memakai
+  prefix ambiguity-preflight/ambiguity-iso-final dalam output/.
+- Dua putaran tanpa perubahan kode aplikasi di antaranya, sesi baru untuk
+  setiap keluarga data. Semua14 respons HTTP200. Harness diberi jeda6,5detik
+  antar mulai request untuk mengikuti limit existing10/minute; percobaan
+  sebelumnya mendapat429 dan disimpan, tanpa mengubah konfigurasi limit.
+- Klarifikasi laba→nilai penjualan:3852/audit11860→11863 dan3855/11884→11885.
+  Nilai189924000000, count952 bila disertakan, periode2024, narasi diterima.
+- Klarifikasi neto→jumlah pembelian valid bulanan:3853/11864→11865 dan
+ 3858/11886→11887. Seluruh12 bulan sesuai sumber tglinvoice,947 transaksi.
+  Tidak ditukar menjadi nominal/neto atau tanggal pembelian.
+- Jasa dengan pilihan detail tidak ada=0, headerNULL tetapNULL **dan NULL
+  dianggap berbeda dari non-NULL secara eksplisit untuk laporan ini**:
+ 3854/audit11877 dan3859/11889. Kedua0 baris sesuai sumber lokal2024.
+  Awalnya cost118884 ditolak; masing-masing satu repair menghasilkan semi-join
+  detail ke header tersaring,3 panggilan AI total, SQL0,652/0,403detik.
+  SQL aktual diuji pada CTE literal baca-saja: F3(10/0),F4(NULL/0),F5(100/90),
+  F6(50/60) tampil, deltaNULL tetapNULL, bagian batal/parts/OPL tidak tercampur.
+  Ini pilihan laporan spesifik, bukan pengesahan definisi bisnis global.
+- Penjelasan hasil kosong11881/11890 memakai rujukan yang sama dan0 SQL baru.
+  Penjelasan cost lama3836/11859/11882 memakai audit11813,0 AI/0 SQL, alasan
+  planned-cost benar. Riwayat browser menampilkan alasan baru setelah refresh,
+  sambil mempertahankan teks historis lama. Screenshot
+  `output/ambiguity-preflight-explanation.jpg`.
+- DurasiHTTP14turn0,11–4,92detik, tidak termasuk jeda harness. Token aktual
+  perputaran268409/283420. Ini bukan benchmark kecepatan atau jaminan SLA.
+  Respons/audit/SQL/timing/source/fixture di `output/ambiguity-preflight-e2e.json`.
+  Backend8000/frontend5173 aktif,HEAD9c3f2dc.
+
+### Temuan yang masih belum lulus
+
+- Probe11819 tetap memilih detail kosong=0 tanpa klarifikasi meski informasi
+  itu belum disahkan. Penguatan instruksi saja belum menutup ambiguitas ini.
+  Context parser juga memberi amount_source grandtotal pada permintaan jasa
+  header/detail, sementara SQL memilih total_jasa/subtotal. Keselarasan sumber
+  pada kontrak internal masih perlu perbaikan; tidak mengaktifkan checker makna.
+- SQL11848 mengecualikan headerNULL dengan predicate NOT NULL pada pilihan
+  yang hanya mengatakan headerNULL tetapNULL. Uji berikut membedakan pilihan
+  penyimpanan nilai dari definisi "berbeda"; pilihan NULL vs non-NULL kemudian
+  dibuat eksplisit, dan SQL/fixture lulus. Kasus pilihan perbandingan yang belum
+  jelas tetap tersimpan di `ambiguity-null-comparison-unresolved.json`, bukan
+  dianggap selesai dengan mengganti pertanyaan pengguna.
+- Penjelasan11855/11890 menyimpulkan tidak ada rincian hilang/seluruh faktur
+  mempunyai rincian cocok dari query tanpa ketidakcocokan. Kesimpulan itu tidak
+  dibuktikan hasil: parent bernilai0 tanpa child dapat cocok bila tidak ada
+  rincian dianggap0 (F2 pada fixture). Prosa juga menyebut populasi faktur ada
+  tanpa COUNT populasi pada konteks hasil. Kelulusan data pada skenario eksplisit
+  belum berarti kelulusan seluruh narasi. Dibutuhkan bukti tambahan atau
+  penjelasan yang menyatakan batas kesimpulan tersebut.
+- Browser kegagalan lama diberi label Core Engine walaupun audit mode vanna_sdk;
+  saran generik berbunyi "daftar transaksi transaksi" dan tidak menjaga domain
+  jasa pada penjelasan kegagalan. Ini temuan penyajian/konteks, belum diubah.
+- Seluruh matriks30, DENSE_RANK aktual, domain/definisi finansial lain dan
+  p95 responsivitas10jawaban belum diverifikasi pada fase ini. Tidak menyatakan
+  goal luas selesai, seluruh pertanyaan benar, atau siap production.
+
+## 3cv. Sumber metrik native, ringkasan fanout, dan koreksi tool — 12 Oktober 2026
+
+### Bukti akar masalah
+
+- Parser memberi sumber kandidat `grandtotal` untuk rekonsiliasi jasa, sementara
+  SQL memakai `total_jasa`/`subtotal`. Pilihan sumber AI tidak disimpan pada
+  kontrak yang sama. Probe11891 memperlihatkan perbedaan ini sekaligus asumsi
+  rincian tidak ada=0 yang belum dipilih pengguna.
+- Fanout sudah mempunyai ConversationStore, tetapi enhancer konteks hanya
+  dipasang bila tool percakapan diaktifkan. Child fanout tidak mendapat konteks
+  native. Regresi awal enhancer=None membuktikan celah tersebut.
+- Audit11931: tabel/KPI jasa memilih3176849995, tetapi ringkasan induk memilih
+ 15280393122 dan menyisipkan rasio14802faktur/952unit=15,55x pada permintaan
+  nominal. Pemilihan metrik UI baru dilakukan setelah ringkasan induk dibuat.
+- Audit12001: penjelasan menyebut kode filter `jenis = 3`, sesuai SQL. Pemeriksa
+  angka menganggap3 statistik tanpa bukti, menolaknya berulang sampai6 putaran
+  dan HTTP502. Transcript lengkap tersimpan pada
+  `output/source-explanation-failure-proof.json`, bukan diagnosis dari dugaan.
+- Audit12036: SQL awal cost118884 ditolak. AI membuat SQL semi-join yang lebih
+  ringan, tetapi argumen opsional menambah `sql_retry`/`retry_reason` yang
+  dilarang schema. Sistem membuang detail ValidationError dan hanya menyuruh
+  kirim JSON lengkap. AI mengulang metadata salah hingga6 putaran. Transcript
+  tersimpan di `output/source-cost-failure-proof.json`. Bukan kegagalan provider
+  HTTP: seluruh panggilan provider pada dua insiden itu HTTP200.
+- Suite penuh menemukan regresi pembacaan konteks lama: domains berbentuk
+  daftar menyebabkan AttributeError pada pemilih metrik baru. Tes existing
+  direproduksi merah kemudian diperbaiki; daftar lama tetap terbaca.
+
+### Perubahan bersama
+
+- `vanna_request_state.py`, `request_semantics.py`: argumen existing tool dapat
+  membawa pilihan sumber fisik, dasar tanggal, definisi serta kebijakan nilai.
+  Sumber parser ditandai kandidat KB, pilihan native memakai provenance per
+  field. Modifier menjaga pilihan yang tidak diubah; topik baru melepas pilihan
+  lama. Referensi metadata diperiksa terhadap skema efektif/denylist. Metadata
+  AI ini deklarasi yang dapat diaudit, bukan pengesahan kebenaran bisnis.
+- `conversation_intent.py`: klarifikasi dapat menyimpan bagian sumber yang
+  telah diketahui sambil menunggu pilihan yang ambigu. Field baru opsional.
+- `02d_generate_withkb_verifier.py`: enhancer dipasang untuk stream native
+  fanout tanpa menyebut tool percakapan yang tidak terdaftar. Hasil tool membawa
+  request_context aktual. Koreksi ValidationError sekarang menyebut path field
+  tak dikenal atau tipe yang salah tanpa membocorkan nilai input. Tidak
+  menambah field retry ke schema, menulis SQL pengganti atau menaikkan budget.
+- `vanna_context.py`, `vanna_engine.py`: sumber child digabung hanya ke domain
+  terkait pada kontrak induk. Penjelasan mempertahankan sumber aktif, bukan
+  menebaknya kembali dari teks. Metadata hasil dipasang sebelum ringkasan induk.
+- `result_semantics.py`, `chat.py`, `fanout_engine.py`: metrik utama berasal dari
+  sumber kolom yang diminta serta agregasi; urutan kolom tidak memilih angka.
+  Nilai0/negatif tetap dapat menjadi metrik utama walau omzet tambahan positif.
+  Ringkasan nominal tidak berubah menjadi rasio volume. AVG/kolom kalender
+  tidak diberi arti total transaksi. Riwayat konteks lama kompatibel.
+- `summary_evidence.py`, `previous_result_context.py`: bukti membedakan ada/tidak
+  ada populasi dari kelengkapan rincian. Kode filter hanya dikenali bila pasangan
+  kolom/nilai benar-benar muncul pada predicate sumber SQL yang reachable.
+  `jenis=3` tidak membolehkan klaim ada3faktur; CTE tak digunakan, kode salah
+  dan konstanta proyeksi tetap ditolak. Log ringkasan mencatat matched_filter_codes.
+- Regresi baru: test_vanna_source_contract, test_fanout_primary_metric,
+  test_summary_filter_codes dan test_tool_argument_feedback, ditambah regresi
+  observation_basis pada test_previous_result_context. Regresi sumber awal
+ 10 gagal, enhancer1 gagal, ringkasan metrik4 gagal, kode filter dan argumen tool
+  juga direproduksi merah sebelum implementasi. Tidak ada perubahan frontend
+  baru pada fase3cv; perubahan frontend sebelumnya tetap dipertahankan.
+
+### Verifikasi setelah perubahan terakhir
+
+- Backend **1889 passed**,449 warning dependency,exit0. Compileall app poc_vanna
+  exit0. Frontend **85 passed**,lint/build exit0;11 warning lint lama serta
+  bundle>500kB masih ada. Log final memakai prefix source-repair-final;
+  lint/build terakhir memakai source-primary-legacy-final. git diff --check0.
+- Dua putaran tanpa perubahan kode aplikasi di antaranya,12respons HTTP200.
+  Provider tetap Pak Jup/deepseek/deepseek-v4.1-flash dari konfigurasi web.
+  Runtime native=true, pemeriksa makna=false; SQL security tetap aktif.
+  TST_01 lokal lewat tenant_pool/transaksi baca-saja, statement_timeout10s pada
+  observer. Tidak akses tenant remote/production atau mengubah database tenant.
+- Rekonsiliasi eksplisit→perbulan→penjelasan→topik pembelian:
+ 3892/audit12055,12057,12058,12059 dan3897/12063–12066. Hasil rekonsiliasi0baris
+  sesuai sumber2024, periode/sumber/pilihan NULL dipertahankan. SQL aktual juga
+  diuji pada fixture CTE F1–F8, menerima F3/F4/F5/F6 sesuai pilihan eksplisit.
+  Penjelasan memakai0SQL baru; topik pembelian mengambil225713358000 dan947
+  transaksi tanpa mewarisi sumber/kebijakan servis.
+- Fanout3895/audit12060 dan3898/12067:2tab, pendapatan jasa3176849995 dan nilai
+  penjualan189924000000 sesuai sumber. Kolom tambahan count/omzet juga diperiksa
+  terhadap sumbernya. Ringkasan induk memilih3,18Miliar dan189,92Miliar, tanpa
+  mengganti jasa menjadi15,28Miliar atau rasio15,55x.
+- DENSE_RANK3896/audit12062 dan3899/12068: seluruh37tuple bulan/kode/nama/unit/
+  peringkat cocok sumber independen. Juni4baris:DD11(40/1),DD1T(14/2),RU1D(14/2),
+ 3K6D(5/3). Kedua narasi diterima pemeriksa angka.
+- Browser existing menunjukkan ringkasan/KPI/tabel jasa3,18Miliar dengan omzet
+  faktur15,28Miliar sebagai kolom terpisah dan penjualan952unit/189,92Miliar.
+  Riwayat pilihan kembali setelah refresh selesai memuat. Ranking37baris juga
+  diperiksa pada browser. Screenshot Juni:source-dense-june-labels.jpg dan
+  source-dense-june-values.jpg; bukti metrik fanout disimpan terpisah di output/.
+- Tombol Unduh Excel asli menghasilkan berkas .xlsx bernama laporan/cabang.
+  Workbook dibuka dengan pembaca Excel, seluruh185sel A6:E42 sama dengan37
+  tuple sumber yang telah diverifikasi, termasuk nama bulan dan seri Juni.
+  Bukti:output/source-dense-export-proof.json. Tidak menjalankan desktop Excel.
+- DurasiHTTP3,88–12,63detik, antrean0 pada turn tunggal. Turn rekonsiliasi pertama
+  tetap4panggilanAI: query awal, koreksi cost, koreksi field sql_note, penyusunan
+  jawaban. Koreksi sekarang menyebut field tersebut dan selesai. Token aktual
+  dua putaran446338/413803, mencakup child fanout; ini biaya skenario fase ini,
+  bukan benchmark atau SLA. Respons/audit/SQL/fixture/state/timing sumber ada di
+  output/source-contract-e2e.json dan source-phase-summary.json.
+- Backend8000/frontend5173 aktif; HEAD tetap9c3f2dc/feat/vanna-poc. Tanpa commit.
+
+### Batas bukti dan temuan terbuka
+
+- Draft asli kejadian22kelompok/audit10839 tidak tersimpan, sehingga penyebab
+  angka spesifik pada kejadian itu belum dapat dipastikan. Audit11851 membuktikan
+  penolakan tanggal batas eksklusif2025-01-01, ditangani pada3cu. Jangan
+  menyamakan dua audit atau mengklaim mengetahui draft10839 dari kasus lain.
+- Probe ambigu tetap pernah mengasumsikan rincian tidak ada=0 tanpa klarifikasi.
+  Kelulusan di atas memakai kebijakan eksplisit pengguna untuk laporan itu,
+  bukan pengesahan rumus global atau bukti ambiguitas umum selesai.
+- Penjelasan11929 pernah salah menganggap header0 tanpa rincian akan muncul
+  pada filter perbedaan, padahal fixtureF2 cocok dengan kebijakan0. Prompt dan
+  flags bukti diperkuat; dua penjelasan final menyatakan batas kelengkapan yang
+  benar, tetapi belum menjamin semua inferensi nonnumerik AI.
+- Metadata sumber AI belum membuktikan seluruh SQL memakai sumber tersebut;
+  checker makna tetap off. Metadata opsional yang salah bisa ditolak pada
+  gatearguments; jangan menganggap seluruh bentuk argumen valid telah diuji.
+- Pemilih keluarga metrik, rasio volume legacy, kontrak multidomain ambigu,
+  seluruh matriks30/8rangkaian dan profil ketikan10jawaban belum lulus menyeluruh.
+  Label CoreEngine pada kegagalan historis dan saran "transaksi transaksi" tetap
+  temuan UI sebelumnya. Token konteks cukup besar dan belum dioptimasi fase ini.
+- Tidak mengklaim goal luas selesai, semua bahasa bebas benar atau siap production.
+
+## 3cw. Pilihan nilai, fakta nullable, dan penyerahan paket demo (2026-10-12)
+
+### Prioritas penutupan fase
+
+Pengguna meminta demo diprioritaskan, menghentikan eksplorasi/refactor tambahan
+kecuali bug yang menghalangi demo, dan menyerahkan status sebelum fase penolakan
+SQL/notifier berikutnya. Urutan demo dan bukti lengkap ada di
+`docs/PAKET-DEMO-VANNA.md`. Working tree feat/vanna-poc/HEAD9c3f2dc dipertahankan,
+tanpa commit/master/production. Semua sumber tenant fase ini hanya TST_01 lokal
+melalui tenant_pool dan transaksi baca-saja. Provider/model tidak diganti.
+
+### Akar masalah dan perubahan
+
+- Pilihan perlakuan nilai saat rekonsiliasi sebelumnya bisa diisi AI sebelum
+  pengguna memilih. request_state kini menyimpan comparison_values, meminta
+  klarifikasi spesifik berdasarkan sumber/skema, dan hanya menerima pilihan
+  dari teks pengguna atau kutipan evidence yang benar-benar ada di pesan saat
+  ini. Balasan singkat mengisi slot tertunda yang relevan; default tambahan AI
+  tidak otomatis menjadi keputusan pengguna. Ini tidak mengaktifkan kembali
+  pemeriksa makna SQL yang sedang off.
+- Modifier/koreksi kebijakan mempertahankan pertanyaan lengkap, periode,
+  sumber dan filter. result_selection menyimpan "hanya yang berbeda" terpisah
+  dari grain. Perbulan tidak menghapus seleksi tersebut; topik baru tidak
+  membawa aturan rekonsiliasi. AI tidak boleh mengubah ranking yang telah
+  dipilih pengguna dengan deklarasi sumbernya sendiri.
+- Skema efektif sebenarnya memiliki fakta nullable, tetapi teks KB runtime
+  tidak menyertakannya. Prompt kini menyatakan NOT NULL/NULLABLE/UNKNOWN dan
+  membedakan kolom fisik dengan NULL akibat LEFT JOIN/aggregate kosong. Pada
+  sumber yang terbukti NOT NULL, pilihan rincian hilang=0 tidak memerlukan
+  pertanyaan tambahan mengenai header NULL yang mustahil pada sumber itu.
+- Konteks penjelasan membawa pilihan nilai dan contoh hipotetis dengan flags
+  yang menyatakan contoh bukan transaksi aktual, bukan bukti kelengkapan atau
+  kebenaran SQL. Perbedaan kosong/NULL/nol tetap dipertahankan.
+- Bug demo KPI: smartInsights mengambil titik bulan pertama/terakhir, sehingga
+  perbandingan2024vs2025 yang dirinci perbulan terlihat−79%, bukan−63,2%.
+  Router mengirim comparison_periods publik dari kontrak bersama. Untuk dua
+  tahun yang diminta dan kelompok aditif lengkap, tren membandingkan jumlah
+  masing-masing tahun. Tabel/grain23kelompok dan peak bulanan tidak berubah.
+  AVG, data tidak lengkap, ranking kelompok terpilih dan tahun hilang/tambahan
+  tidak dipaksakan menjadi total tahunan. Metadata masih bergantung pada
+  bukti kelengkapan backend; tidak menyatakan semua SQL terbukti lengkap.
+- Berkas: vanna_request_state, conversation_intent, vanna_context, implementasi
+  SDK bersama02d, summary_evidence, previous_result_context, routerchat dan
+  utilsmartInsights. Regresi baru mencakup pilihan parsial/koreksi, filterhasil,
+  nullable, contohhipotetis, metadata publik dan tren perbandingan. Kasus merah
+  direproduksi sebelum perubahan, termasuk pasangan perilaku yang dipertahankan.
+
+### Koreksi terhadap dugaan NULL
+
+FixtureF9/F10 sebelumnya menunjukkan bahwa detail berisiNULL dapat tertukar
+dengan detail tidak ada. Pemeriksaan skema aktual membuktikan total_jasa header
+dan subtotal detail TST_01 **NOTNULL default0**;980671barisdetail,0NULL.
+Jadi F9/F10 bukan bug yang mungkin pada skema TST_01 ini dan tidak digunakan
+sebagai penghalang kelulusan data demo. FixtureNULL lainnya adalah pengujian
+aturan umum, bukan transaksi TST_01. Bukti:
+`output/service-value-nullability.json`; tenant nullable lain belum diuji.
+
+### Verifikasi final
+
+- Backend1920passed449warning,exit0,125,73detik dengan PYTHONUTF8=1 proses-lokal.
+  Run biasa sebelumnya1918passed/2skipped karena UnicodeDecodeError pembaca
+  subprocess cp1252 Windows. RerunUTF8 tanpa skip; tidak mengubah envglobal.
+  Compileall app poc_vanna0. Frontend90passed/2,223detik,lint/build0;
+  11warninglama/bundle>500kB tetap dicatat. Fileutilfrontend fase ini lint0warning.
+  Log finalprefix demo-final-utf8/demo-latest. git diff --check0.
+- Dua putaran API keluarga pilihan nilai:3929/audit12253,12254,12266,12270,12272,
+ 12273 dan3932/12275–12279;11respons200 tanpa perubahan aplikasi diantaranya.
+  Periode/pilihan/sumber/seleksi hasil sesuai, angka cocok query independen;
+  penjelasan0SQL dan topik baru tidak mewarisi rekonsiliasi. Ini belum matriks30.
+- UI/SSE3933 audit12280/12281:2024=952unit/189924000000 dan2025=350unit/69825000000.
+  Seluruh23tuplebulanan sama sumber. KPI diperbaiki−63,2%2024→2025 setelah refresh
+  menggunakan jawaban yang sama. Riwayat memuat kedua jawaban ketika sesi itu
+  dipilih kembali setelah demo klarifikasi. Workbook unduhanbrowser92selA6:D28
+  cocok seluruh23kelompok, namafilelaporan/cabang.xlsx dan2chart. DesktopExcel
+  tidak dibuka. Bukti demo-source-reference/demo-export-proof/demo-final-trend.
+- UI/SSE3943/audit12389–12392: pertanyaan ambigu → refresh saat pending →
+  "Yang tanpa rincian dianggap nol" → perbulan → kenapa kosong. Tidak mengulang
+  klarifikasiNULL, tahun2024/jenis3/nomor_faktur/LEFTJOIN/filterperbedaan tetap.
+  Hasil0perbedaan cocok query sumber; penjelasan0SQLbaru. Bukti
+  output/demo-ui-clarification-proof.json dan screenshot demo-ui-*.jpg.
+- Tahunan3,950detik(provider3,174/SQL0,018),bulanan4,450(provider3,943/SQL0,012),
+  masing-masing2AIcalls initial+after_tool tanpa repair. UIklarifikasi13,187
+  (provider8,407/0SQL),pilihan12,080(provider9,876/SQL1,040),perbulan6,330
+  (provider5,172/SQL0,546),penjelasan5,250(provider2,808/0SQL).
+  Pilihan12390 memakai5AIcalls: kolomnomor_wo tidak tersedia laluEXPLAINcost
+ 118884>100000. Vanna memperbaiki ke nomor_faktur dan membatasi detail dengan
+  EXISTSfaktur2024. Budget tidak dinaikkan/SQL tidak diganti backend. Trace
+ 3sql_repair, sebagian priorgateNULL sehingga atribusi tiapcall belum lengkap.
+- Backend8000aktif:listener5676/launcher2708 memakai backend/.venv;frontend5173
+  listener9708/Viteworkingtree. Nativecontext/KBtooltrue, answerchecksfalse,
+  SQLsecurityaktif, SQLMemoryotomatisoff. Audit/response/token/timing disimpan
+  lokal di output/. Tidak mengarang timing turn yang tidak tercatat.
+
+### Kelulusan terbatas dan pekerjaan tersisa
+
+- Paket **data, klarifikasi pilihan, refresh/riwayat, ekspor** lulus cakupan di
+  atas. **Narasi lengkap belum lulus**: audit12281 menyamakan ketiadaan kelompok
+  Desember dengan tahun tidak lengkap, sementara SQL mencakup seluruh2025;
+  audit12392 menambah contoh headerNULL yang tidak didukung skema dan pembanding
+  ISDISTINCTFROM. Tidak menyembunyikan atau mengubah jawaban tersimpan.
+- Perbandingan dua jawaban lama di3917/audit12183/12184 masih ditolak angka
+  dari jawaban lama karena konteks verifierpenjelasan berisi hasil terakhir.
+  Bukti output/prior-answer-comparison-12183.json; belum diperbaiki. Bukan
+  kegagalan SQLmemory, bukan bukti SQLberbahaya. Jangan masukkan sebagai demo
+  yang lulus. Rujukan hasil lama milik user/tenant perlu menjadi fase tersendiri.
+- Timeout300detik pernah terjadi pada pilihan3924, retry sesi baru berhasil
+  provider sama. Rincian tahap turn batal tidak lengkap; penyebab provider/SQL
+  belum dapat dipastikan. Risiko stabilitas, belum SLA. Kuota429 saat uji
+  bersama aktivitas manual tester01 dicatat, tidak membuka batas rate-limit.
+- Profil ketikan10jawaban, seluruh matriks30/8rangkaian, tenant nullable lain,
+  remote/production, semua definisi keuangan dan semua bahasa bebas belum lulus.
+- **Fase SQLrejection/notifier dicadangkan terpisah** mengikuti prompt pengguna
+  berikutnya. Prompt rincian belum diterima, belum membuatnotifier/refactorbesar.
+  Temuan narasi/rujukan lama/observabilitastimeout menjadi masukan fase berikut.
+  Status demo diserahkan dahulu; goal luas tidak diklaim selesai/productionready.
+
+## 3cx. Penolakan SQL, identitas kegagalan dan cleanup (2026-10-12)
+
+Prompt lanjutan diterima setelah paket demo diserahkan. Rencana terpisah ada
+di docs/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md. Branch feat/vanna-poc/HEAD9c3f2dc,
+perubahan sebelumnya dipertahankan. Tanpa commit/master/production, tanpa
+perubahan izin/kredensial/struktur/data tenant. Pemeriksa makna tetap off,
+SQL Memory otomatis off, provider/model dari konfigurasi web tetap digunakan.
+
+### Diagnosis sebelum perubahan aplikasi
+
+- Inspeksi3000auditTST_01 menemukan107alasanpenolakan berbeda. Audit12340 memakai
+  BTRIM, ditolak profilv11 meskipun PostgreSQL menerima SQL asli.20kelompok hasil
+  sama dengan acuanTRIM. Rujukan public eksplisit (contoh7301) sebelumnya juga
+  ditolak sebagai non-public. Alias/CTE lama yang telah diperbaiki fase sebelumnya
+  tidak dianggap bug baru; alasan SQLinvalid native (10931 ORDERBYUNION,
+ 11293kolomunit_2024 tidak ada) dibedakan dari keterbatasan aplikasi.
+- Audit12390: kolomdetailnomor_wo tidak tersedia, lalu cost118884>100000;
+  akhirnya diperbaiki Vanna ke nomor_faktur/EXISTSfaktur2024. Bukan seluruh
+  SELECT berbahaya. Audit12239 ialah budgetpermintaan, tetapi tidak memiliki
+  timingSQL/provider cukup untuk menentukan tahap yang menghabiskan300detik.
+- Contohparsial9954: tabpenjualan ditolak kontrakintent historis, tablain tampil.
+  Checker makna tetap off sekarang. Riwayat cost/SQLinvalid/parsial terbukti;
+  tidak menemukan seluruh jenis kegagalan pada3000audit tersebut. Tidak membuat
+  kategori seolah pasti hanya dari teks generik. Rowsestimate/provider outage
+  yang tidak mempunyai bukti nyata pada sampel diuji melalui exception/verdict
+  terkontrol, bukan diklaim insiden provider hidup.
+- Izin efektif: PostgreSQL18.6/databasebackup_demo_otobitzcloud, current_user
+  dan session_user **postgres/superuser**, CREATE ROLE/DB/replication/BYPASSRLS
+  true.2387objek dapatdibaca/diberiINSERTUPDATEDELETE,46337kolom diperiksa.
+  Metadataownership/membership/SETROLE/schema privileges/EXECUTE disimpan.
+  pg_read_file/pg_read_binary_file/lo_export/pg_terminate_backend dapatEXECUTE.
+ 0fungsiSECURITYDEFINER dan0policyRLS ditemukan. Tidak menjalankan fungsi sensitif,
+  SETROLE, GRANT/REVOKE, atau tulisan ke tenant. Transaksiobserverreadonly
+  bukan bukti bahwa akunnya readonly. Akun bersama tidak mewakili role user app.
+  Bukti: output/sql-rejection-db-permissions.json danlocal-failure-paths-final-proof.
+
+### Aturan diperbaiki, dikeluarkan dan dipertahankan
+
+- ProfilversionedV12: BTRIM, public-qualified approved table danOFFSET didukung.
+  Tidak menambah fungsi sembarang atau schema/database lain. LIMIT/cap/proyeksi
+  kolom efektif tetap berlaku; periode, metrik dan data tidak diganti.
+- CROSSJOIN dan keharusan FKfisik bukan ACL: kalendarliteral×dimensi atau relasi
+  bisnis sah tetap dapat diproses. Keputusan beban memakai EXPLAIN, budgetAST,
+  timeout dan cap. Tidak menyatakan JOINitu otomatis menghasilkan angka benar;
+  checker makna/kardinalitas jawaban tetap off sesuai keputusan pengguna.
+- Whitelistobjek/kolom, laranganDDL/DML/lock/functionberbahaya, cap/budget/depth32,
+  kepemilikan percakapan dan isolasitenant tetap. Database superuser belum cukup
+  menggantikan pemeriksaan akses/fungsi aplikasi. PlainJOINtanpaON/USING yang
+  belum dapat dibuktikan parser serta fungsi di luar profil tetap failclosed,
+  namun bukan otomatis dilabeli pelanggaran akses. Semua SQL sah tidak dijamin.
+- Regresi sebelumperbaikan:14kategori/profil gagal,3transport/privacy gagal,
+  cancellation async gagal,4frontend identity gagal,2join dan1offset gagal.
+  Cleanupfailure benar-benar direproduksi: errorfinally ditelan gather,
+  notifier sebelumnya bisa menyatakan pembatalan selesai. Kasus diperbaiki,
+  pasangan akses berbahaya tetap ditolak; tidak menambahkan bypass.
+
+### Jalur kegagalan dan pemberitahuan
+
+- query_failure menyediakan metadataopsionalversion/code/stage/component/
+  sql_executed/safe_reason/audit_id/admin_detail, dari sumberverdict/SQLSTATE/
+  typedexception. Cost,rowsestimate,SQLtimeout,SQLinvalid,parserunsupported,
+  access,preflight,provider,requesttimeout,partial terpisah; tambahanunknown
+  reference/complexity/rowcap/cleanupfailure menghindari tebakan kategori.
+- NaN/infinity/negatif pada estimasiEXPLAIN kini failclosed. Connectionfactory
+  error ialah preflight_unavailable, bukan otomatisSQLsalah. NativeSQLSTATE
+ 42501 berartiizin;42/22/0A berartiSQLerror. Native57014/reasonstatementtimeout
+  pada eksekusi berbeda dari preflight timeout/eksternalcancel. Estimasi bukan
+  pengukuran beban aktual. Query belum dieksekusi tidak disebutSQLtimeout.
+- SDK menyimpanfailure tiapcandidate termasuk errorSQLruntime. Auditmenyimpan
+  kandidat/asliverdict/estimasi/batas/timing/AIcall; kodegatewhitelist/profil
+  tidak lagi hilang dari calltrace. SQLidentik yang ditolak dalam satu turn
+  tidak melakukanverifikasi/eksekusiulang; teks sql_note baru saja bukan
+  bukti koreksi pada schema/budget yang tetap. Memory lama tidak direplay.
+- Adapter memakai payload/tooldecoder OpenAILlmService resmi Vanna dengan
+  AsyncOpenAI pada provider/modelweb yang sama. Transport sinkron to_thread
+  lama tidak dapat dihentikan dengan task.cancel; nativeasync menutupHTTP
+  setelahcancel. Ini bukti cleanup koneksi aplikasi, bukan bahwa providerremote
+  pasti berhenti menghitung/menagih. Jalur fallback adapterlegacy belum diuji
+  pembatalannya. Agent/toolrun_sql resmi dipertahankan, bukan planner pengganti.
+- chat_deadline menunggu cancelledtasks/cleanup. Kesalahan cleanup tidak
+  ditelan: ChatCleanupError/cleanup_failed, cleanup_completedfalse. Timeout
+  audit/konteks ditulis setelahcleanup; successful_result tidak diganti oleh
+  operasi gagal. Executor umum melaporkan nativeSQLerror setelahresource
+  dilepas. Notifier hanya penyaji status, tidak melakukan pembatalan sendiri.
+- REST/SSE/history kompatibel dengan fieldopsionalfailure. Respons dan riwayat
+  disaring di server; admin_detail/rawreason tidak dikirim kepada roleuser,
+  termasuk ekspor. Auth/role existing dipertahankan. Password/APIkey/token
+  tidak ditambahkan ke audit; informasi sensitif yang dikenali disensor.
+- UIuser menampilkan sebab danrefaudit, bukan semua422 sebagai"keamanan" atau
+  meminta prompt diubah. Fanoutparsial menyebut bagian gagal dan bahwa jawaban
+  belumlengkap. Admin melihat SQLasli/JSONjejak dalam aksesrequire_admin_role,
+  durasi detik/menit. Riwayatlama tanpa identitas tidak ditebak menjadi
+  keamanan/timeout hanya dari pesan. Helperkompatibilitas lama tetap terbaca.
+
+### Verifikasi dan bukti
+
+- Suite sebelum pemeriksaan lifecycle terakhir: **1939 passed, 449 warning**,
+  exit 0, 358,88 detik; compileall app poc_vanna exit 0.
+  PYTHONUTF8 proses-lokal dipakai sebagaimana fase sebelumnya. Suiteiterasi
+  awal33merah termasuk mocktransport yang masih menarget adapter sinkron serta
+  ekspektasi lama rawreason user; fixture diperbaiki ke batastransportasync,
+  larangan/owner/data tests tetap dipertahankan. Tidak mengganti dengan bypass.
+- Frontend94passed; lint/build0,11warninglama/bundle>500kB dicatat. Berkasfrontend
+  faseini ESLintmaxwarnings0. Logfinalprefix output/sql-notifier-*. Tidak commit.
+- Localnativeprobes: PGcatalogpg_shadow ditolak akses sebelumquery; costSQLasli
+ 12390 ditolak sebelumquery; CASTnot_a_number menghasilkanSQLinvalid diEXPLAIN;
+  REVERSE di luarprofil ialahparserunsupported. TimeoutSQLnyata memakai
+  COUNTsrvt_fakturdetail dan5ms **hanya pada prosesobserver**, bukan serverenv/
+  DBconfig. Native57014, sql_executedtrue, cleanuptrue, pooldapatdipakai ulang
+  dan0querytersebut aktif. Durasi0,258/0,078/0,050/0,051/0,068detik,0AIcalls.
+  Offset didukung setelahprobeawal; laporan tidak menyatakan REVERSEbahaya.
+- LiveAgent/webproviderPakJup/deepseek-v4.1-flash:3952/audit12484dan12485,
+  2kelompok tahun dan23bulanan **seluruhnya cocok sumber**.2024=952unit/
+ 189924000000;2025=350unit/69825000000. App5,37(provider4,403/SQL0,050) dan
+ 7,59(provider6,902/SQL0,016)detik;HTTP10,19/8,84detik, batas ukur berbeda.
+ 2AIcalls/1SQL masing-masing, tokens54463/66870, tanpa repairSQL pada kedua turn.
+- Controlledprobes12486–12490 diberi label"tanpaAI" untukbrowser, berasal dari
+  verdict/exception PGnyata di atas. UserUI:cost/parser/SQLtimeout judul/pesan
+  berbeda, refaudit terlihat, tidak ada rawSQL/debugadmin. Adminloginexisting
+  berhasil; endpointaudit200, usertesterendpointadmin403. Browseradmincost
+  memperlihatkan SQLasli, tahap/preflight/postgresql/sqlbelumdiexec, cost118884,4
+  danlimit100000. Screenshot notifier-user-cost/parser/timeout danadmin-cost/
+  estimates. UIinitialadmin sempatkosong;Refreshmemuat. Tidak menganggap semua
+  riwayatloading/performa sudah sempurna.
+- Sesudahhasilsukses, controlledfailure12491 lalu"kenapa gagal"12492 melaluiAPI:
+  failure_explanation,0SQL/0AI,successful_result12485 tetap sama. Ini uji
+  faultinjection berlabel, bukan klaim provider benar-benar sedang outage.
+- Backend8000listener27128/launcher11336 danfrontend5173listener9708 berjalan
+  kodebaru. Startup dilakukan setelahverifikasiowner dan0leaseaktif, tanpa
+  init_dbonstartup. Tenantremote/production tidak diakses faseini.
+
+### Batas dan konfigurasi tersisa
+
+- Akunpostgres/superuser masihkekurangan konfigurasi keamanan. Butuh login
+  khususnonowner/nonprivileged, SELECT/USAGEterbatas, auditPUBLIC/defaultEXECUTE
+  danmembership/SETROLE; tidak diterapkan karena fase melarangizin/kredensial.
+  RujukanprimerPrivileges/SETROLEPostgreSQL18 ada pada dokumenrencana. Per-user
+  danper-tenantappchecks tetap diperlukan meskipun akunDBdipersempit.
+- Rowsestimate500000 diperiksa di rootplan yang telahLIMIT500; tidak ada
+  insiden nyata thresholdtersebut di sampel. Tesunitmembuktikan kategorinya,
+  bukan efektivitas membatasi seluruhscannedrows. Cost/timeout tetap pengaman
+  kerjaSQL. Tidak menambahkan batas scan yang akan menolak agregat besar sah.
+- Providerfailure/preflightunavailable/rowsestimate/cleanupfailure/partial
+  diuji terkontrol/unit; tidak memicu outageprovider nyata atau queryproduction.
+  Nama role readonly saja tidak membuktikan keamanan, dan0SECURITYDEFINER di
+  TST_01 tidak membuktikan tenantlain sama. Master danrole/KBpolicy tidak diubah.
+- REVERSE/EXCEPT/fiturPGlain di luarprofil belum dijamin; parserunknown tetap
+  failclosed karena perlindunganDBbelum cukup. Kebenaran seluruhJOIN atau
+  semuajawaban/narasi tidak dijamin dengan meaningchecks off. Temuan lama
+  perbandingan2jawaban/narasi/financialdefinitions/performa10jawaban tetap
+  terpisah, tidak dianggap otomatis selesai oleh fasepenolakan ini.
+
+### Penutupan verifikasi setelah perubahan terakhir
+
+- Pemeriksaan tambahan mereproduksi dua celah: header `Authorization: Bearer`
+  menyensor nama skema autentikasi tetapi menyisakan token, dan error saat
+  keluar dari konteks pool bisa mendapat `cleanup_completed=true`. Tidak ada
+  bukti kredensial nyata bocor dalam artefak pengujian fase ini; regresi memakai
+  nilai sintetis. Penyensoran kini menutup seluruh nilai Bearer/Basic serta nilai
+  dengan tanda kutip/spasi. Proyeksi detail admin menyensor ulang catatan lama.
+- Runner Vanna kini membedakan error operasi yang diteruskan setelah pool
+  selesai keluar dari error pelepasan koneksi. Pelepasan gagal menghasilkan
+  `cleanup_failed`, tahap `cleanup`, dan `cleanup_completed=false`; tidak
+  mengaku pembatalan/resource sudah selesai. Pasangan tes menguji timeout SQL
+  dengan pelepasan berhasil, pelepasan gagal setelah SELECT berhasil, serta
+  pelepasan gagal setelah SQL error. HTTP provider menggunakan transport async
+  yang bisa dibatalkan; menutup koneksi lokal tidak membuktikan pekerjaan atau
+  penagihan di server provider juga sudah dihentikan.
+- Regresi official Agent mengirim kandidat SQL identik dua kali dengan catatan
+  berbeda: verifier hanya dipanggil satu kali, SQL tidak dieksekusi, dan upaya
+  kedua tercatat `duplicate_rejection=true`. Teks catatan baru bukan bukti bahwa
+  query sudah diperbaiki. Tes awal juga menemukan dua kekeliruan fixture
+  (memeriksa field hasil yang salah dan exception buatan tanpa native message);
+  keduanya diperbaiki tanpa mengubah kategorisasi exception produksi.
+- Seluruh backend **1947 passed, 581 warning, 146,46 detik, exit 0**; compileall
+  `app poc_vanna` exit 0. Tes terkait lifecycle/deadline/transport: 31 passed.
+  Seluruh frontend **94 passed, 1,26 detik**; lint/build exit 0, build 2,91 detik.
+  ESLint pada enam berkas frontend fase ini dengan `--max-warnings 0`: exit 0.
+  Sebelas warning lint lama dan warning bundle >500 kB tetap dicatat terpisah.
+  Log final: `output/sql-notifier-{backend,compile,frontend,lint,build}-final.log`.
+- Backend terbaru dijalankan ulang setelah pemeriksaan pemilik proses dan nol
+  lease aktif. Listener final: backend 8000/PID 25856 (launcher 10844), frontend
+  5173/PID 9708. HEAD tetap `9c3f2dc`, branch `feat/vanna-poc`; tidak commit,
+  mengubah master, atau mengakses tenant remote/production.
+- Pengulangan live sesudah perubahan terakhir: percakapan **3961**, audit
+  **12512/12513**. Provider web tetap Pak Jup, model
+  `deepseek/deepseek-v4.1-flash`. Dua kelompok tahun dan seluruh 23 kelompok
+  bulan cocok query sumber. Tidak hanya membandingkan total akhir.
+
+| Permintaan | Waktu aplikasi | Provider | Verifier | SQL | AI / SQL | Token aktual |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Penjualan valid 2024 vs 2025 | 7,953 s | 6,929 s | 0,594 s | 0,055 s | 2 / 1 | 54.481 |
+| Lanjutan perbulan | 14,862 s | 14,384 s | 0,054 s | 0,016 s | 2 / 1 | 66.873 |
+
+Durasi HTTP observer 10,06/16,06 detik mempunyai batas ukur berbeda dari waktu
+aplikasi; selisihnya belum didiagnosis. Antrean tercatat nol, kedua panggilan
+AI per permintaan adalah initial dan after-tool, bukan repair SQL. Artefak:
+`output/sql-notifier-live-e2e.json`; pengulangan sebelumnya tetap tersimpan pada
+`output/sql-notifier-live-e2e-before-final-cleanup.json`.
+
+- Browser user/admin diverifikasi. Probe parsial **3958/audit 12493** berasal
+  dari data sumber penjualan dan penolakan cost servis lokal, diberi label
+  jelas **uji terkontrol tanpa AI**. UI menyebut bagian servis gagal sebelum
+  eksekusi dan bahwa permintaan belum lengkap; tabel penjualan tetap memuat
+  2024 = 952 / Rp 189.924.000.000 dan 2025 = 350 / Rp 69.825.000.000.
+  Screenshot `output/notifier-user-partial.jpg`, selain bukti cost/parser/
+  timeout dan admin estimates yang disebut di atas. Ini bukti jalur tampilan
+  fault injection, bukan klaim bahwa AI menghasilkan kasus parsial itu.
+- Pengujian tidak mencakup outage nyata provider, semua bentuk SQL PostgreSQL,
+  semua kombinasi kegagalan jaringan/rollback, atau tenant production. Histori
+  tanpa identitas asli tidak direkonstruksi menjadi kepastian sebab. Masalah
+  initial load audit admin yang membutuhkan Refresh belum memiliki akar
+  terukur. SQL Memory tetap nonaktif dan hasil sukses sebelumnya dipertahankan.
+
+## 3cy. Publikasi Vanna ke master atas keputusan pengguna (2026-10-13)
+
+Pengguna mengizinkan commit dan push ke GitHub, memilih Vanna sebagai versi
+utama, lalu menegaskan memakai `master` yang sudah ada. Tidak membuat `main`.
+Keputusan ini menggantikan larangan commit/pembaruan master pada fase sebelumnya;
+tidak memberi izin deployment atau perubahan database production.
+
+- Snapshot berasal dari working tree `feat/vanna-poc` pada `9c3f2dc`, termasuk
+  konteks native, koreksi klarifikasi/ranking/ringkasan, KB, pemeriksaan SQL,
+  kegagalan terstruktur, cleanup, UI dan seluruh regresi yang belum dicommit.
+- `master` lokal sebelumnya `331a0d9`; GitHub `origin/master` sebelumnya
+  `370238f`. Keduanya memiliki riwayat berbeda dari Vanna. Patch `370238f`
+  sudah ada secara ekuivalen sebagai `aeafa0f` pada Vanna (`git cherry`
+  menandainya sudah diterapkan).
+- Commit aplikasi dan dokumentasi dipisah. Merge adopsi memakai strategi
+  `ours` dari snapshot Vanna: mempertahankan isi Vanna yang diuji serta
+  menjadikan master lokal dan remote sebagai parent. Riwayat custom engine
+  tetap dapat dibaca dari commit sebelumnya. Branch master kemudian
+  dimajukan fast-forward ke hasil tersebut; push tanpa force.
+- README dan AGENTS diselaraskan bahwa master memakai SDK/Agent Vanna resmi.
+  Modul implementasi bersama `poc_vanna` tetap diperlukan oleh platform.
+  SQL Memory otomatis tetap off dan pemeriksa makna mengikuti konfigurasi.
+  `.env` lokal tidak ikut commit; default contoh konfigurasi tetap dibedakan
+  dari mode lokal yang diuji. Migrasi 019 dan rollback ikut sumber, tidak
+  dijalankan ulang pada startup/publikasi ini.
+- Pemeriksaan sebelum commit: **1947 passed, 581 warning, 116,32 detik**;
+  `compileall app poc_vanna` exit 0. Frontend **94 passed**, 1,39 detik;
+  lint/build exit 0, build 2,38 detik. Delapan berkas frontend yang berubah
+  lulus ESLint `--max-warnings 0`. Sebelas warning lint lama dan ukuran bundle
+  tetap dicatat. Log lokal berawalan `output/pre-main-*-20261013.log` berasal
+  dari pemeriksaan sebelum pengguna mengoreksi target branch menjadi master.
+- File environment/kredensial, output, screenshot, database dump, dependency
+  runtime dan artefak lokal tidak masuk commit. Fixture regresi yang diperlukan
+  tes ikut sumber. Pemeriksaan dilakukan tanpa mengubah data/izin tenant.
+- Workflow CI existing memang terpicu oleh push master. Konfigurasinya tidak
+  diubah; hasil lokal tidak dianggap bukti kelulusan CI GitHub. Workflow yang
+  diperiksa berisi lint/build/test dan tidak memiliki langkah deployment.
+- Pemeriksaan staged menemukan nol path environment/output/dependency yang
+  dilarang dan nol kecocokan pola credential berisiko yang diperiksa (private
+  key, token GitHub dan key provider). Ini pemeriksaan pola, bukan jaminan
+  universal bahwa setiap informasi sensitif selalu terdeteksi. Dua trailing
+  blank line pada tes dinormalisasi agar `git diff --cached --check` bersih.
+- Hook `prepare-commit-msg` existing menambahkan atribusi ByNara/model yang
+  tidak sesuai pengerjaan ini. Commit publikasi memakai direktori hook
+  proses-lokal yang mempertahankan pre-commit lint existing tanpa menambahkan
+  atribusi/model tersebut. Tidak mengubah hook atau konfigurasi Git permanen.
+
+Publikasi ini mencatat keputusan versi utama, bukan menutup masalah tersisa:
+akun DB lokal superuser, definisi bisnis, narasi/perbandingan hasil lama,
+timeout yang belum terukur lengkap, dan cakupan pengujian terbatas tetap
+tercantum pada §3cx serta paket demo. Tidak mengklaim siap production.

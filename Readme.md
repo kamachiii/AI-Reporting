@@ -4,8 +4,13 @@
 
 > [!IMPORTANT]
 > **Struktur Versi & Git Branching:**
-> - **Branch `master` (Arsitektur Unified Vanna AI + pgvector)**: Versi utama aktif yang mengintegrasikan engine Vanna Text-to-SQL mandiri, basis data vektor terpadu PostgreSQL (`pgvector`), mode ganda embedding (Lokal `all-MiniLM-L6-v2` offline vs Cloud API), pembungkus multi-tenant asinkron, proteksi timeout 15 detik, antrean konkruensi Semaphore (5 request paralel), Smart Automotive Domain Thesaurus, dan visualizer grafik interaktif React Recharts (0 token).
+> - **Branch `master` (Vanna resmi, pilihan utama sejak 13 Oktober 2026)**: Chat memakai Agent SDK Vanna resmi, tool `run_sql`, tool KB, serta konteks percakapan. Provider/model mengikuti konfigurasi web. SQL Memory otomatis nonaktif; pemeriksa makna SQL terpisah dari pengaman akses/read-only/EXPLAIN. Backend lokal 8000, frontend 5173. Branch `feat/vanna-poc` menyimpan jalur pengembangan Vanna.
 > - **Branch `v2` (Arsitektur Dua-Tier Legacy)**: Diarsipkan secara terpisah sebagai jaring pengaman sistem. Berisi implementasi penuh Tier 1 (Planner JSON deterministik) dan Tier 2 (LLM query bebas dengan Verifier 6 Gerbang AST dan Golden-Set Eval Harness). Tersimpan aman di branch `v2` dan dapat diakses dengan `git checkout v2`.
+
+> Bagian README yang lebih lama masih memuat referensi arsitektur historis.
+> Gunakan [AGENTS.md](AGENTS.md), [catatan progres](docs/PROGRES-IMPLEMENTASI.md)
+> dan [paket demo Vanna](docs/PAKET-DEMO-VANNA.md) sebagai acuan implementasi aktif
+> serta batas pengujian. Push ke master bukan deployment atau jaminan kesiapan production.
 
 ---
 

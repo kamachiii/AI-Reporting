@@ -72,6 +72,27 @@ DMS atau hanya cabang tertentu, serta nama laporan/menu yang menjadi acuan.
     laporan dari pengembang, serta satu-dua contoh transaksi tanpa identitas
     pelanggan? Contoh retur yang melewati pergantian tahun sangat membantu.
 
+### 7. Nilai tidak tersedia pada rekonsiliasi header dan rincian
+
+Tambahan investigasi lokal 12 Oktober 2026, belum menjadi aturan aktif KB:
+
+16. Pada perbandingan nilai header faktur dengan jumlah rincian, bagaimana
+    memperlakukan faktur tanpa baris rincian: jumlah rincian dianggap nol atau
+    ditandai tidak tersedia? Apakah rincian yang ada tetapi seluruh nilainya
+    NULL mengikuti aturan yang sama, atau merupakan keadaan yang berbeda?
+17. Jika header NULL dan jumlah rincian nol/positif, apakah faktur tersebut
+    masuk daftar perbedaan, daftar tidak dapat dibandingkan, atau dikecualikan
+    dari perbandingan numerik? Nilai header NULL dan selisihnya akan tetap
+    ditampilkan sebagai tidak tersedia kecuali ada aturan pengganti yang
+    dikonfirmasi. Mohon sebutkan laporan DMS dan cakupan cabang yang menjadi
+    acuan, serta apakah aturan ini berbeda menurut komponen jasa/parts/pajak.
+
+Hasil rekonsiliasi yang kosong hanya membuktikan tidak ditemukan perbedaan
+menurut aturan yang dipilih. Ini belum membuktikan semua faktur mempunyai
+rincian atau semua header terisi; pemeriksaan kelengkapan membutuhkan bukti
+tersendiri. Pilihan sementara pengguna untuk sebuah laporan bukan kebijakan
+resmi seluruh tenant.
+
 ## Format jawaban yang memudahkan penerapan
 
 | Nomor pertanyaan | Jawaban/rumus resmi | Cabang/versi yang berlaku | Berlaku sejak | Laporan/menu atau sumber pendukung |

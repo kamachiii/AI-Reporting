@@ -1,8 +1,8 @@
 # AGENTS.md — Panduan DMS AI Platform
 
-> Diperbarui 2026-10-09 untuk working tree `feat/vanna-poc`.
-> Ikuti instruksi terbaru pengguna. Panduan ini menjelaskan implementasi branch
-> ini; jangan menerapkannya ke master/custom engine tanpa memeriksa kodenya.
+> Diperbarui 2026-10-13 untuk Vanna pada `master` dan `feat/vanna-poc`.
+> Pengguna memilih Vanna sebagai implementasi utama pada master. Panduan ini
+> mengikuti kode Vanna aktif; periksa kode sebelum memakai acuan custom engine lama.
 > Jangan mengklaim selesai, semua pertanyaan benar, atau siap production tanpa bukti.
 
 ## 1. Urutan baca dan acuan
@@ -71,8 +71,20 @@
   True; False menonaktifkan tool. Enrichment prompt KB tetap independen dan
   sumber runtime harus sesuai tenant/skema efektif. Jangan memakai snapshot POC
   sebagai pengganti KB tenant yang gagal dimuat.
+- `VANNA_ANSWER_CHECKS_ENABLED` membedakan pemeriksa makna/bentuk jawaban dari
+  pengaman SQL. Default kode true, environment lokal sedang false sesuai arahan
+  pengguna (2026-10-09). Jangan aktifkan kembali tanpa arahan pengguna. Read-only,
+  akses, EXPLAIN, timeout/baris dan kepemilikan rujukan tetap aktif. Mode off
+  belum membuktikan ketepatan data. Rencana konteks native dan temuan ranking/KB
+  ada di `docs/RENCANA-KONTEKS-NATIVE-VANNA.md`.
 - Jangan menambah dependency tanpa kebutuhan yang terbukti. Optimasi tidak
   boleh menghapus kontrak aktif, bukti hasil, dimensi atau mengubah angka.
+- `VANNA_NATIVE_CONTEXT_ENABLED`: default kode false untuk instalasi yang belum
+  memiliki migrasi 019, aktif true di lokal. ConversationStore resmi Vanna memakai
+  tabel core `vanna_conversation_states`, user/chat ID stabil dan stream per domain.
+  Kepemilikan diperiksa pada tiap akses, lease mencegah proses paralel menimpa
+  konteks. Klarifikasi tetap aktif saat pemeriksa makna SQL off. Lihat PROGRES §3cm
+  untuk bukti serta batas pengujian, termasuk tampilan dua tabel yang belum selesai.
 - Migrasi idempotent dengan rollback terpisah. Parser init_db saat ini masih
   split berdasarkan titik koma: hindari titik koma pada komentar sampai parser
   diperbaiki. Jangan menjalankan init_db pada setiap startup/cleanup.
