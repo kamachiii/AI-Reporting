@@ -2,6 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deteksiKecocokanGrafik } from '../src/utils/chartData.js';
 
+test('pivot kosong dan nilai tidak tersedia tidak diganti transaksi nol dalam grafik', () => {
+  const rows=[['Civic',null,3],['BR-V',29,null],['Nol nyata',0,0],['Kosong','  ',null]];
+  const chart=deteksiKecocokanGrafik(['model','unit_2024','unit_2025'],rows,{
+    model:{kind:'dimension',dimension_role:'entity_name'},unit_2024:{kind:'quantity'},unit_2025:{kind:'quantity'},
+  });
+  assert.equal(chart.chartData[0].unit_2024,null);
+  assert.equal(chart.chartData[1].unit_2025,null);
+  assert.equal(chart.chartData[2].unit_2024,0);
+  assert.equal(chart.chartData[3].unit_2024,null);
+  assert.deepEqual(rows,[['Civic',null,3],['BR-V',29,null],['Nol nyata',0,0],['Kosong','  ',null]]);
+});
+
+test('peringkat teknis tidak menjadi seri bisnis pada perbandingan tahunan', () => {
+  const columns=['tahun','model','unit','ord'];
+  const rows=[[2024,'A',354,1],[2025,'A',157,1],[2025,'B',3,10]];
+  const chart=deteksiKecocokanGrafik(columns,rows,{
+    tahun:{kind:'dimension',period_unit:'year'},model:{kind:'dimension',dimension_role:'entity_name'},
+    unit:{kind:'quantity'},ord:{kind:'annotation',aggregation:'rank'},
+  });
+  assert.equal(chart.cocok,true);
+  assert.deepEqual(chart.series.map(s=>s.metric),['unit','unit']);
+  assert.equal(chart.chartData[0].series_2024_0,354);
+  assert.equal(chart.chartData[0].series_2025_0,157);
+  assert.equal(chart.chartData[1].series_2024_0,undefined);
+  assert.deepEqual(rows,[[2024,'A',354,1],[2025,'A',157,1],[2025,'B',3,10]]);
+});
+
 test('typed money aliases and quantities use separate axes without changing numbers', () => {
   const chart=deteksiKecocokanGrafik(['bulan','x','y'],[[1,104,26636947500],[2,95,24437682300]],{
     x:{kind:'quantity'},y:{kind:'money'},

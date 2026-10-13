@@ -347,6 +347,24 @@ def test_rejected_draft_does_not_fail_verified_final_query():
     assert "Jawaban akhir" not in answer
 
 
+def test_final_summary_from_matching_executed_result_survives_earlier_repair():
+    status,capped,answer=finalisasi_status_dan_jawaban(
+        'OK',['Dugaan awal 999 transaksi'],[{'gate':'bentuk'}],
+        [{'sql':'SELECT model,COUNT(*) FROM sales GROUP BY model'}],6,
+        final_query_verified=True,final_result_summary='Model A tercatat 10 unit.')
+    assert status=='OK' and not capped
+    assert answer=='Model A tercatat 10 unit.'
+
+
+@pytest.mark.parametrize('failure',['TIMEOUT >300s','ERROR: provider failed',
+    'PROVIDER_UNAVAILABLE: HTTP 503','PROVIDER_ACCESS_DENIED: HTTP 401'])
+def test_final_summary_does_not_hide_provider_or_runtime_failure(failure):
+    status,_,answer=finalisasi_status_dan_jawaban(
+        failure,['Permintaan gagal'],[{'gate':'bentuk'}],[{'sql':'SELECT 1'}],6,
+        final_query_verified=True,final_result_summary='Model A tercatat 10 unit.')
+    assert status==failure and 'Model A' not in answer
+
+
 def test_fanout_result_only_skips_final_llm_after_matching_verified_execution():
     sql = "SELECT bulan, SUM(omzet) AS omzet FROM laporan GROUP BY bulan"
     answer = jawaban_fanout_terverifikasi(

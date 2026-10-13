@@ -8,7 +8,7 @@
  * 4. Rekomendasi 3 pertanyaan lanjutan kontekstual berbasis domain otomotif
  */
 
-import { isMonthColumn, isYearColumn, periodSortKey, periodLabelForRow } from './periodLabels.js';
+import { isMonthColumn, isYearColumn, periodSortKey, periodLabelForRow, MONTH_NAMES } from './periodLabels.js';
 
 const IDENTIFIER_KEYWORDS = [
   'nomor', 'kode', 'id', 'tahun', 'thn', 'year', 'bulan', 'bln',
@@ -141,15 +141,16 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
   // Prioritas 1: kolom yang cocok dengan kata kunci kategori
   columns.forEach((col, idx) => {
     const colLower = String(col).toLowerCase();
-    if (categoryColIdx === -1 && CATEGORY_PRIORITY.some((k) => colLower.includes(k))) {
+    if (categoryColIdx === -1 && !['annotation','money','quantity'].includes(columnMetadata[col]?.kind)
+        && CATEGORY_PRIORITY.some((k) => colLower.includes(k))) {
       categoryColIdx = idx;
       categoryColName = col;
     }
   });
 
   // A year alone repeats in monthly comparisons. Use the month and its row year.
-  const monthColumn=c=>isMonthColumn(c) || columnMetadata[c]?.period_unit==='month';
-  const yearColumn=c=>isYearColumn(c) || columnMetadata[c]?.period_unit==='year';
+  const monthColumn=c=>columnMetadata[c]?.kind!=='annotation' && (isMonthColumn(c) || columnMetadata[c]?.period_unit==='month');
+  const yearColumn=c=>columnMetadata[c]?.kind!=='annotation' && (isYearColumn(c) || columnMetadata[c]?.period_unit==='year');
   const monthIndex = columns.findIndex(monthColumn);
   if (monthIndex >= 0) {
     categoryColIdx = monthIndex;
@@ -164,7 +165,7 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
     columns.forEach((col, idx) => {
       const sampleVal = Array.isArray(rows[0]) ? rows[0][idx] : rows[0]?.[col];
       const isNumeric = typeof sampleVal === 'number' || (!Number.isNaN(Number(sampleVal)) && sampleVal !== '' && sampleVal !== null);
-      if (!isNumeric && categoryColIdx === -1) {
+      if (!isNumeric && categoryColIdx === -1 && !['annotation','money','quantity'].includes(columnMetadata[col]?.kind)) {
         categoryColIdx = idx;
         categoryColName = col;
       }
@@ -189,7 +190,7 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
     metricColIdx = typedMoney[0].index;
     metricColName = typedMoney[0].column;
   }
-  const primaryIndex=columns.findIndex((column,index)=>columnMetadata[column]?.primary && hasNumericValues(index,column));
+  const primaryIndex=columns.findIndex(column=>columnMetadata[column]?.primary);
   if (primaryIndex>=0) { metricColIdx=primaryIndex;metricColName=columns[primaryIndex]; }
 
   // Grand total servis sudah mencakup komponen jasa, part, dan bahan.
@@ -351,10 +352,31 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
   let trenDariNol = false; // SUB-3 (MEDIUM-3): nilai awal 0 -> Δ% tak berhingga
 
   const isTimeSeriesCategory = temporalIndex>=0;
+  let trendPoints=parsedData;
+  const requestedYears=[...new Set((Array.isArray(resultMetadata.comparison_periods)?resultMetadata.comparison_periods:[])
+    .map(String).filter(year=>/^20\d{2}$/.test(year)))].sort();
+  if(requestedYears.length===2) {
+    // A month modifier retains an annual comparison. Sum only established
+    // additive complete groups, leaving table, peak and chart grain intact.
+    trendPoints=[];
+    const yearIndex=columns.findIndex(yearColumn);
+    const yearTotals=new Map();
+    let comparable=measureInfo.additive===true && trendEligible && missingCount===0 && resultMetadata.coverage!=='selected_groups';
+    for(const row of rows) {
+      const read=index=>Array.isArray(row)?row[index]:row?.[columns[index]];
+      const year=yearIndex>=0?String(read(yearIndex)):String(read(temporalIndex)).match(/^(20\d{2})-\d{2}/)?.[1];
+      if(!requestedYears.includes(year)) {comparable=false;break;}
+      yearTotals.set(year,(yearTotals.get(year)||0)+Number(read(metricColIdx)));
+    }
+    if(comparable && requestedYears.every(year=>yearTotals.has(year))) {
+      trendPoints=requestedYears.map(year=>({label:year,value:yearTotals.get(year)}));
+      [trendFromLabel,trendToLabel]=requestedYears;
+    } else {trendFromLabel=null;trendToLabel=null;}
+  }
 
-  if (isTimeSeriesCategory && parsedData.length >= 2 && missingCount === 0 && trendEligible && (!nonadditive || comparableNonadditive)) {
-    const valAwal = parsedData[0].value;
-    const valAkhir = parsedData[parsedData.length - 1].value;
+  if (isTimeSeriesCategory && trendPoints.length >= 2 && missingCount === 0 && trendEligible && (!nonadditive || comparableNonadditive)) {
+    const valAwal = trendPoints[0].value;
+    const valAkhir = trendPoints[trendPoints.length - 1].value;
 
     if (valAwal !== 0) {
       const delta = ((valAkhir - valAwal) / Math.abs(valAwal)) * 100;
@@ -383,6 +405,10 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
     isTimeSeries: isTimeSeriesCategory && trendEligible,
     categoryLabel: categoryColName.replace(/_/g, ' ') || 'kelompok',
     missingCount,
+    nonAdditive:nonadditive || !trendEligible,
+    valueRangeFormatted:semuaNilaiSama || !isMultiRow
+      ? formatAngkaAtauUang(parsedData[0].value,metricColName,columnMetadata[metricColName]?.kind)
+      : `${formatAngkaAtauUang(terendah.value,metricColName,columnMetadata[metricColName]?.kind)} – ${formatAngkaAtauUang(tertinggi.value,metricColName,columnMetadata[metricColName]?.kind)}`,
     metricName: columnMetadata[metricColName]?.label || metricColName.replace(/_/g, ' '),
     totalFormatted: nonadditive || !trendEligible ? null : formatAngkaAtauUang(total, metricColName, columnMetadata[metricColName]?.kind),
     rataRataFormatted: isMultiRow && !nonadditive && trendEligible ? formatAngkaAtauUang(rataRata, metricColName, columnMetadata[metricColName]?.kind) : null,
@@ -409,67 +435,49 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
 /**
  * Hasilkan 3 rekomendasi pertanyaan lanjutan relevan berdasarkan konteks kueri (Zero-Token).
  */
-export function buatRekomendasiPertanyaan(question = '', columns = [], rows = [], sql = '') {
-  const qLower = question.toLowerCase();
-  const sqlLower = (sql || '').toLowerCase();
-  const colStr = (columns || []).join(' ').toLowerCase();
-  const hasRows = (rows || []).length > 0;
-
-  // Ekstrak tahun jika ada di pertanyaan, data kolom, atau sql
-  // LOW-6: default tahun berjalan (bukan hardcode 2025) bila tak ada tahun di konteks.
-  let tahun = String(new Date().getFullYear());
-  const matchTahun = qLower.match(/\b(20\d\d)\b/) || sqlLower.match(/\b(20\d\d)\b/) || colStr.match(/\b(20\d\d)\b/);
-  if (matchTahun) {
-    tahun = matchTahun[1];
+export function buatRekomendasiPertanyaan(question = '', columns = [], rows = [], sql = '', options = {}) {
+  if (Array.isArray(options.resultScopes) && options.resultScopes.length > 1) {
+    return options.resultScopes.slice(0,3).map(scope =>
+      buatRekomendasiPertanyaan(question,columns,rows,sql,{...options,resultScopes:undefined,resultScope:scope})[0]);
   }
-
-  // 1. Kategori: Customer / Pelanggan
-  if (qLower.includes('customer') || qLower.includes('pelanggan') || sqlLower.includes('glbm_customer') || colStr.includes('customer')) {
-    if (!hasRows) {
-      return [
-        `Tampilkan daftar seluruh customer aktif`,
-        `Siapa 5 customer dengan transaksi terbanyak di tahun ${tahun}?`,
-        `Tampilkan kota dengan jumlah customer terbanyak`,
-      ];
-    }
-    return [
-      `Berapa total nilai transaksi dari customer teratas di tahun ${tahun}?`,
-      `Tampilkan jenis mobil yang paling sering dibeli oleh pelanggan`,
-      `Bandingkan kontribusi 5 customer teratas dengan total omzet ${tahun}`,
-    ];
+  const metadata = options.columnMetadata || {};
+  const scope = options.resultScope;
+  const labels = Object.values(metadata).map(info => info.label || '').join(' ');
+  const detectDomain = text => {
+    const context = String(text).toLowerCase();
+    return /pembelian/.test(context) ? 'pembelian'
+      : /servis|bengkel|srvt_|\bwo\b|pendapatan jasa/.test(context) ? 'servis'
+        : /sparepart|suku cadang|\bstok\b|invt_/.test(context) ? 'part'
+          : /penjualan|omzet penjualan|untt_penjualan|unit|mobil/.test(context) ? 'penjualan' : null;
+  };
+  // A projected active-tab scope takes precedence over the parent question.
+  const domain = scope?.domain || detectDomain(labels) || detectDomain(columns.join(' '))
+    || detectDomain(question) || detectDomain(sql);
+  let years;
+  if (scope && Array.isArray(scope.periods)) {
+    years = scope.periods;
+  } else {
+    // Legacy history has no scope object. Use calendar data, never numeric IDs
+    // or the machine's current year. Raw SQL is optional and usually masked.
+    const explicit = String(question).match(/\b20\d{2}\b/g) || [];
+    const fromRows = columns.flatMap((column, index) =>
+      isYearColumn(column) || metadata[column]?.period_unit === 'year'
+        ? rows.map(row => Array.isArray(row) ? row[index] : row?.[column]) : []);
+    const fromLabels = Object.values(metadata).flatMap(info => String(info.label || '').match(/\b20\d{2}\b/g) || []);
+    years = explicit.length ? explicit : [...fromRows, ...fromLabels];
   }
-
-  // 2. Kategori: Servis / Bengkel / WO
-  if (qLower.includes('servis') || qLower.includes('bengkel') || qLower.includes('wo') || sqlLower.includes('womt_wo')) {
-    return [
-      `Berapa perbandingan pendapatan jasa servis vs sparepart di tahun ${tahun}?`,
-      `Tampilkan 5 mekanik dengan jumlah pengerjaan WO terbanyak`,
-      `Tampilkan daftar jenis pekerjaan servis yang paling sering dilakukan`,
-    ];
-  }
-
-  // 3. Kategori: Sparepart / Stok Gudang
-  if (qLower.includes('part') || qLower.includes('sparepart') || qLower.includes('stok') || sqlLower.includes('invt_')) {
-    return [
-      `Tampilkan 5 sparepart dengan stok paling sedikit di gudang saat ini`,
-      `Berapa total nilai pembelian sparepart dari supplier di tahun ${tahun}?`,
-      `Tampilkan suku cadang yang paling sering digunakan dalam perawatan berkala`,
-    ];
-  }
-
-  // 4. Kategori: Penjualan Unit / Omzet / Mobil
-  if (qLower.includes('jual') || qLower.includes('omzet') || qLower.includes('unit') || qLower.includes('mobil') || sqlLower.includes('untt_penjualan')) {
-    return [
-      `Tampilkan breakdown total penjualan per bulan di tahun ${tahun}`,
-      `Siapa 5 customer dengan total pembelian terbesar di tahun ${tahun}?`,
-      `Bandingkan penjualan semester 1 dan semester 2 di tahun ${tahun}`,
-    ];
-  }
-
-  // Fallback Umum
+  years = [...new Set(years.map(String).filter(year => /^20\d{2}$/.test(year)))].sort();
+  const window = scope?.month_window;
+  const monthRange = Array.isArray(window) && window.length === 2 && window.every(month => Number.isInteger(month) && month >= 1 && month <= 12)
+    ? `${MONTH_NAMES[window[0] - 1]} sampai ${MONTH_NAMES[window[1] - 1]} ` : '';
+  const period = scope?.all_periods ? 'untuk seluruh periode'
+    : years.length ? `untuk ${monthRange}${years.join(' dan ')}` : 'pada cakupan periode laporan ini';
+  const target = domain === 'part' ? 'transaksi suku cadang' : domain === 'servis' ? 'servis'
+    : domain ? `${domain} unit` : 'transaksi pada laporan ini';
+  const dimension = domain === 'servis' ? 'jenis pekerjaan' : domain === 'part' ? 'suku cadang' : domain ? 'model kendaraan' : 'kelompok data';
   return [
-    `Bandingkan performa transaksi dengan tahun sebelumnya`,
-    `Tampilkan 5 transaksi terbesar yang tercatat di database`,
-    `Tampilkan ringkasan performa penjualan per kuartal di tahun ${tahun}`,
+    `Tampilkan rincian ${target} per bulan ${period}`,
+    `Tampilkan rincian ${target} per ${dimension} ${period}`,
+    `Tampilkan daftar transaksi ${target} ${period}`,
   ];
 }

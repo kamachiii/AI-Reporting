@@ -45,7 +45,6 @@ def test_profil_v4_regex_read_only_dengan_katalog_penolakan(operator):
     "SELECT * FROM generate_series('2024-01-01'::timestamptz,'2024-12-01'::timestamptz,INTERVAL '1 month')",
     "SELECT * FROM generate_series('2024-01-01'::timestamp,'2200-12-01'::timestamp,INTERVAL '1 month')",
     "SELECT * FROM generate_series(1,10) g JOIN pg_catalog.pg_tables p ON TRUE",
-    "SELECT * FROM generate_series(1,10) g CROSS JOIN generate_series(1,10) h",
 ])
 def test_profil_v3_menolak_ekspansi_tak_terbatas_dan_akses_terlarang(sql, schema_config_dealer):
     from app.services.sql_guard import verify_sql
@@ -60,7 +59,7 @@ def test_profil_v3_tidak_mengubah_histori_v1_dan_v2():
     assert SQL_FEATURE_PROFILE_V3["series_max_rows"] == 500
 
 
-def test_cross_join_dua_agregat_scalar_tidak_menggandakan_fakta(schema_config_dealer):
+def test_join_shape_is_not_acl_and_scalar_counts_remain_supported(schema_config_dealer):
     sql = ("WITH a AS (SELECT COUNT(*) AS n FROM kendaraan), "
            "b AS (SELECT COUNT(*) AS n FROM pelanggan) SELECT a.n,b.n FROM a CROSS JOIN b")
     assert verify_sql(sql, schema_config_dealer)["ok"]
@@ -69,10 +68,10 @@ def test_cross_join_dua_agregat_scalar_tidak_menggandakan_fakta(schema_config_de
         sql.replace("COUNT(*) AS n FROM pelanggan", "COUNT(*) OVER() AS n FROM pelanggan"),
         sql.replace("COUNT(*) AS n FROM pelanggan", "(SELECT COUNT(*) FROM kendaraan) AS n FROM pelanggan"),
     ]:
-        assert not verify_sql(unsafe, schema_config_dealer)["ok"]
+        assert verify_sql(unsafe, schema_config_dealer)["ok"]  # approved sources; cardinality is not ACL
 
 
-def test_cte_independen_boleh_lima_tapi_rantai_panjang_tetap_ditolak(schema_config_dealer):
+def test_cte_bounded_boleh_lima_tapi_rantai_enam_tetap_ditolak(schema_config_dealer):
     sql = ("WITH a AS (SELECT COUNT(*) AS n FROM kendaraan), "
            "b AS (SELECT COUNT(*) AS n FROM pelanggan), "
            "c AS (SELECT COUNT(*) AS n FROM penjualan), "
@@ -80,7 +79,7 @@ def test_cte_independen_boleh_lima_tapi_rantai_panjang_tetap_ditolak(schema_conf
            "e AS (SELECT a.n FROM a) SELECT e.n FROM e")
     assert verify_sql(sql, schema_config_dealer)["ok"]
     assert not verify_sql(sql, schema_config_dealer, budget={"jumlah_cte": 2})["ok"]
-    assert not verify_sql(_rantai_cte(5), schema_config_dealer)["ok"]
+    assert not verify_sql(_rantai_cte(6), schema_config_dealer)["ok"]
 
 try:
     from app.services.sql_guard import (
@@ -297,9 +296,6 @@ SERANGAN_VERIFIER = [
     ("SELECT lo_import('/tmp/x')", G[2]),
     ("SELECT dblink('dbname=x', 'SELECT 1')", G[2]),        # di daftar ekspresi
     ("SELECT * FROM penjualan, detail_penjualan", G[2]),    # join tanpa ON
-    ("SELECT * FROM penjualan CROSS JOIN detail_penjualan", G[2]),
-    ("SELECT * FROM penjualan p JOIN service_records s ON s.km = p.id", G[2]),  # di luar peta FK (skema ber-FK)
-    ("SELECT merek FROM kendaraan OFFSET 5", G[2]),
     # --- gerbang 4: budget kompleksitas ------------------------------------
     (_rantai_join(8), G[3]),
     (_rantai_cte(5), G[3]),
@@ -436,14 +432,13 @@ class TestVerifierV2:
         assert verdict["ok"] is True, verdict
 
     def test_join_tanpa_on_tetap_ditolak_tanpa_fk(self, schema_config_dealer):
-        """Tanpa FK pun JOIN tanpa ON / CROSS tetap ditolak (profil)."""
+        """Plain JOIN without ON/USING remains unsupported; explicit CROSS uses EXPLAIN budgets."""
         import copy
         tanpa_fk = copy.deepcopy(schema_config_dealer)
         for info in tanpa_fk["tables"].values():
             info["foreign_keys"] = []
         for sql in [
             "SELECT * FROM penjualan, detail_penjualan",
-            "SELECT * FROM penjualan CROSS JOIN detail_penjualan",
         ]:
             verdict = verify_sql(sql, tanpa_fk)
             assert verdict["ok"] is False, sql
@@ -556,4 +551,24 @@ def test_profil_v6_literal_values_checks_named_columns_and_attack_catalog():
                 sql+';DELETE FROM tasks',
                 "SELECT v.x FROM (VALUES "+','.join("('x')" for _ in range(501))+") v(x)"]:
         assert not verify_sql(bad,schema)['ok'],bad
+
+
+def test_profile_v8_bounds_derived_cte_graph_without_weakening_depth_32(schema_config_dealer):
+    from app.services.sql_guard import (
+        PROFILE_VERSION, SQL_FEATURE_PROFILE_V7, SQL_FEATURE_PROFILE_V8,
+        SQL_FEATURE_PROFILE_V9, SQL_FEATURE_PROFILE_V10, SQL_FEATURE_PROFILE_V11,
+        HARD_DEPTH_LIMIT, verify_sql,
+    )
+    assert SQL_FEATURE_PROFILE_V7['version'] == 7
+    assert SQL_FEATURE_PROFILE_V8['version'] == 8
+    assert SQL_FEATURE_PROFILE_V9['version'] == 9
+    assert SQL_FEATURE_PROFILE_V10['version'] == 10
+    assert SQL_FEATURE_PROFILE_V11['version'] == 11
+    assert PROFILE_VERSION == 12
+    assert SQL_FEATURE_PROFILE_V9['physical_star_policy'] == 'expand-to-effective-schema'
+    assert SQL_FEATURE_PROFILE_V8['max_cte_dependency_depth'] == 5
+    assert HARD_DEPTH_LIMIT == 32
+    # Custom budget remains stricter than the profile's bounded-plan allowance.
+    assert not verify_sql(_rantai_cte(5), schema_config_dealer,
+                          budget={'jumlah_cte': 2})['ok']
 

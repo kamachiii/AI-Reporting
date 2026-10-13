@@ -21,6 +21,27 @@ import re
 
 logger = logging.getLogger(__name__)
 
+
+class KnowledgeBaseUnavailable(RuntimeError):
+    """KB metadata or access policy cannot be loaded safely."""
+
+
+def access_policy_from_kb(raw) -> dict:
+    """Access policy remains authoritative when knowledge retrieval fails."""
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else ({} if raw is None else raw)
+    except (ValueError, TypeError) as error:
+        raise KnowledgeBaseUnavailable('Metadata kebijakan akses cabang tidak valid.') from error
+    if not isinstance(data, dict):
+        raise KnowledgeBaseUnavailable('Metadata kebijakan akses cabang harus berupa objek.')
+    policy = {}
+    for key in ('tabel_dilarang', 'tabel_diizinkan', 'kolom_dikecualikan'):
+        values = data.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+            raise KnowledgeBaseUnavailable('Metadata kebijakan akses cabang tidak valid.')
+        policy[key] = list(values)
+    return policy
+
 # Field tingkat atas yang dikenal — field lain = error (validasi ketat).
 KNOWN_KEYS = ("glossary", "catatan_kolom", "nilai_map", "contoh_tanya",
               "tabel_dilarang", "tabel_diizinkan", "kolom_dikecualikan",
@@ -412,6 +433,8 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     kembalikan KB tenant saja (graceful degradation).
     """
     tenant_kb = parse_stored_kb(tenant_kb_raw)
+    policy = access_policy_from_kb(tenant_kb_raw)
+    health = {'status': 'ok', 'quarantined_ids': []}
 
     try:
         global_rows = await core_pool.fetch(
@@ -419,7 +442,9 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
         )
     except Exception as e:
         logger.warning(f"Gagal memuat KB global (mungkin tabel belum ada): {e}")
-        return tenant_kb
+        global_rows = []
+        health['status'] = 'degraded'
+        health['global_available'] = False
 
     global_glossary = {}
     global_provenance = {}
@@ -430,14 +455,27 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     for item in tenant_kb.get('knowledge_items',[]):
         if not isinstance(item,dict):continue
         meta=item.get('metadata') or {}
+        if not isinstance(meta, dict):continue
         if meta.get('kb_scope')!='tenant' or (branch_code and meta.get('branch_code')!=branch_code):continue
         owned.append(item)
     for row in list(global_rows)+owned:
         metadata = row.get('metadata') or {}
-        if isinstance(metadata, str):
-            try: metadata = json.loads(metadata)
-            except (TypeError, ValueError): metadata = {}
-        review = metadata.get('kb_review', {}) if isinstance(metadata, dict) else {}
+        try:
+            if isinstance(metadata, str):metadata = json.loads(metadata)
+            if not isinstance(metadata, dict):raise ValueError('metadata must be an object')
+            review = metadata.get('kb_review', {})
+            if not isinstance(review, dict):raise ValueError('review must be an object')
+            if row.get('kind') == 'text' and not isinstance(row.get('content'), str):
+                raise ValueError('text content must be a string')
+            if row.get('kind') not in {'text','example'}:
+                raise ValueError('unknown knowledge kind')
+            if row.get('kind') == 'example' and not isinstance(row.get('question'),str):
+                raise ValueError('example question must be a string')
+        except (ValueError, TypeError):
+            health['status'] = 'degraded'
+            health['quarantined_ids'].append(row.get('id'))
+            logger.warning('KB document quarantined, id=%s', row.get('id'))
+            continue
         if review.get('category') == 'archived':
             continue
         kind = row["kind"]
@@ -480,9 +518,8 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
 
     # Gabungkan (tenant menang jika konflik)
     merged_kb = {
-        "tabel_dilarang": list(tenant_kb.get("tabel_dilarang", [])),
-        "tabel_diizinkan": list(tenant_kb.get("tabel_diizinkan", [])),
-        "kolom_dikecualikan": list(tenant_kb.get("kolom_dikecualikan", [])),
+        **policy,
+        '_kb_health': health,
         "nilai_map": dict(tenant_kb.get("nilai_map", {})),
         "knowledge_items": owned,
     }
@@ -491,6 +528,7 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     merged_glossary = {k: {"istilah": k, "arti": v, **global_provenance.get(k, {})}
                        for k, v in global_glossary.items()}
     for entry in tenant_kb.get("glossary", []):
+        if not isinstance(entry, dict):continue
         istilah = entry.get("istilah")
         if istilah:
             merged_glossary[istilah] = entry
@@ -508,6 +546,7 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     seen_relasi = set()
     merged_relasi = []
     for r in tenant_kb.get("relasi_tabel", []):
+        if not isinstance(r, dict):continue
         key = (r.get("tabel"), r.get("kolom"), r.get("merujuk_tabel"), r.get("merujuk_kolom"))
         if key not in seen_relasi and all(key):
             seen_relasi.add(key)

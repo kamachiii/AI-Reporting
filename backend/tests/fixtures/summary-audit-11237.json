@@ -1,0 +1,170 @@
+{
+  "columns": [
+    "model",
+    "unit_2024",
+    "omzet_2024",
+    "unit_2025",
+    "omzet_2025"
+  ],
+  "rows": [
+    [
+      "BRIO SATYA E CVT",
+      354,
+      70623000000.0,
+      134,
+      26733000000.0
+    ],
+    [
+      "HR-V 1.5 E CVT",
+      153,
+      30523500000.0,
+      87,
+      17356500000.0
+    ],
+    [
+      "BRIO SATYA E MT CKD",
+      114,
+      22743000000.0,
+      24,
+      4788000000.0
+    ],
+    [
+      "BR-V PRESTIGE",
+      70,
+      13965000000.0,
+      33,
+      6583500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT",
+      77,
+      15361500000.0,
+      19,
+      3790500000.0
+    ],
+    [
+      "BRIO RS CVT",
+      42,
+      8379000000.0,
+      11,
+      2194500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING",
+      25,
+      4987500000.0,
+      12,
+      2394000000.0
+    ],
+    [
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      27,
+      5386500000.0,
+      8,
+      1596000000.0
+    ],
+    [
+      "BR-V E CVT",
+      29,
+      5785500000.0,
+      2,
+      399000000.0
+    ],
+    [
+      "BRIO SATYA S MT CKD",
+      12,
+      2394000000.0,
+      5,
+      997500000.0
+    ],
+    [
+      "CIVIC 1.5 ES CVT TURBO",
+      10,
+      1995000000.0,
+      1,
+      199500000.0
+    ],
+    [
+      "CITY HATCHBACK RS CVT",
+      10,
+      1995000000.0,
+      1,
+      199500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      5,
+      997500000.0,
+      3,
+      598500000.0
+    ],
+    [
+      "WR-V 1.5 E CVT",
+      8,
+      1596000000.0,
+      0,
+      null
+    ],
+    [
+      "WR-V 1.5 RS CVT TWO TONE",
+      5,
+      997500000.0,
+      2,
+      399000000.0
+    ],
+    [
+      "BR-V E MT",
+      4,
+      798000000.0,
+      0,
+      null
+    ],
+    [
+      "All New Civic RS CVT",
+      1,
+      199500000.0,
+      3,
+      598500000.0
+    ],
+    [
+      "BRIO RS MT",
+      3,
+      598500000.0,
+      0,
+      null
+    ],
+    [
+      "HR-V 1.8 RS CVT",
+      0,
+      null,
+      3,
+      598500000.0
+    ],
+    [
+      "STEPWAGON",
+      0,
+      null,
+      2,
+      399000000.0
+    ],
+    [
+      "CITY HATCHBACK RS MT",
+      2,
+      399000000.0,
+      0,
+      null
+    ],
+    [
+      "Model belum tersedia",
+      1,
+      199500000.0,
+      0,
+      null
+    ]
+  ],
+  "row_count": 22,
+  "query_context": "ada unit apa aja?; rincian per model; daftar model kendaraan dan periode keduanya",
+  "sql": "SELECT COALESCE(m.nama, 'Model belum tersedia') AS model, COUNT(p.nomor) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2024) AS unit_2024, SUM(p.hjakhir) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2024) AS omzet_2024, COUNT(p.nomor) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2025) AS unit_2025, SUM(p.hjakhir) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2025) AS omzet_2025 FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2026-01-01' GROUP BY 1 ORDER BY (COALESCE(COUNT(p.nomor) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2024), 0) + COALESCE(COUNT(p.nomor) FILTER(WHERE EXTRACT(YEAR FROM p.tanggal) = 2025), 0)) DESC LIMIT 500",
+  "draft": "Berikut daftar model kendaraan dengan perbandingan periode 2024 vs 2025 (transaksi valid, non-batal & non-retur). Tabel lengkap ada di aplikasi; ringkasannya:\n\n**Model dengan penjualan di kedua periode (16 model)**\n- BRIO SATYA E CVT: 354 → 134 unit (Rp 70,6 M → Rp 26,7 M)\n- HR-V 1.5 E CVT: 153 → 87 unit (Rp 30,5 M → Rp 17,4 M)\n- BRIO SATYA E MT CKD: 114 → 24 unit\n- BR-V PRESTIGE: 70 → 33 unit\n- WR-V 1.5 RS CVT: 77 → 19 unit\n- BRIO RS CVT: 42 → 11 unit\n- WR-V 1.5 RS CVT WITH SENSING: 25 → 12 unit\n- NEW CR-V 1.5 CVT TURBO PRESTIGE: 27 → 8 unit\n- BR-V E CVT: 29 → 2 unit\n- BRIO SATYA S MT CKD: 12 → 5 unit\n- CIVIC 1.5 ES CVT TURBO: 10 → 1 unit\n- CITY HATCHBACK RS CVT: 10 → 1 unit\n- WR-V 1.5 RS CVT WITH SENSING TWO TONE: 5 → 3 unit\n- WR-V 1.5 RS CVT TWO TONE: 5 → 2 unit\n- All New Civic RS CVT: 1 → 3 unit (satu-satunya yang naik)\n\n**Hanya muncul di 2024 (tidak ada penjualan 2025)**\n- WR-V 1.5 E CVT (8 unit), BR-V E MT (4), BRIO RS MT (3), CITY HATCHBACK RS MT (2), dan 1 unit \"Model belum tersedia\".\n\n**Hanya muncul di 2025 (baru/tidak ada di 2024)**\n- HR-V 1.8 RS CVT (3 unit), STEPWAGON (2 unit).\n\n**Total:** 2024 = 952 unit / Rp 189,9 miliar; 2025 = 350 unit / Rp 69,8 miliar.\n\nCatatan: sel kosong pada 2025 berarti tidak ada transaksi model tersebut di periode itu (bukan nilai Rp0 yang terukur), dan angka 2025 baru mencakup transaksi yang tercatat sampai saat ini.",
+  "audit_id": 11237
+}

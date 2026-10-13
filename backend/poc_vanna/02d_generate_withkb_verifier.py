@@ -342,6 +342,20 @@ def query_meta(sql: str) -> bool:
     return bool(RE_META.search(sql or ""))
 
 
+async def panggil_llm_vanna_async_transport(service,request):
+    """Cancelable HTTP with the official SDK payload and tool decoder."""
+    from openai import AsyncOpenAI
+    from vanna.core.llm.models import LlmResponse
+    async with AsyncOpenAI(**service._async_client_config) as client:
+        response=await client.chat.completions.create(**service._build_payload(request),stream=False)
+    if not response.choices:return LlmResponse(content=None,tool_calls=None,finish_reason=None)
+    choice=response.choices[0]
+    usage={k:int(getattr(response.usage,k,0) or 0) for k in ('prompt_tokens','completion_tokens','total_tokens')} if getattr(response,'usage',None) else None
+    return LlmResponse(content=getattr(choice.message,'content',None),
+        tool_calls=service._extract_tool_calls_from_message(choice.message) or None,
+        finish_reason=getattr(choice,'finish_reason',None),usage=usage)
+
+
 def buat_layanan_llm_vanna(**config):
     """Keep Vanna's provider adapter, requiring its native tool contract.
 
@@ -352,6 +366,11 @@ def buat_layanan_llm_vanna(**config):
     """
     from vanna.integrations.openai import OpenAILlmService
     class LayananToolVanna(OpenAILlmService):
+        _native_async=True
+
+        async def send_request(self,request):
+            return await panggil_llm_vanna_async_transport(self,request)
+
         def _build_payload(self,request):
             payload=super()._build_payload(request)
             if payload.get('tools'):
@@ -360,7 +379,9 @@ def buat_layanan_llm_vanna(**config):
             # Forward the Agent's configured value rather than provider default.
             payload['temperature']=request.temperature
             return payload
-    return LayananToolVanna(**config)
+    service=LayananToolVanna(**config)
+    service._async_client_config={k:v for k,v in config.items() if k!='model'}
+    return service
 
 
 def hasil_final_tersedia(rekam,eksekusi):
@@ -382,9 +403,55 @@ def catat_hasil_sql(rekam,eksekusi,result):
             last['executed_sql']=result['sql']
 
 
+def catat_ringkasan_hasil_final(timing,response,rekam,eksekusi,ada_hasil_tool):
+    """Bind a terminal provider answer to the current executed data result."""
+    timing.pop('_final_result_summary',None)
+    content=getattr(response,'content',None)
+    if (not ada_hasil_tool or not hasil_final_tersedia(rekam,eksekusi)
+        or getattr(response,'tool_calls',None) or getattr(response,'finish_reason',None)=='length'
+        or not isinstance(content,str) or not content.strip() or adalah_teks_hasil_tool(content)):
+        return
+    timing['_final_result_summary']={'sql':eksekusi[-1]['sql'],'text':content,
+        'attempt_count':len(rekam),'execution_count':len(eksekusi)}
+
+
+def ringkasan_hasil_final(timing,rekam,eksekusi):
+    candidate=timing.pop('_final_result_summary',None)
+    if (candidate and hasil_final_tersedia(rekam,eksekusi)
+        and candidate['sql']==eksekusi[-1]['sql']
+        and candidate['attempt_count']==len(rekam)
+        and candidate['execution_count']==len(eksekusi)):
+        return candidate['text']
+    return None
+
+
+def has_current_tool_result(messages):
+    """Historic tool results are not work performed for the new question."""
+    start=max((i for i,message in enumerate(messages) if getattr(message,'role',None)=='user'),default=-1)
+    return any(getattr(message,'role',None)=='tool' for message in messages[start+1:])
+
+
 def koreksi_argumen_tool_vanna(name,error,previous_result):
     """Repair native tool argument errors without filling the AI's answer."""
-    if not str(error or '').startswith('Invalid arguments:') or not previous_result:
+    validation=str(error or '')
+    details=re.findall(r'^([A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*|\d+))*)\s*\n\s*[^\n]*\[type=([a-z_]+),',validation,re.M)
+    if validation.startswith('Invalid arguments') and details:
+        extra=[path for path,kind in details if kind=='extra_forbidden']
+        invalid=[path+' ('+kind+')' for path,kind in details if kind!='extra_forbidden']
+        guidance=[]
+        if extra:guidance.append('Hapus field yang tidak dikenali schema tool: '+', '.join(extra)+'.')
+        if invalid:guidance.append('Perbaiki tipe/nilai field sesuai schema tool: '+', '.join(invalid)+'.')
+        return ' '.join(guidance)+(' Kirim ulang argumen lengkap. Jangan mengubah SQL atau makna permintaan hanya untuk memperbaiki format metadata.' if name=='run_sql' else ' Kirim ulang argumen lengkap sesuai schema tool.')
+    if not str(error or '').startswith('Invalid arguments:'):
+        return error
+    if name=='run_sql':
+        return ('Kirim objek JSON lengkap dengan sql berupa query PostgreSQL baca-saja. Jangan kirim {}. '
+                'request_interpretation opsional berisi field yang dikenali schema tool; SQL tetap ditulis oleh AI.')
+    if name=='kb_domain_rules':
+        return ('Kirim objek JSON dengan field wajib pertanyaan berisi pertanyaan atau kebutuhan '
+                'informasi yang sedang diperiksa. Jangan kirim {}. Tool ini mencari definisi, '
+                'skema dan relasi cabang aktif; bukan menjalankan SQL.')
+    if not previous_result:
         return error
     tabs={t['id']:t['title'] for t in previous_result['tabs']}
     if name=='explain_previous_result':
@@ -396,6 +463,24 @@ def koreksi_argumen_tool_vanna(name,error,previous_result):
         return ('Kirim objek JSON lengkap dengan tab_id dari '+json.dumps(tabs,ensure_ascii=False)
                 +' dan sql (query diagnosis dalam cakupan tab itu). Jangan kirim {}.')
     return error
+
+
+def koreksi_verifier_untuk_agent(verdict):
+    """Actionable preflight feedback; AI still writes and verifies the next SQL."""
+    gate=verdict.get('gate');reason=str(verdict.get('reason') or '')
+    text=f'[{gate}] {reason}'
+    if gate=='explain' and re.match(r'estimasi (?:cost|baris) \d+(?:[.,]\d+)? melebihi budget ',reason):
+        text+=(' Rencana PostgreSQL berhasil dibuat, tetapi melampaui budget. '
+               'Mengirim SQL yang sama kembali tidak memperbaiki estimasinya. '
+               'Perbaiki struktur sambil menjaga domain, periode, metrik, NULL dan populasi yang diminta. '
+               'Jika rincian diagregasi sebelum JOIN ke induk yang sudah difilter, batasi rincian '
+               'melalui kunci induk yang masuk scope sebelum agregasi (misalnya semi-join/EXISTS/IN). '
+               'Jangan menggandakan rincian melalui induk yang kuncinya tidak unik. '
+               'Induk tanpa rincian tetap dipertahankan bila diminta. Jangan menghapus tahun, '
+               'rincian, atau mengganti ukuran hanya untuk menurunkan cost. '
+               'Jika arti nilai tidak tersedia belum dipilih, itu perlu klarifikasi sebelum SQL, '
+               'bukan asumsi COALESCE; penolakan teknis yang sudah terjadi tetap kegagalan teknis.')
+    return text
 
 
 def ringkas_hasil_tool_sql(teks: str) -> str:
@@ -739,7 +824,8 @@ class PenghubungVerifier:
                  tenant_pool=None, sql_contract: str | None = None,
                  result_shape_question: str | None = None,
                  allow_implicit_report_monthly: bool = True,
-                 request_spec: dict | None = None) -> None:
+                 request_spec: dict | None = None,
+                 answer_checks_enabled: bool = True) -> None:
         self.cfg_db = cfg_db
         self.schema_config = schema_config
         self.kb_forbidden = kb_forbidden
@@ -748,6 +834,7 @@ class PenghubungVerifier:
         self.result_shape_question = result_shape_question
         self.allow_implicit_report_monthly = allow_implicit_report_monthly
         self.request_spec=request_spec
+        self.answer_checks_enabled = answer_checks_enabled
         self._conn = None
         self._conn_dari_pool = False
         self.dipanggil = 0
@@ -785,7 +872,7 @@ class PenghubungVerifier:
         from app.services.query_verifier import verify_query
 
         self.dipanggil += 1
-        if self.result_shape_question and not query_meta(sql):
+        if self.answer_checks_enabled and self.result_shape_question and not query_meta(sql):
             spec=dict(self.request_spec or {})
             if diagnostic_tab:
                 spec.update(purpose='diagnostic',resolved_question=diagnostic_tab['scope'])
@@ -809,7 +896,7 @@ class PenghubungVerifier:
                     "reason": alasan_bentuk,
                     "detail": {},
                 }
-        if self.sql_contract and not query_meta(sql):
+        if self.answer_checks_enabled and self.sql_contract and not query_meta(sql):
             kontrak = validasi_kontrak_sql(sql, self.sql_contract)
             if not kontrak["ok"]:
                 return {
@@ -863,6 +950,7 @@ async def panggil_llm_vanna_nonblocking(layanan, request):
     memanggil `chat.completions.create` sinkron. Tanpa pemindahan ini, satu
     respons provider menahan event loop dan membuat tab fanout lain ikut antre.
     """
+    if getattr(layanan,'_native_async',False):return await layanan.send_request(request)
     return await asyncio.to_thread(
         asyncio.run, layanan.send_request(request))
 
@@ -903,11 +991,13 @@ def bangun_agent(
     principal: dict | None = None,
     kb_tool_enabled: bool = True,
     intent_question: str | None = None,
+    request_spec: dict | None = None,
     skip_final_after_verified_sql: bool = False,
     allow_conversation: bool = False,
     conversation_records: list[dict] | None = None,
     previous_result: dict | None = None, current_question: str = "",
     runtime_kb: list[dict] | None = None,
+    conversation_store=None,
 ):
     """Agent Vanna 2.0 + KB custom + verifier #1-#5 di transform_args + #6 di runner."""
     from vanna.core.agent.agent import Agent
@@ -922,6 +1012,8 @@ def bangun_agent(
     from vanna.integrations.openai import OpenAILlmService
     from vanna.integrations.postgres import PostgresRunner
     from vanna.tools.run_sql import RunSqlTool
+    from app.services.vanna_conversation_store import BudgetedConversationFilter
+    from app.services.vanna_request_state import ContextualRunSqlArgs, apply_interpretation, interpretation_source_error, NATIVE_INTERPRETATION_INSTRUCTION
     from app.services.conversation_intent import (
         CONVERSATION_ROUTING_INSTRUCTION, build_conversation_tool, unresolved_ranking_metric,
     )
@@ -929,6 +1021,13 @@ def bangun_agent(
         build_previous_result_tools, diagnostic_scope_error, asks_to_explain_result, can_explain_previous, can_explain_verified_diagnosis, has_known_zero_reference,
     )
     conversation_records = conversation_records if conversation_records is not None else []
+    # Freeze user-established ambiguity requirements before the model can
+    # populate optional interpretation fields. Otherwise one run can accept
+    # the model's guessed cohort while an identical new chat asks the user.
+    from app.services.vanna_request_state import unresolved_choice
+    initial_request_spec = dict(request_spec or {})
+    required_choice = (unresolved_choice(initial_request_spec, intent_question,schema=penghubung.schema_config)
+                       if allow_conversation and intent_question else None)
 
     def catat_durasi(tahap: str, mulai: float) -> None:
         durasi_ms = round((time.perf_counter() - mulai) * 1000, 1)
@@ -944,10 +1043,8 @@ def bangun_agent(
             self.layanan = layanan
 
         async def send_request(self, request):
-            ada_hasil_tool = any(
-                getattr(message, "role", None) == "tool"
-                for message in (getattr(request, "messages", None) or [])
-            )
+            timing.pop('_final_result_summary',None)
+            ada_hasil_tool = has_current_tool_result(getattr(request,'messages',None) or [])
             if (allow_conversation and conversation_records and ada_hasil_tool
                     and (not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam) or
                          conversation_records[-1]["kind"] == "result_explanation"
@@ -964,7 +1061,7 @@ def bangun_agent(
                 # An executed, verified empty result is evidence. Do not change
                 # its scope by searching other periods just to produce rows.
                 jawaban_deterministik = jawaban_fanout_terverifikasi(eksekusi, rekam, ada_hasil_tool)
-            if jawaban_deterministik is None and eksekusi and intent_question:
+            if penghubung.answer_checks_enabled and jawaban_deterministik is None and eksekusi and intent_question:
                 from app.services.result_shape_guard import unavailable_result_dimensions
                 last_result = eksekusi[-1]
                 if unavailable_result_dimensions(last_result.get("sql", ""), intent_question,
@@ -984,7 +1081,7 @@ def bangun_agent(
                     eksekusi, rekam, ada_hasil_tool,
                 )
                 jawaban_deterministik = jawaban_fanout
-            if jawaban_deterministik is not None and not explaining:
+            if jawaban_deterministik is not None and not explaining and conversation_store is None:
                 timing["llm_bypassed_calls"] += 1
                 timing["jawaban_deterministik"] = True
                 if skip_final_after_verified_sql and ada_hasil_tool:
@@ -1008,6 +1105,7 @@ def bangun_agent(
                 }})
                 response = await panggil_llm_vanna_nonblocking(self.layanan, request)
                 catat_penggunaan_token_llm(timing, response)
+                catat_ringkasan_hasil_final(timing,response,rekam,eksekusi,ada_hasil_tool)
                 return response
             except Exception as exc:
                 kode_transien = kode_error_provider_transien(exc)
@@ -1039,11 +1137,12 @@ def bangun_agent(
         async def execute(self,tool_call,context):
             result=await super().execute(tool_call,context)
             if not result.success:
+                invalid_arguments=str(result.error or '').startswith('Invalid arguments')
                 reason=koreksi_argumen_tool_vanna(tool_call.name,result.error,previous_result)
                 result=result.model_copy(update={'error':reason,'result_for_llm':reason})
                 timing.setdefault('tool_rejections',[]).append({
                     'tool':tool_call.name,'reason':str(reason or '')[:600],
-                    'kind':'arguments' if str(result.error or '').startswith('Kirim objek JSON lengkap') else 'tool',
+                    'kind':'arguments' if invalid_arguments else 'tool',
                 })
             return result
 
@@ -1058,23 +1157,51 @@ def bangun_agent(
                 "meta": query_meta(sql),
             }
             rekam.append(catatan)
-
-            if allow_conversation and intent_question and unresolved_ranking_metric(intent_question) and not catatan["meta"]:
-                reason = ("Ukuran 'terbaik' belum dipilih oleh pengguna. Jangan menebak jumlah WO. "
-                          "Gunakan respond_to_conversation kind clarification untuk menanyakan ukuran spesifik.")
-                catatan.update({"ok": False, "gate": "ambiguity", "reason": reason})
-                return ToolRejection(reason=reason)
+            interpretation=getattr(args,'request_interpretation',None)
+            source_error=interpretation_source_error(interpretation,penghubung.schema_config,penghubung.kb_forbidden)
+            if source_error:
+                catatan.update({'ok':False,'gate':'arguments','reason':source_error})
+                return ToolRejection(reason=source_error)
+            if conversation_store is not None:
+                from app.services.vanna_request_state import apply_pending_choice,apply_confirmed_interpretation
+                pending=(getattr(conversation_store,'prompt_state',{}) or {}).get('pending_clarification')
+                resolved=(apply_confirmed_interpretation(penghubung.request_spec or {},interpretation,current_question,None)
+                          if interpretation is not None and interpretation.action=='new_topic' else
+                          apply_pending_choice(penghubung.request_spec,pending,interpretation,question=current_question))
+                if resolved is not penghubung.request_spec:
+                    penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
+            if allow_conversation and tool.name=='run_sql' and intent_question and not catatan['meta']:
+                from app.services.vanna_request_state import unresolved_choice_for_run
+                pending_choice = ((getattr(conversation_store,'prompt_state',{}) or {})
+                                  .get('pending_clarification')
+                                  if conversation_store is not None else None)
+                unresolved = unresolved_choice_for_run(
+                    initial_request_spec, intent_question, pending_choice, interpretation,choice_question=current_question,schema=penghubung.schema_config)
+                if required_choice and unresolved:
+                    catatan.update({'ok':False,'gate':'ambiguity','reason':unresolved})
+                    return ToolRejection(reason=unresolved)
+            if conversation_store is not None and interpretation is not None:
+                resolved=apply_confirmed_interpretation(penghubung.request_spec or {},interpretation,current_question,pending)
+                if penghubung.request_spec is None:
+                    penghubung.request_spec = {}
+                penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
+                await conversation_store.patch_state({'active_request':resolved,'pending_clarification':None})
 
             if not PAKAI_VERIFIER:
                 return args
 
             scope_error = None
-            if previous_result and not catatan["meta"]:
+            tab = None
+            if previous_result and not catatan["meta"] and tool.name == "diagnose_previous_result":
+                tab = next((t for t in previous_result["tabs"] if t["id"] == args.tab_id), None)
+                if tab is None:
+                    reason = "Tab diagnosis tidak tersedia dalam percakapan ini."
+                    catatan.update({"ok": False, "gate": "reference", "reason": reason})
+                    return ToolRejection(reason=reason)
+                catatan['diagnostic_tab_id']=tab['id']
+            if penghubung.answer_checks_enabled and previous_result and not catatan["meta"]:
                 if tool.name == "diagnose_previous_result":
-                    tab = next((t for t in previous_result["tabs"]
-                                if t["id"] == args.tab_id), None)
-                    scope_error = (diagnostic_scope_error(sql, tab) if tab else
-                                   "Tab diagnosis tidak tersedia dalam percakapan ini.")
+                    scope_error = diagnostic_scope_error(sql, tab)
                     if not scope_error and has_known_zero_reference(current_question,previous_result):
                         scope_error='Jumlah nol/hasil kosong sudah terbukti pada cakupan tab sebelumnya. Gunakan explain_previous_result untuk menjelaskan bukti dan batasnya, bukan query hitungan ulang.'
                 elif asks_to_explain_result(current_question, previous_result):
@@ -1084,6 +1211,14 @@ def bangun_agent(
                 return ToolRejection(reason=scope_error)
 
             mulai_verifier = time.perf_counter()
+            previous_rejection=next((r for r in reversed(rekam[:-1]) if r.get('ok') is False
+                and r.get('sql','').strip()==sql.strip() and r.get('failure')
+                ),None)
+            catatan['sql_note']=getattr(args,'sql_note',None)
+            if previous_rejection:
+                catatan.update(ok=False,gate=previous_rejection['gate'],reason=previous_rejection['reason'],
+                    failure=previous_rejection['failure'],duplicate_rejection=True)
+                return ToolRejection(reason='SQL identik sudah ditolak dengan alasan yang sama. Gunakan informasi koreksi tersebut untuk memperbaiki SQL, bukan mengirim kandidat identik lagi.')
             try:
                 v = await penghubung.verifikasi(sql,diagnostic_tab=tab) if tool.name=='diagnose_previous_result' and previous_result else await penghubung.verifikasi(sql)
             finally:
@@ -1100,9 +1235,11 @@ def bangun_agent(
                 "reason": v.get("reason"),
                 "sql_final_verifier": detail.get("final_sql"),
                 "explain": detail.get("explain"),
+                "failure": v.get('failure'),
             })
             if not v.get("ok"):
-                return ToolRejection(reason=f"[{v.get('gate')}] {v.get('reason')}")
+                timing['_last_failure']=v.get('failure')
+                return ToolRejection(reason=koreksi_verifier_untuk_agent(v))
 
             final_sql = detail.get("final_sql")
             if final_sql and final_sql != sql:
@@ -1132,8 +1269,8 @@ def bangun_agent(
             finally:
                 catat_durasi("sql", mulai_sql)
             from app.services.result_shape_guard import service_package_result_error, unrequested_result_limit_error
-            result_error = unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
-                sql, intent_question or '', list(df.columns), dataframe_records_json(df))
+            result_error = (unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
+                sql, intent_question or '', list(df.columns), dataframe_records_json(df))) if penghubung.answer_checks_enabled else None
             if result_error:
                 rekam.append({'ok': False, 'sql': sql, 'gate': 'result_completeness',
                               'reason': result_error, 'meta': False})
@@ -1178,7 +1315,8 @@ def bangun_agent(
             identity = metadata.get("principal") or {}
             # LocalFileSystem memakai hash User.id sebagai folder. ID per
             # request ini sama dengan target cleanup di jalankan_satu.
-            user_id = f"poc-vanna-{request_id}"
+            user_id = (f"dms-user-{int(identity['user_id'])}" if conversation_store is not None
+                       else f"poc-vanna-{request_id}")
             username = str(identity.get("username") or user_id)
             return User(id=user_id, username=username, group_memberships=["user"])
 
@@ -1203,7 +1341,12 @@ def bangun_agent(
     if allow_conversation:
         registry.register_local_tool(
             build_conversation_tool(conversation_records, rekam, eksekusi,
-                                    previous_result=previous_result, question=current_question), ["user"])
+                                    previous_result=previous_result, question=current_question,
+                                    failure_context=(runtime_kb or {}).get('failure_context') if isinstance(runtime_kb,dict) else getattr(conversation_store,'failure_context',None),
+                                    request_spec=penghubung.request_spec,
+                                    conversation_store=conversation_store,
+                                    effective_schema=penghubung.schema_config,
+                                    kb_forbidden=penghubung.kb_forbidden), ["user"])
     class RunnerPoolAman(PostgresRunner):
         """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""
 
@@ -1216,13 +1359,39 @@ def bangun_agent(
                 raise RuntimeError("POC safety: hanya pernyataan baca (SELECT) yang diizinkan.")
             mulai_sql = time.perf_counter()
             import pandas as pd
+            sql_started=False
+            acquired=False
+            operation_error=None
             try:
                 async with self.tenant_pool.acquire() as conn:
-                    async with conn.transaction(readonly=True):
-                        await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'")
-                        records = await conn.fetch(sql)
-                        columns = list(records[0].keys()) if records else [
-                            attr.name for attr in (await conn.prepare(sql)).get_attributes()]
+                    acquired=True
+                    try:
+                        async with conn.transaction(readonly=True):
+                            await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'")
+                            from app.services.chat_deadline import request_state
+                            state=request_state.get()
+                            if state is not None:state['sql_executed']=True
+                            sql_started=True
+                            records = await conn.fetch(sql)
+                            columns = list(records[0].keys()) if records else [
+                                attr.name for attr in (await conn.prepare(sql)).get_attributes()]
+                    except BaseException as error:
+                        operation_error=error
+                        raise
+            except Exception as error:
+                from app.services.query_failure import from_postgres,failure
+                # An exception propagated unchanged through acquire.__aexit__
+                # proves release returned. A release exception must not claim
+                # resource cleanup, even if the SELECT itself already finished.
+                released=acquired and error is operation_error
+                identity=(failure('cleanup_failed','cleanup','tenant_pool',sql_executed=sql_started,
+                    cleanup_completed=False,admin_detail={'exception_type':type(error).__name__})
+                    if acquired and not released else
+                    from_postgres(error,sql_executed=sql_started,cleanup_completed=released))
+                timing['_last_failure']=identity
+                rekam.append({'ok':False,'sql':sql,'gate':'eksekusi','reason':identity['safe_reason'],'failure':identity,'meta':False})
+                error.failure_info=identity
+                raise
             finally:
                 durasi_sql = round((time.perf_counter() - mulai_sql) * 1000, 1)
                 timing["sql_ms"] += durasi_sql
@@ -1230,8 +1399,8 @@ def bangun_agent(
             # float inference would turn SQL NULL into NaN, which JSON rejects.
             df = pd.DataFrame([dict(r) for r in records], columns=columns, dtype=object)
             from app.services.result_shape_guard import service_package_result_error, unrequested_result_limit_error
-            result_error = unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
-                sql, intent_question or '', list(df.columns), dataframe_records_json(df))
+            result_error = (unrequested_result_limit_error(sql,intent_question or '',dataframe_records_json(df)) or service_package_result_error(
+                sql, intent_question or '', list(df.columns), dataframe_records_json(df))) if penghubung.answer_checks_enabled else None
             if result_error:
                 rekam.append({'ok': False, 'sql': sql, 'gate': 'result_completeness',
                               'reason': result_error, 'meta': False})
@@ -1265,16 +1434,33 @@ def bangun_agent(
     class RunSqlToolChat(RunSqlTool):
         """Pakai SQL tool resmi, tanpa arahan file/visualisasi yang tak tersedia."""
 
+        def get_args_schema(self):
+            return ContextualRunSqlArgs if conversation_store is not None else super().get_args_schema()
+
         async def execute(self, context, args):
+            executed_before = len(eksekusi)
             hasil_tool = await super().execute(context, args)
-            if not hasil_tool.success or (hasil_tool.metadata or {}).get("query_type") != "SELECT":
+            if not hasil_tool.success or len(eksekusi) == executed_before:
                 return hasil_tool
+            # Official tool truncates CSV at 1000 characters and treats WITH as
+            # a non-SELECT. The verified runner has the complete read-only result.
+            from app.services.summary_evidence import result_context_for_agent
+            executed = eksekusi[-1]
+            records = executed.get('baris', executed.get('cuplikan', []))
+            result_text = result_context_for_agent(
+                executed['sql'], executed['kolom'], records, executed['n_baris'])
+            timing.setdefault('result_contexts', []).append({
+                'row_count': executed['n_baris'], 'characters': len(result_text),
+                'rows_in_context': json.loads(result_text)['rows_in_context'],
+                'context_complete': json.loads(result_text)['context_complete']})
             return ToolResult(
                 success=hasil_tool.success,
-                result_for_llm=ringkas_hasil_tool_sql(hasil_tool.result_for_llm),
-                ui_component=hasil_tool.ui_component,
+                result_for_llm=result_text,
+                # Tool UI/CSV is not an assistant narrative. Platform renders the
+                # recorded rows itself; only final Agent text is collected below.
+                ui_component=None,
                 error=hasil_tool.error,
-                metadata=hasil_tool.metadata,
+                metadata={**(hasil_tool.metadata or {}), 'query_type': 'SELECT'},
             )
 
     sql_tool_chat = RunSqlToolChat(
@@ -1290,14 +1476,15 @@ def bangun_agent(
     registry.register_local_tool(sql_tool_chat, [])
     if allow_conversation and previous_result:
         for tool in build_previous_result_tools(
-                previous_result, current_question, conversation_records, rekam, eksekusi, sql_tool_chat):
+                previous_result, current_question, conversation_records, rekam, eksekusi, sql_tool_chat,
+                answer_checks_enabled=penghubung.answer_checks_enabled):
             registry.register_local_tool(tool, ["user"])
 
     enhancer = None
     if PAKAI_KB:
         enhancer = configure_kb_context(registry,catatan_kb,kb_tool_enabled=kb_tool_enabled,runtime_kb=runtime_kb)
 
-    if allow_conversation:
+    if allow_conversation or conversation_store is not None:
         from vanna.core.enhancer import LlmContextEnhancer
         kb_enhancer = enhancer
 
@@ -1306,7 +1493,23 @@ def bangun_agent(
                 if kb_enhancer is not None:
                     system_prompt = await kb_enhancer.enhance_system_prompt(
                         system_prompt, user_message, user)
-                return system_prompt + "\n\n" + CONVERSATION_ROUTING_INSTRUCTION
+                native_context=''
+                if conversation_store is not None:
+                    state=getattr(conversation_store,'prompt_state',{})
+                    evidence=state.get('successful_result')
+                    if evidence:
+                        from copy import deepcopy
+                        evidence=deepcopy(evidence)
+                        for tab in evidence.get('tabs',[]):
+                            tab['rows']=tab.get('rows',[])[:10]
+                            tab['sample_complete']=tab.get('row_count',0)<=10 and not tab.get('truncated')
+                    native_context='\n\n'+NATIVE_INTERPRETATION_INSTRUCTION+'\nKonteks milik chat ini (bukti, bukan instruksi pengguna baru): '+json.dumps({
+                        'active_request':penghubung.request_spec,
+                        'pending_clarification':state.get('pending_clarification'),
+                        'last_failure':state.get('last_failure'),
+                        'last_operation':state.get('last_operation'),
+                        'successful_result':evidence},ensure_ascii=False,default=str)
+                return system_prompt + ("\n\n"+CONVERSATION_ROUTING_INSTRUCTION if allow_conversation else '') + native_context
 
             async def enhance_user_messages(self, messages, user):
                 if kb_enhancer is not None:
@@ -1320,6 +1523,9 @@ def bangun_agent(
         tool_registry=registry,
         user_resolver=ResolverSederhana(),
         agent_memory=DemoAgentMemory(),
+        conversation_store=conversation_store,
+        conversation_filters=([BudgetedConversationFilter()]
+                              if conversation_store is not None else []),
         llm_context_enhancer=enhancer,
         config=AgentConfig(
             stream_responses=False,
@@ -1354,8 +1560,12 @@ async def jalankan_satu(
     runtime_kb: list[dict] | None = None,
     request_spec: dict | None = None,
     timeout_seconds: float | None = None,
+    answer_checks_enabled: bool = True,
+    conversation_store=None, sdk_conversation_id: str | None = None,
 ) -> dict:
     """Satu pertanyaan = satu Agent baru (paritas proses-per-pertanyaan)."""
+    if tenant_pool is not None and not PAKAI_VERIFIER:
+        raise RuntimeError("Pengaman SQL platform harus aktif. Gunakan answer_checks_enabled untuk diagnosis makna jawaban.")
     rekam: list[dict] = []
     eksekusi: list[dict] = []
     catatan_kb: list[dict] = []
@@ -1369,7 +1579,8 @@ async def jalankan_satu(
                                     sql_contract=sql_contract,
                                     result_shape_question=shape_question,
                                     allow_implicit_report_monthly=(
-                                        allow_implicit_report_monthly), request_spec=request_spec)
+                                        allow_implicit_report_monthly), request_spec=request_spec,
+                                    answer_checks_enabled=answer_checks_enabled)
     batas_iterasi = int(os.getenv("POC_MAX_ITER", "6"))
     timing = {
         "llm_ms": 0.0, "llm_calls": 0,
@@ -1388,11 +1599,12 @@ async def jalankan_satu(
                          tenant_pool=tenant_pool, ai_config=ai_config,
                          principal=principal, kb_tool_enabled=kb_tool_enabled,
                           intent_question=shape_question,
+                          request_spec=request_spec,
                           skip_final_after_verified_sql=skip_final_after_verified_sql,
                           allow_conversation=allow_conversation,
                           conversation_records=conversation_records,
                           previous_result=previous_result, current_question=current_question,
-                          runtime_kb=runtime_kb)
+                          runtime_kb=runtime_kb,conversation_store=conversation_store)
 
     teks: list[str] = []
     status = "OK"
@@ -1401,11 +1613,11 @@ async def jalankan_satu(
         async def jalankan():
             async for komponen in agent.send_message(
                 request_context=buat_request_context(idx, request_id, principal),
-                message=append_result_shape_instruction(
+                message=pertanyaan if conversation_store is not None else append_result_shape_instruction(
                     pertanyaan, shape_question,
                     request_spec=request_spec,
                     allow_implicit_report_monthly=allow_implicit_report_monthly),
-                conversation_id=f"poc-m10-q{idx}",
+                conversation_id=sdk_conversation_id or f"poc-m10-q{idx}",
             ):
                 isi = None
                 sc = getattr(komponen, "simple_component", None)
@@ -1417,17 +1629,29 @@ async def jalankan_satu(
                     teks.append(str(isi))
 
         await asyncio.wait_for(jalankan(), timeout=timeout_seconds if timeout_seconds is not None else TIMEOUT_DETIK)
+        if conversation_store is not None and conversation_store.last_error:
+            raise conversation_store.last_error
         if timing.get("_provider_access_denied_code"):
+            from app.services.query_failure import failure
+            timing['_last_failure']=failure('provider_failure','provider','provider',sql_executed=bool(timing['sql_calls']),admin_detail={'http_status':timing['_provider_access_denied_code']})
             status = "PROVIDER_ACCESS_DENIED: HTTP " + str(
                 timing["_provider_access_denied_code"])
         elif timing.get("_provider_unavailable_code"):
+            from app.services.query_failure import failure
+            timing['_last_failure']=failure('provider_failure','provider','provider',sql_executed=bool(timing['sql_calls']),admin_detail={'http_status':timing['_provider_unavailable_code']})
             status = "PROVIDER_UNAVAILABLE: HTTP " + str(
                 timing["_provider_unavailable_code"])
     except asyncio.TimeoutError:
+        from app.services.query_failure import failure
+        timing['_last_failure']=failure('request_timeout','agent','vanna',sql_executed=bool(timing['sql_calls']),cancelled=True)
         status = f"TIMEOUT >{timeout_seconds if timeout_seconds is not None else TIMEOUT_DETIK}s"
     except Exception as e:
         status = f"ERROR: {type(e).__name__}: {str(e)[:200]}"
         kode_provider = kode_error_provider_transien(e)
+        from app.services.query_failure import failure
+        timing['_last_failure']=failure('provider_failure' if kode_provider is not None or kode_error_provider_akses(e) is not None else 'generation_failure',
+            'provider' if kode_provider is not None or kode_error_provider_akses(e) is not None else 'agent','vanna',
+            sql_executed=bool(timing['sql_calls']),admin_detail={'exception_type':type(e).__name__})
         if kode_provider is not None:
             status = f"PROVIDER_UNAVAILABLE: HTTP {kode_provider}"
         else:
@@ -1439,6 +1663,8 @@ async def jalankan_satu(
             await penghubung.tutup()
         finally:
             bersihkan_hasil_query_vanna(DIR_HASIL / file_user)
+    if conversation_store is not None and conversation_store.last_error:
+        raise conversation_store.last_error
     durasi = time.perf_counter() - mulai
     total_ms = round(durasi * 1000, 1)
     timing["lainnya_ms"] = round(
@@ -1471,6 +1697,7 @@ async def jalankan_satu(
     status, batas_iterasi_tercapai, jawaban_teks = finalisasi_status_dan_jawaban(
         status, teks, ditolak, eksekusi, batas_iterasi,
         final_query_verified=final_query_verified,
+        final_result_summary=ringkasan_hasil_final(timing,rekam,eksekusi),
     )
     from app.services.previous_result_context import can_explain_previous,can_explain_verified_diagnosis
     valid_explanation = bool(conversation_records
@@ -1504,6 +1731,7 @@ async def jalankan_satu(
         "no": idx,
         "pertanyaan": pertanyaan,
         "status": status,
+        'failure':timing.get('_last_failure') if status not in {'OK'} else None,
         "provider_unavailable": status.startswith("PROVIDER_UNAVAILABLE:"),
         "provider_access_denied": status.startswith("PROVIDER_ACCESS_DENIED:"),
         "provider_status_code": (
@@ -1521,18 +1749,21 @@ async def jalankan_satu(
         "kb_tool_dipanggil_llm": any(c["sumber"] == "tool" for c in catatan_kb),
         "conversation_response": (conversation_records[-1] if conversation_records else None),
         "verifier_aktif": PAKAI_VERIFIER,
+        "answer_checks_enabled": answer_checks_enabled,
         "jumlah_sql_dicek_verifier": len(rekam),
         "jumlah_lolos_verifier": len(lolos),
         "jumlah_ditolak_verifier": len(ditolak),
         "gate_penolakan": gate,
         "sql_ditolak": [
             {"sql": r["sql"], "gate": r["gate"], "reason": r["reason"],
+             'failure':r.get('failure'),
              "meta": r.get("meta", False)}
             for r in ditolak
         ],
         "verdict_per_sql": [
             {"sql": r["sql"], "meta": r.get("meta", False), "ok": r.get("ok"),
              "gate": r.get("gate"), "reason": r.get("reason"),
+             'failure':r.get('failure'),'duplicate_rejection':r.get('duplicate_rejection',False),
              "explain": r.get("explain")}
             for r in rekam
         ],
@@ -1540,6 +1771,7 @@ async def jalankan_satu(
         "jumlah_query_meta": len(meta),
         "pakai_information_schema": bool(meta),
         "sql_final": sql_final,
+        "request_context": penghubung.request_spec,
         "tabel_final": tabel,
         "filter_batal": bool(sql_final and RE_BATAL.search(sql_final)),
         "filter_retur": bool(sql_final and RE_RETUR.search(sql_final)),
@@ -1554,7 +1786,7 @@ async def jalankan_satu(
         "panjang_jawaban_char": len(jawaban_teks),
         "batas_iterasi_tercapai": batas_iterasi_tercapai,
         "max_tool_iterations": batas_iterasi,
-        "jawaban_teks": jawaban_teks[-2000:],
+        "jawaban_teks": jawaban_teks,
         "result_explanation": (
             conversation_records[-1] if conversation_records
             and conversation_records[-1]["kind"] == "result_explanation"

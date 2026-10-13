@@ -71,13 +71,14 @@ test('provider 403 meminta admin memeriksa akses tanpa menyuruh user mengubah pr
   const err = {
     response: {
       status: 503,
-      data: { detail: 'Akses provider AI ditolak. Minta admin memeriksa izin akun API.' },
+      data: { detail: 'Akses provider AI ditolak. Minta admin memeriksa izin akun API.',
+        failure:{code:'provider_failure'} },
     },
   };
   const teks = pesanErrorChat(err);
   assert.match(teks, /Minta admin memeriksa izin akun API/);
   assert.doesNotMatch(teks, /ubah kalimat|ubah prompt/i);
-  assert.equal(kategoriErrorChat(err), 'provider');
+  assert.equal(kategoriErrorChat(err), 'provider_failure');
 });
 test('whole-request deadline keeps its reason distinct from SQL timeout',()=>{
   const detail='Permintaan melebihi batas waktu keseluruhan (300 detik). Proses dihentikan.';

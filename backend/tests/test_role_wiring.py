@@ -7,7 +7,7 @@ from app.services.role_guard import RoleDitolak
 
 def _tenant_dua_tabel():
     return {"tenant_id": 3, "branch_code": "TST_01",
-            "knowledge_base": "kb",
+            "knowledge_base": {},
             "schema_config_json": {"tables": {
                 "untt_penjualan": {"columns": [{"name": "nomor"}, {"name": "hjakhir"}]},
                 "srvt_wo": {"columns": [{"name": "nomor"}]}}}}
@@ -227,7 +227,7 @@ async def test_prompt_role_tanpa_ddl_terlarang():
            "Table srvt_wo columns: nomor.\n\n"
            "Example SQL: SELECT nomor FROM srvt_wo.")
     tenant = {"tenant_id": 3, "branch_code": "TST_01",
-              "knowledge_base": "kb",
+              "knowledge_base": {},
               "schema_config_json": {"tables": {
                   "untt_penjualan": {"columns": [{"name": "nomor"}]},
                   "srvt_wo": {"columns": [{"name": "nomor"}]}}}}
@@ -275,7 +275,7 @@ async def test_prompt_legacy_tanpa_saring():
     ctx = ("Table untt_penjualan columns: nomor.\n\n"
            "Table srvt_wo columns: nomor.")
     tenant = {"tenant_id": 3, "branch_code": "TST_01",
-              "knowledge_base": "kb",
+              "knowledge_base": {},
               "schema_config_json": {"tables": {
                   "untt_penjualan": {"columns": [{"name": "nomor"}]},
                   "srvt_wo": {"columns": [{"name": "nomor"}]}}}}
@@ -318,7 +318,7 @@ async def test_prompt_memuat_glosarium_kb():
     fake_core_pool.fetch = AsyncMock(return_value=[])
     fake_core_pool.execute = AsyncMock()
     tenant = {"tenant_id": 3, "branch_code": "TST_01",
-              "knowledge_base": "kb",
+              "knowledge_base": {},
               "schema_config_json": {"tables": {
                   "srvt_wo": {"columns": [{"name": "nomor"},{"name":"tanggal"}]},
                   "srvt_wodetail": {"columns": [{"name":"nomor_wo"},{"name":"nama_tasklist"}]}}}}

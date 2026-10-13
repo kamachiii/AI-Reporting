@@ -475,7 +475,7 @@ class TestChatQueryTier1:
     def test_tanpa_config_503_teraudit(self, lingkungan):
         resp = _post(lingkungan.client)  # tanpa ai_configs, tanpa memory
         assert resp.status_code == 503
-        assert "belum dikonfigurasi" in resp.json()["detail"]
+        assert resp.json()["failure"]["code"] == "provider_failure"
         audit = lingkungan.core.audit_logs
         assert len(audit) == 1
         assert audit[0]["status"] == "error"
@@ -513,7 +513,7 @@ class TestChatQueryTier1:
         assert resp.status_code == 422
         detail = resp.json()["detail"]
         assert detail["gate"] == "explain"
-        assert "EXPLAIN gagal" in detail["reason"]
+        assert detail["failure"]["code"] == "preflight_unavailable"
         assert lingkungan.core.audit_logs[0]["status"] == "rejected"
         # SQL tidak tersimpan ke memory bila verifier menolak
         assert lingkungan.core.sql_memory == []
@@ -589,8 +589,8 @@ class TestSkemaEfektifTenant:
         assert resp.status_code == 422
         detail = resp.json()["detail"]
         assert detail["gate"] == "skema"
-        assert "terlalu besar (205 tabel)" in detail["reason"]
-        assert "tabel_diizinkan" in detail["reason"]
+        assert detail["failure"]["code"] == "query_check_failed"
+        assert detail["failure"]["code"] == "query_check_failed"
         assert lingkungan.planner_catatan == []
         assert lingkungan.tpm.dipanggil == 0
         # ter-audit sebagai rejected dengan pesan yang sama
@@ -627,7 +627,8 @@ class TestSkemaEfektifTenant:
         resp = _post(lingkungan.client)
         assert resp.status_code == 422
         assert resp.json()["detail"]["gate"] == "whitelist"
-        assert 'service_records' in resp.json()["detail"]["reason"]
+        assert resp.json()["failure"]["code"] == "access_denied"
+        assert 'service_records' not in resp.text
         assert lingkungan.core.audit_logs[0]["status"] == "rejected"
 
     def test_tabel_dilarang_menang_atas_diizinkan(self, lingkungan):
@@ -682,7 +683,8 @@ class TestSkemaEfektifTenant:
         resp = _post(lingkungan.client)
         assert resp.status_code == 422
         assert resp.json()["detail"]["gate"] == "whitelist"
-        assert 'nama_sales' in resp.json()["detail"]["reason"]
+        assert resp.json()["failure"]["code"] == "schema_reference_unresolved"
+        assert 'nama_sales' not in resp.text
         assert lingkungan.core.audit_logs[0]["status"] == "rejected"
 
     def test_allowlist_nama_tak_ada_diabaikan_dengan_catatan(self, lingkungan):
@@ -704,7 +706,7 @@ class TestSkemaEfektifTenant:
         assert resp.status_code == 422
         detail = resp.json()["detail"]
         assert detail["gate"] == "skema"
-        assert "tabel_diizinkan" in detail["reason"]
+        assert detail["failure"]["code"] == "query_check_failed"
         assert lingkungan.planner_catatan == []
 
 

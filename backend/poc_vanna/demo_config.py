@@ -377,7 +377,7 @@ def kode_error_provider_akses(exc: Exception) -> int | None:
 
 def finalisasi_status_dan_jawaban(
     status: str, teks: list[str], ditolak: list[dict], eksekusi: list[dict], batas: int,
-    *, final_query_verified: bool = False,
+    *, final_query_verified: bool = False, final_result_summary: str | None = None,
 ) -> tuple[str, bool, str]:
     """Klasifikasikan hasil berdasarkan query final yang benar-benar tervalidasi."""
     gabung = "\n".join(teks)
@@ -385,9 +385,11 @@ def finalisasi_status_dan_jawaban(
         any("iteration limit" in t.lower() or "tool limit reached" in t.lower() for t in teks)
         or len(eksekusi) + len(ditolak) >= batas
     )
-    if status.startswith("TIMEOUT") or status.startswith("ERROR"):
+    if status.startswith(("TIMEOUT","ERROR","PROVIDER_UNAVAILABLE","PROVIDER_ACCESS_DENIED")):
         return status, batas_tercapai, gabung
     if final_query_verified:
+        if status=='OK' and final_result_summary:
+            return 'OK',batas_tercapai,final_result_summary
         if ditolak or batas_tercapai:
             return "OK", batas_tercapai, (
                 "Query final lolos verifier dan berhasil dijalankan. "

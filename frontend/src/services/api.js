@@ -321,7 +321,7 @@ export const api = {
         if (ev.jenis === 'selesai') {
           final = ev.jawaban;
         } else if (ev.jenis === 'galat') {
-            throw { response: { status: ev.status || 500, data: { detail: ev.detail, conversation_id:ev.conversation_id } } };
+            throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id } } };
         } else if (onEvent) {
           onEvent(ev);
         }

@@ -424,6 +424,28 @@ def test_previous_execution_cannot_finish_a_failed_retry_of_the_same_sql():
     assert not module.hasil_final_tersedia([previous,retry],[{'sql':sql,'meta':False}])
 
 
+@pytest.mark.parametrize('change',['none','earlier_rejection','later_rejection','later_execution','no_current_tool','tool_call','truncated','raw_tool','schema_only'])
+def test_final_narrative_is_bound_to_latest_current_data_execution(change):
+    from types import SimpleNamespace
+    module=vanna_engine._muat_agent_vanna_sdk()
+    sql='SELECT model,COUNT(*) FROM sales GROUP BY model'
+    record={'ok':True,'sql':sql,'executed_sql':sql,'meta':False}
+    records=[record];executions=[{'sql':sql,'meta':False}];timing={}
+    response=SimpleNamespace(content='Model A tercatat 10 unit.',tool_calls=None,finish_reason='stop')
+    if change=='earlier_rejection':records.insert(0,{'ok':False,'sql':'SELECT unknown','meta':False})
+    if change=='tool_call':response.tool_calls=[object()]
+    if change=='truncated':response.finish_reason='length'
+    if change=='raw_tool':response.content='Results saved to file: query_results_secret.csv'
+    if change=='schema_only':record['meta']=True
+    module.catat_ringkasan_hasil_final(timing,response,records,executions,change!='no_current_tool')
+    if change=='later_rejection':records.append({'ok':False,'sql':sql,'meta':False})
+    if change=='later_execution':
+        records.append(dict(record));executions.append(dict(executions[-1]))
+    assert module.ringkasan_hasil_final(timing,records,executions)==(
+        response.content if change in {'none','earlier_rejection'} else None)
+    assert '_final_result_summary' not in timing
+
+
 def test_literal_calendar_is_not_a_substitute_for_transaction_facts():
     fake="SELECT EXTRACT(MONTH FROM tanggal::date) AS bulan,SUM(unit) AS jumlah_unit FROM (VALUES ('2024-01-01',100)) t(tanggal,unit) WHERE tanggal::date>='2024-01-01' AND tanggal::date<'2025-01-01' GROUP BY 1"
     assert validate_vanna_result_shape(fake,'jumlah unit penjualan 2024 per bulan')

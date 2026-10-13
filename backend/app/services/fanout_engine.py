@@ -1601,6 +1601,9 @@ def susun_tab_komparasi_divisi(domain_results: List[Dict[str, Any]], question: s
 def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], question: str = "", parent_metrics: Optional[Dict[str, Any]] = None) -> str:
     """Menyusun narasi eksekutif terpadu dari hasil eksekusi multi-tab secara deterministik (0 token)."""
     parts = []
+    from app.services.result_semantics import requested_metric_focus
+    requested_focus=requested_metric_focus(question=question)
+    primary_money_values={}
     
     # Hanya sertakan domain operasional divisi riil (kecualikan tab komparasi konsolidasi)
     valid_items = [d for d in domain_results if (d.get("row_count", 0) > 0 or d.get("rows")) and d.get("id") != "komparasi"]
@@ -1698,7 +1701,10 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                 continue
             try:
                 num_v = float(v)
-                if _is_column_qty(k_lower):
+                import math
+                if not math.isfinite(num_v):continue
+                metadata=(item.get('column_metadata') or {}).get(k,{})
+                if _is_column_qty(k_lower) and (not metadata or metadata.get('kind')=='quantity'):
                     clean_label = k_lower.replace('total_', '').replace('jumlah_', '').replace('_', ' ').strip()
                     if clean_label == 'unit terjual':
                         label_str = "unit terjual"
@@ -1718,13 +1724,16 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                     else:
                         label_str = clean_label
                     vol_items.append((_rank_qty_column(k_lower), f"{int(num_v):,} {label_str}".replace(",", ".")))
-                elif _is_column_money(k_lower) or (item.get('column_metadata') or {}).get(k,{}).get('kind')=='money':
-                    if num_v > 0 or not mon_items:
+                elif (metadata.get('kind')=='money' or not metadata and _is_column_money(k_lower)):
+                    if metadata.get('primary') or num_v > 0 or not mon_items:
                         component_label = ("pendapatan jasa " if re.search(r"(?:^|_)jasa(?:_|$)", k_lower)
                                            else "nilai part " if re.search(r"(?:^|_)(?:part|sparepart)(?:_|$)", k_lower)
                                            else "nilai bahan " if re.search(r"(?:^|_)bahan(?:_|$)", k_lower) else "")
+                        if metadata.get('primary') and metadata.get('label'):
+                            component_label=metadata['label'].casefold()+' '
                         from app.services.result_semantics import money_rank
                         mon_items.append((money_rank(k,item.get('column_metadata'),_rank_money_column), f"{component_label}{_format_rupiah_singkat(num_v)}"))
+                        if metadata.get('primary'):primary_money_values[item.get('id')]=(num_v,metadata.get('label') or k)
             except (ValueError, TypeError):
                 pass
 
@@ -1732,14 +1741,15 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
         mon_items.sort(key=lambda x: x[0], reverse=True)
 
         stat_items = []
-        if vol_items:
+        if vol_items and requested_focus!='money':
             stat_items.append(vol_items[0][1])
-        if mon_items:
+        if mon_items and requested_focus!='quantity':
             stat_items.append(mon_items[0][1])
-        if len(stat_items) < 2 and len(vol_items) > 1:
-            stat_items.append(vol_items[1][1])
-        elif len(stat_items) < 2 and len(mon_items) > 1:
-            stat_items.append(mon_items[1][1])
+        if requested_focus is None:
+            if len(stat_items) < 2 and len(vol_items) > 1:
+                stat_items.append(vol_items[1][1])
+            elif len(stat_items) < 2 and len(mon_items) > 1:
+                stat_items.append(mon_items[1][1])
 
         if stat_items:
             summary = f"{title}: {', '.join(stat_items)}"
@@ -1769,7 +1779,15 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
         bool(re.search(r"\b(?:perbandingan|komparasi|bandingkan|rasio|proporsi|versus|vs|terhadap|dibandingkan|dibanding)\b", (question or "").lower()))
     )
 
-    if is_comparison_query and len(valid_items) == 2:
+    if is_comparison_query and len(valid_items) == 2 and requested_focus=='money':
+        if re.search(r'\b(?:rasio|proporsi|persentase)\b',question,re.I):
+            first,second=_tentukan_urutan_domain_dalam_pertanyaan(valid_items[0],valid_items[1],question)
+            numerator=primary_money_values.get(first.get('id'));denominator=primary_money_values.get(second.get('id'))
+            if numerator and denominator and denominator[0]!=0:
+                percent=numerator[0]/denominator[0]*100
+                ratio_sentence=(f'Rasio {numerator[1]} ({first.get("title")}) terhadap '
+                    f'{denominator[1]} ({second.get("title")}) sebesar '+f'{percent:.1f}%'.replace('.',',')+'.')
+    elif is_comparison_query and len(valid_items) == 2:
         d_first, d_second = _tentukan_urutan_domain_dalam_pertanyaan(valid_items[0], valid_items[1], question)
         ratio_data = hitung_rasio_dua_domain(d_first, d_second, question)
         v1 = ratio_data["volume_1"]
@@ -1784,7 +1802,7 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
             # A low amount per visit is not evidence of an ATPM subsidy/free service.
 
     # Fallback jika kueri rincian transaksi membawa metrik induk yang valid (DRILL_DOWN)
-    if not ratio_sentence and parent_metrics and len(valid_items) == 2:
+    if not ratio_sentence and parent_metrics and len(valid_items) == 2 and requested_focus!='money':
         s_d = parent_metrics.get("domains", {}).get("servis", {})
         p_d = parent_metrics.get("domains", {}).get("penjualan", {})
         s_vol = s_d.get("volume")

@@ -1,0 +1,169 @@
+{
+  "sql": "SELECT COALESCE(m.nama, 'Model belum tersedia') AS model, MAX(CASE WHEN CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) = 2024 THEN 1 ELSE 0 END) AS ada_2024, MAX(CASE WHEN CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) = 2025 THEN 1 ELSE 0 END) AS ada_2025, COUNT(p.nomor) AS jumlah_unit, SUM(p.hjakhir) AS total_penjualan FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2026-01-01' GROUP BY 1 ORDER BY 4 DESC LIMIT 500",
+  "columns": [
+    "model",
+    "ada_2024",
+    "ada_2025",
+    "jumlah_unit",
+    "total_penjualan"
+  ],
+  "rows": [
+    [
+      "BRIO SATYA E CVT",
+      1,
+      1,
+      488,
+      97356000000.0
+    ],
+    [
+      "HR-V 1.5 E CVT",
+      1,
+      1,
+      240,
+      47880000000.0
+    ],
+    [
+      "BRIO SATYA E MT CKD",
+      1,
+      1,
+      138,
+      27531000000.0
+    ],
+    [
+      "BR-V PRESTIGE",
+      1,
+      1,
+      103,
+      20548500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT",
+      1,
+      1,
+      96,
+      19152000000.0
+    ],
+    [
+      "BRIO RS CVT",
+      1,
+      1,
+      53,
+      10573500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      1,
+      37,
+      7381500000.0
+    ],
+    [
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      1,
+      35,
+      6982500000.0
+    ],
+    [
+      "BR-V E CVT",
+      1,
+      1,
+      31,
+      6184500000.0
+    ],
+    [
+      "BRIO SATYA S MT CKD",
+      1,
+      1,
+      17,
+      3391500000.0
+    ],
+    [
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      1,
+      11,
+      2194500000.0
+    ],
+    [
+      "CITY HATCHBACK RS CVT",
+      1,
+      1,
+      11,
+      2194500000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      1,
+      8,
+      1596000000.0
+    ],
+    [
+      "WR-V 1.5 E CVT",
+      1,
+      0,
+      8,
+      1596000000.0
+    ],
+    [
+      "WR-V 1.5 RS CVT TWO TONE",
+      1,
+      1,
+      7,
+      1396500000.0
+    ],
+    [
+      "BR-V E MT",
+      1,
+      0,
+      4,
+      798000000.0
+    ],
+    [
+      "All New Civic RS CVT",
+      1,
+      1,
+      4,
+      798000000.0
+    ],
+    [
+      "BRIO RS MT",
+      1,
+      0,
+      3,
+      598500000.0
+    ],
+    [
+      "HR-V 1.8 RS CVT",
+      0,
+      1,
+      3,
+      598500000.0
+    ],
+    [
+      "STEPWAGON",
+      0,
+      1,
+      2,
+      399000000.0
+    ],
+    [
+      "CITY HATCHBACK RS MT",
+      1,
+      0,
+      2,
+      399000000.0
+    ],
+    [
+      "Model belum tersedia",
+      1,
+      0,
+      1,
+      199500000.0
+    ]
+  ],
+  "row_count": 22,
+  "query_context": "daftar model kendaraan dan periode keduanya",
+  "draft": "Berikut daftar 22 model kendaraan yang tercatat terjual beserta periode kemunculannya (2024 dan/atau 2025), diurutkan dari unit terbanyak:\n\n**Tercatat di kedua periode (15 model)**\n| Model | Unit | Omzet |\n|---|---|---|\n| BRIO SATYA E CVT | 488 | Rp 97.356.000.000 |\n| HR-V 1.5 E CVT | 240 | Rp 47.880.000.000 |\n| BRIO SATYA E MT CKD | 138 | Rp 27.531.000.000 |\n| BR-V PRESTIGE | 103 | Rp 20.548.500.000 |\n| WR-V 1.5 RS CVT | 96 | Rp 19.152.000.000 |\n| BRIO RS CVT | 53 | Rp 10.573.500.000 |\n| WR-V 1.5 RS CVT WITH SENSING | 37 | Rp 7.381.500.000 |\n| NEW CR-V 1.5 CVT TURBO PRESTIGE | 35 | Rp 6.982.500.000 |\n| BR-V E CVT | 31 | Rp 6.184.500.000 |\n| BRIO SATYA S MT CKD | 17 | Rp 3.391.500.000 |\n| CIVIC 1.5 ES CVT TURBO | 11 | Rp 2.194.500.000 |\n| CITY HATCHBACK RS CVT | 11 | Rp 2.194.500.000 |\n| WR-V 1.5 RS CVT WITH SENSING TWO TONE | 8 | Rp 1.596.000.000 |\n| WR-V 1.5 RS CVT TWO TONE | 7 | Rp 1.396.500.000 |\n| All New Civic RS CVT | 4 | Rp 798.000.000 |\n\n**Hanya tercatat di 2024 (5 model)**\n- WR-V 1.5 E CVT (8 unit), BR-V E MT (4), BRIO RS MT (3), CITY HATCHBACK RS MT (2), dan \"Model belum tersedia\" (1 unit tanpa pemetaan model).\n\n**Hanya tercatat di 2025 (2 model)**\n- HR-V 1.8 RS CVT (3 unit), STEPWAGON (2 unit).\n\nTotal keseluruhan: 1.302 unit, Rp 259.749.000.000.\n\nCatatan: \"hanya tercatat di satu periode\" berarti tidak ada transaksi yang cocok pada periode pembanding — ini bukan bukti model dihentikan atau baru diluncurkan. Satu unit pada 2024 tidak memiliki pemetaan model sehingga dikelompokkan sebagai \"Model belum tersedia\"."
+}

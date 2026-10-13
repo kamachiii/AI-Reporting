@@ -3,15 +3,17 @@ import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from app.services.vanna_request_state import RequestInterpretation
 
 
-ConversationKind = Literal["greeting", "thanks", "help", "clarification", "refusal"]
+ConversationKind = Literal["greeting", "thanks", "help", "clarification", "refusal", "failure_explanation"]
 CONVERSATION_REPLIES = {
     "greeting": "Halo! Saya siap membantu Anda melihat dan memahami data cabang. Data apa yang ingin Anda lihat?",
     "thanks": "Sama-sama! Jika ada data lain yang ingin dilihat atau dibandingkan, silakan sampaikan.",
     "help": "Saya bisa membantu mencari data, membuat rincian, membandingkan periode, dan melihat tren pada cabang Anda. Sampaikan data yang ingin Anda lihat serta periode atau rincian yang diperlukan.",
     "clarification": "Data apa yang ingin Anda lihat? Sampaikan topik atau metriknya, serta periode atau rincian yang Anda perlukan.",
     "refusal": "Permintaan ini tidak dapat dijalankan dengan izin asisten laporan.",
+    "failure_explanation": "Belum ada bukti kegagalan yang tersedia di percakapan ini.",
 }
 REFUSAL_REPLIES = {
     "credentials": "Password dan API key tidak ditampilkan melalui asisten laporan. Saya dapat membantu mengambil data operasional yang diizinkan untuk cabang Anda.",
@@ -23,6 +25,9 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
 - Jika beberapa makna masih mungkin dan KB/riwayat tidak menentukan pilihan,
   jangan membuat query berdasarkan tebakan. Gunakan respond_to_conversation
   kind clarification dengan satu pertanyaan spesifik dan missing_information.
+  request_interpretation pada tool ini boleh mencatat sumber/definisi yang
+  sudah jelas melalui domain_updates, sambil menanyakan pilihan yang belum
+  jelas. Jangan mengisi value_policies dengan pilihan yang baru diasumsikan.
   Berlaku untuk definisi metrik, sumber/tanggal, arti pembelian, cakupan, dan
   kriteria ranking. Pilihan dalam pertanyaan klarifikasi bukan permintaan data.
   Untuk pembelian neto termasuk retur, pastikan kebijakan ledger dan dasar waktu
@@ -30,6 +35,25 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   kejadian retur. Jika KB dan konteks belum menentukan ini, tanyakan pilihan
   tersebut secara spesifik sebelum run_sql. Jangan mengganti neto dengan
   transaksi pembelian non-batal atau menebak makna dari nama view.
+  Untuk perbandingan dengan sumber yang tidak memiliki baris (misalnya seluruh
+  faktur termasuk yang tanpa rincian), pastikan perlakuan nilai tidak tersedia
+  sebelum menghitung selisih: NULL tetap tidak tersedia atau dianggap nol?
+  Bila pengguna/KB belum menentukan pilihan ini, tanyakan satu pilihan spesifik
+  melalui tool klarifikasi sebelum SQL. Jangan otomatis mengubah header NULL
+  menjadi nol. Bila pilihan sudah disebut, langsung ikuti pilihan itu;
+  jangan menanyakan ulang aturan SUM/COUNT standar pada permintaan total biasa.
+  Pada rekonsiliasi ini, gunakan clarification_slot
+  domains.<domain>.comparison_values dan simpan jawaban melalui
+  request_interpretation.domain_updates.<domain>.comparison_values. Pilihan
+  missing_detail zero/unavailable, null_header preserve/zero, null_comparison
+  distinct/exclude harus berasal dari jawaban pengguna, bukan usulan AI.
+  Skema efektif memberi nullable/NOT NULL. Jangan meminta pilihan header NULL
+  bila sumber header NOT NULL. Bila rincian juga NOT NULL dan absensi rincian
+  sudah dipilih=0, tidak ada perbandingan NULL yang perlu ditanyakan pada
+  rekonsiliasi per faktur itu. Jika absensi dipilih=tidak tersedia, NULL dapat
+  timbul dari LEFT JOIN meskipun kolom fisik NOT NULL; tanyakan perlakuan
+  perbandingan bila belum ditentukan. Metadata nullable yang tidak tersedia
+  berarti belum diketahui, bukan bukti NOT NULL.
   Kegagalan provider, SQL, verifier, atau metadata tidak boleh disamarkan sebagai
   ambiguitas pengguna. Jangan bertanya ulang jika jawabannya sudah ada di konteks.
 - Sapaan/terima kasih/pertanyaan cara memakai asisten tanpa permintaan data:
@@ -40,7 +64,9 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
 - Permintaan data tersirat seperti 'yang paling laku tahun kemarin?' dan
   follow-up 'kasih lebih rinci' juga membutuhkan run_sql, dengan konteks sebelumnya.
 - Bila bukti hasil sebelumnya tersedia dan pengguna meminta penjelasan (misalnya
-  'kok bisa 0 rupiah?'), gunakan explain_previous_result. Jika bukti kurang,
+  'kok bisa 0 rupiah?', 'berarti model itu sudah berhenti?', atau 'apa artinya?'),
+  gunakan explain_previous_result. Ketiadaan catatan pada query tidak membuktikan
+  status produk atau aktivitas operasional. Jika bukti kurang,
   gunakan diagnose_previous_result dengan cakupan tab sebelumnya, bukan menghitung
   seluruh WO. Tidak ada baris hasil, nilai NULL, dan nilai transaksi nol berbeda.
   fact_status no_result_rows/no_counted_records pada tab sebelumnya cukup untuk
@@ -89,11 +115,16 @@ class ConversationResponseArgs(BaseModel):
     clarification_question: str | None = Field(default=None, min_length=8, max_length=600)
     missing_information: str | None = Field(default=None, min_length=3, max_length=160)
     refusal_reason: Literal['credentials','write_operation','outside_permissions'] | None = None
+    clarification_slot: str | None = Field(default=None, max_length=100)
+    clarification_options: list[str] | None = Field(default=None, max_length=8)
+    request_interpretation: RequestInterpretation | None = None
 
     @model_validator(mode="after")
     def clarification_only(self):
         if self.kind != "clarification" and (self.clarification_question or self.missing_information):
             raise ValueError("Pertanyaan spesifik hanya untuk klarifikasi")
+        if self.request_interpretation is not None and self.kind!='clarification':
+            raise ValueError('Pemahaman permintaan hanya dipakai pada klarifikasi, bukan sapaan atau penjelasan kegagalan')
         if bool(self.clarification_question) != bool(self.missing_information):
             raise ValueError("Klarifikasi spesifik wajib menyebut informasi yang belum jelas")
         if (self.kind == 'refusal') != bool(self.refusal_reason):
@@ -121,7 +152,9 @@ def pure_social_kind(question: str) -> ConversationKind | None:
 
 def build_conversation_tool(records: list[dict], sql_attempts: list,
                             sql_executions: list, *, previous_result: dict | None = None,
-                            question: str = ''):
+                            question: str = '', failure_context: dict | None = None,
+                            request_spec: dict | None = None, conversation_store=None,
+                            effective_schema: dict | None = None,kb_forbidden=None):
     """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua."""
     from vanna.core.tool import Tool, ToolResult
 
@@ -132,13 +165,25 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
 
         @property
         def description(self):
-            return CONVERSATION_ROUTING_INSTRUCTION
+            return CONVERSATION_ROUTING_INSTRUCTION + (
+                '\nBukti kegagalan terakhir tersedia: gunakan kind failure_explanation untuk pertanyaan tentang kegagalan. '
+                'Tool memberikan alasan tercatat, tanpa menjalankan SQL dan tanpa menebak penyebab bisnis.'
+                if failure_context else '')
 
         def get_args_schema(self):
             return ConversationResponseArgs
 
         async def execute(self, context, args):
             from app.services.previous_result_context import has_known_zero_reference
+            if args.kind == 'failure_explanation':
+                if not failure_context or sql_attempts or sql_executions:
+                    reason='Tidak ada bukti kegagalan terdahulu yang dapat dijelaskan tanpa menebak.'
+                    return ToolResult(success=False, error=reason, result_for_llm=reason)
+                response={'kind':args.kind,'message':failure_context['safe_reason'],
+                          'failure_context':failure_context}
+                records.append(response)
+                return ToolResult(success=True,result_for_llm=response['message'],
+                                  metadata={'intent':'failure_explanation'})
             if args.kind == 'clarification' and has_known_zero_reference(question,previous_result):
                 reason='Bukti hasil kosong atau jumlah nol sudah tersedia. Gunakan explain_previous_result, sebutkan cakupan dan batas bukti. Jangan meminta perluasan cakupan untuk menjelaskan hasil ini.'
                 return ToolResult(success=False,
@@ -153,11 +198,27 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                     error="Permintaan ini sudah masuk jalur data. Perbaiki SQL melalui run_sql dan jawab dari hasil tervalidasi.",
                     metadata={'error_code':'conversation_after_sql_attempt'},
                 )
+            if args.request_interpretation is not None:
+                from app.services.vanna_request_state import apply_confirmed_interpretation,interpretation_source_error
+                error=interpretation_source_error(args.request_interpretation,effective_schema,kb_forbidden)
+                if error:return ToolResult(success=False,error=error,result_for_llm=error)
+                if request_spec is not None:
+                    pending=(getattr(conversation_store,'prompt_state',{}) or {}).get('pending_clarification') if conversation_store is not None else None
+                    updated=apply_confirmed_interpretation(request_spec,args.request_interpretation,question,pending)
+                    request_spec.clear();request_spec.update(updated)
             response = {"kind": args.kind, "message": args.clarification_question or CONVERSATION_REPLIES[args.kind]}
             if args.refusal_reason:
                 response.update(message=REFUSAL_REPLIES[args.refusal_reason],refusal_reason=args.refusal_reason)
             if args.clarification_question:
                 response["missing_information"] = args.missing_information
+                response['slot']=args.clarification_slot
+                response['options']=args.clarification_options or []
+                if conversation_store is not None:
+                    await conversation_store.patch_state({'pending_clarification':{
+                        'question':args.clarification_question,
+                        'missing_information':args.missing_information,
+                        'slot':args.clarification_slot,'options':args.clarification_options or []},
+                        'active_request':request_spec})
             records.append(response)
             return ToolResult(success=True, result_for_llm=response["message"],
                               metadata={"intent": "conversation", "kind": args.kind})

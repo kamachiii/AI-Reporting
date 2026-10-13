@@ -1,0 +1,17 @@
+{
+  "audit_id": 11851,
+  "question": "Bukan laba. Saya mau total nilai penjualan valid saja.",
+  "sql": "SELECT SUM(hjakhir) AS total_nilai_penjualan_valid, COUNT(nomor) AS jumlah_transaksi FROM untt_penjualan WHERE batal = FALSE AND retur = FALSE AND tanggal >= '2024-01-01' AND tanggal < '2025-01-01' LIMIT 500",
+  "columns": [
+    "total_nilai_penjualan_valid",
+    "jumlah_transaksi"
+  ],
+  "rows": [
+    [
+      189924000000.0,
+      952
+    ]
+  ],
+  "row_count": 1,
+  "draft": "Baik, saya batalkan pertanyaan laba dan menghitung total nilai penjualan unit yang valid saja.\n\n**Total nilai penjualan valid tahun 2024: Rp 189.924.000.000** (sekitar Rp 189,92 miliar), dari **952 transaksi** penjualan.\n\nDasar perhitungan:\n- Sumber: `untt_penjualan`, nilai = `SUM(hjakhir)` (harga jual akhir / omzet).\n- Periode: `tanggal` penjualan 1 Jan – 31 Des 2024 (>= 2024-01-01 dan < 2025-01-01).\n- Transaksi valid: `batal = false` dan `retur = false` (default penjualan sah).\n\nCatatan: ini adalah nilai penjualan bruto yang tercatat pada transaksi valid, belum memperhitungkan retur/diskon tambahan atau komponen laba. Jika Anda ingin definisi neto (misalnya setelah retur) atau rincian per bulan/cabang/model, beri tahu saya."
+}

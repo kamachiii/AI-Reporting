@@ -326,7 +326,7 @@ def test_agent_vanna_asli_memilih_tool_percakapan_satu_panggilan_provider(monkey
         return LlmResponse(tool_calls=[ToolCall(
             id="conv-1", name="respond_to_conversation", arguments={"kind": "help"})])
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu(
         {}, "Bisa jelaskan cara menggunakan asisten ini?", 0, {"tables": {}},
         ai_config={"api_key": "not-a-real-key", "model": "test"},
@@ -353,7 +353,7 @@ def test_fanout_tidak_mendapat_tool_percakapan(monkeypatch):
         requests.append(request)
         return LlmResponse(content="Saya tidak menghasilkan SQL")
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu(
         {}, "penjualan 2024", 0, {"tables": {}},
         ai_config={"api_key": "not-a-real-key", "model": "test"},

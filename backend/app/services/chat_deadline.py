@@ -14,6 +14,9 @@ def track_request_context(spec):
 class ChatRequestTimeout(TimeoutError):
     pass
 
+class ChatCleanupError(RuntimeError):
+    """Cancellation could not prove successful resource cleanup."""
+
 
 class ChatClientDisconnected(HTTPException):
     def __init__(self):
@@ -39,6 +42,12 @@ async def run_chat_operation(operation, *, timeout_seconds, request=None):
             raise ChatClientDisconnected()
         raise ChatRequestTimeout(f'Permintaan melebihi batas waktu keseluruhan ({timeout_seconds:g} detik). Proses dihentikan.')
     finally:
+        cancelled_here=[]
         for task in tasks:
-            if not task.done():task.cancel()
-        await asyncio.gather(*tasks,return_exceptions=True)
+            if not task.done():
+                cancelled_here.append(task)
+                task.cancel()
+        results=await asyncio.gather(*tasks,return_exceptions=True)
+        if any(task in cancelled_here and isinstance(result,BaseException)
+               and not isinstance(result,asyncio.CancelledError) for task,result in zip(tasks,results)):
+            raise ChatCleanupError('Pembatalan diminta, tetapi pembersihan resource belum berhasil dikonfirmasi.')

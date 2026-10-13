@@ -736,6 +736,9 @@ function KpiMetricBanner({ smartInsights }) {
     missingCount,
     trendFromLabel,trendToLabel,
     coverage,
+    groupLabel,
+    nonAdditive,
+    valueRangeFormatted,
   } = smartInsights;
 
   const hasTren = deltaPersen !== null;
@@ -758,13 +761,13 @@ function KpiMetricBanner({ smartInsights }) {
         {/* Card 1: Total Akumulasi */}
         <div className="bg-canvas border border-hairline rounded-md p-3 flex flex-col justify-between">
           <div className="text-[10px] font-mono text-muted uppercase tracking-wider">
-            {missingCount ? `Subtotal ${metricName || 'Nilai'}` : metricName && /^(?:grand )?total\b/i.test(metricName) ? metricName : `Total ${metricName || 'Nilai'}`}
+            {nonAdditive ? metricName || 'Nilai hasil' : missingCount ? `Subtotal ${metricName || 'Nilai'}` : metricName && /^(?:grand )?total\b/i.test(metricName) ? metricName : `Total ${metricName || 'Nilai'}`}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1">
-            {totalFormatted || '—'}
+            {(nonAdditive ? valueRangeFormatted : totalFormatted) || '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
-            {!totalFormatted ? 'Metrik/kelompok ini tidak dapat dijumlahkan sebagai total' : coverage==='selected_groups'?'Cakupan kelompok terpilih pada ranking':missingCount ? `${missingCount} nilai kosong tidak dihitung` : hasMultiple ? `Akumulasi dari ${jumlahData} kelompok periode` : 'Nilai pada hasil query'}
+            {nonAdditive ? missingCount ? `Rentang nilai yang tersedia; ${missingCount} nilai kosong tetap di tabel` : semuaNilaiSama ? 'Nilai yang ditampilkan sama pada setiap kelompok' : 'Rentang nilai pada kelompok hasil yang ditampilkan' : !totalFormatted ? 'Metrik/kelompok ini tidak dapat dijumlahkan sebagai total' : coverage==='selected_groups'?'Cakupan kelompok terpilih pada ranking':missingCount ? `${missingCount} nilai kosong tidak dihitung` : hasMultiple ? `Akumulasi dari ${jumlahData} ${groupLabel==='periode'?'kelompok periode':'kelompok hasil'}` : 'Nilai pada hasil query'}
           </div>
         </div>
 
@@ -773,7 +776,7 @@ function KpiMetricBanner({ smartInsights }) {
         <div className="bg-canvas border border-hairline rounded-md p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono text-muted uppercase tracking-wider">
-              {adaDinamika ? 'Dinamika Tren' : 'Rata-Rata'}
+              {nonAdditive ? 'Kelompok dengan nilai' : adaDinamika ? 'Dinamika Tren' : 'Rata-Rata'}
             </span>
             {adaDinamika && (
               <span
@@ -791,10 +794,10 @@ function KpiMetricBanner({ smartInsights }) {
             )}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1">
-            {trenDariNol ? 'Baru' : hasTren ? `${deltaPersen}%` : rataRataFormatted || '—'}
+            {nonAdditive ? jumlahData : trenDariNol ? 'Baru' : hasTren ? `${deltaPersen}%` : rataRataFormatted || '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
-            {trenDariNol
+            {nonAdditive ? 'Kelompok pada hasil yang ditampilkan, bukan total populasi' : trenDariNol
               ? 'Nilai periode awal 0 — Δ% tak berhingga'
               : hasTren ? `${trendFromLabel || 'Periode awal'} → ${trendToLabel || 'periode akhir'} · ${metricName}` : hasMultiple ? `Rata-rata per ${isTimeSeries ? 'periode' : categoryLabel || 'kelompok'}` : 'Nilai tercatat'}
           </div>
@@ -806,7 +809,7 @@ function KpiMetricBanner({ smartInsights }) {
             {tertinggi ? 'Puncak Tertinggi' : 'Status Performa'}
           </div>
           <div className="text-lg sm:text-xl font-medium font-sans text-ink tabular-nums mt-1 truncate">
-            {tertinggi ? tertinggi.nilaiFormatted : semuaNilaiSama ? totalFormatted : '—'}
+            {tertinggi ? tertinggi.nilaiFormatted : semuaNilaiSama ? valueRangeFormatted : '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1" title={tertinggi ? tertinggi.label : ''}>
             {tertinggi
@@ -990,7 +993,10 @@ export default function AssistantAnswerCard({
           currentTab.query_context || answer.query_context || question || answer.question || '',
           activeColumns,
           activeRows,
-          activeSql
+          activeSql,
+          { columnMetadata: currentTab.column_metadata || answer.column_metadata,
+            resultScope: (currentTab.result_metadata || answer.result_metadata)?.scope,
+            resultScopes: (currentTab.result_metadata || answer.result_metadata)?.scopes }
         );
     const curQ = (question || answer.question || '').toLowerCase().trim();
     const seen = new Set();
@@ -1006,7 +1012,8 @@ export default function AssistantAnswerCard({
       if (result.length >= 3) break;
     }
     return result;
-  }, [onAsk, answer.saran, answer.query_context, currentTab.query_context, question, answer.question, activeColumns, activeRows, activeSql]);
+  }, [onAsk, answer.saran, answer.query_context, currentTab.query_context, currentTab.column_metadata,
+    currentTab.result_metadata, answer.column_metadata, answer.result_metadata, question, answer.question, activeColumns, activeRows, activeSql]);
 
   const breakdownSaran = useMemo(() => {
     if (!onAsk) return [];
@@ -1256,16 +1263,15 @@ export default function AssistantAnswerCard({
     rawText = rawText.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim();
     const textContent = bersihkanRingkasan(rawText);
 
-    // LOW-6: fallback saran tidak boleh hardcode tahun.
-    const tahunIni = new Date().getFullYear();
+    // Explanations retain the referenced result's domain/period. General chat
+    // can suggest exploration without inventing a year.
     const conversationalSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
       ? answer.saran
-      : [
-          'Tampilkan 5 model mobil dengan penjualan tertinggi',
-          `Berapa total pendapatan servis bengkel tahun ${tahunIni}?`,
-          'Daftar 10 customer dengan transaksi pembelian unit terbesar',
-          `Tren volume transaksi servis bulanan sepanjang tahun ${tahunIni - 1}`,
-        ];
+      : buatRekomendasiPertanyaan(answer.query_context || question || answer.question || '',
+          activeColumns, activeRows, activeSql,
+          { columnMetadata: currentTab.column_metadata || answer.column_metadata,
+            resultScope: (currentTab.result_metadata || answer.result_metadata)?.scope,
+            resultScopes: (currentTab.result_metadata || answer.result_metadata)?.scopes });
 
     return (
       <div className="bg-canvas border border-hairline rounded-lg shadow-2xs p-4 sm:p-5 space-y-4">
@@ -1347,6 +1353,14 @@ export default function AssistantAnswerCard({
   return (
     <>
       <div className="bg-canvas border border-hairline rounded-lg shadow-2xs p-4 sm:p-5 space-y-4">
+        {answer.failure?.code === 'partial_result' && (
+          <div role="status" className="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1">
+            <p>Permintaan belum terjawab lengkap. Bagian yang berhasil tetap ditampilkan.</p>
+            <ul className="list-disc pl-4">
+              {(answer.failure.parts || []).map((part) => <li key={part.id}>{part.title}: {part.failure?.safe_reason || 'Penyebab belum tercatat.'}</li>)}
+            </ul>
+          </div>
+        )}
         {/* Executive Dossier Header */}
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">

@@ -17,6 +17,18 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+@pytest.fixture(autouse=True)
+def isolated_vanna_runtime_defaults(monkeypatch):
+    """Mock-based suites must not depend on the developer's local rollout flags.
+
+    Native/switch tests opt into their target mode explicitly. This modifies
+    only this test process, never .env, a running server or tenant configuration.
+    """
+    from app.core.config import settings
+    monkeypatch.setattr(settings,'vanna_native_context_enabled',False)
+    monkeypatch.setattr(settings,'vanna_answer_checks_enabled',True)
+
+
 # ---------------------------------------------------------------------------
 # Fixture skema tenant (bentuk schema_config_json, lihat schema_introspector)
 # yang mencerminkan skema dealer_dummy (seed_tenant_dummy.py) — dipakai test

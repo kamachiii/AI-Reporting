@@ -599,7 +599,8 @@ class TestPipelineTier2:
         assert resp.status_code == 422
         detail = resp.json()["detail"]
         assert detail["gate"] == "whitelist"
-        assert "tabel_hantu" in detail["reason"]
+        assert detail["failure"]["code"] == "access_denied"
+        assert "tabel_hantu" not in resp.text
         assert lingkungan_t2.core.sql_memory == []
         assert lingkungan_t2.core.audit_logs[0]["status"] == "rejected"
 

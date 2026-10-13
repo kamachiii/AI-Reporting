@@ -1,0 +1,114 @@
+{
+  "question": "Bandingkan jumlah unit penjualan 2024 vs 2025 per model kendaraan. Tampilkan 10 model teratas berdasarkan jumlah unit, secara terpisah masing-masing tahun, tanpa OTHER. Jika jumlah unit sama, urutkan nama model A sampai Z. Tampilkan satu baris untuk setiap pasangan tahun dan model.",
+  "sql": "WITH base AS (SELECT CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) AS thn, COALESCE(m.nama, 'Model belum tersedia') AS model, p.nomor AS nomor FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2026-01-01'), agg AS (SELECT thn, model, COUNT(nomor) AS unit FROM base GROUP BY thn, model), ranked AS (SELECT thn, model, unit, ROW_NUMBER() OVER (PARTITION BY thn ORDER BY unit DESC, model ASC) AS rn FROM agg) SELECT thn AS tahun, model, unit FROM ranked WHERE rn <= 10 ORDER BY thn ASC, unit DESC, model ASC LIMIT 500",
+  "columns": [
+    "tahun",
+    "model",
+    "unit"
+  ],
+  "rows": [
+    [
+      2024,
+      "BRIO SATYA E CVT",
+      354
+    ],
+    [
+      2024,
+      "HR-V 1.5 E CVT",
+      153
+    ],
+    [
+      2024,
+      "BRIO SATYA E MT CKD",
+      114
+    ],
+    [
+      2024,
+      "WR-V 1.5 RS CVT",
+      77
+    ],
+    [
+      2024,
+      "BR-V PRESTIGE",
+      70
+    ],
+    [
+      2024,
+      "BRIO RS CVT",
+      42
+    ],
+    [
+      2024,
+      "BR-V E CVT",
+      29
+    ],
+    [
+      2024,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      27
+    ],
+    [
+      2024,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      25
+    ],
+    [
+      2024,
+      "BRIO SATYA S MT CKD",
+      12
+    ],
+    [
+      2025,
+      "BRIO SATYA E CVT",
+      134
+    ],
+    [
+      2025,
+      "HR-V 1.5 E CVT",
+      87
+    ],
+    [
+      2025,
+      "BR-V PRESTIGE",
+      33
+    ],
+    [
+      2025,
+      "BRIO SATYA E MT CKD",
+      24
+    ],
+    [
+      2025,
+      "WR-V 1.5 RS CVT",
+      19
+    ],
+    [
+      2025,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      12
+    ],
+    [
+      2025,
+      "BRIO RS CVT",
+      11
+    ],
+    [
+      2025,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      8
+    ],
+    [
+      2025,
+      "BRIO SATYA S MT CKD",
+      5
+    ],
+    [
+      2025,
+      "All New Civic RS CVT",
+      3
+    ]
+  ],
+  "row_count": 20,
+  "query_id": 11619,
+  "explanation": "Perbedaan daftar 10 model teratas antara 2024 dan 2025 berasal dari pergeseran peringkat jumlah unit, bukan dari model yang benar-benar hilang atau baru muncul.\n\nDari hasil sebelumnya, 9 model sama-sama masuk daftar di kedua tahun: BR-V PRESTIGE, BRIO RS CVT, BRIO SATYA E CVT, BRIO SATYA E MT CKD, BRIO SATYA S MT CKD, HR-V 1.5 E CVT, NEW CR-V 1.5 CVT TURBO PRESTIGE, WR-V 1.5 RS CVT, dan WR-V 1.5 RS CVT WITH SENSING.\n\nYang berbeda hanya dua posisi di daftar:\n- BR-V E CVT masuk daftar 2024 (29 unit, peringkat ke-7) tetapi tidak masuk daftar 2025.\n- All New Civic RS CVT masuk daftar 2025 (3 unit, peringkat ke-10) tetapi tidak masuk daftar 2024.\n\nPerlu ditegaskan: daftar ini dibatasi 10 teratas per tahun. Model yang tidak tampil di suatu tahun bisa saja tetap punya penjualan, hanya berada di luar peringkat 10 atau di luar batas baris. Jadi ketidakhadiran BR-V E CVT di daftar 2025 dan All New Civic RS CVT di daftar 2024 bukan bukti bahwa model tersebut tidak terjual pada tahun itu. Untuk memastikan ada/tidaknya penjualan model tersebut, diperlukan hitungan jumlah unit khusus per model per tahun, bukan disimpulkan dari keanggotaan daftar.\n\nSelain itu, seluruh angka unit 2025 pada daftar ini lebih kecil dibanding 2024 (misalnya BRIO SATYA E CVT 354 → 134 unit), sehingga ambang batas masuk 10 besar ikut bergeser dan memungkinkan model dengan unit kecil seperti All New Civic RS CVT (3 unit) masuk daftar 2025."
+}

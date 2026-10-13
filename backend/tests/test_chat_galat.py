@@ -40,7 +40,8 @@ def test_query_verifier_ditolak_jadi_422_beralasan(client_user):
     assert resp.status_code == 422, resp.text[:200]
     data = resp.json()["detail"]
     assert data["gate"] == "profil"
-    assert "fungsi dilarang" in data["reason"]
+    assert data["failure"]["code"] == "query_check_failed"
+    assert "fungsi dilarang" not in resp.text
 
 
 def test_query_timeout_jadi_504(client_user):
@@ -55,7 +56,7 @@ def test_vanna_tanpa_output_bukan_penolakan_keamanan(client_user):
                side_effect=VannaOutputError("detail internal")):
         resp = _tanya(client_user)
     assert resp.status_code == 502, resp.text
-    assert "Vanna belum berhasil" in resp.json()["detail"]
+    assert resp.json()["failure"]["code"] == "generation_failure"
     assert "detail internal" not in resp.text
     assert "keamanan" not in resp.text
 
@@ -67,7 +68,7 @@ def test_stream_vanna_tanpa_output_bukan_penolakan_keamanan(client_user):
             "branch_code": "TST_01", "question": "data xyz", "mode": "vanna"})
     assert resp.status_code == 200
     assert '"status": 502' in resp.text or '"status":502' in resp.text
-    assert "Vanna belum berhasil" in resp.text
+    assert "generation_failure" in resp.text
     assert "detail internal" not in resp.text
 
 
@@ -81,7 +82,7 @@ def test_stream_verifier_ditolak_jadi_galat_422(client_user):
             "mode": "vanna"})
     assert resp.status_code == 200, resp.text[:200]
     assert '"status": 422' in resp.text or '"status":422' in resp.text
-    assert "whitelist" in resp.text
+    assert "query_check_failed" in resp.text
 
 
 def test_galat_verifier_422_tanpa_gate_tetap_422(client_user):
@@ -89,7 +90,8 @@ def test_galat_verifier_422_tanpa_gate_tetap_422(client_user):
     exc = _galat_verifier_422(SqlGuardError("bentuk aneh tanpa pola"))
     assert exc.status_code == 422
     assert exc.detail["gate"] is None
-    assert "bentuk aneh" in exc.detail["reason"]
+    assert exc.detail['failure']['code']=='query_check_failed'
+    assert 'bentuk aneh' not in str(exc.detail)
 
 
 def test_galat_verifier_422_pesan_humanized(client_user):
@@ -98,15 +100,15 @@ def test_galat_verifier_422_pesan_humanized(client_user):
 
     exc = _galat_verifier_422(SqlGuardError(
         "verifier menolak (gate profil): "
-        "konstruksi di luar profil (v2): RegexpLike"))
+        "konstruksi di luar profil (v2): RegexpLike"),{'role':'admin'})
     assert exc.status_code == 422
     pesan = exc.detail["message"]
     # Jargon teknis TIDAK boleh muncul di pesan user.
     assert "RegexpLike" not in pesan
     assert "konstruksi di luar profil" not in pesan
     # Saran konkret justru wajib ada.
-    assert "pencocokan pola lanjutan" in pesan
-    assert "5.000 KM" in pesan
+    assert exc.detail['failure']['code']=='query_check_failed'
+    assert '5.000 KM' not in pesan
     # Gate/reason mentah hanya lewat debug_detail (admin panel / Detail Teknis).
     assert exc.detail["debug_detail"]["gate"] == "profil"
     assert "RegexpLike" in exc.detail["debug_detail"]["reason"]

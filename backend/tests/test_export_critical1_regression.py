@@ -176,11 +176,11 @@ def test_export_menolak_sql_pg_shadow_dengan_pesan_whitelist(client_user,
     # tetap tersedia untuk admin lewat debug_detail.
     assert detail["message"]
     assert "pg_shadow" not in detail["message"]
-    assert detail["debug_detail"]["gate"] == "whitelist"
-    assert "pg_shadow" in detail["debug_detail"]["reason"]
+    assert 'debug_detail' not in detail
+    assert detail['failure']['code']=='access_denied'
     # Kompatibilitas field lama.
     assert detail["gate"] == "whitelist"
-    assert "pg_shadow" in detail["reason"]
+    assert 'pg_shadow' not in detail['reason']
 
 
 # ===========================================================================
@@ -327,7 +327,9 @@ def test_body_sql_asing_ditolak_walau_audit_kosong(client_user, monkeypatch):
     assert dipanggil["n"] == 0, "SQL body tidak boleh dieksekusi sama sekali"
     detail = resp.json()["detail"]
     assert detail["gate"] == "whitelist"
-    assert "pg_shadow" in detail["reason"]
+    assert detail['failure']['code']=='access_denied'
+    assert detail['failure']['sql_executed'] is False
+    assert 'pg_shadow' not in detail['reason']
 
 
 def test_body_sql_identik_tersimpan_tidak_ditolak(client_user, monkeypatch):

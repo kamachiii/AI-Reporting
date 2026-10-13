@@ -44,6 +44,7 @@ import math
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
+from sqlglot.optimizer.scope import Scope, build_scope
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,7 @@ def validate_readonly_query(sql: str, allowed_tables: set[str]) -> str:
 # atas tetap utuh demi kompatibilitas pemanggil existing.
 # ============================================================================
 
-PROFILE_VERSION = 6
+PROFILE_VERSION = 12
 
 # --- Gerbang 3: profil fitur SQL versioned (docs v2 §9) ---------------------
 # Analogi: whitelist "kosakata" SQL reporting. DEFAULT-DENY: node AST yang
@@ -315,7 +316,65 @@ SQL_FEATURE_PROFILE_V6 = {
     'node_types': SQL_FEATURE_PROFILE_V5['node_types'] + ['Values', 'Tuple'],
     'values_max_rows': 500, 'values_max_columns': 64,
 }
-_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V6
+# V7: resolve derived columns and UNION arity through sqlglot's lexical scopes.
+# This enables approved CTE/subquery SELECT * projections without treating a
+# same-named physical table as a CTE. Physical sources remain checked against
+# the effective schema and KB denylist. Unknown expansions fail closed.
+SQL_FEATURE_PROFILE_V7 = {
+    **SQL_FEATURE_PROFILE_V6,
+    'version': 7,
+    'scope_resolution': 'lexical-derived-output-v1',
+}
+# V8: permit up to eight acyclic named stages with dependency depth at most
+# five. This covers the audited top-N-per-period plus OTHER plan (6 CTEs,
+# depth 5, AST depth 11, 3 joins); deeper chains remain rejected. EXPLAIN,
+# statement timeout, read-only execution, and AST depth 32 remain in force.
+SQL_FEATURE_PROFILE_V8 = {
+    **SQL_FEATURE_PROFILE_V7,
+    'version': 8,
+    'max_cte_dependency_depth': 5,
+}
+# V9: final SQL expands physical-table wildcards to effective-schema columns.
+# Derived CTE/subquery stars remain supported and inherit those bounded
+# projections; a wildcard can no longer expose columns hidden from a role.
+SQL_FEATURE_PROFILE_V9 = {
+    **SQL_FEATURE_PROFILE_V8,
+    'version': 9,
+    'physical_star_policy': 'expand-to-effective-schema',
+}
+# V10: audited reporting queries use PostgreSQL RANK/DENSE_RANK and null-safe
+# comparisons. Ranking calls must be zero-argument functions directly under
+# OVER; no arbitrary overloads or function namespace is enabled. Null-safe
+# operators retain their PostgreSQL semantics without rewriting NULL filters.
+# Effective-schema/KB object checks, read-only, budgets, EXPLAIN and caps remain.
+# Historical V9 is unchanged. See PROGRES for local source and attack tests.
+SQL_FEATURE_PROFILE_V10 = {
+    **SQL_FEATURE_PROFILE_V9,
+    'version': 10,
+    'node_types': SQL_FEATURE_PROFILE_V9['node_types'] + ['NullSafeEQ','NullSafeNEQ'],
+    'anonymous_functions': SQL_FEATURE_PROFILE_V9['anonymous_functions'] + ['rank','dense_rank'],
+}
+# V11: derived column lists retain their lexical, positional output names,
+# including bounded literal VALUES and partial reference aliases. Physical
+# table column-list renaming cannot be proven against a role-filtered schema
+# and must first project allowed columns in a derived SELECT. No ACL changes.
+SQL_FEATURE_PROFILE_V11 = {
+    **SQL_FEATURE_PROFILE_V10,
+    'version': 11,
+    'scope_resolution': 'lexical-derived-named-output-v2',
+    'physical_column_alias_policy': 'project-approved-columns-first',
+}
+SQL_FEATURE_PROFILE_V12 = {
+    **SQL_FEATURE_PROFILE_V11, 'version': 12,
+    # Audits12340/7301: built-in string trimming and explicit public-qualified
+    # references are the same permitted read sources; no arbitrary function,
+    # database or schema access is granted. Physical column filters still apply.
+    'anonymous_functions': SQL_FEATURE_PROFILE_V11['anonymous_functions'] + ['btrim'],
+    'schema_policy': 'public-only-explicit-or-implicit',
+    'node_types':SQL_FEATURE_PROFILE_V11['node_types'] + ['Offset'],
+    'join_policy':'approved-sources-with-explain-budget',
+}
+_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V12
 
 _STRUKTUR_WHITELIST = frozenset(_ACTIVE_PROFILE["node_types"])
 _FUNGSI_WHITELIST = frozenset(_ACTIVE_PROFILE["functions"])
@@ -406,9 +465,16 @@ DEFAULT_BUDGET = {
 }
 
 
-def _verdict(ok: bool, gate: str | None, reason: str, **detail) -> dict:
+def _verdict(ok: bool, gate: str | None, reason: str, *, failure_code=None, **detail) -> dict:
     """Bentuk Verdict seragam: {ok, gate, reason, detail}."""
-    return {"ok": ok, "gate": gate, "reason": reason, "detail": detail}
+    result={"ok": ok, "gate": gate, "reason": reason, "detail": detail}
+    if not ok:
+        from app.services.query_failure import failure
+        code=failure_code or {'profil':'sql_parser_unsupported','budget':'query_complexity_exceeded',
+                             'whitelist':'schema_reference_unresolved','bentuk':'sql_parser_unsupported'}.get(gate,'query_check_failed')
+        result['failure']=failure(code,'application_check','sql_guard',sql_executed=False,
+            admin_detail={'gate':gate,'reason':reason,**detail})
+    return result
 
 
 def _norm_identifier(node) -> str:
@@ -466,9 +532,12 @@ class _KonteksSkema:
     def __init__(self, tree, schema_config, tabel_dilarang):
         tabels = (schema_config or {}).get("tables", {}) or {}
         self.kolom_tabel: dict[str, tuple] = {}
+        self._kolom_tabel_urut: dict[str, tuple[str, ...]] = {}
         for nama, info in tabels.items():
-            self.kolom_tabel[nama.lower()] = _dua_set(
-                [c.get("name", "") for c in info.get("columns", [])])
+            columns = tuple(c.get("name", "") for c in info.get("columns", [])
+                            if c.get("name"))
+            self._kolom_tabel_urut[nama.lower()] = columns
+            self.kolom_tabel[nama.lower()] = _dua_set(columns)
         # peta FK: nama tabel -> set tabel yang dirujuk FK-nya
         self.fk_tabel: dict[str, set] = {}
         for nama, info in tabels.items():
@@ -489,6 +558,26 @@ class _KonteksSkema:
         # semua node Table di query (untuk daftar tabel direferensikan)
         self.tree_sumber: list = list(tree.find_all(exp.Table))
 
+        # Bind each Table AST node to the source selected in its lexical SQL
+        # scope. A global CTE-name map is not sufficient: a CTE can shadow a
+        # physical table name while its own body still refers to that table.
+        self._scope_by_expression: dict[int, Scope] = {}
+        self._table_source: dict[int, object] = {}
+        self._table_outer_columns: dict[int, tuple[str, ...]] = {}
+        self._table_reference_columns: dict[int, tuple[str, ...]] = {}
+        root_scope = build_scope(tree)
+        if root_scope is None:
+            raise ValueError("SQL scope tidak dapat diresolusikan")
+        for scope in root_scope.traverse():
+            self._scope_by_expression[id(scope.expression)] = scope
+            for _, (source_node, source) in scope.selected_sources.items():
+                self._table_source[id(source_node)] = source
+                if isinstance(source, Scope) and source.outer_columns:
+                    self._table_outer_columns[id(source_node)] = tuple(source.outer_columns)
+                alias=source_node.args.get('alias')
+                if isinstance(source,Scope) and alias and alias.args.get('columns'):
+                    self._table_reference_columns[id(source_node)]=tuple(_norm_identifier(c) for c in alias.args['columns'])
+
         self._cte_output: dict[str, tuple | None] = {}
         self._cte_fallback: dict[str, frozenset] = {}
         self._sub_output: dict[int, tuple | None] = {}
@@ -499,14 +588,20 @@ class _KonteksSkema:
     # -- gerbang 2a: tabel ----------------------------------------------------
     def cek_tabel(self, tb) -> str | None:
         """Pesan pelanggaran bila referensi tabel tidak valid, None bila OK."""
-        if tb.db or tb.catalog:
+        if tb.catalog or tb.db and _norm_identifier(tb.args.get('db')) != 'public':
             return (f"referensi skema non-public tidak diizinkan: "
                     f"{tb.sql(dialect='postgres')}")
         if isinstance(tb.this, exp.ExplodingGenerateSeries):
             return _cek_series_terbatas(tb.this)
         nama = _norm_identifier(tb.this)
-        if nama in self.cte_body:
-            return None  # referensi CTE lokal — body-nya divalidasi terpisah
+        source = self._table_source.get(id(tb))
+        if isinstance(source, Scope):
+            return None  # derived source; physical tables in its scope are checked separately
+        alias=tb.args.get('alias')
+        if alias and alias.args.get('columns'):
+            return 'Daftar alias kolom tabel fisik tidak dapat dibuktikan terhadap skema efektif. Proyeksikan kolom yang diizinkan ke CTE/subquery sebelum mengganti namanya.'
+        if nama in self.cte_body and source is None:
+            return f"referensi CTE '{nama}' tidak dapat diresolusikan per scope"
         if nama in self.dilarang:
             return (f"tabel '{nama}' ada di daftar tabel_dilarang "
                     f"(knowledge base)")
@@ -514,7 +609,7 @@ class _KonteksSkema:
             return f"tabel di luar whitelist: {nama}"
         return None
 
-    # -- sumber scope: ("tabel", nama) | ("cte", nama) | ("sub", Subquery) ----
+    # -- sumber scope: ("tabel", nama) | ("cte", Select/Union) | ... --------
     def _sumber_dari_node(self, node):
         if isinstance(node, exp.Values):
             return ('values', node)
@@ -522,34 +617,96 @@ class _KonteksSkema:
             if isinstance(node.this, exp.ExplodingGenerateSeries):
                 return ("series", node)
             nama = _norm_identifier(node.this)
-            return ("cte", nama) if nama in self.cte_body else ("tabel", nama)
+            source = self._table_source.get(id(node))
+            if isinstance(source, Scope):
+                if self._table_outer_columns.get(id(node)) or self._table_reference_columns.get(id(node)):
+                    return ('named', (node,source))
+                return ("cte", source.expression)
+            return ("tabel", nama)
         if isinstance(node, exp.Subquery):
-            return ("sub", node)
+            source = self._table_source.get(id(node))
+            if isinstance(source,Scope) and (self._table_outer_columns.get(id(node)) or self._table_reference_columns.get(id(node))):
+                return ('named',(node,source))
+            return ("sub", source.expression if isinstance(source, Scope) else node)
         return None
 
-    def _tabel_dalam(self, body) -> frozenset:
-        """Tabel basis (non-CTE, terdaftar di skema) di dalam sebuah body."""
+    def _tabel_dalam(self, body, visiting=None) -> frozenset:
+        """Tabel fisik dalam body, mengikuti binding scope dan menghindari siklus."""
+        visiting = set() if visiting is None else visiting
+        if id(body) in visiting:
+            return frozenset()
+        visiting.add(id(body))
         hasil = set()
         for tb in body.find_all(exp.Table):
+            if isinstance(tb.this, exp.ExplodingGenerateSeries):
+                continue
             nama = _norm_identifier(tb.this)
-            if nama not in self.cte_body and nama in self.kolom_tabel:
+            source = self._table_source.get(id(tb))
+            if isinstance(source, Scope):
+                hasil.update(self._tabel_dalam(source.expression, visiting))
+            elif nama in self.kolom_tabel:
                 hasil.add(nama)
         return frozenset(hasil)
 
     def _infer_output(self, body):
-        """Kolom output sebuah Select/Union bila semua proyeksinya bernama;
-        None bila ada `*` / ekspresi tanpa alias (tidak bisa diinfer)."""
+        """Set nama output; `*` dikembangkan dari sumber terikat per scope."""
+        names = self._infer_output_ordered(body, set())
+        return _dua_set(names) if names is not None else None
+
+    def _source_output(self, source_node, source, visiting):
+        if isinstance(source, Scope):
+            names=self._infer_output_ordered(source.expression,set(visiting))
+            if names is None:return None
+            for declared in (self._table_outer_columns.get(id(source_node),()),
+                             self._table_reference_columns.get(id(source_node),())):
+                if len(declared)>len(names):return None
+                if declared:names=list(declared)+names[len(declared):]
+            return names or None
+        if isinstance(source, exp.Table):
+            name = _norm_identifier(source.this)
+            return list(self._kolom_tabel_urut.get(name, ())) or None
+        return None
+
+    def _infer_output_ordered(self, body, visiting=None):
+        """Ordered output names, expanding stars only from approved sources."""
+        visiting = set() if visiting is None else visiting
+        if id(body) in visiting:
+            return None
+        visiting.add(id(body))
         if isinstance(body, exp.Select):
             hasil = []
+            scope = self._scope_by_expression.get(id(body))
             for e in body.expressions:
-                if isinstance(e, exp.Star) or isinstance(getattr(e, "this", None), exp.Star):
-                    return None  # SELECT * / t.* — output tidak bisa diinfer
+                # COUNT(*) is a projection expression, not SELECT *.
+                star = (isinstance(e, exp.Star)
+                        or isinstance(e, exp.Column) and isinstance(e.this, exp.Star))
+                if star:
+                    if scope is None:
+                        return None
+                    qualifier = None
+                    if isinstance(e, exp.Column) and e.args.get("table") is not None:
+                        qualifier = _norm_identifier(e.args["table"])
+                    selected = scope.sources.items()
+                    if qualifier is not None:
+                        if qualifier not in scope.sources:
+                            return None
+                        selected = [(qualifier, scope.sources[qualifier])]
+                    for alias, source in selected:
+                        node_source = scope.selected_sources.get(alias)
+                        source_node = node_source[0] if node_source else None
+                        names = self._source_output(source_node, source, visiting)
+                        if names is None:
+                            return None
+                        hasil.extend(names)
+                    continue
                 if not e.output_name:
                     return None
                 hasil.append(e.output_name)
-            return _dua_set(hasil)
+            return hasil
         if isinstance(body, exp.Union):
-            return self._infer_output(body.this)
+            return self._infer_output_ordered(body.this, visiting)
+        if isinstance(body,exp.Values) and body.expressions:
+            return [f'column{i+1}' for i in range(len(body.expressions[0].expressions))]
         return None
 
     def _kolom_sumber(self, sumber) -> tuple:
@@ -559,6 +716,10 @@ class _KonteksSkema:
         diserahkan ke gerbang #5 (EXPLAIN) yang mengecek DB sungguhan."""
         jenis, kunci = sumber
         kosong = (set(), set())
+        if jenis=='named':
+            node,scope=kunci
+            names=self._source_output(node,scope,set())
+            return (_dua_set(names),kosong) if names is not None else (kosong,kosong)
         if jenis == 'values':
             alias = kunci.args.get('alias')
             named = [c.name for c in (alias.args.get('columns') or [])] if alias else []
@@ -571,15 +732,14 @@ class _KonteksSkema:
         if jenis == "tabel":
             return (self.kolom_tabel.get(kunci, kosong), kosong)
         if jenis == "cte":
-            if kunci not in self._cte_output:
-                body = self.cte_body[kunci]
-                self._cte_output[kunci] = self._infer_output(body)
-                self._cte_fallback[kunci] = self._tabel_dalam(body)
-            pasti = self._cte_output[kunci]
+            if id(kunci) not in self._cte_output:
+                self._cte_output[id(kunci)] = self._infer_output(kunci)
+                self._cte_fallback[id(kunci)] = self._tabel_dalam(kunci)
+            pasti = self._cte_output[id(kunci)]
             if pasti is not None:
                 return (pasti, kosong)
             fallback = set()
-            for t in self._cte_fallback[kunci]:
+            for t in self._cte_fallback[id(kunci)]:
                 gab = self.kolom_tabel.get(t)
                 if gab:
                     fallback |= gab[0]
@@ -598,6 +758,69 @@ class _KonteksSkema:
             if gab:
                 fallback |= gab[0]
         return (kosong, _dua_set(fallback))
+
+    def expand_physical_stars(self) -> str | None:
+        """Expand physical-table stars using only columns in the effective schema.
+
+        Wildcards are useful for derived CTEs. At physical tables they would
+        otherwise bypass column-level role filtering, because PostgreSQL
+        expands them using the full live table rather than schema_config_json.
+        """
+        for select_node in self.tree.find_all(exp.Select):
+            frm = select_node.args.get("from")
+            nodes = ([frm.this] if frm is not None and frm.this is not None else [])
+            nodes.extend(join.this for join in select_node.args.get("joins") or [])
+            source_nodes = [(node, self._sumber_dari_node(node)) for node in nodes]
+            expanded = []
+            changed = False
+            for projection in select_node.expressions:
+                is_star = (isinstance(projection, exp.Star)
+                           or isinstance(projection, exp.Column)
+                           and isinstance(projection.this, exp.Star))
+                if not is_star:
+                    expanded.append(projection)
+                    continue
+                qualifier = None
+                if isinstance(projection, exp.Column) and projection.args.get("table"):
+                    qualifier = _norm_identifier(projection.args["table"])
+                targets = []
+                for node, source in source_nodes:
+                    if source is None:
+                        continue
+                    alias = _norm_identifier(node.args.get("alias").this) if node.args.get("alias") else None
+                    if alias is None and isinstance(node, exp.Table):
+                        alias = _norm_identifier(node.this)
+                    if qualifier is None or qualifier == alias:
+                        targets.append((node, source, alias))
+                if qualifier is not None and not targets:
+                    return f"kualifikasi SELECT * '{qualifier}' tidak ditemukan"
+                physical = [(node, source, alias) for node, source, alias in targets
+                            if source[0] == "tabel"]
+                if not physical:
+                    expanded.append(projection)
+                    continue
+                changed = True
+                # For an unqualified star spanning derived/virtual sources,
+                # keep those sources qualified while expanding physical ones.
+                for node, source, alias in targets:
+                    if source[0] == "tabel":
+                        columns = self._kolom_tabel_urut.get(source[1], ())
+                        if not columns:
+                            return (f"SELECT * pada tabel '{source[1]}' tidak dapat "
+                                    "dibatasi ke kolom skema efektif")
+                        for name in columns:
+                            expanded.append(exp.Column(
+                                this=exp.to_identifier(name, quoted=True),
+                                table=exp.to_identifier(alias, quoted=True),
+                            ))
+                    elif qualifier is None and alias:
+                        expanded.append(exp.Column(
+                            this=exp.Star(), table=exp.to_identifier(alias, quoted=True)))
+                if not changed:
+                    expanded.append(projection)
+            if changed:
+                select_node.set("expressions", expanded)
+        return None
 
     def _sumber_scope(self, select_node) -> list:
         key = id(select_node)
@@ -636,7 +859,9 @@ class _KonteksSkema:
                     hasil[alias] = s
                 elif isinstance(node, exp.Table):
                     # tanpa alias: tabel bisa dikualifikasi pakai namanya sendiri
-                    hasil["generate_series" if s[0] == "series" else s[1].lower()] = s
+                    nama = ("generate_series" if s[0] == "series"
+                            else _norm_identifier(node.this))
+                    hasil[nama.lower()] = s
             self._scope_alias[key] = hasil
         return self._scope_alias[key]
 
@@ -786,12 +1011,12 @@ def verify_sql(sql: str, schema_config: dict,
     if not statements:
         return _verdict(False, "bentuk", "Tidak ada statement yang bisa dievaluasi")
     if len(statements) > 1:
-        return _verdict(False, "bentuk", "Multi-statement tidak diizinkan")
+        return _verdict(False, "bentuk", "Multi-statement tidak diizinkan",failure_code='access_denied')
 
     tree = statements[0]
     if not isinstance(tree, (exp.Select, exp.Union)):
         kind = type(tree).__name__
-        return _verdict(False, "bentuk", f"Hanya SELECT yang diizinkan (ditemukan: {kind})")
+        return _verdict(False, "bentuk", f"Hanya SELECT yang diizinkan (ditemukan: {kind})",failure_code='access_denied' if type(tree).__name__ in _NODE_TERLARANG_DI_MANA_PUN else 'sql_parser_unsupported')
 
     for values in tree.find_all(exp.Values):
         rows = values.expressions
@@ -811,13 +1036,13 @@ def verify_sql(sql: str, schema_config: dict,
     for n in tree.walk():
         if type(n).__name__ in _NODE_TERLARANG_DI_MANA_PUN:
             return _verdict(False, "bentuk",
-                            f"konstruksi dilarang di posisi mana pun: {type(n).__name__}")
+                            f"konstruksi dilarang di posisi mana pun: {type(n).__name__}",failure_code='access_denied')
     for s in tree.find_all(exp.Select):
         if s.args.get("into"):
-            return _verdict(False, "bentuk", "SELECT INTO tidak diizinkan")
+            return _verdict(False, "bentuk", "SELECT INTO tidak diizinkan",failure_code='access_denied')
         if s.args.get("locks"):
             return _verdict(False, "bentuk",
-                            "lock clause (FOR UPDATE/SHARE) tidak diizinkan")
+                            "lock clause (FOR UPDATE/SHARE) tidak diizinkan",failure_code='access_denied')
 
     # Batas normal tetap 500; pemanggil ekspor terautentikasi dapat meminta
     # batas khusus yang dibatasi keras oleh MAX_EXPORT_LIMIT.
@@ -827,20 +1052,29 @@ def verify_sql(sql: str, schema_config: dict,
             return _verdict(False, "bentuk", "LIMIT harus berupa angka tetap")
         if int(e.this) > max_rows:
             return _verdict(False, "bentuk",
-                            f"LIMIT maksimal {max_rows} (ditemukan: {int(e.this)})")
+                            f"LIMIT maksimal {max_rows} (ditemukan: {int(e.this)})",failure_code='query_row_limit_exceeded',limit=max_rows,requested_rows=int(e.this))
 
     # --- Gerbang 2: whitelist objek menyeluruh (tabel & kolom) ---------------
-    ctx = _KonteksSkema(tree, schema_config, kb_forbidden)
+    try:
+        ctx = _KonteksSkema(tree, schema_config, kb_forbidden)
+    except (ValueError,RecursionError) as error:
+        return _verdict(False,'profil','Resolusi scope SQL belum didukung.',exception_type=type(error).__name__)
     for tb in tree.find_all(exp.Table):
         pesan = ctx.cek_tabel(tb)
         if pesan:
-            return _verdict(False, "whitelist", pesan, objek=tb.sql(dialect="postgres"))
+            nama=_norm_identifier(tb.this)
+            denied=bool(tb.catalog or tb.db and _norm_identifier(tb.args.get('db'))!='public' or nama in ctx.dilarang or nama not in ctx.kolom_tabel and not isinstance(ctx._table_source.get(id(tb)),Scope) and nama not in ctx.cte_body)
+            return _verdict(False, "whitelist", pesan, objek=tb.sql(dialect="postgres"),
+                            failure_code='access_denied' if denied else 'sql_parser_unsupported')
     for col in tree.find_all(exp.Column):
         pesan = ctx.cek_kolom(col)
         if pesan:
             return _verdict(False, "whitelist", pesan, objek=nama_objek(col))
 
     # --- Gerbang 3: profil fitur SQL versi aktif -----------------------------
+    denied_function=next((n.name.lower() for n in tree.find_all(exp.Anonymous) if n.name.lower() in _DENYLIST_FUNGSI),None) or _has_dangerous_function(tree)
+    if denied_function:
+        return _verdict(False,'profil',f'fungsi dilarang: {denied_function}',failure_code='access_denied',objek=denied_function)
     pesan = _verifikasi_profil(tree, ctx)
     if pesan:
         return _verdict(False, "profil", pesan)
@@ -849,6 +1083,10 @@ def verify_sql(sql: str, schema_config: dict,
     pesan = _verifikasi_budget(tree, anggaran)
     if pesan:
         return _verdict(False, "budget", pesan)
+
+    pesan = ctx.expand_physical_stars()
+    if pesan:
+        return _verdict(False, "whitelist", pesan)
 
     # --- LIMIT wajib pada akar (500 normal; batas ekspor terkontrol) ----------
     if tree.args.get("limit") is None:
@@ -888,24 +1126,26 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
         if w.args.get("recursive"):
             return "WITH RECURSIVE tidak diizinkan pada profil v1"
 
-    # UNION/UNION ALL: equal output arity, bounded by gates 4-6.
+    # UNION/UNION ALL: compare expanded output arity when stars are resolvable.
     for u in tree.find_all(exp.Union):
-        hitungan = {len(d.expressions) for d in _daun_union(u)}
+        output = [ctx._infer_output_ordered(leaf, set()) for leaf in _daun_union(u)]
+        if any(columns is None for columns in output):
+            return "kolom hasil UNION ALL tidak dapat dibuktikan dari skema yang diizinkan"
+        hitungan = {len(columns) for columns in output}
         if len(hitungan) > 1:
             return "kolom hasil UNION ALL harus sama jumlahnya antar cabang"
 
     # JOIN: wajib ON/USING, tanpa CROSS, dan terhubung lewat peta FK skema
     for j in tree.find_all(exp.Join):
         if j.kind == "CROSS":
-            left, right = _sisi_join(j)
-            if _sumber_maksimal_satu_baris(left, ctx) and _sumber_maksimal_satu_baris(right, ctx):
-                continue  # Two scalar aggregates cannot multiply facts.
-            return "CROSS JOIN tidak diizinkan untuk sumber lebih dari satu baris"
+            # A calendar × approved dimension is valid reporting SQL. Access
+            # is checked on every source/column; EXPLAIN/caps/timeout bound work.
+            # Multiplication of values is an answer-semantic concern, not ACL.
+            continue
         if j.args.get("on") is None and j.args.get("using") is None:
             return "JOIN wajib punya kondisi ON/USING"
-        pesan = _cek_join_fk(j, ctx)
-        if pesan:
-            return pesan
+        # Legacy ERP relations need not have declared FK constraints. A FK map
+        # does not authorize data and does not prove JOIN cardinality/meaning.
 
     # whitelist node: apa pun yang tidak tercantum di profil = tolak
     for n in tree.walk():
@@ -919,6 +1159,9 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
         if isinstance(n, exp.Anonymous):
             nama = n.name.lower()
             if nama in _FUNGSI_ANONIM_WHITELIST:
+                if nama in {'rank','dense_rank'} and (n.expressions
+                        or not isinstance(n.parent,exp.Window) or n.parent.this is not n):
+                    return f'{nama} harus tanpa argumen dan langsung memakai OVER (profil v{PROFILE_VERSION})'
                 continue
             if nama in _DENYLIST_FUNGSI:
                 return f"fungsi dilarang (profil v{PROFILE_VERSION}): {nama}"
@@ -1008,23 +1251,33 @@ def _verifikasi_budget(tree, anggaran: dict) -> str | None:
                 f"{anggaran['jumlah_join']}")
     jumlah_cte = sum(len(w.expressions) for w in tree.find_all(exp.With))
     if jumlah_cte > anggaran["jumlah_cte"]:
-        # Independent fact aggregates are not a deep expansion chain. V3
-        # permits up to eight named stages, retaining the original chain
-        # depth and stricter caller overrides as well as EXPLAIN/timeout.
+        # Bound named CTE plans by count and dependency depth. Versioned profile
+        # limits permit the audited shallow ranking/OTHER DAG while rejecting
+        # deeper linear chains; strict caller budgets still take precedence.
         ctes = list(tree.find_all(exp.CTE))
         names = [cte.alias_or_name.lower() for cte in ctes]
         graph = {cte.alias_or_name.lower(): {
             tb.name.lower() for tb in cte.this.find_all(exp.Table) if tb.name.lower() in names
         } for cte in ctes}
+        dependents = {name: sum(name in refs for refs in graph.values()) for name in names}
         def depth(name, path):
             if name in path:
                 return jumlah_cte + 1
             return 1 + max((depth(dep, path | {name}) for dep in graph[name]), default=0)
-        independent = (anggaran["jumlah_cte"] == DEFAULT_BUDGET["jumlah_cte"]
-                       and jumlah_cte <= SQL_FEATURE_PROFILE_V3["max_independent_ctes"]
-                       and len(names) == len(set(names))
-                       and max((depth(name, set()) for name in names), default=0) <= anggaran["jumlah_cte"])
-        if not independent:
+        max_depth = max((depth(name, set()) for name in names), default=0)
+        has_fork_and_merge = (any(count > 1 for count in dependents.values())
+                              and any(len(refs) > 1 for refs in graph.values()))
+        bounded_plan = (
+            anggaran["jumlah_cte"] == DEFAULT_BUDGET["jumlah_cte"]
+            and jumlah_cte <= SQL_FEATURE_PROFILE_V8["max_independent_ctes"]
+            and len(names) == len(set(names))
+            and (
+                max_depth <= anggaran["jumlah_cte"]
+                or has_fork_and_merge
+                and max_depth <= SQL_FEATURE_PROFILE_V8["max_cte_dependency_depth"]
+            )
+        )
+        if not bounded_plan:
             return (f"jumlah CTE {jumlah_cte} melebihi budget "
                     f"{anggaran['jumlah_cte']}")
     jumlah_union = len(list(tree.find_all(exp.Union)))

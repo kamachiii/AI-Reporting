@@ -34,16 +34,29 @@ def test_aborted_work_is_cancelled_and_cleanup_is_awaited(kind):
         assert stopped==[True]
     asyncio.run(scenario())
 
+def test_failed_cleanup_is_not_reported_as_completed_cancellation():
+    from app.services import chat_deadline
+    async def scenario():
+        async def work():
+            try:await asyncio.sleep(30)
+            finally:raise RuntimeError('connection cleanup failed')
+        with pytest.raises(RuntimeError,match='pembersihan'):
+            await run_chat_operation(work(),timeout_seconds=.005)
+    asyncio.run(scenario())
+
 
 def test_runtime_budget_is_authenticated_and_has_transport_grace(monkeypatch):
     from app.main import app
     from app.core.security import require_user_role
     from app.core.config import settings
     monkeypatch.setattr(settings,'chat_request_timeout_seconds',10)
+    monkeypatch.setattr(settings,'vanna_answer_checks_enabled',True)
+    monkeypatch.setattr(settings,'vanna_native_context_enabled',False)
     app.dependency_overrides[require_user_role]=lambda:{'user_id':1}
     try:
         response=TestClient(app).get('/chat/runtime-config')
-        assert response.status_code==200 and response.json()=={'request_timeout_seconds':10,'client_timeout_seconds':40}
+        assert response.status_code==200 and response.json()=={'request_timeout_seconds':10,'client_timeout_seconds':40,
+            'answer_checks_enabled':True,'sql_security_checks_enabled':True,'native_context_enabled':False}
     finally:app.dependency_overrides.clear()
 
 

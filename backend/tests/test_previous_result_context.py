@@ -32,6 +32,46 @@ def evidence(rows=None):
                   "rows": rows or [], "row_count": len(rows or [])}]})
 
 
+def test_interpretation_hypotheses_are_explanations_but_explicit_new_data_is_not():
+    ctx = evidence()
+    assert asks_to_explain_result('Berarti kelompok yang kosong itu sudah tidak aktif?', ctx)
+    assert asks_to_explain_result('Bisa disimpulkan bahwa catatan itu sudah berhenti?', ctx)
+    assert not asks_to_explain_result('Berarti tampilkan daftar transaksi 2025', ctx)
+    assert not asks_to_explain_result('Saya mau laporan penjualan 2025', ctx)
+
+
+def test_ai_declared_owned_explanation_is_not_blocked_by_lexical_gate_when_checks_off():
+    records = []
+    tool, _ = build_previous_result_tools(evidence(), 'Aktivitasnya gimana menurut hasil tadi?', records, [], [],
+                                         SimpleNamespace(), answer_checks_enabled=False)
+    result = asyncio.run(tool.execute(None, ExplainPreviousResultArgs(
+        tab_ids=['sub_servis'], explanation='Tidak ada catatan pada filter tersebut; status aktif tidak dapat disimpulkan.')))
+    assert result.success
+    assert records[-1]['kind'] == 'result_explanation'
+
+
+def test_checks_off_keeps_owned_reference_required_for_explanation():
+    tool, _ = build_previous_result_tools(evidence(), 'Itu berarti berhenti?', [], [], [],
+                                         SimpleNamespace(), answer_checks_enabled=False)
+    result = asyncio.run(tool.execute(None, ExplainPreviousResultArgs(
+        tab_ids=['chat_or_tenant_lain'], explanation='Hasil tersebut kosong.')))
+    assert not result.success
+
+
+def test_pivot_explanation_uses_shared_period_count_and_currency_evidence():
+    from pathlib import Path
+    fixture=json.loads((Path(__file__).parent/'fixtures/summary-audit-11237.json').read_text(encoding='utf8'))
+    context=previous_result_context({'source':'vanna','sql':fixture['sql'],
+        'columns':fixture['columns'],'rows':fixture['rows'],'row_count':fixture['row_count'],
+        'question':fixture['query_context']})
+    args=ExplainPreviousResultArgs(tab_ids=['result_0'],explanation=
+        '15 kelompok tercatat di kedua periode. Total 2024 adalah 952 unit dan Rp 189,92 miliar; '
+        '2025 adalah 350 unit dan Rp 69,83 miliar.')
+    assert explanation_error(context,args) is None
+    args.explanation='16 kelompok tercatat di kedua periode.'
+    assert explanation_error(context,args) is not None
+
+
 def test_riwayat_menyimpan_bukti_tiap_tab_dan_tidak_mengambil_sql_memory():
     data = {"source": "vanna", "question": "laporan 2024", "tabs": [
         {"id": "servis", "title": "Servis 2024", "sql": SQL, "columns": ["bulan"],
@@ -284,7 +324,7 @@ def test_sdk_asli_menjelaskan_hasil_kosong_satu_panggilan_ai(monkeypatch):
             name="explain_previous_result", arguments={"tab_ids": ["sub_servis"],
             "explanation": "Hasil servis pada periode itu kosong; tidak membuktikan nilai transaksi nol."})])
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "kok bisa 0 rupiah?", 0,
         {"tables": {}}, tenant_pool=object(),
         ai_config={"api_key": "not-real", "model": "test"},
@@ -314,7 +354,7 @@ def test_sdk_diagnosis_tetap_menolak_hitung_seluruh_wo(monkeypatch):
                 arguments={"tab_id": "sub_servis", "sql": "SELECT COUNT(*) FROM srvt_wo w WHERE w.tanggal >= '2024-01-01' AND w.tanggal < '2025-01-01'"})])
         return LlmResponse(content="Diagnosis belum memenuhi cakupan.")
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "kok bisa 0 rupiah?", 0,
         {"tables": {}}, tenant_pool=object(),
         ai_config={"api_key": "not-real", "model": "test"},
@@ -342,7 +382,7 @@ def test_sdk_boleh_memperbaiki_pilihan_tool_setelah_penolakan_intent(monkeypatch
         return LlmResponse(tool_calls=[ToolCall(id="correct-tool", name="explain_previous_result",
             arguments={"tab_ids": ["sub_servis"], "explanation": "Hasil pada filter servis ini kosong, bukan nilai transaksi nol."})])
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "kok bisa 0 rupiah?", 0,
         {"tables": {}}, tenant_pool=object(),
         ai_config={"api_key": "not-real", "model": "test"},
@@ -371,7 +411,7 @@ def test_native_empty_explanation_arguments_receive_actionable_schema_and_audit(
         assert 'objek JSON lengkap' in feedback
         return LlmResponse(tool_calls=[ToolCall(id='fixed',name='explain_previous_result',arguments={
             'tab_ids':['sub_servis'],'explanation':'Hasil servis pada cakupan ini kosong, bukan transaksi bernilai nol.'})])
-    monkeypatch.setattr(OpenAILlmService,'send_request',provider)
+    monkeypatch.setattr(module,'panggil_llm_vanna_async_transport',provider)
     result=asyncio.run(module.jalankan_satu({},'kok bisa nol?',0,{'tables':{}},tenant_pool=object(),
         ai_config={'api_key':'not-real','model':'test'},allow_conversation=True,kb_tool_enabled=False,
         previous_result=evidence(),current_question='kok bisa nol?'))
@@ -418,6 +458,19 @@ def test_konteks_tidak_bocor_ke_percakapan_atau_tenant_lain(monkeypatch, owned):
         assert agent.jalankan_satu.await_args.kwargs["previous_result"] is None
 
 
+def test_explanation_semantics_switch_preserves_numeric_reference_checks():
+    import json
+    from pathlib import Path
+    f=json.loads((Path(__file__).parent/'fixtures/summary-audit-11286.json').read_text(encoding='utf8'))
+    context=previous_result_context({'source':'vanna','sql':f['sql'],'columns':f['columns'],
+        'rows':f['rows'],'row_count':f['row_count'],'query_context':f['query_context']})
+    args=ExplainPreviousResultArgs(tab_ids=['result_0'],explanation='Tidak ada transaksi yang cocok pada 2025 untuk WR-V 1.5 E CVT.')
+    assert explanation_error(context,args)
+    assert explanation_error(context,args,answer_checks_enabled=False) is None
+    assert explanation_error(context,args.model_copy(update={'tab_ids':['unowned']}),answer_checks_enabled=False)
+    assert explanation_error(context,args.model_copy(update={'explanation':'Ada 999999 transaksi.'}),answer_checks_enabled=False)
+
+
 def test_provider_gagal_tidak_kembali_ke_sql_memory(monkeypatch):
     agent, manager = setup_engine(monkeypatch, {})
     agent.jalankan_satu.side_effect = RuntimeError("provider unavailable")
@@ -446,7 +499,7 @@ def test_sdk_asli_menjelaskan_hasil_kosong_satu_panggilan_ai_ulang(monkeypatch):
             name="explain_previous_result", arguments={"tab_ids": ["sub_servis"],
             "explanation": "Hasil servis pada periode itu kosong; tidak membuktikan nilai transaksi nol."})])
 
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "kok bisa 0 rupiah?", 0,
         {"tables": {}}, tenant_pool=object(),
         ai_config={"api_key": "not-real", "model": "test"},
@@ -476,3 +529,19 @@ def test_konteks_tidak_bocor_ke_percakapan_atau_tenant_lain_ulang(monkeypatch, o
     else:
         history.assert_not_awaited()
         assert agent.jalankan_satu.await_args.kwargs["previous_result"] is None
+def test_empty_comparison_does_not_prove_source_population_or_child_completeness():
+    from app.services.previous_result_context import previous_result_context
+    context=previous_result_context({'source':'vanna','sql':'SELECT f.nomor,f.total_jasa FROM srvt_faktur f WHERE f.total_jasa<>0',
+        'columns':['nomor','total_jasa'],'rows':[],'row_count':0})
+    basis=context['tabs'][0]['observation_basis']
+    assert basis['population_presence_proven'] is False
+    assert basis['source_completeness_proven'] is False
+    assert 'rincian' in basis['meaning'] and 'belum membuktikan populasi sumber' in basis['meaning']
+
+
+def test_positive_physical_population_count_proves_presence_only():
+    from app.services.previous_result_context import previous_result_context
+    context=previous_result_context({'source':'vanna','sql':'SELECT COUNT(nomor) AS n FROM srvt_faktur WHERE NOT batal',
+        'columns':['n'],'rows':[[12]],'row_count':1})
+    basis=context['tabs'][0]['observation_basis']
+    assert basis['population_presence_proven'] is True and basis['source_completeness_proven'] is False

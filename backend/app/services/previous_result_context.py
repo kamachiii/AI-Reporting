@@ -89,6 +89,7 @@ def previous_result_context(answer: dict) -> dict | None:
         # same result. Keep the original query id, not the explanation's audit id.
         refreshed=previous_result_context({"source": answer.get("source"),
             "question": stored.get("question"), "query_id": stored.get("query_id"),
+            'is_partial':bool(stored.get('is_partial') or answer.get('is_partial')),
             "tabs": [dict(t, query_context=t.get("scope")) for t in stored["tabs"]]})
         if refreshed:
             for tab,old in zip(refreshed['tabs'],stored['tabs']):
@@ -117,6 +118,13 @@ def previous_result_context(answer: dict) -> dict | None:
             and str(columns[i]).casefold() not in {'month','bulan','periode_bulan','year','tahun','thn'})
         all_counts_zero=all_counts_zero and not other_values_present
         unavailable = (tab.get('result_quality') or answer.get('result_quality'))=='dimension_data_unavailable'
+        request=tab.get('request_context') or answer.get('request_context') or {}
+        domains=request.get('domains') or {}
+        value_choices=tab.get('requested_value_choices') or {}
+        if not value_choices and isinstance(domains,dict):
+            value_choices={name:item['comparison_values'] for name,item in domains.items()
+                          if isinstance(item,dict) and item.get('comparison_values')}
+        if not isinstance(value_choices,dict):value_choices={}
         evidence.append({
             "id": str(tab.get("id") or f"result_{index}"),
             "title": tab.get("title") or "Hasil sebelumnya",
@@ -131,6 +139,7 @@ def previous_result_context(answer: dict) -> dict | None:
             "fact_status": ('dimension_data_unavailable' if unavailable else "no_result_rows" if not rows else
                             "no_counted_records" if all_counts_zero else "values_present_or_unknown"),
             "truncated": bool(tab.get("truncated") or answer.get("truncated")),
+            'requested_value_choices':value_choices,
             **({'hidden_placeholder_rows':tab.get('excluded_placeholder_rows',answer.get('excluded_placeholder_rows',0))}
                if unavailable else {}),
         })
@@ -142,7 +151,21 @@ def previous_result_context(answer: dict) -> dict | None:
         metadata=result_column_metadata(tab['sql'],tab['columns'])
         tab['dimension_cardinalities']={name:len({str(row[i]) for row in tab['rows'] if row[i] is not None})
             for i,name in enumerate(tab['columns']) if metadata.get(name,{}).get('kind')=='dimension'}
+        from app.services.summary_evidence import OBSERVATION_MEANING
+        from app.services.summary_evidence import comparison_policy_examples
+        tab['policy_examples']={name:example for name,choices in tab['requested_value_choices'].items()
+                                if (example:=comparison_policy_examples(choices)) is not None}
+        tab['observation_basis'] = {'kind':'returned_query_rows',
+                                   'population_absence_proven':False,
+                                   'population_presence_proven':any(
+                                       i<len(row) and isinstance(row[i],(int,float,Decimal))
+                                       and not isinstance(row[i],bool) and row[i]>0
+                                       for i,name in enumerate(tab['columns'])
+                                       if name in tab['population_count_columns'] for row in tab['rows']),
+                                   'source_completeness_proven':False,
+                                   'meaning':OBSERVATION_MEANING}
     return {"question": answer.get("query_context") or answer.get("question") or "",
+            **({'is_partial':True} if answer.get('is_partial') else {}),
             "query_id": answer.get("query_id"), "tabs": evidence}
 
 
@@ -182,15 +205,21 @@ def asks_to_explain_result(question: str, context: dict | None = None) -> bool:
     """Used only for contextual diagnostics, never as the general chat router."""
     if context:
         previous_scope = " ".join(t["scope"] + " " + t["title"] for t in context["tabs"])
-        if set(re.findall(r"\b20\d{2}\b", question)) - set(re.findall(r"\b20\d{2}\b", previous_scope)):
+        from app.services.summary_evidence import _sql_period_years
+        scope_years = set(re.findall(r"\b20\d{2}\b", previous_scope))
+        scope_years.update(str(year) for tab in context['tabs'] for year in _sql_period_years(tab.get('sql') or ''))
+        if set(re.findall(r"\b20\d{2}\b", question)) - scope_years:
             return False
         domains = {"servis": r"\b(?:servis|bengkel|wo)\b", "penjualan": r"\b(?:penjualan|mobil)\b",
                    "sparepart": r"\b(?:sparepart|suku cadang|stok)\b"}
         if any(re.search(pattern, question, re.I) and not re.search(pattern, previous_scope, re.I)
                for pattern in domains.values()):
             return False
-    return bool(re.search(r"\b(?:kenapa|mengapa|kok|jelaskan|penjelasan|alasan|"
-                          r"apa maksud|bagaimana bisa)\b", question, re.I)) and not bool(
+    interpretation = bool(context and re.search(
+        r'\b(?:berarti|bermakna|maksudnya|apa\s+artinya|bisa\s+(?:disimpulkan|dikatakan)|kesimpulan(?:nya)?)\b', question, re.I))
+    return (interpretation or bool(re.search(r"\b(?:kenapa|mengapa|kok|jelaskan|penjelasan|alasan|"
+                          r"apa maksud|bagaimana bisa|dari mana|darimana|sumber data|asal data|"
+                          r"cara (?:hitung\w*|menghitung\w*|perhitungan\w*)|dasar perhitungan)\b", question, re.I))) and not bool(
         re.search(r"\b(?:tampilkan|ambil|bandingkan|carikan|daftar|hitung)\b|"
                   r"\b(?:cek|periksa)\s+(?:semua|seluruh|jumlah|total|faktur|wo|transaksi)\b", question, re.I))
 
@@ -293,6 +322,11 @@ def _explanation_numeric_evidence(tab):
     money=set()
     from app.services.result_semantics import result_column_metadata
     metadata=result_column_metadata(tab.get('sql') or '',tab.get('columns') or [])
+    from app.services.summary_evidence import build_summary_evidence
+    shared = build_summary_evidence(tab.get('sql') or '', tab.get('columns') or [],
+        tab.get('rows') or [], tab.get('row_count',0),
+        complete=bool(tab.get('sample_complete') and not tab.get('truncated')))
+    allowed.extend(shared['allowed_numbers'])
     allowed.extend(tab.get('dimension_cardinalities',{}).values())
     for derived in _additive_group_totals(tab):
         allowed.append(derived['group_count'])
@@ -389,18 +423,22 @@ def _explanation_dates(tab):
         for scope in reachable:
             where=scope.expression.args.get('where')
             if not where:continue
-            for predicate in where.find_all(exp.EQ,exp.GTE,exp.GT,exp.LTE,exp.LT):
+            narrowed_calendar=any(str(e.this).upper()!='YEAR' for e in where.find_all(exp.Extract)) or any(
+                literal.is_string and re.match(r'^\d{4}-\d{2}-\d{2}',str(literal.this)) for literal in where.find_all(exp.Literal))
+            for predicate in where.find_all(exp.EQ,exp.In,exp.GTE,exp.GT,exp.LTE,exp.LT):
                 if predicate.find_ancestor(exp.Or):continue
                 right=predicate.expression
-                literal=right if isinstance(right,exp.Literal) else right.find(exp.Literal)
+                literal=right if isinstance(right,exp.Literal) else right.find(exp.Literal) if right is not None else None
                 d=parse(literal.this) if literal and literal.is_string else None
                 if d and predicate.this.find(exp.Column):
                     dates.add(d)
                     if isinstance(predicate,exp.LT):dates.add(d-timedelta(days=1))
-                if (isinstance(predicate,exp.EQ) and isinstance(predicate.this,exp.Extract)
-                        and str(predicate.this.this).upper()=='YEAR' and literal
-                        and re.fullmatch(r'20\d{2}',str(literal.this))):
-                    year=int(literal.this);dates.update([date(year,1,1),date(year,12,31)])
+                if (isinstance(predicate,(exp.EQ,exp.In)) and isinstance(predicate.this,exp.Extract)
+                        and str(predicate.this.this).upper()=='YEAR' and not narrowed_calendar):
+                    values=predicate.expressions if isinstance(predicate,exp.In) else [literal]
+                    for value in values:
+                        if isinstance(value,exp.Literal) and re.fullmatch(r'20\d{2}',str(value.this)):
+                            year=int(value.this);dates.update([date(year,1,1),date(year,12,31)])
     except Exception:pass
     return dates
 
@@ -440,12 +478,12 @@ def _scoped_zero_count_claim(text, evidences):
     return False
 
 
-def explanation_error(context: dict, args: ExplainPreviousResultArgs) -> str | None:
+def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_checks_enabled: bool = True) -> str | None:
     from app.services.presenter import angka_melanggar, kumpulkan_angka_diizinkan
     selected = [t for t in context["tabs"] if t["id"] in args.tab_ids]
     if set(args.tab_ids) != {t["id"] for t in selected}:
         return "Rujukan tab tidak tersedia dalam hasil percakapan ini."
-    if any(t.get('fact_status')=='dimension_data_unavailable' for t in selected) and re.search(
+    if answer_checks_enabled and any(t.get('fact_status')=='dimension_data_unavailable' for t in selected) and re.search(
             r'tidak ada (?:transaksi|data|baris)|tidak ditemukan (?:transaksi|data)',args.explanation,re.I):
         return 'Kelompok tanpa pemetaan dimensi disembunyikan. Ini tidak membuktikan transaksi kosong; jelaskan ketiadaan pemetaan, bukan ketiadaan transaksi.'
     if re.search(r"\b(?:fact_status|zero_count_columns|sample_complete|sub_servis|sub_mobil|"
@@ -457,7 +495,7 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs) -> str | N
         for evidence in [tab]+tab.get('additional_evidence',[]):
             numbers,formatted=_explanation_numeric_evidence(evidence)
             allowed += numbers;money_text.update(formatted)
-    if any(t.get('fact_status') not in {'no_result_rows','no_counted_records'} for t in selected) and re.search(
+    if answer_checks_enabled and any(t.get('fact_status') not in {'no_result_rows','no_counted_records'} for t in selected) and re.search(
             r'\b(?:kedua(?:nya)?|semua|seluruh)\s+tab(?:\s+(?:sebelumnya|tersebut|ini|itu))?\s+'
             r'(?:sama[- ]sama\s+)?(?:kosong|tidak\s+(?:ada|mengembalikan|memiliki)\s+(?:baris|data|transaksi)|hasilnya nol)',args.explanation,re.I):
         return 'Tab dengan hasil terisi tidak boleh disebut kosong bersama tab lain. Jelaskan status setiap tab berdasarkan buktinya.'
@@ -473,6 +511,23 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs) -> str | N
     # Only a line's explicit list marker is formatting. Numbers in the body,
     # including the amount following that marker, remain checked against evidence.
     number_text=re.sub(r'^\s*\d{1,2}[.)]\s+', '', args.explanation, flags=re.M)
+    from app.services.summary_evidence import build_summary_evidence,remove_supported_rank_phrases,remove_table_row_numbers,remove_supported_rank_lists
+    number_text,_=remove_table_row_numbers(number_text)
+    from app.services.summary_evidence import remove_supported_filter_codes
+    for tab in selected:
+        for item in [tab]+tab.get('additional_evidence',[]):
+            number_text,_=remove_supported_filter_codes(number_text,item.get('sql') or '')
+    rank_facts=[];rank_period_facts=[]
+    for tab in selected:
+        for item in [tab]+tab.get('additional_evidence',[]):
+            shared=build_summary_evidence(item.get('sql') or '',item.get('columns') or [],
+                item.get('rows') or [],item.get('row_count',0),
+                complete=bool(item.get('sample_complete') and not item.get('truncated')))
+            rank_facts.extend(shared['rank_positions'])
+            rank_period_facts.extend(shared['ranking_period_facts'])
+    number_text,_=remove_supported_rank_lists(number_text,rank_period_facts)
+    number_text,_,unsupported_rank=remove_supported_rank_phrases(number_text,rank_facts)
+    if unsupported_rank:return 'Posisi ranking belum sesuai bukti kelompok/periode: '+repr(unsupported_rank)
     # Exact returned textual identities may contain digits (engine sizes,
     # model names, invoice codes). Mask the full identity, not its numbers.
     labels={v for tab in selected for evidence in [tab]+tab.get('additional_evidence',[]) for row in evidence['rows'] for v in row
@@ -501,6 +556,17 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs) -> str | N
     for money in sorted(money_text,key=len,reverse=True):
         pattern=r'(?<!\w)'+r'\s*'.join(re.escape(part) for part in money.split())+r'(?![\w\d])'
         number_text=re.sub(pattern,' nilai rupiah terformat ',number_text,flags=re.I)
+    from app.services.summary_evidence import build_summary_evidence, remove_supported_money_phrases
+    scoped_money=[]
+    for tab in selected:
+        for item in [tab]+tab.get('additional_evidence',[]):
+            shared=build_summary_evidence(item.get('sql') or '', item.get('columns') or [],
+                item.get('rows') or [], item.get('row_count',0),
+                complete=bool(item.get('sample_complete') and not item.get('truncated')))
+            scoped_money.extend(shared['money_values'])
+    number_text, _, unsupported_money = remove_supported_money_phrases(number_text,scoped_money)
+    if unsupported_money:
+        return 'Nominal dengan satuan rupiah belum didukung bukti tab pilihan: '+repr(unsupported_money)
     package_pattern=r'\b(\d{1,3})(?:(?:[.,]000|000)\s*(?:km|kilometer)\b|\s*k\b(?:\s*(?:km|kilometer)\b)?)'
     package_labels=[]
     for match in re.finditer(package_pattern,number_text,re.I):
@@ -533,6 +599,10 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs) -> str | N
                 'Jika menyebut angka dari tab lain (misalnya jumlah bulan penjualan), '
                 'sertakan juga id tab itu dalam tab_ids. Untuk nama paket, gunakan '
                 'label kilometer seperti 15K atau 15.000 KM, bukan angka hitungan baru.')
+    # Ownership, sourced numbers/currency and internal-field privacy above
+    # remain enforced. Lexical interpretation checks follow the same switch
+    # as other answer semantics; they are not SQL security controls.
+    if not answer_checks_enabled:return None
     def asserts_empty(text):
         for match in re.finditer(r'tidak ada (?:transaksi|data|baris)|tidak ditemukan (?:transaksi|data)',text,re.I):
             before=re.split(r'[.;!?\n]',text[:match.start()])[-1]
@@ -712,7 +782,7 @@ def diagnostic_scope_error(sql: str, tab: dict) -> str | None:
     return None
 
 
-def build_previous_result_tools(context, question, records, attempts, executions, sql_tool):
+def build_previous_result_tools(context, question, records, attempts, executions, sql_tool, *, answer_checks_enabled=True):
     from vanna.core.tool import Tool, ToolResult
     from vanna.capabilities.sql_runner import RunSqlToolArgs
     tab_labels={t['id']:t['title'] for t in context['tabs']}
@@ -730,6 +800,7 @@ def build_previous_result_tools(context, question, records, attempts, executions
 
         @property
         def description(self):
+            from app.services.summary_evidence import OBSERVATION_MEANING
             return (
                 "Jawab pertanyaan yang meminta penjelasan hasil sebelumnya, misalnya 'kok bisa 0 rupiah?'. "
                 "Tulis explanation dalam bahasa pengguna berdasarkan bukti tab_ids saja. "
@@ -745,9 +816,14 @@ def build_previous_result_tools(context, question, records, attempts, executions
                 "Jangan menyebut keadaan COUNT nol sebagai 'nilai transaksi nol'. "
                 "SUM nol tanpa jumlah transaksi belum menjelaskan penyebab. Nilai NULL berarti tidak tersedia. "
                 "derived_totals menyediakan jumlah terukur per periode dari kelompok aditif yang dikembalikan. "
+                "policy_examples adalah contoh logis aturan yang dipilih pengguna, bukan transaksi nyata. "
+                "Periksa kedua nilai pada contoh: header NULL vs rincian0 berbeda bila NULL dianggap berbeda, "
+                "meskipun selisih aritmetik tetap NULL. Header NULL vs rincian NULL tidak berbeda pada pilihan itu. "
+                "Jangan menggabungkan kasus nol dan NULL sebagai satu kesimpulan. Contoh ini tidak membuktikan "
+                "kelengkapan sumber atau bahwa SQL benar; jelaskan batas bukti hasil. "
                 "Gunakan bukti itu saat menjelaskan total; coverage returned_groups tidak membuktikan kelompok yang tidak tampil. "
                 "Jangan mengarang sebab bisnis. Jika bukti kurang, gunakan diagnose_previous_result. "
-                "Permintaan data baru tetap memakai run_sql."
+                "Permintaan data baru tetap memakai run_sql. " + OBSERVATION_MEANING
             )
 
         def get_args_schema(self):
@@ -758,7 +834,12 @@ def build_previous_result_tools(context, question, records, attempts, executions
             diagnosed=can_explain_verified_diagnosis(attempts,executions)
             if diagnosed:
                 result=executions[-1]
-                matching=[t for t in context['tabs'] if diagnostic_scope_error(result['sql'],t) is None]
+                if answer_checks_enabled:
+                    matching=[t for t in context['tabs'] if diagnostic_scope_error(result['sql'],t) is None]
+                else:
+                    referenced=next((a.get('diagnostic_tab_id') for a in reversed(attempts)
+                        if a.get('ok') and a.get('tool')=='diagnose_previous_result'),None)
+                    matching=[t for t in context['tabs'] if t['id']==referenced]
                 if len(matching)!=1:
                     return ToolResult(success=False,error='Rujukan hasil diagnosis belum unik. Pilih tab yang sesuai.',result_for_llm='Rujukan hasil diagnosis belum unik.')
                 target=matching[0]
@@ -773,12 +854,14 @@ def build_previous_result_tools(context, question, records, attempts, executions
             error = ("SQL sudah dicoba; jawab dari hasil diagnosis, jangan menyamarkan kegagalan."
                      if not (can_explain_previous(attempts, executions) or diagnosed) else
                      "Pesan meminta data baru, gunakan run_sql."
-                     if not asks_to_explain_result(question, context) else explanation_error(active_context, args))
+                     if answer_checks_enabled and not asks_to_explain_result(question, context) else explanation_error(active_context, args,answer_checks_enabled=answer_checks_enabled))
             if error:
                 return ToolResult(success=False, result_for_llm=error, error=error,
                                   metadata={'error_code':'invalid_result_explanation'})
             selected = [t for t in active_context["tabs"] if t["id"] in args.tab_ids]
             disclosures = []
+            if active_context.get('is_partial'):
+                disclosures.append('Hasil sebelumnya hanya parsial: sebagian laporan belum tersedia. Bukti ini tidak menjawab seluruh perbandingan.')
             for tab in selected:
                 if tab.get('fact_status')=='dimension_data_unavailable':
                     disclosures.append(f"{tab['title']}: rincian dimensi tidak tersedia atau belum terpetakan. Kelompok yang disembunyikan tidak membuktikan bahwa transaksi kosong atau bernilai Rp0.")
@@ -815,7 +898,7 @@ def build_previous_result_tools(context, question, records, attempts, executions
             return diagnose_schema
 
         async def execute(self, tool_context, args):
-            if has_known_zero_reference(question,context):
+            if answer_checks_enabled and has_known_zero_reference(question,context):
                 reason='Bukti jumlah nol/hasil kosong sudah tersedia. Jawab penjelasan memakai explain_previous_result dengan cakupan tab itu dan batas bukti, bukan mengembalikan tabel hitungan ulang.'
                 return ToolResult(success=False,error=reason,result_for_llm=reason,
                                   metadata={'error_code':'redundant_result_diagnosis'})

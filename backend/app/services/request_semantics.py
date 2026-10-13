@@ -105,6 +105,8 @@ def domain_specs(question: str) -> dict:
                          quantity_aggregation='sum',component_filter={'srvt_fakturdetail.jenis':1},
                          dimension_source='srvt_fakturdetail.kode_referensi')
         domains[name] = specs
+        specs['source_origin']='kb_default_candidate'
+        specs['source_provenance']={key:'kb_default_candidate' for key in ('fact_source','date_source','amount_source') if key in specs}
         if specs.get('fact_source'):
             table=specs['fact_source']
             specs['quantity_source']=specs.get('quantity_source') or table+('.nomor_faktur' if table=='srvt_fakturdetail' else '.nomor')

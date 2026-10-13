@@ -1,0 +1,267 @@
+{
+  "question": "Tampilkan 3 peringkat model mobil terlaris berdasarkan jumlah unit penjualan valid setiap bulan tahun 2024. Hitung ranking terpisah masing-masing bulan. Jika jumlah unit sama, beri peringkat sama dan lompat nomor berikutnya (RANK), jangan pecah seri berdasarkan nama model. Tampilkan bulan, kode model, nama model, jumlah unit dan peringkat. Urutkan bulan, peringkat lalu kode model. Tanpa OTHER.",
+  "sql": "WITH unit AS (SELECT CAST(DATE_TRUNC('MONTH', p.tanggal) AS DATE) AS bulan, m.kode AS kode_model, m.nama AS nama_model, COUNT(p.nomor) AS jumlah_unit FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2025-01-01' GROUP BY 1, 2, 3), ranked AS (SELECT bulan, kode_model, nama_model, jumlah_unit, RANK() OVER (PARTITION BY bulan ORDER BY jumlah_unit DESC) AS peringkat FROM unit) SELECT bulan, kode_model, nama_model, jumlah_unit, peringkat FROM ranked WHERE peringkat <= 3 ORDER BY bulan, peringkat, kode_model LIMIT 500",
+  "columns": [
+    "bulan",
+    "kode_model",
+    "nama_model",
+    "jumlah_unit",
+    "peringkat"
+  ],
+  "rows": [
+    [
+      "2024-01-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      39,
+      1
+    ],
+    [
+      "2024-01-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      21,
+      2
+    ],
+    [
+      "2024-01-01",
+      "DG1C",
+      "BR-V E CVT",
+      10,
+      3
+    ],
+    [
+      "2024-02-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      13,
+      1
+    ],
+    [
+      "2024-02-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      7,
+      2
+    ],
+    [
+      "2024-02-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      6,
+      3
+    ],
+    [
+      "2024-03-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      31,
+      1
+    ],
+    [
+      "2024-03-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      15,
+      2
+    ],
+    [
+      "2024-03-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      8,
+      3
+    ],
+    [
+      "2024-04-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      38,
+      1
+    ],
+    [
+      "2024-04-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      11,
+      2
+    ],
+    [
+      "2024-04-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      9,
+      3
+    ],
+    [
+      "2024-05-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      31,
+      1
+    ],
+    [
+      "2024-05-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      12,
+      2
+    ],
+    [
+      "2024-05-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      9,
+      3
+    ],
+    [
+      "2024-06-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      40,
+      1
+    ],
+    [
+      "2024-06-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      14,
+      2
+    ],
+    [
+      "2024-06-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      14,
+      2
+    ],
+    [
+      "2024-07-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      25,
+      1
+    ],
+    [
+      "2024-07-01",
+      "DD1T",
+      "BRIO SATYA E MT CKD",
+      15,
+      2
+    ],
+    [
+      "2024-07-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      13,
+      3
+    ],
+    [
+      "2024-08-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      14,
+      1
+    ],
+    [
+      "2024-08-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      13,
+      2
+    ],
+    [
+      "2024-08-01",
+      "DG1D",
+      "BR-V PRESTIGE",
+      8,
+      3
+    ],
+    [
+      "2024-09-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      17,
+      1
+    ],
+    [
+      "2024-09-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      7,
+      2
+    ],
+    [
+      "2024-09-01",
+      "3K6D",
+      "WR-V 1.5 RS CVT",
+      5,
+      3
+    ],
+    [
+      "2024-10-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      20,
+      1
+    ],
+    [
+      "2024-10-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      8,
+      2
+    ],
+    [
+      "2024-10-01",
+      "DG1D",
+      "BR-V PRESTIGE",
+      5,
+      3
+    ],
+    [
+      "2024-11-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      29,
+      1
+    ],
+    [
+      "2024-11-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      11,
+      2
+    ],
+    [
+      "2024-11-01",
+      "3K6D",
+      "WR-V 1.5 RS CVT",
+      9,
+      3
+    ],
+    [
+      "2024-12-01",
+      "DD11",
+      "BRIO SATYA E CVT",
+      57,
+      1
+    ],
+    [
+      "2024-12-01",
+      "RU1D",
+      "HR-V 1.5 E CVT",
+      38,
+      2
+    ],
+    [
+      "2024-12-01",
+      "DG1D",
+      "BR-V PRESTIGE",
+      16,
+      3
+    ]
+  ],
+  "row_count": 36,
+  "draft": "Berikut hasil peringkat 3 model terlaris per bulan sepanjang 2024 (penjualan unit valid: batal=false, retur=false, dasar tanggal `untt_penjualan.tanggal`, dihitung per bulan dengan RANK terpisah tiap bulan, tanpa OTHER):\n\n**Ringkasan pola**\n- **DD11 – BRIO SATYA E CVT** mendominasi: peringkat 1 di **seluruh 12 bulan** 2024, dengan puncak 57 unit (Desember) dan 40 unit (Juni).\n- **RU1D – HR-V 1.5 E CVT** dan **DD1T – BRIO SATYA E MT CKD** konsisten mengisi posisi 2–3 di sebagian besar bulan.\n- **DG1C/DG1D – BR-V** (E CVT / PRESTIGE) dan **3K6D – WR-V 1.5 RS CVT** muncul bergantian di peringkat 3 pada beberapa bulan (Januari, Agustus, September, Oktober, November, Desember).\n\n**Catatan seri (RANK, tanpa pecah seri)**\n- **Juni 2024**: DD1T dan RU1D sama-sama 14 unit → keduanya **peringkat 2** (dua baris di peringkat 2), sehingga tidak ada peringkat 3 di bulan itu. Ini konsisten dengan aturan RANK (lompat nomor berikutnya).\n\nTabel lengkap 36 baris (12 bulan × 3 peringkat, kecuali Juni yang berisi 3 baris dengan peringkat 1,2,2) sudah ditampilkan di aplikasi."
+}

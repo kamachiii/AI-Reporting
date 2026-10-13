@@ -147,6 +147,8 @@ async def execute_tenant_query(pool, final_sql: str, params=None,
 
     conn = await pool.acquire()
     mulai = time.monotonic()
+    sql_started=False
+    identity=None
     try:
         async with conn.transaction(readonly=True):
             # SET LOCAL hanya berlaku untuk transaksi ini; nilai konstanta
@@ -155,10 +157,17 @@ async def execute_tenant_query(pool, final_sql: str, params=None,
             stmt = await conn.prepare(final_sql)
             # get_attributes() memberi nama kolom WALAU hasilnya kosong.
             kolom = [attr.name for attr in stmt.get_attributes()]
+            sql_started=True
             cursor = await conn.cursor(final_sql, *params)
             baris = await cursor.fetch(row_cap + 1)
+    except Exception as error:
+        from app.services.query_failure import from_postgres
+        identity=from_postgres(error,sql_executed=sql_started,cleanup_completed=False)
+        error.failure_info=identity
+        raise
     finally:
         await pool.release(conn)
+        if identity is not None:identity['cleanup_completed']=True
 
     durasi_ms = int((time.monotonic() - mulai) * 1000)
     truncated = len(baris) > row_cap

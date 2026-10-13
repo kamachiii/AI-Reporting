@@ -1,0 +1,1653 @@
+{
+  "sql": "SELECT CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) AS tahun, CAST(EXTRACT(MONTH FROM p.tanggal) AS INT) AS bulan, COALESCE(m.nama, 'Model belum tersedia') AS model, COUNT(p.nomor) AS jumlah_unit, SUM(p.hjakhir) AS total_penjualan FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND EXTRACT(YEAR FROM p.tanggal) IN (2024, 2025) GROUP BY 1, 2, 3 ORDER BY 1, 2, 4 DESC LIMIT 500",
+  "columns": [
+    "tahun",
+    "bulan",
+    "model",
+    "jumlah_unit",
+    "total_penjualan"
+  ],
+  "rows": [
+    [
+      2024,
+      1,
+      "BRIO SATYA E CVT",
+      39,
+      7780500000.0
+    ],
+    [
+      2024,
+      1,
+      "BRIO SATYA E MT CKD",
+      21,
+      4189500000.0
+    ],
+    [
+      2024,
+      1,
+      "BR-V E CVT",
+      10,
+      1995000000.0
+    ],
+    [
+      2024,
+      1,
+      "HR-V 1.5 E CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2024,
+      1,
+      "BR-V PRESTIGE",
+      8,
+      1596000000.0
+    ],
+    [
+      2024,
+      1,
+      "WR-V 1.5 RS CVT",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      1,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      1,
+      "CITY HATCHBACK RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      1,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      1,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      2,
+      "BRIO SATYA E CVT",
+      13,
+      2593500000.0
+    ],
+    [
+      2024,
+      2,
+      "HR-V 1.5 E CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      2,
+      "BRIO SATYA E MT CKD",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      2,
+      "BRIO RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      2,
+      "WR-V 1.5 RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      2,
+      "BR-V PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      2,
+      "BR-V E CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      2,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      2,
+      "CITY HATCHBACK RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      2,
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      2,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      2,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      2,
+      "WR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      3,
+      "BRIO SATYA E CVT",
+      31,
+      6184500000.0
+    ],
+    [
+      2024,
+      3,
+      "HR-V 1.5 E CVT",
+      15,
+      2992500000.0
+    ],
+    [
+      2024,
+      3,
+      "BRIO SATYA E MT CKD",
+      8,
+      1596000000.0
+    ],
+    [
+      2024,
+      3,
+      "BRIO RS CVT",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      3,
+      "BR-V PRESTIGE",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      3,
+      "WR-V 1.5 RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      3,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      3,
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      3,
+      "CITY HATCHBACK RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      3,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      3,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      3,
+      "BRIO RS MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      4,
+      "BRIO SATYA E CVT",
+      38,
+      7581000000.0
+    ],
+    [
+      2024,
+      4,
+      "BRIO SATYA E MT CKD",
+      11,
+      2194500000.0
+    ],
+    [
+      2024,
+      4,
+      "HR-V 1.5 E CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2024,
+      4,
+      "BRIO RS CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      4,
+      "BR-V E CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      4,
+      "BR-V PRESTIGE",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      4,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      4,
+      "WR-V 1.5 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      4,
+      "WR-V 1.5 RS CVT TWO TONE",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      4,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      4,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      4,
+      "CITY HATCHBACK RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      5,
+      "BRIO SATYA E CVT",
+      31,
+      6184500000.0
+    ],
+    [
+      2024,
+      5,
+      "BRIO SATYA E MT CKD",
+      12,
+      2394000000.0
+    ],
+    [
+      2024,
+      5,
+      "HR-V 1.5 E CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2024,
+      5,
+      "WR-V 1.5 RS CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      5,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      5,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      5,
+      "BR-V PRESTIGE",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      5,
+      "BRIO RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      5,
+      "BRIO SATYA S MT CKD",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      5,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      5,
+      "WR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      5,
+      "CITY HATCHBACK RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      5,
+      "CITY HATCHBACK RS MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      5,
+      "BRIO RS MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "BRIO SATYA E CVT",
+      40,
+      7980000000.0
+    ],
+    [
+      2024,
+      6,
+      "BRIO SATYA E MT CKD",
+      14,
+      2793000000.0
+    ],
+    [
+      2024,
+      6,
+      "HR-V 1.5 E CVT",
+      14,
+      2793000000.0
+    ],
+    [
+      2024,
+      6,
+      "WR-V 1.5 RS CVT",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      6,
+      "BRIO RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      6,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      6,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      6,
+      "BR-V PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      6,
+      "CIVIC 1.5 ES CVT TURBO",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      6,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      6,
+      "CITY HATCHBACK RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      6,
+      "BRIO RS MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "CITY HATCHBACK RS MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "Model belum tersedia",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "WR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      6,
+      "WR-V 1.5 RS CVT TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      7,
+      "BRIO SATYA E CVT",
+      25,
+      4987500000.0
+    ],
+    [
+      2024,
+      7,
+      "BRIO SATYA E MT CKD",
+      15,
+      2992500000.0
+    ],
+    [
+      2024,
+      7,
+      "HR-V 1.5 E CVT",
+      13,
+      2593500000.0
+    ],
+    [
+      2024,
+      7,
+      "WR-V 1.5 RS CVT",
+      10,
+      1995000000.0
+    ],
+    [
+      2024,
+      7,
+      "BR-V PRESTIGE",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      7,
+      "BRIO RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      7,
+      "BRIO SATYA S MT CKD",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      7,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      7,
+      "BR-V E CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      7,
+      "BR-V E MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      7,
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      8,
+      "BRIO SATYA E CVT",
+      14,
+      2793000000.0
+    ],
+    [
+      2024,
+      8,
+      "HR-V 1.5 E CVT",
+      13,
+      2593500000.0
+    ],
+    [
+      2024,
+      8,
+      "BR-V PRESTIGE",
+      8,
+      1596000000.0
+    ],
+    [
+      2024,
+      8,
+      "WR-V 1.5 RS CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      8,
+      "BRIO RS CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      8,
+      "BRIO SATYA E MT CKD",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      8,
+      "BR-V E CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      8,
+      "CIVIC 1.5 ES CVT TURBO",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      8,
+      "CITY HATCHBACK RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      8,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      8,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      8,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      9,
+      "BRIO SATYA E CVT",
+      17,
+      3391500000.0
+    ],
+    [
+      2024,
+      9,
+      "HR-V 1.5 E CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      9,
+      "WR-V 1.5 RS CVT",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      9,
+      "BRIO SATYA E MT CKD",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      9,
+      "BR-V PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      9,
+      "BRIO RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      9,
+      "BR-V E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      9,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      10,
+      "BRIO SATYA E CVT",
+      20,
+      3990000000.0
+    ],
+    [
+      2024,
+      10,
+      "HR-V 1.5 E CVT",
+      8,
+      1596000000.0
+    ],
+    [
+      2024,
+      10,
+      "BR-V PRESTIGE",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      10,
+      "BRIO SATYA E MT CKD",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      10,
+      "WR-V 1.5 RS CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2024,
+      10,
+      "BRIO SATYA S MT CKD",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      10,
+      "WR-V 1.5 RS CVT TWO TONE",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      10,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      10,
+      "CIVIC 1.5 ES CVT TURBO",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      10,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      10,
+      "All New Civic RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      10,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      10,
+      "WR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      11,
+      "BRIO SATYA E CVT",
+      29,
+      5785500000.0
+    ],
+    [
+      2024,
+      11,
+      "HR-V 1.5 E CVT",
+      11,
+      2194500000.0
+    ],
+    [
+      2024,
+      11,
+      "WR-V 1.5 RS CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2024,
+      11,
+      "BRIO SATYA E MT CKD",
+      7,
+      1396500000.0
+    ],
+    [
+      2024,
+      11,
+      "BR-V PRESTIGE",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      11,
+      "BRIO RS CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      11,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      11,
+      "BR-V E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      11,
+      "BR-V E MT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      11,
+      "WR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      11,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2024,
+      12,
+      "BRIO SATYA E CVT",
+      57,
+      11371500000.0
+    ],
+    [
+      2024,
+      12,
+      "HR-V 1.5 E CVT",
+      38,
+      7581000000.0
+    ],
+    [
+      2024,
+      12,
+      "BR-V PRESTIGE",
+      16,
+      3192000000.0
+    ],
+    [
+      2024,
+      12,
+      "WR-V 1.5 RS CVT",
+      14,
+      2793000000.0
+    ],
+    [
+      2024,
+      12,
+      "BRIO SATYA E MT CKD",
+      9,
+      1795500000.0
+    ],
+    [
+      2024,
+      12,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      12,
+      "BR-V E CVT",
+      6,
+      1197000000.0
+    ],
+    [
+      2024,
+      12,
+      "BRIO RS CVT",
+      5,
+      997500000.0
+    ],
+    [
+      2024,
+      12,
+      "WR-V 1.5 E CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      12,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      3,
+      598500000.0
+    ],
+    [
+      2024,
+      12,
+      "BR-V E MT",
+      2,
+      399000000.0
+    ],
+    [
+      2024,
+      12,
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      1,
+      "HR-V 1.5 E CVT",
+      21,
+      4189500000.0
+    ],
+    [
+      2025,
+      1,
+      "BR-V PRESTIGE",
+      15,
+      2992500000.0
+    ],
+    [
+      2025,
+      1,
+      "BRIO SATYA E CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2025,
+      1,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      5,
+      997500000.0
+    ],
+    [
+      2025,
+      1,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      1,
+      "WR-V 1.5 RS CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      1,
+      "BR-V E CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      1,
+      "BRIO RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      1,
+      "CIVIC 1.5 ES CVT TURBO",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      2,
+      "HR-V 1.5 E CVT",
+      17,
+      3391500000.0
+    ],
+    [
+      2025,
+      2,
+      "BR-V PRESTIGE",
+      10,
+      1995000000.0
+    ],
+    [
+      2025,
+      2,
+      "BRIO SATYA E CVT",
+      7,
+      1396500000.0
+    ],
+    [
+      2025,
+      2,
+      "WR-V 1.5 RS CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      2,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      2,
+      "BRIO SATYA E MT CKD",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      2,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      2,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      2,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "BRIO SATYA E CVT",
+      11,
+      2194500000.0
+    ],
+    [
+      2025,
+      3,
+      "HR-V 1.5 E CVT",
+      6,
+      1197000000.0
+    ],
+    [
+      2025,
+      3,
+      "BR-V PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      3,
+      "BRIO SATYA E MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "WR-V 1.5 RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      3,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      4,
+      "BRIO SATYA E CVT",
+      8,
+      1596000000.0
+    ],
+    [
+      2025,
+      4,
+      "HR-V 1.5 E CVT",
+      5,
+      997500000.0
+    ],
+    [
+      2025,
+      4,
+      "BR-V PRESTIGE",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      4,
+      "BRIO SATYA E MT CKD",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      4,
+      "WR-V 1.5 RS CVT TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      4,
+      "WR-V 1.5 RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      4,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      4,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      4,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      5,
+      "BRIO SATYA E CVT",
+      13,
+      2593500000.0
+    ],
+    [
+      2025,
+      5,
+      "HR-V 1.5 E CVT",
+      4,
+      798000000.0
+    ],
+    [
+      2025,
+      5,
+      "BRIO SATYA E MT CKD",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      5,
+      "WR-V 1.5 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      5,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      5,
+      "All New Civic RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      5,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      5,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      5,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      6,
+      "BRIO SATYA E CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2025,
+      6,
+      "HR-V 1.5 E CVT",
+      6,
+      1197000000.0
+    ],
+    [
+      2025,
+      6,
+      "BRIO SATYA E MT CKD",
+      5,
+      997500000.0
+    ],
+    [
+      2025,
+      6,
+      "WR-V 1.5 RS CVT TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      6,
+      "WR-V 1.5 RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      6,
+      "BRIO SATYA S MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      7,
+      "HR-V 1.5 E CVT",
+      16,
+      3192000000.0
+    ],
+    [
+      2025,
+      7,
+      "BRIO SATYA E CVT",
+      8,
+      1596000000.0
+    ],
+    [
+      2025,
+      7,
+      "WR-V 1.5 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      7,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      7,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      7,
+      "All New Civic RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      7,
+      "BR-V PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      7,
+      "BRIO SATYA E MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      7,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      8,
+      "BRIO SATYA E CVT",
+      17,
+      3391500000.0
+    ],
+    [
+      2025,
+      8,
+      "BRIO SATYA E MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      8,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      8,
+      "HR-V 1.5 E CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      8,
+      "WR-V 1.5 RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      9,
+      "BRIO SATYA E CVT",
+      16,
+      3192000000.0
+    ],
+    [
+      2025,
+      9,
+      "HR-V 1.5 E CVT",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      9,
+      "STEPWAGON",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      9,
+      "WR-V 1.5 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      9,
+      "BRIO SATYA S MT CKD",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      9,
+      "All New Civic RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      9,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      9,
+      "BRIO SATYA E MT CKD",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      9,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      10,
+      "BRIO SATYA E CVT",
+      29,
+      5785500000.0
+    ],
+    [
+      2025,
+      10,
+      "HR-V 1.5 E CVT",
+      6,
+      1197000000.0
+    ],
+    [
+      2025,
+      10,
+      "BRIO SATYA E MT CKD",
+      5,
+      997500000.0
+    ],
+    [
+      2025,
+      10,
+      "HR-V 1.8 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      10,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      10,
+      "WR-V 1.5 RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      11,
+      "BRIO SATYA E CVT",
+      9,
+      1795500000.0
+    ],
+    [
+      2025,
+      11,
+      "BRIO SATYA E MT CKD",
+      3,
+      598500000.0
+    ],
+    [
+      2025,
+      11,
+      "HR-V 1.5 E CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      11,
+      "WR-V 1.5 RS CVT",
+      2,
+      399000000.0
+    ],
+    [
+      2025,
+      11,
+      "BR-V PRESTIGE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      11,
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      11,
+      "BRIO RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      11,
+      "CITY HATCHBACK RS CVT",
+      1,
+      199500000.0
+    ],
+    [
+      2025,
+      11,
+      "HR-V 1.8 RS CVT",
+      1,
+      199500000.0
+    ]
+  ],
+  "row_count": 234,
+  "query_context": "perbulan",
+  "draft": "Berikut rincian penjualan **per bulan dan per model** untuk 2024 vs 2025 (transaksi valid: non-batal, non-retur):\n\n**Total per tahun**\n- **2024:** 952 unit — Rp 189.924.000.000\n- **2025:** 350 unit — Rp 69.825.000.000\n\n**Pola bulanan (unit)**\n- 2024: Jan 100, Feb 47, Mar 74, Apr 83, Mei 85, Jun 99, Jul 83, Agu 57, Sep 40, Okt 53, Nov 71, **Des 160** (puncak).\n- 2025: Jan 59, Feb 44, Mar 26, Apr 23, Mei 27, Jun 23, Jul 33, Agu 21, Sep 29, Okt 44, Nov 21. (Des 2025 belum tercatat pada data yang dikembalikan.)\n\n**Model utama tiap bulan**\n- **BRIO SATYA E CVT** konsisten jadi kontributor terbesar hampir setiap bulan (2024: 354 unit; 2025: 134 unit).\n- **HR-V 1.5 E CVT** kuat di 2024 (153 unit), dan justru jadi model teratas di 2025 (87 unit) — termasuk Jan 2025 (21 unit) dan Jul 2025 (16 unit).\n- **BR-V PRESTIGE** stabil di kedua tahun (70 unit di 2024; 33 unit di 2025).\n- **BRIO SATYA E MT CKD** turun tajam: 114 unit (2024) → 24 unit (2025).\n\n**Catatan keberadaan model per periode**\n- Tercatat di kedua tahun (15 model), antara lain: BRIO SATYA E CVT, BRIO SATYA E MT CKD, BRIO SATYA S MT CKD, BRIO RS CVT, BR-V PRESTIGE, BR-V E CVT, HR-V 1.5 E CVT, WR-V 1.5 RS CVT (+varian), CITY HATCHBACK RS CVT, CIVIC 1.5 ES CVT TURBO, NEW CR-V 1.5 CVT TURBO PRESTIGE, All New Civic RS CVT.\n- Hanya tercatat di 2024: BR-V E MT, BRIO RS MT, CITY HATCHBACK RS MT, WR-V 1.5 E CVT, dan 1 unit \"Model belum tersedia\".\n- Hanya tercatat di 2025: HR-V 1.8 RS CVT, STEPWAGON.\n\nCatatan: \"hanya tercatat di satu tahun\" berarti tidak ada transaksi yang cocok di tahun pembanding — ini bukan bukti model berhenti dijual atau baru diluncurkan. Bulan tanpa transaksi juga tidak otomatis berarti data belum lengkap."
+}

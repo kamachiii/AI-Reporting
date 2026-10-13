@@ -845,6 +845,11 @@ def test_vanna_sdk_mengirim_seluruh_baris_dan_mengikat_audit_ke_riwayat(monkeypa
     assert result["query_id"] == 91
     assert json.loads(messages[-1][2])["query_id"] == 91
     assert audit.await_args.kwargs["atomic_id"] is True
+    evidence = audit.await_args.kwargs["ai_json_filter"]["summary_validation"]
+    assert evidence['agent_summary'] == '25 baris'
+    assert evidence['decision'] == 'accepted'
+    assert 'summary_validation' not in result
+    assert 'summary_validation' not in json.loads(messages[-1][2])
 
 
 def test_vanna_sdk_tidak_menyajikan_kelompok_mekanik_null_sebagai_rincian(monkeypatch):

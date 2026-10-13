@@ -118,3 +118,29 @@ test('servis agregat memilih grand total, bukan hanya komponen jasa', () => {
   assert.equal(hasil.metricName, 'grand total servis');
   assert.equal(hasil.totalFormatted, 'Rp 109,71 Miliar');
 });
+
+test('statistik tahun hasil tidak menjadi kategori KPI menggantikan model', () => {
+  const cols=['model','tahun_awal_tercatat','tahun_akhir_tercatat','jumlah_tahun_tercatat','jumlah_unit','total_penjualan'];
+  const metadata={model:{kind:'dimension'},tahun_awal_tercatat:{kind:'annotation'},tahun_akhir_tercatat:{kind:'annotation'},jumlah_tahun_tercatat:{kind:'annotation'},jumlah_unit:{kind:'quantity',aggregation:'count',additive:true},total_penjualan:{kind:'money',aggregation:'sum',additive:true,label:'Omzet Penjualan'}};
+  const result=hitungSmartInsights(cols,[['A',2024,2025,2,10,100],['B',2024,2024,1,2,20]],metadata);
+  assert.equal(result.categoryLabel,'model');
+  assert.equal(result.isTimeSeries,false);
+  assert.equal(result.tertinggi.label,'A');
+  assert.equal(result.groupLabel,'kelompok hasil');
+  assert.equal(result.totalFormatted,'Rp 120');
+});
+
+
+test('AVG menampilkan nilai/rentang kelompok, tidak menjumlahkan atau merata-ratakan AVG', () => {
+  const cols=['model','total','mean'];
+  const meta={model:{kind:'dimension'},total:{kind:'money',aggregation:'sum',additive:true},mean:{kind:'money',aggregation:'avg',additive:false,primary:true,label:'Rata-rata Nilai Penjualan'}};
+  const uniform=hitungSmartInsights(cols,[['A',1000,100],['B',2000,100]],meta);
+  assert.equal(uniform.totalFormatted,null);
+  assert.equal(uniform.rataRataFormatted,null);
+  assert.equal(uniform.valueRangeFormatted,'Rp 100');
+  const variable=hitungSmartInsights(cols,[['A',1000,100],['B',2000,200]],meta);
+  assert.equal(variable.valueRangeFormatted,'Rp 100 – Rp 200');
+  assert.equal(variable.nonAdditive,true);
+  const unavailable=hitungSmartInsights(cols,[['A',1000,null]],meta);
+  assert.equal(unavailable.hasInsights,false);
+});

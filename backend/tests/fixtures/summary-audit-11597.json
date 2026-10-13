@@ -1,0 +1,114 @@
+{
+  "query_context": "Bandingkan jumlah unit penjualan 2024 vs 2025 per model kendaraan. Tampilkan 10 model teratas berdasarkan jumlah unit, secara terpisah masing-masing tahun, tanpa OTHER. Jika jumlah unit sama, urutkan nama model A sampai Z. Tampilkan satu baris untuk setiap pasangan tahun dan model.",
+  "sql": "WITH base AS (SELECT CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) AS thn, COALESCE(m.nama, 'Model belum tersedia') AS model, p.nomor AS nomor FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2026-01-01'), agg AS (SELECT thn, model, COUNT(nomor) AS unit FROM base GROUP BY thn, model), ranked AS (SELECT thn, model, unit, ROW_NUMBER() OVER (PARTITION BY thn ORDER BY unit DESC, model ASC) AS rn FROM agg) SELECT thn AS tahun, model, unit FROM ranked WHERE rn <= 10 ORDER BY thn, unit DESC, model ASC LIMIT 500",
+  "columns": [
+    "tahun",
+    "model",
+    "unit"
+  ],
+  "rows": [
+    [
+      2024,
+      "BRIO SATYA E CVT",
+      354
+    ],
+    [
+      2024,
+      "HR-V 1.5 E CVT",
+      153
+    ],
+    [
+      2024,
+      "BRIO SATYA E MT CKD",
+      114
+    ],
+    [
+      2024,
+      "WR-V 1.5 RS CVT",
+      77
+    ],
+    [
+      2024,
+      "BR-V PRESTIGE",
+      70
+    ],
+    [
+      2024,
+      "BRIO RS CVT",
+      42
+    ],
+    [
+      2024,
+      "BR-V E CVT",
+      29
+    ],
+    [
+      2024,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      27
+    ],
+    [
+      2024,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      25
+    ],
+    [
+      2024,
+      "BRIO SATYA S MT CKD",
+      12
+    ],
+    [
+      2025,
+      "BRIO SATYA E CVT",
+      134
+    ],
+    [
+      2025,
+      "HR-V 1.5 E CVT",
+      87
+    ],
+    [
+      2025,
+      "BR-V PRESTIGE",
+      33
+    ],
+    [
+      2025,
+      "BRIO SATYA E MT CKD",
+      24
+    ],
+    [
+      2025,
+      "WR-V 1.5 RS CVT",
+      19
+    ],
+    [
+      2025,
+      "WR-V 1.5 RS CVT WITH SENSING",
+      12
+    ],
+    [
+      2025,
+      "BRIO RS CVT",
+      11
+    ],
+    [
+      2025,
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      8
+    ],
+    [
+      2025,
+      "BRIO SATYA S MT CKD",
+      5
+    ],
+    [
+      2025,
+      "All New Civic RS CVT",
+      3
+    ]
+  ],
+  "row_count": 20,
+  "draft": "Berikut perbandingan jumlah unit penjualan 2024 vs 2025 per model kendaraan (10 model teratas tiap tahun, terpisah per tahun, tanpa OTHER):\n\n**2024 (10 model):**\n| Model | Unit |\n|---|---|\n| BRIO SATYA E CVT | 354 |\n| HR-V 1.5 E CVT | 153 |\n| BRIO SATYA E MT CKD | 114 |\n| WR-V 1.5 RS CVT | 77 |\n| BR-V PRESTIGE | 70 |\n| BRIO RS CVT | 42 |\n| BR-V E CVT | 29 |\n| NEW CR-V 1.5 CVT TURBO PRESTIGE | 27 |\n| WR-V 1.5 RS CVT WITH SENSING | 25 |\n| BRIO SATYA S MT CKD | 12 |\n\n**2025 (10 model):**\n| Model | Unit |\n|---|---|\n| BRIO SATYA E CVT | 134 |\n| HR-V 1.5 E CVT | 87 |\n| BR-V PRESTIGE | 33 |\n| BRIO SATYA E MT CKD | 24 |\n| WR-V 1.5 RS CVT | 19 |\n| WR-V 1.5 RS CVT WITH SENSING | 12 |\n| BRIO RS CVT | 11 |\n| NEW CR-V 1.5 CVT TURBO PRESTIGE | 8 |\n| BRIO SATYA S MT CKD | 5 |\n| All New Civic RS CVT | 3 |\n\nCatatan:\n- Basis: unit = COUNT nomor faktur penjualan valid (batal = false, retur = false), periode berdasarkan `untt_penjualan.tanggal`, model dari master `untm_model` (LEFT JOIN, sehingga transaksi tanpa pemetaan tetap tercakup).\n- Model teratas di kedua tahun sama: **BRIO SATYA E CVT** (354 unit di 2024, 134 unit di 2025).\n- 9 model tercatat di kedua tahun; **BR-V E CVT** hanya tercatat pada 2024 dan **All New Civic RS CVT** hanya tercatat pada 2025. Ini berarti tidak ada catatan penjualan yang cocok pada periode pembanding, bukan bukti model berhenti diproduksi/dijual atau baru diluncurkan.\n- Peringkat ini berdasarkan jumlah unit, bukan nominal rupiah.\n\nCatatan cakupan: ranking mencakup kelompok terpilih yang berbeda pada setiap periode. Perbandingan gabungan kelompok tersebut bukan tren seluruh populasi atau kelompok yang sama.",
+  "query_id": 11597
+}

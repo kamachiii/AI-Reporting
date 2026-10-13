@@ -5,6 +5,8 @@ export function historyFailureMessage(parsed, id, createdAt) {
     id, role: 'assistant', status: 'error', createdAt,
     text: typeof parsed.ringkasan === 'string' ? parsed.ringkasan : 'Permintaan belum berhasil diproses.',
     question: typeof parsed.question === 'string' ? parsed.question : '',
-    errorKind: parsed.error_kind === 'provider' ? 'provider' : 'verifier',
+    errorKind: parsed.failure?.code || (parsed.error_kind === 'provider' ? 'provider' : 'general'),
+    failure: parsed.failure || null,
+    mode:'vanna',
   };
 }

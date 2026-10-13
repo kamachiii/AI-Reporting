@@ -1,4 +1,5 @@
 import { formatDurationMs } from './formatDuration.js';
+import { failureHeading } from './errorChat.js';
 
 const FANOUT_TAB_LABELS = {
   unit: 'Penjualan Mobil',
@@ -113,6 +114,13 @@ const diagnosisTab = (tabId, failure, trace) => {
 };
 
 export function diagnoseAuditError(errorMessage, auditLog = {}) {
+  const structured=parseAuditFilter(auditLog.ai_json_filter).failure;
+  if(structured?.code){
+    return {type:failureHeading(structured),recommendation:structured.safe_reason || 'Periksa detail audit.',
+      severity:'border-amber-200 bg-amber-50/70 text-amber-800',
+      tabs:(structured.parts || []).map(p=>({id:p.id,title:p.title,description:p.failure?.safe_reason || 'Penyebab belum tercatat.',reasons:[],timingSummary:''})),
+      auditNote:`Tahap: ${structured.stage || 'belum tercatat'} · komponen: ${structured.component || 'belum tercatat'} · SQL ${structured.sql_executed===true?'sudah dieksekusi':structured.sql_executed===false?'belum dieksekusi':'tidak diketahui apakah dieksekusi'}`};
+  }
   if (!errorMessage) return null;
   const lower = String(errorMessage).toLowerCase();
   const filter = parseAuditFilter(auditLog.ai_json_filter);
@@ -178,29 +186,8 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
     };
   }
 
-  let type = 'Kendala Sistem Umum';
-  let recommendation = 'Periksa log trace internal untuk investigasi lebih lanjut.';
-  let severity = 'border-rose-200 bg-rose-50/70 text-rose-800';
-
-  if (lower.includes('429') || lower.includes('tpm') || lower.includes('rate limit') || lower.includes('quota')) {
-    type = 'Batas Kecepatan / Token Provider Terlampaui';
-    recommendation = 'Batas penggunaan provider AI tercapai. Periksa kuota dan konfigurasi provider.';
-    severity = 'border-amber-200 bg-amber-50/70 text-amber-800';
-  } else if (lower.includes('503') || lower.includes('service unavailable') || lower.includes('overloaded')) {
-    type = 'Server AI Tidak Tersedia';
-    recommendation = 'Provider AI sedang tidak tersedia. Periksa status provider atau coba kembali nanti.';
-  } else if (lower.includes('canceling statement') || lower.includes('timeout')) {
-    type = 'Waktu Query atau Pemrosesan Habis';
-    recommendation = 'Periksa durasi tiap tahap dan log tenant untuk mengetahui apakah batas waktu terjadi di database atau saat pemrosesan AI.';
-    severity = 'border-amber-200 bg-amber-50/70 text-amber-800';
-  } else if (lower.includes('syntax error') || lower.includes('does not exist') || lower.includes('relation') || lower.includes('column')) {
-    type = 'Kesalahan Skema Database / SQL';
-    recommendation = 'Periksa kesesuaian tabel dan kolom query dengan skema tenant.';
-  } else if (lower.includes('verifier') || lower.includes('ditolak')) {
-    type = 'Diblokir oleh Verifier Keamanan';
-    recommendation = 'Tidak ada hasil yang dijalankan karena query ditolak pada pemeriksaan keamanan. Lihat jejak verifier untuk gerbang dan alasannya.';
-    severity = 'border-orange-200 bg-orange-50/70 text-orange-800';
-  }
-
-  return { type, recommendation, severity, tabs: [], auditNote: '' };
+  return { type:'Penyebab Belum Terstruktur (Riwayat Lama)',
+    recommendation:'Catatan ini belum menyimpan kategori kegagalan. Periksa SQL dan jejak asli; pesan generik bukan bukti pelanggaran akses atau timeout.',
+    severity:'border-amber-200 bg-amber-50/70 text-amber-800',tabs:[],
+    auditNote:'Penyebab akhir belum dapat dipastikan dari metadata log lama.' };
 }

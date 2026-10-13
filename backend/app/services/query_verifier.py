@@ -23,6 +23,8 @@ pemilik factory (pool) yang mengelola siklus hidupnya.
 import json
 import logging
 import time
+import math
+from app.services.query_failure import failure,from_postgres
 
 from app.services.sql_guard import MAX_EXPORT_LIMIT, verify_sql
 
@@ -36,8 +38,10 @@ EXPLAIN_MAX_ROWS = 500_000
 _GATE_EXPLAIN = "explain"
 
 
-def _tolak_explain(reason: str, **detail) -> dict:
-    return {"ok": False, "gate": _GATE_EXPLAIN, "reason": reason, "detail": detail}
+def _tolak_explain(reason: str, *, code='preflight_unavailable', identity=None, **detail) -> dict:
+    return {"ok": False, "gate": _GATE_EXPLAIN, "reason": reason, "detail": detail,
+            'failure':identity or failure(code,'preflight','postgresql',sql_executed=False,
+                admin_detail={'reason':reason,**detail})}
 
 
 async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
@@ -79,17 +83,22 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
 
     # --- Gerbang #5: EXPLAIN pre-flight pada koneksi tenant ---
     mulai_acquire = time.perf_counter()
-    conn = await tenant_conn_factory()
+    try:
+        conn = await tenant_conn_factory()
+    except Exception as error:
+        return _tolak_explain('Koneksi pemeriksaan awal tidak tersedia.',
+            identity=from_postgres(error,stage='preflight',sql_executed=False),
+            timing_ms={'offline':offline_ms,'connection_acquire':round((time.perf_counter()-mulai_acquire)*1000,1),'explain':0.0})
     acquire_ms = round((time.perf_counter() - mulai_acquire) * 1000, 1)
     mulai_explain = time.perf_counter()
     try:
         rows = await conn.fetch(f"EXPLAIN (FORMAT JSON) {final_sql}")
     except Exception as e:  # fail-closed: kegagalan apa pun = tolak
         explain_ms = round((time.perf_counter() - mulai_explain) * 1000, 1)
-        logger.info("verifier: EXPLAIN gagal (gate %s): %s", _GATE_EXPLAIN, e)
+        logger.info("verifier: EXPLAIN gagal: %s sqlstate=%s",type(e).__name__,getattr(e,'sqlstate',None))
         ditolak = _tolak_explain(
-            f"EXPLAIN gagal (SQL salah semantik terhadap DB): {e}",
-            final_sql=final_sql)
+            f"EXPLAIN gagal: {type(e).__name__}",
+            identity=from_postgres(e,stage='preflight',sql_executed=False),final_sql=final_sql)
         ditolak["detail"]["timing_ms"] = {
             "offline": offline_ms, "connection_acquire": acquire_ms,
             "explain": explain_ms,
@@ -112,7 +121,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
     if cost > EXPLAIN_MAX_COST:
         ditolak = _tolak_explain(
             f"estimasi cost {cost:.0f} melebihi budget {EXPLAIN_MAX_COST:.0f}",
-            final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est})
+            code='query_cost_exceeded',final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est},limit=EXPLAIN_MAX_COST)
         ditolak["detail"]["timing_ms"] = {
             "offline": offline_ms, "connection_acquire": acquire_ms,
             "explain": explain_ms,
@@ -121,7 +130,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
     if rows_est > EXPLAIN_MAX_ROWS:
         ditolak = _tolak_explain(
             f"estimasi baris {rows_est} melebihi budget {EXPLAIN_MAX_ROWS}",
-            final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est})
+            code='query_rows_estimate_exceeded',final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est},limit=EXPLAIN_MAX_ROWS)
         ditolak["detail"]["timing_ms"] = {
             "offline": offline_ms, "connection_acquire": acquire_ms,
             "explain": explain_ms,
@@ -147,4 +156,6 @@ def _baca_explain(rows) -> tuple[float, int]:
     if isinstance(payload, (str, bytes)):
         payload = json.loads(payload)
     plan = payload[0]["Plan"]
-    return float(plan["Total Cost"]), int(plan["Plan Rows"])
+    cost,rows_est=float(plan["Total Cost"]),int(plan["Plan Rows"])
+    if not math.isfinite(cost) or cost<0 or rows_est<0:raise ValueError('Estimasi EXPLAIN tidak valid')
+    return cost,rows_est

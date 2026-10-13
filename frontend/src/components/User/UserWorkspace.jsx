@@ -16,7 +16,7 @@ import { readActiveConversation, saveActiveConversation } from '../../utils/acti
 import ChatHistorySidebar from './ChatHistorySidebar';
 import DashboardTab from './Dashboard/DashboardTab';
 import { api } from '../../services/api';
-import { pesanErrorChat, debugVerifierChat, kategoriErrorChat } from '../../utils/errorChat';
+import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
 import { historyFailureMessage } from '../../utils/historyFailure';
 import { historyScrollTarget } from '../../utils/historyScroll';
@@ -210,8 +210,7 @@ const MessageBubble = memo(function MessageBubble({
       ) : message.status === 'error' ? (
         <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-2xs text-xs text-rose-900 leading-relaxed space-y-2">
           <div className="font-semibold flex items-center justify-between gap-1.5 text-red-800">
-            <span>{message.errorKind === 'provider'
-              ? 'Layanan AI Bermasalah' : 'Pemeriksaan Gagal'}</span>
+            <span>{failureHeading(message.failure)}</span>
             {message.question && onAsk && (
               <button
                 type="button"
@@ -224,6 +223,7 @@ const MessageBubble = memo(function MessageBubble({
             )}
           </div>
           <p>{message.text}</p>
+          {message.failure?.audit_id && <p className="font-mono text-[10px] tabular-nums">Referensi pemeriksaan: #{message.failure.audit_id}</p>}
           {message.debugDetail && (
             <div className="pt-0.5">
               <button
@@ -503,6 +503,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
         m.id === assistantId
           ? { ...m, status: 'error', question:trimmed, text: pesanErrorChat(error),
               errorKind: kategoriErrorChat(error),
+              failure:failureChat(error),
               debugDetail: debugVerifierChat(error) }
           : m
       )));

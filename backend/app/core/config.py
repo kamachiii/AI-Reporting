@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     # Max 600 seconds prevents indefinite work. SQL timeout is separate.
     chat_request_timeout_seconds: float = Field(
         default=float(os.getenv('CHAT_REQUEST_TIMEOUT_SECONDS','300')),ge=1,le=600)
+    # Local diagnostic switch for answer semantics only. SQL access/security,
+    # EXPLAIN, read-only execution and resource limits remain mandatory.
+    vanna_answer_checks_enabled: bool = True
+    # Enable after applying migration 019. Uses core DB, never SQL Memory replay.
+    vanna_native_context_enabled: bool = False
 
     # Tenant Pool Manager (LRU Cache Pool DB Tenant)
     tenant_max_pools: int = int(os.getenv("TENANT_MAX_POOLS", "8"))

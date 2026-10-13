@@ -12,7 +12,25 @@
  * Fungsi murni (tanpa React) supaya bisa diuji `node --test`.
  */
 
+export function failureChat(error) {
+  const data=error?.response?.data;
+  const failure=data?.failure || data?.detail?.failure;
+  return failure && typeof failure==='object' && typeof failure.code==='string' ? failure : null;
+}
+
+export function failureHeading(failure) {
+  return ({access_denied:'Akses Data Ditolak',query_cost_exceeded:'Estimasi Beban Melebihi Batas',
+    query_rows_estimate_exceeded:'Estimasi Baris Melebihi Batas',query_timeout:'Waktu Eksekusi Query Habis',
+    sql_invalid:'Query AI Tidak Valid',sql_parser_unsupported:'Bentuk Query Belum Didukung Pemeriksa',
+    preflight_unavailable:'Pemeriksaan Awal Belum Tersedia',provider_failure:'Layanan AI Bermasalah',
+    request_timeout:'Waktu Pemrosesan Permintaan Habis',partial_result:'Hasil Parsial',
+    cleanup_failed:'Pembersihan Proses Belum Terjamin',query_row_limit_exceeded:'Batas Baris Tampilan Terlampaui',
+    schema_reference_unresolved:'Rujukan Skema Belum Cocok'})[failure?.code] || 'Permintaan Belum Selesai';
+}
+
 export function debugVerifierChat(error) {
+  const failure=failureChat(error);
+  if(failure)return failure.admin_detail || null;
   const detail = error?.response?.data?.detail;
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
   const dbg = detail.debug_detail;
@@ -27,36 +45,18 @@ export function debugVerifierChat(error) {
 }
 
 export function pesanErrorChat(error) {
+  const failure=failureChat(error);
+  if(failure?.safe_reason)return failure.safe_reason;
   const status = error?.response?.status;
   const detail = error?.response?.data?.detail;
   if (!status) {
     return 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.';
   }
   if (status === 422) {
-    if (Array.isArray(detail)) {
-      const sebab = detail.map((d) => d.msg || d.reason || JSON.stringify(d)).join(', ');
-      return 'Pertanyaan ini tidak dapat dijawab otomatis (' + sebab + '). '
-        + 'Coba ubah kalimat pertanyaan.';
-    }
-    if (detail && typeof detail === 'object') {
-      // HIGH-5: pakai pesan humanized dari backend. JANGAN susun ulang dari
-      // gate/reason mentah (jargon teknis 3 lapis).
-      if (typeof detail.message === 'string' && detail.message.trim()) {
-        return detail.message;
-      }
-      return 'Pertanyaan ini belum bisa dijawab otomatis. '
-        + 'Coba ubah kalimat pertanyaan atau sebut metrik lain.';
-    }
-    if (typeof detail === 'string' && detail.trim()) {
-      return 'Pertanyaan ini tidak dapat dijawab otomatis (' + detail + '). '
-        + 'Coba ubah kalimat pertanyaan.';
-    }
-    return 'Pertanyaan ini belum bisa dijawab otomatis. '
-      + 'Coba ubah kalimat pertanyaan atau sebut metrik lain.';
+    if (detail && typeof detail==='object' && !Array.isArray(detail) && typeof detail.message==='string') return detail.message;
+    return 'Permintaan belum dapat diproses. Detail penyebab belum tersedia pada respons ini.';
   }
-  if (status === 502) {
-    return 'AI gagal menyusun rencana — coba ulangi atau ubah kalimat pertanyaan.';
-  }
+  if (status === 502) return 'AI belum berhasil menyelesaikan permintaan. Silakan coba lagi.';
   if (status === 503) {
     if (typeof detail === 'string' && detail.includes('Database tenant')) {
       return 'Database cabang sedang tidak tersedia — coba lagi nanti.';
@@ -72,7 +72,7 @@ export function pesanErrorChat(error) {
   if (status === 504) {
     if (typeof detail === 'string' && (detail.startsWith('Permintaan melebihi batas waktu keseluruhan')
         || detail === 'Permintaan melewati batas waktu chat. Koneksi dihentikan.')) return detail;
-    return 'Query terlalu lama — persempit pertanyaan.';
+    return 'Pemrosesan melewati batas waktu; tahap yang mencapai batas belum tercatat.';
   }
   if (status === 429) {
     return typeof detail === 'string' ? detail : 'Terlalu sering, tunggu sebentar.';
@@ -87,10 +87,5 @@ export function pesanErrorChat(error) {
 }
 
 export function kategoriErrorChat(error) {
-  const status = error?.response?.status;
-  const detail = error?.response?.data?.detail;
-  if (status === 503 && typeof detail === 'string'
-      && detail.includes('Akses provider AI ditolak')) return 'provider';
-  if (status === 422) return 'verifier';
-  return 'general';
+  return failureChat(error)?.code || 'general';
 }

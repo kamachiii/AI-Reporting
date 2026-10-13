@@ -1,0 +1,146 @@
+{
+  "sql": "SELECT COALESCE(m.nama, 'Model belum tersedia') AS model, MAX(CASE WHEN CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) = 2024 THEN 1 ELSE 0 END) = 1 AS tercatat_2024, MAX(CASE WHEN CAST(EXTRACT(YEAR FROM p.tanggal) AS INT) = 2025 THEN 1 ELSE 0 END) = 1 AS tercatat_2025, COUNT(p.nomor) AS jumlah_unit_total FROM untt_penjualan AS p LEFT JOIN untt_datakendaraan AS dk ON p.norangka = dk.norangka LEFT JOIN untm_tipe AS t ON dk.kode_tipe = t.kode LEFT JOIN untm_model AS m ON t.kode_model = m.kode WHERE p.batal = FALSE AND p.retur = FALSE AND p.tanggal >= '2024-01-01' AND p.tanggal < '2026-01-01' GROUP BY 1 ORDER BY 4 DESC LIMIT 500",
+  "columns": [
+    "model",
+    "tercatat_2024",
+    "tercatat_2025",
+    "jumlah_unit_total"
+  ],
+  "rows": [
+    [
+      "BRIO SATYA E CVT",
+      true,
+      true,
+      488
+    ],
+    [
+      "HR-V 1.5 E CVT",
+      true,
+      true,
+      240
+    ],
+    [
+      "BRIO SATYA E MT CKD",
+      true,
+      true,
+      138
+    ],
+    [
+      "BR-V PRESTIGE",
+      true,
+      true,
+      103
+    ],
+    [
+      "WR-V 1.5 RS CVT",
+      true,
+      true,
+      96
+    ],
+    [
+      "BRIO RS CVT",
+      true,
+      true,
+      53
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING",
+      true,
+      true,
+      37
+    ],
+    [
+      "NEW CR-V 1.5 CVT TURBO PRESTIGE",
+      true,
+      true,
+      35
+    ],
+    [
+      "BR-V E CVT",
+      true,
+      true,
+      31
+    ],
+    [
+      "BRIO SATYA S MT CKD",
+      true,
+      true,
+      17
+    ],
+    [
+      "CIVIC 1.5 ES CVT TURBO",
+      true,
+      true,
+      11
+    ],
+    [
+      "CITY HATCHBACK RS CVT",
+      true,
+      true,
+      11
+    ],
+    [
+      "WR-V 1.5 RS CVT WITH SENSING TWO TONE",
+      true,
+      true,
+      8
+    ],
+    [
+      "WR-V 1.5 E CVT",
+      true,
+      false,
+      8
+    ],
+    [
+      "WR-V 1.5 RS CVT TWO TONE",
+      true,
+      true,
+      7
+    ],
+    [
+      "BR-V E MT",
+      true,
+      false,
+      4
+    ],
+    [
+      "All New Civic RS CVT",
+      true,
+      true,
+      4
+    ],
+    [
+      "BRIO RS MT",
+      true,
+      false,
+      3
+    ],
+    [
+      "HR-V 1.8 RS CVT",
+      false,
+      true,
+      3
+    ],
+    [
+      "STEPWAGON",
+      false,
+      true,
+      2
+    ],
+    [
+      "CITY HATCHBACK RS MT",
+      true,
+      false,
+      2
+    ],
+    [
+      "Model belum tersedia",
+      true,
+      false,
+      1
+    ]
+  ],
+  "row_count": 22,
+  "query_context": "daftar model kendaraan dan periode keduanya",
+  "draft": "Berikut daftar 22 model kendaraan yang tercatat pada periode 2024–2025, beserta di tahun mana masing-masing tercatat (transaksi valid: non-batal, non-retur):\n\n**Tercatat di kedua periode (15 model)**\nBRIO SATYA E CVT (488 unit), HR-V 1.5 E CVT (240), BRIO SATYA E MT CKD (138), BR-V PRESTIGE (103), WR-V 1.5 RS CVT (96), BRIO RS CVT (53), WR-V 1.5 RS CVT WITH SENSING (37), NEW CR-V 1.5 CVT TURBO PRESTIGE (35), BR-V E CVT (31), BRIO SATYA S MT CKD (17), CIVIC 1.5 ES CVT TURBO (11), CITY HATCHBACK RS CVT (11), WR-V 1.5 RS CVT WITH SENSING TWO TONE (8), WR-V 1.5 RS CVT TWO TONE (7), All New Civic RS CVT (4)\n\n**Hanya tercatat di 2024 (5 model)**\nWR-V 1.5 E CVT (8), BR-V E MT (4), BRIO RS MT (3), CITY HATCHBACK RS MT (2), dan 1 unit \"Model belum tersedia\" (tanpa pemetaan master)\n\n**Hanya tercatat di 2025 (2 model)**\nHR-V 1.8 RS CVT (3), STEPWAGON (2)\n\nTotal 22 label model, dengan 1.302 unit tercatat pada rentang 2024–2025. Perlu dicatat: \"hanya tercatat di satu periode\" berarti tidak ada transaksi yang cocok pada periode pembanding — ini bukan bukti model dihentikan atau baru diluncurkan, karena status tersebut memerlukan bukti langsung."
+}

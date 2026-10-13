@@ -240,11 +240,20 @@ def test_metric_word_in_refinement_is_not_a_new_domain():
     assert vanna_engine._fanout_multi_domain_vanna(resolved) is None
 
 
-@pytest.mark.parametrize('question',['10 terlaku','top 10','10 tipe teratas','rincikan per model 10 terlaris'])
+@pytest.mark.parametrize('question',['10 terlaku','top 10','10 tipe teratas','rincikan per model 10 terlaris','ambil 10 teratas'])
 def test_short_ranking_paraphrases_keep_periods(question):
     old='pembelian 2024 vs 2025 per model'
     spec=request_context(question,vanna_engine._intent_vanna_dengan_riwayat(question,[{'role':'assistant','query_context':old}]))
     assert spec['periods']==['2024','2025'] and spec['requested_count']==10
+
+
+def test_ambiguous_top_n_comparison_requires_cohort_choice_before_ai_interpretation():
+    from app.services.vanna_request_state import unresolved_choice
+    q='bandingkan jumlah unit penjualan 2024 vs 2025 per model kendaraan, ambil 10 teratas dan sisanya OTHER'
+    spec=request_context(q,q)
+    assert spec['requested_count']==10
+    assert spec['ranking']['cohort'] is None
+    assert unresolved_choice(spec,q) is not None
 
 
 def test_ranking_metric_correction_changes_only_basis():
@@ -292,7 +301,9 @@ def test_first_failed_request_creates_owned_context_and_exposes_only_optional_id
     assert error.conversation_id==101
     persisted=json.loads(save.await_args_list[-1].args[3]);assert persisted['request_context']['periods']==['2024']
     response=_failure_response(error,503,'Layanan tidak tersedia')
-    assert json.loads(response.body)=={'detail':'Layanan tidak tersedia','conversation_id':101}
+    data=json.loads(response.body)
+    assert data['conversation_id']==101 and data['failure']['code']=='application_failure'
+    assert 'admin_detail' not in data['failure']
 
 
 def test_diagnosis_proof_accepts_verifier_normalization_but_not_unverified_sql():

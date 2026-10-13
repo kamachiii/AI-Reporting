@@ -6,6 +6,24 @@ import re
 from app.services.result_shape_guard import requested_group_dimensions, requested_comparison_years
 from app.services.request_semantics import domain_specs, DATE_BASIS_CUE
 
+PRESENTATION_AGGREGATION_CUE=re.compile(r'\brata[\s-]+rata\b|\brerata\b|\baverage\b|\bavg\b|\btotal\b|\bjumlahkan\b|\bakumulasi\b',re.I)
+
+
+def result_selection(original,resolved,domains):
+    """Explicit row eligibility, separate from dimensions/aggregation."""
+    def mode(text):
+        if re.search(r'\b(?:jangan|bukan)\s+hanya\s+(?:yang\s+)?berbeda\b|\b(?:sertakan|tampilkan|termasuk)\s+(?:yang\s+)?(?:cocok|sama)\s+juga\b',text,re.I):return 'all_compared'
+        if re.search(r'\b(?:hanya\s+(?:yang\s+)?(?:berbeda|tidak cocok)|(?:yang\s+)?berbeda\s+saja)\b',text,re.I):return 'different_only'
+        return None
+    for text in (original,resolved):
+        selected=mode(text)
+        if not selected:continue
+        local=domain_specs(text)
+        names=[name for name,item in local.items() if mode(item.get('filters_text',''))==selected]
+        if not names and len(domains)==1:names=list(domains)
+        return {'comparison':selected,'domains':names,'origin':'user','source_text':text}
+    return None
+
 
 def request_context(original: str, resolved: str, *, tab_id: str | None = None) -> dict:
     """One observable representation; original text remains the authority."""
@@ -36,15 +54,31 @@ def request_context(original: str, resolved: str, *, tab_id: str | None = None) 
         "scope_source": "current_message_and_owned_history" if resolved != original else "current_message",
         "requested_count": requested_count(resolved),
         "ranking": ranking_context(resolved),
+        "presentation_aggregation": presentation_aggregation(resolved),
         "month_window": month_window(resolved),
+        "result_selection": result_selection(original,resolved,domains),
         "provenance": {"original": original, "resolved_from": "owned_history" if resolved != original else "current_message"},
         "sort_text": (m.group(0) if (m := re.search(
             r"\b(?:tertinggi|terendah|terbanyak|terlaris|urut\w*)\b", resolved, re.I)) else None),
     }
 
 
+def presentation_aggregation(text: str) -> str | None:
+    """A display preference from an explicit operator, never an SQL rewrite."""
+    choices=[]
+    for match in PRESENTATION_AGGREGATION_CUE.finditer(text):
+        prefix=text[max(0,match.start()-40):match.start()]
+        if re.search(r'\b(?:bukan|jangan|tanpa|tidak\s+(?:mau|usah))\s+(?:gunakan\s+)?$',prefix,re.I):continue
+        choices.append('sum' if match[0].casefold() in {'total','jumlahkan','akumulasi'} else 'avg')
+    # Multiple operators may describe separate domains/metrics, with no primary.
+    return choices[0] if choices and len(set(choices))==1 else None
+
+
 def requested_count(text: str) -> int | None:
-    matches=list(re.finditer(r'\b(?:top|daftar|tampilkan|lihat)\s+(\d+)\b|\b(\d+)\s+(?:(?:tipe|model|mobil|pelanggan|mekanik)\s+){0,3}(?:terlaku|terlaris|teratas|terbanyak|tertinggi)\b',text,re.I))
+    matches=list(re.finditer(
+        r'\b(?:top|ambil|pilih|daftar|tampilkan|lihat)\s+(\d+)\b'
+        r'|\b(\d+)\s+(?:(?:tipe|model|mobil|pelanggan|mekanik)\s+){0,3}'
+        r'(?:terlaku|terlaris|teratas|terbanyak|tertinggi)\b', text, re.I))
     return int(next(g for g in matches[-1].groups() if g)) if matches else None
 
 
@@ -57,15 +91,21 @@ def month_window(text: str) -> list[int] | None:
 
 
 def ranking_context(text: str) -> dict:
+    text=re.sub(r'\bmasing[\s-]+masing\b','masing-masing',text,flags=re.I)
     criteria=list(re.finditer(r'\b(?:berdasarkan|menurut)\s+((?:jumlah|volume)(?:\s+\w+)?|nilai|omzet|pendapatan)\b',text,re.I))
     basis=('quantity' if criteria[-1][1].casefold().startswith(('jumlah','volume')) else 'money') if criteria else None
     if basis is None:
         basis="quantity" if re.search(r'\bterlaku\b|\bterlaris\b|\bpaling\s+laku\b',text,re.I) else None
-    cohorts=list(re.finditer(r'\b(?:tiap|setiap|masing-masing)\s+(?:tahun|bulan|periode)\b|\b(?:gabungan|kelompok yang sama|tipe yang sama)\b',text,re.I))
-    cohort=('per_period' if re.match(r'(?:tiap|setiap|masing-masing)\b',cohorts[-1][0],re.I) else 'shared') if cohorts else None
+    cohorts=list(re.finditer(r'\b(?:tiap|setiap|masing-masing)\s+(?:per\s+)?(?:tahun|bulan|periode)\b|\b(?:gabungan|kelompok yang sama|tipe yang sama)\b|\b(?:dihitung|hitung|peringkat)\s+terpisah\b',text,re.I))
+    cohort=('shared' if re.match(r'(?:gabungan|kelompok yang sama|tipe yang sama)\b',cohorts[-1][0],re.I) else 'per_period') if cohorts else None
     directions=list(re.finditer(r'\b(?:terendah|terkecil|tersedikit|tertinggi|terbesar|terbanyak|terlaku|terlaris|teratas)\b',text,re.I))
     direction=('asc' if directions[-1][0].casefold() in {'terendah','terkecil','tersedikit'} else 'desc') if directions else ('desc' if re.search(r'\btop\s+\d+\b',text,re.I) else None)
-    return {"count":requested_count(text),"include_other":bool(re.search(r'\b(?:other|sisanya|selebihnya)\b',text,re.I)),
+    other_mentions=list(re.finditer(r'\b(?:other|sisanya|selebihnya)\b',text,re.I))
+    include_other=bool(other_mentions)
+    if other_mentions:
+        last=other_mentions[-1];prefix=re.split(r'[;?.\n]',text[:last.start()])[-1][-80:]
+        if re.search(r'\btanpa\s*$|\b(?:jangan|tidak\s+usah|tidak\s+mau)\s+(?:(?:lagi|ada)\s+)?(?:gabungkan|masukkan|sertakan|tampilkan)?\s*(?:kategori\s+)?$',prefix,re.I):include_other=False
+    return {"count":requested_count(text),"include_other":include_other,
             "basis": basis, "direction":direction,
             "cohort": cohort}
 
@@ -78,8 +118,34 @@ def project_request_context(parent: dict, tab_id: str, text: str) -> dict:
     result['tab_id']=tab_id
     result['domains']={key:result['domains'][key]} if key in result.get('domains',{}) else domain_specs(text)
     result['resolved_question']=text
+    selection=result.get('result_selection')
+    if selection and selection.get('domains') and key not in selection['domains']:
+        result['result_selection']=None
     result['periods']=list(dict.fromkeys(y for d in result['domains'].values() for y in d.get('periods',[])))
     return result
+
+
+def merge_projected_source_choices(parent: dict, child: dict, tab_id: str) -> None:
+    """A completed domain stream contributes only its declared source choices."""
+    from copy import deepcopy
+    key={'sub_mobil':'penjualan','sub_pembelian':'pembelian','sub_servis':'servis','sub_part':'part'}.get(tab_id)
+    if not isinstance(child,dict) or key not in parent.get('domains',{}):return
+    selected=(child.get('domains') or {}).get(key,{})
+    if selected.get('source_origin')!='vanna_native_tool_declaration':return
+    target=parent['domains'][key]
+    for field in ('fact_source','date_source','metric_sources','amount_source','quantity_source',
+                  'value_policies','comparison_values','definition_evidence','source_origin','source_provenance'):
+        if field in selected:target[field]=deepcopy(selected[field])
+
+
+def explanation_request_context(question: str, evidence: dict, active: dict | None = None) -> dict:
+    """Reference a result without replacing its established source choices."""
+    from copy import deepcopy
+    spec=deepcopy(active) if active else request_context(question,evidence.get('question') or question)
+    spec['original_question']=question
+    spec.setdefault('reference',{}).update(uses_history=True,operation='explain_previous_result',
+                                         query_id=evidence.get('query_id'))
+    return spec
 
 
 def pending_request(history: list[dict]) -> dict | None:
@@ -140,6 +206,21 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
         "isi": "Gunakan skema cabang di bawah. Jangan menebak kolom atau relasi. "
         "Kunjungan, faktur dan pendapatan jasa berbeda. Agregasikan fakta sebelum "
         "JOIN satu-ke-banyak agar nominal tidak berlipat. Jangan mengarang penyebab bisnis. "
+        "Jika permintaan mencakup seluruh baris induk, pertahankan induk tanpa master/rincian; "
+        "INNER JOIN atau filter anak di WHERE dapat menghilangkan induk tersebut. "
+        "Agregasikan rincian per kunci induk dahulu dan pertahankan populasi, misalnya dengan LEFT JOIN. "
+        "Populasi boleh dibatasi jika pengguna secara eksplisit mensyaratkan rincian/pemetaan yang ada. "
+        "Arti nilai ketika rincian tidak ada mengikuti permintaan atau definisi KB: "
+        "NULL/tidak tersedia berbeda dari nol. "
+        "Pilihan rincian tidak ada=0 hanya berlaku ketika baris rincian tidak ada. "
+        "Rincian yang ada tetapi seluruh subtotalNULL tetap menghasilkan SUM NULL, "
+        "kecuali ada pilihan eksplisit penggantian nilai NULL. Bedakan keberadaan rincian "
+        "melalui kunci/COUNT baris: COALESCE(SUM(subtotal),0) saja juga mengganti nilai "
+        "NULL dari rincian yang ada dan dapat menghasilkan selisih palsu. "
+        "Jika aturan itu belum jelas untuk perhitungan, "
+        "tanyakan pilihan tersebut secara spesifik, jangan menyisipkan COALESCE atau "
+        "menghilangkan induk untuk menyembunyikan ketidakjelasan. Header yang NULL tetap "
+        "NULL kecuali pengguna/KB menentukan penggantian nilai secara eksplisit. "
         "Jika definisi/ukuran ambigu, tanyakan satu klarifikasi spesifik. "
         "Jika mapping belum tersedia, jelaskan keterbatasan tersebut. "
         "Pertahankan pengecualian, periode per domain, ranking, dan rincian permintaan. "
@@ -246,7 +327,8 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                   "Gunakan LEFT JOIN agar warna tanpa pemetaan tetap tercakup sebagai warna belum tersedia. "
                   "Kode warna dapat disertakan tambahan atau bila pengguna meminta kode secara eksplisit."})
     for table, info in tables.items():
-        col_text = ", ".join(f"{c['name']}:{c.get('data_type') or c.get('type') or 'unknown'}"
+        col_text = ", ".join(f"{c['name']}:{c.get('data_type') or c.get('type') or 'unknown'} "
+                             +('NOT NULL' if c.get('nullable') is False else 'NULLABLE' if c.get('nullable') is True else 'NULLABILITY UNKNOWN')
                              for c in info.get("columns", []) if c.get("name"))
         primary_key = info.get('primary_key') or []
         # Effective schema may retain PK metadata after removing private columns.

@@ -37,7 +37,7 @@ from app.services.role_guard import (
 )
 from app.services.knowledge_base import muat_kb_gabungan, teks_glosarium_untuk_prompt
 from app.services.query_executor import _konversi_nilai, verify_and_execute
-from app.services.presenter import angka_lolos, kumpulkan_angka_diizinkan
+from app.services.presenter import angka_lolos, angka_melanggar, kumpulkan_angka_diizinkan
 from app.services.query_planner import AIConfigError, panggil_llm_default, resolve_ai_config
 from app.services.conversation_intent import (
     CONVERSATION_REPLIES, VannaOutputError, pure_social_kind,
@@ -168,12 +168,17 @@ async def _sc_berperan(core_pool, tenant, user):
     if not isinstance(sc_full, dict):
         sc_full = {}
     schema_tables = set((sc_full.get("tables") or {}).keys())
+    from app.services.knowledge_base import access_policy_from_kb, KnowledgeBaseUnavailable
+    policy = access_policy_from_kb(tenant.get('knowledge_base'))
     try:
         kb = await muat_kb_gabungan(core_pool, tenant.get("knowledge_base"),
                                       schema_tables, branch_code=tenant.get('branch_code'))
-        kb_forbidden = kb.get("tabel_dilarang") or []
-    except Exception:
-        kb, kb_forbidden = {}, []
+        kb.update(policy)
+        kb_forbidden = policy['tabel_dilarang']
+    except KnowledgeBaseUnavailable:
+        raise
+    except Exception as error:
+        raise KnowledgeBaseUnavailable('Konteks KB cabang gagal dimuat. Izin akses tidak diubah.') from error
     role = bisnis_role_user(user)
     if not role:
         return sc_full, kb_forbidden, False, sc_full, kb
@@ -6608,14 +6613,24 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                               parsial: bool = False,
                               columns: list | None = None,
                               column_metadata: dict | None = None,
-                              request_spec: dict | None = None) -> str:
+                              request_spec: dict | None = None,
+                              sql: str = '',
+                              diagnostics: dict | None = None) -> str:
     """Tampilkan angka narasi Agent hanya bila ada di pertanyaan/hasil SQL."""
+    # Private audit evidence. Never include this dictionary in the chat response:
+    # the draft may contain unsupported claims and tenant data.
+    if diagnostics is not None:
+        diagnostics.update(version=1, agent_summary=ringkasan or "",
+                           row_count=row_count, decision="replaced",
+                           reason="empty_result" if row_count == 0 and not rows and not parsial
+                           else "preview_limit" if row_count >= 500 else "pending")
     if row_count == 0 and not rows and not parsial:
         return (f"Tidak ada baris yang cocok untuk permintaan: {question.strip()[:300]}. "
                 "Hasil kosong tidak membuktikan adanya transaksi bernilai nol.")
     if row_count >= 500:
         return (f"Menampilkan pratinjau {row_count} baris sesuai batas tampilan, bukan keseluruhan data. "
                 "Jumlah atau nominal dalam pratinjau tidak boleh dianggap total seluruh transaksi.")
+    ranked_scope_note = ''
     if columns and column_metadata:
         year_index=next((i for i,c in enumerate(columns) if column_metadata.get(c,{}).get('period_unit')=='year'
                          or str(c).casefold() in {'year','tahun','thn'}),None)
@@ -6624,30 +6639,84 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
         if year_index is not None:
             for row in rows:groups.setdefault(str(row[year_index]),[]).append(tuple(row[i] for i in dimensions))
         ranking=(request_spec or {}).get('ranking') or {}
-        if ranking.get('cohort')=='per_period' and not ranking.get('include_other') and len(groups)>1 and dimensions:
+        if (ranking.get('count') or ranking.get('direction')) and ranking.get('cohort')=='per_period' and not ranking.get('include_other') and len(groups)>1 and dimensions:
             sets=[set(values) for values in groups.values()]
             if any(values!=sets[0] for values in sets[1:]):
-                return 'Ranking dipilih terpisah per periode. Kelompok yang terpilih berbeda antar periode; persentase tren gabungan tidak dihitung. Lihat tabel untuk membandingkan kelompok yang sama.'
-        repeated=any(len(values)>1 for values in groups.values()) if year_index is not None else len(rows)>1
-        if repeated and any(info.get('additive') is False for info in column_metadata.values() if info.get('kind') in {'money','quantity'}):
-            return 'Rincian hasil tersedia pada tabel. Metrik yang tidak aditif tidak dijumlahkan menjadi total gabungan atau persentase tren antar kelompok.'
+                if not (ringkasan or '').strip():
+                    if diagnostics is not None:
+                        diagnostics['reason'] = 'incomparable_ranking_groups'
+                    return 'Ranking dipilih terpisah per periode. Kelompok yang terpilih berbeda antar periode; persentase tren gabungan tidak dihitung. Lihat tabel untuk membandingkan kelompok yang sama.'
+                # Different selected cohorts describe result scope. They do not
+                # invalidate every per-group statement in the Agent's narrative.
+                # Keep numeric evidence checks below before showing that text.
+                ranked_scope_note = ('Catatan cakupan: ranking mencakup kelompok terpilih '
+                    'yang berbeda pada setiap periode. Perbandingan gabungan kelompok '
+                    'tersebut bukan tren seluruh populasi atau kelompok yang sama.')
+                if diagnostics is not None:
+                    diagnostics['scope_note'] = 'different_ranked_groups_per_period'
     if (not parsial and re.search(r"\b(?:hasil\s+)?parsial\b", ringkasan or "",
                                   flags=re.IGNORECASE)):
+        if diagnostics is not None:
+            diagnostics['reason'] = 'unsupported_partial_claim'
         return "Data tersedia sesuai query terakhir. Lihat tabel untuk rinciannya."
-    deterministic = _ringkasan_komparasi_tahunan(question, columns or [], rows)
+    # Two years do not make a monthly/entity breakdown an annual-only answer.
+    # Keep the Agent's detailed narrative and validate its sourced numbers.
+    summary_metadata=column_metadata or (result_column_metadata(sql,columns or []) if sql else {})
+    has_detail=bool(requested_group_dimensions(question)) or any(
+        info.get('kind')=='dimension' and info.get('period_unit')!='year'
+        for info in summary_metadata.values())
+    nonadditive=any(info.get('additive') is False for info in summary_metadata.values()
+        if info.get('kind') in {'money','quantity'})
+    if nonadditive and not (ringkasan or '').strip():
+        if diagnostics is not None:diagnostics['reason']='no_narrative_non_additive_metric'
+        return 'Rincian hasil tersedia pada tabel. Metrik yang tidak aditif tidak dijumlahkan menjadi total gabungan atau persentase tren antar kelompok.'
+    deterministic = (_ringkasan_komparasi_tahunan(question, columns or [], rows)
+                     if not has_detail and not nonadditive and (len(rows)==2 or not (ringkasan or '').strip()) else None)
     if deterministic:
+        if diagnostics is not None:
+            diagnostics['reason'] = 'annual_comparison_from_result'
         return deterministic
     diizinkan = kumpulkan_angka_diizinkan(question, rows, row_count)
-    numeric_narrative = ringkasan or ""
+    from app.services.summary_evidence import build_summary_evidence, remove_supported_money_phrases, remove_supported_dates,remove_supported_rank_phrases,remove_table_row_numbers,remove_supported_rank_lists,remove_supported_filter_codes
+    evidence = build_summary_evidence(sql, columns or [], rows, row_count)
+    diizinkan.extend(evidence['allowed_numbers'])
+    numeric_narrative,rank_list_matches=remove_supported_rank_lists(ringkasan or '',evidence['ranking_period_facts'])
+    numeric_narrative,rank_matches,unsupported_rank = remove_supported_rank_phrases(numeric_narrative,evidence['rank_positions'])
+    numeric_narrative,row_number_matches=remove_table_row_numbers(numeric_narrative)
     # Names may contain numbers (HR-V 1.5, model codes). An exact data label
     # is evidence for that label, not a new business amount. Check remaining
     # narrative numbers after removing only complete labels present in rows.
     labels = {v for row in rows for v in row if isinstance(v, str) and len(v) >= 3}
+    removed_labels = []
     for label in sorted(labels, key=len, reverse=True):
-        numeric_narrative = re.sub(r"(?<!\w)" + re.escape(label) + r"(?!\w)",
-                                   " [label data] ", numeric_narrative, flags=re.I)
-    if angka_lolos(numeric_narrative, diizinkan):
-        return ringkasan
+        numeric_narrative, matches = re.subn(r"(?<!\w)" + re.escape(label) + r"(?!\w)",
+                                           " [label data] ", numeric_narrative, flags=re.I)
+        if matches:
+            removed_labels.append(label)
+    numeric_narrative, money_matches, unsupported_money = remove_supported_money_phrases(numeric_narrative, evidence['money_values'])
+    numeric_narrative, date_matches = remove_supported_dates(numeric_narrative,sql,columns or [],rows)
+    numeric_narrative, filter_code_matches = remove_supported_filter_codes(numeric_narrative,sql)
+    rejected_numbers = angka_melanggar(numeric_narrative, diizinkan)
+    if diagnostics is not None:
+        diagnostics.update(checked_summary=numeric_narrative,
+                           removed_labels=removed_labels, allowed_numbers=diizinkan,
+                           matched_money_phrases=money_matches,
+                           matched_dates=date_matches,
+                           matched_filter_codes=filter_code_matches,
+                           matched_rank_phrases=rank_matches,
+                           matched_rank_lists=rank_list_matches,
+                           rejected_rank_phrases=unsupported_rank,
+                           removed_table_row_numbers=row_number_matches,
+                           rejected_money_phrases=unsupported_money,
+                           group_totals=evidence['group_totals'],
+                           dimension_cardinalities=evidence['dimension_cardinalities'],
+                           period_years=evidence['period_years'],
+                           period_membership=evidence['period_membership'],
+                           rejected_numbers=rejected_numbers,
+                           decision='rejected' if rejected_numbers or unsupported_money or unsupported_rank else 'accepted',
+                           reason='unsupported_rank' if unsupported_rank else 'unsupported_money' if unsupported_money else 'unsupported_numbers' if rejected_numbers else 'numbers_match')
+    if not rejected_numbers and not unsupported_money and not unsupported_rank:
+        return f'{ringkasan}\n\n{ranked_scope_note}' if ranked_scope_note else ringkasan
     dimensions = requested_group_dimensions(question)
     detail = ("Rincian per " + ", ".join(dimensions) + f" ditampilkan dalam {row_count} kelompok. "
               if dimensions else f"Hasil query memuat {row_count} baris. ")
@@ -6803,6 +6872,8 @@ def _percobaan_sql_untuk_audit(hasil: dict) -> list[dict]:
         "gate": str(item.get("gate") or ""),
         "reason": ("eksekusi gagal" if item.get("gate") == "eksekusi"
                    else str(item.get("reason") or "")),
+        'failure':item.get('failure'),'explain':item.get('explain'),
+        'duplicate_rejection':item.get('duplicate_rejection',False),
     } for item in (hasil.get("verdict_per_sql") or [])]
 
 
@@ -6835,7 +6906,7 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
             "index": item.get("index"), "duration_ms": item.get("duration_ms"),
             "phase": item.get("phase") if item.get("phase") in {"initial", "sql_repair", "after_tool"} else None,
             "prior_rejection_gate": item.get("prior_rejection_gate")
-                if item.get("prior_rejection_gate") in {"intent", "ambiguity", "ast", "schema", "budget", "explain", "eksekusi"} else None,
+                if item.get("prior_rejection_gate") in {"intent", "ambiguity", "ast", "schema", "budget", "explain", "eksekusi",'bentuk','profil','whitelist','arguments','reference','infra','result_completeness'} else None,
         } for item in durations["llm_call_trace"] if isinstance(item, dict)
            and isinstance(item.get("index"), int) and isinstance(item.get("duration_ms"), (int,float))]
     if isinstance(durations.get('tool_rejections'),list):
@@ -6843,6 +6914,11 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
             'kind':r.get('kind') if r.get('kind') in {'arguments','tool'} else 'tool',
             'reason':str(r.get('reason',''))[:600]}
             for r in durations['tool_rejections'][:32] if isinstance(r,dict)]
+    if isinstance(durations.get('result_contexts'), list):
+        timing['result_contexts'] = [
+            {k: r[k] for k in ('row_count', 'rows_in_context', 'characters', 'context_complete')
+             if isinstance(r.get(k), (int, bool))}
+            for r in durations['result_contexts'] if isinstance(r, dict)]
     return timing
 
 
@@ -6905,7 +6981,7 @@ def _kegagalan_tab_fanout_untuk_audit(tab: dict) -> dict:
 async def _simpan_percakapan_vanna_sdk(core_pool, user, question, branch_code,
                                      conversation_id, kind, mulai, *,
                                      origin, ai_config=None, hasil=None, explanation=None, result_context=None,
-                                     clarification=None, resolved_question=None):
+                                     clarification=None, resolved_question=None, request_spec=None):
     """Persist sapaan atau penjelasan AI atas bukti percakapan, tanpa replay."""
     response = {
         "source": "conversational", "metode": "vanna_sdk_conversation",
@@ -6935,7 +7011,13 @@ async def _simpan_percakapan_vanna_sdk(core_pool, user, question, branch_code,
             "question": clarification["message"],
             "missing_information": clarification["missing_information"],
         }
-        response['request_context']=request_context(question,resolved_question or question)
+        response['request_context']=request_spec or request_context(question,resolved_question or question)
+        response['pending_clarification'].update(slot=clarification.get('slot'),options=clarification.get('options') or [])
+    if kind == 'failure_explanation' and clarification:
+        response['ringkasan']=clarification['message']
+        response['failure_context']=clarification.get('failure_context')
+    if request_spec and not response.get('request_context'):
+        response['request_context']=request_spec
     conv_id = await ambil_atau_buat_conversation(
         core_pool, user["user_id"], branch_code, question,
         conversation_id=conversation_id)
@@ -6980,9 +7062,10 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
     if not owned_id:return
     error={
         'source':'vanna_error','conversation_kind':'technical_failure',
+        'failure':getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question),
         'question':question,'query_context':request_spec['resolved_question'],
         'request_context':request_spec,
-        'ringkasan':'Permintaan ini belum berhasil diproses karena kegagalan teknis. Cakupan pertanyaan Anda tetap tersimpan.',
+        'ringkasan':(getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question))['safe_reason'],
         'error_kind':('timeout' if isinstance(exc,TimeoutError) else
                       'cancelled' if isinstance(exc,asyncio.CancelledError) or getattr(exc,'status_code',None)==499 else
                       'verifier' if isinstance(exc,SqlGuardError) else 'provider'),
@@ -6992,10 +7075,164 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
     exc.conversation_id=owned_id
 
 
-async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
+def _native_agent_arguments(store,domain=None):
+    if store is None:
+        return {}
+    child=store
+    if domain:
+        from app.services.vanna_conversation_store import CoreConversationStore
+        child=CoreConversationStore(store.pool,store.app_id,store.user_id,store.branch,
+                                    stream_key='domain:'+domain)
+        child.prompt_state=getattr(store,'prompt_state',{})
+        child.failure_context=store.failure_context
+    return {'conversation_store':child,'sdk_conversation_id':child.sdk_id}
+
+
+def _failure_evidence(exc,question):
+    from app.services.query_failure import from_exception
+    code='provider_failure' if isinstance(exc,AIConfigError) else 'generation_failure' if isinstance(exc,VannaOutputError) else 'query_check_failed' if isinstance(exc,SqlGuardError) else None
+    identity=from_exception(exc,code=code)
+    return {**identity,'question':question,'completed':False,'exception_type':type(exc).__name__,
+            'failure_code':identity['code']}
+
+
+async def jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,branch_code,
+                                  conversation_id=None,lapor=None):
+    """Persist official SDK transcript plus independent active/result/failure state."""
+    if not settings.vanna_native_context_enabled:
+        return await _jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,
+                                              branch_code,conversation_id,lapor)
+    from app.services.vanna_conversation_store import CoreConversationStore,bootstrap_messages
+    if conversation_id:
+        owned=await core_pool.fetchval('SELECT id FROM conversations WHERE id=$1 AND user_id=$2 AND branch_code=$3',
+                                       conversation_id,user['user_id'],branch_code)
+        if not owned:
+            raise PermissionError('Percakapan tidak tersedia untuk pengguna/cabang.')
+    else:
+        owned=await ambil_atau_buat_conversation(core_pool,user['user_id'],branch_code,question)
+    history=await ambil_riwayat_percakapan_terakhir(core_pool,owned,limit=12)
+    store=CoreConversationStore(core_pool,owned,user['user_id'],branch_code,bootstrap=bootstrap_messages(history))
+    acquired=False
+    try:
+        await store.acquire_lease(settings.chat_request_timeout_seconds+30)
+        acquired=True
+        return await _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch_code,owned,lapor,store,history)
+    except Exception as error:
+        error.conversation_id=owned
+        if not getattr(error,'failure_evidence',None):
+            evidence=_failure_evidence(error,question)
+            evidence['audit_id']=await tulis_audit(core_pool,user_id=user['user_id'],branch_code=branch_code,
+                prompt_text=question,ai_json_filter={'mode':'vanna_sdk','category':'context_error','failure_context':evidence},
+                generated_sql=None,execution_time_ms=0,status='error',error_message=evidence['safe_reason'],atomic_id=True)
+            error.failure_evidence=evidence
+        raise
+    finally:
+        if acquired:
+            await store.release_lease()
+
+
+async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch_code,owned,lapor,store,history):
+    state=await store.load_state()
+    if (state.get('last_operation') or {}).get('kind')=='processing':
+        # The acquired lease proves the older operation is no longer active.
+        state['last_failure']={'version':1,'stage':'interrupted','completed':False,
+            'question':state['last_operation'].get('question'),
+            'safe_reason':'Operasi sebelumnya belum memiliki hasil selesai yang tersimpan. Pemrosesan terputus; bukti yang tersedia belum menentukan penyebabnya. Ini tidak berarti datanya kosong.'}
+        await store.patch_state({'last_failure':state['last_failure']})
+    if not state:
+        # Migrate old app history without inventing past SDK tool calls.
+        frame=await core_pool.fetchrow('SELECT content FROM messages WHERE conversation_id=$1 AND role=$2 '
+                                      'AND content LIKE $3 ORDER BY id DESC LIMIT 1',owned,'assistant','%"request_context":%')
+        if frame:
+            try:
+                legacy=json.loads(frame['content'])
+                await store.patch_state({'active_request':legacy.get('request_context'),
+                    'pending_clarification':legacy.get('pending_clarification'),
+                    'successful_result':latest_result_context(history)})
+            except (ValueError,TypeError):
+                logger.warning('Legacy chat context unavailable conversation=%s',owned)
+    try:
+        local_reply=bool(state.get('last_failure') and re.search(
+            r'\b(?:kenapa|mengapa|kok|jelaskan|alasan)\b.*\b(?:error|gagal|kegagalan|timeout)\b',question,re.I))
+        if local_reply:
+            recorded=await _refresh_recorded_sql_failure(core_pool,user,branch_code,state['last_failure'])
+            if recorded is not state['last_failure']:
+                state['last_failure']=recorded
+                await store.patch_state({'last_failure':recorded})
+            response=await _simpan_percakapan_vanna_sdk(core_pool,user,question,branch_code,owned,
+                'failure_explanation',time.monotonic(),origin='recorded_failure',
+                clarification={'message':state['last_failure']['safe_reason'],
+                               'failure_context':state['last_failure']})
+        else:
+            await store.patch_state({'last_operation':{'kind':'processing','question':question}})
+            response=await _jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,
+                                                   branch_code,owned,lapor,native_store=store)
+        if local_reply or pure_social_kind(question):
+            from vanna.core.storage import Conversation,Message
+            from vanna.core.user import User
+            principal=User(id=store.sdk_user_id,username=user['username'],group_memberships=['user'])
+            transcript=await store.get_conversation(store.sdk_id,principal) or Conversation(id=store.sdk_id,user=principal)
+            transcript.add_message(Message(role='user',content=question))
+            transcript.add_message(Message(role='assistant',content=response['ringkasan']))
+            await store.update_conversation(transcript)
+        patch={'last_operation':{'question':question,'kind':response.get('conversation_kind') or 'data',
+                                 'query_id':response.get('query_id'),'is_partial':bool(response.get('is_partial'))},
+               }
+        if response.get('conversation_kind') not in {'greeting','thanks','help','result_explanation','failure_explanation'}:
+            patch['pending_clarification']=response.get('pending_clarification')
+        if response.get('conversation_kind') in {'greeting','thanks','help','result_explanation'} or (
+                response.get('conversation_kind')=='failure_explanation' and not local_reply):
+            patch['active_request']=state.get('active_request')
+        if response.get('conversation_kind')=='result_explanation' or (
+                response.get('conversation_kind')=='failure_explanation' and not local_reply):
+            patch['pending_clarification']=state.get('pending_clarification')
+        if response.get('request_context') and response.get('conversation_kind') not in {'greeting','thanks','help','result_explanation','failure_explanation'}:
+            patch['active_request']=response['request_context']
+        evidence=previous_result_context(response)
+        if evidence and response.get('conversation_kind')!='technical_failure':
+            patch['successful_result']=evidence
+        if response.get('conversation_kind')=='result_explanation' and response.get('result_context'):
+            patch['successful_result']=response['result_context']
+        if not response.get('conversation_kind') and response.get('source')=='vanna':
+            patch['last_failure']=({'version':1,'stage':'partial','completed':False,
+                'question':question,'audit_id':response.get('query_id'),
+                'safe_reason':'Hasil permintaan sebelumnya hanya parsial. Sebagian laporan belum tersedia; data yang tampil berasal dari bagian yang berhasil, sehingga perbandingan belum lengkap.'}
+                if response.get('is_partial') else None)
+        await store.patch_state(patch)
+        response['native_context_enabled']=True
+        return response
+    except Exception as exc:
+        exc.conversation_id=owned
+        await store.patch_state({'last_failure':getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question),
+                                 'last_operation':{'question':question,'kind':'technical_failure'}})
+        raise
+
+
+async def _refresh_recorded_sql_failure(core_pool,user,branch_code,failure):
+    """Reclassify a legacy cached explanation only from its owner's audit."""
+    if (failure.get('stage')!='sql_check' or failure.get('failure_code')
+            or type(failure.get('audit_id')) is not int or failure.get('executed_queries',0)):
+        return failure
+    payload=await core_pool.fetchval(
+        'SELECT ai_json_filter FROM audit_logs WHERE id=$1 AND user_id=$2 AND branch_code=$3',
+        failure['audit_id'],user['user_id'],branch_code)
+    try:
+        payload=json.loads(payload) if isinstance(payload,str) else payload
+        attempts=payload.get('sql_attempts',[]) if isinstance(payload,dict) else []
+        rejected=next((a for a in reversed(attempts) if isinstance(a,dict) and not a.get('ok')),None)
+    except (ValueError,TypeError):
+        rejected=None
+    if not rejected:return failure
+    error=SqlGuardError('verifier menolak (gate '+str(rejected.get('gate'))+'): '+str(rejected.get('reason')))
+    error.verification_failure={key:rejected.get(key) for key in ('gate','reason','explain')}
+    evidence=_failure_evidence(error,failure.get('question',''))
+    return {**failure,**evidence}
+
+
+async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
                                   conversation_id: int | None = None,
-                                  lapor=None) -> dict:
+                                  lapor=None, native_store=None) -> dict:
     """Jalankan Agent resmi Vanna di jalur chat existing dan pool tenant app.
 
     Autentikasi, otorisasi cabang, history, dan audit tetap
@@ -7064,15 +7301,36 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                     history.insert(0,{'role':'assistant','result_context':evidence})
                     except (ValueError,TypeError,KeyError):
                         logger.debug('Legacy semantic frame could not be hydrated')
+        if native_store is not None:
+            persisted=await native_store.load_state()
+            active=persisted.get('active_request')
+            if active:
+                history=[{'role':'assistant','request_context':active,
+                                'query_context':active.get('resolved_question',''),
+                                'pending_clarification':persisted.get('pending_clarification')}]
         prior_result = latest_result_context(history)
         intent_question = _intent_vanna_dengan_riwayat(question, history)
         request_spec = request_context(question, intent_question)
+        if native_store is not None:
+            from app.services.vanna_request_state import inherit_request
+            native_state=await native_store.load_state()
+            request_spec=inherit_request(request_spec,native_state.get('active_request'),question)
+            prior_result=native_state.get('successful_result') or prior_result
+            native_store.failure_context=native_state.get('last_failure')
+            native_store.prompt_state=native_state
+            discussion=asks_to_explain_result(question,prior_result) and bool(prior_result or native_store.failure_context)
+            if discussion and native_state.get('active_request'):
+                from copy import deepcopy
+                request_spec=deepcopy(native_state['active_request'])
+                request_spec['original_question']=question
+            else:
+                await native_store.patch_state({'active_request':request_spec})
         if prior_result and asks_to_explain_result(question,prior_result):
             # Keep the explanation message as the Agent's intent. The audit
             # metadata still identifies the evidence's domain/period/metrics.
-            request_spec=request_context(question,prior_result.get('question') or question)
-            request_spec['reference']['operation']='explain_previous_result'
-            request_spec['reference']['query_id']=prior_result.get('query_id')
+            from app.services.vanna_context import explanation_request_context
+            request_spec=explanation_request_context(question,prior_result,
+                native_state.get('active_request') if native_store is not None else None)
         if prior_result and intent_question != normalize_requested_grain(question):
             request_spec['reference'].update(query_id=prior_result.get('query_id'),
                                              tab_ids=[t['id'] for t in prior_result['tabs']])
@@ -7086,7 +7344,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             rencana_fanout = _fanout_multi_domain_vanna(intent_question)
             if rencana_fanout:
                 jenis_fanout = "multi_domain"
-        if not rencana_fanout:
+        if not rencana_fanout and settings.vanna_answer_checks_enabled:
             preflight = await _preflight_mekanik_terisi(
                 pool_tenant, schema, kb_forbidden, question)
             if preflight is not None and not preflight["available"]:
@@ -7164,12 +7422,14 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             tenant_pool=pool_tenant, ai_config=ai_config,
                             principal=principal, kb_forbidden=kb_forbidden,
                             kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds,
+                            answer_checks_enabled=settings.vanna_answer_checks_enabled,
                             sql_contract=domain.get("_sql_contract"),
                             intent_question=(domain.get("_shape_question")
                                              or domain.get("focus") or question),
                             allow_implicit_report_monthly=False,
                             runtime_kb=runtime_kb,
                             request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
+                            **_native_agent_arguments(native_store,domain['id']),
                             skip_final_after_verified_sql=True)
                         hasil_tab.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
                 except Exception:
@@ -7228,7 +7488,8 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 valid = (status_tab in {"OK", "PARTIAL"} and sql_tab
                          and int(hasil_tab.get("jumlah_lolos_verifier") or 0) > 0
                          and int(hasil_tab.get("jumlah_sql_dieksekusi") or 0) > 0
-                         and (not expected_cols or cakupan_metrik_lengkap))
+                         and (not settings.vanna_answer_checks_enabled
+                              or not expected_cols or cakupan_metrik_lengkap))
                 cols = list(hasil_tab.get("sql_final_kolom") or []) if valid else []
                 recs = (hasil_tab.get("sql_final_baris") or []) if valid else []
                 tab_rows = [[_konversi_nilai(rec.get(col)) for col in cols]
@@ -7237,7 +7498,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     unavailable_result_dimensions(
                         sql_tab, domain.get("_shape_question")
                         or domain.get("focus") or question, cols, recs)
-                    if valid else []
+                    if valid and settings.vanna_answer_checks_enabled else []
                 )
                 dimension_warning = (
                     _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
@@ -7245,18 +7506,22 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 )
                 if dimension_warning:
                     tab_rows = []
+                summary_diagnostics = {}
                 tab = {
                     **domain, "label": domain["title"], "sql": sql_tab,
                     "query_context": domain.get("_shape_question") or domain.get("focus") or question,
-                    "request_context": project_request_context(request_spec,domain['id'],
+                    "request_context": hasil_tab.get('request_context') or project_request_context(request_spec,domain['id'],
                         domain.get("_shape_question") or domain.get("focus") or question),
                     "columns": cols, "rows": tab_rows,
-                    "column_metadata": result_column_metadata(sql_tab, cols) if valid else {},
+                    "column_metadata": result_column_metadata(sql_tab, cols,
+                        request_spec=hasil_tab.get('request_context') or project_request_context(request_spec,domain['id'],
+                            domain.get('_shape_question') or domain.get('focus') or question)) if valid else {},
                     "row_count": (int(hasil_tab.get("sql_final_n_baris") or 0)
                                   if valid and not dimension_warning else 0),
                     "truncated": bool(valid and not dimension_warning and
                                       int(hasil_tab.get("sql_final_n_baris") or 0) >= 500),
-                    "error": dimension_warning or (None if valid else (
+                    'failure':hasil_tab.get('failure') if not valid else None,
+                    "error": dimension_warning or (None if valid else (hasil_tab.get('failure',{}).get('safe_reason') if isinstance(hasil_tab.get('failure'),dict) else None) or (
                         ("waktu query habis" if status_tab.startswith("TIMEOUT")
                          else "Layanan AI sementara tidak tersedia. Coba lagi beberapa saat."
                          if hasil_tab.get("provider_unavailable")
@@ -7270,11 +7535,14 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         tab_rows, int(hasil_tab.get("sql_final_n_baris") or 0),
                         status_tab == "PARTIAL" and not cakupan_metrik_lengkap,
                         columns=cols,column_metadata=result_column_metadata(sql_tab,cols),
-                        request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question))
+                        request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
+                        sql=sql_tab,
+                        diagnostics=summary_diagnostics)
                         if valid and not dimension_warning else "",
                     "_cakupan_metrik_lengkap": cakupan_metrik_lengkap,
                     "_dimensi_data_tidak_tersedia": unavailable_dimensions,
                     "_hasil_agent": hasil_tab,
+                    "_summary_validation": summary_diagnostics,
                     "_query_valid": bool(valid and not dimension_warning),
                 }
                 if lapor:
@@ -7286,6 +7554,9 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             fanout_tabs = await asyncio.gather(*[
                 jalankan_tab(i, domain) for i, domain in enumerate(rencana_fanout)
             ])
+            from app.services.vanna_context import merge_projected_source_choices
+            for tab in fanout_tabs:
+                merge_projected_source_choices(request_spec,tab.get('request_context'),tab['id'])
             verifier_trace = {
                 t["id"]: _jejak_verifier_aman(t["_hasil_agent"])
                 for t in fanout_tabs
@@ -7319,6 +7590,9 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 t["_hasil_agent"].get("status") == "PARTIAL"
                 and not t.get("_cakupan_metrik_lengkap")
                 for t in tabs_with_data)
+            from app.services.query_failure import failure as make_failure
+            partial_failure=make_failure('partial_result','fanout','vanna',sql_executed=True,
+                parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')} for t in fanout_tabs if not t['_query_valid']]) if parsial else None
             fanout_ms = int((time.monotonic() - mulai) * 1000)
             ringkasan = _bersihkan_emoji_teks(
                 susun_ringkasan_eksekutif_multi(tabs_with_data, question))
@@ -7338,7 +7612,8 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                for t in fanout_tabs),
             }
             response = {
-                "source": "vanna", "confidence": "C" if parsial else "B",
+                'failure':partial_failure,
+                "source": "vanna", "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
                 "sql": tab_default["sql"], "params": [],
                 "columns": tab_default["columns"], "rows": tab_default["rows"],
                 "row_count": tab_default["row_count"],
@@ -7380,6 +7655,8 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                 "tabs_sql": {t["id"]: t["sql"] for t in tabs_with_data},
                                 "request_context": request_spec,
                                 "tab_request_context": {t["id"]: t["request_context"] for t in fanout_tabs},
+                                "answer_checks_enabled": settings.vanna_answer_checks_enabled,
+                                "tab_summary_validation": {t['id']: t['_summary_validation'] for t in fanout_tabs},
                                 "tab_kb_source": {t["id"]: t["_hasil_agent"].get("kb_source") for t in fanout_tabs},
                                 "tab_kb_ids": {t["id"]: t["_hasil_agent"].get("kb_ids") or [] for t in fanout_tabs},
                                 "verifier_trace": verifier_trace,
@@ -7390,7 +7667,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                     t["id"]: _waktu_tahap_audit_aman(t["_hasil_agent"])
                                     for t in fanout_tabs
                                 },
-                                "tab_failures": tab_failures},
+                                "tab_failures": tab_failures,'failure':partial_failure},
                 generated_sql=sql, execution_time_ms=durasi_ms,
                 status="error" if parsial else "success",
                 error_message=("Hasil parsial: sebagian tab tidak memiliki hasil tervalidasi."
@@ -7405,14 +7682,16 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             async with VANNA_SEMAPHORE:
                 queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
                 hasil = await agent_module.jalankan_satu(
-                    cfg_pool, _prompt_vanna_dengan_riwayat(intent_question, history),
+                    cfg_pool, (question if native_store is not None else _prompt_vanna_dengan_riwayat(intent_question, history)),
                     0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
                     principal=principal, kb_forbidden=kb_forbidden,
                     intent_question=intent_question,
                     kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
+                    answer_checks_enabled=settings.vanna_answer_checks_enabled,
                     previous_result=prior_result, current_question=question,
                     runtime_kb=runtime_kb,
                     request_spec=request_spec,
+                    **_native_agent_arguments(native_store),
                     # Presenter menghitung komparasi dari baris kedua tahun.
                     # Tidak perlu round-trip provider untuk narasi angka yang sama.
                     skip_final_after_verified_sql=bool(
@@ -7442,8 +7721,9 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             gate = str(last_rejection.get("gate") or "intent")
             reason = str(last_rejection.get("reason") or
                          "tidak ada SQL final yang lolos verifier")
-            raise SqlGuardError(
-                f"verifier menolak (gate {gate}): {reason}")
+            error=SqlGuardError(f"verifier menolak (gate {gate}): {reason}")
+            error.verification_failure={key:last_rejection.get(key) for key in ('gate','reason','explain','failure')}
+            raise error
         if status not in {"OK", "PARTIAL"}:
             raise RuntimeError(f"Agent Vanna tidak menghasilkan jawaban: {status}")
         parsial = status == "PARTIAL"
@@ -7463,7 +7743,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             explanation_context=diagnosis_context if valid_diagnosis else prior_result
             args = ExplainPreviousResultArgs(tab_ids=explanation["tab_ids"],
                                              explanation=explanation["message"])
-            if not asks_to_explain_result(question, prior_result) or explanation_error(explanation_context, args):
+            if (settings.vanna_answer_checks_enabled and not asks_to_explain_result(question, prior_result)) or explanation_error(explanation_context, args,answer_checks_enabled=settings.vanna_answer_checks_enabled):
                 raise VannaOutputError("Penjelasan hasil tidak sesuai bukti percakapan.")
             return await _simpan_percakapan_vanna_sdk(
                 core_pool, user, question, branch_code, conversation_id,
@@ -7482,7 +7762,7 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             return await _simpan_percakapan_vanna_sdk(
                 core_pool, user, question, branch_code, conversation_id,
                 kind, mulai, origin="vanna_tool", ai_config=ai_config, hasil=hasil,
-                clarification=hasil.get("conversation_response"), resolved_question=intent_question)
+                clarification=hasil.get("conversation_response"), resolved_question=intent_question, request_spec=request_spec)
         if prior_result and asks_to_explain_result(question,prior_result):
             raise VannaOutputError('Penjelasan hasil belum selesai. Hasil query diagnostik tidak boleh menggantikan jawaban penjelasan.')
         if (not sql or int(hasil.get("jumlah_lolos_verifier") or 0) < 1
@@ -7495,8 +7775,9 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         rows = [[_konversi_nilai(record.get(col)) for col in columns]
                 for record in records]
         row_count = int(hasil.get("sql_final_n_baris") or 0)
-        unavailable_dimensions = unavailable_result_dimensions(
+        unavailable_dimensions = (unavailable_result_dimensions(
             sql, intent_question, columns, records)
+            if settings.vanna_answer_checks_enabled else [])
         dimension_warning = (
             _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
             if unavailable_dimensions else None
@@ -7509,13 +7790,16 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             row_count = 0
             parsial = True
         truncated = row_count >= 500
+        summary_diagnostics = {}
         ringkasan = dimension_warning or _ringkasan_vanna_sdk_aman(
             intent_question, _bersihkan_emoji_teks(hasil.get("jawaban_teks") or ""),
-            rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec)
+            rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec,
+            sql=sql,
+            diagnostics=summary_diagnostics)
         durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
         response = {
             "source": "vanna",
-            "confidence": "C" if parsial else "B",
+            "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
             "sql": sql,
             "params": [],
             "columns": columns,
@@ -7568,6 +7852,8 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             "kb_source": hasil.get("kb_source"),
                             "kb_ids": hasil.get("kb_ids") or [],
                             "request_context": request_spec,
+                            "answer_checks_enabled": settings.vanna_answer_checks_enabled,
+                            "summary_validation": summary_diagnostics,
                             **({"result_quality": "dimension_data_unavailable",
                                 "dimensions": unavailable_dimensions}
                                if dimension_warning else {})},
@@ -7583,16 +7869,20 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         return response
     except Exception as exc:
         durasi_ms = int((time.monotonic() - mulai) * 1000)
+        if isinstance(hasil_agent,dict) and isinstance(hasil_agent.get('failure'),dict):
+            exc.failure_info=hasil_agent['failure']
+        exc.failure_evidence=_failure_evidence(exc,question)
+        if isinstance(hasil_agent,dict):
+            trace=_jejak_verifier_aman(hasil_agent)
+            exc.failure_evidence.update(verifier_trace=trace,
+                executed_queries=int(hasil_agent.get('jumlah_sql_dieksekusi') or 0))
         try:
-            await _simpan_konteks_gagal_vanna(core_pool,owned_id,question,request_spec,exc,user=user,branch_code=branch_code)
-        except Exception:
-            logger.exception('Vanna Agent: konteks permintaan gagal tidak tersimpan')
-        try:
-            await tulis_audit(
+            audit_id=await tulis_audit(
                 core_pool, user_id=user.get("user_id"), branch_code=branch_code,
                 prompt_text=question,
                 ai_json_filter={"category": ("generation_error" if isinstance(exc, VannaOutputError)
                                              else "data_query"), "mode": "vanna_sdk",
+                                'failure':exc.failure_evidence,
                                 **({'provider':ai_config.get('provider'),'model':ai_config.get('model')}
                                    if isinstance(ai_config,dict) else {}),
                                 **({'request_context':request_spec} if request_spec else {}),
@@ -7607,7 +7897,12 @@ async def jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                 **({"stage_timing": _waktu_tahap_audit_aman(hasil_agent)}
                                    if isinstance(hasil_agent, dict) else {})},
                 generated_sql=sql, execution_time_ms=durasi_ms,
-                status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}")
+                status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}",atomic_id=True)
+            exc.failure_evidence['audit_id']=audit_id
         except Exception:
             logger.exception("Vanna Agent: audit error tidak tersimpan")
+        try:
+            await _simpan_konteks_gagal_vanna(core_pool,owned_id,question,request_spec,exc,user=user,branch_code=branch_code)
+        except Exception:
+            logger.exception('Vanna Agent: konteks permintaan gagal tidak tersimpan')
         raise

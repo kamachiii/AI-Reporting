@@ -459,7 +459,7 @@ def test_native_sdk_ai_specific_clarification_no_sql(monkeypatch):
         return LlmResponse(tool_calls=[ToolCall(id="clarify", name="respond_to_conversation", arguments={
             "kind": "clarification", "clarification_question": "Terbaik berdasarkan jumlah pekerjaan atau pendapatan jasa?",
             "missing_information": "ukuran terbaik"})])
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "mekanik terbaik 2024", 0,
         {"tables": {}}, tenant_pool=object(), ai_config={"api_key": "fake", "model": "test"},
         allow_conversation=True))
@@ -482,7 +482,7 @@ def test_native_sdk_refusal_is_auditable_non_data_response(monkeypatch, reason):
         calls.append(req)
         return LlmResponse(tool_calls=[ToolCall(id="refuse", name="respond_to_conversation",
             arguments={"kind": "refusal", "refusal_reason": reason})])
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "permintaan di luar izin", 0,
         {"tables": {}}, tenant_pool=object(), ai_config={"api_key": "fake", "model": "test"},
         allow_conversation=True))
@@ -504,7 +504,7 @@ def test_native_sdk_rejects_guessed_metric_and_ai_then_clarifies(monkeypatch):
             return LlmResponse(tool_calls=[ToolCall(id="guess", name="run_sql", arguments={"sql":"SELECT COUNT(*) FROM srvt_wo"})])
         return LlmResponse(tool_calls=[ToolCall(id="clarify", name="respond_to_conversation", arguments={
             "kind":"clarification", "clarification_question":"Jumlah pekerjaan atau pendapatan jasa?", "missing_information":"ukuran terbaik"})])
-    monkeypatch.setattr(OpenAILlmService, "send_request", provider)
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "mekanik terbaik 2024", 0,
         {"tables":{}}, tenant_pool=object(), ai_config={"api_key":"fake", "model":"test"},
         allow_conversation=True, intent_question="mekanik terbaik 2024"))

@@ -1,6 +1,12 @@
 import { isKolomUang } from './smartInsights.js';
 import { isMonthColumn, isYearColumn, periodLabelForRow, periodHeader } from './periodLabels.js';
 
+function numericChartValue(value) {
+  if (value === null || value === undefined || typeof value === 'string' && value.trim() === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
 /** Deteksi apakah hasil data kueri cocok untuk ditampilkan sebagai grafik (0 token). */
 export function deteksiKecocokanGrafik(columns, rows, columnMetadata = {}) {
   if (!columns || !rows || rows.length === 0) return { cocok: false, shouldDefaultChart: false };
@@ -72,8 +78,7 @@ export function deteksiKecocokanGrafik(columns, rows, columnMetadata = {}) {
     const obj = { [categoryCol]: periodLabelForRow(columns, r, categoryIdx,columnMetadata) ?? String(catVal) };
     numericIndices.forEach((numIdx) => {
       const colName = columns[numIdx];
-      const val = Number(cells[numIdx]);
-      obj[colName] = Number.isNaN(val) ? 0 : val;
+      obj[colName] = numericChartValue(cells[numIdx]);
     });
     return obj;
   });
@@ -109,7 +114,7 @@ export function deteksiKecocokanGrafik(columns, rows, columnMetadata = {}) {
       for (const s of series) if (String(s.year)===String(cells[categoryIdx])) {
         const value=cells[columns.indexOf(s.metric)];
         if (item[s.key]!==undefined) return {cocok:false,shouldDefaultChart:false,reason:'Lebih dari satu kelompok memiliki label yang sama. Lihat tabel untuk seluruh dimensi.'};
-        item[s.key]=value===null?null:Number(value);
+        item[s.key]=numericChartValue(value);
       }
       grouped.set(label,item);
     }
