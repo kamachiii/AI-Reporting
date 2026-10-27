@@ -1,10 +1,11 @@
 import asyncio
-import asyncpg
 import os
 import re
-import bcrypt
 import subprocess
 from datetime import datetime
+
+import asyncpg
+import bcrypt
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -83,6 +84,54 @@ def _rotate_backups(backup_dir: str, max_keep: int = 3) -> None:
                 print(f"[WARN] Gagal rotasi backup {old_backup}: {e_del}")
 
 
+def _allow_migration_without_backup() -> bool:
+    return os.getenv("ALLOW_DB_MIGRATION_WITHOUT_BACKUP", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
+def _allow_backup_rotation() -> bool:
+    return os.getenv("ROTATE_DB_BACKUPS", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
+def _enforce_backup_policy(backup_succeeded: bool, backup_dir: str) -> None:
+    if backup_succeeded:
+        if _allow_backup_rotation():
+            _rotate_backups(backup_dir, max_keep=3)
+    elif _allow_migration_without_backup():
+        print("[WARN] Melanjutkan tanpa backup karena opt-out eksplisit; gunakan hanya DB disposable.")
+    else:
+        raise RuntimeError(
+            "Backup database gagal; migrasi dibatalkan. Untuk database disposable saja, "
+            "set ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true."
+        )
+
+
+def _bootstrap_passwords() -> tuple[str, str]:
+    admin_password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
+    user_password = os.getenv("BOOTSTRAP_USER_PASSWORD", "")
+    missing = [
+        name for name, value in (
+            ("BOOTSTRAP_ADMIN_PASSWORD", admin_password),
+            ("BOOTSTRAP_USER_PASSWORD", user_password),
+        ) if not value
+    ]
+    if missing:
+        raise RuntimeError(
+            "Users table is empty. Set explicit bootstrap password(s): "
+            + ", ".join(missing)
+        )
+    if min(len(admin_password), len(user_password)) < 16:
+        raise RuntimeError("Bootstrap passwords must each be at least 16 characters")
+    if max(len(admin_password.encode("utf-8")), len(user_password.encode("utf-8"))) > 72:
+        raise RuntimeError("Bootstrap passwords must not exceed 72 UTF-8 bytes")
+    if admin_password == user_password:
+        raise RuntimeError("Bootstrap admin and user passwords must be different")
+    return admin_password, user_password
+
+
 async def init_db():
     dsn = f"postgresql://{os.getenv('CORE_DB_USER')}:{os.getenv('CORE_DB_PASSWORD')}@{os.getenv('CORE_DB_HOST')}:{os.getenv('CORE_DB_PORT')}/{os.getenv('CORE_DB_NAME')}"
 
@@ -98,19 +147,22 @@ async def init_db():
         "docker", "exec", "dms_pg", "pg_dump",
         "-U", os.getenv('CORE_DB_USER', 'postgres'), "-d", db_name,
     ]
+    backup_succeeded = False
     try:
-        dump = subprocess.run(dump_cmd, capture_output=True, text=True, timeout=120, env=env)
+        dump = subprocess.run(
+            dump_cmd, capture_output=True, text=True, timeout=120, env=env, check=False
+        )
         if dump.returncode == 0 and dump.stdout.strip():
             with open(dump_path, "w", encoding="utf-8") as f:
                 f.write(dump.stdout)
+            backup_succeeded = True
             print(f"[BACKUP] Backup tersimpan: {dump_path} ({len(dump.stdout)//1024} KB)")
         else:
-            print(f"[WARN] Backup gagal (rc={dump.returncode}): {dump.stderr[:120]}")
-            print("   DILANJUTKAN TANPA BACKUP — periksa sebelum melanjutkan.")
+            print(f"[WARN] Backup gagal (rc={dump.returncode}).")
     except FileNotFoundError:
-        print("[WARN] docker/pg_dump tidak tersedia — backup dilewati (mode dev murni?).")
-    finally:
-        _rotate_backups(backup_dir, max_keep=3)
+        print("[WARN] Docker CLI tidak tersedia untuk membuat backup.")
+
+    _enforce_backup_policy(backup_succeeded, backup_dir)
 
     conn = await asyncpg.connect(dsn)
     try:
@@ -163,6 +215,7 @@ async def init_db():
         # 3. Cek apakah users sudah ada
         count = await conn.fetchval("SELECT COUNT(*) FROM users")
         if count == 0:
+            admin_password, user_password = _bootstrap_passwords()
             print("[INFO] Seeding initial data...")
 
             await conn.execute("""
@@ -179,7 +232,7 @@ async def init_db():
                 ON CONFLICT (code) DO NOTHING
             """, "SBY_02", "Surabaya", "CMP_01")
 
-            admin_hash = bcrypt.hashpw("admin123".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            admin_hash = bcrypt.hashpw(admin_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
             admin_id = await conn.fetchval("""
                 INSERT INTO users (username, password_hash, email, role) VALUES ($1, $2, $3, $4)
                 ON CONFLICT (username) DO NOTHING
@@ -188,7 +241,7 @@ async def init_db():
             if admin_id is None:
                 admin_id = await conn.fetchval("SELECT id FROM users WHERE username = $1", "admin")
 
-            user_hash = bcrypt.hashpw("user123".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            user_hash = bcrypt.hashpw(user_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
             user_id = await conn.fetchval("""
                 INSERT INTO users (username, password_hash, email, role) VALUES ($1, $2, $3, $4)
                 ON CONFLICT (username) DO NOTHING
@@ -204,7 +257,7 @@ async def init_db():
                 ON CONFLICT (user_id, branches_code) DO NOTHING
             """, user_id, "JKT_01")
 
-            print("[OK] Seeding complete! Users: admin/admin123, user_jkt/user123")
+            print("[OK] Seeding complete! Users: admin, user_jkt")
         else:
             print("[OK] Database already seeded. Skipping.")
     finally:

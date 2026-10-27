@@ -44,3 +44,8 @@ backend/output/
 .playwright-cli/
 frontend/.playwright-cli/
 .claude/
+# Local editor/browser agent state (local captures and caches; keep out of commits)
+.antigravitycli/
+.playwright-mcp/
+.pytest_cache/
+.ruff_cache/

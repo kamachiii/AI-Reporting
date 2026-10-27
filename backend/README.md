@@ -1,0 +1,46 @@
+# DMS AI backend
+
+Backend service for the DMS AI report platform. This page is the backend entry point; use it with the repository-level documentation rather than as a replacement for it.
+
+## Map
+
+- `app/main.py` — FastAPI application and lifespan.
+- `app/core/` — configuration, core PostgreSQL/Redis connections, security.
+- `app/routers/` — API routes; admin endpoints are grouped under `app/routers/admin/`.
+- `app/services/` — chat pipeline, query planning/verification, tenant pools, KB, exports, metrics, and database adapters.
+- `sql/1_SCHEMA_BASE.sql` — base schema.
+- `sql/migrations/` — incremental migrations and manual rollback references.
+- `tests/` and `tests/fixtures/` — backend tests and test data.
+- `scripts/` — fixture, diagnostic, provisioning, and demo verification tools; see [`scripts/README.md`](scripts/README.md).
+- `poc_vanna/` — older proof-of-concept material; do not assume it matches the active API.
+
+Related project material is in [`../docs/`](../docs/), the React/Vite application is in [`../frontend/`](../frontend/), and repository-level launchers are in [`../scripts/`](../scripts/).
+
+## Local setup and checks
+
+1. Use the backend virtual environment and review `.env.example` for required local settings. Keep `.env` private; do not paste its values into logs, reports, or commits.
+2. Start only the intended local PostgreSQL and Redis services. The API startup needs core PostgreSQL and attempts Redis connectivity; tenant database connections are configured separately.
+3. Safe default backend test command on Windows, from this directory:
+
+   ```powershell
+   .venv\Scripts\python.exe -m pytest -q -m "not integration"
+   ```
+
+   Inspect integration tests before running them with live services. Some invoke `init_db()`, write core rows, or contact a tenant database.
+4. Frontend checks from this directory:
+
+   ```powershell
+   npm --prefix ..\frontend test
+   npm --prefix ..\frontend run lint
+   npm --prefix ..\frontend run build
+   ```
+
+A successful root/OpenAPI smoke test verifies API startup and routing only. It does not prove that tenant sources, AI providers, or every database engine are ready.
+
+## Database safety
+
+`init_db.py` is a mutating bootstrap/migration command, not a status check. It now aborts when the Docker-based backup fails unless `ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true` is explicitly set; that bypass is only for disposable databases. Backup rotation is disabled by default; set `ROTATE_DB_BACKUPS=true` only when deleting backups beyond the latest three is acceptable. The runner can apply schema/migrations and seed accounts when the users table is empty.
+
+Empty-database seeding requires distinct `BOOTSTRAP_ADMIN_PASSWORD` and `BOOTSTRAP_USER_PASSWORD` values, each at least 16 characters and no more than 72 UTF-8 bytes. Do not use source-code defaults or print these values. Store them only in a protected local secret store or environment; remove them after bootstrap if no longer needed. Apply and re-apply migrations only against a disposable database unless the user explicitly authorizes a confirmed target.
+
+The migration runner skips `*_rollback.sql` files and tracks migrations by filename. See [`sql/migrations/README.md`](sql/migrations/README.md) for ordering, prerequisites, and the historical migration-record discrepancy observed during the 2026-10-27 audit. Re-check live state before relying on that dated note.
