@@ -2,19 +2,22 @@
 
 Menghasilkan file spreadsheet profesional berbasis openpyxl yang dilengkapi:
 1. Header metadata eksekutif (Judul, Pertanyaan, Cabang, Tanggal Cetak).
-2. Tabel data dengan format akuntansi Indonesia (Rupiah Rp #,##0, pemisah ribuan).
+2. Tabel data dengan format akuntansi Indonesia dan pecahan sumber yang utuh.
 3. Grafik Native Excel Asli (BarChart / LineChart) yang disematkan langsung di samping tabel,
    sesuai dengan pola spesifikasi '20260327 - Design Dashboard.xlsx'.
 """
 import io
 import re
-from datetime import date, datetime, time
-from decimal import Decimal
+import math
+import textwrap
+from datetime import date, datetime, time, timezone, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 import openpyxl
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.data_source import AxDataSource, StrRef
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -116,26 +119,48 @@ def _is_time_series_column(col_name: str) -> bool:
 
 
 def _parse_numeric(val: Any) -> tuple[bool, Optional[float]]:
-    """Konversi nilai mentah atau string berformat ke float."""
-    if val is None:
+    """Only Excel-safe numeric values; canonical API decimal text takes priority."""
+    if val is None or isinstance(val,bool):
         return False, None
     if isinstance(val, (int, float, Decimal)):
-        return True, float(val)
-    if isinstance(val, str):
+        clean=str(val)
+    elif isinstance(val, str):
         # Bersihkan format Rp dan titik/koma ribuan
-        clean = val.replace('Rp', '').replace('rp', '').replace(' ', '')
-        # Jika format Indonesia: 14.563.500 atau 14.563.500,00
-        if re.match(r'^-?\d{1,3}(\.\d{3})+(,\d+)?$', clean):
+        explicit_currency=bool(re.match(r'^\s*-?\s*rp',val,re.I))
+        clean = re.sub(r'^\s*(-?)\s*rp\s*',r'\1',val,flags=re.I).replace(' ', '')
+        # A single dot in canonical database text is decimal, not thousands.
+        # Locale input is explicit via Rp, comma, or multiple grouping dots.
+        if (re.fullmatch(r'-?\d{1,3}(?:\.\d{3})+(?:,\d+)?',clean)
+                and (explicit_currency or ',' in clean or clean.count('.')>1)):
             clean = clean.replace('.', '').replace(',', '.')
-        elif re.match(r'^-?\d+(\.\d+)?$', clean):
+        elif re.fullmatch(r'-?\d+,\d+',clean):
+            clean=clean.replace(',','.')
+        elif re.fullmatch(r'-?\d+(?:\.\d+)?',clean):
+            if re.fullmatch(r'-?0\d+',clean):return False,None
             pass
         else:
             return False, None
-        try:
-            return True, float(clean)
-        except ValueError:
-            return False, None
-    return False, None
+    else:return False,None
+    try:
+        number=Decimal(clean)
+        if not number.is_finite():return False,None
+        digits=''.join(str(d) for d in number.as_tuple().digits).rstrip('0')
+        if len(digits)>15:return False,None
+        converted=float(number)
+        if not math.isfinite(converted) or Decimal(str(converted))!=number:return False,None
+        return True,converted
+    except (ValueError,TypeError,InvalidOperation,OverflowError):
+        return False,None
+
+
+def _numeric_cell_format(value: float, currency: bool) -> str:
+    places=max(0,-Decimal(str(value)).normalize().as_tuple().exponent)
+    # Very small representable values need scientific notation instead of a
+    # long fixed format that Excel would round visibly to zero.
+    pattern=('0.##############E+00' if places>20 else
+             '#,##0'+('.'+'#'*places if places else ''))
+    if not currency:return pattern
+    return '_("Rp "* #,##0_);_("Rp "* (#,##0);_("Rp "* "-"_);_(@_)'.replace('#,##0',pattern)
 
 
 def _parse_date_or_time(val: Any) -> tuple[bool, Any, Optional[str]]:
@@ -240,6 +265,33 @@ def _sel_teks_aman(nilai: str, batas: int = 500) -> str:
     return nilai
 
 
+def _fit_report_headers(ws, column_count):
+    """Wrap metadata in its own area; data still starts at row 5 unchanged."""
+    end = max(4, column_count)
+    width = sum(ws.column_dimensions[get_column_letter(i)].width for i in range(1, end + 1))
+    # Narrow reports still need room for a complete question and provenance.
+    # Only header cells are merged; extra columns are not result dimensions.
+    while width < 96 and end < 8:
+        end += 1
+        width += ws.column_dimensions[get_column_letter(end)].width
+    for row, line_height, chars_per_width in ((1, 20, 0.85), (2, 13.5, 1.18),
+                                               (3, 12.5, 1.28), (4, 12.5, 1.28)):
+        cell = ws.cell(row, 1)
+        if cell.value is None:
+            continue
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=end)
+        cell.alignment = Alignment(wrap_text=True, vertical='top')
+        # Column-width units use the default font's digit width. Smaller
+        # 9/10 pt metadata fonts fit more characters than those units suggest.
+        # Calibrated against rendered long/short headers, with a small margin.
+        chars = max(20, int(width * chars_per_width))
+        lines = sum(max(1, len(textwrap.wrap(line, chars, replace_whitespace=False)))
+                    for line in str(cell.value).splitlines())
+        # Excel's maximum row height is 409.5 pt. The full text remains in the
+        # cell for historical metadata longer than today's 2000-character input.
+        ws.row_dimensions[row].height = min(409.5, max(line_height + 6, lines * line_height + 6))
+
+
 def _populate_worksheet(
     ws,
     title: str,
@@ -249,6 +301,10 @@ def _populate_worksheet(
     rows: list[Any],
     columns: list[str],
     column_metadata: Optional[dict] = None,
+    report_notice: Optional[str] = None,
+    result_origin: Optional[str] = None,
+    report_context: Optional[str] = None,
+    report_scope: Optional[str] = None,
 ) -> None:
     """Isi satu worksheet Excel dengan header eksekutif, tabel berformat akuntansi, dan chart native."""
     ws.views.sheetView[0].showGridLines = True
@@ -257,12 +313,16 @@ def _populate_worksheet(
     ws['A1'] = title
     ws['A1'].font = Font(name="Segoe UI", size=14, bold=True, color="1E3A8A")
 
-    ws['A2'] = _sel_teks_aman(f"Kueri: {question}")
+    context_text=(f'\nKonteks laporan: {report_context}' if isinstance(report_context,str)
+                  and report_context.strip() and report_context.strip()!=question.strip() else '')
+    scope_text=f'\nCakupan form tersimpan: {report_scope}' if report_scope else ''
+    ws['A2'] = _sel_teks_aman(f"Kueri: {question}{context_text}{scope_text}", batas=32767)
     ws['A2'].font = Font(name="Segoe UI", size=10, italic=True, color="475569")
 
     kategori_text = f" · Kategori: {tab_name}" if tab_name else ""
-    tgl_cetak = datetime.now().strftime("%d %B %Y, %H:%M WIB")
-    ws['A3'] = _sel_teks_aman(f"Cabang: {branch_code}{kategori_text} · Dicetak: {tgl_cetak}")
+    tgl_cetak = datetime.now(timezone(timedelta(hours=7))).strftime("%d %B %Y, %H:%M WIB")
+    origin_text = f' · {result_origin}' if result_origin else ''
+    ws['A3'] = _sel_teks_aman(f"Cabang: {branch_code}{kategori_text}{origin_text} · Dicetak: {tgl_cetak}", batas=32767)
     ws['A3'].font = Font(name="Segoe UI", size=9, color="64748B")
 
     # Batasi bila kolom kosong
@@ -284,8 +344,14 @@ def _populate_worksheet(
     rows = normalized_rows
 
     start_row = 5
+    if report_notice:
+        ws['A4']=_sel_teks_aman(report_notice, batas=32767)
+        ws['A4'].font=Font(name='Segoe UI',size=9,color='92400E')
+        ws['A4'].alignment=Alignment(wrap_text=True,vertical='center')
+        ws.row_dimensions[4].height=42
     if not columns:
         ws.cell(row=start_row, column=1, value="(Tidak ada data)")
+        _fit_report_headers(ws, 0)
         return
 
     # 2. Styling Palet
@@ -301,9 +367,6 @@ def _populate_worksheet(
         bottom=Side(style='thin', color='CBD5E1')
     )
 
-    currency_fmt = '_("Rp "* #,##0_);_("Rp "* (#,##0);_("Rp "* "-"_);_(@_)'
-    integer_fmt = '#,##0'
-
     # 3. Tulis Header Tabel
     for col_idx, col_name in enumerate(columns, 1):
         label=(column_metadata or {}).get(col_name,{}).get('label') or _column_label(col_name)
@@ -316,6 +379,7 @@ def _populate_worksheet(
 
     # 4. Tulis Baris Data
     numeric_cols: dict[int, bool] = {}  # col_idx -> is_currency
+    precision_text_metric=False
     category_col_idx: Optional[int] = None
     def calendar_unit(name):
         unit=(column_metadata or {}).get(name,{}).get('period_unit')
@@ -337,8 +401,16 @@ def _populate_worksheet(
             continue
         is_curr = kind=='money' if kind else _is_currency_column(c_name)
         # Cek apakah dominan numerik
-        num_count = sum(1 for r in rows if _parse_numeric(r.get(c_name))[0])
-        if num_count >= max(1, len(rows) * 0.7):
+        parsed_values=[_parse_numeric(r.get(c_name)) for r in rows]
+        num_count=sum(item[0] for item in parsed_values)
+        observed_count=sum(r.get(c_name) is not None for r in rows)
+        metric=kind in {'money','quantity'} or is_curr or any(re.search(p,c_name,re.I) for p in QUANTITY_PATTERNS)
+        if metric and any(r.get(c_name) is not None and not isinstance(r.get(c_name),bool) and not parsed[0]
+                          for r,parsed in zip(rows,parsed_values)):
+            precision_text_metric=True
+        # NULL is missing evidence, not a non-numeric competing value. A sparse
+        # metric must keep its real zeros/numbers as numeric Excel cells.
+        if num_count >= max(1, observed_count * 0.7):
             numeric_cols[c_idx] = is_curr
         elif category_col_idx is None:
             category_col_idx = c_idx
@@ -374,16 +446,18 @@ def _populate_worksheet(
             elif is_num and c_idx in numeric_cols:
                 cell.value = num_val
                 cell.alignment = Alignment(horizontal="right", vertical="center")
-                if numeric_cols[c_idx]:
-                    cell.number_format = currency_fmt
-                else:
-                    cell.number_format = integer_fmt
+                cell.number_format = _numeric_cell_format(num_val,numeric_cols[c_idx])
+            elif isinstance(raw_val,bool):
+                cell.value=raw_val
+                cell.alignment=Alignment(horizontal='center',vertical='center')
             elif is_dt:
                 cell.value = dt_val
                 cell.number_format = dt_fmt
                 cell.alignment = Alignment(horizontal="center", vertical="center")
             else:
-                cell.value = _sel_teks_aman(str(raw_val)) if raw_val is not None else "-"
+                cell.value = _sel_teks_aman(str(raw_val)) if raw_val is not None else None
+                if raw_val is None:
+                    cell.comment = Comment('Nilai NULL dari hasil sumber; bukan transaksi bernilai nol.', 'DMS AI Platform')
                 cell.alignment = Alignment(
                     horizontal="center" if c_idx == category_col_idx and len(str(raw_val)) <= 6 else "left",
                     vertical="center"
@@ -396,7 +470,13 @@ def _populate_worksheet(
         col_letter = get_column_letter(col[0].column)
         ws.column_dimensions[col_letter].width = max(max_len + 4, 13)
 
+    _fit_report_headers(ws, len(columns))
+
     # 5. Native Excel Chart Generation (Bila data memenuhi syarat)
+    if report_notice:return
+    if precision_text_metric:
+        ws.cell(row=start_row+len(rows)+3,column=1,value='Grafik otomatis tidak dibuat karena ada nilai metrik yang disimpan sebagai teks untuk menjaga presisi atau bentuk data. Seluruh nilai tetap tersedia pada tabel.')
+        return
     calendar_columns={c for c in columns if c.strip().casefold() in YEAR_COLUMNS | MONTH_COLUMNS
                       or (column_metadata or {}).get(c,{}).get('period_unit')}
     categorical=[i for i,c in enumerate(columns) if i+1 not in numeric_cols and c not in calendar_columns]
@@ -476,6 +556,10 @@ def generate_excel_report(
     columns: Optional[list[str]] = None,
     tabs: Optional[list[dict[str, Any]]] = None,
     column_metadata: Optional[dict] = None,
+    report_notice: Optional[str] = None,
+    result_origin: Optional[str] = None,
+    report_context: Optional[str] = None,
+    report_scope: Optional[str] = None,
 ) -> bytes:
     """Buat file spreadsheet Excel .xlsx dengan tabel berformat dan grafik native.
 
@@ -526,6 +610,10 @@ def generate_excel_report(
                 rows=t_rows,
                 columns=t_cols,
                 column_metadata=tab.get('column_metadata'),
+                report_notice=tab.get('report_notice') or report_notice,
+                result_origin=result_origin,
+                report_context=tab.get('report_context') or report_context,
+                report_scope=tab['report_scope'] if 'report_scope' in tab else report_scope,
             )
     else:
         ws = wb.active
@@ -539,6 +627,10 @@ def generate_excel_report(
             rows=rows or [],
             columns=columns or [],
             column_metadata=column_metadata,
+            report_notice=report_notice,
+            result_origin=result_origin,
+            report_context=report_context,
+            report_scope=report_scope,
         )
 
     bio = io.BytesIO()

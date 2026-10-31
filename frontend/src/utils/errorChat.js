@@ -19,7 +19,7 @@ export function failureChat(error) {
 }
 
 export function failureHeading(failure) {
-  return ({access_denied:'Akses Data Ditolak',query_cost_exceeded:'Estimasi Beban Melebihi Batas',
+  return ({token_quota_exhausted:'Kuota Token Cabang Habis',access_denied:'Akses Data Ditolak',query_cost_exceeded:'Estimasi Beban Melebihi Batas',
     query_rows_estimate_exceeded:'Estimasi Baris Melebihi Batas',query_timeout:'Waktu Eksekusi Query Habis',
     sql_invalid:'Query AI Tidak Valid',sql_parser_unsupported:'Bentuk Query Belum Didukung Pemeriksa',
     preflight_unavailable:'Pemeriksaan Awal Belum Tersedia',provider_failure:'Layanan AI Bermasalah',

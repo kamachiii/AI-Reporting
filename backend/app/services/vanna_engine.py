@@ -6,6 +6,8 @@ Menggunakan:
 3. SQL hasil AI diverifikasi dan dieksekusi baca-saja melalui pool tenant.
 4. Hemat token: Tanpa panggilan presenter kedua, tanpa 'saran pertanyaan lanjutan'.
 """
+from app.services.database_source import current_dialect, source_for_chat, current_tenant_row, validate_snapshot, current_source, source_fingerprint, tenant_dialect, source_metadata
+from app.services.database_adapters import set_query_timeout
 import asyncio
 import importlib.util
 import json
@@ -148,6 +150,7 @@ class _ReplayMemoryMiss(Exception):
     """Replay memory tidak dapat dipakai (stale/MISS) — lanjut ke LLM/fanout."""
 
 
+@tenant_dialect
 async def _sc_berperan(core_pool, tenant, user):
     """Skema + KB terlarang untuk jalur vanna dengan batasan role (Fase C).
 
@@ -167,12 +170,21 @@ async def _sc_berperan(core_pool, tenant, user):
             sc_full = {}
     if not isinstance(sc_full, dict):
         sc_full = {}
+    try:validate_snapshot(tenant,sc_full)
+    except ValueError as error:raise SqlGuardError(str(error)) from error
+    sc_full={**sc_full,'db_engine':current_source().db_engine,
+             'database':current_source().db_name,'schemas':current_source().db_schemas,
+             '_source_identity':{'fingerprint':source_fingerprint(tenant),
+                 'db_engine':current_source().db_engine,'revision':tenant.get('source_revision',1)}}
     schema_tables = set((sc_full.get("tables") or {}).keys())
     from app.services.knowledge_base import access_policy_from_kb, KnowledgeBaseUnavailable
     policy = access_policy_from_kb(tenant.get('knowledge_base'))
     try:
         kb = await muat_kb_gabungan(core_pool, tenant.get("knowledge_base"),
-                                      schema_tables, branch_code=tenant.get('branch_code'))
+                                      schema_tables, branch_code=tenant.get('branch_code'),
+                                      source_identity=source_metadata(tenant))
+        if (kb.get('_kb_health') or {}).get('global_available') is False:
+            raise KnowledgeBaseUnavailable('Aturan KB global tidak dapat dimuat; permintaan data belum dikirim ke AI.')
         kb.update(policy)
         kb_forbidden = policy['tabel_dilarang']
     except KnowledgeBaseUnavailable:
@@ -378,6 +390,9 @@ async def _preflight_mekanik_terisi(
         return None
     sql = " UNION ALL ".join(clauses) + " LIMIT 1"
     params = [int(year)] if year else None
+    if current_source().db_engine!='postgresql':
+        from app.services.internal_sql import compile_internal_sql
+        sql,params=compile_internal_sql(sql,params or [],current_source())
     try:
         hasil = await _eksekusi_vanna_terverifikasi(
             pool_tenant, sql, schema, kb_forbidden, row_cap=1, params=params)
@@ -735,18 +750,7 @@ def ekstrak_sql(llm_output: str) -> str:
 
 
 def _konversi_nilai_vanna(v):
-    """Konversi nilai asyncpg agar tidak berformat notasi ilmiah (mis. 5.0E+5 -> 500000)."""
-    if isinstance(v, Decimal):
-        try:
-            if v == v.to_integral():
-                return int(v)
-            return float(v)
-        except Exception:
-            return float(v)
-    if isinstance(v, float):
-        if v.is_integer():
-            return int(v)
-        return v
+    """Preserve exact values on the platform and SDK result paths."""
     return _konversi_nilai(v)
 
 
@@ -1173,7 +1177,7 @@ def _boleh_repair(sql: str, tabel_wajib: list[str]):
     mengubah semantik LEFT/RIGHT/FULL JOIN).
     """
     try:
-        statements = [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
+        statements = [s for s in sqlglot.parse(sql, read=current_dialect()) if s is not None]
     except Exception:
         return None
     if len(statements) != 1:
@@ -1289,7 +1293,7 @@ def _coba_repair_filter(sql: str, kurang: list[tuple[str, str]]) -> str | None:
     # Verifikasi ulang: hasil repair wajib tetap satu SELECT valid DAN filternya
     # benar-benar terbaca oleh detektor yang sama.
     try:
-        ulang = [s for s in sqlglot.parse(hasil, read="postgres") if s is not None]
+        ulang = [s for s in sqlglot.parse(hasil, read=current_dialect()) if s is not None]
     except Exception:
         return None
     if len(ulang) != 1 or not isinstance(ulang[0], exp.Select):
@@ -1575,7 +1579,7 @@ def validasi_readonly_ast_vanna(sql: str) -> None:
     sql_clean = re.sub(r'--.*', '', sql).strip()
 
     try:
-        statements = [s for s in sqlglot.parse(sql_clean, read="postgres") if s is not None]
+        statements = [s for s in sqlglot.parse(sql_clean, read=current_dialect()) if s is not None]
     except Exception as e:
         # Fallback regex jika sqlglot parsing error karena dialek spesifik
         if not re.match(r"^\s*(select|with)\b", sql_clean, re.IGNORECASE):
@@ -1669,7 +1673,7 @@ async def eksekusi_subdomain_fanout(pool_tenant, domain_def: dict, sql_query: st
         logger.warning("fanout %s ditolak validasi: %s", domain_def["id"], e)
         return _baris_gagal(domain_def, sql_query, str(e))
     async with pool_tenant.acquire() as conn:
-        await conn.execute("SET statement_timeout = '15000'")
+        await set_query_timeout(conn,15000,local=False)
         try:
             records = await conn.fetch(sql_query)
             hidden_cols = {"total_transaksi_tahun", "total_omzet_tahun"}
@@ -4839,7 +4843,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                  pesan="Memahami pertanyaan…")
 
     try:
-        tenant = await resolve_tenant(core_pool, branch_code)
+        tenant = current_tenant_row() or await resolve_tenant(core_pool, branch_code)
         tenant_id = tenant.get("tenant_id") or tenant.get("id")
 
         # K2: validasi kepemilikan sesi SEKALI di sini; seluruh helper
@@ -4900,17 +4904,18 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 core_pool, conversation_id, question, user_id, branch_code, t0, ai_config=ai_config
             )
 
-        # 0.0.1. Mode Peta Database Otomatis (Menampilkan ~2.387 tabel ERP terkelompokkan secara instan)
+        # Describe only the active source's effective, permitted schema.
         if is_schema_map_question(question):
-            pool_tenant = await tenant_pool_manager.get_pool(tenant)
-            db_map = await dapatkan_peta_database_tenant(pool_tenant, db_name=tenant.get("db_name", "Otobitz Cloud"))
+            schema_map,map_forbidden,_,_,_=await _sc_berperan(core_pool,tenant,user)
+            schema_map,_=_siapkan_skema_efektif(schema_map,map_forbidden,[],[])
+            db_map = await dapatkan_peta_database_tenant(None,db_name=tenant.get('db_name','Database'),schema_config=schema_map)
             durasi_ms = int((time.monotonic() - t0) * 1000)
             total_fmt = f"{db_map['total_tables']:,}".replace(",", ".")
             peta_text = (
                 f"Database operasional cabang Anda terhubung ke database **{db_map['db_name']}** "
                 f"dengan total **{total_fmt} tabel/views** yang dikelompokkan secara otomatis berdasarkan konvensi modul ERP:\n\n"
                 f"{db_map['markdown']}\n\n"
-                "Seluruh modul di atas siap Anda analisis secara interaktif. Anda dapat meminta analisis penjualan, servis, suku cadang, atau profil pelanggan."
+                "Peta ini mencakup objek dalam skema efektif yang diizinkan. Ketersediaan metrik bergantung pada kolom, relasi, dan definisi KB sumber aktif."
             )
             response = {
                 "source": "conversational",
@@ -5624,7 +5629,7 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                            for r in (h.get("rows") or [])]
                     return cols, rws, bool(h.get("truncated", False))
                 async with pool_tenant.acquire() as conn:
-                    await conn.execute("SET statement_timeout = '15000'")
+                    await set_query_timeout(conn,15000,local=False)
                     validasi_readonly_ast_vanna(sql_eks)
                     recs = await conn.fetch(sql_eks)
                     cols = [k for k in recs[0].keys()] if recs else []
@@ -5988,7 +5993,7 @@ def _fanout_analitik_3s(question: str) -> list[dict] | None:
     ]
 
 
-def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
+def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = None) -> list[dict] | None:
     """Pecah permintaan eksplisit lintas-domain sebelum Agent menulis SQL.
 
     Setiap domain tetap dikerjakan Agent Vanna terpisah dan melewati verifier
@@ -5996,6 +6001,13 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
     menggabungkan fakta operasional yang tidak berelasi langsung.
     """
     question = normalize_requested_grain(question)
+    time_grain = next((unit for pattern, unit in (
+        (r'\b(?:per|tiap|setiap)\s+hari\b|\bharian\b', 'hari'),
+        (r'\b(?:per|tiap|setiap)\s+bulan\b|\bbulanan\b', 'bulan'),
+        (r'\b(?:per|tiap|setiap)\s+tahun\b|\btahunan\b', 'tahun'),
+    ) if re.search(pattern, question, re.I)), None)
+    combined_total = not time_grain and bool(re.search(
+        r'\btotal\s+gabungan\b|\bsatu\s+total\s+(?:untuk|dari|kedua|semua)\b|\bgabungkan\s+(?:kedua|semua)\s+tahun\b', question, re.I))
     from app.services.request_semantics import customer_purchase, domain_specs, domain_signal_text
     if customer_purchase(question) and set(domain_specs(question)) <= {'pembelian', 'penjualan'}:
         # Customer is a dimension of sales, not a separate fact domain.
@@ -6020,13 +6032,9 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
     q_lower = (question or "").lower()
     temporal_rule_global = _ekstrak_temporal_dari_pertanyaan(question)
     tahun_global = set(re.findall(r"\b20\d{2}\b", q_lower))
-    interval_servis = {
-        int(match.group(1))
-        for match in re.finditer(
-            r"\b(\d{1,3})\s*(?:\.?\s*000|k|ribu)\s*(?:km|kilometer)?\b",
-            q_lower,
-        )
-    }
+    from app.services.request_semantics import service_interval_selection
+    positive_intervals,excluded_intervals=service_interval_selection(question)
+    interval_servis={value//1000 for value in positive_intervals if value>=1000 and value%1000==0}
     perbandingan_multi_interval = len(interval_servis) > 1
     eksplisit_seluruh_periode = bool(re.search(
         r"\b(?:seluruh|sepanjang|semua)\s+(?:periode|waktu|historis)\b|\ball[ -]time\b",
@@ -6045,10 +6053,11 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
     # Grain waktu hanya menjadi syarat SQL jika pengguna menyebutkannya.
     rincian_bulanan = rincian_bulanan_eksplisit
     tahun_bersama = next(iter(tahun_global)) if len(tahun_global) == 1 else None
-    kilometer_20k = bool(re.search(
-        r"\b20\s*\.?\s*000\s*(?:km|kilometer)?\b|\b20\s*k\b", q_lower))
+    kilometer_20k = 20000 in positive_intervals
     domains = []
-    requested_domains = domain_specs(question)
+    from app.services.period_scope import normalize_context_periods,scope_ranges,scope_range_instruction
+    canonical_spec=normalize_context_periods(request_spec) if request_spec else {}
+    requested_domains = canonical_spec.get('domains') or domain_specs(question)
     for domain in info.get("domains", []):
         domain = dict(domain)
         requested_scope = domain.get("focus") or domain.get("title") or ""
@@ -6066,56 +6075,74 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
         scope_name={'sub_mobil':'penjualan','sub_pembelian':'pembelian',
                     'sub_servis':'servis','sub_part':'part','sub_sparepart':'part'}.get(domain.get('id'))
         scope_spec=requested_domains.get(scope_name,{})
-        if scope_spec.get('all_periods'):
+        domain_years=list(scope_spec.get('periods') or [])
+        date_intervals=scope_ranges(scope_spec)
+        date_bounds = date_intervals[0] if len(date_intervals)==1 else None
+        tab_combined_total = combined_total or bool(date_bounds and not time_grain)
+        if scope_spec.get('filters_text'):
+            user_scope=scope_spec['filters_text']
+            domain['user_scope']=user_scope
+        if len(date_intervals)>1:
+            tahun_domain=None
+            temporal_rule_domain=scope_range_instruction(scope_spec)
+            temporal_rule_domain+=('Sajikan satu total gabungan populasi rentang tanpa duplikasi karena irisan.' if tab_combined_total else
+                'Pertahankan setiap rentang sebagai kelompok periode tersendiri dengan label yang jelas.' if not time_grain else
+                'Pertahankan rincian per '+time_grain+' dan identitas rentang/periode yang dibandingkan.')
+        elif date_bounds:
+            tahun_domain = None
+            temporal_rule_domain = ('Tanggal sumber domain ini >= '+date_bounds['start']+
+                ' dan < '+date_bounds['end_exclusive']+'. Batas akhir eksklusif. '
+                'Jangan memperluas ke tahun penuh atau mengubah dasar tanggal. '+
+                ('Pertahankan rincian per '+time_grain+'.' if time_grain else 'Sajikan satu total untuk rentang ini kecuali ada dimensi lain yang diminta.'))
+        elif scope_spec.get('all_periods'):
             tahun_domain=None
             temporal_rule_domain=None
         elif len(scope_spec.get('periods',[]))==1:
             tahun_domain=scope_spec['periods'][0]
             temporal_rule_domain=_ekstrak_temporal_dari_pertanyaan('tahun '+tahun_domain)
+        elif len(domain_years)>1:
+            tahun_domain=None
+            grouping = ('satu total gabungan untuk seluruh tahun yang diminta'
+                        if tab_combined_total else 'rincian per '+time_grain+' dengan identitas tahun tetap jelas'
+                        if time_grain in {'hari', 'bulan'} else 'satu kelompok per tahun')
+            temporal_rule_domain=(
+                'Tahun yang diminta untuk domain ini: '+', '.join(domain_years)+'. '
+                'Pertahankan seluruh tahun tersebut, '+grouping+'. '
+                'Jangan menyempitkan ke tahun pertama/terakhir. '
+                'Filter tanggal sumber sesuai seluruh tahun yang diminta.'
+            )
         if domain.get("id") == "sub_servis" and perbandingan_multi_interval:
             # Hint servis umum menyertakan pengecualian 120K/220K khusus untuk
             # pertanyaan 20K. Jangan biarkan aturan itu membuang paket yang
             # memang diminta pengguna dalam perbandingan multi-interval.
-            domain["title"] = "Perbandingan Paket Servis Berkala"
+            domain["title"] = "Perbandingan Paket Servis Berkala" + (" per Bulan" if rincian_bulanan else "")
             if tahun_domain:
                 domain["title"] += f" ({tahun_domain})"
             labels_interval = [f"{nilai}.000 KM" for nilai in sorted(interval_servis)]
-            domain["_expected_columns"] = [
+            period_columns=(["bulan"] if tahun_domain else ["periode_bulan"]) if rincian_bulanan else []
+            domain["_expected_columns"] = period_columns + [
                 f"kunjungan_{nilai}k" for nilai in sorted(interval_servis)
             ]
-            domain["focus"] = (
-                "Bandingkan paket servis berkala " + " dan ".join(labels_interval)
-            )
+            domain["focus"] = "Bandingkan paket servis berkala " + " dan ".join(labels_interval)
             requested_scope = domain["focus"]
-            predikat_interval = {}
-            for nilai in sorted(interval_servis):
-                pola = [
-                    f"d.nama_tasklist ILIKE '% {nilai}.000%'",
-                    f"d.nama_tasklist ILIKE '{nilai}.000%'",
-                    f"d.nama_tasklist ILIKE '% {nilai}K%'",
-                    f"d.nama_tasklist ILIKE '{nilai}K%'",
-                    f"d.nama_tasklist ILIKE '%({nilai}K)%'",
-                ]
-                predikat_interval[nilai] = "(" + " OR ".join(pola) + ")"
-            metrik_interval = "; ".join(
-                f"COUNT(DISTINCT w.nomor) FILTER (WHERE {predikat_interval[nilai]}) "
-                f"AS kunjungan_{nilai}k"
-                for nilai in sorted(interval_servis)
-            )
-            seluruh_interval = " OR ".join(
-                predikat_interval[nilai] for nilai in sorted(interval_servis)
-            )
+            exclusions=", ".join(f"{n//1000}K" for n in sorted(excluded_intervals))
+            grouping=("Pertahankan rincian per bulan, bukan total seluruh periode. "
+                "Kelompokkan berdasarkan tanggal WO, sertakan tahun bila rentang melintasi tahun. "
+                if rincian_bulanan else "Pertahankan setiap dimensi yang diminta pada pertanyaan asli. ")
             domain["hint"] = (
-                "Buat satu SELECT agregat satu baris dari srvt_wo w JOIN "
-                "srvt_wodetail d ON d.nomor_wo = w.nomor. Masing-masing interval "
-                f"yang diminta wajib menjadi kolom tersendiri: {metrik_interval}. "
-                f"Pakai WHERE {seluruh_interval} dan "
-                "NOT COALESCE(w.batal, FALSE). Pola ILIKE di atas memakai batas "
-                "awal teks atau spasi agar pola 20K tidak cocok dengan 120K/220K. "
-                "Pertahankan semua interval yang diminta; jangan menerapkan "
-                "pengecualian interval 120K/220K pada kolom 20K dalam query "
-                "perbandingan ini. Terapkan periode pada tanggal WO yang dinyatakan "
-                "dalam cakupan tab ini."
+                "Gunakan srvt_wo w JOIN srvt_wodetail d ON d.nomor_wo = w.nomor. "
+                + grouping +
+                "Masing-masing interval yang diminta wajib menjadi kolom tersendiri: "
+                + ", ".join(domain["_expected_columns"]) + ". "
+                "Hitung COUNT(DISTINCT w.nomor) per interval melalui agregasi bersyarat native "
+                "dialek sumber aktif. Klasifikasi memakai d.nama_tasklist dengan batas angka, "
+                "bukan odometer. Paket 20K tidak cocok dengan 120K/220K. "
+                "Kecualikan WO batal dan terapkan periode pada w.tanggal. "
+                "Jangan mengganti grain atau menambah paket yang hanya disebut sebagai pengecualian. "
+                + (f"Paket pengecualian yang disebut pengguna: {exclusions}. " if exclusions else "")
+                + "Pertahankan interval yang positif diminta meskipun ada instruksi pembatasan "
+                "untuk interval lain. Jangan menghapus seluruh WO pembanding karena paket berbeda "
+                "pada detail lain kecuali pengguna meminta pengecualian pada tingkat WO."
             )
             hint = domain["hint"]
         elif domain.get("id") == "sub_servis" and kilometer_20k:
@@ -6199,13 +6226,13 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
                 )
                 hint = domain["hint"]
             elif rincian_bulanan_eksplisit:
-                domain["title"] = "Penjualan Mobil per Bulan (seluruh periode)"
+                domain["title"] = "Penjualan Mobil per Bulan"+('' if date_intervals else ' (seluruh periode)')
                 domain["_sql_contract"] = "sales_monthly"
                 domain["_expected_columns"] = [
                     "periode_bulan", "unit_terjual", "total_omzet"
                 ]
                 domain["hint"] = (
-                    "Laporan ini WAJIB merinci seluruh periode yang tersedia per bulan, "
+                    "Laporan ini WAJIB merinci "+('cakupan periode yang diminta' if date_intervals else 'seluruh periode yang tersedia')+" per bulan, "
                     "bukan satu total keseluruhan. Gunakan untt_penjualan p dan "
                     "DATE_TRUNC('month', p.tanggal)::date AS periode_bulan, "
                     "COUNT(*) AS unit_terjual, SUM(p.hjakhir) AS total_omzet; "
@@ -6273,19 +6300,32 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
             shape_question += "; per bulan"
         if tahun_domain and not re.search(rf"\b{re.escape(tahun_domain)}\b", shape_question):
             shape_question += f"; tahun {tahun_domain}"
+        if len(domain_years)>1 and not date_intervals:
+            if not all(re.search(rf'\b{year}\b',shape_question) for year in domain_years):
+                shape_question += '; cakupan tahun '+', '.join(domain_years)
+            shape_question += ('; satu total gabungan' if tab_combined_total else '; per '+(time_grain or 'tahun'))
+        if date_bounds:
+            shape_question += '; tanggal sumber >= '+date_bounds['start']+' dan < '+date_bounds['end_exclusive']
+        elif date_intervals:
+            shape_question+='; '+scope_range_instruction(scope_spec)
         if not temporal_rule_domain and not tahun_domain:
             shape_question += "; seluruh periode"
         domain["_shape_question"] = shape_question
         if domain.get('id')=='sub_pembelian':
-            from app.services.request_semantics import DATE_BASIS_CUE, purchase_date_column
+            from app.services.request_semantics import DATE_BASIS_CUE, purchase_date_column, purchase_date_basis
             bases=[m.group(0) for m in DATE_BASIS_CUE.finditer(question)]
             if bases and not DATE_BASIS_CUE.search(shape_question):
                 shape_question+='; '+bases[-1]
                 domain['_shape_question']=shape_question
             basis=purchase_date_column(shape_question)
             domain['title']='Pembelian Unit'+(' per Bulan' if rincian_bulanan else '')+(f' ({tahun_domain})' if tahun_domain else ' (seluruh periode)')
-            hint += (f' Dasar periode dan pengelompokan tanggal untuk tab ini adalah untt_pembelian.{basis}. '
+            date_hint=(f' Dasar periode dan pengelompokan tanggal untuk tab ini adalah untt_pembelian.{basis}. '
+                       if basis else f' Dasar tanggal bisnis yang diminta adalah {purchase_date_basis(shape_question).replace("_"," ")}; petakan ke kolom fisik sesuai KB tenant dan skema efektif, nama label bukan nama kolom. ')
+            hint += (date_hint +
                      'Jangan mengganti tanggal atau COALESCE dengan tanggal lain. '
+                     'Default transaksi valid mengecualikan batal dan retur bila kolom status tersebut tersedia pada skema aktif. '
+                     'Jangan mengabaikan retur hanya karena petunjuk awal menyebut batal. '
+                     'Pilihan status eksplisit pengguna tetap didahulukan; laporan neto/termasuk retur mengikuti definisi yang dikonfirmasi. '
                      'Nilai total termasuk pajak SUM(hpunit), DPP SUM(hpdpp), PPN SUM(hpppn). '
                      'Pembelian bukan pendapatan/omzet penjualan.')
             domain['hint']=hint
@@ -6295,19 +6335,38 @@ def _fanout_multi_domain_vanna(question: str) -> list[dict] | None:
                 domain["title"] += " per Bulan"
             domain["title"] += f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
 
+        if len(domain_years)>1 and not date_intervals:
+            domain['title']=re.sub(r'\s*\(seluruh periode\)\s*$','',domain['title'])
+            domain['title']+=' ('+', '.join(domain_years)+')'
+            if not tab_combined_total and time_grain not in {'hari', 'bulan'}:
+                domain['_expected_columns']=['tahun']+(domain.get('_expected_columns') or [])
+        domain.setdefault('_expected_columns', [])
+        if date_intervals:
+            domain['title'] = re.sub(r'\s*\(seluruh periode\)\s*$', '', domain['title'])
+            domain['title'] += ' ['+'; '.join(r['start']+' s.d. sebelum '+r['end_exclusive'] for r in date_intervals)+']'
+
+        default_shape = ('satu total gabungan dalam cakupan yang diminta' if tab_combined_total
+                         else 'rincian per '+time_grain if time_grain
+                         else 'satu kelompok untuk setiap rentang yang dibandingkan' if len(date_intervals)>1
+                         else 'satu baris agregat per tahun yang dibandingkan atau satu baris per tab bila tidak membandingkan tahun')
+
         prompt_parts = [
+            f'Pertanyaan asli utuh (rujukan modifier dan negasi, jawab hanya domain tab ini): "{question}".',
             f'Permintaan pengguna untuk tab ini: "{shape_question}".',
             f"Buat laporan terpisah untuk tab {domain['title']} sesuai maksud pengguna.",
             f"Cakupan domain ini: {requested_scope}.",
             f"Petunjuk skema dan definisi metrik: {hint}",
-            "Kembalikan satu SQL SELECT PostgreSQL read-only untuk domain ini saja. "
+            f"Kembalikan satu SQL SELECT read-only dalam dialek {current_dialect()} untuk domain ini saja. "
             "Pertahankan setiap dimensi atau rincian yang disebut secara eksplisit "
             "oleh pengguna dan kelompokkan metrik sesuai dimensinya. Jika pengguna "
-            "tidak meminta dimensi/rincian, satu baris agregat per tab adalah hasil "
+            f"tidak meminta dimensi/rincian tambahan, {default_shape} adalah hasil "
             "yang benar; jangan menambahkan rincian bulanan secara otomatis. Jangan "
             "menggabungkan tabel domain lain. Gunakan metrik volume yang sesuai; "
-            "sertakan metrik omzet resmi bila diminta atau dapat dihitung tanpa "
-            "menggandakan fakta. Kecualikan baris batal/retur sesuai sumber.",
+            "sertakan metrik nominal/omzet hanya bila diminta pengguna. "
+            "Definisi metrik pada petunjuk bukan permintaan untuk menambahkan kolom. "
+            "Jika kolom/metrik sudah disebut, kembalikan pilihan itu tanpa menambah "
+            "komponen lain hanya karena tersedia di skema atau KB. "
+            "Kecualikan baris batal/retur sesuai sumber.",
         ]
         if temporal_rule_domain:
             prompt_parts.append(temporal_rule_domain)
@@ -6615,8 +6674,28 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                               column_metadata: dict | None = None,
                               request_spec: dict | None = None,
                               sql: str = '',
-                              diagnostics: dict | None = None) -> str:
-    """Tampilkan angka narasi Agent hanya bila ada di pertanyaan/hasil SQL."""
+                              diagnostics: dict | None = None,
+                              supporting_answers: list | None = None,
+                              _evidence_only: bool = False) -> str:
+    """Bind measured narrative numbers to result metrics; mask context labels."""
+    if supporting_answers:
+        from app.services.supporting_evidence import validate_supporting_answers,append_supporting_answers
+        main=_ringkasan_vanna_sdk_aman(question,ringkasan,rows,row_count,parsial,columns,
+            column_metadata,request_spec,sql,diagnostics)
+        valid=[];checks=[]
+        for item in supporting_answers:
+            try:
+                checked=validate_supporting_answers([{'result_id':item.get('result_id'),'answer':item.get('answer')}],
+                    [item],question=question)[0]
+                valid.append(checked)
+                checks.append({'result_id':checked['result_id'],**checked['validation']})
+            except ValueError:
+                checks.append({'result_id':item.get('result_id'),'decision':'rejected','reason':'unsupported_supporting_answer'})
+        if diagnostics is not None:diagnostics['supporting_answers']=checks
+        shown=append_supporting_answers(main,valid)
+        if len(valid)!=len(supporting_answers):
+            shown+='\n\nPenjelasan pemeriksaan tambahan belum seluruhnya dapat dicocokkan dengan bukti hasil.'
+        return shown
     # Private audit evidence. Never include this dictionary in the chat response:
     # the draft may contain unsupported claims and tenant data.
     if diagnostics is not None:
@@ -6624,10 +6703,10 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                            row_count=row_count, decision="replaced",
                            reason="empty_result" if row_count == 0 and not rows and not parsial
                            else "preview_limit" if row_count >= 500 else "pending")
-    if row_count == 0 and not rows and not parsial:
+    if not _evidence_only and row_count == 0 and not rows and not parsial:
         return (f"Tidak ada baris yang cocok untuk permintaan: {question.strip()[:300]}. "
                 "Hasil kosong tidak membuktikan adanya transaksi bernilai nol.")
-    if row_count >= 500:
+    if not _evidence_only and row_count >= 500:
         return (f"Menampilkan pratinjau {row_count} baris sesuai batas tampilan, bukan keseluruhan data. "
                 "Jumlah atau nominal dalam pratinjau tidak boleh dianggap total seluruh transaksi.")
     ranked_scope_note = ''
@@ -6670,39 +6749,68 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
     if nonadditive and not (ringkasan or '').strip():
         if diagnostics is not None:diagnostics['reason']='no_narrative_non_additive_metric'
         return 'Rincian hasil tersedia pada tabel. Metrik yang tidak aditif tidak dijumlahkan menjadi total gabungan atau persentase tren antar kelompok.'
-    deterministic = (_ringkasan_komparasi_tahunan(question, columns or [], rows)
+    deterministic = (None if _evidence_only else _ringkasan_komparasi_tahunan(question, columns or [], rows)
                      if not has_detail and not nonadditive and (len(rows)==2 or not (ringkasan or '').strip()) else None)
     if deterministic:
         if diagnostics is not None:
             diagnostics['reason'] = 'annual_comparison_from_result'
         return deterministic
-    diizinkan = kumpulkan_angka_diizinkan(question, rows, row_count)
+    # User assumptions and requested limits are context, not measured results.
+    diizinkan = kumpulkan_angka_diizinkan('', rows, row_count)
     from app.services.summary_evidence import build_summary_evidence, remove_supported_money_phrases, remove_supported_dates,remove_supported_rank_phrases,remove_table_row_numbers,remove_supported_rank_lists,remove_supported_filter_codes
     evidence = build_summary_evidence(sql, columns or [], rows, row_count)
     diizinkan.extend(evidence['allowed_numbers'])
-    numeric_narrative,rank_list_matches=remove_supported_rank_lists(ringkasan or '',evidence['ranking_period_facts'])
+    from app.services.summary_evidence import remove_nonstatistical_zero_phrases
+    numeric_narrative=remove_nonstatistical_zero_phrases(ringkasan)
+    from app.services.narrative_comparisons import remove_supported_comparisons
+    numeric_narrative,comparison_matches,comparison_errors=remove_supported_comparisons(
+        numeric_narrative,sql,columns or [],rows,row_count,complete=not parsial)
+    numeric_narrative,rank_list_matches=remove_supported_rank_lists(numeric_narrative,evidence['ranking_period_facts'])
     numeric_narrative,rank_matches,unsupported_rank = remove_supported_rank_phrases(numeric_narrative,evidence['rank_positions'])
     numeric_narrative,row_number_matches=remove_table_row_numbers(numeric_narrative)
+    from app.services.summary_evidence import remove_supported_rank_bullets
+    numeric_narrative,rank_bullet_matches=remove_supported_rank_bullets(numeric_narrative,sql,columns or [],rows)
+    row_number_matches.extend(rank_bullet_matches)
     # Names may contain numbers (HR-V 1.5, model codes). An exact data label
     # is evidence for that label, not a new business amount. Check remaining
     # narrative numbers after removing only complete labels present in rows.
-    labels = {v for row in rows for v in row if isinstance(v, str) and len(v) >= 3}
+    # Mask complete, evidenced dates before month labels can match their prefixes.
+    numeric_narrative, date_matches = remove_supported_dates(numeric_narrative,sql,columns or [],rows)
+    from app.services.calendar_evidence import unsupported_date_ranges
+    from app.services.summary_evidence import mask_result_entity_labels
+    range_narrative=mask_result_entity_labels(ringkasan,sql,columns or [],rows,column_metadata=summary_metadata)
+    date_range_errors=unsupported_date_ranges(range_narrative,sql)
+    labels = {v for row in rows for v in row if isinstance(v, str) and len(v) >= 3 and re.search(r'[A-Za-z]',v)}
     removed_labels = []
     for label in sorted(labels, key=len, reverse=True):
         numeric_narrative, matches = re.subn(r"(?<!\w)" + re.escape(label) + r"(?!\w)",
                                            " [label data] ", numeric_narrative, flags=re.I)
         if matches:
             removed_labels.append(label)
-    numeric_narrative, money_matches, unsupported_money = remove_supported_money_phrases(numeric_narrative, evidence['money_values'])
-    numeric_narrative, date_matches = remove_supported_dates(numeric_narrative,sql,columns or [],rows)
+    from app.services.summary_evidence import remove_request_number_labels,remove_supported_quantity_phrases
+    numeric_narrative,request_label_matches,unsupported_request_labels=remove_request_number_labels(numeric_narrative,question,
+        legacy_years=not sql,request_spec=request_spec)
+    values=evidence['metric_values']
+    numeric_narrative, money_matches, unsupported_money = remove_supported_money_phrases(numeric_narrative, values['money']+values['untyped'])
     numeric_narrative, filter_code_matches = remove_supported_filter_codes(numeric_narrative,sql)
+    numeric_narrative,quantity_matches,unsupported_quantity=remove_supported_quantity_phrases(numeric_narrative,
+        values['quantity']+values['untyped'],count_values=evidence['count_values'])
     rejected_numbers = angka_melanggar(numeric_narrative, diizinkan)
     if diagnostics is not None:
         diagnostics.update(checked_summary=numeric_narrative,
+                           matched_comparison_phrases=comparison_matches,
+                           rejected_comparison_phrases=comparison_errors,
                            removed_labels=removed_labels, allowed_numbers=diizinkan,
                            matched_money_phrases=money_matches,
                            matched_dates=date_matches,
+                           rejected_date_ranges=date_range_errors,
                            matched_filter_codes=filter_code_matches,
+                           matched_request_labels=request_label_matches,
+                           rejected_request_labels=unsupported_request_labels,
+                           matched_quantity_phrases=quantity_matches,
+                           rejected_quantity_phrases=unsupported_quantity,
+                           metric_values=values,
+                           count_values=evidence['count_values'],
                            matched_rank_phrases=rank_matches,
                            matched_rank_lists=rank_list_matches,
                            rejected_rank_phrases=unsupported_rank,
@@ -6713,16 +6821,23 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                            period_years=evidence['period_years'],
                            period_membership=evidence['period_membership'],
                            rejected_numbers=rejected_numbers,
-                           decision='rejected' if rejected_numbers or unsupported_money or unsupported_rank else 'accepted',
-                           reason='unsupported_rank' if unsupported_rank else 'unsupported_money' if unsupported_money else 'unsupported_numbers' if rejected_numbers else 'numbers_match')
-    if not rejected_numbers and not unsupported_money and not unsupported_rank:
+                           decision='rejected' if rejected_numbers or unsupported_money or unsupported_rank or date_range_errors or unsupported_quantity or unsupported_request_labels or comparison_errors else 'accepted',
+                           reason='unsupported_comparison' if comparison_errors else 'unsupported_date_range' if date_range_errors else 'unsupported_rank' if unsupported_rank else 'unsupported_money' if unsupported_money else 'unsupported_numbers' if rejected_numbers else 'unsupported_quantity' if unsupported_quantity else 'unsupported_request_label' if unsupported_request_labels else 'numbers_match')
+    if not rejected_numbers and not unsupported_money and not unsupported_rank and not date_range_errors and not unsupported_quantity and not unsupported_request_labels and not comparison_errors:
         return f'{ringkasan}\n\n{ranked_scope_note}' if ranked_scope_note else ringkasan
-    dimensions = requested_group_dimensions(question)
+    dimensions = ([info.get('period_unit') or name for name,info in summary_metadata.items()
+                   if info.get('kind') in {'dimension','period'}]
+                  if sql or summary_metadata else requested_group_dimensions(question))
+    labels={'day':'hari','month':'bulan','year':'tahun','week':'minggu','quarter':'kuartal','customer':'pelanggan','mechanic':'mekanik'}
+    dimensions=[labels.get(name,name.replace('_',' ')) for name in dimensions]
     detail = ("Rincian per " + ", ".join(dimensions) + f" ditampilkan dalam {row_count} kelompok. "
               if dimensions else f"Hasil query memuat {row_count} baris. ")
+    if date_range_errors:
+        return (detail+'Ringkasan belum ditampilkan karena rentang tanggalnya menggabungkan periode '
+                'yang terpisah pada query. Lihat tabel untuk rincian data.')
     return (detail +
-            "Angka pada ringkasan AI tidak sesuai dengan hasil sehingga "
-            "ringkasan itu tidak ditampilkan. Lihat tabel untuk rinciannya.")
+            "Ringkasan belum ditampilkan karena ada angka yang belum berhasil "
+            "dicocokkan dengan bukti hasil. Lihat tabel untuk rincian data.")
 
 
 def _pesan_dimensi_data_tidak_tersedia(dimensions: list[str]) -> str:
@@ -6873,19 +6988,31 @@ def _percobaan_sql_untuk_audit(hasil: dict) -> list[dict]:
         "reason": ("eksekusi gagal" if item.get("gate") == "eksekusi"
                    else str(item.get("reason") or "")),
         'failure':item.get('failure'),'explain':item.get('explain'),
+          'final_sql':item.get('sql_final_verifier'),
         'duplicate_rejection':item.get('duplicate_rejection',False),
+        'attempt_id':item.get('attempt_id'),'result_role':item.get('result_role'),
+        'request_context':item.get('request_context'),
     } for item in (hasil.get("verdict_per_sql") or [])]
 
 
 def _waktu_tahap_audit_aman(hasil: dict) -> dict:
     """Keep stage timings and call counts in audit without provider payloads."""
+    from app.services.vanna_diagnostics import safe_call_evidence
     durations = hasil.get("durasi_tahap") or {}
     timing = {}
+    if 'result_catalog' in hasil:
+        timing['result_selection']={'selected_result_id':hasil.get('selected_result_id'),
+                                    'results':hasil['result_catalog']}
+    if isinstance(hasil.get('kb_delivery'), list):
+        timing['kb_delivery'] = hasil['kb_delivery']
     for key in (
         "total_ms", "llm_ms", "verifier_ms", "sql_ms", "lainnya_ms", "queue_ms",
+        "sql_permission_ms", "sql_data_ms", "sql_pool_acquire_ms", "sql_cleanup_ms",
+        "sql_worker_queue_ms", "sql_worker_ms",
+        "verifier_offline_ms", "verifier_acquire_ms", "verifier_explain_ms",
         "llm_calls", "llm_bypassed_calls", "final_synthesis_bypassed",
         "verifier_calls", "sql_calls",
-        "llm_prompt_tokens", "llm_completion_tokens", "llm_total_tokens",
+        "llm_prompt_tokens", "llm_completion_tokens", "llm_total_tokens", "llm_cached_tokens",
     ):
         value = durations.get(key)
         if isinstance(value, (int, float)) and value >= 0:
@@ -6894,7 +7021,7 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
         timing["llm_per_call_ms"] = [round(v) for v in durations["llm_per_call_ms"]
                                      if isinstance(v, (int, float)) and v >= 0]
     usage = [{k: int(v) for k, v in item.items()
-              if k in {"prompt_tokens", "completion_tokens", "total_tokens"}
+              if k in {"prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens"}
               and isinstance(v, (int, float)) and v >= 0}
              for item in durations.get("llm_per_call_usage", []) if isinstance(item, dict)]
     usage = [item for item in usage if item]
@@ -6903,6 +7030,7 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
         timing["token_usage_available"] = True
     if isinstance(durations.get("llm_call_trace"), list):
         timing["llm_call_trace"] = [{
+            **safe_call_evidence(item),
             "index": item.get("index"), "duration_ms": item.get("duration_ms"),
             "phase": item.get("phase") if item.get("phase") in {"initial", "sql_repair", "after_tool"} else None,
             "prior_rejection_gate": item.get("prior_rejection_gate")
@@ -6910,9 +7038,11 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
         } for item in durations["llm_call_trace"] if isinstance(item, dict)
            and isinstance(item.get("index"), int) and isinstance(item.get("duration_ms"), (int,float))]
     if isinstance(durations.get('tool_rejections'),list):
+        from app.services.tool_arguments import argument_audit
         timing['tool_rejections']=[{'tool':str(r.get('tool',''))[:80],
             'kind':r.get('kind') if r.get('kind') in {'arguments','tool'} else 'tool',
-            'reason':str(r.get('reason',''))[:600]}
+            'reason':str(r.get('reason',''))[:600],
+            **({'argument_error':argument_audit(r['argument_error'])} if isinstance(r.get('argument_error'),dict) else {})}
             for r in durations['tool_rejections'][:32] if isinstance(r,dict)]
     if isinstance(durations.get('result_contexts'), list):
         timing['result_contexts'] = [
@@ -7060,15 +7190,21 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
     if not owned_id and user and branch_code:
         owned_id=await ambil_atau_buat_conversation(core_pool,user['user_id'],branch_code,question)
     if not owned_id:return
+    evidence=getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question)
+    code=evidence.get('code') or evidence.get('failure_code')
+    kind=('timeout' if code in {'query_timeout','request_timeout'} else
+          'cancelled' if code in {'query_cancelled','request_cancelled'} else
+          'provider' if code=='provider_failure' else
+          'generation' if code=='generation_failure' else
+          'database' if evidence.get('component') in {'postgresql','mysql','mariadb','sqlserver','clickhouse'} else
+          'verifier' if isinstance(exc,SqlGuardError) else 'application')
     error={
         'source':'vanna_error','conversation_kind':'technical_failure',
-        'failure':getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question),
+        'failure':evidence,
         'question':question,'query_context':request_spec['resolved_question'],
         'request_context':request_spec,
-        'ringkasan':(getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question))['safe_reason'],
-        'error_kind':('timeout' if isinstance(exc,TimeoutError) else
-                      'cancelled' if isinstance(exc,asyncio.CancelledError) or getattr(exc,'status_code',None)==499 else
-                      'verifier' if isinstance(exc,SqlGuardError) else 'provider'),
+        'ringkasan':evidence['safe_reason'],
+        'error_kind':kind,
     }
     await simpan_pesan(core_pool,owned_id,'user',question)
     await simpan_pesan(core_pool,owned_id,'assistant',json.dumps(error,ensure_ascii=False,default=str))
@@ -7131,8 +7267,15 @@ async def jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,br
             await store.release_lease()
 
 
+@source_for_chat
 async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch_code,owned,lapor,store,history):
     state=await store.load_state()
+    from app.services.database_source import source_metadata
+    identity=source_metadata()
+    if (identity.get('fingerprint') and (state.get('source_identity') or {}).get('fingerprint')
+            and state['source_identity']['fingerprint']!=identity['fingerprint']):
+        from app.services.vanna_conversation_store import NativeContextConflict
+        raise NativeContextConflict('Sumber database berubah. Mulai percakapan baru; riwayat lama tetap tersedia.')
     if (state.get('last_operation') or {}).get('kind')=='processing':
         # The acquired lease proves the older operation is no longer active.
         state['last_failure']={'version':1,'stage':'interrupted','completed':False,
@@ -7155,16 +7298,18 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
         local_reply=bool(state.get('last_failure') and re.search(
             r'\b(?:kenapa|mengapa|kok|jelaskan|alasan)\b.*\b(?:error|gagal|kegagalan|timeout)\b',question,re.I))
         if local_reply:
+            from app.services.query_failure import failure_explanation_message
             recorded=await _refresh_recorded_sql_failure(core_pool,user,branch_code,state['last_failure'])
             if recorded is not state['last_failure']:
                 state['last_failure']=recorded
                 await store.patch_state({'last_failure':recorded})
             response=await _simpan_percakapan_vanna_sdk(core_pool,user,question,branch_code,owned,
                 'failure_explanation',time.monotonic(),origin='recorded_failure',
-                clarification={'message':state['last_failure']['safe_reason'],
+                clarification={'message':failure_explanation_message(state['last_failure']),
                                'failure_context':state['last_failure']})
         else:
-            await store.patch_state({'last_operation':{'kind':'processing','question':question}})
+            await store.patch_state({**({'source_identity':identity} if identity.get('fingerprint') else {}),
+                'last_operation':{'kind':'processing','question':question}})
             response=await _jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,
                                                    branch_code,owned,lapor,native_store=store)
         if local_reply or pure_social_kind(question):
@@ -7194,9 +7339,13 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
         if response.get('conversation_kind')=='result_explanation' and response.get('result_context'):
             patch['successful_result']=response['result_context']
         if not response.get('conversation_kind') and response.get('source')=='vanna':
-            patch['last_failure']=({'version':1,'stage':'partial','completed':False,
-                'question':question,'audit_id':response.get('query_id'),
+            from app.services.query_failure import public_failure
+            partial_identity=public_failure(response.get('failure')) or {'version':1,'stage':'partial',
                 'safe_reason':'Hasil permintaan sebelumnya hanya parsial. Sebagian laporan belum tersedia; data yang tampil berasal dari bagian yang berhasil, sehingga perbandingan belum lengkap.'}
+            patch['last_failure']=({'version':1,'stage':'partial','completed':False,
+                **partial_identity,
+                'question':question,'audit_id':response.get('query_id'),
+                }
                 if response.get('is_partial') else None)
         await store.patch_state(patch)
         response['native_context_enabled']=True
@@ -7229,6 +7378,7 @@ async def _refresh_recorded_sql_failure(core_pool,user,branch_code,failure):
     return {**failure,**evidence}
 
 
+@source_for_chat
 async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
                                   conversation_id: int | None = None,
@@ -7239,6 +7389,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
     berada pada kontrak backend platform. Runner serta verifier Agent menerima
     pool dari TenantPoolManager; tidak memakai DSN demo tetap.
     """
+    from app.services.answer_completion import incomplete_current_data,INCOMPLETE_ANSWER_NOTICE
     mulai = time.monotonic()
     tenant_id = None
     sql = None
@@ -7256,7 +7407,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 kind, mulai, origin="fast_path")
         if lapor:
             await lapor({"jenis": "status", "pesan": "Vanna sedang menganalisis pertanyaan..."})
-        tenant = await resolve_tenant(core_pool, branch_code)
+        tenant = current_tenant_row() or await resolve_tenant(core_pool, branch_code)
         tenant_id = tenant["tenant_id"]
         schema, kb_forbidden, _, full_schema, merged_kb = await _sc_berperan(
             core_pool, tenant, user)
@@ -7304,6 +7455,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         if native_store is not None:
             persisted=await native_store.load_state()
             active=persisted.get('active_request')
+            from app.services.public_result_scope import restore_active_calendar
+            restored=restore_active_calendar(active,persisted.get('successful_result'),
+                pending=bool(persisted.get('pending_clarification')))
+            if restored is not active:
+                await native_store.patch_state({'active_request':restored})
+                active=restored
             if active:
                 history=[{'role':'assistant','request_context':active,
                                 'query_context':active.get('resolved_question',''),
@@ -7311,10 +7468,15 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         prior_result = latest_result_context(history)
         intent_question = _intent_vanna_dengan_riwayat(question, history)
         request_spec = request_context(question, intent_question)
+        from app.services.chat_deadline import request_state
+        from app.services.template_scope import apply_scope
+        form_scope=(request_state.get() or {}).get('template_scope')
+        if form_scope: request_spec=apply_scope(request_spec,form_scope)
         if native_store is not None:
             from app.services.vanna_request_state import inherit_request
             native_state=await native_store.load_state()
             request_spec=inherit_request(request_spec,native_state.get('active_request'),question)
+            if form_scope: request_spec=apply_scope(request_spec,form_scope)
             prior_result=native_state.get('successful_result') or prior_result
             native_store.failure_context=native_state.get('last_failure')
             native_store.prompt_state=native_state
@@ -7341,7 +7503,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         rencana_fanout = _fanout_analitik_3s(intent_question)
         jenis_fanout = "3s" if rencana_fanout else None
         if not rencana_fanout:
-            rencana_fanout = _fanout_multi_domain_vanna(intent_question)
+            rencana_fanout = _fanout_multi_domain_vanna(intent_question, request_spec=request_spec)
             if rencana_fanout:
                 jenis_fanout = "multi_domain"
         if not rencana_fanout and settings.vanna_answer_checks_enabled:
@@ -7394,6 +7556,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 return response
         ai_config = await resolve_ai_config(
             core_pool, user["username"], branch_code)
+        # Check outside the Agent: its SDK catches LLM errors, which would
+        # otherwise turn a quota error into a misleading generation failure.
+        from app.services.ai_usage import usage_context
+        meter = usage_context.get()
+        if meter is not None:
+            await meter.ensure_quota()
         ai_config = _konfigurasi_ai_vanna_sdk(ai_config)
         if (ai_config.get("api_type") or "openai").lower() != "openai":
             raise AIConfigError(
@@ -7485,7 +7653,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 }
                 cakupan_metrik_lengkap = bool(expected_cols) and expected_cols.issubset(
                     returned_cols)
-                valid = (status_tab in {"OK", "PARTIAL"} and sql_tab
+                incomplete_answer=incomplete_current_data(hasil_tab)
+                valid = ((status_tab in {"OK", "PARTIAL"} or incomplete_answer) and sql_tab
                          and int(hasil_tab.get("jumlah_lolos_verifier") or 0) > 0
                          and int(hasil_tab.get("jumlah_sql_dieksekusi") or 0) > 0
                          and (not settings.vanna_answer_checks_enabled
@@ -7506,21 +7675,29 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 )
                 if dimension_warning:
                     tab_rows = []
+                from app.services.period_scope import normalize_context_periods,period_title,scope_range_instruction
+                tab_request=normalize_context_periods(hasil_tab.get('request_context') or project_request_context(
+                    request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question))
+                selected_scope=next(iter((tab_request.get('domains') or {}).values()),{})
+                domain['title']=period_title(domain['title'],selected_scope)
+                final_query_context=domain.get('_shape_question') or domain.get('focus') or question
+                exact_scope=scope_range_instruction(selected_scope)
+                if exact_scope:final_query_context+='; '+exact_scope
                 summary_diagnostics = {}
                 tab = {
                     **domain, "label": domain["title"], "sql": sql_tab,
-                    "query_context": domain.get("_shape_question") or domain.get("focus") or question,
-                    "request_context": hasil_tab.get('request_context') or project_request_context(request_spec,domain['id'],
-                        domain.get("_shape_question") or domain.get("focus") or question),
+                    "query_context": final_query_context,
+                    "request_context": tab_request,
                     "columns": cols, "rows": tab_rows,
                     "column_metadata": result_column_metadata(sql_tab, cols,
-                        request_spec=hasil_tab.get('request_context') or project_request_context(request_spec,domain['id'],
-                            domain.get('_shape_question') or domain.get('focus') or question)) if valid else {},
+                        request_spec=tab_request) if valid else {},
                     "row_count": (int(hasil_tab.get("sql_final_n_baris") or 0)
                                   if valid and not dimension_warning else 0),
                     "truncated": bool(valid and not dimension_warning and
                                       int(hasil_tab.get("sql_final_n_baris") or 0) >= 500),
-                    'failure':hasil_tab.get('failure') if not valid else None,
+                    **({'answer_completion':hasil_tab['answer_completion'],'is_partial':True} if incomplete_answer else {}),
+                    'failure':hasil_tab.get('failure') if not valid or incomplete_answer or status_tab=='PARTIAL' else None,
+                    **({'is_partial':True} if status_tab=='PARTIAL' and hasil_tab.get('failure') else {}),
                     "error": dimension_warning or (None if valid else (hasil_tab.get('failure',{}).get('safe_reason') if isinstance(hasil_tab.get('failure'),dict) else None) or (
                         ("waktu query habis" if status_tab.startswith("TIMEOUT")
                          else "Layanan AI sementara tidak tersedia. Coba lagi beberapa saat."
@@ -7529,14 +7706,15 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                          if hasil_tab.get("provider_access_denied")
                          else "query tidak lolos verifikasi atau gagal dijalankan")
                         )),
-                    "ringkasan": _ringkasan_vanna_sdk_aman(
+                    "ringkasan": INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
                         domain["prompt"],
                         _bersihkan_emoji_teks(hasil_tab.get("jawaban_teks") or ""),
                         tab_rows, int(hasil_tab.get("sql_final_n_baris") or 0),
                         status_tab == "PARTIAL" and not cakupan_metrik_lengkap,
                         columns=cols,column_metadata=result_column_metadata(sql_tab,cols),
-                        request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
+                        request_spec=tab_request,
                         sql=sql_tab,
+                        supporting_answers=hasil_tab.get('supporting_answers'),
                         diagnostics=summary_diagnostics)
                         if valid and not dimension_warning else "",
                     "_cakupan_metrik_lengkap": cakupan_metrik_lengkap,
@@ -7569,7 +7747,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             tabs_with_data = [t for t in fanout_tabs if t["_query_valid"]]
             tab_failures = [
                 _kegagalan_tab_fanout_untuk_audit(t)
-                for t in fanout_tabs if t not in tabs_with_data
+                for t in fanout_tabs if t not in tabs_with_data or incomplete_current_data(t) or t.get('is_partial')
             ]
             tab_gagal = [{"id": t["id"], "title": t["title"],
                           "error": t["error"] or "tidak ada baris"}
@@ -7584,18 +7762,29 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     raise AIProviderUnavailableError(
                         "Layanan AI sedang mengalami gangguan sementara. "
                         "Silakan coba lagi beberapa saat.")
+                if all((t.get('failure') or {}).get('cause')=='invalid_tool_arguments' for t in fanout_tabs):
+                    from app.services.query_failure import failure as make_failure
+                    identity=make_failure('generation_failure','tool_arguments','tool_protocol',sql_executed=False,
+                        cause='invalid_tool_arguments',parts=[{'id':t['id'],'title':t['title'],'failure':t['failure']} for t in fanout_tabs])
+                    error=VannaOutputError(identity['safe_reason']);error.failure_info=identity
+                    raise error
                 raise SqlGuardError("Semua laporan fanout ditolak verifier atau tidak menghasilkan data.")
             tab_default = tabs_with_data[0]
-            parsial = len(tabs_with_data) != len(rencana_fanout) or any(
+            parsial = len(tabs_with_data) != len(rencana_fanout) or any(incomplete_current_data(t) for t in tabs_with_data) or any(
                 t["_hasil_agent"].get("status") == "PARTIAL"
-                and not t.get("_cakupan_metrik_lengkap")
+                and (not t.get("_cakupan_metrik_lengkap") or t.get('failure'))
                 for t in tabs_with_data)
             from app.services.query_failure import failure as make_failure
             partial_failure=make_failure('partial_result','fanout','vanna',sql_executed=True,
-                parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')} for t in fanout_tabs if not t['_query_valid']]) if parsial else None
+                **({'cause':'narrative_incomplete'} if not tab_gagal and any(incomplete_current_data(t) for t in tabs_with_data) else {}),
+                parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')}
+                       for t in fanout_tabs if not t['_query_valid'] or incomplete_current_data(t) or t.get('is_partial')]) if parsial else None
             fanout_ms = int((time.monotonic() - mulai) * 1000)
             ringkasan = _bersihkan_emoji_teks(
-                susun_ringkasan_eksekutif_multi(tabs_with_data, question))
+                susun_ringkasan_eksekutif_multi([t for t in tabs_with_data if not incomplete_current_data(t)], question)
+                if any(not incomplete_current_data(t) for t in tabs_with_data) else INCOMPLETE_ANSWER_NOTICE)
+            for pending_tab in tabs_with_data:
+                if incomplete_current_data(pending_tab):ringkasan+=' '+pending_tab['title']+': '+INCOMPLETE_ANSWER_NOTICE
             for empty_tab in tabs_with_data:
                 if not empty_tab["rows"]:
                     ringkasan += f" {empty_tab['title']}: tidak ada data untuk cakupan ini."
@@ -7620,7 +7809,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 "truncated": tab_default["truncated"],
                 "is_truncated": tab_default["truncated"],
                 "duration_ms": fanout_ms, "memory_id": None,
-                "question": question, "query_context": intent_question,
+                "question": question, "query_context": intent_question,"request_context":request_spec,
                 "ringkasan": ringkasan, "saran": [],
                 "metode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
                            else "vanna_sdk_fanout_multi_domain"),
@@ -7636,7 +7825,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             }
             if parsial:
                 response["is_partial"] = True
-                response["partial_reason"] = "Sebagian laporan gagal atau ditolak verifier; tab yang tampil hanya hasil tervalidasi."
+                response["partial_reason"] = partial_failure['safe_reason']
             sql = tab_default["sql"]
             durasi_ms = fanout_ms
             conv_id = await ambil_atau_buat_conversation(
@@ -7655,8 +7844,11 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                 "tabs_sql": {t["id"]: t["sql"] for t in tabs_with_data},
                                 "request_context": request_spec,
                                 "tab_request_context": {t["id"]: t["request_context"] for t in fanout_tabs},
+                                'tab_result_selection':{t['id']:{'selected_result_id':t['_hasil_agent'].get('selected_result_id'),
+                                    'results':t['_hasil_agent'].get('result_catalog',[])} for t in fanout_tabs},
                                 "answer_checks_enabled": settings.vanna_answer_checks_enabled,
                                 "tab_summary_validation": {t['id']: t['_summary_validation'] for t in fanout_tabs},
+                                "tab_answer_completion": {t['id']:t['answer_completion'] for t in fanout_tabs if t.get('answer_completion')},
                                 "tab_kb_source": {t["id"]: t["_hasil_agent"].get("kb_source") for t in fanout_tabs},
                                 "tab_kb_ids": {t["id"]: t["_hasil_agent"].get("kb_ids") or [] for t in fanout_tabs},
                                 "verifier_trace": verifier_trace,
@@ -7674,6 +7866,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                if parsial else None), atomic_id=True)
             if audit_id:
                 response["query_id"] = audit_id
+            from app.services.supporting_evidence import attach_supporting_context
+            attach_supporting_context(response,{t['id']:t['_hasil_agent'].get('supporting_results',[])
+                for t in tabs_with_data})
             await simpan_pesan(core_pool, conv_id, "assistant",
                                json.dumps(response, ensure_ascii=False, default=str))
             return response
@@ -7701,10 +7896,11 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
         hasil_agent = hasil
         status = str(hasil.get("status", "ERROR"))
-        if hasil.get("provider_access_denied"):
+        incomplete_answer=incomplete_current_data(hasil)
+        if hasil.get("provider_access_denied") and not incomplete_answer:
             raise AIConfigError(
                 "Akses provider AI ditolak. Minta admin memeriksa izin akun API.")
-        if hasil.get("provider_unavailable"):
+        if hasil.get("provider_unavailable") and not incomplete_answer:
             raise AIProviderUnavailableError(
                 "Layanan AI sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat.")
         if status.startswith("TIMEOUT"):
@@ -7724,9 +7920,11 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             error=SqlGuardError(f"verifier menolak (gate {gate}): {reason}")
             error.verification_failure={key:last_rejection.get(key) for key in ('gate','reason','explain','failure')}
             raise error
-        if status not in {"OK", "PARTIAL"}:
+        if status not in {"OK", "PARTIAL"} and not incomplete_answer:
+            if (hasil.get('failure') or {}).get('code')=='generation_failure':
+                raise VannaOutputError(hasil['failure']['safe_reason'])
             raise RuntimeError(f"Agent Vanna tidak menghasilkan jawaban: {status}")
-        parsial = status == "PARTIAL"
+        parsial = status == "PARTIAL" or incomplete_answer
 
         sql = hasil.get("sql_final") or ""
         explanation = hasil.get("result_explanation")
@@ -7742,13 +7940,14 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                      and not hasil.get("jumlah_lolos_verifier") and not hasil.get("jumlah_sql_dieksekusi"))):
             explanation_context=diagnosis_context if valid_diagnosis else prior_result
             args = ExplainPreviousResultArgs(tab_ids=explanation["tab_ids"],
-                                             explanation=explanation["message"])
+                                             explanation=explanation.get('explanation') or explanation["message"],
+                                             supporting_answers=explanation.get('supporting_answers') or [])
             if (settings.vanna_answer_checks_enabled and not asks_to_explain_result(question, prior_result)) or explanation_error(explanation_context, args,answer_checks_enabled=settings.vanna_answer_checks_enabled):
                 raise VannaOutputError("Penjelasan hasil tidak sesuai bukti percakapan.")
             return await _simpan_percakapan_vanna_sdk(
                 core_pool, user, question, branch_code, conversation_id,
                 "result_explanation", mulai, origin="vanna_tool", ai_config=ai_config,
-                hasil=hasil, explanation=args.explanation, result_context=explanation_context)
+                hasil=hasil, explanation=explanation['message'], result_context=explanation_context)
         kind = hasil.get("conversation_kind")
         only_unresolved_metric = bool(kind == "clarification" and hasil.get("sql_ditolak")
             and all(r.get("gate") == "ambiguity" for r in hasil["sql_ditolak"]))
@@ -7791,11 +7990,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             parsial = True
         truncated = row_count >= 500
         summary_diagnostics = {}
-        ringkasan = dimension_warning or _ringkasan_vanna_sdk_aman(
+        ringkasan = dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
             intent_question, _bersihkan_emoji_teks(hasil.get("jawaban_teks") or ""),
             rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec,
             sql=sql,
-            diagnostics=summary_diagnostics)
+            supporting_answers=hasil.get('supporting_answers'),
+            diagnostics=summary_diagnostics))
         durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
         response = {
             "source": "vanna",
@@ -7829,9 +8029,17 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         if parsial:
             response["is_partial"] = True
             response["partial_reason"] = (
-                dimension_warning or
+                dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
+                (hasil.get('failure') or {}).get('safe_reason') or
                 "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi."
             )
+        if incomplete_answer:
+            from app.services.query_failure import failure as make_failure
+            response['answer_completion']=hasil['answer_completion']
+            response['failure']=make_failure('partial_result','answer','vanna',sql_executed=True,cause='narrative_incomplete',
+                parts=[{'id':'result','title':'Jawaban','failure':hasil.get('failure')}])
+        elif parsial and hasil.get('failure'):
+            response['failure']=hasil['failure']
         if dimension_warning:
             response["result_quality"] = "dimension_data_unavailable"
             response["excluded_placeholder_rows"] = excluded_placeholder_rows
@@ -7848,22 +8056,28 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             "category": "data_query", "mode": "vanna_sdk",
                             "verifier_trace": _jejak_verifier_aman(hasil),
                             "sql_attempts": _percobaan_sql_untuk_audit(hasil),
+                            'result_selection':{'selected_result_id':hasil.get('selected_result_id'),'results':hasil.get('result_catalog',[])},
                             "stage_timing": _waktu_tahap_audit_aman(hasil),
                             "kb_source": hasil.get("kb_source"),
                             "kb_ids": hasil.get("kb_ids") or [],
                             "request_context": request_spec,
                             "answer_checks_enabled": settings.vanna_answer_checks_enabled,
                             "summary_validation": summary_diagnostics,
+                            **({'answer_completion':response['answer_completion'],'failure':response['failure']}
+                               if incomplete_answer else {}),
+                            **({'failure':response['failure']} if parsial and not incomplete_answer and response.get('failure') else {}),
                             **({"result_quality": "dimension_data_unavailable",
                                 "dimensions": unavailable_dimensions}
                                if dimension_warning else {})},
             generated_sql=sql, execution_time_ms=durasi_ms,
             status="error" if parsial else "success",
-            error_message=(dimension_warning if dimension_warning else
+            error_message=(dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
                            "Hasil parsial: sebagian query ditolak verifier."
                            if parsial else None), atomic_id=True)
         if audit_id:
             response["query_id"] = audit_id
+        from app.services.supporting_evidence import attach_supporting_context
+        attach_supporting_context(response,{'result_0':hasil.get('supporting_results',[])})
         await simpan_pesan(core_pool, conv_id, "assistant",
                            json.dumps(response, ensure_ascii=False, default=str))
         return response

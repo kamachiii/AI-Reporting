@@ -24,6 +24,7 @@ from app.services import dashboard_metrics as dm
 from app.services.chat_pipeline import (
     SkemaTidakTersedia, TenantTidakAda, _parse_schema_config, resolve_tenant)
 from app.services.tenant_pool import TenantPoolError, get_tenant_pool_manager
+from app.services.database_source import validate_snapshot
 from app.routers.chat import cek_rate_limit
 import asyncpg
 
@@ -75,8 +76,11 @@ async def _konteks_tenant(branch_code: str):
             status_code=503, detail=f"Database tenant tidak tersedia: {e}")
     try:
         schema = _parse_schema_config(tenant.get("schema_config_json"))
+        validate_snapshot(tenant,schema)
     except SkemaTidakTersedia as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=409,detail='Skema belum sesuai sumber aktif; refresh skema diperlukan')
     return pool, schema, dm.deteksi_kemampuan(schema)
 
 

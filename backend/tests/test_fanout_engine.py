@@ -202,7 +202,7 @@ def test_multi_query_preposisi_komparasi_terhadap_vs():
 
 
 
-def test_smart_context_note_tahun_berjalan():
+def test_jumlah_baris_tidak_membuktikan_cutoff_tahun_berjalan():
     domain_results = [
         {
             "title": "Unit Kendaraan",
@@ -212,9 +212,9 @@ def test_smart_context_note_tahun_berjalan():
         }
     ]
     summary = susun_ringkasan_eksekutif_multi(domain_results, "Bandingkan performa antar divisi tahun ini")
-    assert "Catatan Analitik" in summary
-    assert "2026" in summary
-    assert "2025 atau 2024" in summary
+    assert "Catatan Analitik" not in summary
+    assert "pertengahan tahun" not in summary
+    assert "2025 atau 2024" not in summary
 
 
 def test_column_classification_rules():

@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import {
   ShieldCheck, Search, RefreshCw, Save, Loader2,
-  Lock, EyeOff, Layers, ChevronsDown, ChevronsUp
+  EyeOff, Layers, Globe, ChevronsDown, ChevronsUp
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import EmptyState from './common/EmptyState';
 import SkeletonTable from './common/SkeletonTable';
 import RoleCard from './roles/RoleCard';
+import ResourceError from './common/ResourceError';
 import { ROLE_METADATA, DEPARTMENT_FILTERS } from './roles/roleConstants';
 
 export default function RolesTab() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const requestController = useRef(null);
   const [drafts, setDrafts] = useState({});
   const [savingRole, setSavingRole] = useState(null);
   const [savingAll, setSavingAll] = useState(false);
@@ -36,35 +40,44 @@ export default function RolesTab() {
   }, []);
 
   const muat = useCallback(async () => {
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
     setLoading(true);
+    setLoadError(false);
     try {
-      const data = await api.getRoles();
+      const data = await api.getRoles(controller.signal);
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(data?.items)) throw new Error('Invalid role permissions response');
       applyLoadedData(data);
+      setHasLoaded(true);
     } catch {
-      notify.error('Gagal memuat izin role.');
-      setItems([]);
+      if (!controller.signal.aborted) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [applyLoadedData]);
 
   useEffect(() => {
-    let active = true;
-    api.getRoles()
-      .then((data) => {
-        if (!active) return;
+    const controller = new AbortController();
+    requestController.current = controller;
+    api.getRoles(controller.signal)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data?.items)) throw new Error('Invalid role permissions response');
         applyLoadedData(data);
+        setHasLoaded(true);
+        setLoadError(false);
       })
       .catch(() => {
-        if (!active) return;
-        notify.error('Gagal memuat izin role.');
-        setItems([]);
+        if (!controller.signal.aborted) setLoadError(true);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
+      requestController.current?.abort();
     };
   }, [applyLoadedData]);
 
@@ -127,6 +140,11 @@ export default function RolesTab() {
   };
 
   // Cek dirty state untuk semua role
+  const savedSummary = useMemo(() => ({
+    restrictedRoles: items.filter(item => (item.denied_columns || []).length > 0).length,
+    crossBranchRoles: items.filter(item => (item.allowed_branches_mode || 'own') === 'all').length,
+  }), [items]);
+
   const dirtyRoles = useMemo(() => {
     return items.filter((item) => {
       const d = drafts[item.role];
@@ -260,6 +278,7 @@ export default function RolesTab() {
 
   return (
     <div className="space-y-5">
+      {loadError && <ResourceError title="Gagal memuat izin role" stale={hasLoaded} onRetry={muat} busy={loading} />}
       {/* 1. Header Card with Editorial Polish */}
       <div className="bg-white border border-hairline rounded-xl p-6 shadow-xs relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
@@ -282,24 +301,24 @@ export default function RolesTab() {
             <div className="px-3 py-2 rounded-lg bg-surface-soft border border-hairline flex items-center gap-2 text-xs">
               <Layers size={15} className="text-primary" aria-hidden="true" />
               <div>
-                <span className="font-semibold text-ink font-mono tabular-nums">{items.length}</span>
-                <span className="text-muted ml-1">Role Terdaftar</span>
+                <span className="font-semibold text-ink font-mono tabular-nums">{hasLoaded ? items.length : '—'}</span>
+                <span className="text-muted ml-1">Role terdaftar</span>
               </div>
             </div>
 
             <div className="px-3 py-2 rounded-lg bg-surface-soft border border-hairline flex items-center gap-2 text-xs">
-              <Lock size={15} className="text-accent-amber" aria-hidden="true" />
+              <EyeOff size={15} className="text-accent-amber" aria-hidden="true" />
               <div>
-                <span className="font-semibold text-ink">Proteksi HPP</span>
-                <span className="text-muted ml-1">Aktif</span>
+                <span className="font-semibold text-ink font-mono tabular-nums">{hasLoaded ? savedSummary.restrictedRoles : '—'}</span>
+                <span className="text-muted ml-1">role dengan batasan kolom</span>
               </div>
             </div>
 
             <div className="px-3 py-2 rounded-lg bg-surface-soft border border-hairline flex items-center gap-2 text-xs">
-              <EyeOff size={15} className="text-accent-teal" aria-hidden="true" />
+              <Globe size={15} className="text-accent-teal" aria-hidden="true" />
               <div>
-                <span className="font-semibold text-ink">Proteksi PII</span>
-                <span className="text-muted ml-1">Aktif</span>
+                <span className="font-semibold text-ink font-mono tabular-nums">{hasLoaded ? savedSummary.crossBranchRoles : '—'}</span>
+                <span className="text-muted ml-1">role dengan akses semua cabang</span>
               </div>
             </div>
           </div>
@@ -329,7 +348,7 @@ export default function RolesTab() {
 
       {/* 3. Toolbar & Controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-lg">
+        <div className="flex flex-col items-stretch gap-2 flex-1 max-w-lg lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
             <input
@@ -338,14 +357,16 @@ export default function RolesTab() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari role bisnis atau tabel…"
-              className="w-full pl-9 pr-4 py-2 bg-canvas border border-hairline rounded-lg text-xs text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 transition-colors shadow-2xs"
+              aria-label="Cari role bisnis atau tabel"
+              className="min-h-11 w-full pl-9 pr-4 py-2 bg-canvas border border-hairline rounded-lg text-xs text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 transition-colors shadow-2xs"
             />
           </div>
 
           <select
             value={filterScope}
             onChange={(e) => setFilterScope(e.target.value)}
-            className="h-9 px-3 bg-canvas border border-hairline rounded-lg text-xs text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 shadow-2xs cursor-pointer"
+            aria-label="Filter cakupan cabang"
+            className="min-h-11 w-full px-3 bg-canvas border border-hairline rounded-lg text-xs text-ink focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 shadow-2xs cursor-pointer lg:h-9 lg:min-h-0 lg:w-auto"
           >
             <option value="all">Semua Cakupan Cabang</option>
             <option value="own">Cabang Sendiri Saja</option>
@@ -433,15 +454,16 @@ export default function RolesTab() {
       )}
 
       {/* 4. Role Cards Content List */}
-      {loading ? (
+      {!hasLoaded && loading ? (
         <SkeletonTable />
-      ) : items.length === 0 ? (
-        <div className="bg-white border border-hairline rounded-xl p-8">
+      ) : !hasLoaded && loadError ? null : items.length === 0 ? (
+        <div className="bg-white border border-hairline rounded-xl p-8 text-center">
           <EmptyState
             icon={ShieldCheck}
-            title="Tabel Izin Role Kosong"
-            description="Tabel role_permissions kosong di database. Silakan jalankan migrasi 017_rbac.sql."
+            title="Belum ada konfigurasi izin role"
+            description="Server belum mengembalikan konfigurasi role bisnis. Periksa inisialisasi izin, lalu muat ulang."
           />
+          <button type="button" onClick={muat} disabled={loading} className="mt-4 min-h-11 rounded-md border border-hairline px-4 py-2 text-sm font-medium text-ink hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">Muat ulang izin</button>
         </div>
       ) : filteredRoles.length === 0 ? (
         <div className="bg-white border border-hairline rounded-xl p-8 text-center text-xs text-muted">

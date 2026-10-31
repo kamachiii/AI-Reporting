@@ -1,6 +1,8 @@
 """Endpoints admin untuk konfigurasi AI provider & model."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from decimal import Decimal
+import json
 import asyncio
 import asyncpg
 import httpx
@@ -14,6 +16,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - AI Configs"])
 
 
+class ManualPricing(BaseModel):
+    input_per_million: Decimal = Field(ge=0, le=1000000000, allow_inf_nan=False)
+    output_per_million: Decimal = Field(ge=0, le=1000000000, allow_inf_nan=False)
+    cached_input_per_million: Decimal | None = Field(default=None, ge=0, le=1000000000, allow_inf_nan=False)
+    currency: str = Field(pattern=r'^[A-Z]{3}$')
+
+
 class AIConfigCreate(BaseModel):
     scope: str
     target_id: str = ""
@@ -23,6 +32,7 @@ class AIConfigCreate(BaseModel):
     temperature: float = 0.7
     api_type: str = "openai"
     base_url: str = ""
+    manual_pricing: ManualPricing | None = None
 
 class AIConfigUpdate(BaseModel):
     scope: str
@@ -33,6 +43,7 @@ class AIConfigUpdate(BaseModel):
     temperature: float = 0.7
     api_type: str = "openai"
     base_url: str = ""
+    manual_pricing: ManualPricing | None = None
 
 class AIConfigTestDraft(BaseModel):
     api_type: str
@@ -152,7 +163,7 @@ async def get_ai_configs(user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
         rows = await pool.fetch("""
-            SELECT id, scope, target_id, provider, model, temperature, api_type, base_url
+            SELECT id, scope, target_id, provider, model, temperature, api_type, base_url, manual_pricing
             FROM ai_configs
         """)
         return [
@@ -164,12 +175,13 @@ async def get_ai_configs(user: dict = Depends(require_admin_role)):
                 "model": r["model"],
                 "temperature": r["temperature"],
                 "api_type": r["api_type"],
-                "base_url": r["base_url"]
+                "base_url": r["base_url"],
+                "manual_pricing": json.loads(r.get("manual_pricing")) if isinstance(r.get("manual_pricing"), str) else r.get("manual_pricing")
             } for r in rows
         ]
     except Exception as e:
         logger.error(f"Error fetching AI configs: {e}")
-        return []
+        raise HTTPException(status_code=500, detail="Gagal memuat konfigurasi AI") from e
 
 @router.post("/ai-configs")
 @audit_admin("ai-config-create", target="payload.model")
@@ -189,9 +201,10 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
                 })
         encrypted_key = encrypt_credential(payload.api_key)
         await pool.execute("""
-            INSERT INTO ai_configs (scope, target_id, provider, model, api_key, temperature, api_type, base_url)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        """, payload.scope, target_id_val, payload.provider, payload.model, encrypted_key, payload.temperature, payload.api_type, payload.base_url)
+            INSERT INTO ai_configs (scope, target_id, provider, model, api_key, temperature, api_type, base_url, manual_pricing)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        """, payload.scope, target_id_val, payload.provider, payload.model, encrypted_key, payload.temperature, payload.api_type, payload.base_url,
+            payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         return {"message": "Konfigurasi AI berhasil disimpan"}
     except HTTPException:
         raise
@@ -223,19 +236,23 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
             await pool.execute("""
                 UPDATE ai_configs
                 SET scope = $1, target_id = $2, provider = $3, model = $4,
-                    temperature = $5, api_type = $6, base_url = $7, api_key = $8
+                    temperature = $5, api_type = $6, base_url = $7, api_key = $8,
+                    manual_pricing = CASE WHEN $10 THEN $11::jsonb ELSE manual_pricing END
                 WHERE id = $9
             """, payload.scope, target_id_val, payload.provider, payload.model,
-                payload.temperature, payload.api_type, payload.base_url, encrypted_key, config_id)
+                payload.temperature, payload.api_type, payload.base_url, encrypted_key, config_id,
+                "manual_pricing" in payload.model_fields_set, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         else:
             # Update tanpa API Key
             await pool.execute("""
                 UPDATE ai_configs
                 SET scope = $1, target_id = $2, provider = $3, model = $4,
-                    temperature = $5, api_type = $6, base_url = $7
+                    temperature = $5, api_type = $6, base_url = $7,
+                    manual_pricing = CASE WHEN $9 THEN $10::jsonb ELSE manual_pricing END
                 WHERE id = $8
             """, payload.scope, target_id_val, payload.provider, payload.model,
-                payload.temperature, payload.api_type, payload.base_url, config_id)
+                payload.temperature, payload.api_type, payload.base_url, config_id,
+                "manual_pricing" in payload.model_fields_set, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         return {"message": "Konfigurasi berhasil diperbarui"}
     except HTTPException:
         raise

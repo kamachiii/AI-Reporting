@@ -103,6 +103,7 @@ class StatusMemoryBertentangan(Exception):
 
 class KuotaTokenHabis(Exception):
     """Kuota analisis AI harian untuk cabang telah habis (429)."""
+    failure_info: dict | None = None
 
 
 # ===========================================================================
@@ -232,11 +233,11 @@ def _siapkan_skema_efektif(schema_config: dict, tabel_dilarang: list[str],
 
 
 _SQL_TENANT = (
-    "SELECT t.id AS tenant_id, t.branch_code, t.schema_config_json, "
+    "SELECT t.id AS tenant_id, t.branch_code, t.daily_token_quota, t.daily_cost_quota_usd, t.schema_config_json, "
     "       t.knowledge_base, t.is_active AS tenant_aktif, t.chat_tier2, "
     "       t.chat_mode, "
     "       dc.id AS db_connection_id, dc.db_host, dc.db_port, dc.db_name, "
-    "       dc.db_username, dc.db_password, dc.is_active AS koneksi_aktif "
+    "       dc.db_username, dc.db_password, dc.db_engine, dc.db_schemas, dc.connection_options, dc.source_revision, dc.is_active AS koneksi_aktif "
     "FROM tenants t "
     "JOIN db_connections dc ON dc.id = t.db_connection_id "
     "WHERE t.branch_code = $1")
@@ -450,6 +451,9 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
                       ai_json_filter, generated_sql, execution_time_ms,
                       status, error_message, atomic_id: bool = False) -> int | None:
     """Audit keputusan pipeline — dipanggil pada sukses DAN kegagalan."""
+    from app.services.database_source import current_tenant_row, source_metadata
+    if current_tenant_row() is not None:
+        ai_json_filter={**(ai_json_filter or {}),'database_source':source_metadata()}
     json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
     insert_sql = (
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "
@@ -497,6 +501,15 @@ async def ambil_atau_buat_conversation(core_pool, user_id: int,
 
 async def simpan_pesan(core_pool, conversation_id: int, role: str,
                        content: str) -> None:
+    if role == "assistant":
+        from app.services.ai_usage import attach_usage
+        try:
+            response=attach_usage(json.loads(content))
+            from app.services.database_source import current_tenant_row,source_metadata
+            if current_tenant_row() is not None:response.setdefault('database_source',source_metadata())
+            content = json.dumps(response, ensure_ascii=False, default=str)
+        except (ValueError, TypeError):
+            pass
     await core_pool.execute(
         "INSERT INTO messages (conversation_id, role, content) "
         "VALUES ($1, $2, $3)", conversation_id, role, content)
@@ -639,31 +652,22 @@ async def _jalur_tier2(core_pool, pool_tenant, *, tenant_id: int, q_norm: str,
     return response, plan_terpakai, sql, durasi_ms
 
 
-async def _cek_kuota_token(core_pool, branch_code: str, kuota_harian: int | None) -> None:
-    """Cek apakah pemakaian analisis LLM hari ini sudah melebihi kuota harian tenant."""
-    if not kuota_harian or kuota_harian <= 0:
+async def _cek_kuota_token(core_pool, branch_code: str, kuota_harian: int | None,
+                           kuota_usd_harian=None) -> None:
+    """Check subscription entitlement and configured tenant AI caps."""
+    from app.services.ai_entitlements import check_ai_entitlement, quota_usage, raise_if_quota_exhausted
+    settings = await check_ai_entitlement(core_pool, branch_code)
+    if settings is not None:
+        if any(settings.get(key) is not None for key in (
+                'daily_token_quota', 'daily_cost_quota_usd', 'monthly_cost_quota_usd')):
+            state = await quota_usage(core_pool, dict(settings))
+            raise_if_quota_exhausted(state, branch_code)
         return
-    try:
-        total_queries = await core_pool.fetchval(
-            "SELECT COUNT(*) FROM audit_logs "
-            "WHERE branch_code = $1 "
-            "  AND created_at >= CURRENT_DATE "
-            "  AND status = 'success' "
-            "  AND (ai_json_filter->'trace'->>'memory_lookup' = 'MISS' "
-            "       OR ai_json_filter->'trace'->>'memory_lookup' IS NULL)",
-            branch_code
-        )
-        token_terpakai = (total_queries or 0) * 500
-        if token_terpakai >= kuota_harian:
-            raise KuotaTokenHabis(
-                f"Kuota analisis AI harian untuk cabang '{branch_code}' telah mencapai "
-                f"batas ({kuota_harian} token / ~{total_queries} analisis). "
-                f"Pertanyaan yang sudah tersimpan di memory tetap dapat dijawab."
-            )
-    except KuotaTokenHabis:
-        raise
-    except Exception as e:
-        logger.warning("Gagal memeriksa kuota token: %s", e)
+    if not kuota_harian and not kuota_usd_harian:
+        return
+    from app.services.ai_usage import daily_usage
+    raise_if_quota_exhausted(await daily_usage(core_pool, branch_code), branch_code)
+
 
 
 # ===========================================================================
@@ -718,8 +722,10 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         # F3: KB gabungan (global + per-tenant). Tabel skema diambil SEBELUM
         # skema efektif memotong, agar filter KB global mengacu skema penuh.
         schema_tables = set((schema_config or {}).get("tables", {}).keys())
+        from app.services.database_source import source_metadata
         kb = await muat_kb_gabungan(core_pool, tenant["knowledge_base"],
-                                   schema_tables, branch_code=branch_code)
+                                   schema_tables, branch_code=branch_code,
+                                   source_identity=source_metadata(tenant))
         kb_forbidden = kb.get("tabel_dilarang") or []
 
         # ---------- Skema efektif (allowlist tabel_diizinkan KB + izin role) --
@@ -754,7 +760,8 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
             chat_tier2_aktif = False
 
         # Semua pertanyaan data dibuat ulang oleh AI, tanpa SQL Memory.
-        await _cek_kuota_token(core_pool, branch_code, tenant.get("daily_token_quota"))
+        await _cek_kuota_token(core_pool, branch_code, tenant.get("daily_token_quota"),
+                                tenant.get("daily_cost_quota_usd"))
 
         ai_config = await resolve_ai_config(core_pool, user["username"],
                                             branch_code)

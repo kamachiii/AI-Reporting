@@ -45,7 +45,7 @@ async def get_companies(user: dict = Depends(require_admin_role)):
         return [{"code": r["code"], "name": r["name"], "address": r["address"], "is_active": r["is_active"]} for r in rows]
     except Exception as e:
         logger.error(f"Error fetching companies: {e}")
-        return []
+        raise HTTPException(status_code=500, detail="Gagal memuat perusahaan") from e
 
 @router.post("/companies")
 @audit_admin("company-create", target="payload.code")
@@ -136,7 +136,7 @@ async def get_branches(user: dict = Depends(require_admin_role)):
         return [{"code": r["code"], "name": r["name"], "company_code": r["company_code"], "address": r["address"], "is_active": r["is_active"]} for r in rows]
     except Exception as e:
         logger.error(f"Error fetching branches: {e}")
-        return []
+        raise HTTPException(status_code=500, detail="Gagal memuat cabang") from e
 
 @router.post("/branches")
 @audit_admin("branch-create", target="payload.code")

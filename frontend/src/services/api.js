@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { DEFAULT_CHAT_BUDGET, withChatBudget } from '../utils/chatRequestBudget';
+import { buildExportPayload } from '../utils/exportPayload';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
@@ -46,6 +47,20 @@ apiClient.interceptors.response.use(
 );
 
 export const api = {
+  getDbEngines: async (signal) => (await apiClient.get('/admin/db-engines',{signal})).data,
+  getChatUsage: async (branchCode, options={}) => (await apiClient.get('/chat/usage', { params:{ branch_code:branchCode, ...options } })).data,
+  listQuestionTemplates: async (params={},signal) => (await apiClient.get('/chat/templates',{params,signal})).data,
+  getAdminUsage: async (params={},signal) => (await apiClient.get('/admin/ai-metrics/usage',{params,signal})).data,
+  getAdminDashboard: async (params={},signal) => (await apiClient.get('/admin/ai-metrics/dashboard',{params,signal})).data,
+  createQuestionTemplate: async (data) => (await apiClient.post('/chat/templates',data)).data,
+  updateQuestionTemplate: async (id,data) => (await apiClient.put(`/chat/templates/${id}`,data)).data,
+  deleteQuestionTemplate: async (id) => (await apiClient.delete(`/chat/templates/${id}`)).data,
+  createTemplateRun: async (id,payload) => (await apiClient.post(`/chat/templates/${id}/runs`,payload)).data,
+  previewTemplate: async (id,payload) => (await apiClient.post(`/chat/templates/${id}/preview`,payload)).data,
+  listTemplateRuns: async (branchCode) => (await apiClient.get('/chat/template-runs',{params:{branch_code:branchCode}})).data,
+  getTemplateRun: async (id) => (await apiClient.get(`/chat/template-runs/${id}`)).data,
+  executeTemplateItem: async (id,index) => withChatBudget(loadChatBudget,
+    async ({timeoutMs,signal}) => (await apiClient.post(`/chat/template-runs/${id}/items/${index}`,null,{timeout:timeoutMs,signal})).data),
   // ==========================================
   // 1. AUTH
   // ==========================================
@@ -57,8 +72,8 @@ export const api = {
   // ==========================================
   // 2. ADMIN: COMPANY, BRANCH, & TENANT
   // ==========================================
-  getCompanies: async () => {
-    const response = await apiClient.get('/admin/companies');
+  getCompanies: async (signal) => {
+    const response = await apiClient.get('/admin/companies', { signal });
     return response.data;
   },
   createCompany: async (data) => {
@@ -74,8 +89,8 @@ export const api = {
     return response.data;
   },
 
-  getBranches: async () => {
-    const response = await apiClient.get('/admin/branches');
+  getBranches: async (signal) => {
+    const response = await apiClient.get('/admin/branches', { signal });
     return response.data;
   },
   getBranchesWithTenants: async () => {
@@ -95,13 +110,13 @@ export const api = {
     return response.data;
   },
 
-  getTenants: async () => {
-    const response = await apiClient.get('/admin/tenants');
+  getTenants: async (signal) => {
+    const response = await apiClient.get('/admin/tenants', { signal });
     return response.data;
   },
   // Registry Database (kredensial didaftarkan sekali, cabang tinggal pilih)
-  getDbConnections: async () => {
-    const response = await apiClient.get('/admin/db-connections');
+  getDbConnections: async (signal) => {
+    const response = await apiClient.get('/admin/db-connections', { signal });
     return response.data;
   },
   createDbConnection: async (data) => {
@@ -120,8 +135,8 @@ export const api = {
     const response = await apiClient.post(`/admin/db-connections/${id}/test-connection`);
     return response.data;
   },
-  testAllDbConnections: async () => {
-    const response = await apiClient.post('/admin/db-connections/test-all');
+  testAllDbConnections: async (signal) => {
+    const response = await apiClient.post('/admin/db-connections/test-all', null, { signal });
     return response.data; // { "<id>": {status, message} }
   },
   createTenant: async (data) => {
@@ -159,24 +174,24 @@ export const api = {
     return response.data; // { branch_code, chat_mode, chat_tier2 }
   },
   // Knowledge Base tenant (F2.0) — lapisan semantik untuk AI
-  getTenantKnowledgeBase: async (branchCode) => {
-    const response = await apiClient.get(`/admin/tenants/${branchCode}/knowledge-base`);
+  getTenantKnowledgeBase: async (branchCode, signal) => {
+    const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base`, {signal});
     return response.data; // { branch_code, knowledge_base, updated_at, sumber }
   },
   saveTenantKnowledgeBase: async (branchCode, data) => {
-    const response = await apiClient.put(`/admin/tenants/${branchCode}/knowledge-base`, data);
+    const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base`, data);
     return response.data; // { message, knowledge_base, perubahan }
   },
   validateTenantKnowledgeBase: async (branchCode, data) => {
-    const response = await apiClient.post(`/admin/tenants/${branchCode}/knowledge-base/validate`, data);
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base/validate`, data);
     return response.data; // { ok, errors } — dry-run, tidak menyimpan
   },
 
   // ==========================================
   // 3. ADMIN: USERS
   // ==========================================
-  getUsers: async () => {
-    const response = await apiClient.get('/admin/users');
+  getUsers: async (signal) => {
+    const response = await apiClient.get('/admin/users', { signal });
     return response.data;
   },
   createUser: async (data) => {
@@ -199,14 +214,16 @@ export const api = {
   // ==========================================
   // 4. ADMIN: AI CONFIGS & MODELS
   // ==========================================
-  getAIConfigs: async () => {
-    const response = await apiClient.get('/admin/ai-configs');
+  getAIConfigs: async (signal) => {
+    const response = await apiClient.get('/admin/ai-configs', { signal });
     return response.data;
   },
-  getAuditLogs: async (params = {}) => {
-    const response = await apiClient.get('/admin/audit-logs', { params });
+  getAuditLogs: async (params = {}, signal) => {
+    const response = await apiClient.get('/admin/audit-logs', { params, signal, paramsSerializer:{indexes:null} });
     return response.data;
   },
+  getAuditLogOptions: async (signal) => (await apiClient.get('/admin/audit-logs/options',{signal})).data,
+  getAuditLog: async (id,signal) => (await apiClient.get(`/admin/audit-logs/${encodeURIComponent(id)}`,{signal})).data,
   getAIMetricsOverview: async () => {
     const response = await apiClient.get('/admin/ai-metrics/overview');
     return response.data;
@@ -219,12 +236,16 @@ export const api = {
     const response = await apiClient.get('/admin/ai-metrics/branch-usage');
     return response.data;
   },
-  updateBranchQuota: async (branchCode, dailyTokenQuota) => {
-    const response = await apiClient.patch(`/admin/ai-metrics/branch-quota/${branchCode}`, {
-      daily_token_quota: dailyTokenQuota,
-    });
+  updateBranchQuota: async (branchCode, quotas) => {
+    const payload = typeof quotas === 'object' && quotas !== null
+      ? quotas
+      : { daily_token_quota: quotas };
+    const response = await apiClient.patch(`/admin/ai-metrics/branch-quota/${branchCode}`, payload);
     return response.data;
   },
+  getAIQuotas: async (signal) => (await apiClient.get('/admin/ai-quotas', { signal })).data,
+  updateAIQuota: async (branchCode, settings) => (await apiClient.patch(`/admin/ai-quotas/${encodeURIComponent(branchCode)}`, settings)).data,
+  resetAIQuota: async (branchCode) => (await apiClient.post(`/admin/ai-quotas/${encodeURIComponent(branchCode)}/reset`)).data,
   createAIConfig: async (data) => {
     const response = await apiClient.post('/admin/ai-configs', data);
     return response.data;
@@ -241,8 +262,8 @@ export const api = {
     const response = await apiClient.post(`/admin/ai-configs/${id}/test`);
     return response.data;
   },
-  testAllAIConfigs: async () => {
-    const response = await apiClient.post('/admin/ai-configs/test-all');
+  testAllAIConfigs: async (signal) => {
+    const response = await apiClient.post('/admin/ai-configs/test-all', null, { signal });
     return response.data; // { "<id>": {status, message} }
   },
   fetchProviderModels: async (provider, api_key, api_type, base_url, config_id) => {
@@ -273,9 +294,9 @@ export const api = {
     return withChatBudget(loadChatBudget,async (requestSignal,timeoutMs)=>
       (await apiClient.post('/chat/query',payload,{timeout:timeoutMs,signal:requestSignal})).data,{signal});
   },
-  getConversations: async (branchCode) => {
+  getConversations: async (branchCode, signal) => {
     const response = await apiClient.get('/chat/conversations', {
-      params: { branch_code: branchCode },
+      params: { branch_code: branchCode }, signal,
     });
     return response.data;
   },
@@ -321,7 +342,7 @@ export const api = {
         if (ev.jenis === 'selesai') {
           final = ev.jawaban;
         } else if (ev.jenis === 'galat') {
-            throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id } } };
+            throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id, usage:ev.usage } } };
         } else if (onEvent) {
           onEvent(ev);
         }
@@ -380,17 +401,8 @@ export const api = {
     });
     return response.data;
   },
-  exportExcel: async ({ branchCode, question, tabName, rows, columns, sql, tabs, queryId }) => {
-    const payload = {
-      branch_code: branchCode,
-      question,
-      tab_name: tabName,
-      rows: rows || [],
-      columns: columns || [],
-    };
-    if (queryId) payload.query_id = queryId;
-    if (sql) payload.sql = sql;
-    if (tabs && tabs.length > 0) payload.tabs = tabs;
+  exportExcel: async ({ branchCode, question, tabName, tabId, rows, columns, sql, tabs, queryId, conversationId }) => {
+    const payload = buildExportPayload({ branchCode, question, tabName, tabId, rows, columns, sql, tabs, queryId, conversationId });
     const response = await apiClient.post('/chat/export-excel', payload, {
       responseType: 'blob',
     });
@@ -482,8 +494,8 @@ export const api = {
   // ------------------------------------------
   // 8b. ADMIN: IZIN ROLE (Fase C RBAC)
   // ------------------------------------------
-  getRoles: async () => {
-    const response = await apiClient.get('/admin/roles');
+  getRoles: async (signal) => {
+    const response = await apiClient.get('/admin/roles', { signal });
     return response.data;
   },
   updateRole: async (role, payload) => {

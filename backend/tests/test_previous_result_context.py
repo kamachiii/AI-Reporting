@@ -418,6 +418,9 @@ def test_native_empty_explanation_arguments_receive_actionable_schema_and_audit(
     assert result['status']=='OK',result
     assert result['jumlah_sql_dieksekusi']==0
     assert result['durasi_tahap']['tool_rejections'][0]['tool']=='explain_previous_result'
+    assert len(calls)==2
+    assert result['result_explanation']['tab_ids']==['sub_servis']
+    assert result['failure'] is None
 
 
 def test_prior_result_tool_schema_only_references_tabs_of_this_conversation():
@@ -545,3 +548,15 @@ def test_positive_physical_population_count_proves_presence_only():
         'columns':['n'],'rows':[[12]],'row_count':1})
     basis=context['tabs'][0]['observation_basis']
     assert basis['population_presence_proven'] is True and basis['source_completeness_proven'] is False
+
+
+def test_incomplete_current_result_is_referenced_with_its_status_not_a_complete_answer():
+    from app.services.previous_result_context import previous_result_context
+    marker={'origin':'current_request','data_available':True,'answer_complete':False,
+            'narrative_complete':False,'reason':'provider_failure_after_sql','cleanup_completed':True}
+    context=previous_result_context({'source':'vanna','sql':'SELECT EXTRACT(YEAR FROM tanggal) AS tahun,SUM(hjakhir) AS omzet FROM untt_penjualan GROUP BY 1',
+        'columns':['tahun','omzet'],'rows':[[2024,10],[2025,20]],'row_count':2,
+        'is_partial':True,'answer_completion':marker})
+    tab=context['tabs'][0]
+    assert tab['answer_completion']==marker and tab['sample_complete'] is True
+    assert tab['derived_totals']==[] and tab['observation_basis']['answer_complete'] is False

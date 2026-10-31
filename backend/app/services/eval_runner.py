@@ -43,7 +43,7 @@ import re
 from datetime import datetime
 
 from app.services.chat_pipeline import (
-    SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
+    KuotaTokenHabis, SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
     _parse_json_mungkin_str, _parse_schema_config, _siapkan_skema_efektif,
     normalisasi_pertanyaan, resolve_tenant)
 from app.services.query_executor import _konversi_nilai
@@ -53,6 +53,7 @@ from app.services.query_verifier import verify_query
 from app.services.sql_composer import (
     SqlComposerError, compose_sql, ganti_placeholder_null)
 from app.services.sql_guard import verify_sql
+from app.services.database_source import validate_snapshot
 from app.services.tier2_generator import Tier2Error, generate_sql
 
 logger = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ def verifikasi_sql_harapan(tenant_row: dict, sql_harapan: str) -> dict:
         Verdict dict verify_sql — ok=True menyertakan detail["final_sql"].
     """
     schema_config = _parse_schema_config(tenant_row["schema_config_json"])
+    validate_snapshot(tenant_row,schema_config)
     kb = parse_kb_tenant(tenant_row)
     kb_forbidden = kb.get("tabel_dilarang") or []
     schema_config, _ = _siapkan_skema_efektif(
@@ -188,11 +190,17 @@ async def _eksekusi_bandingkan(conn, sql: str, params=None) -> tuple:
     statement_timeout + cap baris (_MAKS_BARIS_SEMANTIK + 1 utk deteksi
     terpotong — cukup bandingkan 20 baris pertama)."""
     async with conn.transaction(readonly=True):
-        await conn.execute("SET LOCAL statement_timeout = '10s'")
-        stmt = await conn.prepare(sql)
-        kolom = [attr.name for attr in stmt.get_attributes()]
-        cursor = await conn.cursor(sql, *(params or []))
-        baris = await cursor.fetch(_MAKS_BARIS_SEMANTIK + 1)
+        from app.services.database_adapters import set_query_timeout,AdapterConnection
+        await set_query_timeout(conn,'10s')
+        if isinstance(conn,AdapterConnection):
+            records=await conn.query(sql,params or [],max_rows=_MAKS_BARIS_SEMANTIK+1)
+            kolom=list(conn._columns)
+            baris=[list(row.values()) for row in records]
+        else:
+            stmt = await conn.prepare(sql)
+            kolom = [attr.name for attr in stmt.get_attributes()]
+            cursor = await conn.cursor(sql, *(params or []))
+            baris = await cursor.fetch(_MAKS_BARIS_SEMANTIK + 1)
     return kolom, [[_konversi_nilai(v) for v in r]
                    for r in baris[:_MAKS_BARIS_SEMANTIK]]
 
@@ -395,6 +403,7 @@ async def jalankan_eval(core_pool, branch_code: str, username_admin: str,
     sekarang = now or datetime.now()
     tenant = await resolve_tenant(core_pool, branch_code)
     schema_config = _parse_schema_config(tenant["schema_config_json"])
+    validate_snapshot(tenant,schema_config)
     kb = parse_kb_tenant(tenant)
     kb_forbidden = kb.get("tabel_dilarang") or []
     schema_config, _ = _siapkan_skema_efektif(
@@ -446,6 +455,8 @@ async def jalankan_eval(core_pool, branch_code: str, username_admin: str,
                 hasil_case = _case(
                     case["id"], case["pertanyaan"], _ST_GAGAL,
                     alasan=f"timeout setelah {timeout_per_case:.0f} detik")
+            except KuotaTokenHabis:
+                raise
             except Exception as e:  # exception apa pun = gagal dgn alasan
                 logger.warning("eval: kasus %s gagal: %s", case["id"], e)
                 hasil_case = _case(case["id"], case["pertanyaan"],

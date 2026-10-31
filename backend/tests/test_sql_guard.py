@@ -564,7 +564,7 @@ def test_profile_v8_bounds_derived_cte_graph_without_weakening_depth_32(schema_c
     assert SQL_FEATURE_PROFILE_V9['version'] == 9
     assert SQL_FEATURE_PROFILE_V10['version'] == 10
     assert SQL_FEATURE_PROFILE_V11['version'] == 11
-    assert PROFILE_VERSION == 12
+    assert PROFILE_VERSION == 19
     assert SQL_FEATURE_PROFILE_V9['physical_star_policy'] == 'expand-to-effective-schema'
     assert SQL_FEATURE_PROFILE_V8['max_cte_dependency_depth'] == 5
     assert HARD_DEPTH_LIMIT == 32

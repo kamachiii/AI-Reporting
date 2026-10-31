@@ -344,6 +344,10 @@ async def jalankan_metrik(pool, schema_config: dict, nama: str,
     saat profil mengizinkan konstruksi ini (dan untuk antar-DB fan-out).
     """
     try:
+        from app.services.database_adapters import AdapterPool
+        if isinstance(pool,AdapterPool):
+            from app.services.internal_sql import compile_internal_sql
+            sql,params=compile_internal_sql(sql,params,pool.config)
         res = await execute_tenant_query(pool, sql, params=params,
                                          row_cap=_CAP_AGREGAT)
     except Exception as e:  # timeout/koneksi — degradasi, bukan 500 buta

@@ -1,4 +1,5 @@
 """KB scope policy: portable rules globally, physical mappings per tenant."""
+from app.services.database_source import current_dialect,current_source
 import re
 from copy import deepcopy
 import sqlglot
@@ -50,8 +51,9 @@ def item_applies(row, columns):
     """Physical compatibility only; it does not approve business semantics."""
     text=str(row.get('content') or '')
     if row.get('sql_example'):
+        if not example_engine_applies(row):return False
         try:
-            tree=sqlglot.parse_one(row['sql_example'],read='postgres')
+            tree=sqlglot.parse_one(row['sql_example'],read=current_dialect())
             if not isinstance(tree,(exp.Select,exp.Union)):return False
             ctes={c.alias_or_name for c in tree.find_all(exp.CTE)}
             tables={t.name for t in tree.find_all(exp.Table) if t.name not in ctes
@@ -63,6 +65,16 @@ def item_applies(row, columns):
     for table in re.findall(r'\b(?:glbm|glbt|untt|untm|srvt|srvm|acctt|acctm|vw|srv_vw)_[A-Za-z0-9_]+\b',text,re.I):
         if table not in columns:return False
     return True
+
+
+def example_engine_applies(row):
+    metadata=row.get('metadata') or {}
+    if isinstance(metadata,str):
+        import json
+        try:metadata=json.loads(metadata)
+        except ValueError:return False
+    engine=metadata.get('db_engine',row.get('db_engine','postgresql'))
+    return engine==current_source().db_engine
 
 def scoped_item(row, branch):
     item={k:deepcopy(row.get(k)) for k in ['kind','content','question','sql_example']}

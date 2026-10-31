@@ -1,3 +1,4 @@
+import SortableHeader from '../common/SortableHeader';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import {
@@ -37,26 +38,26 @@ export default function BranchesTable({
         />
       ) : (
         <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div ref={tableContainerRef} className="overflow-auto max-h-[420px]">
-            <table className="w-full text-left">
-              <thead className="bg-surface-soft text-sm text-muted sticky top-0 z-10">
+          <div ref={tableContainerRef} className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left">
+              <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
-                  <th className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')}>
+                  <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')} columnKey="code" sortConfig={sortConfig}>
                     Kode <SortIcon columnKey="code" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('name')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('name')} columnKey="name" sortConfig={sortConfig}>
                     Nama Cabang <SortIcon columnKey="name" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('company_code')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('company_code')} columnKey="company_code" sortConfig={sortConfig}>
                     Perusahaan <SortIcon columnKey="company_code" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => onSort('status_branch')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => onSort('status_branch')} columnKey="status_branch" sortConfig={sortConfig}>
                     Status <SortIcon columnKey="status_branch" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink min-w-[180px]" onClick={() => onSort('db')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink min-w-[180px]" onClick={() => onSort('db')} columnKey="db" sortConfig={sortConfig}>
                     Database <SortIcon columnKey="db" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-0 text-center">Aksi</th>
+                  </SortableHeader>
+                  <th className="p-3 w-56 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -101,17 +102,19 @@ export default function BranchesTable({
                               </span>
                             ) : connState === 'connected' ? (
                               <span className="inline-flex items-center text-success text-xs">
-                                <CheckCircle size={12} className="mr-1" /> Connected
+                                <CheckCircle size={12} className="mr-1" /> Terhubung
+                              </span>
+                            ) : connState === 'disconnected' ? (
+                              <span className="inline-flex items-center text-error text-xs">
+                                <XCircle size={12} className="mr-1" /> Terputus
                               </span>
                             ) : (
-                              <span className="inline-flex items-center text-error text-xs">
-                                <XCircle size={12} className="mr-1" /> Disconnected
-                              </span>
+                              <span className="text-muted text-xs">Belum diketahui</span>
                             )}
                           </div>
                         ) : (
                           <button onClick={() => onConnectDb(b)} disabled={isProcessing}
-                            className="inline-flex items-center gap-1.5 text-xs text-primary border border-primary/30 rounded-md px-2 py-1 hover:bg-primary/5 transition-colors disabled:opacity-50">
+                            className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-md border border-primary/30 px-3 py-2 text-sm text-primary transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
                             <Link size={12} /> Hubungkan Database
                           </button>
                         )}
@@ -129,7 +132,7 @@ export default function BranchesTable({
                                   else notify.error(`Koneksi gagal: ${result.message || ''}`);
                                 }}
                                 disabled={isProcessing}
-                                className="p-1.5 text-muted hover:text-primary hover:bg-surface-soft rounded-md transition-colors disabled:opacity-50"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
                                 title="Test Koneksi"
                                 aria-label={`Test koneksi ${b.code}`}
                               >
@@ -138,7 +141,7 @@ export default function BranchesTable({
                               <button
                                 onClick={() => onConnectDb(b)}
                                 disabled={isProcessing}
-                                className="p-1.5 text-muted hover:text-primary hover:bg-surface-soft rounded-md transition-colors disabled:opacity-50 cursor-pointer"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
                                 title="Ganti Database"
                                 aria-label={`Ganti database ${b.code}`}
                               >
@@ -148,7 +151,7 @@ export default function BranchesTable({
                                 <button
                                   onClick={() => onDisconnectDb(b)}
                                   disabled={isProcessing}
-                                  className="p-1.5 text-muted hover:text-error hover:bg-error/5 rounded-md transition-colors disabled:opacity-50 cursor-pointer"
+                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
                                   title="Putuskan Koneksi Database"
                                   aria-label={`Putuskan koneksi database ${b.code}`}
                                 >
@@ -163,14 +166,17 @@ export default function BranchesTable({
                             <button
                               onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
-                                // position:fixed memakai koordinat viewport — TIDAK ditambah scroll halaman
-                                setDropdownPos({
-                                  top: rect.bottom + 2,
-                                  left: rect.right - 180,
-                                });
+                                const menuWidth = 192;
+                                const menuHeight = tenant && onDisconnectDb ? 272 : 228;
+                                const gap = 8;
+                                const left = Math.max(gap, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - gap));
+                                const top = rect.bottom + menuHeight + gap <= window.innerHeight
+                                  ? rect.bottom + 2
+                                  : Math.max(gap, rect.top - menuHeight - 2);
+                                setDropdownPos({ top, left });
                                 toggleDropdown();
                               }}
-                              className="dropdown-trigger p-1.5 text-muted hover:text-ink hover:bg-surface-soft rounded-md transition-colors cursor-pointer"
+                              className="dropdown-trigger inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
                               title="Aksi Lainnya"
                               aria-label={`Aksi lainnya untuk ${b.code}`}
                             >
@@ -183,34 +189,25 @@ export default function BranchesTable({
                                 style={{ top: dropdownPos.top, left: dropdownPos.left }}
                               >
                                 <button
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    setDropdownOpen(null);
-                                    setTimeout(() => onViewDetail(b), 50);
-                                  }}
-                                  className="flex items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft transition-colors text-left cursor-pointer"
+                                  type="button"
+                                  onClick={() => { setDropdownOpen(null); onViewDetail(b); }}
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
                                 >
                                   <Eye size={14} /> Lihat Detail
                                 </button>
 
                                 <button
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    setDropdownOpen(null);
-                                    setTimeout(() => onEditBranch(b), 50);
-                                  }}
-                                  className="flex items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft transition-colors text-left cursor-pointer"
+                                  type="button"
+                                  onClick={() => { setDropdownOpen(null); onEditBranch(b); }}
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
                                 >
                                   <Pencil size={14} /> Edit Cabang
                                 </button>
 
                                 <button
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    setDropdownOpen(null);
-                                    setTimeout(() => onToggleStatusRequest(b), 50);
-                                  }}
-                                  className="flex items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft transition-colors text-left cursor-pointer"
+                                  type="button"
+                                  onClick={() => { setDropdownOpen(null); onToggleStatusRequest(b); }}
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
                                 >
                                   <Power size={14} className={b.is_active ? 'text-error' : 'text-success'} />
                                   {b.is_active
@@ -220,24 +217,18 @@ export default function BranchesTable({
 
                                 {tenant && onDisconnectDb && (
                                   <button
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      setDropdownOpen(null);
-                                      setTimeout(() => onDisconnectDb(b), 50);
-                                    }}
-                                    className="flex items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 transition-colors text-left cursor-pointer"
+                                    type="button"
+                                    onClick={() => { setDropdownOpen(null); onDisconnectDb(b); }}
+                                    className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 focus-visible:bg-error/5 focus-visible:outline-none transition-colors text-left cursor-pointer"
                                   >
                                     <Unlink size={14} /> Putuskan Koneksi DB…
                                   </button>
                                 )}
 
                                 <button
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    setDropdownOpen(null);
-                                    setTimeout(() => onDeleteBranch(b.code), 50);
-                                  }}
-                                  className="flex items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 transition-colors text-left cursor-pointer"
+                                  type="button"
+                                  onClick={() => { setDropdownOpen(null); onDeleteBranch(b.code); }}
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 focus-visible:bg-error/5 focus-visible:outline-none transition-colors text-left cursor-pointer"
                                 >
                                   <Trash2 size={14} /> Hapus Cabang…
                                 </button>

@@ -9,6 +9,8 @@
  */
 
 import { isMonthColumn, isYearColumn, periodSortKey, periodLabelForRow, MONTH_NAMES } from './periodLabels.js';
+import { precisionSensitive } from './exactNumbers.js';
+import { boundedPeriodPhrase } from './periodScope.js';
 
 const IDENTIFIER_KEYWORDS = [
   'nomor', 'kode', 'id', 'tahun', 'thn', 'year', 'bulan', 'bln',
@@ -248,6 +250,9 @@ export function hitungSmartInsights(columns, rows, columnMetadata = {}, resultMe
   if (metricColIdx === -1) {
     return { hasInsights: false };
   }
+  if (rows.some(row => precisionSensitive(Array.isArray(row) ? row[metricColIdx] : row?.[metricColName]))) {
+    return { hasInsights: false, precisionNotice: 'Angka berpresisi tinggi ditampilkan utuh pada tabel dan Excel. KPI tidak dihitung dengan pembulatan otomatis.' };
+  }
 
   // Ekstrak data
   let parsedData = rows.map((r, i) => {
@@ -471,7 +476,7 @@ export function buatRekomendasiPertanyaan(question = '', columns = [], rows = []
   const monthRange = Array.isArray(window) && window.length === 2 && window.every(month => Number.isInteger(month) && month >= 1 && month <= 12)
     ? `${MONTH_NAMES[window[0] - 1]} sampai ${MONTH_NAMES[window[1] - 1]} ` : '';
   const period = scope?.all_periods ? 'untuk seluruh periode'
-    : years.length ? `untuk ${monthRange}${years.join(' dan ')}` : 'pada cakupan periode laporan ini';
+    : boundedPeriodPhrase(scope) ?? (years.length ? `untuk ${monthRange}${years.join(' dan ')}` : 'pada cakupan periode laporan ini');
   const target = domain === 'part' ? 'transaksi suku cadang' : domain === 'servis' ? 'servis'
     : domain ? `${domain} unit` : 'transaksi pada laporan ini';
   const dimension = domain === 'servis' ? 'jenis pekerjaan' : domain === 'part' ? 'suku cadang' : domain ? 'model kendaraan' : 'kelompok data';

@@ -1598,6 +1598,27 @@ def susun_tab_komparasi_divisi(domain_results: List[Dict[str, Any]], question: s
     return res
 
 
+def _summary_year_groups(item):
+    """Keep year/value associations from returned rows, including legacy titles."""
+    rows=item.get('raw_records') or item.get('rows') or []
+    columns=item.get('columns') or []
+    year_column=_cari_kolom_tahun(columns)
+    if year_column is None:return {}
+    groups={}
+    for row in rows:
+        value=row.get(year_column) if isinstance(row,dict) else row[columns.index(year_column)]
+        if not re.fullmatch(r'20\d{2}',str(value)):return {}
+        groups.setdefault(str(value),[]).append(row)
+    return groups
+
+
+def _summary_periods(item):
+    years=_summary_year_groups(item)
+    if years:return set(years)
+    spec=item.get('request_context') or {}
+    return {str(year) for domain in (spec.get('domains') or {}).values() for year in domain.get('periods',[])}
+
+
 def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], question: str = "", parent_metrics: Optional[Dict[str, Any]] = None) -> str:
     """Menyusun narasi eksekutif terpadu dari hasil eksekusi multi-tab secara deterministik (0 token)."""
     parts = []
@@ -1610,6 +1631,24 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
     target_items = valid_items if valid_items else [d for d in domain_results if d.get("id") != "komparasi"]
     if not target_items:
         target_items = domain_results
+
+    # Render each returned year independently. Never label the final year's row
+    # with a title inherited from the first year, or sum a comparison into one KPI.
+    expanded=[]
+    for item in target_items:
+        groups=_summary_year_groups(item)
+        requested_years=set(re.findall(r'\b20\d{2}\b',question or ''))
+        if (len(requested_years)==1 and not re.search(r'\b(?:kecuali|selain|seluruh|semua)\b',question or '',re.I)
+                and next(iter(requested_years)) in groups):
+            year=next(iter(requested_years))
+            groups={year:groups[year]}
+        if groups and not (item.get('truncated') or item.get('is_truncated')):
+            title=re.sub(r'\s*\(\s*20\d{2}[^)]*\)\s*$','',item.get('title','Kategori'))
+            for year,rows in sorted(groups.items()):
+                expanded.append({**item,'title':f'{title} ({year})','rows':rows,
+                                 'raw_records':rows,'row_count':len(rows)})
+        else:expanded.append(item)
+    target_items=expanded
     
     for item in target_items:
         title = item.get("title", "Kategori")
@@ -1778,8 +1817,12 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
         cek_apakah_perlu_komparasi(question) or
         bool(re.search(r"\b(?:perbandingan|komparasi|bandingkan|rasio|proporsi|versus|vs|terhadap|dibandingkan|dibanding)\b", (question or "").lower()))
     )
+    periods=[_summary_periods(item) for item in valid_items]
+    # A single automatic ratio cannot stand for several yearly comparisons or
+    # compare a scoped year with all-time data. Keep the original tables intact.
+    ratio_scope_ok=(len(periods)==2 and periods[0]==periods[1] and len(periods[0])<=1)
 
-    if is_comparison_query and len(valid_items) == 2 and requested_focus=='money':
+    if is_comparison_query and len(valid_items) == 2 and ratio_scope_ok and requested_focus=='money':
         if re.search(r'\b(?:rasio|proporsi|persentase)\b',question,re.I):
             first,second=_tentukan_urutan_domain_dalam_pertanyaan(valid_items[0],valid_items[1],question)
             numerator=primary_money_values.get(first.get('id'));denominator=primary_money_values.get(second.get('id'))
@@ -1787,7 +1830,7 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
                 percent=numerator[0]/denominator[0]*100
                 ratio_sentence=(f'Rasio {numerator[1]} ({first.get("title")}) terhadap '
                     f'{denominator[1]} ({second.get("title")}) sebesar '+f'{percent:.1f}%'.replace('.',',')+'.')
-    elif is_comparison_query and len(valid_items) == 2:
+    elif is_comparison_query and len(valid_items) == 2 and ratio_scope_ok:
         d_first, d_second = _tentukan_urutan_domain_dalam_pertanyaan(valid_items[0], valid_items[1], question)
         ratio_data = hitung_rasio_dua_domain(d_first, d_second, question)
         v1 = ratio_data["volume_1"]
@@ -1802,7 +1845,7 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
             # A low amount per visit is not evidence of an ATPM subsidy/free service.
 
     # Fallback jika kueri rincian transaksi membawa metrik induk yang valid (DRILL_DOWN)
-    if not ratio_sentence and parent_metrics and len(valid_items) == 2 and requested_focus!='money':
+    if not ratio_sentence and parent_metrics and len(valid_items) == 2 and ratio_scope_ok and requested_focus!='money':
         s_d = parent_metrics.get("domains", {}).get("servis", {})
         p_d = parent_metrics.get("domains", {}).get("penjualan", {})
         s_vol = s_d.get("volume")
@@ -1820,17 +1863,5 @@ def susun_ringkasan_eksekutif_multi(domain_results: List[Dict[str, Any]], questi
     if ratio_sentence:
         base_narasi = f"{base_narasi} {ratio_sentence}"
 
-    # Smart Context Note untuk Data Tahun Berjalan (2026 vs 2025/2024)
-    q_lower = (question or "").lower()
-    is_current_year_query = any(w in q_lower for w in ["tahun ini", "2026", "saat ini", "berjalan"])
-    context_note = ""
-    if is_current_year_query:
-        total_records_count = sum(d.get("row_count", 0) for d in valid_items)
-        if total_records_count <= 10:
-            context_note = (
-                "\n\nCatatan Analitik: Data transaksi tahun berjalan (2026) di sistem baru tercatat "
-                "hingga pertengahan tahun (Juni 2026). Untuk analisis tahunan komprehensif, Anda juga "
-                "dapat meninjau performa tahun penuh terakhir (2025 atau 2024)."
-            )
-
-    return base_narasi + context_note
+    # Query row counts never establish a data-availability cutoff.
+    return base_narasi

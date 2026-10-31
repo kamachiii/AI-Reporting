@@ -1,7 +1,6 @@
-"""Fase: Auto-Mapping Database Schema (Eliminasi Manual JSON & Peta Database Otomatis).
+"""Peta objek dari snapshot skema efektif cabang aktif.
 
-Modul ini secara otomatis memeriksa information_schema.tables dari database tenant yang terhubung
-dan mengelompokkan seluruh tabel (~2.387 tabel) berdasarkan konvensi prefix ERP Otobitz:
+Kelompok mengikuti konvensi prefix ERP bila sesuai nama objek yang tersedia:
 - vw_                 : View Laporan (ready-made reports)
 - srv / srvt / srvm   : Service (Work Order, servis, mekanik)
 - untt / untm         : Unit (transaksi & master kendaraan: SPK, faktur, DO)
@@ -11,7 +10,7 @@ dan mengelompokkan seluruh tabel (~2.387 tabel) berdasarkan konvensi prefix ERP 
 - acctt / acctm       : Akuntansi (jurnal, account, ledger)
 - Lainnya             : Dashboard, tax invoice, konfigurasi, log debug
 
-Tidak ada lagi keharusan bagi pengguna/admin untuk menginput manual nama tabel di file JSON.
+Tidak memindai sumber lain, berbagi cache nama database, atau membuat angka fallback.
 """
 
 import re
@@ -20,9 +19,6 @@ from collections import Counter
 from typing import Any
 
 logger = logging.getLogger(__name__)
-
-# Cache in-memory per tenant database name: { db_name: { "total": int, "categories": dict, "markdown": str } }
-_SCHEMA_MAP_CACHE: dict[str, dict[str, Any]] = {}
 
 CATEGORIES_META = [
     {
@@ -76,93 +72,61 @@ CATEGORIES_META = [
 ]
 
 
-async def dapatkan_peta_database_tenant(tenant_pool, db_name: str = "Otobitz Cloud") -> dict[str, Any]:
-    """Pindai database tenant secara langsung dan kelompokkan seluruh tabel berdasarkan prefix ERP."""
-    if db_name in _SCHEMA_MAP_CACHE:
-        return _SCHEMA_MAP_CACHE[db_name]
+async def dapatkan_peta_database_tenant(tenant_pool, db_name: str = "Database", *, schema_config=None) -> dict[str, Any]:
+    """Describe only the effective source snapshot; never fabricate a fallback."""
+    if not isinstance(schema_config,dict) or not schema_config.get('tables'):
+        raise ValueError('Peta database memerlukan skema efektif sumber aktif')
+    rows=[{'table_name':name} for name in schema_config['tables']]
+    counts = Counter()
+    samples: dict[str, list[str]] = {cat["id"]: [] for cat in CATEGORIES_META}
 
-    try:
-        async with tenant_pool.acquire() as conn:
-            rows = await conn.fetch("""
-                SELECT table_name 
-                FROM information_schema.tables 
-                WHERE table_schema = 'public'
-            """)
-            
-        counts = Counter()
-        samples: dict[str, list[str]] = {cat["id"]: [] for cat in CATEGORIES_META}
-
-        for r in rows:
-            t = r["table_name"].lower()
-            matched = False
-            for cat in CATEGORIES_META:
-                if cat["prefixes"] and t.startswith(cat["prefixes"]):
-                    counts[cat["id"]] += 1
-                    if len(samples[cat["id"]]) < 3:
-                        samples[cat["id"]].append(t)
-                    matched = True
-                    break
-            if not matched:
-                counts["lainnya"] += 1
-                if len(samples["lainnya"]) < 3:
-                    samples["lainnya"].append(t)
-
-        total_tables = len(rows)
-
-        # Susun Markdown Table elegan
-        md_lines = [
-            f"### Peta Database {db_name} ({total_tables:,} tabel)".replace(",", "."),
-            "",
-            "| Kategori | Jumlah | Isinya |",
-            "| :--- | :--- | :--- |",
-        ]
-        
-        category_rows = []
+    for r in rows:
+        t = r["table_name"].lower()
+        matched = False
         for cat in CATEGORIES_META:
-            c_count = counts.get(cat["id"], 0)
-            formatted_count = f"{c_count:,}".replace(",", ".")
-            md_lines.append(f"| `{cat['label']}` | {formatted_count} | {cat['desc']} |")
-            category_rows.append({
-                "id": cat["id"],
-                "kategori": cat["label"],
-                "jumlah": c_count,
-                "isinya": cat["desc"],
-                "contoh": samples.get(cat["id"], [])
-            })
+            if cat["prefixes"] and t.startswith(cat["prefixes"]):
+                counts[cat["id"]] += 1
+                if len(samples[cat["id"]]) < 3:
+                    samples[cat["id"]].append(t)
+                matched = True
+                break
+        if not matched:
+            counts["lainnya"] += 1
+            if len(samples["lainnya"]) < 3:
+                samples["lainnya"].append(t)
 
-        markdown_output = "\n".join(md_lines)
+    total_tables = len(rows)
 
-        result = {
-            "total_tables": total_tables,
-            "db_name": db_name,
-            "categories": category_rows,
-            "markdown": markdown_output,
-        }
-        _SCHEMA_MAP_CACHE[db_name] = result
-        return result
+    # Susun Markdown Table elegan
+    md_lines = [
+        f"### Peta Database {db_name} ({total_tables:,} tabel)".replace(",", "."),
+        "",
+        "| Kategori | Jumlah | Isinya |",
+        "| :--- | :--- | :--- |",
+    ]
 
-    except Exception as e:
-        logger.error("Gagal memindai skema database tenant: %s", e)
-        # Fallback statis berstandar 2.387 tabel jika koneksi tenant sementara terkendala
-        fallback_md = (
-            "### Peta Database Otobitz Cloud (2.387 tabel)\n\n"
-            "| Kategori | Jumlah | Isinya |\n"
-            "| :--- | :--- | :--- |\n"
-            "| `vw_` | 706 | View laporan (*ready-made reports*) |\n"
-            "| `srv / srvt / srvm` | 1.080 | Service — Work Order, servis, mekanik |\n"
-            "| `untt / untm` | 274 | Unit — transaksi & master kendaraan (SPK, faktur, DO) |\n"
-            "| `stpm` | 88 | Suku cadang/Parts — stok, master part |\n"
-            "| `cari_` | 67 | View pencarian (daftar umur piutang, hutang, dll) |\n"
-            "| `glbm` | 32 | Master data (GL) — customer, salesman, karyawan |\n"
-            "| `acctt / acctm` | 31 | Akuntansi — jurnal, account |\n"
-            "| `Lainnya` | 109 | dashboard, tax invoice, konfigurasi, dll |"
-        )
-        return {
-            "total_tables": 2387,
-            "db_name": db_name,
-            "categories": [],
-            "markdown": fallback_md,
-        }
+    category_rows = []
+    for cat in CATEGORIES_META:
+        c_count = counts.get(cat["id"], 0)
+        formatted_count = f"{c_count:,}".replace(",", ".")
+        md_lines.append(f"| `{cat['label']}` | {formatted_count} | {cat['desc']} |")
+        category_rows.append({
+            "id": cat["id"],
+            "kategori": cat["label"],
+            "jumlah": c_count,
+            "isinya": cat["desc"],
+            "contoh": samples.get(cat["id"], [])
+        })
+
+    markdown_output = "\n".join(md_lines)
+
+    result = {
+        "total_tables": total_tables,
+        "db_name": db_name,
+        "categories": category_rows,
+        "markdown": markdown_output,
+    }
+    return result
 
 
 def is_schema_map_question(question: str) -> bool:

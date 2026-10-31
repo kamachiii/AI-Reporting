@@ -7,13 +7,15 @@ kolom, tanpa budget, LIMIT dinaikkan 500 -> 50.000). Akibatnya user role
 "SELECT usename, passwd FROM pg_shadow" ke /chat/export-excel dan menerima
 XLSX berisi hasilnya (eskalasi privilege penuh).
 
-Fix: jalur ekspor WAJIB lewat verify_and_execute (gerbang #1-#6) yang sama
-dengan /chat/query, SQL diambil HANYA dari audit_logs milik user, dan cap
-baris kembali ke QUERY_ROW_CAP (500).
+Fix awal memakai verify_and_execute. Sejak 21 Oktober ekspor memakai snapshot
+hasil tersimpan milik user/query/tab tanpa eksekusi SQL. Referensi SQL asing
+ditolak. Tes helper verifier legacy tetap mengunci batas keamanan eksekusi;
+tes endpoint mengunci hasil tersimpan dan tidak lagi meminta query ulang.
 
 Test di file ini mengunci kontrak tersebut supaya tidak regresi.
 """
 import io
+import json
 
 import openpyxl
 import pytest
@@ -110,6 +112,12 @@ def _patch_core_and_tenant(monkeypatch, generated_sql, ai_json_filter=None,
                         "ai_json_filter": ai_json_filter}
             return None
 
+        async def fetch(self, sql, *args):
+            result = pool._result
+            answer = {'query_id': 91, 'question': 'daftar cabang', 'sql': generated_sql,
+                      'columns': result.columns, 'rows': result.rows}
+            return [{'id': 1, 'conversation_id': 7, 'content': json.dumps(answer)}]
+
     async def _mock_core_pool():
         return MockCorePool()
 
@@ -119,6 +127,28 @@ def _patch_core_and_tenant(monkeypatch, generated_sql, ai_json_filter=None,
     monkeypatch.setattr(chat_router, "get_core_pool", _mock_core_pool)
     monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
     return pool
+
+
+def test_incomplete_export_warning_uses_owned_audit_metadata(client_user,monkeypatch):
+    from app.services.answer_completion import INCOMPLETE_ANSWER_NOTICE
+    marker={'origin':'current_request','data_available':True,'answer_complete':False,
+            'narrative_complete':False,'reason':'provider_failure_after_sql','cleanup_completed':True}
+    _patch_core_and_tenant(monkeypatch,None,{'answer_completion':marker}, result=_FakeResult(['jumlah_unit'], [[4]]))
+    response=client_user.post('/chat/export-excel',json={'branch_code':'TST_01','query_id':91,
+        'question':'Permintaan belum selesai','columns':['jumlah_unit'],'rows':[[4]]})
+    assert response.status_code==200
+    sheet=openpyxl.load_workbook(io.BytesIO(response.content)).active
+    assert sheet['A4'].value==INCOMPLETE_ANSWER_NOTICE and sheet['A6'].value==4
+    assert not sheet._charts
+
+
+def test_client_cannot_invent_completion_metadata_for_export(client_user,monkeypatch):
+    _patch_core_and_tenant(monkeypatch,None,{})
+    response=client_user.post('/chat/export-excel',json={'branch_code':'TST_01','query_id':91,
+        'columns':['jumlah_unit'],'rows':[[4]],'report_notice':'PRIVATE_UNTRUSTED_NOTICE'})
+    assert response.status_code==200
+    sheet=openpyxl.load_workbook(io.BytesIO(response.content)).active
+    assert sheet['A4'].value is None
 
 
 # ===========================================================================
@@ -174,25 +204,15 @@ def test_export_menolak_sql_pg_shadow_dengan_pesan_whitelist(client_user,
     detail = resp.json()["detail"]
     # HIGH-5/T-2: pesan user humanized (tanpa jargon verifier); jargon asli
     # tetap tersedia untuk admin lewat debug_detail.
-    assert detail["message"]
-    assert "pg_shadow" not in detail["message"]
-    assert 'debug_detail' not in detail
-    assert detail['failure']['code']=='access_denied'
-    # Kompatibilitas field lama.
-    assert detail["gate"] == "whitelist"
-    assert 'pg_shadow' not in detail['reason']
+    assert isinstance(detail, str) and 'Rujukan' in detail
+    assert 'pg_shadow' not in detail
 
 
 # ===========================================================================
 # 2. SELECT SAH — wajib 200
 # ===========================================================================
 def test_export_select_sah_wajib_200(client_user, monkeypatch):
-    """SELECT di tabel whitelist + kolom valid -> 200 dan berisi data.
-
-    Verifier NYATA dijalankan (verify_sql) supaya kontrak whitelist betul-betul
-    teruji; hanya lapisan eksekusi DB yang diganti, karena tak ada tenant asli
-    di unit test.
-    """
+    """SQL asal sah mempunyai snapshot; Excel memuat hasil itu tanpa query ulang."""
     sql_sah = "SELECT kode, nama FROM glbm_cabang LIMIT 500"
     _patch_core_and_tenant(monkeypatch, generated_sql=sql_sah)
 
@@ -213,7 +233,7 @@ def test_export_select_sah_wajib_200(client_user, monkeypatch):
                         _fake_verify_and_execute)
 
     resp = client_user.post("/chat/export-excel", json={
-        "branch_code": "TST_01", "question": "daftar cabang"})
+        "branch_code": "TST_01", "question": "daftar cabang", "query_id": 91})
 
     assert resp.status_code == 200, resp.text
     wb = openpyxl.load_workbook(io.BytesIO(resp.content))
@@ -326,10 +346,7 @@ def test_body_sql_asing_ditolak_walau_audit_kosong(client_user, monkeypatch):
     assert resp.status_code == 422, resp.text
     assert dipanggil["n"] == 0, "SQL body tidak boleh dieksekusi sama sekali"
     detail = resp.json()["detail"]
-    assert detail["gate"] == "whitelist"
-    assert detail['failure']['code']=='access_denied'
-    assert detail['failure']['sql_executed'] is False
-    assert 'pg_shadow' not in detail['reason']
+    assert 'Rujukan' in detail and 'pg_shadow' not in detail
 
 
 def test_body_sql_identik_tersimpan_tidak_ditolak(client_user, monkeypatch):
@@ -351,6 +368,6 @@ def test_body_sql_identik_tersimpan_tidak_ditolak(client_user, monkeypatch):
                         _fake_verify_and_execute)
 
     resp = client_user.post("/chat/export-excel", json={
-        "branch_code": "TST_01", "question": "daftar cabang", "sql": sql})
+        "branch_code": "TST_01", "question": "daftar cabang", "sql": sql, "query_id": 91})
 
     assert resp.status_code == 200, resp.text

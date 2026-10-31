@@ -122,19 +122,19 @@ export default function TableChipInput({ tables = [], onChange }) {
   return (
     <div className="space-y-2">
       {/* Top action bar */}
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-ink flex items-center gap-1.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <label className="text-xs font-medium text-ink flex flex-wrap items-center gap-1.5">
           <span>Tabel Diizinkan</span>
           <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded bg-surface-soft text-muted border border-hairline">
             {tables.length} tabel
           </span>
         </label>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {tables.length > 2 && (
             <button
               type="button"
               onClick={clearAllTables}
-              className="text-xs text-muted hover:text-error transition-colors flex items-center gap-1 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted hover:text-error transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
               title="Hapus semua tabel diizinkan"
             >
               <Trash2 size={12} />
@@ -144,7 +144,7 @@ export default function TableChipInput({ tables = [], onChange }) {
           <button
             type="button"
             onClick={() => setShowCatalog(true)}
-            className="text-xs text-primary hover:text-primary-active font-medium flex items-center gap-1 hover:underline cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none rounded"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-primary hover:text-primary-active font-medium hover:underline cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
           >
             <Database size={13} aria-hidden="true" />
             <span>Katalog Tabel</span>
@@ -160,9 +160,9 @@ export default function TableChipInput({ tables = [], onChange }) {
             <span
               key={tbl}
               title={label ? `${tbl} (${label})` : tbl}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-hairline text-ink font-mono text-xs shadow-xs group hover:border-hairline-soft transition-colors"
+              className="inline-flex max-w-full min-w-0 items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-hairline text-ink font-mono text-xs shadow-xs group hover:border-hairline-soft transition-colors"
             >
-              <span>{tbl}</span>
+              <span className="min-w-0 break-all">{tbl}</span>
               {label && (
                 <span className="font-sans text-[10px] text-muted max-w-28 truncate hidden sm:inline">
                   • {label}

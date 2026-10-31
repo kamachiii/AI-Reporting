@@ -66,3 +66,78 @@ test('grafik tanggal-bulan dan baris object memakai nama kolom, bukan urutan obj
 test('dimensi tahun dan bulan tanpa metrik tidak membuat grafik', () => {
   assert.equal(deteksiKecocokanGrafik(['year','month'], [[2024,1],[2024,2]]).cocok, false);
 });
+
+test('grafik memakai nama entitas terdeklarasi meskipun kode muncul lebih dulu', () => {
+  const metadata = { nama_model:{kind:'dimension',dimension_role:'entity_name'}, jumlah_unit:{kind:'quantity'} };
+  for (const columns of [['kode_model','nama_model','jumlah_unit'], ['jumlah_unit','nama_model','kode_model']]) {
+    const rows = [{kode_model:'EVFBL',nama_model:'Vespa Sprint 150 MY24',jumlah_unit:48}];
+    const chart = deteksiKecocokanGrafik(columns,rows,metadata);
+    assert.equal(chart.categoryCol,'nama_model');
+    assert.deepEqual(chart.chartData,[{nama_model:'Vespa Sprint 150 MY24',jumlah_unit:48}]);
+    assert.equal(rows[0].kode_model,'EVFBL');
+  }
+});
+
+test('nama entitas tidak mengganti sumbu waktu atau menebak metadata riwayat lama', () => {
+  const metadata = { nama_model:{kind:'dimension',dimension_role:'entity_name'}, jumlah_unit:{kind:'quantity'} };
+  const temporal=deteksiKecocokanGrafik(['bulan','nama_model','jumlah_unit'],[[1,'Vespa',48]],metadata,{periods:['2024']});
+  assert.equal(temporal.isTimeSeries,true);
+  assert.equal(temporal.chartData[0][temporal.categoryCol],'Januari 2024');
+  assert.equal(deteksiKecocokanGrafik(['kode_model','jumlah_unit'],[['EVFBL',48]]).categoryCol,'kode_model');
+});
+
+test('huruf T pada nama model panjang tidak diperlakukan sebagai timestamp ISO', () => {
+  const rows = [['SPRINT S','VESPA SPRINT S IGET 150 ABS',821],['SPRINT','VESPA SPRINT IGET 150 ABS',236]];
+  const chart = deteksiKecocokanGrafik(['kode_model','nama_model','jumlah_unit'],rows,{
+    nama_model:{kind:'dimension',dimension_role:'entity_name'},jumlah_unit:{kind:'quantity'},
+  });
+  assert.equal(chart.cocok,true);
+  assert.deepEqual(chart.chartData.map(row=>row.nama_model),rows.map(row=>row[1]));
+  const dated = deteksiKecocokanGrafik(['tanggal','jumlah_unit'],[['2025-01-02T00:00:00',48]]);
+  assert.equal(dated.chartData[0].tanggal,'2025-01-02');
+});
+
+test('beberapa entitas per bulan dipivot tanpa memangkas 50 kelompok atau mencampur tahun', () => {
+  const rows=[];
+  for (const year of [2024,2025]) for (let month=1;month<=12;month++) for (const model of ['A','B','C']) rows.push([year,month,model,month+year]);
+  const before=structuredClone(rows);
+  const config=deteksiKecocokanGrafik(['tahun','bulan','model','unit'],rows,{model:{kind:'dimension',dimension_role:'entity_name'},unit:{kind:'quantity'}});
+  assert.equal(config.cocok,true);
+  assert.equal(config.periodSeries,true);
+  assert.equal(config.chartData.length,24);
+  assert.equal(config.series.length,3);
+  assert.equal(config.sourceRowCount,72);
+  assert.equal(config.chartData[0][config.categoryCol],'Januari 2024');
+  assert.equal(config.chartData[12][config.categoryCol],'Januari 2025');
+  for (const [year,month,model,value] of rows) {
+    const point=config.chartData.find(p=>p._periodKey===`${year}-${String(month).padStart(2,'0')}`);
+    assert.equal(point[config.series.find(s=>s.entityLabel===model).key],value);
+  }
+  assert.deepEqual(rows,before);
+});
+
+test('pivot membedakan baris hilang, NULL dan transaksi nol, tanpa menjumlahkan duplikat', () => {
+  const columns=['tahun','bulan','cabang','unit'];
+  const meta={cabang:{kind:'dimension'},unit:{kind:'quantity'}};
+  const config=deteksiKecocokanGrafik(columns,[[2024,1,'A',0],[2024,1,'B',null],[2024,2,'B',3]],meta);
+  assert.equal(config.cocok,true);
+  const a=config.series.find(s=>s.entityLabel==='A').key;
+  const b=config.series.find(s=>s.entityLabel==='B').key;
+  assert.equal(config.chartData[0][a],0);
+  assert.equal(config.chartData[0][b],null);
+  assert.equal(config.chartData[1][a],undefined);
+  assert.equal(config.chartData[0]._cellStatus[a],'value');
+  assert.equal(config.chartData[0]._cellStatus[b],'null');
+  assert.equal(config.chartData[1]._cellStatus[a],undefined);
+  const duplicate=deteksiKecocokanGrafik(columns,[[2024,1,'A',1],[2024,1,'A',2]],meta);
+  assert.equal(duplicate.cocok,false);
+});
+
+test('tahun tunggal dari metadata boleh melengkapi bulan; periode ambigu tetap ditolak', () => {
+  const columns=['bulan','mekanik','jumlah'];const rows=[[2,'A',2],[2,'B',3]];
+  const config=deteksiKecocokanGrafik(columns,rows,{}, {periods:['2024']});
+  assert.equal(config.cocok,true);
+  assert.equal(config.chartData[0][config.categoryCol],'Februari 2024');
+  assert.equal(deteksiKecocokanGrafik(columns,rows).cocok,false);
+  assert.equal(deteksiKecocokanGrafik(columns,rows,{}, {periods:['2024','2025']}).cocok,false);
+});

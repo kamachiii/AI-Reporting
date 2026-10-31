@@ -315,6 +315,7 @@ async def panggil_llm_default(system: str, user: str, ai_config: dict, response_
                 {"role": "user", "content": user},
             ],
             "temperature": temperature,
+            "max_tokens": _MAX_TOKENS_ANTHROPIC,
         }
         if response_json:
             payload["response_format"] = {"type": "json_object"}
@@ -329,11 +330,28 @@ async def panggil_llm_default(system: str, user: str, ai_config: dict, response_
             "max_tokens": _MAX_TOKENS_ANTHROPIC,
         }
 
+    from app.services.ai_usage import usage_context
+    from types import SimpleNamespace
+    meter = usage_context.get()
+    call = await meter.begin_call(ai_config, payload) if meter else None
     try:
         async with httpx.AsyncClient(timeout=_LLM_TIMEOUT_SECONDS) as client:
             resp = await client.post(url, headers=headers, json=payload)
-    except (httpx.TimeoutException, httpx.ConnectError) as e:
-        raise PlanningError(f"AI gateway tidak dapat dihubungi: {e}") from e
+    except BaseException as error:
+        if meter:
+            await meter.complete_call(call, failed=True)
+        if isinstance(error, (httpx.TimeoutException, httpx.ConnectError)):
+            raise PlanningError('AI gateway tidak dapat dihubungi.') from error
+        raise
+    if meter:
+        try:
+            received, _ = json.JSONDecoder().raw_decode(resp.text.strip())
+        except (ValueError, TypeError):
+            received = {}
+        usage = received.get('usage')
+        if api_type == 'anthropic' and isinstance(usage, dict):
+            usage = {'prompt_tokens':usage.get('input_tokens'), 'completion_tokens':usage.get('output_tokens')}
+        await meter.complete_call(call, SimpleNamespace(usage=usage, content=received.get('choices') or received.get('content')), failed=resp.status_code != 200)
 
     if resp.status_code != 200:
         # Pesan RINGKAS utk user (2026-09-02: popup panjang berisi JSON provider
@@ -378,7 +396,7 @@ async def panggil_llm_default(system: str, user: str, ai_config: dict, response_
 # ---------------------------------------------------------------------------
 _SELECT_CONFIG = (
     "SELECT id, scope, target_id, provider, model, api_key, temperature, "
-    "api_type, base_url FROM ai_configs WHERE scope = $1 AND target_id = $2 "
+    "api_type, base_url, manual_pricing FROM ai_configs WHERE scope = $1 AND target_id = $2 "
     "ORDER BY id LIMIT 1")
 
 

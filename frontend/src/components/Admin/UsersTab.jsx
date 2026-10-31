@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import SortableHeader from './common/SortableHeader';
+import { useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { api } from '../../services/api';
@@ -17,6 +18,15 @@ import RolesTab from './RolesTab';
 import { ROLE_METADATA } from './roles/roleConstants';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
+import useResource from '../../hooks/useResource';
+import { requireList } from '../../utils/resourceStore';
+import ResourceError from './common/ResourceError';
+
+const EMPTY = [];
+async function loadUsers(signal) {
+  const [users, branches] = await Promise.all([api.getUsers(signal), api.getBranches(signal)]);
+  return { users: requireList(users), branches: requireList(branches) };
+}
 
 const PAGE_SIZE = 10;
 
@@ -42,9 +52,9 @@ export default function UsersTab() {
       return next;
     }, { replace: true });
   };
-  const [users, setUsers] = useState([]);
-  const [branches, setBranches] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, error, loading, reload: fetchData } = useResource(loadUsers);
+  const users = data?.users || EMPTY;
+  const branches = data?.branches || EMPTY;
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [page, setPage] = useState(1);
@@ -60,42 +70,6 @@ export default function UsersTab() {
   const [saving, setSaving] = useState(false);
   const [processingId, setProcessingId] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [usersData, branchesData] = await Promise.all([
-        api.getUsers(),
-        api.getBranches(),
-      ]);
-      setUsers(usersData || []);
-      setBranches(branchesData || []);
-    } catch {
-      notify.error('Gagal memuat data user');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([api.getUsers(), api.getBranches()])
-      .then(([usersData, branchesData]) => {
-        if (!active) return;
-        setUsers(usersData || []);
-        setBranches(branchesData || []);
-      })
-      .catch(() => {
-        if (!active) return;
-        notify.error('Gagal memuat data user');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Esc menutup modal/dialog; "/" fokus pencarian
   useAdminShortcuts({
@@ -227,6 +201,7 @@ export default function UsersTab() {
 
   return (
     <div className="space-y-6">
+      {error && <ResourceError title="Gagal memuat pengguna" stale={!!data} onRetry={fetchData} busy={loading} />}
       {/* Sub-tab Navigasi Standar Admin (Seragam dengan KnowledgeBaseTab & AuditLogTab) */}
       <div className="flex items-center gap-2">
         <div className="flex items-center bg-surface-soft p-0.5 rounded-lg border border-hairline overflow-x-auto max-w-full">
@@ -255,40 +230,45 @@ export default function UsersTab() {
 
       {activeSubTab === 'roles' ? (
         <RolesTab />
-      ) : loading ? (
+      ) : loading && !data ? (
         <SkeletonTable rows={4} columns={4} />
-      ) : (
+      ) : !data ? null : (
         <>
           {/* Toolbar Akun Pengguna: search di kiri, aksi di kanan */}
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
-              <input
-                id="user-search"
-                type="text"
-                placeholder="Cari username, email, role…  ( / )"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 border border-hairline rounded-md bg-canvas text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  aria-label="Bersihkan pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink cursor-pointer"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <label className="block w-full min-w-0 sm:max-w-sm">
+              <span className="mb-1.5 block text-sm font-medium text-body">Cari pengguna</span>
+              <span className="relative block">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
+                <input
+                  id="user-search"
+                  type="search"
+                  aria-label="Cari username, email, role, atau cabang"
+                  placeholder="Username, email, role, atau cabang"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="min-h-11 w-full rounded-md border border-hairline bg-canvas py-2 pl-9 pr-9 text-sm focus-visible:ring-2 focus-visible:ring-primary/40"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    aria-label="Bersihkan pencarian pengguna"
+                    title="Bersihkan pencarian"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+            </label>
 
             <button
               type="button"
               onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-              className="flex items-center gap-2 px-3.5 py-2 bg-primary text-white rounded-md text-xs font-medium hover:bg-primary-active whitespace-nowrap cursor-pointer shadow-xs transition-colors"
+              className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 sm:self-auto"
             >
-              <Plus size={14} aria-hidden="true" /> Tambah User
+              <Plus size={14} aria-hidden="true" /> Tambah pengguna
             </button>
           </div>
 
@@ -304,26 +284,26 @@ export default function UsersTab() {
         />
       ) : (
         <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div className="overflow-auto max-h-[420px]">
-            <table className="w-full text-left">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-225 text-left">
               <thead className="bg-surface-soft text-sm text-muted sticky top-0 z-10">
                 <tr>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('username')}>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('username')} columnKey="username" sortConfig={sortConfig}>
                     Username <SortIcon columnKey="username" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('email')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('email')} columnKey="email" sortConfig={sortConfig}>
                     Email <SortIcon columnKey="email" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('role')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('role')} columnKey="role" sortConfig={sortConfig}>
                     Role <SortIcon columnKey="role" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branches')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branches')} columnKey="branches" sortConfig={sortConfig}>
                     Akses Cabang <SortIcon columnKey="branches" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
                     Status <SortIcon columnKey="is_active" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-24 text-center">Aksi</th>
+                  </SortableHeader>
+                  <th className="p-3 w-32 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -364,9 +344,12 @@ export default function UsersTab() {
                     </td>
                     <td className="p-3">
                       <button
+                        type="button"
                         onClick={() => handleToggleStatus(u)}
                         disabled={processingId === u.id}
-                        className="flex items-center gap-1 text-xs font-medium hover:opacity-80 disabled:opacity-50"
+                        aria-label={u.is_active ? `Nonaktifkan pengguna ${u.username}` : `Aktifkan pengguna ${u.username}`}
+                        title={u.is_active ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}
+                        className="flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
                       >
                         {processingId === u.id ? (
                           <Loader2 size={15} className="animate-spin" />
@@ -377,20 +360,28 @@ export default function UsersTab() {
                         )}
                       </button>
                     </td>
-                    <td className="p-3 flex gap-2">
-                      <button
-                        onClick={() => { setEditingUser(u); setShowUserModal(true); }}
-                        className="text-muted hover:text-ink transition-colors" title="Edit"
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteUser(u)}
-                        disabled={processingId === u.id}
-                        className="text-muted hover:text-error transition-colors disabled:opacity-50" title="Hapus"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                    <td className="p-3">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => { setEditingUser(u); setShowUserModal(true); }}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
+                          title="Edit pengguna"
+                          aria-label={`Edit pengguna ${u.username}`}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u)}
+                          disabled={processingId === u.id}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+                          title="Hapus pengguna"
+                          aria-label={`Hapus pengguna ${u.username}`}
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </motion.tr>
                 ))}

@@ -32,6 +32,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from app.services.template_scope import TemplateScope
+from app.services.database_source import result_dialect
+from app.services.ai_usage import UsageSession, usage_context, attach_usage
+from app.services.ai_entitlements import AIEntitlementError, check_ai_entitlement
 from app.core.config import settings
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, require_user_role
@@ -89,6 +93,7 @@ class ChatQueryRequest(BaseModel):
     branch_code: str = Field(min_length=1, max_length=50)
     mode: str = Field(default="auto", max_length=20)
     conversation_id: Optional[int] = None
+    template_scope: TemplateScope | None = None
 
 
 # HIGH-5 (T-2): pemetaan gate + penanda reason verifier -> bahasa awam +
@@ -171,7 +176,7 @@ def _galat_verifier_422(exc: SqlGuardError, user=None) -> HTTPException:
 # Penanda SQL yang disembunyikan — TIDAK boleh berupa SQL valid yang bisa
 # disalahartikan sebagai kueri nyata. Sengaja bukan komentar "-- ..." supaya
 # klien tidak bisa membedakan "SQL disensor" dari "SQL berkomentar".
-SQL_DISEMBUNYIKAN = "(SQL tidak ditampilkan untuk role Anda)"
+from app.services.export_snapshot import SQL_DISEMBUNYIKAN
 
 
 def sql_boleh_dilihat(user: dict | None) -> bool:
@@ -197,25 +202,33 @@ def sql_boleh_dilihat(user: dict | None) -> bool:
 
 def _failure_payload(exc, detail, user=None):
     from app.services.query_failure import from_exception,public_failure
-    code=('provider_failure' if isinstance(exc,AIConfigError) else
+    stored=getattr(exc,'failure_info',None)
+    code=(stored.get('code') if isinstance(stored,dict) else None) or ('token_quota_exhausted' if isinstance(exc,KuotaTokenHabis) else
+          'provider_failure' if isinstance(exc,AIConfigError) else
           'generation_failure' if isinstance(exc,VannaOutputError) else
           'query_check_failed' if isinstance(exc,SqlGuardError) else
           'preflight_unavailable' if isinstance(exc,TenantPoolError) else None)
     identity=from_exception(exc,code=code)
     evidence=getattr(exc,'failure_evidence',None) or {}
     if type(evidence.get('audit_id')) is int:identity={**identity,'audit_id':evidence['audit_id']}
-    safe=public_failure(identity,admin=(user or {}).get('role')=='admin')
+    is_admin=(user or {}).get('role')=='admin'
+    safe=public_failure(identity,admin=is_admin)
+    debug_detail=detail.get('debug_detail') if isinstance(detail,dict) else None
     detail=({'message':safe['safe_reason'],'failure':safe,'gate':detail.get('gate'),
-             'reason':safe['safe_reason']} if isinstance(detail,dict) else safe['safe_reason'])
+             'reason':safe['safe_reason'],
+             **({'debug_detail':debug_detail} if is_admin and isinstance(debug_detail,dict) else {})}
+            if isinstance(detail,dict) else safe['safe_reason'])
     return {'detail':detail,'failure':safe,
+            **({'usage':exc.usage_summary} if isinstance(getattr(exc,'usage_summary',None),dict) else {}),
             **({'conversation_id':getattr(exc,'conversation_id')} if type(getattr(exc,'conversation_id',None)) is int else {})}
 
 def _failure_response(exc, status: int, detail, user=None):
     from app.services.query_failure import http_status
-    payload=_failure_payload(exc,detail,user)
+    payload=attach_usage(_failure_payload(exc,detail,user))
     return JSONResponse(status_code=http_status(payload.get('failure'),status),content=payload)
 
 
+@result_dialect
 def _mask_sql_if_needed(response: dict, user: dict) -> dict:
     """Sensor raw SQL pada payload respons bila role user tidak berhak (HIGH-1).
 
@@ -235,7 +248,8 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
     # Upgrade optional presentation metadata for legacy history before masking
     # SQL. Historical rows stay unchanged, and no query is replayed.
     from app.services.result_semantics import result_column_metadata
-    def presentation(item):
+    @result_dialect
+    def presentation(item, parent=None):
         if not isinstance(item,dict):return item
         copy=dict(item)
         from app.services.query_failure import public_failure
@@ -243,9 +257,13 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
             if isinstance(copy.get(field),dict):
                 clean=public_failure(copy[field],admin=user.get('role')=='admin')
                 copy[field]=clean or {k:copy[field][k] for k in ('version','stage','safe_reason','audit_id','completed') if k in copy[field]}
-        if copy.get('sql') and copy.get('columns'):
+        # A persisted public template answer already has SQL-derived metadata.
+        # The role mask is a marker, not an original query to analyse again.
+        # Preserve that snapshot (or missing historical metadata) as recorded.
+        if copy.get('sql') and str(copy['sql']).strip() != SQL_DISEMBUNYIKAN and copy.get('columns'):
             from app.services.vanna_context import ranking_context
-            spec=copy.get('request_context') or {}
+            from app.services.public_result_scope import result_request_context
+            spec=result_request_context(copy,parent)
             ranking=spec.get('ranking') or ranking_context(copy.get('query_context') or copy.get('question') or '')
             copy['column_metadata']=result_column_metadata(copy['sql'],copy['columns'],request_spec=spec,
                 question=copy.get('query_context') or copy.get('question') or '')
@@ -261,18 +279,18 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
         elif isinstance(copy.get('result_context'),dict):
             # Explanations have no new table. Follow-ups refer to the owned
             # result being explained, not just a year in the latest question.
-            from app.services.public_result_scope import public_result_scope
-            from app.services.vanna_context import request_context
+            from app.services.public_result_scope import public_reference_scope
             referenced=copy['result_context'].get('tabs') or []
-            scopes=[public_result_scope(request_context(t.get('scope') or '',t.get('scope') or ''),t.get('sql') or '')
+            scopes=[public_reference_scope(t)
                     for t in referenced if isinstance(t,dict)]
             copy['result_metadata']={**(copy.get('result_metadata') or {}),'scopes':scopes,
                                      **({'scope':scopes[0]} if len(scopes)==1 else {})}
         return copy
     response=presentation(response)
-    if isinstance(response.get('tabs'),list):response['tabs']=[presentation(t) for t in response['tabs']]
+    if isinstance(response.get('tabs'),list):response['tabs']=[presentation(t,response) for t in response['tabs']]
     response.pop("result_context", None)
     response.pop("request_context", None)
+    attach_usage(response)
     response.pop("pending_clarification", None)
     if isinstance(response.get("tabs"), list):
         response["tabs"] = [{k: v for k, v in t.items() if k != "request_context"}
@@ -346,8 +364,10 @@ async def _chat_query_impl(payload: ChatQueryRequest,
             core_pool, get_tenant_pool_manager(), user, payload.question,
             payload.branch_code, conversation_id=payload.conversation_id)
         return _mask_sql_if_needed(raw_res, user)
+    except AIEntitlementError as e:
+        return _failure_response(e, 403, str(e), user)
     except KuotaTokenHabis as e:
-        raise HTTPException(status_code=429, detail=str(e))
+        return _failure_response(e,429,str(e),user)
     except TenantTidakAda as e:
         raise HTTPException(status_code=409, detail=str(e))
     except SkemaTidakTersedia as e:
@@ -386,7 +406,7 @@ async def _chat_query_impl(payload: ChatQueryRequest,
     except SqlGuardError as e:
         # Jalur vanna pasca-enforcement Fase B: penolakan verifier WAJIB
         # 422 beralasan (dipakai pesanErrorChat), bukan 500 generik.
-        failure=_galat_verifier_422(e)
+        failure=_galat_verifier_422(e,user)
         return _failure_response(e,failure.status_code,failure.detail,user)
     except TimeoutError as e:
         return _failure_response(e,504,str(e))
@@ -404,10 +424,12 @@ async def _chat_query_impl(payload: ChatQueryRequest,
 
 
 async def _with_chat_budget(operation, core_pool, payload, user, request=None):
-    state={};token=request_state.set(state);started=time.perf_counter()
+    state={'template_scope':payload.template_scope.model_dump(mode='json') if getattr(payload,'template_scope',None) else None};token=request_state.set(state);started=time.perf_counter()
+    usage_token=usage_context.set(UsageSession(core_pool,user,payload.branch_code))
     try:
-        return await run_chat_operation(operation,timeout_seconds=settings.chat_request_timeout_seconds,request=request)
+        return attach_usage(await run_chat_operation(operation,timeout_seconds=settings.chat_request_timeout_seconds,request=request))
     except (ChatRequestTimeout, ChatClientDisconnected, ChatCleanupError, asyncio.CancelledError) as error:
+        error.usage_summary=usage_context.get().summary()
         spec=state.get('request_context')
         from app.services.query_failure import from_exception
         error.failure_info={**from_exception(error,code='request_cancelled' if isinstance(error,asyncio.CancelledError) else None,
@@ -423,10 +445,11 @@ async def _with_chat_budget(operation, core_pool, payload, user, request=None):
         error.failure_evidence={**error.failure_info,**({'audit_id':audit_id} if type(audit_id) is int else {})}
         if spec:
             from app.services.vanna_engine import _simpan_konteks_gagal_vanna
-            await _simpan_konteks_gagal_vanna(core_pool,payload.conversation_id,payload.question,spec,error,
+            await _simpan_konteks_gagal_vanna(core_pool,getattr(payload,"conversation_id",None),payload.question,spec,error,
                 user=user,branch_code=payload.branch_code)
         raise
     finally:
+        usage_context.reset(usage_token)
         request_state.reset(token)
 
 
@@ -446,7 +469,10 @@ async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user
         raise HTTPException(403,detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
     core_pool=await get_core_pool()
     try:
+        await check_ai_entitlement(core_pool, payload.branch_code)
         return await _with_chat_budget(_chat_query_impl(payload,user),core_pool,payload,user,request)
+    except AIEntitlementError as error:
+        return _failure_response(error, 403, str(error), user)
     except ChatRequestTimeout as error:
         return _failure_response(error,504,str(error))
     except ChatCleanupError as error:
@@ -660,8 +686,7 @@ class ChatExplainRequest(BaseModel):
     rows: list = Field(default_factory=list)
 
 
-@router.post("/explain")
-async def chat_explain(payload: ChatExplainRequest,
+async def _chat_explain_impl(payload: ChatExplainRequest,
                        user: dict = Depends(require_user_role)):
     """Buat narasi penjelasan analitik mendalam on-demand (Mode Operasional)."""
     cek_rate_limit(user["user_id"])
@@ -680,6 +705,10 @@ async def chat_explain(payload: ChatExplainRequest,
             core_pool, user, payload.branch_code, q, sql_text, payload.rows
         )
         return {"narasi": narasi}
+    except AIEntitlementError as e:
+        return _failure_response(e, 403, str(e), user)
+    except KuotaTokenHabis as e:
+        raise HTTPException(429, str(e))
     except Exception as e:
         # MEDIUM-1: detail penuh (termasuk exception) HANYA ke log server.
         # Respons ke klien wajib generik agar path file / struktur DB / versi
@@ -688,6 +717,18 @@ async def chat_explain(payload: ChatExplainRequest,
         raise HTTPException(
             status_code=500,
             detail="Gagal membuat penjelasan naratif. Silakan coba lagi.")
+
+
+@router.post('/explain')
+async def chat_explain(payload: ChatExplainRequest, user: dict = Depends(require_user_role)):
+    if payload.branch_code not in (user.get('allowed_branches') or []):
+        raise HTTPException(403, 'Cabang bukan penugasan Anda.')
+    pool = await get_core_pool()
+    try:
+        await check_ai_entitlement(pool, payload.branch_code)
+    except AIEntitlementError as error:
+        return _failure_response(error, 403, str(error), user)
+    return await _with_chat_budget(_chat_explain_impl(payload,user),pool,payload,user)
 
 
 async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
@@ -804,7 +845,9 @@ class ChatExportExcelRequest(BaseModel):
     rows: list = Field(default_factory=list)
     columns: list[str] = Field(default_factory=list)
     sql: Optional[str] = Field(default=None, max_length=10000)
-    query_id: Optional[int] = Field(default=None)
+    query_id: Optional[int] = Field(default=None, ge=1)
+    conversation_id: Optional[int] = Field(default=None, ge=1)
+    tab_id: Optional[str] = Field(default=None, max_length=100)
     tabs: Optional[list[dict]] = Field(default=None)
 
 
@@ -819,166 +862,24 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
 
-    core_pool = await get_core_pool()
-
     try:
-        processed_tabs = None
-        export_metadata = {}
-        from app.services.result_semantics import result_column_metadata
-        rows = payload.rows
-        columns = payload.columns
-
-        # Catatan cap: ekspor dibatasi QUERY_ROW_CAP (500) — keputusan owner
-        # 2026-09-21 (opsi "a"). Ekspor besar = future work "budget eksplisit"
-        # (lihat TODO di _eksekusi_sql_ekspor).
-        #
-        # --- Sumber SQL ekspor: HANYA audit_logs milik user ini (CRITICAL-1) ---
-        # Body request TIDAK dipakai sebagai sumber SQL. SQL yang diekspor sudah
-        # diverifikasi & dieksekusi saat /chat/query; menerima SQL baru dari body
-        # membuka celah "inject di menit terakhir" (yang sebelumnya dieksekusi
-        # jalur ekspor tanpa verifier).
-        if payload.query_id:
-            arow = await core_pool.fetchrow(
-                "SELECT generated_sql, ai_json_filter FROM audit_logs "
-                "WHERE id = $1 AND user_id = $2 AND branch_code = $3",
-                payload.query_id, user["user_id"], payload.branch_code
-            )
-        else:
-            arow = await core_pool.fetchrow(
-                "SELECT generated_sql, ai_json_filter FROM audit_logs "
-                "WHERE user_id = $1 AND branch_code = $2 AND generated_sql IS NOT NULL "
-                "ORDER BY id DESC LIMIT 1",
-                user["user_id"], payload.branch_code
-            )
-
-        audit_default_sql = arow["generated_sql"] if arow else None
-        audit_tabs_sql = {}
-        if arow:
-            raw_filter = arow["ai_json_filter"]
-            if isinstance(raw_filter, str):
-                try:
-                    raw_filter = json.loads(raw_filter)
-                except Exception:
-                    raw_filter = {}
-            if isinstance(raw_filter, dict):
-                audit_tabs_sql = raw_filter.get("tabs_sql") or {}
-
-        # Konteks tenant (pool + skema efektif role) dibangun LAZY: hanya bila
-        # ada SQL tersimpan yang benar-benar akan dieksekusi. Ekspor dari
-        # payload rows (data yang sudah dimiliki user) tidak menyentuh DB.
-        pool_tenant = sc_ekspor = kb_forbidden_ekspor = None
-
-        async def _pastikan_konteks():
-            nonlocal pool_tenant, sc_ekspor, kb_forbidden_ekspor
-            if pool_tenant is None:
-                (pool_tenant, sc_ekspor,
-                 kb_forbidden_ekspor) = await _konteks_ekspor(
-                    core_pool, payload.branch_code, user)
-            return pool_tenant
-
-        # Defense-in-depth: SQL ASING di body (tidak dikenal di audit_logs dan
-        # bukan mask) WAJIB lolos verifier. SQL body tidak pernah dieksekusi,
-        # tapi serangan ditolak tegas 422 — bukan diabaikan diam-diam.
-        sql_tersimpan = {_norm_sql(s) for s in
-                         ([audit_default_sql] + list(audit_tabs_sql.values()))
-                         if s}
-        for kandidat in [payload.sql] + [
-                (t.get("sql") if isinstance(t, dict) else None)
-                for t in (payload.tabs or [])]:
-            sql_asing = _sql_body_asing(kandidat, sql_tersimpan)
-            if sql_asing:
-                await _pastikan_konteks()
-                await _tolak_sql_body_tidak_sah(
-                    sql_asing, sc_ekspor, kb_forbidden_ekspor)
-
-        if payload.tabs and len(payload.tabs) > 0:
-            processed_tabs = []
-
-            for idx, tab in enumerate(payload.tabs):
-                t_name = tab.get("tab_name") or tab.get("title") or tab.get("label") or f"Sheet_{idx+1}"
-                t_id = tab.get("id") or str(t_name).lower().strip()
-                t_rows = tab.get("rows", [])
-                t_cols = tab.get("columns", [])
-
-                # SQL HANYA dari audit_logs — tab.get("sql") sengaja diabaikan.
-                t_sql = (audit_tabs_sql.get(t_id) or audit_tabs_sql.get(t_name)
-                         or audit_tabs_sql.get(f"tab_{idx}"))
-                if not t_sql and idx == 0 and audit_default_sql:
-                    t_sql = audit_default_sql
-
-                if t_sql:
-                    try:
-                        await _pastikan_konteks()
-                        db_rows, db_cols = await _eksekusi_sql_ekspor(
-                            pool_tenant, t_sql, sc=sc_ekspor,
-                            kb_forbidden=kb_forbidden_ekspor)
-                        processed_tabs.append({
-                            "tab_name": t_name,
-                            "rows": db_rows,
-                            "columns": db_cols,
-                            "column_metadata": result_column_metadata(t_sql,db_cols),
-                        })
-                        continue
-                    except SqlGuardError:
-                        # Penolakan verifier = keputusan keamanan. JANGAN
-                        # ditelan jadi fallback data (itu justru bug aslinya).
-                        raise
-                    except Exception as e:
-                        logger.warning("Gagal eksekusi SQL ekspor tab %s, fallback ke rows: %s", t_name, e)
-
-                if len(t_rows) > 50000:
-                    t_rows = t_rows[:50000]
-                processed_tabs.append({
-                    "tab_name": t_name,
-                    "rows": t_rows,
-                    "columns": t_cols,
-                })
-        else:
-            # Single-sheet mode
-            sql_to_run = audit_default_sql
-
-            if sql_to_run:
-                try:
-                    await _pastikan_konteks()
-                    rows, columns = await _eksekusi_sql_ekspor(
-                        pool_tenant, sql_to_run, sc=sc_ekspor,
-                        kb_forbidden=kb_forbidden_ekspor)
-                    export_metadata=result_column_metadata(sql_to_run,columns)
-                except SqlGuardError:
-                    raise
-                except Exception as e:
-                    logger.warning("Gagal eksekusi SQL ekspor single-tab, fallback ke rows: %s", e)
-                    if len(rows) > 1000:
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
-                    if len(columns) > 50:
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
-            else:
-                if len(rows) > 1000:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Terlalu banyak baris (maks 1000) untuk ekspor Excel.")
-                if len(columns) > 50:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Terlalu banyak kolom (maks 50) untuk ekspor Excel.")
-
+        from app.services.export_snapshot import (
+            load_owned_answer, build_snapshot_export, build_client_export)
         from app.services.report_exporter import generate_excel_report
-        excel_bytes = generate_excel_report(
-            question=payload.question,
-            branch_code=payload.branch_code,
-            tab_name=payload.tab_name,
-            rows=rows,
-            columns=columns,
-            tabs=processed_tabs,
-            column_metadata=export_metadata,
-        )
 
-        safe_q = re.sub(r'[^a-zA-Z0-9_-]', '_', payload.question[:30]).strip('_') or "Laporan"
-        tab_part = f"_{re.sub(r'[^a-zA-Z0-9_-]', '_', payload.tab_name)}" if payload.tab_name else ""
+        if payload.query_id is not None:
+            core_pool = await get_core_pool()
+            audit, answer = await load_owned_answer(
+                core_pool, payload.query_id, user["user_id"], payload.branch_code,
+                conversation_id=payload.conversation_id)
+            report = build_snapshot_export(payload, audit, answer)
+        else:
+            # Explicit data-only mode never attaches the latest unrelated audit.
+            report = build_client_export(payload)
+        excel_bytes = generate_excel_report(**report)
+        safe_q = re.sub(r'[^a-zA-Z0-9_-]', '_', report['question'][:30]).strip('_') or "Laporan"
+        tab_name = report.get('tab_name')
+        tab_part = f"_{re.sub(r'[^a-zA-Z0-9_-]', '_', tab_name)}" if tab_name else ""
         safe_branch = re.sub(r'[^a-zA-Z0-9_-]', '_', payload.branch_code).strip('_') or "cabang"
         filename = f"Laporan_{safe_q}{tab_part}_{safe_branch}.xlsx"
 
@@ -1037,12 +938,21 @@ async def chat_query_stream(payload: ChatQueryRequest,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
 
     core_pool = await get_core_pool()
+    try:
+        await check_ai_entitlement(core_pool, payload.branch_code)
+    except AIEntitlementError as error:
+        return _failure_response(error, 403, str(error), user)
 
     async def aliran():
         antrean: asyncio.Queue = asyncio.Queue()
 
-        async def lapor(event: dict):
+        async def queue_event(event):
+            if isinstance(event,dict) and event.get('jenis') == 'galat':
+                attach_usage(event)
             await antrean.put(event)
+
+        async def lapor(event: dict):
+            await queue_event(event)
 
         async def jalankan_impl():
             try:
@@ -1052,7 +962,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
                         core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
                         payload.question, payload.branch_code,
                         conversation_id=payload.conversation_id, lapor=lapor)
-                    await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
+                    await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
                     return
                 if payload.mode in ("auto", ""):
                     t_row = await core_pool.fetchrow(
@@ -1065,76 +975,78 @@ async def chat_query_stream(payload: ChatQueryRequest,
                             core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
                             payload.question, payload.branch_code,
                             conversation_id=payload.conversation_id, lapor=lapor)
-                        await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
+                        await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
                         return
                 hasil = await proses_pertanyaan(
                     core_pool, get_tenant_pool_manager(), user, payload.question,
                     payload.branch_code, conversation_id=payload.conversation_id)
-                await antrean.put({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
+                await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
             except HTTPException as e:
-                await antrean.put({"jenis": "galat", "status": e.status_code,
+                await queue_event({"jenis": "galat", "status": e.status_code,
                                    "detail": e.detail})
+            except AIEntitlementError as e:
+                await queue_event({'jenis':'galat','status':403,**_failure_payload(e,'',user)})
             except KuotaTokenHabis as e:
-                await antrean.put({"jenis": "galat", "status": 429, "detail": str(e)})
+                await queue_event({'jenis':'galat','status':429,**_failure_payload(e,'',user)})
             except (TenantTidakAda, SkemaTidakTersedia) as e:
-                await antrean.put({"jenis": "galat", "status": 409, "detail": str(e)})
+                await queue_event({"jenis": "galat", "status": 409, "detail": str(e)})
             except VannaOutputError as e:
                 logger.error("query-stream Vanna output error: %s", e)
-                await antrean.put({'jenis':'galat','status':502,**_failure_payload(e,'',user)})
+                await queue_event({'jenis':'galat','status':502,**_failure_payload(e,'',user)})
             except PlanningError as e:
                 # MEDIUM-1c: detail asli HANYA ke log server; event SSE memakai
                 # pesan generik (paritas penuh dengan /chat/query MEDIUM-1b).
                 logger.exception("query-stream planning error: %s", e)
-                await antrean.put({
+                await queue_event({
                     "jenis": "galat", "status": 502,
                     "detail": "Perencana AI gagal. Silakan coba lagi."})
             except SqlComposerError as e:
                 # MEDIUM-1c: pesan komposer dibedakan seperti jalur REST.
                 logger.exception("query-stream compose error: %s", e)
-                await antrean.put({
+                await queue_event({
                     "jenis": "galat", "status": 502,
                     "detail": "Perencana AI gagal menyusun query. Silakan coba lagi."})
             except VerifierDitolak as e:
                 # HIGH-5/T-2: paritas REST — pesan humanized + debug_detail.
-                await antrean.put({'jenis':'galat','status':422,**_failure_payload(e,{},user)})
+                await queue_event({'jenis':'galat','status':422,**_failure_payload(e,{},user)})
             except SqlGuardError as e:
-                g = _galat_verifier_422(e)
-                await antrean.put({'jenis':'galat','status':g.status_code,**_failure_payload(e,{},user)})
+                g = _galat_verifier_422(e,user)
+                await queue_event({'jenis':'galat','status':g.status_code,**_failure_payload(e,g.detail,user)})
             except asyncpg.exceptions.QueryCanceledError as e:
                 from app.services.query_failure import from_postgres
                 e.failure_info=from_postgres(e,sql_executed=True)
-                await antrean.put({'jenis':'galat','status':504,**_failure_payload(e,'',user)})
+                await queue_event({'jenis':'galat','status':504,**_failure_payload(e,'',user)})
             except TimeoutError as e:
-                await antrean.put({'jenis':'galat','status':504,**_failure_payload(e,'',user)})
+                await queue_event({'jenis':'galat','status':504,**_failure_payload(e,'',user)})
             except TenantPoolError as e:
                 logger.exception("query-stream tenant pool error: %s", e)
-                await antrean.put({"jenis": "galat", "status": 503,
+                await queue_event({"jenis": "galat", "status": 503,
                                    "detail": "Database tenant tidak tersedia. Silakan coba lagi."})
             except PermissionError as e:
-                await antrean.put({'jenis':'galat','status':403,'detail':'Percakapan tidak tersedia untuk pengguna/cabang.'})
+                await queue_event({'jenis':'galat','status':403,'detail':'Percakapan tidak tersedia untuk pengguna/cabang.'})
             except NativeContextConflict as e:
-                await antrean.put({'jenis':'galat','status':409,'detail':str(e),
+                await queue_event({'jenis':'galat','status':409,'detail':str(e),
                                    'conversation_id':getattr(e,'conversation_id',None)})
             except (KnowledgeBaseUnavailable,NativeContextUnavailable) as e:
-                await antrean.put({'jenis':'galat','status':503,
+                await queue_event({'jenis':'galat','status':503,
                                    'detail':'Konteks atau metadata chat tidak tersedia. Permintaan belum dapat diselesaikan.',
                                    'conversation_id':getattr(e,'conversation_id',None)})
             except AIConfigError as e:
-                await antrean.put({'jenis':'galat','status':503,**_failure_payload(e,'',user)})
+                await queue_event({'jenis':'galat','status':503,**_failure_payload(e,'',user)})
             except Exception as e:
                 # MEDIUM-1c: traceback lengkap ke log server; klien tetap generik.
                 logger.exception("query-stream error: %s", e)
-                await antrean.put({"jenis": "galat", "status": 500,
-                                   "detail": "Internal server error","conversation_id":getattr(e,'conversation_id',None)})
+                await queue_event({"jenis": "galat", "status": 500,
+                                   **_failure_payload(e,'Internal server error',user)})
 
         async def jalankan():
             try:
                 # StreamingResponse owns the ASGI disconnect listener.
                 await _with_chat_budget(jalankan_impl(),core_pool,payload,user)
             except (ChatRequestTimeout,ChatCleanupError) as error:
-                await antrean.put({'jenis':'galat','status':500 if isinstance(error,ChatCleanupError) else 504,**_failure_payload(error,'',user)})
+                await queue_event({'jenis':'galat','status':500 if isinstance(error,ChatCleanupError) else 504,**_failure_payload(error,'',user)})
             finally:
-                await antrean.put(None)
+                await queue_event(None)
 
         tugas = asyncio.create_task(jalankan())
         try:
@@ -1172,11 +1084,15 @@ async def chat_train(payload: ChatTrainRequest,
     2. `latih_pertanyaan_sql` WAJIB lolos verifier #1-#4 + whitelist tabel
        tenant sebelum menyimpan apa pun (fail-closed).
     """
-    core_pool = await get_core_pool()
     try:
         from app.services.vanna_pgvector import (
             LatihSqlDitolak, ambil_skema_untuk_latih, latih_pertanyaan_sql)
+    except ImportError as e:
+        logger.error("chat_train dependency unavailable: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail="Fitur pelatihan AI sedang tidak tersedia.") from e
 
+    core_pool = await get_core_pool()
+    try:
         sc, kb_forbidden = await ambil_skema_untuk_latih(
             core_pool, payload.branch_code)
         result = await latih_pertanyaan_sql(

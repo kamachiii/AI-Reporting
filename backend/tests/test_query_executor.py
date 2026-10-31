@@ -139,15 +139,15 @@ class TestVerdictGate:
         assert out["result"]["row_count"] == 2
         assert out["result"]["columns"] == ["merek"]
 
-    def test_verifier_gates_dijalankan_pada_teks_null_substitusi(self):
-        # kontrak F2.2: SQL berparameter diverifikasi lewat ganti_placeholder_null
+    def test_preflight_memakai_parameter_asli_setelah_verifikasi_struktur(self):
+        # NULL is only for offline AST checks, never the optimizer's predicate.
         conn = FakeConn()
         _run(verify_and_execute(FakePool(conn), SQL_BERPARAM,
                                 SCHEMA_CONFIG_DEALER, params=[2024]))
         fetches = [c[1] for c in conn.catatan if c[0] == "fetch"]
         assert len(fetches) == 1
         assert "EXPLAIN (FORMAT JSON)" in fetches[0]
-        assert "= NULL" in fetches[0] and "$1" not in fetches[0]
+        assert "= NULL" not in fetches[0] and "$1" in fetches[0]
 
 
 @pytest.mark.skipif(not HAS_EXECUTOR, reason="query_executor belum ada")
@@ -266,6 +266,6 @@ class TestComposerIntegration:
                                       params=composed["params"]))
         assert out["verdict"]["ok"] is True
         assert out["result"]["rows"] == [[9000000.0]]
-        # EXPLAIN pada teks NULL, eksekusi pada teks $n
-        assert "NULL" in conn.catatan[0][1]
+        # EXPLAIN and execution both bind the actual values after offline checks.
+        assert "NULL" not in conn.catatan[0][1] and "$1" in conn.catatan[0][1]
         assert "$1" in [c[1] for c in conn.catatan if c[0] == "prepare"][0]

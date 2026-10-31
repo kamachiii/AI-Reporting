@@ -34,7 +34,7 @@ Gerbang verify_sql (semua default-deny):
                       peta FK skema
 4. Budget           — kedalaman AST, jumlah join, jumlah CTE, jumlah UNION
 
-Catatan sqlglot: parse dilakukan dengan read="postgres" karena tenant DB
+Catatan sqlglot: parse dilakukan dengan read=current_dialect() karena tenant DB
 adalah PostgreSQL. Unparsable input tetap ditolak (fail-closed).
 """
 import logging
@@ -45,6 +45,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 from sqlglot.optimizer.scope import Scope, build_scope
+from app.services.database_source import current_dialect, current_source, schema_dialect, source_from_schema
+from app.services.native_sql_dialect import parser_dialect, render_dialect
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +108,7 @@ def validate_readonly_query(sql: str, allowed_tables: set[str]) -> str:
 
     # --- Gerbang 1: parse tunggal, fail-closed ---
     try:
-        statements = sqlglot.parse(sql, read="postgres")
+        statements = sqlglot.parse(sql, read=parser_dialect())
     except ParseError as e:
         raise SqlGuardError(f"SQL tidak bisa diparse: {e}") from e
 
@@ -147,16 +149,16 @@ def validate_readonly_query(sql: str, allowed_tables: set[str]) -> str:
     if limit_arg is not None:
         limit_expr = limit_arg.expression if hasattr(limit_arg, "expression") else limit_arg
         try:
-            limit_value = int(limit_expr.sql(dialect="postgres").strip())
+            limit_value = int(limit_expr.sql(dialect=render_dialect()).strip())
         except (ValueError, AttributeError):
             raise SqlGuardError("LIMIT harus berupa angka tetap")
         if limit_value > MAX_LIMIT:
             raise SqlGuardError(f"LIMIT maksimal {MAX_LIMIT} (ditemukan: {limit_value})")
-        final_sql = tree.sql(dialect="postgres")
+        final_sql = tree.sql(dialect=render_dialect())
     else:
         # tanpa LIMIT -> sisipkan default (builder bawaan sqlglot)
         tree = tree.limit(DEFAULT_LIMIT)
-        final_sql = tree.sql(dialect="postgres")
+        final_sql = tree.sql(dialect=render_dialect())
 
     logger.debug("sql_guard: query lolos (%d tabel direferensikan)", len(referenced))
     return final_sql
@@ -168,7 +170,7 @@ def validate_readonly_query(sql: str, allowed_tables: set[str]) -> str:
 # atas tetap utuh demi kompatibilitas pemanggil existing.
 # ============================================================================
 
-PROFILE_VERSION = 12
+# PROFILE_VERSION is derived from the active profile below.
 
 # --- Gerbang 3: profil fitur SQL versioned (docs v2 §9) ---------------------
 # Analogi: whitelist "kosakata" SQL reporting. DEFAULT-DENY: node AST yang
@@ -374,7 +376,51 @@ SQL_FEATURE_PROFILE_V12 = {
     'node_types':SQL_FEATURE_PROFILE_V11['node_types'] + ['Offset'],
     'join_policy':'approved-sources-with-explain-budget',
 }
-_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V12
+SQL_FEATURE_PROFILE_V13 = {
+    **SQL_FEATURE_PROFILE_V12, 'version': 13,
+    # Native scalar date-part functions. No external access or side effects.
+    'functions': SQL_FEATURE_PROFILE_V12['functions'] + [
+        'Year', 'Month', 'Day', 'TsOrDsToDate', 'TimeStrToTime',
+        'DateFromParts', 'DateAdd', 'DateSub', 'DateDiff', 'TryCast',
+    ],
+}
+
+SQL_FEATURE_PROFILE_V14 = {
+    **SQL_FEATURE_PROFILE_V13, 'version': 14,
+    'qualified_column_policy':'match-physical-catalog-schema-and-lexical-source',
+    'alias_case_policy':'source-identifier-rules',
+    'having_alias_policy':'mysql-mariadb-current-select-only',
+}
+
+SQL_FEATURE_PROFILE_V15 = {
+    **SQL_FEATURE_PROFILE_V14, 'version': 15,
+    # Native constants only. No command/function or statement policy changes.
+    'node_types': SQL_FEATURE_PROFILE_V14['node_types'] + ['National','HexString'],
+    'native_literal_policy':'unicode-and-hex-constants-remain-data',
+}
+
+SQL_FEATURE_PROFILE_V16 = {
+    **SQL_FEATURE_PROFILE_V15, 'version': 16,
+    'clickhouse_policy': 'native-readonly-no-settings-format-or-external-sources',
+}
+SQL_FEATURE_PROFILE_V17 = {
+    **SQL_FEATURE_PROFILE_V16, 'version': 17,
+    # DATE(column) is a scalar date extraction, including native ClickHouse
+    # daily grouping. Every column/subquery/function argument is still checked.
+    'functions': SQL_FEATURE_PROFILE_V16['functions'] + ['Date'],
+}
+SQL_FEATURE_PROFILE_V18 = {
+    **SQL_FEATURE_PROFILE_V17, 'version': 18,
+    'mariadb_render_policy':'preserve-native-regexp-no-mysql-function-substitution',
+}
+SQL_FEATURE_PROFILE_V19 = {
+    **SQL_FEATURE_PROFILE_V18, 'version': 19,
+    # Native conditional counts only. All argument/source nodes still traverse
+    # the same default-deny checks; this is not a generic combinator allowance.
+    'engine_functions': {'clickhouse': ['CountIf']},
+}
+_ACTIVE_PROFILE = SQL_FEATURE_PROFILE_V19
+PROFILE_VERSION = _ACTIVE_PROFILE['version']
 
 _STRUKTUR_WHITELIST = frozenset(_ACTIVE_PROFILE["node_types"])
 _FUNGSI_WHITELIST = frozenset(_ACTIVE_PROFILE["functions"])
@@ -483,8 +529,9 @@ def _norm_identifier(node) -> str:
     if node is None:
         return ""
     if isinstance(node, str):
-        return node.lower()
+        return node if current_source().db_engine == 'clickhouse' else node.lower()
     nama = node.name
+    if current_source().db_engine in {'sqlserver','clickhouse'} and current_source().exact_columns:return nama
     return nama if getattr(node, "quoted", False) else nama.lower()
 
 
@@ -502,7 +549,7 @@ def _punya_kolom(sets: tuple, nama: str) -> bool:
 
 def _dua_set(nama_list) -> tuple:
     daftar = [n for n in nama_list if n]
-    return (set(daftar), {n.lower() for n in daftar})
+    return (set(daftar), set() if current_source().exact_columns else {n.lower() for n in daftar})
 
 
 def _kedalaman_ast(node) -> int:
@@ -530,23 +577,25 @@ class _KonteksSkema:
     """
 
     def __init__(self, tree, schema_config, tabel_dilarang):
+        self.source = source_from_schema(schema_config)
+        self._key=lambda value:value if self.source.exact_tables else value.lower()
         tabels = (schema_config or {}).get("tables", {}) or {}
         self.kolom_tabel: dict[str, tuple] = {}
         self._kolom_tabel_urut: dict[str, tuple[str, ...]] = {}
         for nama, info in tabels.items():
             columns = tuple(c.get("name", "") for c in info.get("columns", [])
                             if c.get("name"))
-            self._kolom_tabel_urut[nama.lower()] = columns
-            self.kolom_tabel[nama.lower()] = _dua_set(columns)
+            self._kolom_tabel_urut[self._key(nama)] = columns
+            self.kolom_tabel[self._key(nama)] = _dua_set(columns)
         # peta FK: nama tabel -> set tabel yang dirujuk FK-nya
         self.fk_tabel: dict[str, set] = {}
         for nama, info in tabels.items():
             rujukan = {
-                fk.get("references_table", "").lower()
+                self._key(fk.get("references_table", ""))
                 for fk in info.get("foreign_keys", []) if fk.get("references_table")
             }
             if rujukan:
-                self.fk_tabel[nama.lower()] = rujukan
+                self.fk_tabel[self._key(nama)] = rujukan
         self.dilarang = {t.lower() for t in (tabel_dilarang or [])}
 
         # CTE: nama -> body AST (Select/Union); nama CTE = referensi lokal
@@ -586,14 +635,30 @@ class _KonteksSkema:
         self._scope_alias: dict[int, dict] = {}
 
     # -- gerbang 2a: tabel ----------------------------------------------------
+    def _alias_key(self,node):
+        return _norm_identifier(node) if self.source.db_engine=='postgresql' else self._key(node.name)
+
+    def _table_key(self, tb):
+        name = _norm_identifier(tb.this) if self.source.db_engine=='postgresql' else self._key(tb.name)
+        schema = (tb.db if self.source.db_engine!='postgresql' else _norm_identifier(tb.args.get('db'))) or self.source.db_schemas[0]
+        qualified = f'{schema}.{name}'
+        if self._key(qualified) in self.kolom_tabel:return self._key(qualified)
+        # Legacy snapshots contain bare names only, within the default schema.
+        if self._key(schema) == self._key(self.source.db_schemas[0]):return name
+        return self._key(qualified)
+
+    def _outside_source(self, tb):
+        return bool((tb.catalog and self._key(tb.catalog) != self._key(self.source.db_name))
+                    or (tb.db and self._key(tb.db) not in {self._key(s) for s in self.source.db_schemas}))
+
     def cek_tabel(self, tb) -> str | None:
         """Pesan pelanggaran bila referensi tabel tidak valid, None bila OK."""
-        if tb.catalog or tb.db and _norm_identifier(tb.args.get('db')) != 'public':
-            return (f"referensi skema non-public tidak diizinkan: "
-                    f"{tb.sql(dialect='postgres')}")
+        if self._outside_source(tb):
+            return (f"referensi katalog/skema di luar cakupan tidak diizinkan: "
+                    f"{tb.sql(dialect=render_dialect())}")
         if isinstance(tb.this, exp.ExplodingGenerateSeries):
             return _cek_series_terbatas(tb.this)
-        nama = _norm_identifier(tb.this)
+        nama = self._table_key(tb)
         source = self._table_source.get(id(tb))
         if isinstance(source, Scope):
             return None  # derived source; physical tables in its scope are checked separately
@@ -602,7 +667,7 @@ class _KonteksSkema:
             return 'Daftar alias kolom tabel fisik tidak dapat dibuktikan terhadap skema efektif. Proyeksikan kolom yang diizinkan ke CTE/subquery sebelum mengganti namanya.'
         if nama in self.cte_body and source is None:
             return f"referensi CTE '{nama}' tidak dapat diresolusikan per scope"
-        if nama in self.dilarang:
+        if nama.lower() in self.dilarang or tb.name.lower() in self.dilarang:
             return (f"tabel '{nama}' ada di daftar tabel_dilarang "
                     f"(knowledge base)")
         if nama not in self.kolom_tabel:
@@ -616,7 +681,7 @@ class _KonteksSkema:
         if isinstance(node, exp.Table):
             if isinstance(node.this, exp.ExplodingGenerateSeries):
                 return ("series", node)
-            nama = _norm_identifier(node.this)
+            nama = self._table_key(node)
             source = self._table_source.get(id(node))
             if isinstance(source, Scope):
                 if self._table_outer_columns.get(id(node)) or self._table_reference_columns.get(id(node)):
@@ -640,7 +705,7 @@ class _KonteksSkema:
         for tb in body.find_all(exp.Table):
             if isinstance(tb.this, exp.ExplodingGenerateSeries):
                 continue
-            nama = _norm_identifier(tb.this)
+            nama = self._table_key(tb)
             source = self._table_source.get(id(tb))
             if isinstance(source, Scope):
                 hasil.update(self._tabel_dalam(source.expression, visiting))
@@ -663,7 +728,7 @@ class _KonteksSkema:
                 if declared:names=list(declared)+names[len(declared):]
             return names or None
         if isinstance(source, exp.Table):
-            name = _norm_identifier(source.this)
+            name = self._table_key(source)
             return list(self._kolom_tabel_urut.get(name, ())) or None
         return None
 
@@ -782,15 +847,19 @@ class _KonteksSkema:
                     continue
                 qualifier = None
                 if isinstance(projection, exp.Column) and projection.args.get("table"):
-                    qualifier = _norm_identifier(projection.args["table"])
+                    qualifier = self._alias_key(projection.args["table"])
+                physical_qualifier=None
+                if isinstance(projection,exp.Column) and (projection.db or projection.catalog):
+                    physical_qualifier=self._resolve_qualifier(projection,qualifier)
+                    if physical_qualifier is None:return 'Kualifikasi katalog/skema SELECT * tidak sesuai sumber pada scope ini'
                 targets = []
                 for node, source in source_nodes:
                     if source is None:
                         continue
-                    alias = _norm_identifier(node.args.get("alias").this) if node.args.get("alias") else None
+                    alias = self._alias_key(node.args.get("alias").this) if node.args.get("alias") else None
                     if alias is None and isinstance(node, exp.Table):
-                        alias = _norm_identifier(node.this)
-                    if qualifier is None or qualifier == alias:
+                        alias = self._alias_key(node.this)
+                    if (source==physical_qualifier if physical_qualifier is not None else qualifier is None or qualifier == alias):
                         targets.append((node, source, alias))
                 if qualifier is not None and not targets:
                     return f"kualifikasi SELECT * '{qualifier}' tidak ditemukan"
@@ -854,14 +923,14 @@ class _KonteksSkema:
                 s = self._sumber_dari_node(node)
                 if s is None:
                     continue
-                alias = (getattr(node, "alias", "") or "").lower()
+                alias = self._alias_key(node.args['alias'].this) if node.args.get('alias') else ''
                 if alias:
                     hasil[alias] = s
                 elif isinstance(node, exp.Table):
                     # tanpa alias: tabel bisa dikualifikasi pakai namanya sendiri
                     nama = ("generate_series" if s[0] == "series"
-                            else _norm_identifier(node.this))
-                    hasil[nama.lower()] = s
+                            else self._alias_key(node.this))
+                    hasil[nama] = s
             self._scope_alias[key] = hasil
         return self._scope_alias[key]
 
@@ -876,6 +945,21 @@ class _KonteksSkema:
         ke scope luar. Berhenti di batas CTE (body CTE tidak melihat FROM
         query luarnya)."""
         scope = col.find_ancestor(exp.Select)
+        if col.db or col.catalog:
+            physical=exp.Table(this=col.args['table'],db=col.args.get('db'),catalog=col.args.get('catalog'))
+            if self._outside_source(physical):return None
+            target=self._table_key(physical)
+            while scope is not None:
+                lexical=self._scope_by_expression.get(id(scope))
+                candidates=[]
+                for node,source in (lexical.selected_sources.values() if lexical else []):
+                    if (isinstance(node,exp.Table) and not isinstance(source,Scope)
+                            and not node.alias and self._table_key(node)==target):
+                        candidates.append(self._sumber_dari_node(node))
+                if candidates:return candidates[0] if len(candidates)==1 else None
+                if isinstance(scope.parent,exp.CTE):return None
+                scope=self._select_di_atas(scope)
+            return None
         while scope is not None:
             amap = self._alias_scope(scope)
             if kual in amap:
@@ -905,7 +989,7 @@ class _KonteksSkema:
             return None
         kual_node = col.args.get("table")
         if kual_node is not None:
-            kual = _norm_identifier(kual_node)
+            kual = self._alias_key(kual_node)
             return self._cek_qualified(col, kual, nama_kol)
         return self._cek_unqualified(col, nama_kol)
 
@@ -921,7 +1005,8 @@ class _KonteksSkema:
 
     def _cek_unqualified(self, col, nama_kol: str) -> str | None:
         # (1) ORDER BY dan GROUP BY boleh merujuk alias proyeksi SELECT yang sama
-        target_node = col.find_ancestor(exp.Order, exp.Group)
+        targets=(exp.Order,exp.Group,exp.Having) if self.source.db_engine in {'mysql','mariadb','clickhouse'} else (exp.Order,exp.Group)
+        target_node = col.find_ancestor(*targets)
         if target_node is not None:
             pemilik = target_node.parent
             if isinstance(pemilik, exp.Select) and col.find_ancestor(exp.Select) is pemilik:
@@ -967,6 +1052,7 @@ class _KonteksSkema:
         return b in self.fk_tabel.get(a, set()) or a in self.fk_tabel.get(b, set())
 
 
+@schema_dialect
 def verify_sql(sql: str, schema_config: dict,
                kb_forbidden=None, budget: dict | None = None,
                max_rows: int = MAX_LIMIT) -> dict:
@@ -1003,7 +1089,7 @@ def verify_sql(sql: str, schema_config: dict,
     if not sql or not sql.strip():
         return _verdict(False, "bentuk", "Query kosong")
     try:
-        statements = sqlglot.parse(sql, read="postgres")
+        statements = sqlglot.parse(sql, read=parser_dialect())
     except ParseError as e:
         return _verdict(False, "bentuk", f"SQL tidak bisa diparse: {e}")
 
@@ -1060,11 +1146,17 @@ def verify_sql(sql: str, schema_config: dict,
     except (ValueError,RecursionError) as error:
         return _verdict(False,'profil','Resolusi scope SQL belum didukung.',exception_type=type(error).__name__)
     for tb in tree.find_all(exp.Table):
+        if current_source().db_engine == 'clickhouse':
+            if not isinstance(tb.this, exp.Identifier):
+                return _verdict(False, 'whitelist', 'Fungsi sumber tabel ClickHouse tidak diizinkan', failure_code='access_denied')
+            source_info = (schema_config.get('tables') or {}).get(tb.name, {})
+            if source_info.get('access_ready') is False:
+                return _verdict(False, 'whitelist', 'Dependensi objek ClickHouse belum diverifikasi', failure_code='access_denied')
         pesan = ctx.cek_tabel(tb)
         if pesan:
             nama=_norm_identifier(tb.this)
-            denied=bool(tb.catalog or tb.db and _norm_identifier(tb.args.get('db'))!='public' or nama in ctx.dilarang or nama not in ctx.kolom_tabel and not isinstance(ctx._table_source.get(id(tb)),Scope) and nama not in ctx.cte_body)
-            return _verdict(False, "whitelist", pesan, objek=tb.sql(dialect="postgres"),
+            denied=bool(ctx._outside_source(tb) or nama.lower() in ctx.dilarang or ctx._table_key(tb) not in ctx.kolom_tabel and not isinstance(ctx._table_source.get(id(tb)),Scope) and nama not in ctx.cte_body)
+            return _verdict(False, "whitelist", pesan, objek=tb.sql(dialect=render_dialect()),
                             failure_code='access_denied' if denied else 'sql_parser_unsupported')
     for col in tree.find_all(exp.Column):
         pesan = ctx.cek_kolom(col)
@@ -1072,6 +1164,9 @@ def verify_sql(sql: str, schema_config: dict,
             return _verdict(False, "whitelist", pesan, objek=nama_objek(col))
 
     # --- Gerbang 3: profil fitur SQL versi aktif -----------------------------
+    if current_source().db_engine == 'clickhouse' and any(
+            node.args.get('settings') or isinstance(node, exp.Query) and node.args.get('format') for node in tree.walk()):
+        return _verdict(False, 'profil', 'SETTINGS/FORMAT tidak diizinkan pada SQL AI')
     denied_function=next((n.name.lower() for n in tree.find_all(exp.Anonymous) if n.name.lower() in _DENYLIST_FUNGSI),None) or _has_dangerous_function(tree)
     if denied_function:
         return _verdict(False,'profil',f'fungsi dilarang: {denied_function}',failure_code='access_denied',objek=denied_function)
@@ -1091,7 +1186,7 @@ def verify_sql(sql: str, schema_config: dict,
     # --- LIMIT wajib pada akar (500 normal; batas ekspor terkontrol) ----------
     if tree.args.get("limit") is None:
         tree = tree.limit(max_rows)
-    final_sql = tree.sql(dialect="postgres")
+    final_sql = tree.sql(dialect=render_dialect())
 
     tabel_ref = sorted({_norm_identifier(tb.this)
                         for tb in ctx.tree_sumber
@@ -1156,8 +1251,14 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
                 return reason
         if tipe in _STRUKTUR_WHITELIST or tipe in _FUNGSI_WHITELIST:
             continue
+        if tipe in _ACTIVE_PROFILE.get('engine_functions',{}).get(current_source().db_engine,[]):
+            continue
         if isinstance(n, exp.Anonymous):
             nama = n.name.lower()
+            if current_source().db_engine == 'clickhouse' and nama in {
+                'toyear', 'tomonth', 'todate', 'tostartofmonth', 'formatdatetime',
+            }:
+                continue
             if nama in _FUNGSI_ANONIM_WHITELIST:
                 if nama in {'rank','dense_rank'} and (n.expressions
                         or not isinstance(n.parent,exp.Window) or n.parent.this is not n):

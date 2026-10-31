@@ -63,6 +63,10 @@ class KBInjectorArgs(BaseModel):
             "skema tabel, relasi, dan contoh SQL yang relevan."
         )
     )
+    schema_offset: int = Field(default=0, ge=0, le=100000,
+        description='Posisi halaman skema dari next_schema_offset hasil tool sebelumnya. Default 0.')
+    schema_limit: int = Field(default=8, ge=1, le=20,
+        description='Jumlah skema lengkap per halaman. Kolom setiap skema tidak dipotong.')
 
 
 class KBInjectorTool(Tool[KBInjectorArgs]):
@@ -96,6 +100,8 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
             "definisi, kolom atau hubungan yang diperlukan. Tidak wajib dipanggil "
             "bila informasi sudah cukup. Jangan menebak mapping. Tool hanya "
             "membaca metadata cabang yang tersedia, bukan data transaksi."
+            " Pencarian luas berhalaman; gunakan schema_offset berikutnya untuk "
+            "melihat skema lain. Sebut nama tabel yang diperlukan secara spesifik."
         )
 
     def get_args_schema(self):  # type: ignore[override]
@@ -105,8 +111,31 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         items = kb_context.ambil_kb_relevan(
             args.pertanyaan, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
         ) if self.runtime_items is None else self._runtime_retrieve(args.pertanyaan)
+        page_metadata = {}
+        if self.runtime_items is not None:
+            schemas = [item for item in items if item['jenis'] == 'skema']
+            page = schemas[args.schema_offset:args.schema_offset + args.schema_limit]
+            page_ids = {item['id'] for item in page}
+            items = [item for item in items if item['jenis'] != 'skema' or item['id'] in page_ids]
+            following = args.schema_offset + len(page)
+            page_metadata = {'schema_count': len(page), 'schema_total': len(schemas),
+                'schema_ids': [item['id'] for item in page], 'schema_offset': args.schema_offset,
+                'next_schema_offset': following if following < len(schemas) else None}
         teks = kb_context.susun_teks_kb(items)
+        if page_metadata:
+            teks += (f"\n\nSkema lengkap pada halaman ini: {page_metadata['schema_count']} "
+                     f"dari {page_metadata['schema_total']} hasil pencarian. "
+                     "Nama fisik dan seluruh kolom skema yang ditampilkan dipertahankan. "
+                     "Metadata ini disediakan tool KB; jangan menjalankan query katalog lewat run_sql.")
+            if page_metadata['next_schema_offset'] is not None:
+                teks += (f" Untuk halaman berikutnya, panggil tool dengan pertanyaan yang sama dan "
+                         f"schema_offset={page_metadata['next_schema_offset']}. "
+                         "Halaman ini bukan seluruh hasil pencarian.")
         ids = [it["id"] for it in items]
+        delivery = None
+        if self.runtime_items is not None:
+            from app.services.kb_evidence import delivery_evidence
+            delivery = delivery_evidence(self.runtime_items, items)
 
         if self.catatan is not None:
             self.catatan.append({
@@ -115,6 +144,7 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
                 "jumlah_item": len(items),
                 "ids": ids,
                 "panjang_teks": len(teks),
+                **({'delivery': delivery} if delivery is not None else {}),
             })
 
         return ToolResult(
@@ -122,7 +152,8 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
             result_for_llm=teks,
             ui_component=None,
             metadata={"jumlah_item": len(items), "ids": ids,
-                      "sumber": "runtime_tenant_kb" if self.runtime_items is not None else "kb_context"},
+                      "sumber": "runtime_tenant_kb" if self.runtime_items is not None else "kb_context",
+                      **page_metadata},
         )
 
     def _runtime_retrieve(self, question, *, search_columns=True):
@@ -166,6 +197,10 @@ class KBInjectorEnhancer(LlmContextEnhancer):
         ) if self.runtime_items is None else KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(user_message, search_columns=False)
         blok = kb_context.susun_teks_kb(items)
         ids = [it["id"] for it in items]
+        delivery = None
+        if self.runtime_items is not None:
+            from app.services.kb_evidence import delivery_evidence
+            delivery = delivery_evidence(self.runtime_items, items)
 
         if self.catatan is not None:
             self.catatan.append({
@@ -174,6 +209,7 @@ class KBInjectorEnhancer(LlmContextEnhancer):
                 "jumlah_item": len(items),
                 "ids": ids,
                 "panjang_teks": len(blok),
+                **({'delivery': delivery} if delivery is not None else {}),
             })
 
         return f"{system_prompt}\n\n{blok}"

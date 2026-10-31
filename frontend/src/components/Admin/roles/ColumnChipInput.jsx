@@ -100,20 +100,20 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
   return (
     <div className="space-y-2.5">
       {/* Label and Count */}
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-ink flex items-center gap-1.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <label className="text-xs font-medium text-ink flex flex-wrap items-center gap-1.5">
           <ShieldAlert size={14} className="text-primary" aria-hidden="true" />
           <span>Kolom Sensitif Dibatasi (Deny List)</span>
           <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded bg-surface-soft text-muted border border-hairline">
             {deniedColumns.length} dibatasi
           </span>
         </label>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {deniedColumns.length > 0 && (
             <button
               type="button"
               onClick={clearAllColumns}
-              className="text-xs text-muted hover:text-error transition-colors flex items-center gap-1 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted hover:text-error transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
               title="Hapus semua batasan kolom"
             >
               <Trash2 size={12} />
@@ -169,10 +169,10 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
         {deniedColumns.map((col) => (
           <span
             key={col}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink font-mono text-xs shadow-xs group"
+            className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink font-mono text-xs shadow-xs group"
           >
             <Lock size={10} className="text-muted-soft shrink-0" aria-hidden="true" />
-            <span>{col}</span>
+            <span className="min-w-0 break-all">{col}</span>
             <button
               type="button"
               onClick={() => removeColumn(col)}

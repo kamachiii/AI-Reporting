@@ -78,7 +78,9 @@ def test_stream_vanna_status_lalu_selesai(monkeypatch):
         assert jenis[0] == "status"
         assert "tab" in jenis
         assert jenis[-1] == "selesai"
-        assert events[-1]["jawaban"] == {"ok": True, "rows": [[1]]}
+        assert events[-1]["jawaban"]["ok"] is True
+        assert events[-1]["jawaban"]["rows"] == [[1]]
+        assert events[-1]["jawaban"]["usage"]["calls"] == 0
     finally:
         _teardown()
 

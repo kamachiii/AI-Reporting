@@ -6,14 +6,14 @@ Satu cabang = satu database; satu database boleh dipakai banyak cabang.
 """
 import asyncio
 import json
-
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
-import asyncpg
 import logging
 
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role, decrypt_credential
+from app.core.security import require_admin_role
 from app.services.chat_pipeline import tulis_audit
 from app.services.admin_audit import audit_admin
 from app.services.eval_runner import ambil_run_terakhir, status_gate
@@ -28,41 +28,21 @@ class TenantCreate(BaseModel):
 
 
 async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
-    """Introspeksi skema DB tenant lalu simpan ke schema_config_json (F1.2).
-
-    Best-effort: mengembalikan jumlah tabel, atau None bila koneksi/introspeksi
-    gagal (tidak menggagalkan operasi connect yang memanggilnya).
-    """
-    from app.services.schema_introspector import introspect_schema
-
-    row = await pool.fetchrow(
-        """
-        SELECT dc.db_host, dc.db_port, dc.db_name, dc.db_username, dc.db_password
-        FROM tenants t
-        JOIN db_connections dc ON dc.id = t.db_connection_id
-        WHERE t.branch_code = $1
-        """,
-        branch_code,
-    )
-    if not row:
-        return None
-    conn = None
+    from app.services.source_introspection import introspect_source
+    from app.services.tenant_pool import get_tenant_pool_manager
+    row=await pool.fetchrow("SELECT dc.* FROM tenants t JOIN db_connections dc ON dc.id=t.db_connection_id WHERE t.branch_code=$1",branch_code)
+    if not row:return None
     try:
-        password = decrypt_credential(row["db_password"])
-        conn = await asyncpg.connect(
-            host=row["db_host"], port=row["db_port"], database=row["db_name"],
-            user=row["db_username"], password=password, timeout=5.0)
-        skema = await introspect_schema(conn)
-    except Exception as e:
-        logger.warning(f"Auto-introspeksi skema {branch_code} gagal: {e}")
+        tenant_pool=await get_tenant_pool_manager().get_pool(row)
+        schema=await introspect_source(tenant_pool,row)
+        status=await pool.execute("""UPDATE tenants SET schema_config_json=$2::jsonb,updated_at=CURRENT_TIMESTAMP
+            WHERE branch_code=$1 AND db_connection_id=$3 AND EXISTS(SELECT 1 FROM db_connections WHERE id=$3 AND source_revision=$4)""",
+            branch_code,json.dumps(schema),row['id'],row['source_revision'])
+        if status=='UPDATE 0':raise RuntimeError('Sumber berubah selama introspeksi')
+        return len(schema['tables'])
+    except Exception as error:
+        logger.warning('Introspeksi cabang %s gagal: %s',branch_code,type(error).__name__)
         return None
-    finally:
-        if conn:
-            await conn.close()
-    await pool.execute(
-        "UPDATE tenants SET schema_config_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
-        branch_code, json.dumps(skema))
-    return len(skema["tables"])
 
 
 @router.get("/tenants")
@@ -76,7 +56,7 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
         rows = await pool.fetch("""
             SELECT t.branch_code, t.db_connection_id,
                    dc.name AS db_name_label, dc.db_host, dc.db_port,
-                   dc.db_name, t.is_active, t.chat_tier2,
+                   dc.db_name, dc.db_engine, t.is_active, t.chat_tier2,
                    COALESCE(t.chat_mode, CASE WHEN t.chat_tier2 THEN 'tier2' ELSE 'vanna' END) AS chat_mode
             FROM tenants t
             JOIN db_connections dc ON dc.id = t.db_connection_id
@@ -90,6 +70,7 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
                 "db_host": r["db_host"],
                 "db_port": r["db_port"],
                 "db_name": r["db_name"],
+                'db_engine':r.get('db_engine','postgresql'),
                 "is_active": r["is_active"],
                 "chat_tier2": r["chat_tier2"],
                 "chat_mode": r["chat_mode"],
@@ -139,7 +120,7 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admi
         n_tabel = None
         try:
             n_tabel = await asyncio.wait_for(_introspect_dan_simpan(pool, payload.branch_code), timeout=4.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", payload.branch_code)
             asyncio.create_task(_introspect_dan_simpan(pool, payload.branch_code))
         except Exception as e_intro:
@@ -186,7 +167,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
             """, branch_code, new_conn)
             try:
                 await asyncio.wait_for(_introspect_dan_simpan(pool, branch_code), timeout=4.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", branch_code)
                 asyncio.create_task(_introspect_dan_simpan(pool, branch_code))
             except Exception as e_intro:
@@ -195,12 +176,13 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
 
         if new_conn != existing["db_connection_id"]:
             await pool.execute("""
-                UPDATE tenants SET db_connection_id = $1, updated_at = CURRENT_TIMESTAMP
+                UPDATE tenants SET db_connection_id = $1, schema_config_json = '{}'::jsonb,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE branch_code = $2
             """, new_conn, branch_code)
             try:
                 await asyncio.wait_for(_introspect_dan_simpan(pool, branch_code), timeout=4.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", branch_code)
                 asyncio.create_task(_introspect_dan_simpan(pool, branch_code))
             except Exception as e_intro:
@@ -233,76 +215,25 @@ async def delete_tenant(branch_code: str, user: dict = Depends(require_admin_rol
 @router.post("/tenants/{branch_code}/test-connection")
 @audit_admin("tenant-test-connection", target="branch_code", branch="branch_code")
 async def test_tenant_connection(branch_code: str, user: dict = Depends(require_admin_role)):
-    """Tes koneksi nyata database milik cabang (via registry)."""
-    try:
-        pool = await get_core_pool()
-        row = await pool.fetchrow("""
-            SELECT dc.id, dc.db_host, dc.db_port, dc.db_name, dc.db_username, dc.db_password
-            FROM tenants t
-            JOIN db_connections dc ON dc.id = t.db_connection_id
-            WHERE t.branch_code = $1
-        """, branch_code)
-        if not row:
-            raise HTTPException(status_code=404, detail="Tenant tidak ditemukan")
-        password = decrypt_credential(row["db_password"])
-        conn = await asyncpg.connect(
-            host=row["db_host"], port=row["db_port"], database=row["db_name"],
-            user=row["db_username"], password=password, timeout=5.0)
-        await conn.close()
-        return {"status": "connected", "message": "Koneksi berhasil"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Test connection failed for {branch_code}: {e}")
-        return {"status": "disconnected", "message": f"Gagal koneksi: {str(e)}"}
+    from app.services.source_probe import probe_source
+    pool=await get_core_pool()
+    row=await pool.fetchrow("SELECT dc.*,t.schema_config_json FROM tenants t JOIN db_connections dc ON dc.id=t.db_connection_id WHERE t.branch_code=$1",branch_code)
+    if not row:raise HTTPException(404,detail='Tenant tidak ditemukan')
+    return await probe_source(row,schema_loaded=bool(row['schema_config_json']))
 
 
 @router.post("/tenants/{branch_code}/refresh-schema")
 @audit_admin("tenant-refresh-schema", target="branch_code", branch="branch_code")
 async def refresh_tenant_schema(branch_code: str, user: dict = Depends(require_admin_role)):
-    """Introspeksi ulang skema DB tenant & simpan ke schema_config_json (F1.2).
-
-    Berbeda dari auto-introspeksi (best-effort), endpoint ini melempar error
-    yang jelas bila tenant tak ada (404) atau DB tenant tak bisa dihubungi (502).
-    """
-    from app.services.schema_introspector import introspect_schema
-
-    pool = await get_core_pool()
-    row = await pool.fetchrow(
-        """
-        SELECT dc.db_host, dc.db_port, dc.db_name, dc.db_username, dc.db_password
-        FROM tenants t
-        JOIN db_connections dc ON dc.id = t.db_connection_id
-        WHERE t.branch_code = $1
-        """,
-        branch_code,
-    )
-    if not row:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Tenant untuk cabang '{branch_code}' tidak ditemukan. Hubungkan database terlebih dahulu.")
-
-    password = decrypt_credential(row["db_password"])
-    try:
-        conn = await asyncpg.connect(
-            host=row["db_host"], port=row["db_port"], database=row["db_name"],
-            user=row["db_username"], password=password, timeout=5.0)
-    except Exception as e:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Gagal terhubung ke database tenant: {str(e).splitlines()[0][:150]}")
-    try:
-        skema = await introspect_schema(conn)
-    finally:
-        await conn.close()
-
-    n_tabel = len(skema["tables"])
-    n_kolom = sum(len(info["columns"]) for info in skema["tables"].values())
-    await pool.execute(
-        "UPDATE tenants SET schema_config_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
-        branch_code, json.dumps(skema))
-    return {"message": f"Skema '{branch_code}' diperbarui: {n_tabel} tabel / {n_kolom} kolom",
-            "tables": n_tabel, "columns": n_kolom}
+    pool=await get_core_pool()
+    exists=await pool.fetchval('SELECT EXISTS(SELECT 1 FROM tenants WHERE branch_code=$1)',branch_code)
+    if not exists:raise HTTPException(404,detail='Tenant tidak ditemukan')
+    count=await _introspect_dan_simpan(pool,branch_code)
+    if count is None:raise HTTPException(502,detail='Introspeksi gagal. Periksa koneksi, izin dan cakupan skema. Snapshot sebelumnya dipertahankan.')
+    raw=await pool.fetchval('SELECT schema_config_json FROM tenants WHERE branch_code=$1',branch_code)
+    schema=json.loads(raw) if isinstance(raw,str) else raw
+    columns=sum(len(info.get('columns') or []) for info in schema['tables'].values())
+    return {'message':f'Skema {branch_code} diperbarui: {count} tabel/view','tables':count,'columns':columns}
 
 
 # ===========================================================================

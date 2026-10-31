@@ -42,6 +42,9 @@ export default function ChatHistorySidebar({
   onClearAll,
   isOpen = true,
   onToggleOpen,
+  loading = false,
+  error = false,
+  onRetry,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
@@ -158,7 +161,8 @@ export default function ChatHistorySidebar({
 
       {/* Daftar Sesi Percakapan */}
       <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs">
-        {filtered.length === 0 ? (
+        {error && <div role="alert" className="rounded-lg border border-error/20 bg-error/5 p-3 text-xs leading-relaxed"><p>Daftar percakapan belum berhasil dimuat.{conversations.length > 0 ? ' Daftar terakhir tetap ditampilkan.' : ''}</p><button type="button" onClick={onRetry} disabled={loading} className="mt-2 rounded-md border border-hairline bg-white px-3 py-1.5 font-medium text-primary hover:bg-canvas">Muat ulang daftar</button></div>}
+        {loading && conversations.length === 0 ? <p role="status" className="px-3 py-5 text-muted">Memuat daftar percakapan…</p> : error && conversations.length === 0 ? null : filtered.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-3">
             <div className="w-10 h-10 rounded-xl bg-canvas border border-hairline flex items-center justify-center mx-auto text-primary shadow-2xs">
               <Bot size={20} />
@@ -196,25 +200,27 @@ export default function ChatHistorySidebar({
                           ? 'bg-surface-cream-strong text-ink font-medium border border-hairline/80 shadow-2xs'
                           : 'text-body hover:text-ink hover:bg-surface-cream-strong/60 border border-transparent font-normal'
                       }`}
-                      onClick={() => !isConfirmingDelete && onSelectConversation(conv.id)}
+                      onClick={event => {if (!event.target.closest('button') && !isConfirmingDelete) onSelectConversation(conv.id);}}
                     >
-                      <div className="flex items-center gap-2 min-w-0 pr-1 flex-1">
+                      <button type="button" disabled={isConfirmingDelete} aria-current={isActive ? 'true' : undefined}
+                        onClick={() => onSelectConversation(conv.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded py-1 pr-1 text-left focus-visible:ring-2 focus-visible:ring-primary/40">
                         {isActive ? (
                           <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                         ) : (
                           <MessageSquare size={13} className="shrink-0 text-muted-soft group-hover:text-ink transition-colors" />
                         )}
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-xs tracking-tight font-sans ${
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className={`block truncate text-xs tracking-tight font-sans ${
                               isActive ? 'font-medium text-ink' : 'font-normal text-body group-hover:text-ink'
                             }`}
                             title={conv.title}
                           >
                             {conv.title || 'Percakapan Tanpa Judul'}
-                          </p>
-                        </div>
-                      </div>
+                          </span>
+                        </span>
+                      </button>
 
                       {/* Right side: Time tag or Delete button */}
                       <div className="shrink-0 flex items-center" onClick={(e) => e.stopPropagation()}>
@@ -243,15 +249,16 @@ export default function ChatHistorySidebar({
                         ) : (
                           <div className="flex items-center gap-1">
                             {waktuItem && (
-                              <span className="text-[10px] font-mono text-muted-soft group-hover:hidden tabular-nums">
+                              <span className="hidden text-[10px] font-mono text-muted-soft sm:inline group-hover:hidden group-focus-within:hidden tabular-nums">
                                 {waktuItem}
                               </span>
                             )}
                             <button
                               type="button"
                               title="Hapus Sesi"
+                              aria-label={`Hapus percakapan ${conv.title || 'tanpa judul'}`}
                               onClick={() => setDeleteConfirmId(conv.id)}
-                              className="hidden group-hover:flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted-soft transition-all cursor-pointer"
+                              className="flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted-soft transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
                             >
                               <Trash2 size={12} />
                             </button>

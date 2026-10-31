@@ -34,6 +34,34 @@ def test_history_and_partial_failure_are_role_sanitized():
     admin=_mask_sql_if_needed(payload,{'role':'admin'})
     assert 'admin_detail' in json.dumps(admin)
 
+
+@pytest.mark.parametrize('stream',[False,True])
+def test_internal_metadata_failure_keeps_identity_on_rest_and_stream(monkeypatch,stream):
+    from app.routers import chat
+    error=RuntimeError('private exception body')
+    error.conversation_id=42
+    error.failure_info=failure('application_failure','result_metadata','application',sql_executed=True,
+        cleanup_completed=True,audit_id=99,cause='result_metadata_unavailable',
+        admin_detail={'message':'private diagnostic','sql':'SELECT private_column'})
+    monkeypatch.setattr(chat,'cek_rate_limit',lambda *_:None)
+    monkeypatch.setattr(chat,'get_core_pool',AsyncMock(return_value=object()))
+    app.dependency_overrides[require_user_role]=lambda:{'user_id':4,'role':'user','allowed_branches':['TST_01']}
+    try:
+        with patch('app.services.vanna_engine.jalankan_mode_vanna',side_effect=error):
+            response=TestClient(app).post('/chat/query-stream' if stream else '/chat/query',
+                json={'question':'data','branch_code':'TST_01','mode':'vanna'})
+        if stream:
+            assert response.status_code==200
+            events=[json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+            payload=events[-1];assert payload['jenis']=='galat' and payload['status']==500
+        else:
+            assert response.status_code==500;payload=response.json()
+        assert payload['failure']['code']=='application_failure'
+        assert payload['failure']['cause']=='result_metadata_unavailable' and payload['failure']['audit_id']==99
+        assert payload['failure']['cleanup_completed'] is True
+        assert 'private' not in response.text and 'admin_detail' not in response.text
+    finally:app.dependency_overrides.clear()
+
 def test_no_failure_category_is_guessed_from_legacy_message():
     from app.services.query_failure import from_exception
     error=SqlGuardError('timeout verifier cost melebihi budget')

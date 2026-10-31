@@ -1,5 +1,6 @@
 import { formatDurationMs } from './formatDuration.js';
 import { failureHeading } from './errorChat.js';
+import {auditStatus} from './auditLog.js';
 
 const FANOUT_TAB_LABELS = {
   unit: 'Penjualan Mobil',
@@ -114,19 +115,20 @@ const diagnosisTab = (tabId, failure, trace) => {
 };
 
 export function diagnoseAuditError(errorMessage, auditLog = {}) {
-  const structured=parseAuditFilter(auditLog.ai_json_filter).failure;
+  const metadata=parseAuditFilter(auditLog.ai_json_filter);
+  const structured=metadata.failure || metadata.trace?.failure;
   if(structured?.code){
     return {type:failureHeading(structured),recommendation:structured.safe_reason || 'Periksa detail audit.',
       severity:'border-amber-200 bg-amber-50/70 text-amber-800',
       tabs:(structured.parts || []).map(p=>({id:p.id,title:p.title,description:p.failure?.safe_reason || 'Penyebab belum tercatat.',reasons:[],timingSummary:''})),
       auditNote:`Tahap: ${structured.stage || 'belum tercatat'} · komponen: ${structured.component || 'belum tercatat'} · SQL ${structured.sql_executed===true?'sudah dieksekusi':structured.sql_executed===false?'belum dieksekusi':'tidak diketahui apakah dieksekusi'}`};
   }
-  if (!errorMessage) return null;
-  const lower = String(errorMessage).toLowerCase();
+  if (!errorMessage && auditStatus(auditLog)!=='partial') return null;
+  const lower = String(errorMessage || '').toLowerCase();
   const filter = parseAuditFilter(auditLog.ai_json_filter);
   const mode = String(filter.mode || '').toLowerCase();
   const isFanout = mode.includes('fanout') || lower.includes('fanout');
-  const isPartial = lower.includes('hasil parsial') || lower.includes('sebagian laporan');
+  const isPartial = auditStatus(auditLog)==='partial' || lower.includes('hasil parsial') || lower.includes('sebagian laporan');
 
   if (filter.category === 'generation_error' || lower.includes('vannaoutputerror')
       || lower.includes('agent vanna tidak menghasilkan sql tervalidasi')) {

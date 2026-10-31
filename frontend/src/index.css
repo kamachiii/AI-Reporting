@@ -40,7 +40,51 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
+/* Native controls share affordances across admin, chat and dialogs.
+   Keep this in base so component colours, focus rings and custom hover styles win. */
+@layer base {
+  :where(button, a[href], summary, select, input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"], [role="button"], [role="tab"], [role="switch"], [role="menuitem"]):not(:disabled):not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :where(label):has(input:is([type="checkbox"], [type="radio"]):enabled) {
+    cursor: pointer;
+  }
+
+  :where(button, a[href], summary, select, input, textarea, [role="button"], [role="tab"], [role="switch"], [role="menuitem"]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :where(button, summary, [role="button"], [role="tab"], [role="switch"], [role="menuitem"]):not(:disabled):not([aria-disabled="true"]):hover {
+      /* A flat translucent wash preserves primary/danger/selected backgrounds,
+         text colours and existing shadows without moving or resizing controls. */
+      background-image: linear-gradient(rgb(20 20 19 / 6%), rgb(20 20 19 / 6%));
+    }
+
+    :where(a[href]):not([aria-disabled="true"]):hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+}
+
+/* Override a plain cursor-pointer utility on disabled controls. Explicit
+   disabled:cursor-wait remains more specific for controls that expose it. */
+@layer utilities {
+  button:disabled, input:disabled, select:disabled,
+  [aria-disabled="true"]:is(a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"]) {
+    cursor: not-allowed;
+  }
+}
+
 /* Custom slim scrollbar for refined editorial look */
+.app-toast [role="status"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

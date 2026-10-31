@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   X, Loader2, Database, Check, Plus, Server, Unlink
@@ -6,6 +6,11 @@ import {
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import DbConnectionModal from './DbConnectionModal';
+import useResource from '../../../hooks/useResource';
+import { requireList, selectedConnectionReady } from '../../../utils/resourceStore';
+import ResourceError from '../common/ResourceError';
+
+const EMPTY = [];
 
 /**
  * Modal hubungkan/ganti database untuk satu cabang — dua mode:
@@ -17,48 +22,32 @@ import DbConnectionModal from './DbConnectionModal';
  */
 const PAGE_SIZE = 6;
 
-export default function ConnectDbModal({
-  isOpen, onClose, branchCode, branches = null, currentConnId, onSaved, onDisconnect
+export default function ConnectDbModal({ isOpen, ...props }) {
+  return isOpen ? <ConnectDbContent key={`${props.branchCode || 'picker'}:${props.currentConnId || ''}`} {...props} /> : null;
+}
+
+function ConnectDbContent({
+  onClose, branchCode, branches = null, currentConnId, onSaved, onDisconnect
 }) {
   const pickBranch = !branchCode && Array.isArray(branches);
   const [selectedBranch, setSelectedBranch] = useState('');
   const activeBranch = branchCode || selectedBranch;
 
-  const [connections, setConnections] = useState([]);
+  const loadConnections = useCallback(async signal => requireList(await api.getDbConnections(signal)).filter(connection => connection.is_active || connection.id === currentConnId), [currentConnId]);
+  const { data, error, loading, reload } = useResource(loadConnections);
+  const connections = data || EMPTY;
   const [selectedId, setSelectedId] = useState(currentConnId || null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    setLoading(true);
-    api.getDbConnections()
-      .then((data) => {
-        if (cancelled) return;
-        // registry aktif; entri milik cabang ini tetap tampak walau nonaktif
-        const filtered = data.filter(c => c.is_active || c.id === currentConnId);
-        setConnections(filtered);
-        // buka halaman yang memuat DB terpilih
-        if (currentConnId) {
-          const idx = filtered.findIndex(c => c.id === currentConnId);
-          if (idx >= 0) setPage(Math.floor(idx / PAGE_SIZE) + 1);
-        }
-      })
-      .catch(() => notify.error('Gagal memuat daftar database'))
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
-
-  if (!isOpen) return null;
+  const addModalOpener = useRef(null);
+  const [pageChoice, setPage] = useState(null);
+  const selectedPage = Math.floor(Math.max(0, connections.findIndex(connection => connection.id === currentConnId)) / PAGE_SIZE) + 1;
+  const page = Math.min(pageChoice || selectedPage, Math.max(1, Math.ceil(connections.length / PAGE_SIZE)));
 
   const isChange = !!currentConnId;
 
   const handleConnect = async () => {
-    if (!activeBranch || !selectedId) return;
+    if (!activeBranch || loading || !selectedConnectionReady(connections, selectedId)) return;
     setSaving(true);
     try {
       await onSaved({
@@ -73,7 +62,7 @@ export default function ConnectDbModal({
 
   // Setelah tambah DB baru: langsung hubungkan ke cabang terpilih.
   const handleNewDatabase = async (payload) => {
-    if (!activeBranch) return;
+    if (!activeBranch) return {error:'Pilih cabang pada dialog Hubungkan Database terlebih dahulu.'};
     try {
       const result = await api.createDbConnection(payload);
       const newId = result?.id;
@@ -82,7 +71,10 @@ export default function ConnectDbModal({
       setShowAddModal(false);
     } catch (e) {
       // biarkan parent/interceptor menampilkan detail; jangan tutup modal form
-      notify.error(e.response?.data?.detail || 'Gagal menambahkan database');
+      const detail=e.response?.data?.detail;
+      const message=typeof detail==='string' ? detail : 'Gagal menambahkan database. Periksa konfigurasi koneksi.';
+      notify.error(message);
+      return {error:message};
     }
   };
 
@@ -132,11 +124,12 @@ export default function ConnectDbModal({
           )}
 
           {/* LIST KARTU DATABASE — grid fix-size + paginasi */}
-          {loading ? (
+          {error && <ResourceError title="Gagal memuat daftar database" stale={!!data} onRetry={reload} busy={loading} />}
+          {loading && !data ? (
             <div className="flex items-center justify-center py-14 text-muted text-sm">
               <Loader2 size={18} className="animate-spin mr-2" /> Memuat…
             </div>
-          ) : connections.length === 0 ? (
+          ) : !data ? null : connections.length === 0 ? (
             <div className="text-center py-10">
               <p className="text-sm text-muted mb-3">Belum ada database terdaftar.</p>
             </div>
@@ -185,10 +178,10 @@ export default function ConnectDbModal({
                     {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, connections.length)} dari {connections.length}
                   </span>
                   <span className="flex gap-1.5">
-                    <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
+                    <button type="button" onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1}
                       className="px-2 py-1 border border-hairline rounded text-xs hover:bg-surface-soft disabled:opacity-40">‹</button>
                     <span className="px-2 py-1 text-xs text-muted">{page} / {Math.ceil(connections.length / PAGE_SIZE)}</span>
-                    <button type="button" onClick={() => setPage(p => Math.min(Math.ceil(connections.length / PAGE_SIZE), p + 1))} disabled={page >= Math.ceil(connections.length / PAGE_SIZE)}
+                    <button type="button" onClick={() => setPage(Math.min(Math.ceil(connections.length / PAGE_SIZE), page + 1))} disabled={page >= Math.ceil(connections.length / PAGE_SIZE)}
                       className="px-2 py-1 border border-hairline rounded text-xs hover:bg-surface-soft disabled:opacity-40">›</button>
                   </span>
                 </div>
@@ -199,7 +192,7 @@ export default function ConnectDbModal({
           {/* FOOTER: tambah / putuskan + batal + hubungkan */}
           <div className="flex items-center justify-between mt-5 pt-4 border-t border-hairline gap-2 flex-wrap">
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setShowAddModal(true)}
+              <button type="button" onClick={event => { addModalOpener.current = event.currentTarget; setShowAddModal(true); }}
                 className="flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary-active transition-colors">
                 <Plus size={14} /> Tambah Database
               </button>
@@ -219,7 +212,7 @@ export default function ConnectDbModal({
             <div className="flex gap-2">
               <button type="button" onClick={onClose}
                 className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft">Batal</button>
-              <button type="button" onClick={handleConnect} disabled={!activeBranch || !selectedId || saving}
+              <button type="button" onClick={handleConnect} disabled={!activeBranch || !selectedConnectionReady(connections, selectedId) || loading || saving}
                 className="px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-50 flex items-center gap-2">
                 {saving && <Loader2 size={14} className="animate-spin" />}
                 {isChange ? 'Simpan Perubahan' : 'Hubungkan'}
@@ -234,6 +227,7 @@ export default function ConnectDbModal({
         <DbConnectionModal
           key="add-from-connect"
           isOpen
+          returnFocusRef={addModalOpener}
           onClose={() => setShowAddModal(false)}
           onSave={handleNewDatabase}
           editing={null}

@@ -1,4 +1,5 @@
 """Few-shot dari KB global. SQL Memory tidak dipakai oleh prompt AI."""
+from app.services.database_source import current_dialect
 import logging
 
 import re
@@ -23,7 +24,7 @@ def _sql_relevan_dengan_skema(sql: str, schema_tables: set[str] | None) -> bool:
     if not schema_tables or not sql:
         return True
     try:
-        tree=sqlglot.parse_one(sql,read='postgres')
+        tree=sqlglot.parse_one(sql,read=current_dialect())
         ctes={c.alias_or_name for c in tree.find_all(exp.CTE)}
         tabel_di_sql=[t.name for t in tree.find_all(exp.Table) if t.name not in ctes]
     except Exception:return False

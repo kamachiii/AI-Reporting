@@ -130,7 +130,7 @@ export default function MemoryTable() {
       <div className="bg-white border border-hairline rounded-xl p-4 shadow-xs">
         <h3 className="font-serif text-base text-ink">Kelola SQL Memory</h3>
         <p className="text-xs text-muted mt-0.5">
-          Jawaban tersimpan yang me-replay tanpa token. Hapus permanen entri yang salah
+          Catatan SQL historis. Replay otomatis dan contoh prompt dari SQL Memory nonaktif. Hapus permanen entri yang salah
           (mis. jawaban yang telanjur approved sebelum diverifikasi manusia).
           Pulihkan entri stale ke pending bila stale-nya akibat gangguan sesaat.
         </p>

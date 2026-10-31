@@ -1,7 +1,9 @@
+import logging
+
 import asyncpg
 import redis.asyncio as redis
+
 from app.core.config import settings
-import logging
 
 logger = logging.getLogger(__name__)
 

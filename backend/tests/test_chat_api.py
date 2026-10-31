@@ -15,26 +15,26 @@ import copy
 import json
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
+from conftest import SCHEMA_CONFIG_DEALER
 from fastapi.testclient import TestClient
 from jose import jwt
 
-try:
-    from app.core.config import settings
-    from app.core.security import encrypt_credential, require_user_role
-    from app.services.chat_pipeline import (
-        _siapkan_skema_efektif, normalisasi_pertanyaan, proses_pertanyaan)
-    from app.services.knowledge_base import validate_kb
-    from app.services.query_planner import build_user_prompt
-    from app.services.sql_composer import compose_sql
-    HAS_CHAT = True
-except ImportError:
-    HAS_CHAT = False
-
-from conftest import SCHEMA_CONFIG_DEALER
+from app.core.config import settings
+from app.core.security import encrypt_credential, require_user_role
+from app.services.chat_pipeline import (
+    _siapkan_skema_efektif,
+    normalisasi_pertanyaan,
+    proses_pertanyaan,
+)
+from app.services.knowledge_base import validate_kb
+from app.services.query_planner import build_user_prompt
+from app.services.sql_composer import compose_sql
 
 PAYLOAD_USER = {"user_id": 7, "username": "user_jkt", "role": "user",
                 "allowed_branches": ["JKT_01"]}
@@ -66,7 +66,12 @@ def _skema_besar(jumlah_pengisi: int = 200) -> dict:
 class FakeTenantConn:
     """Koneksi tenant palsu — catat semua panggilan, EXPLAIN selalu murah."""
 
-    def __init__(self, hasil=None, explain_error=None, kolom=("omzet",)):
+    def __init__(
+        self,
+        hasil: list[tuple[Any, ...]] | None = None,
+        explain_error: Exception | None = None,
+        kolom: tuple[str, ...] = ("omzet",),
+    ):
         self.hasil = hasil or []
         self.explain_error = explain_error
         self.kolom = kolom
@@ -96,14 +101,17 @@ class FakeTenantConn:
         self.catatan.append(("prepare", sql))
 
         class _Stmt:
+            def __init__(self, kolom: tuple[str, ...]):
+                self._kolom = kolom
+
             def get_attributes(self):
                 class _A:
-                    def __init__(self, name):
+                    def __init__(self, name: str):
                         self.name = name
+
                 return [_A(k) for k in self._kolom]
-        stmt = _Stmt()
-        stmt._kolom = self.kolom
-        return stmt
+
+        return _Stmt(self.kolom)
 
     def cursor(self, sql, *args):
         self.catatan.append(("cursor", sql, args))
@@ -166,6 +174,19 @@ class FakeCorePool:
 
     # -- asyncpg-like API ---------------------------------------------------
     async def fetchrow(self, sql, *args):
+        if "FROM tenants WHERE branch_code=$1" in sql:
+            if not self.tenant or self.tenant["branch_code"] != args[0]:
+                return None
+            return {
+                "branch_code": self.tenant["branch_code"],
+                "daily_token_quota": self.tenant.get("daily_token_quota"),
+                "daily_cost_quota_usd": self.tenant.get("daily_cost_quota_usd"),
+                "monthly_cost_quota_usd": None,
+                "quota_period": "daily", "quota_reset_time": datetime.min.time(),
+                "quota_timezone": "Asia/Jakarta", "quota_manual_reset_at": None,
+                "subscription_starts_at": None, "subscription_ends_at": None,
+                "subscription_grace_days": 0, "subscription_suspended": False,
+            }
         if "FROM tenants t" in sql:
             return dict(self.tenant) if (
                 self.tenant and self.tenant["branch_code"] == args[0]) else None
@@ -353,6 +374,16 @@ class FakeCorePool:
             "temperature": 0.1, "api_type": "openai", "base_url": ""})
 
 
+@dataclass
+class Lingkungan:
+    client: TestClient
+    core: FakeCorePool
+    conn: FakeTenantConn
+    tpm: FakeTenantPoolManager
+    planner_catatan: list[dict[str, Any]]
+    chat_router: Any
+
+
 # ===========================================================================
 # Fixture lingkungan
 # ===========================================================================
@@ -389,20 +420,18 @@ def lingkungan(monkeypatch):
     # + tests/test_security_hardening_high.py).
     monkeypatch.setattr(settings, "sql_visible_roles", "admin,user")
 
-    app.dependency_overrides[require_user_role] = lambda: dict(PAYLOAD_USER)
+    monkeypatch.setitem(
+        app.dependency_overrides, require_user_role, lambda: dict(PAYLOAD_USER))
     client = TestClient(app)
 
-    class Lingkungan:
-        pass
-    env = Lingkungan()
-    env.client = client
-    env.core = fake_core
-    env.conn = conn
-    env.tpm = fake_tpm
-    env.planner_catatan = planner_catatan
-    env.chat_router = chat_router
-    yield env
-    app.dependency_overrides.clear()
+    yield Lingkungan(
+        client=client,
+        core=fake_core,
+        conn=conn,
+        tpm=fake_tpm,
+        planner_catatan=planner_catatan,
+        chat_router=chat_router,
+    )
 
 
 def _post(client, question="omzet bulan ini", branch="JKT_01", headers=None):
@@ -417,7 +446,6 @@ def chat_router_sql_marker():
     return SQL_DISEMBUNYIKAN
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestChatQueryTier1:
     def test_raw_sql_disenor_untuk_role_user(self, lingkungan, monkeypatch):
         """HIGH-1: penyensoran SQL ditentukan ROLE, bukan User-Agent.
@@ -483,8 +511,8 @@ class TestChatQueryTier1:
 
     def test_planner_plan_tak_valid_compose_502(self, lingkungan):
         # plan lolos tapi merujuk tabel tak berhubungan FK -> compose gagal
-        from app.services import chat_pipeline
         import app.routers.chat as cr
+        from app.services import chat_pipeline
         # patch plan_query agar menghasilkan rencana tabel asing
         async def plan_asing(question, schema, kb, ai_config, llm_call_fn=None):
             return {"tables": ["kendaraan"], "columns": ["penjualan.tanggal"]}
@@ -573,7 +601,6 @@ class TestChatQueryMemory:
         assert [str(p) for p in resp["params"]] == [str(p) for p in composed["params"]]
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestSkemaEfektifTenant:
     """Allowlist `tabel_diizinkan` (KB) -> skema efektif untuk SEMUA tahap
     downstream (planner, composer, verifier); tenant skema raksasa tanpa
@@ -761,7 +788,6 @@ def _300_kolom_dikecualikan() -> list[str]:
     return entri
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestUkuranPromptPlanner:
     """Bukti optimasi TPM 8000: prompt planner untuk skema besar (11 tabel ×
     70 kolom, 300 kolom dikecualikan) harus < 12.000 char (~3.000 token)."""
@@ -791,7 +817,6 @@ class TestUkuranPromptPlanner:
         assert total == 770 - 300 == 470
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestKeputusanMemory:
     """F4 — endpoint /chat/confirm-memory + /chat/reject-memory."""
 
@@ -911,7 +936,6 @@ class TestKeputusanMemory:
         assert "belum terhubung" in resp.json()["detail"]
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestRateLimitDanHistory:
     def test_rate_limit_429(self, lingkungan):
         for _ in range(10):
@@ -1012,7 +1036,6 @@ def test_conversation_pagination_returns_all_messages_once_and_preserves_ownersh
     assert lingkungan.client.get('/chat/conversations/101').status_code==404
 
 
-@pytest.mark.skipif(not HAS_CHAT, reason="chat pipeline belum ada")
 class TestGuardUserRole:
     """Guard langsung (tanpa override): admin DITOLAK, user lolos."""
 

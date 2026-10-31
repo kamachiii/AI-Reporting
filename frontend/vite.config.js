@@ -8,7 +8,18 @@ export default defineConfig({
     tailwindcss(),
     react()
   ],
-  server: {
-    allowHost: true
+
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // Recharts' shared geometry/state dependencies can be cached
+            // independently instead of one oversized BarChart shared chunk.
+            { name: 'chart-data', test: /node_modules[\\/](?:d3-[^\\/]+|victory-vendor|@reduxjs|react-redux|redux|reselect|immer)[\\/]/ },
+          ],
+        },
+      },
+    },
   }
 })

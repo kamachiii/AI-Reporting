@@ -1,3 +1,4 @@
+import SortableHeader from '../common/SortableHeader';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
@@ -26,8 +27,15 @@ export default function CompaniesTable({
 
   const openMenu = (e, code) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    // position:fixed memakai koordinat viewport — TIDAK ditambah scroll halaman
-    setMenuPos({ top: rect.bottom + 2, left: rect.right - 180 });
+    const menuWidth = 176;
+    const menuHeight = 104;
+    const gap = 8;
+    const left = Math.max(gap, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - gap));
+    const top = rect.bottom + menuHeight + gap <= window.innerHeight
+      ? rect.bottom + 2
+      : Math.max(gap, rect.top - menuHeight - 2);
+
+    setMenuPos({ top, left });
     setMenuOpenCode(menuOpenCode === code ? null : code);
   };
 
@@ -44,21 +52,21 @@ export default function CompaniesTable({
         />
       ) : (
         <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div className="overflow-auto max-h-[420px]">
-            <table className="w-full text-left">
-              <thead className="bg-surface-soft text-sm text-muted sticky top-0 z-10">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left">
+              <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
-                  <th className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')}>
+                  <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')} columnKey="code" sortConfig={sortConfig}>
                     Kode <SortIcon columnKey="code" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('name')}>
+                  </SortableHeader>
+                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => onSort('name')} columnKey="name" sortConfig={sortConfig}>
                     Nama <SortIcon columnKey="name" sortConfig={sortConfig} />
-                  </th>
+                  </SortableHeader>
                   <th className="p-3">Alamat</th>
-                  <th className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => onSort('is_active')}>
+                  <SortableHeader className="p-3 w-28 cursor-pointer select-none hover:text-ink" onClick={() => onSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
                     Status <SortIcon columnKey="is_active" sortConfig={sortConfig} />
-                  </th>
-                  <th className="p-3 w-28">Aksi</th>
+                  </SortableHeader>
+                  <th className="p-3 w-44">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -87,12 +95,12 @@ export default function CompaniesTable({
                       <td className="p-3">
                         <div className="flex items-center gap-1">
                           <button onClick={() => onViewDetail(c)} disabled={isProcessing}
-                            className="p-1.5 text-muted hover:text-primary rounded-md transition-colors disabled:opacity-50" title="Lihat Detail"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50" title="Lihat Detail"
                             aria-label={`Lihat detail ${c.code}`}>
                             <Eye size={16} />
                           </button>
                           <button onClick={() => onEdit(c)} disabled={isProcessing}
-                            className="p-1.5 text-muted hover:text-ink rounded-md transition-colors disabled:opacity-50" title="Edit"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50" title="Edit"
                             aria-label={`Edit ${c.code}`}>
                             <Pencil size={15} />
                           </button>
@@ -100,7 +108,7 @@ export default function CompaniesTable({
                           {/* Dropdown aksi sekunder */}
                           <div className="relative company-menu-trigger">
                             <button onClick={(e) => openMenu(e, c.code)} disabled={isProcessing}
-                              className="p-1.5 text-muted hover:text-ink rounded-md transition-colors disabled:opacity-50" title="Aksi Lainnya"
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50" title="Aksi Lainnya"
                               aria-label={`Aksi lainnya untuk ${c.code}`}>
                               <MoreVertical size={15} />
                             </button>
@@ -113,7 +121,7 @@ export default function CompaniesTable({
                                   style={{ top: menuPos.top, left: menuPos.left }}>
                                   <button
                                     onClick={() => { closeMenu(); onToggleRequest(c); }}
-                                    className="flex items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft transition-colors text-left"
+                                    className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left"
                                   >
                                     {c.is_active
                                       ? <><Power size={14} className="text-error" /> <span className="text-error">Nonaktifkan…</span></>
@@ -121,7 +129,7 @@ export default function CompaniesTable({
                                   </button>
                                   <button
                                     onClick={() => { closeMenu(); onDelete(c.code); }}
-                                    className="flex items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 transition-colors text-left"
+                                    className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 focus-visible:bg-error/5 focus-visible:outline-none transition-colors text-left"
                                   >
                                     <Trash2 size={14} /> Hapus…
                                   </button>

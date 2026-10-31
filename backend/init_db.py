@@ -24,6 +24,35 @@ def _is_comment_only(stmt: str) -> bool:
     return all(line == "" or line.startswith("--") for line in lines)
 
 
+def _read_sql_file(path: str, *, normalize_newlines: bool = False) -> str:
+    with open(path, "r", encoding="utf-8") as file:
+        contents = file.read()
+    return contents.replace("\r\n", "\n") if normalize_newlines else contents
+
+
+def _write_database_backup(dump_cmd: list[str], dump_path: str, env: dict[str, str]) -> tuple[bool, int, int]:
+    succeeded = False
+    try:
+        with open(dump_path, "wb") as backup_file:
+            result = subprocess.run(
+                dump_cmd,
+                stdout=backup_file,
+                stderr=subprocess.DEVNULL,
+                timeout=120,
+                env=env,
+                check=False,
+            )
+        size = os.path.getsize(dump_path)
+        succeeded = result.returncode == 0 and size > 0
+        return succeeded, result.returncode, size
+    finally:
+        if not succeeded:
+            try:
+                os.remove(dump_path)
+            except OSError:
+                pass
+
+
 async def run_migrations(conn):
     """
     Jalankan semua file .sql di sql/migrations/ secara terurut.
@@ -50,8 +79,7 @@ async def run_migrations(conn):
         if fname.endswith("_rollback.sql"):
             continue
         path = os.path.join(MIGRATIONS_DIR, fname)
-        with open(path, "r", encoding="utf-8") as f:
-            sql = f.read().replace("\r\n", "\n")
+        sql = await asyncio.to_thread(_read_sql_file, path, normalize_newlines=True)
 
         print(f"  applying migration: {fname} ...")
         try:
@@ -63,8 +91,8 @@ async def run_migrations(conn):
                 await conn.execute(
                     "INSERT INTO _migrations (filename) VALUES ($1)", fname
                 )
-        except Exception as e:
-            print(f"  [ERROR] migration {fname} gagal: {e}")
+        except asyncpg.PostgresError as error:
+            print(f"  [ERROR] migration {fname} gagal: {error}")
             raise
 
 
@@ -149,16 +177,13 @@ async def init_db():
     ]
     backup_succeeded = False
     try:
-        dump = subprocess.run(
-            dump_cmd, capture_output=True, text=True, timeout=120, env=env, check=False
+        backup_succeeded, return_code, backup_size = await asyncio.to_thread(
+            _write_database_backup, dump_cmd, dump_path, env
         )
-        if dump.returncode == 0 and dump.stdout.strip():
-            with open(dump_path, "w", encoding="utf-8") as f:
-                f.write(dump.stdout)
-            backup_succeeded = True
-            print(f"[BACKUP] Backup tersimpan: {dump_path} ({len(dump.stdout)//1024} KB)")
+        if backup_succeeded:
+            print(f"[BACKUP] Backup tersimpan: {dump_path} ({backup_size // 1024} KB)")
         else:
-            print(f"[WARN] Backup gagal (rc={dump.returncode}).")
+            print(f"[WARN] Backup gagal (rc={return_code}).")
     except FileNotFoundError:
         print("[WARN] Docker CLI tidak tersedia untuk membuat backup.")
 
@@ -169,15 +194,10 @@ async def init_db():
         # 1. Baca file DDL dasar (hapus karakter CR agar kompatibel Windows)
         ddl_path = os.path.join(os.path.dirname(__file__), "sql", "1_SCHEMA_BASE.sql")
         if os.path.exists(ddl_path):
-            with open(ddl_path, "r", encoding="utf-8") as f:
-                ddl = f.read().replace("\r", "")
+            ddl = (await asyncio.to_thread(_read_sql_file, ddl_path)).replace("\r", "")
             statements = [stmt.strip() for stmt in ddl.split(";") if stmt.strip()]
             for stmt in statements:
-                try:
-                    await conn.execute(stmt)
-                except Exception as e:
-                    # DDL kini IF NOT EXISTS (idempotent-safe); error minor dilewati
-                    print(f"Warning: Gagal menjalankan statement: {stmt[:50]}... Error: {e}")
+                await conn.execute(stmt)
             print("[OK] Database schema created/ensured (tanpa menghapus data).")
         else:
             print("[ERROR] 1_SCHEMA_BASE.sql tidak ditemukan di backend/sql/")

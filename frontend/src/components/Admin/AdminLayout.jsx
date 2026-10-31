@@ -1,7 +1,6 @@
-import { useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useRef } from 'react';
+import { useBlocker, useNavigate, useParams } from 'react-router-dom';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
@@ -9,20 +8,55 @@ import KnowledgeBaseTab from './KnowledgeBaseTab';
 import AIConfigTab from './AIConfigTab';
 import UsersTab from './UsersTab';
 import AuditLogTab from './AuditLogTab';
+import AdminDashboard from './AdminDashboard';
+import AIQuotasPage from './AIQuotasPage';
+import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
 
 // Tab resmi + slug URL-nya (+ deskripsi singkat untuk header & title dokumen)
 const TABS = [
-  { id: 'company', path: 'perusahaan-cabang', label: 'Perusahaan & Cabang', desc: 'Kelola perusahaan induk dan cabang/dealer', icon: Building2 },
-  { id: 'tenants', path: 'database-tenant',   label: 'Database & Tenant',    desc: 'Registry database & relasi cabang', icon: Database },
+  { id: 'dashboard', path: 'dashboard', label: 'Dashboard', desc: 'Aktivitas, pemakaian AI, biaya, dan kuota cabang', icon: LayoutDashboard },
+  { id: 'company', path: 'perusahaan-cabang', label: 'Perusahaan & Cabang', desc: 'Kelola perusahaan dan cabang/dealer', icon: Building2 },
+  { id: 'tenants', path: 'database-tenant', label: 'Database & Tenant', desc: 'Registry database & relasi cabang', icon: Database },
   { id: 'kb', path: 'basis-pengetahuan', label: 'Knowledge Base', desc: 'Glosarium & contoh SQL per cabang dan global', icon: BookOpen },
-  { id: 'ai',      path: 'ai-config',         label: 'Penyedia & Model AI',  desc: 'Koneksi provider & pemilihan model AI', icon: Bot },
-  { id: 'users',   path: 'pengguna',          label: 'Pengguna & Izin',      desc: 'Akun, role, dan akses cabang', icon: Users },
-  { id: 'audit',   path: 'audit-log',         label: 'Audit Log & Monitoring', desc: 'Jejak setiap pertanyaan AI', icon: FileText },
+  { id: 'ai', path: 'ai-config', label: 'Penyedia & Model AI', desc: 'Koneksi provider & pemilihan model AI', icon: Bot },
+  { id: 'ai-quotas', path: 'kuota-ai', label: 'Kuota & Langganan AI', desc: 'Pemakaian, batas kuota, dan masa langganan AI per cabang', icon: Gauge },
+  { id: 'users', path: 'pengguna', label: 'Pengguna & Izin', desc: 'Akun, role, dan akses cabang', icon: Users },
+  { id: 'audit', path: 'audit-log', label: 'Log Aktivitas', desc: 'Riwayat permintaan dan tindakan admin', icon: FileText },
+];
+
+const NAV_GROUPS = [
+  { label: 'Ringkasan', items: ['dashboard'] },
+  { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
+  { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
+  { label: 'Akses & audit', items: ['users', 'audit'] },
 ];
 
 export default function AdminLayout({ user, onLogout }) {
   const navigate = useNavigate();
   const params = useParams();
+  const kbEditorState = useRef({ dirty: false, busy: false, editing: false });
+  const rememberKbEditorState = useCallback((state) => {
+    kbEditorState.current = state;
+  }, []);
+  const shouldBlockNavigation = useCallback((transition) => shouldBlockKbNavigation({
+    ...transition,
+    editorState: kbEditorState.current,
+  }), []);
+  const blocker = useBlocker(shouldBlockNavigation);
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    const { dirty, busy, editing } = kbEditorState.current;
+    if (busy) {
+      blocker.reset();
+      return;
+    }
+    if ((dirty || editing) && !window.confirm('Ada perubahan KB yang belum disimpan. Tinggalkan rancangan ini?')) {
+      blocker.reset();
+      return;
+    }
+    blocker.proceed();
+  }, [blocker]);
   // URL: /admin/:tabSlug — fallback ke tab pertama
   const activeTabObj = TABS.find(t => t.path === params.tabSlug) || TABS[0];
   const activeTab = activeTabObj.id;
@@ -32,15 +66,15 @@ export default function AdminLayout({ user, onLogout }) {
     document.title = `${activeTabObj.label} · DMS AI Platform`;
   }, [activeTabObj.label]);
 
-  const setActiveTab = (id) => {
+  const setActiveTab = useCallback((id) => {
     const tab = TABS.find(t => t.id === id);
     if (tab) navigate(`/admin/${tab.path}`);
-  };
+  },[navigate]);
 
   // Slug tidak dikenal -> alihkan ke tab pertama (URL benar-benar berubah)
   useEffect(() => {
     if (!TABS.some(t => t.path === params.tabSlug)) {
-      navigate('/admin/perusahaan-cabang', { replace: true });
+      navigate('/admin/dashboard', { replace: true });
     }
   }, [params.tabSlug, navigate]);
 
@@ -52,16 +86,17 @@ export default function AdminLayout({ user, onLogout }) {
     };
     window.addEventListener('dms-navigate', onNavigate);
     return () => window.removeEventListener('dms-navigate', onNavigate);
-  }, []);
+  }, [setActiveTab]);
 
-  const tabs = TABS;
 
   const renderTabContent = () => {
     switch (activeTab) {
+      case 'dashboard': return <AdminDashboard />;
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
-      case 'kb': return <KnowledgeBaseTab />;
+      case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberKbEditorState} />;
       case 'ai': return <AIConfigTab />;
+      case 'ai-quotas': return <AIQuotasPage />;
       case 'users': return <UsersTab />;
       case 'audit': return <AuditLogTab />;
       default: return <div>Tab tidak dikenal</div>;
@@ -75,32 +110,40 @@ export default function AdminLayout({ user, onLogout }) {
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
           <p className="text-xs text-muted">Panel Admin Sistem</p>
         </div>
-        <nav className="flex-1 p-4 space-y-1">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-md text-sm font-medium transition-colors ${
-                  activeTab === tab.id
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted hover:bg-surface-soft hover:text-ink'
-                }`}
-              >
-                <Icon size={18} />
-                {tab.label}
-              </button>
-            );
-          })}
+        <nav aria-label="Navigasi admin" className="flex-1 space-y-3 overflow-y-auto p-4">
+          {NAV_GROUPS.map(group => (
+            <div key={group.label}>
+              <p className="px-4 pb-1 pt-2 text-xs font-medium text-muted">{group.label}</p>
+              <div className="space-y-1">
+                {group.items.map(id => {
+                  const tab = TABS.find(item => item.id === id);
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      aria-current={activeTab === tab.id ? 'page' : undefined}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                        activeTab === tab.id
+                          ? 'bg-primary/10 text-primary'
+                          : 'text-muted hover:bg-surface-soft hover:text-ink'
+                      }`}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
         <div className="p-4 border-t border-hairline">
           <button
             onClick={() => {
-              onLogout();
-              toast('Logout berhasil');
+              if(window.dispatchEvent(new Event('dms-before-admin-navigation',{cancelable:true})))onLogout();
             }}
-            className="flex items-center gap-3 text-sm text-muted hover:text-ink transition-colors"
+            className="flex items-center gap-3 rounded text-sm text-muted hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <LogOut size={18} />
             Keluar
@@ -110,28 +153,9 @@ export default function AdminLayout({ user, onLogout }) {
 
       <main className="ml-0 md:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
         {/* Navigasi mobile: sidebar disembunyikan di layar kecil */}
-        <nav aria-label="Navigasi admin" className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-3 mb-1">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                  activeTab === tab.id
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted hover:bg-surface-soft hover:text-ink'
-                }`}
-              >
-                <Icon size={14} />
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
+        <label className="mb-4 flex items-center gap-3 text-xs text-muted md:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-white px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => <optgroup key={group.label} label={group.label}>{group.items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>)}</select></label>
         <div className="max-w-6xl mx-auto space-y-6">
-          <header className="flex items-center justify-between">
+          <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-serif text-2xl text-ink">{activeTabObj.label}</h2>
               <p className="text-muted text-sm">{activeTabObj.desc}</p>
@@ -142,8 +166,7 @@ export default function AdminLayout({ user, onLogout }) {
               </span>
               <button
                 onClick={() => {
-                  onLogout();
-                  toast('Logout berhasil');
+                  if(window.dispatchEvent(new Event('dms-before-admin-navigation',{cancelable:true})))onLogout();
                 }}
                 title="Keluar"
                 aria-label="Keluar"
@@ -154,7 +177,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className="bg-white rounded-xl border border-hairline shadow-sm p-6">
+          <div className={['dashboard','audit','kb','ai-quotas'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
             {renderTabContent()}
           </div>
         </div>

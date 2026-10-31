@@ -1,0 +1,23 @@
+{
+  "sql": "SELECT TO_CHAR(untt_pembelian.tglinvoice, 'YYYY-MM') AS bulan, COUNT(untt_pembelian.nomor) AS jumlah_transaksi FROM untt_pembelian WHERE untt_pembelian.batal = FALSE AND untt_pembelian.retur = FALSE AND untt_pembelian.tglinvoice >= '2024-01-01' AND untt_pembelian.tglinvoice < '2024-03-01' GROUP BY 1 ORDER BY 1 LIMIT 500",
+  "columns": [
+    "bulan",
+    "jumlah_transaksi"
+  ],
+  "rows": [
+    [
+      "2024-01",
+      59
+    ],
+    [
+      "2024-02",
+      139
+    ]
+  ],
+  "summary": "Berikut hasil **jumlah transaksi pembelian unit dealer yang valid** (transaksi non-batal dan non-retur, dasar tanggal invoice `untt_pembelian.tglinvoice`), untuk cakupan 2024-01-01 s/d 2024-02-29:\n\n| Bulan | Jumlah transaksi |\n|---|---|\n| 2024-01 | 59 |\n| 2024-02 | 139 |\n| **Total** | **198** |\n\nCatatan:\n- Jumlah transaksi dihitung sebagai `COUNT(nomor)` — setiap faktur pembelian unit dihitung satu kali.\n- Cakupan periode mengikuti formulir terkonfirmasi (>= 2024-01-01 dan < 2024-03-01), jadi hanya Januari dan Februari 2024 yang tampil.\n- Angka ini adalah hitungan transaksi, bukan nilai pembelian. Jika Anda ingin nilai pembeliannya (mis. `SUM(hpunit)` atau DPP/PPN), silakan beri tahu.",
+  "before": [
+    1.0,
+    29.0,
+    1.0
+  ]
+}

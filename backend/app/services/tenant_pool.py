@@ -28,11 +28,13 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from typing import Any
 
 import asyncpg
 
 from app.core.config import settings
 from app.core.security import decrypt_credential
+from app.services.database_source import SourceConfig, source_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +48,11 @@ class TenantPoolError(Exception):
     """Kegagalan menyediakan pool tenant (kredensial/is_active/dekripsi)."""
 
 
-async def _buat_pool_asyncpg(*, host, port, database, user, password, max_size):
+async def _buat_pool_asyncpg(*, host, port, database, user, password, max_size, **options):
     """Connector default — satu-satunya tempat create_pool ke tenant DB."""
     return await asyncpg.create_pool(
         host=host, port=port, database=database, user=user, password=password,
-        min_size=0, max_size=max_size)
+        min_size=0, max_size=max_size, **options)
 
 
 class TenantPoolManager:
@@ -73,7 +75,7 @@ class TenantPoolManager:
     # ------------------------------------------------------------------
     # API utama
     # ------------------------------------------------------------------
-    async def get_pool(self, db_conn_row) -> asyncpg.Pool:
+    async def get_pool(self, db_conn_row) -> Any:
         """Ambil pool untuk satu baris `db_connections` (buat bila belum ada).
 
         Args:
@@ -92,6 +94,7 @@ class TenantPoolManager:
                 kredensial gagal didekripsi, atau connector gagal.
         """
         row = dict(db_conn_row)
+        SourceConfig(**row)  # unknown engines never silently use PostgreSQL
         cid = row.get("id", row.get("db_connection_id"))
         if cid is None:
             raise TenantPoolError(
@@ -101,6 +104,11 @@ class TenantPoolManager:
 
         async with self._lock:
             entri = self._pools.get(cid)
+            fingerprint = source_fingerprint({**row,'db_password':self._dekripsi_password(row)})
+            if entri is not None and entri.get('fingerprint') != fingerprint:
+                await entri['pool'].close()
+                del self._pools[cid]
+                entri = None
             if entri is not None:
                 # Cache hit: perbarui posisi LRU + waktu pakai.
                 entri["terakhir"] = time.monotonic()
@@ -109,7 +117,7 @@ class TenantPoolManager:
                 return entri["pool"]
 
             pool = await self._buat_pool(row, cid)
-            self._pools[cid] = {"pool": pool, "terakhir": time.monotonic()}
+            self._pools[cid] = {"pool": pool, "terakhir": time.monotonic(), 'fingerprint':fingerprint}
             logger.info("tenant_pool: pool dibuat untuk db_connection %s (total %d)",
                         cid, len(self._pools))
             await self._evict_lru()
@@ -135,18 +143,38 @@ class TenantPoolManager:
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
-    async def _buat_pool(self, row: dict, cid) -> None:
+    async def _buat_pool(self, row: dict, cid) -> Any:
         password = self._dekripsi_password(row)
         try:
+            if SourceConfig(**row).db_engine == 'clickhouse':
+                from app.services.clickhouse_adapter import ClickHousePool
+                return await ClickHousePool(row,password,self._pool_max_size).initialize()
+            if SourceConfig(**row).db_engine != 'postgresql':
+                from app.services.database_adapters import AdapterPool
+                return await AdapterPool(row,password,self._pool_max_size).initialize()
+            from app.services.database_adapters import quote_identifier
+            source=SourceConfig(**row)
+            schemas = source.db_schemas
+            if schemas is None:
+                raise TenantPoolError(f"db_connection {cid} tidak memiliki cakupan skema")
+            options: dict[str, Any] = {'server_settings': {'search_path': ','.join(quote_identifier(name, 'postgresql') for name in schemas)}}
+            configured=row.get('connection_options')
+            if configured and configured!='{}':
+                source=SourceConfig(**row)
+                mode=source.connection_options.tls_mode
+                if mode=='verify':
+                    import ssl
+                    options['ssl']=ssl.create_default_context(cafile=source.connection_options.ca_file)
+                else:options['ssl']='require' if mode=='require' else False
             return await self._connector(
                 host=row["db_host"], port=int(row["db_port"]),
                 database=row["db_name"], user=row["db_username"],
-                password=password, max_size=self._pool_max_size)
+                password=password, max_size=self._pool_max_size,**options)
         except KeyError as e:
             raise TenantPoolError(f"db_connection {cid} tidak lengkap: kolom {e} hilang") from e
         except Exception as e:
             raise TenantPoolError(
-                f"gagal membuat pool untuk db_connection {cid}: {e}") from e
+                f"gagal membuat pool untuk db_connection {cid}: {type(e).__name__}") from e
 
     @staticmethod
     def _dekripsi_password(row: dict) -> str:

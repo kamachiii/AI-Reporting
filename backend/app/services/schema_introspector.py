@@ -35,12 +35,11 @@ _SCHEMA = "public"
 
 
 def _json_safe(v):
-    if v is None or isinstance(v, (str, int, float, bool)):
-        return v
+    from app.services.result_numbers import json_number
+    if v is None or isinstance(v, (str, int, float, bool, Decimal)):
+        return json_number(v)
     if isinstance(v, (date, datetime, time)):
         return v.isoformat()
-    if isinstance(v, Decimal):
-        return float(v)
     if isinstance(v, uuid.UUID):
         return str(v)
     if isinstance(v, bytes):

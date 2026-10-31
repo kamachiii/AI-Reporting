@@ -22,22 +22,8 @@ router = APIRouter(prefix="/admin", tags=["Admin - Database Registry"])
 
 async def _probe(row) -> tuple[int, dict]:
     """Tes satu koneksi; tidak pernah raise — selalu return hasil."""
-    try:
-        password = decrypt_credential(row["db_password"])
-        conn = await asyncio.wait_for(
-            asyncpg.connect(
-                host=row["db_host"], port=row["db_port"], database=row["db_name"],
-                user=row["db_username"], password=password,
-            ),
-            timeout=4.0,
-        )
-        await conn.close()
-        return row["id"], {"status": "connected", "message": "Koneksi berhasil"}
-    except asyncio.TimeoutError:
-        return row["id"], {"status": "disconnected", "message": f"Timeout: {row['db_host']}:{row['db_port']}"}
-    except Exception as e:
-        msg = str(e).split("\n")[0][:120]
-        return row["id"], {"status": "disconnected", "message": msg}
+    from app.services.source_probe import probe_source,current_schema_loaded
+    return row['id'],await probe_source(row,schema_loaded=current_schema_loaded(row,row.get('schema_snapshots')))
 
 
 @router.post("/db-connections/test-all")
@@ -50,12 +36,19 @@ async def test_all_db_connections(user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
         rows = await pool.fetch(
-            "SELECT id, db_host, db_port, db_name, db_username, db_password FROM db_connections"
+            "SELECT dc.*, (SELECT jsonb_agg(t.schema_config_json) FROM tenants t WHERE t.db_connection_id=dc.id) AS schema_snapshots FROM db_connections dc"
         )
         if not rows:
             return {}
 
-        results = await asyncio.gather(*(_probe(r) for r in rows))
+        limiter=asyncio.Semaphore(4)
+        async def bounded(row):
+            async with limiter:
+                try:
+                    async with asyncio.timeout(20):return await _probe(row)
+                except Exception as error:
+                    return row['id'],{'status':'disconnected','message':'Pemeriksaan belum berhasil','error_type':type(error).__name__}
+        results = await asyncio.gather(*(bounded(r) for r in rows))
         return {str(cid): payload for cid, payload in results}
     except Exception as e:
         logger.error(f"test-all failed: {e}")

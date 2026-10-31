@@ -436,11 +436,11 @@ def test_perbandingan_beberapa_paket_servis_tidak_dibatasi_ke_20k():
     assert "20.000 km" in service["prompt"].lower()
     assert "120.000 km" in service["prompt"].lower()
     assert "kolom tersendiri" in service["prompt"]
-    assert "COUNT(DISTINCT w.nomor) FILTER" in service["prompt"]
+    assert "COUNT(DISTINCT w.nomor)" in service["prompt"]
     assert "kunjungan_20k" in service["prompt"]
     assert "kunjungan_120k" in service["prompt"]
-    assert "d.nama_tasklist ILIKE '% 20.000%'" in service["prompt"]
-    assert "d.nama_tasklist ILIKE '% 120.000%'" in service["prompt"]
+    assert "d.nama_tasklist dengan batas angka" in service["prompt"]
+    assert "agregasi bersyarat native" in service["prompt"]
     assert "NOT ILIKE '%120K%'" not in service["prompt"]
     assert "year 2024" in service["prompt"]
     assert "2024" in service["title"]
@@ -1324,3 +1324,71 @@ def test_verifier_menolak_nama_mekanik_tanpa_kunci_unik_sebelum_db():
     assert result["gate"] == "intent"
     assert "kode mekanik" in result["reason"]
     pool.acquire.assert_not_awaited()
+
+
+@pytest.mark.parametrize('multi',[False,True])
+def test_current_data_after_provider_error_remains_visible_as_incomplete(monkeypatch,multi):
+    from app.services.query_failure import failure
+    marker={'origin':'current_request','data_available':True,'answer_complete':False,
+            'narrative_complete':False,'reason':'provider_failure_after_sql','cleanup_completed':True}
+    def result(_cfg,_prompt,idx,_schema,**_kwargs):
+        return {'status':'ERROR: LLM call failed' if idx==0 else 'OK',
+                'failure':failure('provider_failure','provider','provider',sql_executed=True) if idx==0 else None,
+                **({'answer_completion':marker} if idx==0 else {}),
+                'sql_final':'SELECT 8 AS jumlah_unit LIMIT 500','sql_final_kolom':['jumlah_unit'],
+                'sql_final_baris':[{'jumlah_unit':8}],'sql_final_n_baris':1,
+                'jumlah_lolos_verifier':1,'jumlah_sql_dieksekusi':1,'durasi_s':1}
+    agent,manager=_siapkan_vanna_fanout(monkeypatch,result)
+    monkeypatch.setattr(vanna_engine.settings,'vanna_answer_checks_enabled',False)
+    question='Jumlah unit penjualan dan pembelian 2024' if multi else 'Jumlah unit penjualan 2024'
+    response=asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        object(),manager,{'user_id':5,'username':'tester01'},question,'TST_01'))
+    assert response['is_partial'] is True
+    assert any(p['failure']['code']=='provider_failure' for p in response['failure']['parts'])
+    if multi:
+        assert len(response['tabs'])==2 and response['tab_gagal']==[]
+        shown=next(t for t in response['tabs'] if t.get('answer_completion'))
+    else:shown=response
+    assert shown['rows']==[[8]] and shown['answer_completion']==marker
+    assert 'belum selesai' in shown['ringkasan']
+    assert agent.jalankan_satu.await_count==(2 if multi else 1)
+    assert vanna_engine.tulis_audit.await_args.kwargs['status']=='error'
+
+
+@pytest.mark.parametrize('multi',[False,True])
+def test_supporting_failure_preserves_main_data_and_partial_status(monkeypatch,multi):
+    from app.services.query_failure import failure
+    def result(_cfg,_prompt,idx,_schema,**_kwargs):
+        return {'status':'PARTIAL' if idx==0 else 'OK',
+                'failure':failure('partial_result','supporting_query','vanna',sql_executed=True,cause='supporting_query_failed') if idx==0 else None,
+                'sql_final':'SELECT 8 AS jumlah_unit LIMIT 500','sql_final_kolom':['jumlah_unit'],
+                'sql_final_baris':[{'jumlah_unit':8}],'sql_final_n_baris':1,
+                'jumlah_lolos_verifier':1,'jumlah_sql_dieksekusi':1,'durasi_s':1}
+    monkeypatch.setattr(vanna_engine.settings,'vanna_answer_checks_enabled',False)
+    _,manager=_siapkan_vanna_fanout(monkeypatch,result)
+    question='Jumlah unit penjualan dan pembelian 2024' if multi else 'Jumlah unit penjualan 2024'
+    response=asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        object(),manager,{'user_id':5,'username':'tester01'},question,'TST_01'))
+    assert response['is_partial'] is True
+    shown=response['tabs'][0] if multi else response
+    assert shown['rows']==[[8]]
+    assert shown['failure']['cause']=='supporting_query_failed'
+    assert vanna_engine.tulis_audit.await_args.kwargs['status']=='error'
+
+
+@pytest.mark.parametrize('multi',[False,True])
+def test_invalid_tool_arguments_are_not_called_sql_rejections_in_single_or_fanout(monkeypatch,multi):
+    from app.services.query_failure import failure
+    from app.services.conversation_intent import VannaOutputError
+    def result(_cfg,_prompt,idx,_schema,**_kwargs):
+        return {'status':'ERROR: Invalid tool arguments','failure':failure('generation_failure','tool_arguments','tool_protocol',
+            sql_executed=False,cause='invalid_tool_arguments'),'sql_final':None,'jumlah_lolos_verifier':0,
+            'jumlah_sql_dieksekusi':0,'durasi_s':1,'durasi_tahap':{'tool_rejections':[{'kind':'arguments','tool':'run_sql','reason':'JSON invalid'}]}}
+    _,manager=_siapkan_vanna_fanout(monkeypatch,result)
+    question='Jumlah unit penjualan dan pembelian 2024' if multi else 'Jumlah unit penjualan 2024'
+    with pytest.raises(VannaOutputError) as caught:
+        asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(object(),manager,{'user_id':5,'username':'tester01'},question,'TST_01'))
+    assert caught.value.failure_info['cause']=='invalid_tool_arguments'
+    assert caught.value.failure_info['sql_executed'] is False
+    metadata=vanna_engine.tulis_audit.await_args.kwargs['ai_json_filter']
+    assert metadata['failure']['stage']=='tool_arguments'

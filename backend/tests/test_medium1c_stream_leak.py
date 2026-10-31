@@ -25,7 +25,7 @@ from app.services.sql_composer import SqlComposerError
 
 PESAN_PLAN = "Perencana AI gagal. Silakan coba lagi."
 PESAN_COMPOSE = "Perencana AI gagal menyusun query. Silakan coba lagi."
-PESAN_GENERIK_500 = "Internal server error"
+PESAN_GENERIK_500 = "Permintaan gagal diproses karena kendala aplikasi."
 
 # user_id unik per test agar rate limit in-memory modul tidak saling memukul.
 _uid = [982001]
@@ -97,5 +97,7 @@ def test_stream_generic_error_tidak_bocor_dan_tercatat(client_user, caplog):
     assert resp.status_code == 200, resp.text[:300]
     assert secret not in resp.text
     assert PESAN_GENERIK_500 in resp.text
+    assert '"code": "application_failure"' in resp.text
+    assert 'admin_detail' not in resp.text
     assert '"status": 500' in resp.text or '"status":500' in resp.text
     assert secret in caplog.text

@@ -39,6 +39,26 @@ def test_set_tenant_mode_vanna_and_tier1():
         assert resp.status_code == 200
         assert resp.json() == {"branch_code": "TST_01", "chat_mode": "tier1", "chat_tier2": False}
 
+def test_switching_tenant_connection_clears_the_old_schema_snapshot():
+    client = TestClient(app)
+    fake_pool = AsyncMock()
+    fake_pool.fetchval = AsyncMock(return_value=True)
+    fake_pool.fetchrow = AsyncMock(side_effect=[{"db_connection_id": 1}, None])
+    fake_pool.execute = AsyncMock(return_value="UPDATE 1")
+
+    with patch("app.routers.admin.tenants.get_core_pool", return_value=fake_pool), \
+         patch("app.services.admin_audit.get_core_pool", return_value=fake_pool), \
+         patch("app.services.admin_audit.tulis_audit", new_callable=AsyncMock):
+        response = client.put(
+            "/admin/tenants/TST_01",
+            json={"branch_code": "TST_01", "db_connection_id": 2},
+        )
+
+    assert response.status_code == 200
+    update = fake_pool.execute.await_args.args[0]
+    assert "schema_config_json = '{}'::jsonb" in update
+
+
 def test_set_tenant_mode_invalid():
     client = TestClient(app)
     resp = client.post(

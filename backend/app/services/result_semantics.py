@@ -1,4 +1,6 @@
 """Display types derived from verified SQL lineage, never from result numbers."""
+from app.services.database_source import current_dialect
+from app.services.sql_analysis import parse_analysis
 import sqlglot
 from sqlglot import exp
 from sqlglot.lineage import lineage
@@ -116,14 +118,63 @@ def _requested_primary(metadata,field_sources,spec,question):
     return None
 
 
+def _conditional_month_pivot(tree, columns):
+    """A month alias alone is not evidence. Only one unambiguous CASE branch."""
+    import hashlib
+    result = {}
+    select = tree if isinstance(tree, exp.Select) else None
+    for projection in select.expressions if select is not None else []:
+        name = projection.alias_or_name
+        if name not in columns:
+            continue
+        aggregate = projection.find(exp.AggFunc)
+        if not isinstance(aggregate, (exp.Sum, exp.Count)):
+            continue
+        case = aggregate.this
+        if not isinstance(case, exp.Case) or len(case.args.get('ifs') or []) != 1:
+            continue
+        branch = case.args['ifs'][0]
+        if branch.this.find(exp.Or, exp.Not):
+            continue
+        months, years = set(), set()
+        valid = True
+        for term in branch.this.flatten() if isinstance(branch.this, exp.And) else [branch.this]:
+            if not isinstance(term, exp.EQ):
+                valid = False
+                break
+            part, value = term.this, term.expression
+            if isinstance(value, exp.Extract):
+                part, value = value, part
+            if not isinstance(part, exp.Extract) or not isinstance(value, exp.Literal) or value.is_string:
+                valid = False
+                break
+            unit = str(part.this).upper()
+            if unit == 'MONTH' and str(value.this).isdigit() and 1 <= int(value.this) <= 12:
+                months.add(int(value.this))
+            elif unit == 'YEAR' and str(value.this).isdigit():
+                years.add(int(value.this))
+            else:
+                valid = False
+        if not valid or len(months) != 1 or len(years) > 1:
+            continue
+        value = branch.args.get('true')
+        if value is None:
+            continue
+        identity = type(aggregate).__name__+':'+value.sql(dialect=current_dialect())
+        result[name] = {'month': next(iter(months)),
+                        'metric_key': hashlib.sha256(identity.encode()).hexdigest()[:16],
+                        **({'year': next(iter(years))} if years else {})}
+    return result
+
+
 def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,question='') -> dict:
     """Optional public labels/types, without exposing SQL or physical identifiers."""
     result={};field_sources={}
-    try:tree=sqlglot.parse_one(sql,read='postgres')
+    try:tree=parse_analysis(sql)
     except Exception:return result
     for col in columns:
         try:
-            nodes=list(_value_lineage(lineage(col,tree,dialect='postgres')))
+            nodes=list(_value_lineage(lineage(col,tree,dialect=current_dialect())))
             field_sources[col]={n.expression.name.casefold()+'.'+n.name.split('.')[-1].strip('"').casefold()
                                 for n in nodes if isinstance(n.expression,exp.Table)}
             expressions=[n.expression for n in nodes if not isinstance(n.expression,exp.Table)]
@@ -135,7 +186,7 @@ def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,qu
                 result[col]={'kind':'annotation','label':'Peringkat','aggregation':'rank','additive':False}
                 continue
             nonadditive=bool(aggregates & {'avg','min','max'} or any(isinstance(e,(exp.Div,exp.Distinct,exp.Window)) for e in local))
-            aggregation='avg' if 'avg' in aggregates else 'count_distinct' if 'count' in aggregates and any(isinstance(e,exp.Distinct) for e in local) else 'count' if 'count' in aggregates else 'sum' if 'sum' in aggregates else 'scalar'
+            aggregation='avg' if 'avg' in aggregates else 'count_distinct' if 'count' in aggregates and any(isinstance(e,exp.Distinct) for e in local) else 'count' if aggregates & {'count','countif'} else 'sum' if 'sum' in aggregates else 'scalar'
             # Only an established aggregate may be combined. DISTINCT and
             # ratios need separate evidence, never an inferred additive flag.
             additive=aggregation in {'sum','count'} and not nonadditive
@@ -143,6 +194,14 @@ def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,qu
             fields={n.name.split('.')[-1].lower() for n in nodes if isinstance(n.expression,exp.Table)}
             periods={str(e.this).casefold() for e in local if isinstance(e,exp.Extract)}
             periods|={str(e.args.get('unit')).strip("'\"").casefold() for e in local if isinstance(e,(exp.DateTrunc,exp.TimestampTrunc))}
+            # Formatting a known date keeps its physical calendar grain. Only
+            # full years are recognized, so month numbers do not imply one year.
+            if not periods and fields & {'tanggal','tgl','tglinvoice','created_at','updated_at','date'}:
+                for formatter in (e for e in local if isinstance(e,exp.TimeToStr)):
+                    pattern=str(getattr(formatter.args.get('format'),'this',''))
+                    if pattern in {'%Y-%m-%d','%Y/%m/%d','%Y%m%d','%d-%m-%Y','%d/%m/%Y'}:periods.add('day')
+                    elif pattern in {'%Y-%m','%Y/%m','%m-%Y','%m/%Y'}:periods.add('month')
+                    elif pattern=='%Y':periods.add('year')
             aggregate_nodes=[e for e in local if isinstance(e,exp.AggFunc)]
             def calendar_target(node):
                 target=node.this
@@ -186,7 +245,20 @@ def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,qu
                 and (c.args.get('default') is None or isinstance(c.args.get('default'),exp.Null)
                      or isinstance(c.args.get('default'),exp.Literal) and str(c.args['default'].this)=='0')
                 for c in indicators)
-            if indicator_count or any(isinstance(e,exp.Count) or e.find(exp.Count) for e in expressions):
+            if indicator_count or any(isinstance(e,(exp.Count,exp.CountIf)) or e.find(exp.Count,exp.CountIf) for e in expressions):
+                result[col]={'kind':'quantity','label':label_with_year(str(col).replace('_',' ').capitalize()),**semantics}
+                # A distinct entity count is not a count of sold units/records.
+                # Emit only a semantic unit, not a physical field name.
+                if aggregation=='count_distinct' and len(fields)==1:
+                    aliases={'model':'model','kode_model':'model','nama_model':'model',
+                             'mekanik':'mechanic','mechanic':'mechanic','kode_mechanic':'mechanic',
+                             'kode_mekanik':'mechanic','customer':'customer','customer_id':'customer',
+                             'kode_customer':'customer','branch_code':'branch','kode_cabang':'branch',
+                             'cabang':'branch','kategori':'category','category':'category'}
+                    dimension=aliases.get(next(iter(fields)))
+                    if dimension:result[col]['counted_dimension']=dimension
+                continue
+            if len(fields)==1 and fields <= {'unit','qty','quantity','jumlah_unit'}:
                 result[col]={'kind':'quantity','label':label_with_year(str(col).replace('_',' ').capitalize()),**semantics}
                 continue
             money=fields & set(MONEY_FIELDS)
@@ -205,6 +277,8 @@ def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,qu
     if request_spec is not None or question:
         primary=_requested_primary(result,field_sources,request_spec or {},question)
         if primary:result[primary]['primary']=True
+    for column, pivot in _conditional_month_pivot(tree, columns).items():
+        result.setdefault(column, {'kind': 'number', 'label': 'Nilai', 'additive': False})['period_pivot'] = pivot
     return result
 
 

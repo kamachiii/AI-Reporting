@@ -715,6 +715,7 @@ class TestEndpointEvalRun:
         from app.main import app
         from app.routers.admin import eval as eval_router
         from app.core.security import require_admin_role
+        from app.services.ai_usage import UsageSession, usage_context
 
         fake = FakeCorePoolEval()
         fake.seed_tenant()
@@ -737,6 +738,9 @@ class TestEndpointEvalRun:
             return {"api_key": "sk-test"}
 
         async def fake_plan(*a, **k):
+            session = usage_context.get()
+            assert isinstance(session, UsageSession)
+            assert session.branch == "JKT_01"
             return {}
 
         monkeypatch.setattr(eval_runner, "resolve_ai_config", fake_resolve)
@@ -753,6 +757,34 @@ class TestEndpointEvalRun:
         env.core = fake
         yield env
         app.dependency_overrides.clear()
+
+    def test_eval_run_kuota_ditolak_sebagai_429_tanpa_menyimpan_run(
+            self, lingkungan_run, monkeypatch):
+        from app.routers.admin import eval as eval_router
+        from app.services.chat_pipeline import KuotaTokenHabis
+        from app.services.query_failure import failure
+
+        error = KuotaTokenHabis("Kuota token tidak cukup untuk panggilan AI.")
+        error.failure_info = failure(
+            "token_quota_reservation_insufficient", "quota", "application",
+            sql_executed=False)
+
+        async def reject_eval(*args, **kwargs):
+            raise error
+
+        monkeypatch.setattr(eval_router, "jalankan_eval", reject_eval)
+        resp = lingkungan_run.client.post("/admin/tenants/JKT_01/eval-run")
+
+        assert resp.status_code == 429
+        payload = resp.json()["detail"]
+        assert payload["failure"]["code"] == "token_quota_reservation_insufficient"
+        assert payload["failure"]["sql_executed"] is False
+        assert payload["message"] == payload["failure"]["safe_reason"]
+        assert lingkungan_run.core.eval_runs == []
+        assert any(a["status"] == "error" and "eval-run" in a["prompt_text"]
+                   for a in lingkungan_run.core.audit_logs)
+        assert not any(a["status"] == "success" and "eval-run" in a["prompt_text"]
+                       for a in lingkungan_run.core.audit_logs)
 
     def test_eval_run_sukses(self, lingkungan_run):
         resp = lingkungan_run.client.post("/admin/tenants/JKT_01/eval-run")

@@ -1,4 +1,4 @@
-import { Component, memo, useMemo, useState, useRef, useEffect } from 'react';
+import { Component, memo, lazy, Suspense, useMemo, useState, useRef, useEffect } from 'react';
 import {
   AlertTriangle, Check, ChevronRight, ChevronLeft, Database, Layers, X,
   Loader2, TrendingUp, TrendingDown, Lightbulb, Compass, Award,
@@ -6,19 +6,22 @@ import {
   SplitSquareVertical, Calendar, ArrowRight, Table2, ShieldCheck, Code2,
   BarChart2, LineChart as LineChartIcon, Table as TableIcon, Info,
 } from 'lucide-react';
-import {
-  ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
-} from 'recharts';
+const AnalyticsChart = lazy(() => import('./AnalyticsChart'));
 import { api } from '../../services/api';
 import { formatDurationMs } from '../../utils/formatDuration';
 import { deteksiKecocokanGrafik } from '../../utils/chartData';
 import { validatedTabs } from '../../utils/validatedTabs';
+import { incompleteCurrentAnswer, INCOMPLETE_ANSWER_NOTICE } from '../../utils/answerCompletion';
+import { partialAnswerPresentation } from '../../utils/partialPresentation';
+import PartialAnswerNotice from './PartialAnswerNotice';
 import { downloadExcel } from '../../utils/excelDownload';
 import { formatPeriodLabel, periodLabelForRow, periodHeader, isMonthColumn, isYearColumn, periodSortKey } from '../../utils/periodLabels';
-import { hitungSmartInsights, buatRekomendasiPertanyaan, isKolomUang, isPerbandinganTahunan, parseAngkaLokal } from '../../utils/smartInsights';
+import { hitungSmartInsights, buatRekomendasiPertanyaan, isKolomUang, isPerbandinganTahunan } from '../../utils/smartInsights';
 import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
 import { barisTransparency } from '../../utils/konteksPresentasi';
 import toast from 'react-hot-toast';
+import UsageSummary from './UsageSummary';
+import { precisionSensitive, formatExactNumber, formatNumericCell, compareExactNumbers } from '../../utils/exactNumbers';
 
 /** Durasi API dalam detik/menit agar mudah dibaca. */
 function formatDurasi(ms) {
@@ -90,76 +93,13 @@ const KUANTITAS_KEYWORDS = [
   'orang', 'pelanggan', 'customer', 'antrean',
 ];
 
-/** Format angka besar ke format Rupiah standar eksekutif (Triliun, Miliar, Juta). */
-function formatNominalSingkat(num) {
-  if (num === null || num === undefined || Number.isNaN(Number(num))) return 'Rp 0';
-  const val = Number(num);
-  const abs = Math.abs(val);
-  const prefix = val < 0 ? '-Rp ' : 'Rp ';
-
-  if (abs >= 1_000_000_000_000) {
-    const valStr = (abs / 1_000_000_000_000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-    return `${prefix}${valStr} Triliun`;
-  }
-  if (abs >= 1_000_000_000) {
-    const valStr = (abs / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-    return `${prefix}${valStr} Miliar`;
-  }
-  if (abs >= 1_000_000) {
-    const valStr = (abs / 1_000_000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-    return `${prefix}${valStr} Juta`;
-  }
-  return `${prefix}${new Intl.NumberFormat('id-ID').format(Math.round(abs))}`;
-}
-
-/** Format angka di teks ringkasan berdasarkan label metrik, tanpa mengubah kuantitas menjadi Rupiah. */
+/** Preserve validated narrative numbers; only expand explicit currency abbreviations. */
 function bersihkanRingkasan(teks) {
   if (!teks) return '';
-
-  let hasil = teks;
-
-  // 1. Tangani format prefix key: value (mis. total_penjualan: 189924000000 atau omzet: 4.5e8)
-  hasil = hasil.replace(/([a-zA-Z0-9_]+(?:[ -]+[a-zA-Z0-9_]+){0,3}:\s*)([+-]?\d+(?:\.\d+)?[eE][+-]?\d+|[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[+-]?\d+(?:,\d+)?|[+-]?\d+\.\d+)/g, (match, prefix, numStr, offset, sourceText) => {
-    const num = parseAngkaLokal(numStr);
-    if (Number.isNaN(num)) return match;
-    const teksSetelahAngka = sourceText.slice(offset + match.length, offset + match.length + 40);
-    const diikutiSatuanKuantitas = /^\s+(?:unit|kunjungan|pkb|wo|faktur|transaksi|baris|item|pelanggan|customer)\b/i.test(teksSetelahAngka);
-    const isUang = isKolomUang(prefix) && !diikutiSatuanKuantitas;
-    const isPersen = prefix.toLowerCase().includes('persen') || prefix.toLowerCase().includes('pct');
-    if (isUang) {
-      return `${prefix}${formatNominalSingkat(num)}`;
-    }
-    if (isPersen) {
-      const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Math.abs(num));
-      return `${prefix}${num < 0 ? '-' : ''}${formatted}%`;
-    }
-    const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Math.abs(Math.round(num)));
-    return `${prefix}${num < 0 ? '-' : ''}${formatted}`;
-  });
-
-  // 2. Tangani angka nominal besar yang didahului 'Rp' atau 'total Rp' (mis. "total Rp 189.924.000.000" -> "total Rp 189,92 Miliar")
-  hasil = hasil.replace(/(\b(?:total\s+)?Rp\s*)([0-9]{1,3}(?:\.[0-9]{3})+(?:,\d+)?|[0-9]{7,})/gi, (match, prefix, numStr) => {
-    const rawDigits = numStr.replace(/\./g, '').replace(',', '.');
-    const num = Number(rawDigits);
-    if (Number.isNaN(num) || Math.abs(num) < 1_000_000) return match;
-    const isTotal = /total/i.test(prefix);
-    return `${isTotal ? 'total ' : ''}${formatNominalSingkat(num)}`;
-  });
-
-  // 3. Tangani kolom biaya otomotif atau nominal yang tertempel suffix (mis. "225.713.358.000 nominal pembelian" -> "Rp 225,71 Miliar" atau "310.578.000 hpunit" -> "Rp 310,58 Juta")
-  hasil = hasil.replace(/([0-9]{1,3}(?:\.[0-9]{3})+(?:,\d+)?|[0-9]{7,})\s*(?:nominal\s+pembelian|nominal\s+penjualan|nominal|pembelian|penjualan|hpunit|hpdpp|hpppn|hppbm|hjunit|hjakhir)\b/gi, (match, numStr) => {
-    const rawDigits = numStr.replace(/\./g, '').replace(',', '.');
-    const num = Number(rawDigits);
-    if (Number.isNaN(num) || Math.abs(num) < 1_000_000) return match;
-    return formatNominalSingkat(num);
-  });
-
-  // 4. Ekspansi singkatan lama 'M' / 'Jt' / 'T' jika masih ada di ringkasan (mis. "Rp 452,8 M" -> "Rp 452,8 Miliar")
-  hasil = hasil.replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*M\b/g, 'Rp $1 Miliar');
-  hasil = hasil.replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*Jt\b/g, 'Rp $1 Juta');
-  hasil = hasil.replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*T\b/g, 'Rp $1 Triliun');
-
-  return hasil;
+  return teks
+    .replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*M\b/g, 'Rp $1 Miliar')
+    .replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*Jt\b/g, 'Rp $1 Juta')
+    .replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*T\b/g, 'Rp $1 Triliun');
 }
 
 /**
@@ -244,6 +184,7 @@ function formatTanggalWaktu(nilai) {
 /** Sel tabel: null/undefined tampil sebagai garis, tanggal/waktu, angka dan uang diformat id-ID rapi. */
 function formatSel(nilai, colName = '', kind = undefined) {
   if (nilai === null || nilai === undefined) return '—';
+  if (precisionSensitive(nilai)) return formatExactNumber(nilai);
   const period = formatPeriodLabel(nilai, colName);
   if (period !== null) return period;
 
@@ -267,15 +208,14 @@ function formatSel(nilai, colName = '', kind = undefined) {
     const isKuantitas = kind === 'quantity' || (kind !== 'money' && KUANTITAS_KEYWORDS.some((k) => colStr.includes(k)));
     const isUang = kind === 'money' || (!isKuantitas && (isKolomUang(colName) || (isPeriodeMusiman && isNominalBesar)));
 
-    const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Math.abs(num));
     if (isUang) {
-      return num < 0 ? `-Rp ${formatted}` : `Rp ${formatted}`;
+      return formatNumericCell(nilai, { money: true });
     }
     const isPersen = colStr.includes('persen') || colStr.includes('percent') || colStr.includes('pct');
     if (isPersen) {
-      return `${num < 0 ? '-' : ''}${formatted}%`;
+      return formatNumericCell(nilai, { percent: true });
     }
-    return `${num < 0 ? '-' : ''}${formatted}`;
+    return formatNumericCell(nilai);
   }
   return String(nilai);
 }
@@ -718,6 +658,7 @@ const ChartViewport = memo(function ChartViewport({ children }) {
 }, (previous, next) => previous.contentKey === next.contentKey);
 
 function KpiMetricBanner({ smartInsights }) {
+  if (smartInsights?.precisionNotice) return <p className="rounded-lg border border-hairline bg-surface-soft px-4 py-3 text-xs text-muted">{smartInsights.precisionNotice}</p>;
   if (!smartInsights || !smartInsights.hasInsights) return null;
 
   const {
@@ -923,7 +864,7 @@ export default function AssistantAnswerCard({
   onAsk,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
-  const [chartType, setChartType] = useState('bar'); // 'bar' | 'line'
+  const [chartType, setChartType] = useState(null); // explicit choice; multi-series time defaults to line
   const [penjelasan, setPenjelasan] = useState(null);
   const [loadingExplain, setLoadingExplain] = useState(false);
   const [activeDomainTab, setActiveDomainTab] = useState(0);
@@ -939,6 +880,7 @@ export default function AssistantAnswerCard({
 
   // Empty verified results preserve the user's requested domain and period.
   const validTabs = useMemo(() => validatedTabs(answer), [answer]);
+  const partialView = useMemo(() => partialAnswerPresentation(answer), [answer]);
 
   // Bar tab HANYA aktif jika ada minimal 2 tabel/domain yang memiliki data
   const isMultiTab = validTabs.length > 1;
@@ -957,6 +899,7 @@ export default function AssistantAnswerCard({
   const activeRows = useMemo(() => currentTab.rows || [], [currentTab.rows]);
   const activeColumns = useMemo(() => currentTab.columns || [], [currentTab.columns]);
   const activeSql = currentTab.sql || answer.sql || '';
+  const incompleteAnswer = incompleteCurrentAnswer(currentTab);
 
   const durasi = formatDurasi(answer.duration_ms);
 
@@ -977,8 +920,8 @@ export default function AssistantAnswerCard({
   }, [currentTab.title, currentTab.label, currentTab.total_full_count, activeRows.length, activeColumns]);
 
   const smartInsights = useMemo(
-    () => (isRincianTransaksi || currentTab.truncated || answer.truncated ? null : hitungSmartInsights(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
-    [isRincianTransaksi, currentTab.truncated, currentTab.column_metadata, currentTab.result_metadata, answer.truncated, answer.column_metadata, answer.result_metadata, activeColumns, activeRows]
+    () => (incompleteAnswer || isRincianTransaksi || currentTab.truncated || answer.truncated ? null : hitungSmartInsights(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
+    [incompleteAnswer, isRincianTransaksi, currentTab.truncated, currentTab.column_metadata, currentTab.result_metadata, answer.truncated, answer.column_metadata, answer.result_metadata, activeColumns, activeRows]
   );
   const isKomparasiTahunan = useMemo(
     () => isPerbandinganTahunan(question || answer.question || '', activeColumns, activeRows),
@@ -986,7 +929,7 @@ export default function AssistantAnswerCard({
   );
 
   const smartSaran = useMemo(() => {
-    if (!onAsk) return [];
+    if (!onAsk || incompleteAnswer) return [];
     const rawSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
       ? answer.saran
       : buatRekomendasiPertanyaan(
@@ -1012,7 +955,7 @@ export default function AssistantAnswerCard({
       if (result.length >= 3) break;
     }
     return result;
-  }, [onAsk, answer.saran, answer.query_context, currentTab.query_context, currentTab.column_metadata,
+  }, [onAsk, incompleteAnswer, answer.saran, answer.query_context, currentTab.query_context, currentTab.column_metadata,
     currentTab.result_metadata, answer.column_metadata, answer.result_metadata, question, answer.question, activeColumns, activeRows, activeSql]);
 
   const breakdownSaran = useMemo(() => {
@@ -1031,14 +974,15 @@ export default function AssistantAnswerCard({
   }, [smartSaran, breakdownSaran]);
 
   const grafikConfig = useMemo(
-    () => (isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata)),
-    [isRincianTransaksi, activeColumns, activeRows, currentTab.column_metadata, answer.column_metadata]
+    () => (incompleteAnswer || isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
+    [incompleteAnswer, isRincianTransaksi, activeColumns, activeRows, currentTab.column_metadata, answer.column_metadata, currentTab.result_metadata, answer.result_metadata]
   );
+  const effectiveChartType=chartType || (grafikConfig.periodSeries?'line':'bar');
   // View toggles preserve the mounted chart. Refresh it only when its actual
   // data, presentation metadata or chart type changes.
   const chartContentKey = useMemo(
-    () => ({ grafikConfig, chartType, metadata: currentTab.column_metadata || answer.column_metadata }),
-    [grafikConfig, chartType, currentTab.column_metadata, answer.column_metadata]
+    () => ({ grafikConfig, chartType:effectiveChartType, metadata: currentTab.column_metadata || answer.column_metadata }),
+    [grafikConfig, effectiveChartType, currentTab.column_metadata, answer.column_metadata]
   );
 
   const activeTab = useMemo(() => {
@@ -1097,6 +1041,7 @@ export default function AssistantAnswerCard({
           sql: activeSql,
           tabs: tabsPayload,
           queryId: answer.query_id,
+          conversationId: answer.conversation_id,
         });
 
         const filename = downloadExcel(res, branchCode);
@@ -1122,10 +1067,12 @@ export default function AssistantAnswerCard({
         branchCode,
         question: question || answer.question || 'Laporan Data Dealer',
         tabName: tabLabel,
+        tabId: currentTab?.id,
         rows: activeRows,
         columns: activeColumns,
         sql: activeSql,
         queryId: answer.query_id,
+        conversationId: answer.conversation_id,
       });
 
       const filename = downloadExcel(res, branchCode);
@@ -1186,6 +1133,8 @@ export default function AssistantAnswerCard({
         return sortDir === 'asc' ? periodA - periodB : periodB - periodA;
       }
 
+      const exactOrder = compareExactNumbers(valA, valB);
+      if (exactOrder !== null) return sortDir === 'asc' ? exactOrder : -exactOrder;
       const numA = Number(valA);
       const numB = Number(valB);
       if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
@@ -1288,7 +1237,7 @@ export default function AssistantAnswerCard({
                 : 'text-muted bg-surface-card border-hairline'
             }`}>
               {isVerification
-                ? 'Terverifikasi 100% Riil'
+                ? 'Pemeriksaan tercatat'
                 : isResultExplanation
                 ? 'Penjelasan hasil sebelumnya'
                 : answer?.metode === 'conversational_explanation'
@@ -1302,6 +1251,7 @@ export default function AssistantAnswerCard({
           </div>
         </div>
 
+        <UsageSummary usage={answer.usage} />
         {/* Narrative Text */}
         <MarkdownNarrativeContent content={textContent} />
 
@@ -1353,14 +1303,7 @@ export default function AssistantAnswerCard({
   return (
     <>
       <div className="bg-canvas border border-hairline rounded-lg shadow-2xs p-4 sm:p-5 space-y-4">
-        {answer.failure?.code === 'partial_result' && (
-          <div role="status" className="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1">
-            <p>Permintaan belum terjawab lengkap. Bagian yang berhasil tetap ditampilkan.</p>
-            <ul className="list-disc pl-4">
-              {(answer.failure.parts || []).map((part) => <li key={part.id}>{part.title}: {part.failure?.safe_reason || 'Penyebab belum tercatat.'}</li>)}
-            </ul>
-          </div>
-        )}
+        <PartialAnswerNotice notice={partialView.notice} />
         {/* Executive Dossier Header */}
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
@@ -1387,14 +1330,15 @@ export default function AssistantAnswerCard({
           </div>
         </div>
 
+        <UsageSummary usage={answer.usage} />
         {/* Ringkasan Eksekutif Callout */}
-        {answer.ringkasan && (
+        {partialView.narrative && !incompleteAnswer && (
           <div className="border-l-2 border-primary pl-3.5 py-2 bg-surface-card/60 rounded-r-md">
             <div className="text-[10px] font-mono text-muted uppercase tracking-wider mb-1">
               Ringkasan Eksekutif
             </div>
             <div className="font-sans text-sm sm:text-[15px] leading-relaxed text-ink font-medium">
-              <MarkdownNarrativeContent content={bersihkanRingkasan(answer.ringkasan)} />
+              <MarkdownNarrativeContent content={bersihkanRingkasan(partialView.narrative)} />
             </div>
           </div>
         )}
@@ -1469,7 +1413,8 @@ export default function AssistantAnswerCard({
         )}
 
         {/* Executive KPI Metric Banner — Eksklusif untuk mode ringkasan/komparasi data agregat */}
-        {!isRincianTransaksi && !isKomparasiTahunan && (
+        {incompleteAnswer && answer.failure?.code !== 'partial_result' && <div role="status" className="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900">{INCOMPLETE_ANSWER_NOTICE}</div>}
+        {!incompleteAnswer && !isRincianTransaksi && !isKomparasiTahunan && (
           <KpiMetricBanner smartInsights={smartInsights} />
         )}
 
@@ -1542,7 +1487,7 @@ export default function AssistantAnswerCard({
                     title="Grafik Batang (Bar)"
                     onClick={() => setChartType('bar')}
                     className={`p-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      chartType === 'bar' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
+                      effectiveChartType === 'bar' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <BarChart2 size={13} />
@@ -1552,7 +1497,7 @@ export default function AssistantAnswerCard({
                     title="Grafik Garis Tren (Line)"
                     onClick={() => setChartType('line')}
                     className={`p-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      chartType === 'line' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
+                      effectiveChartType === 'line' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <LineChartIcon size={13} />
@@ -1633,76 +1578,15 @@ export default function AssistantAnswerCard({
                       {grafikConfig.chartData.length} data point
                     </span>
                   </div>
-                  <div className="h-64 w-full pt-1">
-                    <ChartViewport contentKey={chartContentKey}><ResponsiveContainer width="100%" height="100%">
-                      {chartType === 'line' ? (
-                        <LineChart data={grafikConfig.chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8" />
-                          <XAxis
-                            dataKey={grafikConfig.categoryCol}
-                            tick={{ fontSize: 11, fill: '#6c6a64' }}
-                            tickLine={{ stroke: '#e6dfd8' }}
-                          />
-                          <YAxis
-                            yAxisId="primary"
-                            width={85}
-                            tickMargin={6}
-                            tick={{ fontSize: 11, fill: '#6c6a64' }}
-                            tickLine={{ stroke: '#e6dfd8' }}
-                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol && !grafikConfig.mixedUnits)}
-                          />
-                          {grafikConfig.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={(val) => formatCompactAxis(val, true)} />}
-                          <Tooltip content={<CustomChartTooltip columnMetadata={currentTab.column_metadata || answer.column_metadata} />} />
-                          <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                          {grafikConfig.valueCols.map((col, idx) => (
-                            <Line
-                              key={col}
-                              type="monotone"
-                              dataKey={col}
-                              name={grafikConfig.series?.find(s=>s.key===col)?.label || (currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}
-                              isAnimationActive={false}
-                              yAxisId={grafikConfig.mixedUnits && grafikConfig.moneyCols.includes(col) ? 'money' : 'primary'}
-                              stroke={BAR_COLORS[idx % BAR_COLORS.length]}
-                              strokeWidth={2.5}
-                              dot={{ r: 3.5, strokeWidth: 1.5, fill: '#faf9f5' }}
-                              activeDot={{ r: 6 }}
-                            />
-                          ))}
-                        </LineChart>
-                      ) : (
-                        <BarChart data={grafikConfig.chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8" />
-                          <XAxis
-                            dataKey={grafikConfig.categoryCol}
-                            tick={{ fontSize: 11, fill: '#6c6a64' }}
-                            tickLine={{ stroke: '#e6dfd8' }}
-                          />
-                          <YAxis
-                            yAxisId="primary"
-                            width={85}
-                            tickMargin={6}
-                            tick={{ fontSize: 11, fill: '#6c6a64' }}
-                            tickLine={{ stroke: '#e6dfd8' }}
-                            tickFormatter={(val) => formatCompactAxis(val, grafikConfig.hasCurrencyCol && !grafikConfig.mixedUnits)}
-                          />
-                          {grafikConfig.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={(val) => formatCompactAxis(val, true)} />}
-                          <Tooltip content={<CustomChartTooltip columnMetadata={currentTab.column_metadata || answer.column_metadata} />} />
-                          <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                          {grafikConfig.valueCols.map((col, idx) => (
-                            <Bar
-                              key={col}
-                              dataKey={col}
-                              name={grafikConfig.series?.find(s=>s.key===col)?.label || (currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}
-                              isAnimationActive={false}
-                              yAxisId={grafikConfig.mixedUnits && grafikConfig.moneyCols.includes(col) ? 'money' : 'primary'}
-                              fill={BAR_COLORS[idx % BAR_COLORS.length]}
-                              radius={[3, 3, 0, 0]}
-                              maxBarSize={44}
-                            />
-                          ))}
-                        </BarChart>
-                      )}
-                    </ResponsiveContainer></ChartViewport>
+                  <div className={`${grafikConfig.periodSeries?'min-h-80':'h-64'} min-w-0 w-full pt-1`}>
+                    <ChartViewport contentKey={chartContentKey}>
+                      <Suspense fallback={<div role="status" className="flex h-full items-center justify-center text-xs text-muted">Memuat grafik…</div>}>
+                        <AnalyticsChart config={grafikConfig} type={effectiveChartType}
+                          columnMetadata={currentTab.column_metadata || answer.column_metadata}
+                          formatAxis={formatCompactAxis} formatValue={formatSel} formatHeader={formatHeaderKolom} colors={BAR_COLORS}
+                          tooltip={<CustomChartTooltip columnMetadata={currentTab.column_metadata || answer.column_metadata} />} />
+                      </Suspense>
+                    </ChartViewport>
                   </div>
                 </div>
               </SilentChartErrorBoundary>
@@ -1800,13 +1684,17 @@ export default function AssistantAnswerCard({
                       return (
                         <th
                           key={col}
-                          onClick={() => handleSort(col)}
-                          className={`px-3 py-2 font-medium whitespace-nowrap cursor-pointer select-none hover:bg-surface-cream-strong/50 transition-colors ${
+                          scope="col"
+                          aria-sort={isSorted ? sortDir==='asc' ? 'ascending' : 'descending' : 'none'}
+                          className={`p-0 whitespace-nowrap ${
                             j === 0 ? 'sticky left-0 bg-surface-card z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.08)]' : ''
                           } ${isNum ? 'text-right' : 'text-left'}`}
+                        >
+                          <button type="button" onClick={() => handleSort(col)}
+                          className={`block w-full px-3 py-2 font-medium select-none transition-colors hover:bg-surface-cream-strong/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 ${isNum ? 'text-right' : 'text-left'}`}
                           title={`Klik untuk mengurutkan data berdasarkan ${col}`}
                         >
-                          <div className={`inline-flex items-center gap-1 ${isNum ? 'justify-end w-full' : ''}`}>
+                          <span className={`inline-flex items-center gap-1 ${isNum ? 'justify-end w-full' : ''}`}>
                             <span>{(currentTab.column_metadata || answer.column_metadata)?.[col]?.label || formatHeaderKolom(col)}</span>
                             {isSorted ? (
                               sortDir === 'asc' ? (
@@ -1817,7 +1705,8 @@ export default function AssistantAnswerCard({
                             ) : (
                               <ArrowUpDown size={11} className="text-muted/40 hover:text-muted" />
                             )}
-                          </div>
+                          </span>
+                          </button>
                         </th>
                       );
                     })}

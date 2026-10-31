@@ -68,3 +68,26 @@ def test_followup_monthly_result_keeps_requested_comparison_periods_public():
     public=_mask_sql_if_needed(response,{'role':'user'})
     assert public['result_metadata']['comparison_periods']==['2024','2025']
     assert 'request_context' not in public
+
+
+def test_legacy_native_month_normalizes_all_public_metadata_without_mutating_history():
+    spec={'periods':['2024-01'],'domains':{'penjualan':{'periods':['2024-01'],'period_kind':'single_year'}}}
+    response={'sql':'SELECT COUNT(*) AS jumlah_unit FROM untt_penjualan',
+              'columns':['jumlah_unit'],'rows':[[0]],'request_context':spec}
+    public=_mask_sql_if_needed(response,{'role':'user'})
+    assert public['result_metadata']['periods']==['2024']
+    assert public['result_metadata']['scope']['date_range']=={'start':'2024-01-01','end_exclusive':'2024-02-01'}
+    assert spec['periods']==['2024-01']
+
+
+def test_explanation_reuses_saved_disjoint_calendar_scope_without_physical_sources():
+    bounds=[{'start':'2024-01-01','end_exclusive':'2024-02-01'},
+            {'start':'2024-03-01','end_exclusive':'2024-04-01'}]
+    response={'source':'conversational','result_context':{'tabs':[{
+        'scope':'Penjualan tahun 2024','sql':'SELECT COUNT(*) FROM untt_penjualan',
+        'scope_metadata':{'domain':'penjualan','periods':['2024'],'date_ranges':bounds,
+                          'date_source':'untt_penjualan.tanggal','untrusted':'PRIVATE_MARKER'}}]}}
+    public=_mask_sql_if_needed(response,{'role':'user'})
+    scope=public['result_metadata']['scope']
+    assert scope['date_ranges']==bounds
+    assert 'PRIVATE_MARKER' not in str(public) and 'date_source' not in str(public)

@@ -7,6 +7,8 @@ guess a business metric or invent a schema mapping.
 
 from __future__ import annotations
 
+from app.services.sql_analysis import parse_analysis
+from app.services.database_source import current_dialect
 import re
 
 import sqlglot
@@ -326,7 +328,7 @@ def _expression_columns(expression: exp.Expression) -> set[tuple[str, str]]:
 
 def _projection_has_time_grain(projection: exp.Expression, grain: str) -> bool:
     body = projection.this if isinstance(projection, exp.Alias) else projection
-    sql = body.sql(dialect="postgres", normalize=True).lower()
+    sql = body.sql(dialect=current_dialect(), normalize=True).lower()
     unit = {
         "month": "month", "day": "day", "week": "week",
         "year": "year", "quarter": "quarter",
@@ -394,7 +396,7 @@ def _projection_matches_dimension(
                 # by the verifier/EXPLAIN, which reports that reference itself.
                 probe=select.copy()
                 probe.set('order',None)
-                values=[node.expression for node in _value_lineage(lineage(projection.alias_or_name,probe,sources=sources,dialect='postgres'))]
+                values=[node.expression for node in _value_lineage(lineage(projection.alias_or_name,probe,sources=sources,dialect=current_dialect()))]
                 if not any(value.find(exp.AggFunc,exp.Window,exp.Case) for value in values) and any(_projection_has_time_grain(value,canonical) for value in values):
                     return True
             except Exception:pass
@@ -514,7 +516,7 @@ def _projection_is_grouped(
 
     alias = (projection.alias_or_name or "").lower()
     body = projection.this if isinstance(projection, exp.Alias) else projection
-    target_sql = body.sql(dialect="postgres", normalize=True).lower()
+    target_sql = body.sql(dialect=current_dialect(), normalize=True).lower()
     target_columns = _expression_columns(body)
 
     for group_item in group.expressions:
@@ -526,7 +528,7 @@ def _projection_is_grouped(
                 pass
         if isinstance(group_item, exp.Column) and group_item.name.lower() == alias and alias:
             return True
-        item_sql = group_item.sql(dialect="postgres", normalize=True).lower()
+        item_sql = group_item.sql(dialect=current_dialect(), normalize=True).lower()
         if item_sql == target_sql:
             return True
         item_columns = _expression_columns(group_item)
@@ -647,7 +649,7 @@ def _correlated_dimension_metrics(select: exp.Select, dimension: str) -> bool:
     Require every scalar measure to constrain that same outer dimension with
     an AND-bound equality. An independent whole-period total is not a breakdown.
     """
-    outer_columns = {c.sql(dialect='postgres').casefold()
+    outer_columns = {c.sql(dialect=current_dialect()).casefold()
                      for p in select.expressions if _projection_matches_dimension(p,select,dimension)
                      for c in p.find_all(exp.Column)}
     measures=[]
@@ -672,7 +674,7 @@ def _correlated_dimension_metrics(select: exp.Select, dimension: str) -> bool:
             if not isinstance(eq,exp.EQ):
                 continue
             for source,outer in ((eq.this,eq.expression),(eq.expression,eq.this)):
-                if (isinstance(outer,exp.Column) and outer.sql(dialect='postgres').casefold() in outer_columns
+                if (isinstance(outer,exp.Column) and outer.sql(dialect=current_dialect()).casefold() in outer_columns
                         and _projection_matches_dimension(source,inner,dimension)):
                     linked=True
         if not linked:
@@ -710,7 +712,7 @@ def _has_comparison_period_scope(tree: exp.Expression,
         and str(join.args.get("side") or "").upper() not in {"LEFT", "RIGHT", "FULL"}
     )
     predicate_sql = " ".join(
-        predicate.sql(dialect="postgres").lower() for predicate in predicates
+        predicate.sql(dialect=current_dialect()).lower() for predicate in predicates
     )
     # A date such as the exclusive 2025-01-01 boundary does not include 2025.
     # Only year-valued predicates can prove an explicit year selection here.
@@ -738,7 +740,7 @@ def _conditional_measure_years(tree, select, projection):
     from sqlglot.lineage import lineage
     try:
         sources={cte.alias:cte.this for cte in tree.find_all(exp.CTE)}
-        nodes=list(lineage(projection.alias_or_name,select,sources=sources,dialect='postgres').walk())
+        nodes=list(lineage(projection.alias_or_name,select,sources=sources,dialect=current_dialect()).walk())
     except Exception:return set()
     year_columns={n.name.casefold() for n in nodes if any(
         str(e.this).upper()=='YEAR' for e in n.expression.find_all(exp.Extract))}
@@ -755,7 +757,7 @@ def _conditional_measure_years(tree, select, projection):
                 literal=value.expression
                 while isinstance(literal,(exp.Cast,exp.Paren)):literal=literal.this
                 if isinstance(literal,exp.Literal) and literal.is_string and re.fullmatch(r'20\d{2}-01-01',str(literal.this)):
-                    key=value.this.sql(dialect='postgres').casefold()
+                    key=value.this.sql(dialect=current_dialect()).casefold()
                     bounds.setdefault(key,{})['lower' if isinstance(value,exp.GTE) else 'upper']=str(literal.this)
             bounded={value['lower'][:4] for value in bounds.values() if value.get('lower') and value.get('upper')
                      and int(value['upper'][:4])==int(value['lower'][:4])+1}
@@ -957,7 +959,7 @@ def _has_year_filter(
         if not scoped_predicates:
             return False
     predicates = [predicate for predicate, _select in scoped_predicates]
-    clauses = [part.transform(lambda n: n.this if isinstance(n, exp.Cast) else n).sql(dialect="postgres").lower()
+    clauses = [part.transform(lambda n: n.this if isinstance(n, exp.Cast) else n).sql(dialect=current_dialect()).lower()
                for predicate, select in scoped_predicates for part in split_and(predicate)
                if not required_table or any(required_column(c,select) for c in part.find_all(exp.Column))]
     year_extract = any(re.search(
@@ -1003,7 +1005,7 @@ def _has_year_filter(
                 continue
             if required_table and not required_column(left, select):
                 continue
-            key = left.sql(dialect="postgres").lower()
+            key = left.sql(dialect=current_dialect()).lower()
             value = str(right.this)
             if op is exp.GTE and f"{year}-01-01" <= value < f"{int(year)+1}-01-01":
                 lower.add(key)
@@ -1114,7 +1116,7 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
             and not needs_period_check):
         return None
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
     except Exception:
         return "SQL tidak dapat diperiksa terhadap dimensi hasil yang diminta"
     branches = _outer_select_branches(tree)
@@ -1208,14 +1210,14 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
     return None
 
 
-def purchase_semantics_error(sql: str, question: str) -> str | None:
+def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | None = None) -> str | None:
     """Validate physical purchase sources, including referenced CTE projections."""
-    from app.services.request_semantics import customer_purchase, purchase_date_column
+    from app.services.request_semantics import customer_purchase, purchase_date_column, explicit_date_range
     from sqlglot.optimizer.scope import build_scope, Scope
     if not re.search(r'\b(?:pembelian|pengadaan|kulakan)\b',question,re.I):
         return None
     try:
-        root=build_scope(sqlglot.parse_one(sql,read='postgres'))
+        root=build_scope(parse_analysis(sql,read=current_dialect()))
     except Exception:
         return None
     if root is None:
@@ -1255,9 +1257,20 @@ def purchase_semantics_error(sql: str, question: str) -> str | None:
     if 'untt_pembelian' not in tables:
         return 'Pembelian dealer harus memakai sumber pengadaan untt_pembelian, bukan penjualan ke pelanggan.'
     basis=purchase_date_column(question)
+    source_domain=((request_spec or {}).get('domains') or {}).get('pembelian') or {}
+    if basis is None:
+        declared=source_domain.get('date_source') or ''
+        provenance=source_domain.get('source_provenance') or {}
+        table,_,column=declared.rpartition('.')
+        if (provenance.get('date_source')=='vanna_native_tool_declaration'
+                and table.casefold().split('.')[-1]=='untt_pembelian' and column):
+            basis=column.casefold()
+        else:
+            return 'Dasar tanggal bisnis pembelian belum dipetakan ke kolom fisik dari KB/skema. Nyatakan date_source yang terkonfirmasi, jangan menebak nama kolom dari label tanggal.'
     from app.services.vanna_context import month_window
     from datetime import date
     window=month_window(question)
+    bounds=source_domain.get('date_range') or explicit_date_range(question)
     expected=('untt_pembelian',basis)
     year=_explicit_single_year(question)
     matched_year=False
@@ -1314,17 +1327,17 @@ def purchase_semantics_error(sql: str, question: str) -> str | None:
                 if {(t,c) for t,c,_origin in refs}!={expected}:continue
                 while isinstance(right,(exp.Cast,exp.Paren)):right=right.this
                 if not isinstance(right,exp.Literal):continue
-                key=(left.sql(dialect='postgres').lower(),frozenset(o for _t,_c,o in refs))
-                expected_lower=date(int(year),window[0],1).isoformat() if window else f'{year}-01-01'
-                expected_upper=date(int(year)+(window[1]==12),window[1]%12+1,1).isoformat() if window else f'{int(year)+1}-01-01'
-                if op is exp.GTE and right.this in {f'{year}-01-01',expected_lower}:lower.add(key)
-                if op is exp.LT and right.this in {f'{int(year)+1}-01-01',expected_upper}:upper.add(key)
+                key=(left.sql(dialect=current_dialect()).lower(),frozenset(o for _t,_c,o in refs))
+                expected_lower=bounds['start'] if bounds else date(int(year),window[0],1).isoformat() if window else f'{year}-01-01'
+                expected_upper=bounds['end_exclusive'] if bounds else date(int(year)+(window[1]==12),window[1]%12+1,1).isoformat() if window else f'{int(year)+1}-01-01'
+                if op is exp.GTE and right.this==expected_lower:lower.add(key)
+                if op is exp.LT and right.this==expected_upper:upper.add(key)
                 if isinstance(predicate,exp.EQ) and isinstance(left,exp.Extract) and str(left.this).upper()=='YEAR' and right.this==year:
                     matched_year=True
                     bounded_facts.update(o for _t,_c,o in refs)
                 if isinstance(predicate,exp.EQ) and right.this==year and re.search(
                         r"(?:EXTRACT\(YEAR|DATE_PART\('year'|TO_CHAR\(.*['\"]YYYY['\"])",
-                        left.sql(dialect='postgres'),re.I):
+                        left.sql(dialect=current_dialect()),re.I):
                     bounded_facts.update(o for _t,_c,o in refs)
             matched_year=matched_year or bool(lower & upper)
             for _key,origins in lower & upper:bounded_facts.update(origins)
@@ -1353,7 +1366,7 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
     from sqlglot.optimizer.scope import build_scope, Scope
     policy={'untt_penjualan':('batal','retur'),'untt_pembelian':('batal','retur'),
             'srvt_wo':('batal',),'srvt_faktur':('batal',)}
-    try:root=build_scope(sqlglot.parse_one(sql,read='postgres'))
+    try:root=build_scope(parse_analysis(sql,read=current_dialect()))
     except Exception:return None  # SQL safety parser reports syntax separately.
     if root is None:return None
     scopes=[];seen=set();facts={}
@@ -1450,7 +1463,7 @@ def _ranking_cohort_error(root, spec, count):
             return any(temporal(source,p) for _node,source in scope.selected_sources.values() if isinstance(source,Scope)
                        for p in source.expression.selects)
         probe=scope.expression.copy();probe.set('expressions',[exp.alias_(expression.copy(),'__period')])
-        try:nodes=list(_value_lineage(lineage('__period',probe,sources=sources,dialect='postgres')))
+        try:nodes=list(_value_lineage(lineage('__period',probe,sources=sources,dialect=current_dialect())))
         except Exception:return False
         local=[n for node in nodes for n in node.expression.walk(prune=lambda n:isinstance(n,(exp.Select,exp.Subquery,exp.CTE)))]
         if any(isinstance(n,exp.AggFunc) for n in local):return False
@@ -1480,7 +1493,7 @@ def _ranking_cohort_error(root, spec, count):
 def structured_scope_error(sql: str, spec: dict) -> str | None:
     """Enforce preserved modifiers using physical lineage, not output labels."""
     from sqlglot.optimizer.scope import build_scope
-    try:root=build_scope(sqlglot.parse_one(sql,read='postgres'))
+    try:root=build_scope(parse_analysis(sql,read=current_dialect()))
     except Exception:return None  # Security/syntax gates remain authoritative.
     if root is None:return None
     count=spec.get('requested_count')
@@ -1533,13 +1546,13 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
                 expressions=[expression]
                 lineage_refs=set()
                 for column in expression.find_all(exp.Column):
-                    try:ordered_lineage=lineage(column.name,scope.expression,sources=sources,dialect='postgres')
+                    try:ordered_lineage=lineage(column.name,scope.expression,sources=sources,dialect=current_dialect())
                     except Exception:
                         # ORDER BY may use an input field that the selecting
                         # CTE intentionally does not return (e.g. SELECT model).
                         probe=scope.expression.copy()
                         probe.set('expressions',[exp.alias_(column.copy(),'__ranking_input')])
-                        try:ordered_lineage=lineage('__ranking_input',probe,sources=sources,dialect='postgres')
+                        try:ordered_lineage=lineage('__ranking_input',probe,sources=sources,dialect=current_dialect())
                         except Exception:return False
                     from app.services.result_semantics import _value_lineage
                     for node in _value_lineage(ordered_lineage):
@@ -1601,11 +1614,11 @@ def validate_vanna_result_shape(
         structured_reason=structured_scope_error(sql,request_spec)
         if structured_reason:return structured_reason
         if request_spec.get('purpose')=='diagnostic':
-            tree=sqlglot.parse_one(sql,read='postgres')
+            tree=parse_analysis(sql,read=current_dialect())
             years=request_spec.get('periods') or []
             if len(years)>1 and not _has_comparison_period_scope(tree,years):
                 return 'Diagnosis harus mempertahankan seluruh periode pembanding, termasuk batas akhirnya.'
-            return (kb_fact_source_error(sql,question) or purchase_semantics_error(sql,question)
+            return (kb_fact_source_error(sql,question) or purchase_semantics_error(sql,question,request_spec=request_spec)
                     or service_fact_aggregation_error(sql) or _period_scope_error(tree,question))
     fact_reason = kb_fact_source_error(sql, question)
     if fact_reason:
@@ -1613,7 +1626,7 @@ def validate_vanna_result_shape(
     from app.services.request_semantics import domain_specs
     if domain_specs(question):
         try:
-            parsed=sqlglot.parse_one(sql,read='postgres')
+            parsed=parse_analysis(sql,read=current_dialect())
             from sqlglot.optimizer.scope import build_scope, Scope
             def has_source(scope,seen):
                 if scope is None or id(scope) in seen:return False
@@ -1629,13 +1642,13 @@ def validate_vanna_result_shape(
                         'yang dihubungkan ke agregat fakta, bukan pengganti jumlah/nominal transaksi.')
         except Exception:
             pass
-    reason = purchase_semantics_error(sql, question)
+    reason = purchase_semantics_error(sql, question,request_spec=request_spec)
     if reason:
         return reason
     if 'model' in requested_group_dimensions(question) and not re.search(r'\bkode\s+model\b',question,re.I):
         try:
             from sqlglot.optimizer.scope import build_scope
-            root=build_scope(sqlglot.parse_one(sql,read='postgres'))
+            root=build_scope(parse_analysis(sql,read=current_dialect()))
             branches=_outer_select_branches(root.expression) if root else []
             physical={source.name.casefold() for scope in root.traverse()
                       for _node,source in scope.selected_sources.values() if isinstance(source,exp.Table)} if root else set()
@@ -1656,7 +1669,7 @@ def validate_vanna_result_shape(
             pass
     if "warna" in requested_group_dimensions(question) and not re.search(r"\bkode\s+warna\b",question,re.I):
         try:
-            parsed=sqlglot.parse_one(sql,read="postgres")
+            parsed=parse_analysis(sql,read=current_dialect())
             for select in parsed.find_all(exp.Select):
                 sources=_aliases_for_select(select)
                 projections=[p for p in select.expressions if _projection_matches_dimension(p,select,"warna")]
@@ -1675,7 +1688,7 @@ def validate_vanna_result_shape(
             r"\b\d+(?:[.,]\d{3})?\s*(?:km|kilometer|k)\b", question, re.I) and not re.search(
             r"\b(?:odometer|odmeter|jarak\s+tempuh|rentang\s+kilometer)\b", question, re.I):
         try:
-            tree = sqlglot.parse_one(sql, read="postgres")
+            tree = parse_analysis(sql, read=current_dialect())
             for predicate in tree.find_all(exp.RegexpLike,exp.RegexpILike):
                 if (isinstance(predicate.this,exp.Column) and predicate.this.name.lower()=='nama_tasklist'
                         and any(l.is_string and "\\\\." in l.this for l in predicate.find_all(exp.Literal))):
@@ -1703,7 +1716,7 @@ def validate_vanna_result_shape(
     if re.search(r"\bpendapatan\s+jasa\b", question, re.I) and not re.search(
             r"\b(?:persentase|rasio|dibanding|vs|dan\s+omzet|dan\s+total)\b", question, re.I):
         try:
-            tree = sqlglot.parse_one(sql, read="postgres")
+            tree = parse_analysis(sql, read=current_dialect())
             for summed in tree.find_all(exp.Sum):
                 select = _nearest_select(summed)
                 sources = {t.alias_or_name.lower(): t.name.lower() for t in select.find_all(exp.Table)
@@ -1726,7 +1739,7 @@ def validate_vanna_result_shape(
         return None
     grain, year = contract
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
     except Exception:
         return "SQL tidak dapat diperiksa terhadap rincian waktu yang diminta"
     sql_lower = (sql or "").lower()
@@ -1787,7 +1800,7 @@ def kb_fact_source_error(sql: str, question: str) -> str | None:
     from app.services.request_semantics import invoice_parts_request
     from sqlglot.optimizer.scope import build_scope
     try:
-        root=build_scope(sqlglot.parse_one(sql,read='postgres'))
+        root=build_scope(parse_analysis(sql,read=current_dialect()))
         scopes=list(root.traverse()) if root else []
     except Exception:return None
     tables={s.name.casefold() for scope in scopes for _n,s in scope.selected_sources.values() if isinstance(s,exp.Table)}
@@ -1865,15 +1878,8 @@ def kb_fact_source_error(sql: str, question: str) -> str | None:
 
 def _requested_service_intervals(question: str) -> tuple[set[int],set[int]]:
     """Keep explicit package values separate from exclusions, never from dates."""
-    positive,excluded=set(),set()
-    for match in re.finditer(r"(?<!\d)(\d+(?:[.,]\d{3})?)\s*(km|kilometer|k)\b",question,re.I):
-        value=int(re.sub(r"[.,]","",match.group(1)))
-        if match.group(2).lower()=='k':
-            value*=1000
-        prefix=re.split(r",|\b(?:tetapi|tapi|melainkan)\b",question[:match.start()],flags=re.I)[-1]
-        (excluded if re.search(r"\b(?:selain|kecuali|bukan|tanpa|tidak\s+termasuk)\b[^.;?]*$",prefix,re.I)
-         else positive).add(value)
-    return positive,excluded
+    from app.services.request_semantics import service_interval_selection
+    return service_interval_selection(question)
 
 
 def unrequested_result_limit_error(sql: str, question: str, rows: list) -> str | None:
@@ -1884,7 +1890,7 @@ def unrequested_result_limit_error(sql: str, question: str, rows: list) -> str |
     if _requested_record_count(question) or re.search(r'\b(?:top|tampilkan|daftar)\s+\d+\b',question,re.I):
         return None
     try:
-        tree = sqlglot.parse_one(sql,read='postgres')
+        tree = parse_analysis(sql,read=current_dialect())
         limit = tree.args.get('limit')
         value = limit.expression if limit is not None else None
         if isinstance(value,exp.Literal) and str(value.this).isdigit():
@@ -1913,12 +1919,12 @@ def service_package_result_error(sql: str, question: str, columns: list,
         return None
     try:
         from sqlglot.lineage import lineage
-        tree = sqlglot.parse_one(sql, read='postgres')
+        tree = parse_analysis(sql, read=current_dialect())
         indexes = []
         measured = set()
         label_pattern = r'^\s*(\d+(?:[.,]\d{3})?)\s*(k|km|kilometer)\s*$'
         for index, column in enumerate(columns):
-            nodes = list(lineage(str(column), tree, dialect='postgres').walk())
+            nodes = list(lineage(str(column), tree, dialect=current_dialect()).walk())
             if nodes[0].expression.find(exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max):
                 intervals = set().union(*(_task_predicate_intervals(node.expression) for node in nodes))
                 if len(intervals) == 1:
@@ -2094,7 +2100,7 @@ def _service_interval_scope_error(tree, requested=None, excluded=None) -> str | 
                     case = projection.this if isinstance(projection, exp.Alias) else projection
                     if isinstance(case, exp.Case):
                         default = case.args.get('default')
-                        equal = lambda x: x is not None and x.sql(dialect='postgres')==value.sql(dialect='postgres')
+                        equal = lambda x: x is not None and x.sql(dialect=current_dialect())==value.sql(dialect=current_dialect())
                         matches = [b for b in case.args.get('ifs') or [] if equal(b.args.get('true'))]
                         if matches and not equal(default) and all(has_task(b.this) for b in matches):
                             return True
@@ -2205,7 +2211,7 @@ def sales_dimension_coverage_error(sql: str, question: str) -> str | None:
                  r"\bmodel\s+[A-Z][A-Z0-9-]+\b", question):
         return None
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
         for select in tree.find_all(exp.Select):
             tables = [t for t in select.find_all(exp.Table) if _nearest_select(t) is select]
             if not any(t.name.lower() == "untt_penjualan" for t in tables):
@@ -2263,7 +2269,7 @@ def service_jasa_component_error(sql: str, question: str) -> str | None:
         return None
     from sqlglot.optimizer.scope import build_scope
     try:
-        root = build_scope(sqlglot.parse_one(sql, read='postgres'))
+        root = build_scope(parse_analysis(sql, read=current_dialect()))
         scopes = list(root.traverse()) if root else []
         if re.search(r'\b(?:berdasarkan|menurut)\s+(?:(?:nilai|total|rata-rata)\s+)?pendapatan\s+jasa\b',question,re.I):
             income=False
@@ -2331,7 +2337,7 @@ def service_fact_aggregation_error(sql: str) -> str | None:
     SELECT's actual source rather than labels on the outer projection.
     """
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
     except Exception:
         return None  # Parser gate provides the authoritative syntax verdict.
     from sqlglot.optimizer.scope import build_scope, Scope
@@ -2382,7 +2388,7 @@ def unavailable_result_dimensions(
     if not dimensions or not columns or not rows:
         return []
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
     except Exception:
         return []
 

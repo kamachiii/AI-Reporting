@@ -1,4 +1,5 @@
 import pytest
+from types import SimpleNamespace
 
 import init_db
 from init_db import (
@@ -7,6 +8,29 @@ from init_db import (
     _bootstrap_passwords,
     _enforce_backup_policy,
 )
+
+
+def test_backup_streams_to_disk_and_rejects_empty_dump(monkeypatch, tmp_path):
+    dump_path = str(tmp_path / "database.sql")
+
+    def successful_dump(command, **options):
+        options["stdout"].write(b"CREATE TABLE safe_fixture;\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(init_db.subprocess, "run", successful_dump)
+    success, return_code, size = init_db._write_database_backup([], dump_path, {})
+
+    assert (success, return_code, size) == (True, 0, len(b"CREATE TABLE safe_fixture;\n"))
+    assert open(dump_path, "rb").read() == b"CREATE TABLE safe_fixture;\n"
+
+    def empty_dump(command, **options):
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(init_db.subprocess, "run", empty_dump)
+    success, return_code, size = init_db._write_database_backup([], dump_path, {})
+
+    assert (success, return_code, size) == (False, 0, 0)
+    assert not (tmp_path / "database.sql").exists()
 
 
 def test_backup_bypass_is_disabled_by_default(monkeypatch):

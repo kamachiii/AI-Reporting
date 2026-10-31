@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Globe, Database, Inbox, ArrowUp } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import TenantKbEditor from './kb/TenantKbEditor';
+import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
+import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
 import MemoryTable from './audit/MemoryTable';
 import PromosiTable from './kb/PromosiTable';
@@ -18,12 +20,28 @@ const SUB_TABS = [
   { id: 'antrean', label: 'Antrean Promosi', icon: Inbox },
 ];
 
-export default function KnowledgeBaseTab() {
+export default function KnowledgeBaseTab({ onNavigationStateChange }) {
   const [subTab, setSubTab] = useState('tenant'); // tenant|global|memori|antrean
   const [tenants, setTenants] = useState([]);
   const [cabang, setCabang] = useState('');
   const [memuat, setMemuat] = useState(true);
   const [tampilAtas, setTampilAtas] = useState(false);
+  const [editorBusy,setEditorBusy]=useState(false);
+  const editorState=useRef({dirty:false,busy:false,editing:false});
+  const clearEditorState=useCallback(()=>{
+    const clean={dirty:false,busy:false,editing:false};
+    editorState.current=clean;
+    setEditorBusy(false);
+    onNavigationStateChange?.(clean);
+  },[onNavigationStateChange]);
+  const stateChanged=useCallback(state=>{
+    editorState.current=state;
+    setEditorBusy(state.busy);
+    onNavigationStateChange?.(state);
+  },[onNavigationStateChange]);
+  const allowLeave=()=>!editorState.current.busy && (!(editorState.current.dirty || editorState.current.editing) || window.confirm('Ada perubahan KB yang belum disimpan. Tinggalkan rancangan ini?'));
+  useEffect(()=>()=>clearEditorState(),[clearEditorState]);
+  const selectedTenant=tenants.find(t=>t.branch_code===cabang);
 
   useEffect(() => {
     let batal = false;
@@ -55,8 +73,8 @@ export default function KnowledgeBaseTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="flex items-center bg-surface-soft p-0.5 rounded-lg border border-hairline overflow-x-auto max-w-full">
+      <div className="kb-topbar">
+        <div className="kb-topbar-tabs">
           {SUB_TABS.map((t) => {
             const Icon = t.icon;
             const aktif = subTab === t.id;
@@ -64,44 +82,28 @@ export default function KnowledgeBaseTab() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSubTab(t.id)}
+                onClick={() => {if(subTab!=='tenant' || allowLeave()){clearEditorState();setSubTab(t.id);}}}
+                disabled={editorBusy}
                 aria-current={aktif ? 'page' : undefined}
-                className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                  aktif ? 'bg-primary text-on-primary shadow-xs' : 'text-muted hover:text-ink'
-                }`}
+                className="kb-topbar-tab"
               >
-                <Icon size={14} />
+                <Icon size={14} aria-hidden="true" />
                 {t.label}
               </button>
             );
           })}
         </div>
+        {subTab==='tenant' && <TenantKbSourcePicker tenants={tenants} value={cabang} disabled={memuat || editorBusy} onChange={code=>{if(!allowLeave())return false;clearEditorState();setCabang(code);return true;}} />}
       </div>
 
       {subTab === 'tenant' && (
         <section className="space-y-3">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h3 className="font-serif text-lg text-ink">KB per Tenant</h3>
-            <select
-              value={cabang}
-              onChange={(e) => setCabang(e.target.value)}
-              disabled={memuat || tenants.length === 0}
-              aria-label="Pilih cabang"
-              className="h-9 px-2.5 rounded-md bg-white border border-hairline text-ink text-sm font-mono focus:outline-none focus:border-primary disabled:opacity-50"
-            >
-              {tenants.map((t) => (
-                <option key={t.branch_code} value={t.branch_code}>
-                  {t.branch_code}
-                </option>
-              ))}
-            </select>
-          </div>
           {memuat ? (
             <div className="bg-white border border-hairline rounded-xl p-6 text-sm text-muted animate-pulse">
               Memuat daftar tenant…
             </div>
           ) : cabang ? (
-            <TenantKbEditor key={cabang} branchCode={cabang} />
+            <TenantKbEditor key={cabang} branchCode={cabang} engine={selectedTenant?.db_engine || 'postgresql'} onStateChange={stateChanged} />
           ) : (
             <div className="bg-white border border-hairline rounded-xl p-6 text-sm text-muted flex items-center gap-2">
               <BookOpen size={15} />

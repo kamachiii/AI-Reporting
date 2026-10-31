@@ -1,4 +1,6 @@
 """Shared evidence for the Agent's result context and numeric summary check."""
+from app.services.sql_analysis import parse_analysis
+from app.services.database_source import current_dialect
 import json
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -8,6 +10,10 @@ from app.services.presenter import kumpulkan_angka_diizinkan
 from app.services.result_semantics import result_column_metadata
 
 OBSERVATION_MEANING = (
+    'answer_completion.answer_complete=false berarti data query tersedia tetapi '
+    'jawaban AI belum selesai. Jelaskan status dan sumber query terakhir itu, '
+    'jangan menyebut seluruh permintaan sudah terjawab atau memakai hasil lama '
+    'untuk menutupi kegagalan. '
     'Hasil tanpa baris setelah filter perbedaan/HAVING belum membuktikan populasi sumber '
     'ada atau kosong. Pada rekonsiliasi, tidak ditemukan perbedaan belum membuktikan '
     'semua induk mempunyai rincian atau semua header terisi. Induk bernilai nol '
@@ -63,58 +69,13 @@ def comparison_policy_examples(choices):
 
 
 def _sql_period_years(sql):
-    """Literal calendar restrictions on reachable sources, excluding OR claims."""
-    import sqlglot
-    from sqlglot import exp
-    from sqlglot.optimizer.scope import build_scope, Scope
-    years = set()
-    try:
-        root = build_scope(sqlglot.parse_one(sql, read='postgres'))
-        seen = set()
-
-        def unwrap(node):
-            while isinstance(node, (exp.Cast, exp.Paren)):
-                node = node.this
-            return node
-
-        def clauses(node):
-            node = unwrap(node)
-            if isinstance(node, exp.And):
-                return clauses(node.this) + clauses(node.expression)
-            return [] if isinstance(node, (exp.Or, exp.Not)) else [node]
-
-        def visit(scope):
-            if scope is None or id(scope) in seen: return
-            seen.add(id(scope))
-            where = scope.expression.args.get('where')
-            bounds = {}
-            for predicate in clauses(where.this) if where else []:
-                left = unwrap(predicate.this)
-                if isinstance(left, exp.Extract) and str(left.this).upper() == 'YEAR':
-                    values = predicate.expressions if isinstance(predicate, exp.In) else [predicate.expression] if isinstance(predicate, exp.EQ) else []
-                    years.update(int(v.this) for v in values if isinstance(v, exp.Literal) and re.fullmatch(r'20\d{2}', str(v.this)))
-                if not isinstance(left, exp.Column) or not isinstance(predicate, (exp.GTE, exp.GT, exp.LTE, exp.LT, exp.EQ)): continue
-                value = unwrap(predicate.expression)
-                if not isinstance(value, exp.Literal) or not value.is_string: continue
-                try: day = date.fromisoformat(str(value.this))
-                except ValueError: continue
-                key = left.sql(dialect='postgres')
-                if isinstance(predicate, exp.EQ): years.add(day.year)
-                elif isinstance(predicate, (exp.GTE, exp.GT)):
-                    day += timedelta(days=1) if isinstance(predicate, exp.GT) else timedelta()
-                    bounds.setdefault(key, {})['lower'] = max(bounds.get(key, {}).get('lower', day), day)
-                else:
-                    day -= timedelta(days=1) if isinstance(predicate, exp.LT) else timedelta()
-                    bounds.setdefault(key, {})['upper'] = min(bounds.get(key, {}).get('upper', day), day)
-            for bound in bounds.values():
-                if 'lower' in bound and 'upper' in bound and bound['lower'] <= bound['upper']:
-                    years.update(range(bound['lower'].year, bound['upper'].year + 1))
-            for _, source in scope.selected_sources.values():
-                if isinstance(source, Scope): visit(source)
-            for source in scope.union_scopes: visit(source)
-        visit(root)
-    except Exception:
-        pass  # Unknown period evidence cannot become an allowed claim.
+    """Years within proven finite calendar filters, preserving OR gaps."""
+    from app.services.calendar_evidence import sql_calendar_constraints
+    years=set()
+    for constraint in sql_calendar_constraints(sql):
+        for lower,upper in constraint.intervals:
+            if lower is not None and upper is not None and lower<upper:
+                years.update(range(date.fromordinal(lower).year,date.fromordinal(upper-1).year+1))
     return sorted(years)
 
 
@@ -124,7 +85,7 @@ def _period_membership(sql, columns, rows, metadata):
     from sqlglot import exp
     from app.services.result_shape_guard import _conditional_measure_years
     try:
-        tree = sqlglot.parse_one(sql, read='postgres')
+        tree = parse_analysis(sql, read=current_dialect())
         if not isinstance(tree, exp.Select) or len(tree.expressions) != len(columns): return {}
         dimensions = [i for i,c in enumerate(columns) if metadata.get(c,{}).get('kind') == 'dimension'
                       and not metadata.get(c,{}).get('period_unit')]
@@ -243,7 +204,7 @@ def _rank_positions(sql, columns, rows, metadata, complete):
     import sqlglot
     from sqlglot import exp
     try:
-        tree=sqlglot.parse_one(sql,read='postgres')
+        tree=parse_analysis(sql,read=current_dialect())
         if not isinstance(tree,exp.Select) or len(tree.expressions)!=len(columns):return []
         if any(tree.args.get(k) for k in ('joins','group','having','distinct','offset','qualify')):return []
         source=tree.args.get('from') or tree.args.get('from_')
@@ -459,6 +420,45 @@ def remove_table_row_numbers(narrative):
     return ''.join(lines),markers
 
 
+def remove_supported_rank_bullets(narrative,sql,columns,rows):
+    """Mask list ordinals only for exact labels in a proven numeric SQL order.
+
+    This does not authorize any number in the list body or a population total.
+    Ties, offsets, incomplete labels and unproven ordering remain unchecked.
+    """
+    from sqlglot import exp
+    from sqlglot.errors import ParseError,TokenError
+    text=narrative or ''
+    if not sql:return text,[]
+    markers=list(re.finditer(r'(?m)^(\s*)(\d+)[.)]\s+([^\n]+)',text))
+    if len(markers)<2 or len(markers)>len(rows):return text,[]
+    if [int(m[2]) for m in markers]!=list(range(1,len(markers)+1)):return text,[]
+    try:
+        tree=parse_analysis(sql,read=current_dialect())
+        if not isinstance(tree,exp.Select) or tree.args.get('offset'):return text,[]
+        order=tree.args.get('order')
+        if not order or len(order.expressions)!=1:return text,[]
+        ordered=order.expressions[0]
+        if not isinstance(ordered.this,exp.Column) or ordered.this.name not in columns:return text,[]
+        metric=ordered.this.name;metadata=result_column_metadata(sql,columns)
+        if metadata.get(metric,{}).get('kind') not in {'quantity','money'}:return text,[]
+        values=[Decimal(str(row[columns.index(metric)])) for row in rows]
+        if any(not v.is_finite() for v in values) or len(set(values))!=len(values):return text,[]
+        if values!=sorted(values,reverse=bool(ordered.args.get('desc'))):return text,[]
+        dimensions=[i for i,col in enumerate(columns) if metadata.get(col,{}).get('kind')=='dimension'
+                    and not metadata.get(col,{}).get('period_unit')]
+        if not dimensions:return text,[]
+        for marker,row in zip(markers,rows):
+            labels=[str(row[i]) for i in dimensions if row[i] is not None]
+            if not labels or not all(re.search(r'(?<!\w)'+re.escape(label)+r'(?!\w)',marker[3],re.I)
+                                     for label in labels):return text,[]
+        proof=[{'number':int(m[2]),'labels':[rows[i][j] for j in dimensions]} for i,m in enumerate(markers)]
+        for marker in reversed(markers):
+            text=text[:marker.start(2)]+'[nomor daftar]'+text[marker.end(2):]
+        return text,proof
+    except (ValueError,TypeError,InvalidOperation,IndexError,ParseError,TokenError):return text,[]
+
+
 def remove_supported_rank_phrases(narrative, facts):
     """An ordinal claim is supported for its named group/period, not a count."""
     matches=[];unsupported=[]
@@ -531,6 +531,86 @@ def build_summary_evidence(sql, columns, rows, row_count, *, complete=None):
             allowed.append(value)
             if metadata.get(column, {}).get('kind') == 'money':
                 money.append(value)
+    # Keep metric kinds separate from the generic numeric vocabulary. A row
+    # count, a calendar year or a money value is not a measured unit count.
+    metric_values={'money':[],'quantity':[],'untyped':[]}
+    count_values={unit:[] for unit in ['row','group','model','mechanic','customer','branch','category','month','year']}
+    from app.services.result_numbers import json_number
+    def record(kind,value):
+        number=_evidence_decimal(value,allow_string=kind!='untyped')
+        if number is not None:
+            wire=json_number(number)
+            if wire not in metric_values[kind]:metric_values[kind].append(wire)
+    for row in rows:
+        for i,value in enumerate(row):
+            info=metadata.get(columns[i],{}) if i<len(columns) else {}
+            kind=info.get('kind')
+            if info.get('counted_dimension') in count_values:
+                count_values[info['counted_dimension']].append(value)
+            elif info.get('temporal_statistic')=='count_distinct' and info.get('statistic_unit') in count_values:
+                count_values[info['statistic_unit']].append(value)
+            elif kind in {'money','quantity'}:record(kind,value)
+            # Compatibility for old histories with no SQL/type evidence only.
+            # A physical ID with unknown semantics must not authorize money or
+            # quantity merely because another selected field is a metric.
+            elif not sql and kind not in {'annotation','dimension','period'}:record('untyped',value)
+    for group in totals+monthly+[g for groups in dimension_totals.values() for g in groups]:
+        for column,value in group['totals'].items():
+            kind=metadata.get(column,{}).get('kind')
+            if kind in {'money','quantity'}:record(kind,value)
+        count_values['group'].append(group['group_count'])
+    count_values['row'].append(row_count)
+    def dimension_unit(column):
+        info=metadata.get(column,{})
+        return info.get('period_unit') or next((key for key,words in {
+            'model':['model'],'mechanic':['mekanik','mechanic'],'customer':['customer','pelanggan'],
+            'branch':['branch','cabang'],'category':['category','kategori']}.items()
+            if any(word in column.casefold().split('_') for word in words)),None)
+    for column,value in cardinalities.items():
+        unit=dimension_unit(column)
+        if unit in count_values:count_values[unit].append(value)
+        count_values['group'].append(value)
+    for column,membership in memberships.items():
+        counts=[*membership['period_counts'].values(),membership['common_to_all_periods'],*membership['exclusive_to_period'].values()]
+        count_values['group'].extend(counts)
+        unit=dimension_unit(column)
+        if unit in count_values:count_values[unit].extend(counts)
+    if complete:
+        calendar_indexes=[i for i,c in enumerate(columns) if metadata.get(c,{}).get('period_unit')]
+        ranks=[i for i,c in enumerate(columns) if metadata.get(c,{}).get('aggregation')=='rank']
+        for i,column in enumerate(columns):
+            unit=dimension_unit(column)
+            if metadata.get(column,{}).get('kind')!='dimension' or unit not in count_values:continue
+            for partition in [calendar_indexes,calendar_indexes+ranks]:
+                if not partition or i in partition:continue
+                groups={}
+                for row in rows:
+                    if i<len(row) and row[i] is not None:
+                        groups.setdefault(tuple(str(row[p]) for p in partition),set()).add(str(row[i]))
+                count_values[unit].extend(len(values) for values in groups.values())
+        if not sql:
+            # Old histories may only retain calendar column labels and cells.
+            # This fallback establishes observed calendar cardinality, never
+            # a business metric or an assumed full-year population.
+            for i,column in enumerate(columns):
+                unit={'bulan':'month','month':'month','tahun':'year','year':'year'}.get(column.casefold())
+                if unit:
+                    observed={str(row[i]) for row in rows if i<len(row) and row[i] is not None}
+                    if observed:count_values[unit].append(len(observed))
+    for fact in ranking_facts:
+        counts=[fact['returned_rows'],*fact['rows_per_rank'].values()]
+        count_values['row'].extend(counts);count_values['group'].extend(counts)
+    # A grouped final SELECT has one row per returned group; a JOIN to grouped
+    # subqueries or a raw transaction list does not establish that property.
+    try:
+        if complete and parse_analysis(sql).args.get('group'):count_values['group'].append(row_count)
+    except Exception:pass
+    period_unit='month' if any(info.get('period_unit')=='month' for info in metadata.values()) else 'year'
+    for groups in entity_ranking.values():
+        for group in groups:
+            if 'period_count' in group:count_values[period_unit].append(group['period_count'])
+            for rank in group['ranks'].values():
+                if 'period_count' in rank:count_values[period_unit].append(rank['period_count'])
     return {'returned_scope_complete': complete, 'column_metadata': metadata,
             'group_totals': totals, 'dimension_cardinalities': cardinalities,
             'monthly_totals':monthly,
@@ -540,15 +620,36 @@ def build_summary_evidence(sql, columns, rows, row_count, *, complete=None):
             'ranking_period_facts':ranking_facts,
             'ranking_entity_facts':entity_ranking,
             'period_years': periods, 'period_membership': memberships,
-            'allowed_numbers': allowed, 'money_values': money}
+            'allowed_numbers': allowed, 'money_values': money,'metric_values':metric_values,'count_values':count_values}
 
 
+_AMOUNT=r'-?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)'
+_SCALE_TEXT=r'triliun|miliar|milyar|juta|ribu|rb|M|B|T|K'
 _MONEY = re.compile(
-    r'\bRp\.?\s*(?P<amount>-?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?))'
-    r'\s*(?P<unit>triliun|miliar|milyar|juta|ribu|rb|M|B|T)(?!\w)', re.I)
+    r'\b(?:Rp\.?|IDR)\s*(?P<amount>'+_AMOUNT+r')\s*(?P<unit>'+_SCALE_TEXT+r')?(?![\w]|[.,]\d)'
+    r'|(?<![\w.,/-])(?P<suffix_amount>'+_AMOUNT+r')\s*(?P<suffix_unit>'+_SCALE_TEXT+r')?\s*rupiah\b', re.I)
 _SCALES = {'triliun': 10**12, 't': 10**12, 'miliar': 10**9,
            'milyar': 10**9, 'm': 10**9, 'b': 10**9,
-           'juta': 10**6, 'ribu': 10**3, 'rb': 10**3}
+           'juta': 10**6, 'ribu': 10**3, 'rb': 10**3,'k':10**3}
+
+
+def _evidence_decimal(value,*,allow_string=True):
+    if isinstance(value,bool) or not isinstance(value,(int,float,Decimal,str)):return None
+    if isinstance(value,str) and (not allow_string or not re.fullmatch(r'-?\d+(?:\.\d+)?',value)):return None
+    try:
+        number=Decimal(str(value))
+        return number if number.is_finite() else None
+    except InvalidOperation:return None
+
+
+def _narrative_decimal(token):
+    return Decimal(token.replace('.','').replace(',','.') if re.fullmatch(
+        r'-?\d{1,3}(?:\.\d{3})+(?:,\d+)?',token) else token.replace(',','.'))
+
+
+def _negated_numeric_phrase(match):
+    return bool(re.search(r'\bbukan(?:lah)?\s+(?:(?:nilai(?:\s+transaksi)?|transaksi(?:\s+bernilai)?)\s+)?$',
+                          match.string[:match.start()],re.I))
 
 
 def remove_supported_money_phrases(narrative, money_values):
@@ -557,7 +658,7 @@ def remove_supported_money_phrases(narrative, money_values):
     unsupported = []
 
     def replace(match):
-        token = match.group('amount')
+        token = match.group('amount') or match.group('suffix_amount')
         if re.fullmatch(r'-?\d{1,3}(?:\.\d{3})+(?:,\d+)?', token):
             normalized = token.replace('.', '').replace(',', '.')
         else:
@@ -566,19 +667,134 @@ def remove_supported_money_phrases(narrative, money_values):
             stated = Decimal(normalized)
             precision = len(normalized.split('.')[1]) if '.' in normalized else 0
             quantum = Decimal(1).scaleb(-precision)
-            scale = Decimal(_SCALES[match.group('unit').casefold()])
-            for value in money_values:
-                actual = Decimal(str(value))
-                if actual.is_finite() and (actual / scale).quantize(quantum, rounding=ROUND_HALF_UP) == stated:
-                    matches.append({'text': match.group(0), 'source_value': float(actual),
-                                    'scale': int(scale), 'decimal_places': precision})
+            unit=match.group('unit') or match.group('suffix_unit')
+            scale = Decimal(_SCALES[unit.casefold()] if unit else 1)
+            actuals=[number for value in money_values if (number:=_evidence_decimal(value)) is not None]
+            def equivalent(actual):
+                # Unscaled currency is an exact value. Explicit scales retain
+                # their established rounding convention, never a float epsilon.
+                from decimal import localcontext
+                with localcontext() as context:
+                    context.prec=max(28,len(actual.as_tuple().digits)+len(stated.as_tuple().digits)+8)
+                    return (actual==0 if stated==0 else (actual / scale).quantize(quantum,rounding=ROUND_HALF_UP)==stated) if unit else actual==stated
+            negative=_negated_numeric_phrase(match)
+            for actual in actuals:
+                supported=not any(equivalent(value) for value in actuals) if negative else equivalent(actual)
+                if supported:
+                    from app.services.result_numbers import json_number
+                    matches.append({'text': match.group(0), 'source_value': json_number(actual),
+                                    'scale': int(scale), 'decimal_places': precision,
+                                    **({'comparison':'not_equal'} if negative else {})})
                     return ' [nilai rupiah dari hasil] '
         except (InvalidOperation, ValueError, KeyError):
             pass
         unsupported.append(match.group(0))
         return match.group(0)
 
+    # A notation the numeric grammar cannot consume must not fall through as
+    # separate digits (e.g. Rp1e3 becoming the unrelated facts 1 and 3).
+    for token in re.finditer(r'\b(?:Rp\.?|IDR)\s*[-+]?\d[\w.,+-]*'
+                             r'|(?<![\w./-])[-+]?\d[\w.,+-]*\s*rupiah\b',narrative or '',re.I):
+        if not _MONEY.fullmatch(token[0].rstrip('.,')):unsupported.append(token[0])
     return _MONEY.sub(replace, narrative or ''), matches, unsupported
+
+
+def remove_supported_quantity_phrases(narrative,quantity_values,*,count_values=None):
+    """Bind explicit measured quantities to quantity fields, not money/years."""
+    matches=[];unsupported=[]
+    def replace(match):
+        try:
+            amount=_narrative_decimal(match['amount'])
+            scale=Decimal(_SCALES[match['scale'].casefold()] if match['scale'] else 1)
+            value=amount*scale
+        except (InvalidOperation,KeyError):return match[0]
+        counts=count_values or {}
+        count_unit={'baris':'row','kelompok':'group','model':'model','mekanik':'mechanic','mechanic':'mechanic',
+                    'cabang':'branch','pelanggan':'customer','customer':'customer','kategori':'category',
+                    'bulan':'month','tahun':'year'}.get((match.groupdict().get('count_unit') or '').casefold())
+        candidates=counts.get(count_unit,[]) if count_unit else quantity_values
+        actuals=[number for item in candidates if (number:=_evidence_decimal(item)) is not None]
+        negative=_negated_numeric_phrase(match)
+        supported=bool(actuals) and value not in actuals if negative else value in actuals
+        if supported:
+            from app.services.result_numbers import json_number
+            matches.append({'text':match[0],'source_value':json_number(actuals[0] if negative else value),
+                            **({'comparison':'not_equal'} if negative else {})})
+            return (match.groupdict().get('prefix') or '')+' [jumlah dari hasil] '
+        unsupported.append(match[0]);return match[0]
+    measured=re.compile(r'(?<![\w.,/-])(?P<amount>'+_AMOUNT+r')\s*(?P<scale>'+_SCALE_TEXT+r')?\s*(?:unit|transaksi|kunjungan|faktur|WO)\b',re.I)
+    counted=re.compile(r'(?<![\w.,/-])(?P<amount>'+_AMOUNT+r')\s*(?P<scale>'+_SCALE_TEXT+r')?\s*(?P<count_unit>baris|kelompok|model|mekanik|mechanic|cabang|pelanggan|customer|kategori|bulan|tahun)\b',re.I)
+    sold=re.compile(r'(?P<prefix>\bterjual\s+(?:sebanyak\s+)?)(?P<amount>'+_AMOUNT+r')\s*(?P<scale>'+_SCALE_TEXT+r')?(?![\w]|[.,]\d)',re.I)
+    for token in re.finditer(r'(?<![\w.,/-])[-+]?\d[\w.,+-]*\s*(?:(?:'+_SCALE_TEXT+r')\s*)?(?:unit|transaksi|kunjungan|faktur|WO|baris|kelompok|model|mekanik|mechanic|cabang|pelanggan|customer|kategori|bulan|tahun)\b'
+                             r'|\bterjual\s+(?:sebanyak\s+)?[-+]?\d[\w.,+-]*',narrative or '',re.I):
+        # A separator ends the numeric clause: "tanggal 2024, unit = COUNT"
+        # does not state 2024 units. Keep the number in the generic check;
+        # only a valid numeric spelling may take this punctuation path.
+        if re.fullmatch(_AMOUNT+r'[.,]\s+(?:unit|transaksi|kunjungan|faktur|WO|baris|kelompok|model|mekanik|mechanic|cabang|pelanggan|customer|kategori|bulan|tahun)\b',token[0],re.I):
+            continue
+        raw=token[0].rstrip('.,')
+        if not any(pattern.fullmatch(raw) for pattern in [measured,counted,sold]):unsupported.append(token[0])
+    checked=measured.sub(replace,narrative or '')
+    checked=counted.sub(replace,checked)
+    return sold.sub(replace,checked),matches,unsupported
+
+
+def remove_nonstatistical_zero_phrases(narrative):
+    """Mask explicit denials of the empty-result => zero-transaction inference."""
+    def replace(match):
+        if match['negation'].casefold()=='bukan' and not re.search(
+            r'\b(?:kosong|NULL|tidak ada (?:baris|data)|tanpa (?:baris|data))\b[^.!?\n]{0,80}$',
+            match.string[:match.start()],re.I):return match[0]
+        return ' [penjelasan bukan transaksi nol] '
+    return re.sub(r'\b(?P<negation>bukan|tidak\s+(?:(?:otomatis|langsung)\s+)?(?:berarti|membuktikan|menunjukkan))\s+'
+        r'(?:(?:nilai(?:\s+transaksi)?|transaksi(?:\s+bernilai)?)\s+)?(?:Rp\.?|IDR)\s*0(?!\d|[.,]\d)',
+        replace,narrative or '',flags=re.I)
+
+
+def remove_request_number_labels(narrative,question,*,legacy_years=False,packages=True,request_spec=None):
+    """Context labels are not a global allowance for their numeric contents."""
+    matches=[];unsupported=[]
+    normalized_question=' '.join((question or '').casefold().split())
+    def quoted_reference(match):
+        content=' '.join(match['content'].casefold().split())
+        if not re.search(r'(?<!\w)'+re.escape(content)+r'(?!\w|[.,]\d)',normalized_question):return match[0]
+        matches.append({'text':match[0],'kind':'quoted_user_reference'})
+        return ' [kutipan pertanyaan pengguna] '
+    reference_prefix=r'\b(?:Anda(?: sebelumnya)? (?:menanyakan|menyebut)|asumsi (?:Anda|awal)|pertanyaan (?:Anda|awal))\s*:?\s*'
+    narrative=re.sub(reference_prefix+r'(?P<quote>["\x27`])(?P<content>[^"\x27`\n]{1,240})(?P=quote)',
+                     quoted_reference,narrative,flags=re.I)
+    narrative=re.sub(reference_prefix+r'“(?P<content>[^“”\n]{1,240})”',quoted_reference,narrative,flags=re.I)
+    if legacy_years:
+        years=set(re.findall(r'\b20\d{2}\b',question or ''))
+        def year_label(match):
+            if match['year'] not in years:return match[0]
+            matches.append({'text':match[0],'kind':'request_year'})
+            return ' [tahun permintaan] '
+        narrative=re.sub(r'\b(?:pada|tahun|periode)\s+(?P<year>20\d{2})\b',year_label,narrative,flags=re.I)
+    from app.services.vanna_context import requested_count
+    count=requested_count(question or '') or ((request_spec or {}).get('ranking') or {}).get('count')
+    def rank_label(match):
+        if int(match['count'])!=count:
+            if count is not None:unsupported.append(match[0])
+            return match[0]
+        matches.append({'text':match[0],'kind':'requested_top_n'})
+        return ' [batas ranking permintaan] '
+    narrative=re.sub(r'\btop\s+(?P<count>\d+)\b',rank_label,narrative,flags=re.I)
+    if packages:
+        from app.services.result_shape_guard import _requested_service_intervals
+        intervals=set().union(*_requested_service_intervals(question or ''))
+        pattern=r'\b(?P<km>\d{1,3})(?:(?:[.,]000|000)\s*(?:km|kilometer)\b|\s*k\b(?:\s*(?:km|kilometer)\b)?)'
+        def package_label(match):
+            if re.search(r'\b(?:Rp|IDR)\s*$',narrative[:match.start()],re.I):return match[0]
+            if (not re.search(r'\b(?:km|kilometer)\b',match[0],re.I) and
+                re.match(r'\s*(?:unit|transaksi|kunjungan|faktur|WO|baris|rupiah)\b',narrative[match.end():],re.I)):return match[0]
+            if int(match['km'])*1000 not in intervals:
+                if intervals:unsupported.append(match[0])
+                return match[0]
+            matches.append({'text':match[0],'kind':'service_package'})
+            return ' [paket servis permintaan] '
+        narrative=re.sub(pattern,package_label,narrative,flags=re.I)
+    return narrative,matches,unsupported
 
 
 def remove_supported_filter_codes(narrative,sql):
@@ -606,7 +822,7 @@ def remove_supported_filter_codes(narrative,sql):
         for _,source in scope.selected_sources.values():
             if isinstance(source,Scope):visit(source)
         for child in scope.subquery_scopes+scope.union_scopes:visit(child)
-    try:visit(build_scope(sqlglot.parse_one(sql,read='postgres')))
+    try:visit(build_scope(parse_analysis(sql,read=current_dialect())))
     except Exception:return narrative,[]
     matches=[]
     def replace(match):
@@ -614,18 +830,67 @@ def remove_supported_filter_codes(narrative,sql):
         if (column,value) not in pairs:return match[0]
         matches.append({'text':match[0],'column':column,'value':value})
         return ' [kode filter dari bukti] '
-    pattern=r'(?<![\w.])(?:[A-Za-z_]\w*\.)?(?P<column>[A-Za-z_]\w*)\s*=\s*\x27?(?P<value>\d{1,8})\x27?(?![\w.,])'
+    # Balance quoted codes; punctuation may separate predicates or sentences,
+    # but never consume a prefix of a decimal, identifier or malformed quote.
+    pattern=r'(?<![\w.])(?:[A-Za-z_]\w*\.)?(?P<column>[A-Za-z_]\w*)\s*=\s*(?P<quoted>\x27)?(?P<value>\d{1,8})(?(quoted)\x27)(?![\w\x27]|\.\w|,\d)'
     return re.sub(pattern,replace,narrative or ''),matches
+
+
+def mask_result_entity_labels(narrative,sql,columns,rows,*,column_metadata=None):
+    """Mask exact physical entity identities, separately from calendar claims.
+
+    A result date or a constant projection cannot prove a continuous date span.
+    Use this on the original narrative, before masking individual dates.
+    """
+    from app.services.calendar_evidence import is_calendar_date_text
+    metadata=column_metadata if column_metadata is not None else result_column_metadata(sql,columns)
+    indexes=[i for i,col in enumerate(columns) if metadata.get(col,{}).get('kind')=='dimension'
+             and metadata[col].get('dimension_role') in {'entity_name','entity_key'}
+             and not metadata[col].get('period_unit')]
+    labels={row[i] for row in rows for i in indexes if i<len(row)
+            and isinstance(row[i],str) and len(row[i])>=3 and not is_calendar_date_text(row[i])}
+    for label in sorted(labels,key=len,reverse=True):
+        narrative=re.sub(r'(?<!\w)'+re.escape(label)+r'(?!\w)',' [identitas hasil] ',narrative or '',flags=re.I)
+    return narrative
 
 
 def remove_supported_dates(narrative,sql,columns,rows):
     from app.services.previous_result_context import _explanation_dates
+    from app.services.calendar_evidence import sql_calendar_constraints,DATE_LEFT_BOUNDARY,DATE_RIGHT_BOUNDARY
     supported=_explanation_dates({'sql':sql,'rows':rows})
+    constraints=sql_calendar_constraints(sql)
     names='januari februari maret april mei juni juli agustus september oktober november desember'.split()
     lookup={name:i+1 for i,name in enumerate(names)}
     lookup.update({name[:3]:i+1 for i,name in enumerate(names)})
     lookup.update(ags=8,sept=9)
     matches=[]
+    # Abbreviated dates are labels only when the month has a unique source year
+    # and every referenced day exists in the result or constraining SQL bounds.
+    def replace_short(match):
+        month=lookup[match['month'].casefold()]
+        declared=match.groupdict().get('year')
+        years={int(declared)} if declared else {d.year for d in supported if d.month==month}
+        if len(years)!=1:return match[0]
+        year=next(iter(years));numbers=[int(v) for v in re.findall(r'\d+',match['days'])]
+        is_range=bool(re.search(r'[-\u2013]',match['days']))
+        if is_range:
+            if numbers[0]>numbers[1]:return match[0]
+            numbers=list(range(numbers[0],numbers[1]+1))
+        try:dates=[date(year,month,n) for n in numbers]
+        except ValueError:return match[0]
+        if not dates:return match[0]
+        if is_range and constraints:
+            # Calendar bounds prove the entire requested span, without
+            # enumerating all days as observed transactions. One interval
+            # must cover it; endpoints from different OR arms/columns do not.
+            low,high=dates[0].toordinal(),dates[-1].toordinal()+1
+            if not any(a is not None and b is not None and a<=low and b>=high
+                       for constraint in constraints for a,b in constraint.intervals):return match[0]
+        elif any(d not in supported for d in dates):return match[0]
+        matches.append({'text':match[0],'source_dates':[d.isoformat() for d in dates]})
+        return ' [tanggal dari bukti] '
+    compound=r'(?<![\w./-])(?P<days>\d{1,2}(?:\s*(?:,|dan|&)\s*\d{1,2})+|\d{1,2}\s*[-\u2013]\s*\d{1,2})\s+(?P<month>'+('|'.join(sorted(lookup,key=len,reverse=True)))+r')\b(?:\.?\s+(?P<year>20\d{2})\b)?'
+    checked=re.sub(compound,replace_short,narrative or '',flags=re.I)
     def replace(match):
         try:day=date(int(match['year']),lookup[match['month'].casefold()],int(match['day']))
         except (ValueError,KeyError):return match[0]
@@ -634,7 +899,7 @@ def remove_supported_dates(narrative,sql,columns,rows):
             return ' [tanggal dari bukti] '
         return match[0]
     pattern=r'\b(?P<day>\d{1,2})\s+(?P<month>'+('|'.join(sorted(lookup,key=len,reverse=True)))+r')\.?\s*,?\s+(?P<year>20\d{2})\b'
-    checked=re.sub(pattern,replace,narrative or '',flags=re.I)
+    checked=re.sub(pattern,replace,checked,flags=re.I)
     def replace_numeric(match):
         try:day=date(int(match['year']),int(match['month']),int(match['day']))
         except ValueError:return match[0]
@@ -643,12 +908,14 @@ def remove_supported_dates(narrative,sql,columns,rows):
         return ' [tanggal dari bukti] '
     # A literal upper date can belong to the next year without authorizing
     # a statistical claim for that year. Mask the whole evidenced date only.
-    boundary_left=r'(?<![\w./-])'
-    boundary_right=r'(?![\w./-])'
+    boundary_left=DATE_LEFT_BOUNDARY
+    boundary_right=DATE_RIGHT_BOUNDARY
     checked=re.sub(boundary_left+r'(?P<year>20\d{2})-(?P<month>\d{1,2})-(?P<day>\d{1,2})'+boundary_right,
                    replace_numeric,checked)
     checked=re.sub(boundary_left+r'(?P<day>\d{1,2})(?P<separator>[/-])(?P<month>\d{1,2})(?P=separator)(?P<year>20\d{2})'+boundary_right,
                    replace_numeric,checked)
+    short=r'(?<![\w./-])(?P<days>\d{1,2}(?:\s*(?:,|dan|&)\s*\d{1,2})+|\d{1,2}\s*[-\u2013]\s*\d{1,2}|\d{1,2})\s+(?P<month>'+('|'.join(sorted(lookup,key=len,reverse=True)))+r')\b(?!\.?\s*,?\s*20\d{2}\b)'
+    checked=re.sub(short,replace_short,checked,flags=re.I)
     return checked,matches
 
 

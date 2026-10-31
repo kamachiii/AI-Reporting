@@ -341,7 +341,7 @@ def test_agent_vanna_asli_memilih_tool_percakapan_satu_panggilan_provider(monkey
     assert result["durasi_tahap"]["llm_bypassed_calls"] == 1
 
 
-def test_fanout_tidak_mendapat_tool_percakapan(monkeypatch):
+def test_fanout_gets_only_result_selection_not_social_conversation(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.integrations.openai import OpenAILlmService
 
@@ -359,4 +359,5 @@ def test_fanout_tidak_mendapat_tool_percakapan(monkeypatch):
         ai_config={"api_key": "not-a-real-key", "model": "test"},
         tenant_pool=object(), kb_tool_enabled=False))
     assert result["conversation_kind"] is None
-    assert all(t.name != "respond_to_conversation" for t in requests[0].tools)
+    selector=next(t for t in requests[0].tools if t.name=='respond_to_conversation')
+    assert selector.parameters['properties']['kind']['const']=='data_answer'

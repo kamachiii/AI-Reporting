@@ -112,8 +112,8 @@ def ranking_context(text: str) -> dict:
 
 def project_request_context(parent: dict, tab_id: str, text: str) -> dict:
     """Split the established contract, never reinterpret a domain's periods."""
-    from copy import deepcopy
-    result=deepcopy(parent)
+    from app.services.period_scope import normalize_context_periods,refresh_period_summary
+    result=normalize_context_periods(parent)
     key={'sub_mobil':'penjualan','sub_pembelian':'pembelian','sub_servis':'servis','sub_part':'part'}.get(tab_id)
     result['tab_id']=tab_id
     result['domains']={key:result['domains'][key]} if key in result.get('domains',{}) else domain_specs(text)
@@ -121,21 +121,26 @@ def project_request_context(parent: dict, tab_id: str, text: str) -> dict:
     selection=result.get('result_selection')
     if selection and selection.get('domains') and key not in selection['domains']:
         result['result_selection']=None
-    result['periods']=list(dict.fromkeys(y for d in result['domains'].values() for y in d.get('periods',[])))
-    return result
+    return refresh_period_summary(result)
 
 
 def merge_projected_source_choices(parent: dict, child: dict, tab_id: str) -> None:
-    """A completed domain stream contributes only its declared source choices."""
+    """A domain stream contributes declared source and calendar choices locally."""
     from copy import deepcopy
     key={'sub_mobil':'penjualan','sub_pembelian':'pembelian','sub_servis':'servis','sub_part':'part'}.get(tab_id)
     if not isinstance(child,dict) or key not in parent.get('domains',{}):return
     selected=(child.get('domains') or {}).get(key,{})
-    if selected.get('source_origin')!='vanna_native_tool_declaration':return
     target=parent['domains'][key]
-    for field in ('fact_source','date_source','metric_sources','amount_source','quantity_source',
-                  'value_policies','comparison_values','definition_evidence','source_origin','source_provenance'):
-        if field in selected:target[field]=deepcopy(selected[field])
+    if selected.get('source_origin')=='vanna_native_tool_declaration':
+        for field in ('fact_source','date_source','metric_sources','amount_source','quantity_source',
+                      'value_policies','comparison_values','definition_evidence','source_origin','source_provenance'):
+            if field in selected:target[field]=deepcopy(selected[field])
+    if selected.get('period_origin')=='native_declaration':
+        for field in ('periods','period_kind','all_periods','date_range','date_ranges','period_origin'):
+            if field in selected:target[field]=deepcopy(selected[field])
+            else:target.pop(field,None)
+        from app.services.period_scope import refresh_period_summary
+        refresh_period_summary(parent)
 
 
 def explanation_request_context(question: str, evidence: dict, active: dict | None = None) -> dict:
@@ -182,22 +187,48 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
     Table column snapshots and saved SQL examples are not reused. Tenant notes
     override global notes before this function is called by the application.
     """
+    from app.services.database_source import current_source
+    source=current_source()
+    table_key=lambda value: str(value) if source.exact_tables else str(value).casefold()
+    column_key=lambda value: str(value) if source.exact_columns else str(value).casefold()
+    excluded={table_key(t) for t in (forbidden or [])}
     tables = {t: info for t, info in (schema.get("tables") or {}).items()
-              if t not in (forbidden or [])}
+              if table_key(t) not in excluded}
     known = set(((full_schema or schema).get("tables") or {})) | set(forbidden or [])
     columns = {t: {c["name"] for c in info.get("columns", []) if c.get("name")}
                for t, info in tables.items()}
+    # Resolve curated metadata against the source's actual name rules. Keep
+    # physical names intact and reject ambiguous matches rather than merging
+    # same-named objects. This does not activate source-specific metric hints.
+    aliases={}
+    for table in known:
+        info=((full_schema or schema).get('tables') or {}).get(table) or {}
+        names={table}
+        if info.get('schema') and info.get('name'):
+            names.add(info['schema']+'.'+info['name'])
+            if info.get('catalog'):names.add(info['catalog']+'.'+info['schema']+'.'+info['name'])
+        for name in names:aliases.setdefault(table_key(name),set()).add(table)
+    def physical_table(value):
+        if not isinstance(value,str) or not value:return None
+        matches=aliases.get(table_key(value),set())
+        return next(iter(matches)) if len(matches)==1 else None
+    def physical_column(table,value):
+        if not isinstance(value,str) or not value:return None
+        matches=[c for c in columns.get(table,set()) if column_key(c)==column_key(value)]
+        return matches[0] if len(matches)==1 else None
 
     def safe(text):
         if re.match(r"\s*Table\s+", text, re.I):
             return False  # Table dumps in glossary can be stale, too.
         words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
-        if (words & known) - set(tables):
+        if {table_key(word) for word in words} & ({table_key(t) for t in known}-{table_key(t) for t in tables}):
             return False
-        for table, column in re.findall(r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b", text):
-            if table in known and (table not in columns or column not in columns[table]):
+        for ref in re.findall(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){1,3}\b", text):
+            table,column=ref.rsplit('.',1)
+            physical=physical_table(table)
+            if physical is not None and (physical not in columns or physical_column(physical,column) is None):
                 return False
-            if table not in known and len(table) > 2:
+            if physical is None and len(table) > 2:
                 return False
         return True
 
@@ -253,9 +284,11 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                 "judul": label, "isi": text, "tabel": [table], "sumber": "application_metric_definition"})
     for table,flags in {'untt_penjualan':['batal','retur'],'untt_pembelian':['batal','retur'],
                         'srvt_wo':['batal'],'srvt_faktur':['batal']}.items():
-        available=[flag for flag in flags if flag in columns.get(table,set())]
+        actual_table=physical_table(table)
+        available=[physical_column(actual_table,flag) for flag in flags
+                   if actual_table in tables and physical_column(actual_table,flag) is not None]
         if available:
-            items[0]['isi'] += f' Transaksi valid {table} default mengecualikan '+', '.join(available)+'.'
+            items[0]['isi'] += f' Transaksi valid {actual_table} default mengecualikan '+', '.join(available)+'.'
     items[0]['isi'] += ' Permintaan status lain yang eksplisit tetap diikuti tanpa mengubah definisi neto.'
     if ({'nomor_faktur','jenis','subtotal','kode_mechanic'} <= columns.get('srvt_fakturdetail',set())
             and {'nomor','tanggal','batal'} <= columns.get('srvt_faktur',set())):
@@ -275,13 +308,21 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
         items.append({"id":"definition:service_interval", "jenis":"glosarium", "judul":"Klasifikasi servis berkala kilometer",
             "tabel":["srvt_wodetail","srvt_wo"], "sumber":"application_metric_definition",
             "isi":"Servis 15K/20K/120K/220K adalah klasifikasi nama_tasklist detail WO, bukan rentang odmeter. "
-                  "Hitung COUNT(DISTINCT nomor WO) setelah filter tasklist. Regex PostgreSQL dengan batas angka "
-                  "misalnya nama_tasklist ~* '(^|[[:space:](])20([.]000|000|k)([^0-9]|$)' "
-                  "membedakan 20K dari 120K/220K. Gunakan CASE/FILTER terpisah untuk setiap interval yang dibandingkan, "
+                  "Hitung COUNT(DISTINCT nomor WO) setelah filter tasklist. Gunakan pencocokan native sumber aktif "
+                  "dengan batas angka untuk membedakan 20K dari 120K/220K. Jangan memakai operator regex PostgreSQL pada SQL Server. "
+                  "Gunakan CASE atau agregasi bersyarat native terpisah untuk setiap interval yang dibandingkan, "
                   "bukan pengecualian global yang menghilangkan interval lain yang diminta. "
-                  "Kelas [.] menghindari kesalahan escaping titik di JSON tool. "
-                  "Untuk 'selain/kecuali paket X', gunakan NOT EXISTS detail paket X yang berkorelasi "
-                  "ke nomor WO, bukan NOT LIKE pada satu baris detail karena WO mempunyai banyak detail."})
+                  "LIKE/ILIKE bukan regex: titik biasa tidak perlu di-escape, misalnya LIKE '%15.000 KM%'. "
+                  "Kelas [.] hanya untuk operator regex yang didukung sumber aktif. Pada LIKE/ILIKE "
+                  "PostgreSQL, MySQL, MariaDB dan ClickHouse, [.] mencari literal [.] dan bukan titik. "
+                  "SQL Server mempunyai kelas karakter pada LIKE; tetap gunakan titik biasa untuk titik "
+                  "literal dan operator native SQL Server, bukan ILIKE PostgreSQL. "
+                  "Bedakan klasifikasi nama pekerjaan dari pengecualian tingkat WO: membedakan nama "
+                  "20K dari 120K/220K tidak menghapus WO yang juga mempunyai pekerjaan lain. "
+                  "Jika pengguna meminta WO tanpa pekerjaan paket X, gunakan NOT EXISTS detail paket X "
+                  "yang berkorelasi ke nomor WO, bukan NOT LIKE pada satu baris detail. "
+                  "Bila tingkat pengecualian belum jelas dari pertanyaan dan KB, minta klarifikasi "
+                  "spesifik apakah hanya nama paket atau seluruh WO yang dikecualikan."})
     if {'kode_referensi','jenis','subtotal','qty','nomor_faktur'} <= columns.get('srvt_fakturdetail',set()) and {'nomor','tanggal','batal'} <= columns.get('srvt_faktur',set()):
         items.append({'id':'definition:invoice_parts','jenis':'glosarium','judul':'Identitas dan nilai parts pada faktur servis',
                       'tabel':['srvt_fakturdetail','srvt_faktur']+(['srvm_parts'] if 'srvm_parts' in tables else []),
@@ -305,18 +346,49 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                             'Daftar stok menampilkan identitas item dan saldo; total stok menjumlah saldo pada satu snapshot. '
                             'Jumlah SKU hanya jika itu yang diminta. Periode terakhir tersedia ditentukan dalam scope '
                             'lokasi/cabang lengkap, tidak menjumlahkan saldo antar-periode.'})
-    if {"kode", "nama", "kode_model"} <= columns.get("untm_tipe", set()) and {"kode", "nama"} <= columns.get("untm_model", set()):
-        coverage_hint = ("Untuk rincian seluruh penjualan gunakan LEFT JOIN dari untt_penjualan ke kendaraan, "
-                        "tipe dan model agar transaksi tanpa pemetaan tetap tercakup. Kelompokkan nama kosong "
-                        "sebagai 'Model belum tersedia', bukan menghapus transaksi tersebut. "
-                        "INNER JOIN hanya tepat untuk cakupan yang secara eksplisit memilih pemetaan tersedia."
-                        if {"norangka", "kode_tipe"} <= columns.get("untt_datakendaraan", set())
-                        and "norangka" in columns.get("untt_penjualan", set()) else "")
+    model_table,type_table=physical_table('untm_model'),physical_table('untm_tipe')
+    def has_columns(table,required):
+        return table in tables and all(physical_column(table,col) is not None for col in required)
+    if has_columns(type_table,{'kode','nama','kode_model'}) and has_columns(model_table,{'kode','nama'}):
+        vehicle_table,sales_table=physical_table('untt_datakendaraan'),physical_table('untt_penjualan')
+        order_table=physical_table('untt_pesanankendaraan')
+        candidates=[]
+        model_source_candidates=[]
+        if has_columns(vehicle_table,{'norangka','kode_tipe'}) and has_columns(sales_table,{'norangka'}):
+            model_source_candidates.append({'key':'vehicle','table':vehicle_table,'label':'master stok kendaraan ('+vehicle_table+')'})
+            candidates.append(f"data kendaraan {vehicle_table}, melalui kolom "
+                f"{sales_table}.{physical_column(sales_table,'norangka')} dan "
+                f"{vehicle_table}.{physical_column(vehicle_table,'norangka')}, "
+                f"dengan tipe {vehicle_table}.{physical_column(vehicle_table,'kode_tipe')}")
+        if has_columns(order_table,{'nomor','kode_tipe'}) and has_columns(sales_table,{'nomor_pesanan'}):
+            model_source_candidates.append({'key':'order','table':order_table,'label':'tipe dari pesanan transaksi ('+order_table+')'})
+            candidates.append(f"pesanan transaksi {order_table}, melalui kolom "
+                f"{sales_table}.{physical_column(sales_table,'nomor_pesanan')} dan "
+                f"{order_table}.{physical_column(order_table,'nomor')}, "
+                f"dengan tipe {order_table}.{physical_column(order_table,'kode_tipe')}")
+        coverage_hint = ("Kandidat pemetaan fisik: "+'; '.join(candidates)+'. '
+            "Nama kolom dan kecocokan nilai belum mengesahkan relasi bisnis atau keunikan. "
+            "Ikuti jalur yang ditentukan KB atau pilihan pengguna dalam percakapan. "
+            "Jika sumber tipe/model masih ambigu, ajukan klarifikasi spesifik antara kandidat tersebut; "
+            "jangan otomatis memilih master stok atau pesanan sebagai sumber resmi. "
+            "Periksa kardinalitas sebelum JOIN; jangan memakai MIN/MAX untuk memilih label yang bertentangan. "
+            f"Pada jalur yang telah dipilih, LEFT JOIN dari {sales_table} menjaga penjualan tanpa pemetaan "
+            "tetap tercakup sebagai 'Model belum tersedia'. Jangan menghapus atau menggandakan transaksi. "
+            "INNER JOIN hanya tepat bila pengguna secara eksplisit memilih pemetaan tersedia."
+            if candidates else "")
+        model_name=physical_column(model_table,'nama')
+        model_code=physical_column(model_table,'kode')
+        type_model=physical_column(type_table,'kode_model')
+        type_name=physical_column(type_table,'nama')
         items.append({"id":"definition:vehicle_model", "jenis":"glosarium", "judul":"Model dan tipe kendaraan berbeda",
-            "tabel":["untm_model","untm_tipe"], "sumber":"application_schema_mapping",
-            "isi":"Model mobil menggunakan kode dan nama master untm_model (GROUP BY kode dan nama), "
-                  "dengan relasi untm_tipe.kode_model = untm_model.kode. Tipe/varian menggunakan "
-                  "kode dan nama untm_tipe. Kolom untm_model.model bukan pengganti untm_model.nama. "
+            "tabel":[model_table,type_table], "sumber":"application_schema_mapping",
+            "kb_review":{"category":"candidate_physical_mapping","business_authority_approved":False},
+            "model_source_candidates":model_source_candidates,
+            "isi":f"Model kendaraan menampilkan nama master {model_table}.{model_name} "
+                  f"dan mempertahankan identitas {model_table}.{model_code} (GROUP BY kode dan nama), "
+                  f"dengan relasi {type_table}.{type_model} = {model_table}.{model_code}. Tipe/varian menggunakan "
+                  f"kode dan nama {type_table}.{type_name}. Kode {type_model} bukan nama model; "
+                  f"kolom model bukan pengganti {model_table}.{model_name}. "
                   "Jika yang diminta model jangan mengganti dengan tipe/varian atau kode teknis saja. "
                   + coverage_hint})
     if {"kode", "nama"} <= columns.get("untm_warna", set()) and "kode_warna" in columns.get("untt_datakendaraan", set()):
@@ -343,19 +415,30 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
         items.append({"id": f"schema:{table}", "jenis": "skema", "judul": table,
             "tabel": [table], "sumber": "effective_schema",
             "isi": f"Table {table} columns: {col_text}\n{key_text}"})
+    # Preserve document identity independently of glossary titles/tenant overrides.
+    # Only validated, portable global policies from the merge can be mandatory.
+    for policy in kb.get('_mandatory_policies') or []:
+        items.append({**policy, 'jenis': 'aturan_global', 'judul': policy['policy_key'],
+                      'tabel': [], 'selalu': True})
     for i, entry in enumerate(kb.get("glossary") or []):
+        if entry.get('_policy_key'):
+            continue  # The complete source document is already mandatory above.
         text = str(entry.get("arti") or "")
         if text and safe(text):
-            refs = sorted(set(re.findall(r"[A-Za-z_]\w*", text)) & set(tables))
+            refs = {physical_table(word) for word in re.findall(r"[A-Za-z_]\w*", text)} & set(tables)
+            for ref in re.findall(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){1,3}\b",text):
+                target=physical_table(ref.rsplit('.',1)[0])
+                if target in tables:refs.add(target)
             items.append({"id": f"glossary:{i}", "jenis": "glosarium",
                 "judul": str(entry.get("istilah") or "Definisi"), "isi": text,
-                "tabel": refs, "sumber": entry.get('sumber') or "merged_tenant_global_kb",
+                "tabel": sorted(refs), "sumber": entry.get('sumber') or "merged_tenant_global_kb",
                 **({'kb_review': entry['_kb_review']} if entry.get('_kb_review') else {})})
     for key, text in (kb.get("catatan_kolom") or {}).items():
         if "." not in key:  # Old 'Table ... columns' snapshots are superseded.
             continue
-        table, column = key.split(".", 1)
-        if column in columns.get(table, set()) and safe(str(text)):
+        raw_table, column = key.rsplit(".", 1)
+        table=physical_table(raw_table)
+        if table in tables and physical_column(table,column) is not None and safe(str(text)):
             items.append({"id": f"note:{key}", "jenis": "glosarium", "judul": key,
                 "isi": str(text), "tabel": [table], "sumber": "merged_tenant_global_kb"})
     relations = list(kb.get("relasi_tabel") or [])
@@ -367,7 +450,10 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
     for rel in relations:
         key = tuple(rel.get(k) for k in ("tabel", "kolom", "merujuk_tabel", "merujuk_kolom"))
         a, ac, b, bc = key
-        if key in seen or ac not in columns.get(a, set()) or bc not in columns.get(b, set()):
+        a,b=physical_table(a),physical_table(b)
+        ac,bc=physical_column(a,ac),physical_column(b,bc)
+        key=(a,ac,b,bc)
+        if key in seen or a not in tables or b not in tables or ac is None or bc is None:
             continue
         seen.add(key)
         items.append({"id": f"relation:{len(seen)}", "jenis": "relasi", "judul": f"{a} → {b}",
@@ -385,6 +471,11 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
         "false","true","batal","retur","berdasarkan","sebagai","wajib","dan","atau",
     }
     tokens = {t for t in tokens if not t.isdigit()}
+    # Retrieval is a text search, not SQL name resolution. Match casing here
+    # while returning the exact physical identities and all column metadata.
+    # Two case-sensitive database objects remain two separate returned items.
+    explicit_tables = {str(ref).casefold() for item in items if item['jenis'] == 'skema'
+                       for ref in (item.get('tabel') or [])} & tokens
     domain_tables = set()
     for domain in deteksi_konteks_domain(question):
         domain_tables.update(domain.get("primary_tables") or [])
@@ -398,7 +489,19 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
     for item in items:
         label = set(re.findall(r"[a-z_0-9]+", (item["judul"] + " " + item["isi"]).casefold()))
         score = len({t for t in tokens & label if len(t) >= 3})
-        refs = set(item.get("tabel") or [])
+        refs = {str(ref).casefold() for ref in (item.get("tabel") or [])}
+        if (explicit_tables and refs and not item.get('selalu')
+                and not refs & explicit_tables):
+            # A physical source explicitly selected by the user outranks
+            # generic shared words in unrelated documents (including negation).
+            # Filter before document-to-schema closure, not just schema rows.
+            # Related documents mentioning the selected source remain intact.
+            continue
+        if item['jenis'] == 'skema' and explicit_tables and not refs & explicit_tables:
+            # A named source is stronger evidence than generic words such as
+            # "jasa" in an explicit exclusion. Required relation schemas are
+            # included below; do not expand into every matching column.
+            continue
         if item["jenis"] == "skema" and not refs & (tokens | domain_tables):
             # Generated SQL instructions mention common column names. They
             # must not retrieve every physical table sharing those columns.
@@ -408,16 +511,16 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
             score = 2
         if item.get("selalu") or refs & (tokens | domain_tables) or score >= 2:
             selected.append(item)
-    required = set().union(*(set(i.get("tabel") or []) for i in selected)) if selected else set()
+    required = set().union(*({str(ref).casefold() for ref in (i.get("tabel") or [])} for i in selected)) if selected else set()
     seeds = set(required)
     # One adjacency step from requested sources. A customer FK does not make
     # every operational domain relevant. The tool can look up further tables.
     for item in items:
-        if item["jenis"] == "relasi" and set(item["tabel"]) & seeds:
+        if item["jenis"] == "relasi" and {str(ref).casefold() for ref in item['tabel']} & seeds:
             selected.append(item)
-            required.update(item["tabel"])
+            required.update(str(ref).casefold() for ref in item['tabel'])
     ids = {i["id"] for i in selected}
     # Relations can match the relevance query and the closure; retain once.
     selected = list({i["id"]: i for i in selected}.values())
     return selected + [i for i in items if i["jenis"] == "skema"
-                       and set(i["tabel"]) & required and i["id"] not in ids]
+                       and {str(ref).casefold() for ref in i['tabel']} & required and i["id"] not in ids]

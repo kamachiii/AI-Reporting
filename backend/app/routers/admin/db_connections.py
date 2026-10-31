@@ -5,9 +5,11 @@ Model: kredensial database didaftarkan sekali di sini; cabang
 Satu cabang = satu database; satu database boleh dipakai banyak cabang.
 """
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 import asyncpg
 import logging
+import json
+from app.services.database_source import SourceConfig, engine_catalog
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, encrypt_credential
@@ -17,13 +19,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Database Registry"])
 
 
-class DbConnectionCreate(BaseModel):
+class DbConnectionCreate(SourceConfig):
     name: str
     db_host: str
-    db_port: int = Field(default=5432, ge=1, le=65535)
     db_name: str
     db_username: str
     db_password: str
+
+
+def merge_connection_source(payload,previous):
+    incoming=payload.model_dump()
+    for key in ('db_engine','db_schemas','connection_options'):
+        if key not in payload.model_fields_set and key in previous:incoming[key]=previous[key]
+    if incoming['db_engine']!=previous.get('db_engine','postgresql') and 'db_schemas' not in payload.model_fields_set:
+        incoming['db_schemas']=None
+    if incoming['db_engine'] in {'mysql','mariadb','clickhouse'} and 'db_schemas' not in payload.model_fields_set:
+        incoming['db_schemas']=[incoming['db_name']]
+    return SourceConfig(**incoming)
+
+
+@router.get('/db-engines')
+async def get_db_engines(user: dict = Depends(require_admin_role)):
+    return engine_catalog()
 
 
 @router.get("/db-connections")
@@ -33,7 +50,8 @@ async def get_db_connections(user: dict = Depends(require_admin_role)):
         pool = await get_core_pool()
         rows = await pool.fetch("""
             SELECT dc.id, dc.name, dc.db_host, dc.db_port, dc.db_name,
-                   dc.db_username, dc.is_active,
+                   dc.db_username, dc.is_active, dc.db_engine, dc.db_schemas,
+                   dc.connection_options, dc.source_revision,
                    COUNT(t.branch_code) AS used_by
             FROM db_connections dc
             LEFT JOIN tenants t ON t.db_connection_id = dc.id
@@ -50,6 +68,7 @@ async def get_db_connections(user: dict = Depends(require_admin_role)):
                 "db_username": r["db_username"],
                 "is_active": r["is_active"],
                 "used_by": int(r["used_by"]),
+                **{key:r[key] for key in ('db_engine','db_schemas','connection_options','source_revision')},
             } for r in rows
         ]
     except Exception as e:
@@ -67,11 +86,12 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
         pool = await get_core_pool()
         encrypted = encrypt_credential(payload.db_password)
         new_id = await pool.fetchval("""
-            INSERT INTO db_connections (name, db_host, db_port, db_name, db_username, db_password)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO db_connections (name, db_host, db_port, db_name, db_username, db_password,db_engine,db_schemas,connection_options)
+            VALUES ($1, $2, $3, $4, $5, $6,$7,$8::jsonb,$9::jsonb)
             RETURNING id
         """, payload.name.strip(), payload.db_host, payload.db_port,
-            payload.db_name, payload.db_username, encrypted)
+            payload.db_name, payload.db_username, encrypted,payload.db_engine,
+            json.dumps(payload.db_schemas),payload.connection_options.model_dump_json())
         return {"message": f"Database '{payload.name}' berhasil didaftarkan", "id": new_id}
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail=f"Nama database '{payload.name}' sudah digunakan")
@@ -86,27 +106,26 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
     """Update entri registry. Password kosong = tidak diubah."""
     try:
         pool = await get_core_pool()
-        existing = await pool.fetchrow("SELECT id FROM db_connections WHERE id = $1", conn_id)
-        if not existing:
-            raise HTTPException(status_code=404, detail="Database tidak ditemukan")
-        if payload.db_password and payload.db_password.strip():
-            encrypted = encrypt_credential(payload.db_password)
-            await pool.execute("""
-                UPDATE db_connections
-                SET name=$1, db_host=$2, db_port=$3, db_name=$4, db_username=$5, db_password=$6
-                WHERE id=$7
-            """, payload.name.strip(), payload.db_host, payload.db_port,
-                payload.db_name, payload.db_username, encrypted, conn_id)
-        else:
-            await pool.execute("""
-                UPDATE db_connections
-                SET name=$1, db_host=$2, db_port=$3, db_name=$4, db_username=$5
-                WHERE id=$6
-            """, payload.name.strip(), payload.db_host, payload.db_port,
-                payload.db_name, payload.db_username, conn_id)
+        if not payload.name.strip():raise HTTPException(400,detail='Nama database wajib diisi')
+        async with pool.acquire() as connection:
+            async with connection.transaction():
+                existing=await connection.fetchrow('SELECT * FROM db_connections WHERE id=$1 FOR UPDATE',conn_id)
+                if not existing:raise HTTPException(status_code=404,detail="Database tidak ditemukan")
+                previous=dict(existing)
+                source=merge_connection_source(payload,previous)
+                encrypted=encrypt_credential(payload.db_password) if payload.db_password.strip() else previous.get('db_password')
+                changed=any(getattr(payload,k)!=previous.get(k) for k in ('db_host','db_name','db_username')) or bool(payload.db_password.strip())
+                changed=changed or any(source.model_dump().get(k)!=SourceConfig(**previous).model_dump().get(k) for k in ('db_engine','db_port','db_schemas','connection_options'))
+                await connection.execute("""UPDATE db_connections SET name=$1,db_host=$2,db_port=$3,db_name=$4,db_username=$5,
+                    db_password=$6,db_engine=$7,db_schemas=$8::jsonb,connection_options=$9::jsonb,
+                    source_revision=source_revision+$10 WHERE id=$11""",payload.name.strip(),payload.db_host,source.db_port,
+                    payload.db_name,payload.db_username,encrypted,source.db_engine,json.dumps(source.db_schemas),
+                    source.connection_options.model_dump_json(),int(changed),conn_id)
         return {"message": "Database berhasil diperbarui"}
     except HTTPException:
         raise
+    except ValidationError:
+        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.')
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail=f"Nama database '{payload.name}' sudah digunakan")
     except Exception as e:
@@ -141,23 +160,9 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
 @audit_admin("db-connection-test", target="conn_id")
 async def test_db_connection(conn_id: int, user: dict = Depends(require_admin_role)):
     """Tes koneksi nyata ke database yang terdaftar (dekripsi password)."""
-    from app.core.security import decrypt_credential
-    import asyncpg as _asyncpg
-    try:
-        pool = await get_core_pool()
-        row = await pool.fetchrow(
-            "SELECT db_host, db_port, db_name, db_username, db_password FROM db_connections WHERE id = $1",
-            conn_id)
-        if not row:
-            raise HTTPException(status_code=404, detail="Database tidak ditemukan")
-        password = decrypt_credential(row["db_password"])
-        conn = await _asyncpg.connect(
-            host=row["db_host"], port=row["db_port"], database=row["db_name"],
-            user=row["db_username"], password=password, timeout=5.0)
-        await conn.close()
-        return {"status": "connected", "message": "Koneksi berhasil"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Test connection failed for db_connection {conn_id}: {e}")
-        return {"status": "disconnected", "message": f"Gagal koneksi: {str(e)}"}
+    from app.services.source_probe import probe_source,current_schema_loaded
+    pool=await get_core_pool()
+    row=await pool.fetchrow("SELECT * FROM db_connections WHERE id=$1",conn_id)
+    if not row:raise HTTPException(status_code=404,detail="Database tidak ditemukan")
+    snapshots=await pool.fetchval("SELECT jsonb_agg(schema_config_json) FROM tenants WHERE db_connection_id=$1",conn_id)
+    return await probe_source(row,schema_loaded=current_schema_loaded(row,snapshots))

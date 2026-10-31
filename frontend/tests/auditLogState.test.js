@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {auditScope,auditParams,auditListKey,auditChange,auditStatus,auditUsage,auditMetadata,auditTrace,auditAppliedCount,auditFilterChips,auditRawJson} from '../src/utils/auditLog.js';
+import {diagnoseAuditError} from '../src/utils/auditDiagnosis.js';
+
+test('URL restores scope and detail independently; old Dashboard date links stay valid',()=>{
+  const scope=auditScope(new URLSearchParams('company_code=C&branch_codes=A&branch_codes=B&date_from=2024-02-28&date_to=2024-02-29&log_id=17&page=2'));
+  assert.equal(scope.period,'custom'); assert.equal(scope.log_id,'17'); assert.equal(scope.page,2);
+  assert.deepEqual(scope.branch_codes,['A','B']);
+  assert.equal(auditParams(scope).get('period'),null);
+  assert.equal(auditListKey(scope),auditListKey({...scope,log_id:'99'}));
+  assert.notEqual(auditListKey(scope),auditListKey({...scope,providers:['Bynara']}));
+  assert.equal(auditScope(new URLSearchParams('page=-3&log_id=abc')).page,1);
+  assert.equal(auditScope(new URLSearchParams('log_id=abc')).log_id,'');
+});
+
+test('multiple advanced choices survive URL parsing and serialization',()=>{
+  const scope=auditScope(new URLSearchParams('result_status=success&result_status=partial&category=data_query&category=admin&provider=Groq&provider=OpenAI&status=failed&status=legacy'));
+  assert.deepEqual(scope.result_statuses,['success','partial']);
+  assert.deepEqual(scope.categories,['data_query','admin']);
+  assert.deepEqual(scope.providers,['Groq','OpenAI']);
+  assert.deepEqual(scope.statuses,['failed','legacy']);
+  const roundTrip=auditScope(auditParams(scope));
+  assert.deepEqual(roundTrip.result_statuses,scope.result_statuses);
+  assert.deepEqual(roundTrip.categories,scope.categories);
+  assert.deepEqual(roundTrip.providers,scope.providers);
+  assert.deepEqual(roundTrip.statuses,scope.statuses);
+  assert.equal(auditAppliedCount(scope),8);
+});
+
+test('filter chips remove only their own selected value',()=>{
+  const scope=auditScope(new URLSearchParams('result_status=partial&result_status=error&category=admin&category=data_query&provider=Groq&provider=OpenAI'));
+  const chip=auditFilterChips(scope).find(item=>item.key==='category:admin');
+  assert.deepEqual(chip.clear.categories,['data_query']);
+  assert.deepEqual(chip.clear.result_statuses,undefined);
+  assert.equal(auditFilterChips(scope).length,6);
+});
+
+test('filter changes reset page and detail; selecting detail preserves filters and page',()=>{
+  const old=auditScope(new URLSearchParams('period=custom&date_from=2024-01-01&date_to=2024-02-29&branch_codes=A&page=4&log_id=3'));
+  const next=auditChange(old,{period:'today'});
+  assert.equal(next.page,1); assert.equal(next.date_from,''); assert.equal(next.date_to,''); assert.equal(next.log_id,'');
+  assert.deepEqual(next.branch_codes,['A']);
+  const detail=auditChange(old,{log_id:'5'});
+  assert.equal(detail.page,4); assert.equal(detail.date_from,old.date_from);
+  assert.deepEqual(old.branch_codes,['A']);
+});
+
+test('canonical states keep partial evidence above success and retain legacy failures',()=>{
+  assert.equal(auditStatus({status:'success',ai_json_filter:'{"failure":{"code":"partial_result"}}'}),'partial');
+  assert.equal(auditStatus({status:'failed'}),'error');
+  assert.equal(auditStatus({status:'legacy'}),'other');
+  assert.equal(auditStatus({status:'success',result_status:'partial'}),'partial');
+  assert.deepEqual(auditMetadata('bad json'),{});
+});
+
+test('usage must be linked audit evidence; cache absent is unknown not zero',()=>{
+  assert.equal(auditUsage({}),null);
+  const value=auditUsage({timing:{llm_prompt_tokens:10,llm_completion_tokens:2,llm_total_tokens:12,llm_calls:1}});
+  assert.equal(value.input,10); assert.equal(value.cached,null); assert.equal(value.total,12); assert.deepEqual(value.costs,[]);
+  assert.equal(auditUsage({timing:{llm_prompt_tokens:10,llm_completion_tokens:2,llm_total_tokens:99}}).total,null);
+  assert.equal(auditUsage({timing:{llm_prompt_tokens:10,llm_completion_tokens:2,llm_total_tokens:12,llm_cached_tokens:20}}).cached,null);
+  assert.equal(auditUsage({timing:{llm_prompt_tokens:10,llm_completion_tokens:2,llm_total_tokens:12,llm_cached_tokens:0}}).cached,0);
+  const badCosts=auditUsage({usage:{cost_kind:'manual_estimate',cost_complete:true,costs:[{currency:'USD',estimated_cost:'bad'}]}});
+  assert.deepEqual(badCosts.costs,[]);assert.equal(badCosts.costComplete,false);
+});
+
+test('raw trace stays available; transformed view changes only duration fields',()=>{
+  const raw={sql:'SELECT 1',total_ms:1000,trace:{sql_ms:2500},counts:2};
+  assert.deepEqual(auditTrace(raw),{sql:'SELECT 1',total_durasi:'1 detik',trace:{sql_durasi:'2,5 detik'},counts:2});
+  assert.equal(raw.total_ms,1000);
+  assert.equal(auditRawJson('broken legacy JSON'),'broken legacy JSON');
+  assert.deepEqual(JSON.parse(auditRawJson(raw)),raw);
+});
+
+test('only active advanced filters count; legacy status is not silently dropped',()=>{
+  const old=auditScope(new URLSearchParams('status=failed&provider=Bynara&category=data_query'));
+  assert.equal(auditAppliedCount(old),3);
+  assert.equal(auditParams(old).get('status'),'failed');
+  assert.deepEqual(auditParams(auditChange(old,{result_statuses:['partial'],statuses:[]})).getAll('status'),[]);
+});
+
+test('initial zero counters without provider usage are not actual zero tokens',()=>{
+  const missing=auditUsage({stage_timing:{llm_calls:2,llm_prompt_tokens:0,llm_completion_tokens:0,llm_total_tokens:0}});
+  assert.equal(missing.total,null); assert.equal(missing.input,null);assert.equal(missing.cached,null);
+  const partial=auditUsage({stage_timing:{token_usage_available:true,llm_calls:2,llm_prompt_tokens:10,llm_completion_tokens:2,llm_total_tokens:12,llm_per_call_usage:[{prompt_tokens:10,completion_tokens:2,total_tokens:12,cached_tokens:0}]}});
+  assert.equal(partial.complete,false);assert.equal(partial.cacheUnknown,1);
+  const zero=auditUsage({stage_timing:{token_usage_available:true,llm_calls:1,llm_prompt_tokens:0,llm_completion_tokens:0,llm_total_tokens:0,llm_per_call_usage:[{prompt_tokens:0,completion_tokens:0,total_tokens:0,cached_tokens:0}]}});
+  assert.equal(zero.total,0);assert.equal(zero.cached,0);assert.equal(zero.complete,true);
+});
+
+test('detail diagnosis reads nested structured failure and partial status without generic text',()=>{
+  const nested={status:'error',ai_json_filter:{trace:{failure:{code:'provider_failure',safe_reason:'Provider tidak merespons.',stage:'provider'}}}};
+  assert.equal(diagnoseAuditError(null,nested).recommendation,'Provider tidak merespons.');
+  const partial={status:'partial',ai_json_filter:{mode:'vanna_sdk_fanout'}};
+  assert.equal(diagnoseAuditError(null,partial).type,'Hasil Fanout Parsial');
+  assert.equal(diagnoseAuditError(null,{status:'success'}),null);
+});

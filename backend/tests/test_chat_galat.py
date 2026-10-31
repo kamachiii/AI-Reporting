@@ -137,3 +137,18 @@ def test_galat_verifier_422_pesan_humanized(client_user):
     p_default = _pesan_verifier_humanis("bentuk", "Multi-statement tidak diizinkan")
     assert p_default
     assert "Multi-statement" not in p_default
+
+
+def test_failure_payload_preserves_admin_verifier_details_only_for_admin():
+    from app.routers.chat import _failure_payload, _galat_verifier_422
+
+    error=SqlGuardError('verifier menolak (gate profil): RegexpLike')
+    admin={'role':'admin'}
+    user={'role':'user'}
+    admin_detail=_galat_verifier_422(error,admin).detail
+    user_detail=_galat_verifier_422(error,user).detail
+
+    admin_payload=_failure_payload(error,admin_detail,admin)['detail']
+    user_payload=_failure_payload(error,user_detail,user)['detail']
+    assert admin_payload['debug_detail']=={'gate':'profil','reason':'RegexpLike'}
+    assert 'debug_detail' not in user_payload

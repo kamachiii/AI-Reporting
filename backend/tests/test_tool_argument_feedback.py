@@ -1,6 +1,21 @@
 from pydantic import ValidationError
 from app.services.vanna_request_state import ContextualRunSqlArgs
 from app.services.vanna_engine import _muat_agent_vanna_sdk
+import json
+import pytest
+
+
+def test_json_encoded_interpretation_retains_exact_metadata_and_sql():
+    metadata={'action':'refine','domain':'penjualan','periods':['2024'],'dimensions':['bulan']}
+    raw={'sql':'SELECT n FROM sales','request_interpretation':json.dumps(metadata)}
+    parsed=ContextualRunSqlArgs.model_validate(raw)
+    assert parsed.sql==raw['sql']
+    assert parsed.request_interpretation.model_dump(exclude_unset=True)==metadata
+
+
+@pytest.mark.parametrize('value',['not JSON','[]','null','{"periods":"2024"}','{"sql_retry":true}'])
+def test_encoded_metadata_still_rejects_invalid_types_and_unknown_fields(value):
+    with pytest.raises(ValidationError):ContextualRunSqlArgs.model_validate({'sql':'SELECT 1','request_interpretation':value})
 
 def error_for(args):
     try:ContextualRunSqlArgs.model_validate(args)

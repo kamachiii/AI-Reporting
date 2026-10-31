@@ -79,7 +79,14 @@ def test_native_vanna_does_not_force_result_blockers_when_off(monkeypatch,tool_n
         ai_config={'api_key':'fake','model':'test'},allow_conversation=True,
         intent_question='mekanik terbaik berdasarkan jumlah kunjungan 2024',answer_checks_enabled=False,
         previous_result=previous,current_question='kok bisa nol?'))
-    assert result['status']=='OK' and result['jumlah_sql_dieksekusi']==1
+    assert result['jumlah_sql_dieksekusi']==1
+    if tool_name=='run_sql':assert result['status']=='OK'
+    else:
+        # A diagnosis ran successfully with semantic checks OFF, but a raw
+        # diagnosis table is not the requested main answer or an explanation.
+        assert result['status']=='ERROR: Answer result not selected'
+        assert result['sql_final'] is None
+        assert result['failure']['stage']=='answer_selection'
     assert result['answer_checks_enabled'] is False and result['verifier_aktif'] is True
     assert result['jumlah_ditolak_verifier']==0 and len(calls)==2
     security.assert_awaited_once()

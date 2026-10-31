@@ -12,7 +12,7 @@ Rollback files are not executed by the runner. Review each rollback before relyi
 
 ## Current migration sequence
 
-The current main files are 001–015 and 017–022. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames.
+The current main files are 001–015 and 017–024. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; their presence here does not mean they have been applied to a database.
 
 | Migration | Purpose |
 | --- | --- |
@@ -36,6 +36,8 @@ The current main files are 001–015 and 017–022. There is no 016 file in this
 | 020 | Chat templates and usage |
 | 021 | Template period/cache support |
 | 022 | Database engine support |
+| 023 | Tenant daily USD quota |
+| 024 | Tenant AI quota windows and subscription state |
 
 ## Historical migration-record discrepancy
 

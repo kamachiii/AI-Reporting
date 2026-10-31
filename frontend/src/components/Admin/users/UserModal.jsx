@@ -1,9 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export default function UserModal({ isOpen, onClose, onSave, user, branches, isSaving }) {
   const isEditMode = !!user;
+  const idPrefix = useId();
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const usernameRef = useRef(null);
+  const emailRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const returnFocus = document.activeElement;
+    const initialFocus = isEditMode ? emailRef.current : usernameRef.current;
+    (initialFocus || closeButtonRef.current)?.focus({ preventScroll: true });
+    return () => {
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    };
+  }, [isOpen, isEditMode]);
+
+  const trapDialogTab = (event) => {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(dialogRef.current?.querySelectorAll(
+      'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    ) || []).filter(element => element.getClientRects().length > 0);
+    if (!focusable.length) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const [prevUser, setPrevUser] = useState(user);
   const [form, setForm] = useState(() => ({
@@ -73,27 +108,34 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
       onClick={(e) => { if (e.target === e.currentTarget && !isSaving) onClose(); }}
     >
       <motion.div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${idPrefix}-title`}
+        onKeyDown={trapDialogTab}
         initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', damping: 20, stiffness: 300 }}
         className="bg-white rounded-xl p-6 max-w-lg w-full shadow-xl border border-hairline relative max-h-[90vh] overflow-y-auto"
       >
-        <button aria-label="Tutup" onClick={onClose} disabled={isSaving} className="absolute right-4 top-4 text-muted hover:text-ink disabled:opacity-50">
-          <X size={20} />
+        <button ref={closeButtonRef} type="button" aria-label="Tutup" title="Tutup" onClick={onClose} disabled={isSaving} className="absolute right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
+          <X size={20} aria-hidden="true" />
         </button>
-        <h3 className="font-serif text-lg text-ink mb-4">
+        <h3 id={`${idPrefix}-title`} className="font-serif text-lg text-ink mb-4 pr-12">
           {isEditMode ? `Edit User - ${user.username}` : 'Tambah User Baru'}
         </h3>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Username */}
           <div>
-            <label className="block text-sm font-medium text-ink mb-1">Username</label>
+            <label htmlFor={`${idPrefix}-username`} className="block text-sm font-medium text-ink mb-1">Username</label>
             <input
-              type="text" value={form.username}
+              ref={usernameRef}
+              id={`${idPrefix}-username`}
+              type="text" value={form.username} autoComplete="username"
               onChange={(e) => setForm({ ...form, username: e.target.value })}
               disabled={isEditMode}
               required minLength={3}
-              className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 disabled:bg-surface-soft disabled:text-muted"
+              className="min-h-11 w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:bg-surface-soft disabled:text-muted"
               placeholder="cth: budi_jkt"
             />
             {isEditMode && <p className="text-xs text-muted mt-1">Username tidak dapat diubah.</p>}
@@ -101,42 +143,48 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
 
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-ink mb-1">Email <span className="text-muted font-normal">(opsional)</span></label>
+            <label htmlFor={`${idPrefix}-email`} className="block text-sm font-medium text-ink mb-1">Email <span className="text-muted font-normal">(opsional)</span></label>
             <input
-              type="email" value={form.email}
+              ref={emailRef}
+              id={`${idPrefix}-email`}
+              type="email" value={form.email} autoComplete="email"
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30"
+              className="min-h-11 w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40"
               placeholder="nama@perusahaan.com"
             />
           </div>
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-ink mb-1">
+            <label htmlFor={`${idPrefix}-password`} className="block text-sm font-medium text-ink mb-1">
               Password {isEditMode && <span className="text-muted font-normal">(kosongkan jika tidak diubah)</span>}
             </label>
             <div className="relative">
               <input
-                type={showPass ? 'text' : 'password'} value={form.password}
+                id={`${idPrefix}-password`}
+                type={showPass ? 'text' : 'password'} value={form.password} autoComplete="new-password"
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 required={!isEditMode} minLength={8}
-                className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 pr-10"
+                className="min-h-11 w-full px-3 py-2 border border-hairline rounded-md bg-canvas pr-12 focus-visible:ring-2 focus-visible:ring-primary/40"
                 placeholder="••••••••"
               />
               <button type="button" onClick={() => setShowPass(!showPass)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
-                {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                aria-label={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                title={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                {showPass ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </div>
           </div>
 
           {/* Role (Fase C: user legacy + admin + 7 role bisnis) */}
           <div>
-            <label className="block text-sm font-medium text-ink mb-2">Role</label>
+            <label htmlFor={`${idPrefix}-role`} className="block text-sm font-medium text-ink mb-2">Role</label>
             <select
+              id={`${idPrefix}-role`}
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value })}
-              className="w-full h-9 px-2.5 rounded-md bg-white border border-hairline text-ink text-sm focus:outline-none focus:border-primary"
+              className="min-h-11 w-full px-2.5 rounded-md bg-white border border-hairline text-ink text-sm focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               {[
                 ['user', 'User (akses penuh tenant)'],
@@ -168,17 +216,17 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
                 Belum ada cabang. Buat cabang dulu di menu "Perusahaan & Cabang".
               </p>
             ) : (
-              <div className="grid grid-cols-2 gap-2 border border-hairline rounded-md p-3 max-h-36 overflow-y-auto">
+              <div className="grid grid-cols-1 gap-1 border border-hairline rounded-md p-2 max-h-48 overflow-y-auto sm:grid-cols-2">
                 {branches.map((b) => (
-                  <label key={b.code} className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                  <label key={b.code} className="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-2 text-sm cursor-pointer select-none hover:bg-surface-soft focus-within:ring-2 focus-within:ring-primary/40">
                     <input
                       type="checkbox"
                       checked={form.branch_codes.includes(b.code)}
                       onChange={() => toggleBranch(b.code)}
-                      className="accent-[var(--color-primary)]"
+                      className="h-4 w-4 shrink-0 accent-primary"
                     />
-                    <span className="text-body">{b.code}</span>
-                    <span className="text-muted text-xs truncate">{b.name}</span>
+                    <span className="shrink-0 text-body">{b.code}</span>
+                    <span className="min-w-0 truncate text-muted text-xs">{b.name}</span>
                   </label>
                 ))}
               </div>
@@ -187,16 +235,16 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, isS
           )}
 
           {confirmError && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-md text-error text-sm">{confirmError}</div>
+            <div role="alert" aria-live="polite" className="p-3 bg-red-50 border border-red-200 rounded-md text-error text-sm">{confirmError}</div>
           )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-hairline mt-2">
             <button type="button" onClick={onClose} disabled={isSaving}
-              className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft disabled:opacity-50">
+              className="min-h-11 px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
               Batal
             </button>
             <button type="submit" disabled={isSaving || (form.role !== 'admin' && branches.length === 0)}
-              className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-60">
+              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
               {isSaving && <Loader2 size={14} className="animate-spin" />}
               {isEditMode ? 'Simpan Perubahan' : 'Buat User'}
             </button>

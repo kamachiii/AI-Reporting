@@ -1,3 +1,4 @@
+import SortableHeader from '../common/SortableHeader';
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Zap, Layers, Shield } from 'lucide-react';
@@ -37,8 +38,10 @@ export default function TenantConnectionsTable({
     if (!debouncedSearch) return tenants;
     const q = debouncedSearch.toLowerCase();
     return tenants.filter(t =>
-      t.branch_code.toLowerCase().includes(q) ||
-      (t.db_name_label || '').toLowerCase().includes(q));
+      (t.branch_code || '').toLowerCase().includes(q) ||
+      (t.db_name_label || '').toLowerCase().includes(q) ||
+      (t.db_host || '').toLowerCase().includes(q) ||
+      String(t.db_port || '').includes(q));
   }, [tenants, debouncedSearch]);
 
   const sortedConns = useMemo(() => {
@@ -77,23 +80,23 @@ export default function TenantConnectionsTable({
 
   return (
     <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
-      <div className="overflow-auto max-h-[420px]">
-        <table className="w-full text-left">
-          <thead className="bg-surface-soft text-sm text-muted sticky top-0 z-10">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-205 text-left">
+          <thead className="bg-surface-soft text-sm text-muted">
             <tr>
-              <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branch_code')}>
+              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branch_code')} columnKey="branch_code" sortConfig={sortConfig}>
                 Cabang <SortIcon columnKey="branch_code" sortConfig={sortConfig} />
-              </th>
-              <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_name_label')}>
+              </SortableHeader>
+              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_name_label')} columnKey="db_name_label" sortConfig={sortConfig}>
                 Database <SortIcon columnKey="db_name_label" sortConfig={sortConfig} />
-              </th>
-              <th className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_host')}>
+              </SortableHeader>
+              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_host')} columnKey="db_host" sortConfig={sortConfig}>
                 Lokasi <SortIcon columnKey="db_host" sortConfig={sortConfig} />
-              </th>
-              <th className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')}>
+              </SortableHeader>
+              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
                 Status <SortIcon columnKey="status" sortConfig={sortConfig} />
-              </th>
-              <th className="p-3 w-0 text-center">Aksi</th>
+              </SortableHeader>
+              <th className="p-3 w-[310px] text-center">Mode & aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
@@ -115,12 +118,14 @@ export default function TenantConnectionsTable({
                     }
                     return st.status === 'connected' ? (
                       <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium">
-                        <CheckCircle size={13} /> Connected
+                        <CheckCircle size={13} /> Terhubung
+                      </span>
+                    ) : st.status === 'disconnected' ? (
+                      <span className="inline-flex items-center gap-1.5 text-error text-xs font-medium">
+                        <XCircle size={13} /> Terputus
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 text-error text-xs font-medium">
-                        <XCircle size={13} /> Disconnected
-                      </span>
+                      <span className="text-muted text-xs">Belum diketahui</span>
                     );
                   })()}
                 </td>
@@ -131,7 +136,7 @@ export default function TenantConnectionsTable({
                       const curMode = t.chat_mode || (t.chat_tier2 ? 'tier2' : 'vanna');
                       return (
                         <div className="relative inline-flex items-center mr-2">
-                          <span className="absolute left-2 pointer-events-none text-muted">
+                          <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-muted">
                             {curMode === 'vanna' ? (
                               <Zap size={11} />
                             ) : curMode === 'tier2' ? (
@@ -146,7 +151,7 @@ export default function TenantConnectionsTable({
                             disabled={tier2Busy === t.branch_code}
                             aria-label={`Mode AI ${t.branch_code}`}
                             title="Pilih Mode Eksekusi AI untuk cabang ini"
-                            className="text-xs py-1 pl-6 pr-2 rounded-md border border-hairline bg-canvas text-ink font-medium focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary/40 hover:border-hairline-strong cursor-pointer transition-colors"
+                            className="min-h-11 rounded-md border border-hairline bg-canvas py-2 pl-7 pr-2 text-xs font-medium text-ink transition-colors hover:border-hairline-strong focus-visible:ring-2 focus-visible:ring-primary/40"
                           >
                             <option value="vanna">Mode Vanna</option>
                             <option value="tier2">Tier 2 (Kompleks)</option>
@@ -160,12 +165,12 @@ export default function TenantConnectionsTable({
                     })()}
                     <button onClick={() => onRefreshSchema(t)} disabled={introspecting === t.branch_code}
                       title="Perbarui Skema" aria-label={`Perbarui skema ${t.branch_code}`}
-                      className="p-1.5 text-muted hover:text-primary hover:bg-surface-soft rounded-md disabled:opacity-50">
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
                       {introspecting === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
                     </button>
                     <button onClick={() => onDisconnect(t)} disabled={processingKey === t.branch_code}
                       title="Putuskan" aria-label={`Putuskan ${t.branch_code}`}
-                      className="p-1.5 text-muted hover:text-error hover:bg-error/5 rounded-md disabled:opacity-50">
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
                       {processingKey === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                     </button>
                   </div>

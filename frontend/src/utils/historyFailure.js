@@ -7,6 +7,7 @@ export function historyFailureMessage(parsed, id, createdAt) {
     question: typeof parsed.question === 'string' ? parsed.question : '',
     errorKind: parsed.failure?.code || (parsed.error_kind === 'provider' ? 'provider' : 'general'),
     failure: parsed.failure || null,
+    ...(parsed.usage && typeof parsed.usage === 'object' && !Array.isArray(parsed.usage) ? { usage: parsed.usage } : {}),
     mode:'vanna',
   };
 }

@@ -16,7 +16,10 @@ export default function useAdminShortcuts({ onEscape, isBusy = false, searchInpu
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
-        if (isBusy) return; // jangan tutup saat proses async berjalan
+        // Native dialogs own Escape, including unsaved and in-flight guards.
+        // A disabled submit can leave focus on body, so do not depend on the
+        // event target being inside the dialog.
+        if (isBusy || e.defaultPrevented || document.querySelector('dialog[open]')) return;
         onEscape?.();
       } else if (e.key === '/' && searchInputId) {
         const tag = document.activeElement?.tagName;

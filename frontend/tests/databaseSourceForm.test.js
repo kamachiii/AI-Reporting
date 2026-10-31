@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { databaseForm, databasePayload, changeDatabaseEngine, changeDatabaseTls, databaseFormErrors } from '../src/utils/databaseSourceForm.js';
+
+test('engine defaults and native port change without overwriting custom port', () => {
+  const first=databaseForm();
+  const changed=changeDatabaseEngine(first,'sqlserver');
+  assert.equal(changed.db_port,'1433');
+  assert.equal(changed.schemas,'dbo');
+  assert.equal(changeDatabaseEngine({...first,db_port:'15432'},'mysql').db_port,'15432');
+});
+
+test('legacy PostgreSQL edit retains options and password is never restored', () => {
+  const form=databaseForm({db_name:'dms',db_password:'encrypted',db_port:5432});
+  const payload=databasePayload(form,1);
+  assert.equal(form.db_password,'');
+  assert.equal(payload.db_engine,'postgresql');
+  assert.equal(payload.connection_options,undefined);
+  assert.deepEqual(payload.db_schemas,['public']);
+});
+
+test('MySQL database is the schema and metadata remains structured', () => {
+  const form={...changeDatabaseEngine(databaseForm(),'mysql'),db_name:'dealer'};
+  const payload=databasePayload(form);
+  assert.deepEqual(payload.db_schemas,['dealer']);
+  assert.equal(payload.connection_options.tls_mode,'verify');
+  const edit=databaseForm({...payload,db_schemas:JSON.stringify(payload.db_schemas),connection_options:JSON.stringify(payload.connection_options)});
+  assert.equal(edit.schemas,'dealer');
+});
+
+test('ClickHouse uses HTTP/TLS ports, preserves custom ports and selected database', () => {
+  const form={...changeDatabaseEngine(databaseForm(),'clickhouse'),db_name:'fixture'};
+  assert.equal(form.db_port,'8443');
+  assert.equal(changeDatabaseTls(form,'disable').db_port,'8123');
+  assert.equal(changeDatabaseTls({...form,db_port:'18123'},'disable').db_port,'18123');
+  assert.deepEqual(databasePayload(form).db_schemas,['fixture']);
+});
+
+test('connection step checks identity and endpoint without requiring credentials early', () => {
+  const blank=databaseForm();
+  const errors=databaseFormErrors(blank,{step:0});
+  assert.ok(errors.name && errors.db_host && errors.db_name);
+  assert.equal(errors.db_password,undefined);
+  assert.deepEqual(databaseFormErrors({...blank,name:'DMS',db_host:'localhost',db_name:'dealer'},{step:0}),{});
+});
+
+test('port must be an integer in range and custom ports survive engine changes', () => {
+  const valid={...databaseForm(),name:'DMS',db_host:'localhost',db_name:'dealer'};
+  for(const port of ['','0','65536','12.5','NaN'])assert.ok(databaseFormErrors({...valid,db_port:port},{step:0}).db_port);
+  assert.equal(databaseFormErrors({...valid,db_port:'18123'},{step:0}).db_port,undefined);
+});
+
+test('new source requires password while editing retains the stored credential', () => {
+  const form={...databaseForm(),name:'DMS',db_host:'localhost',db_name:'dealer',db_username:'reader'};
+  assert.ok(databaseFormErrors(form,{step:1}).db_password);
+  assert.deepEqual(databaseFormErrors(form,{step:1,isEdit:true}),{});
+  assert.ok(databaseFormErrors({...form,db_username:'   '},{step:1,isEdit:true}).db_username);
+});
+
+test('all five engine defaults create the same payload after changing UI steps', () => {
+  for(const engine of ['postgresql','mysql','mariadb','sqlserver','clickhouse']){
+    const form={...changeDatabaseEngine(databaseForm(),engine),name:'DMS',db_host:'localhost',db_name:'dealer',db_username:'reader',db_password:'synthetic'};
+    assert.deepEqual(databaseFormErrors(form,{step:1}),{});
+    assert.equal(databasePayload(form).db_engine,engine);
+    assert.equal(databasePayload(form).db_password,'synthetic');
+  }
+});
+
+test('leaving ClickHouse HTTP uses the next engine default instead of retaining 8123', () => {
+  const http=changeDatabaseTls(changeDatabaseEngine(databaseForm(),'clickhouse'),'disable');
+  assert.equal(changeDatabaseEngine(http,'sqlserver').db_port,'1433');
+  assert.equal(changeDatabaseEngine({...http,db_port:'18123'},'sqlserver').db_port,'18123');
+});

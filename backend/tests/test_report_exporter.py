@@ -6,13 +6,24 @@ from decimal import Decimal
 from app.services.report_exporter import generate_excel_report, _parse_numeric, _is_currency_column, _sel_teks_aman
 
 
+def test_excel_retains_high_precision_numbers_as_exact_text():
+    values=['1234567890123456.78901234','9007199254740993']
+    content=generate_excel_report('Presisi database','FIX_SS',rows=[values],columns=['nominal','big_number'])
+    sheet=openpyxl.load_workbook(io.BytesIO(content)).active
+    assert sheet['A6'].value==values[0] and sheet['A6'].data_type=='s'
+    assert sheet['B6'].value==values[1] and sheet['B6'].data_type=='s'
+    assert _parse_numeric(Decimal(values[0]))==(False,None)
+
+
 @pytest.mark.parametrize('columns', [['year','model','quantity','amount'],['model','quantity','year','amount']])
 def test_excel_does_not_connect_models_with_repeated_periods(columns):
     data=[dict(year=2024,model='A',quantity=5,amount=100),dict(year=2025,model='A',quantity=3,amount=80),dict(year=2024,model='OTHER',quantity=2,amount=40)]
     ws=openpyxl.load_workbook(io.BytesIO(generate_excel_report('pembelian','TST_01',rows=data,columns=columns))).active
     assert not ws._charts
     assert any('Grafik otomatis' in str(row[0]) for row in ws.values)
-    assert list(ws.values)[5:8]==[tuple(r[c] for c in columns) for r in data]
+    actual = list(ws.values)[5:8]
+    assert [r[:len(columns)] for r in actual]==[tuple(r[c] for c in columns) for r in data]
+    assert all(value is None for row in actual for value in row[len(columns):])
 
 
 def test_excel_does_not_combine_money_and_quantity_in_one_axis():
@@ -350,148 +361,76 @@ def test_endpoint_export_excel_multi_tab(monkeypatch):
     app.dependency_overrides.clear()
 
 
+def _owned_export_client(monkeypatch, answer):
+    import json
+    from unittest.mock import AsyncMock
+    from fastapi.testclient import TestClient
+    import app.routers.chat as chat_router
+    from app.main import app
+    from app.core.security import require_user_role
+
+    class Core:
+        async def fetchrow(self, sql, *args):
+            assert args == (answer['query_id'], 99, 'TST_01')
+            return {'generated_sql': answer.get('sql'), 'ai_json_filter': {},
+                    'prompt_text': answer['question']}
+
+        async def fetch(self, sql, *args):
+            assert 'JOIN conversations' in sql and args[:2] == (99, 'TST_01')
+            return [{'id': 7, 'conversation_id': 1, 'content': json.dumps(answer)}]
+
+    monkeypatch.setattr(chat_router, 'get_core_pool', AsyncMock(return_value=Core()))
+    executor = AsyncMock(side_effect=AssertionError('Export must not execute tenant SQL'))
+    monkeypatch.setattr(chat_router, '_eksekusi_sql_ekspor', executor)
+    app.dependency_overrides[require_user_role] = lambda: {
+        'user_id': 99, 'username': 'tester01', 'role': 'user', 'allowed_branches': ['TST_01']}
+    return TestClient(app), executor
+
+
 def test_endpoint_export_excel_with_sql(monkeypatch):
-    import app.routers.chat as chat_router
-    from fastapi.testclient import TestClient
     from app.main import app
-    from app.core.security import require_user_role
-
-    client = TestClient(app)
-    app.dependency_overrides[require_user_role] = lambda: {
-        "user_id": 99,
-        "username": "tester01",
-        "role": "user",
-        "allowed_branches": ["TST_01"]
-    }
-
-    class MockCorePool:
-        async def fetchrow(self, sql, *args):
-            # SQL ekspor DIAMBIL DARI audit_logs (bukan body request).
-            return {"generated_sql": "SELECT id, nama FROM untm_tipe LIMIT 500",
-                    "ai_json_filter": None}
-
-    async def _mock_pool():
-        return MockCorePool()
-
-    async def _mock_konteks(core_pool, branch_code, user):
-        return object(), {"tables": {}}, []
-
-    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
-        return [{"id": 1, "nama": "Mobil A"}], ["id", "nama"]
-
-    monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
-    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
-    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
-
-    payload = {
-        "branch_code": "TST_01",
-        "question": "daftar mobil",
-        "sql": "SELECT id, nama FROM untm_tipe LIMIT 500"
-    }
-    resp = client.post("/chat/export-excel", json=payload)
-    assert resp.status_code == 200
-    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
-    ws = wb.active
-    assert ws["A6"].value == 1.0
-    assert ws["B6"].value == "Mobil A"
-
-    app.dependency_overrides.clear()
+    answer = {'query_id': 41, 'question': 'daftar mobil',
+              'sql': 'SELECT id, nama FROM untm_tipe LIMIT 500',
+              'columns': ['id', 'nama'], 'rows': [[1, 'Mobil A']]}
+    client, executor = _owned_export_client(monkeypatch, answer)
+    try:
+        resp = client.post('/chat/export-excel', json={
+            'branch_code': 'TST_01', 'query_id': 41, 'sql': answer['sql'],
+            'columns': ['id', 'nama'], 'rows': [[999, 'BROWSER']]})
+        assert resp.status_code == 200, resp.text
+        ws = openpyxl.load_workbook(io.BytesIO(resp.content)).active
+        assert ws['A6'].value == 1 and ws['B6'].value == 'Mobil A'
+        executor.assert_not_awaited()
+    finally:
+        app.dependency_overrides.clear()
 
 
-def test_endpoint_export_excel_multi_tab_failsoft(monkeypatch):
-    """Verifikasi fail-soft multi-tab: jika salah satu tab gagal eksekusi SQL,
-    tab tersebut fallback ke payload rows sementara tab lain tetap streamed.
-    """
-    import app.routers.chat as chat_router
-    from fastapi.testclient import TestClient
+def test_endpoint_export_excel_multi_tab_snapshot_never_failsoft_to_client(monkeypatch):
     from app.main import app
-    from app.core.security import require_user_role
-
-    client = TestClient(app)
-    app.dependency_overrides[require_user_role] = lambda: {
-        "user_id": 99,
-        "username": "tester01",
-        "role": "user",
-        "allowed_branches": ["TST_01"]
-    }
-
-    class MockCorePool:
-        async def fetchrow(self, sql, *args):
-            # SQL tiap tab diambil dari audit_logs.ai_json_filter.tabs_sql —
-            # BUKAN dari body request (CRITICAL-1).
-            return {
-                "generated_sql": "SELECT bulan, omzet FROM untt_penjualan",
-                "ai_json_filter": {"tabs_sql": {
-                    "Unit Kendaraan": "SELECT bulan, omzet FROM untt_penjualan",
-                    "Jasa Servis Bengkel": "SELECT nomor FROM srvt_wo",
-                    "Suku Cadang & Sparepart": "SELECT part, stok FROM srvt_stockparts",
-                }},
-            }
-
-    async def _mock_pool():
-        return MockCorePool()
-
-    async def _mock_konteks(core_pool, branch_code, user):
-        return object(), {"tables": {}}, []
-
-    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
-        if "srvt_wo" in sql:
-            # Simulasi tab servis gagal (syntax error / timeout)
-            raise RuntimeError("Database connection timeout on servis query")
-        if "untt_penjualan" in sql:
-            return [{"bulan": "Jan", "omzet": 500000000}], ["bulan", "omzet"]
-        if "srvt_stockparts" in sql:
-            return [{"part": "Filter Oli", "stok": 45}], ["part", "stok"]
-        return [{"col": "val"}], ["col"]
-
-    monkeypatch.setattr(chat_router, "get_core_pool", _mock_pool)
-    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
-    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
-
-    payload = {
-        "branch_code": "TST_01",
-        "question": "Laporan Kinerja 3S Dealer 2025",
-        "tabs": [
-            {
-                "tab_name": "Unit Kendaraan",
-                "sql": "SELECT bulan, omzet FROM untt_penjualan",
-                "columns": ["bulan", "omzet"],
-                "rows": [{"bulan": "Jan (Preview)", "omzet": 100}]
-            },
-            {
-                "tab_name": "Jasa Servis Bengkel",
-                "sql": "SELECT nomor FROM srvt_wo",
-                "columns": ["nomor", "biaya"],
-                "rows": [{"nomor": "WO-FALLBACK-001", "biaya": 250000}]
-            },
-            {
-                "tab_name": "Suku Cadang & Sparepart",
-                "sql": "SELECT part, stok FROM srvt_stockparts",
-                "columns": ["part", "stok"],
-                "rows": [{"part": "Preview Part", "stok": 1}]
-            }
-        ]
-    }
-    resp = client.post("/chat/export-excel", json=payload)
-    assert resp.status_code == 200
-    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
-    assert "Unit Kendaraan" in wb.sheetnames
-    assert "Jasa Servis Bengkel" in wb.sheetnames
-    assert "Suku Cadang & Sparepart" in wb.sheetnames
-
-    # Sheet 1 (Penjualan): hasil streamed SQL
-    ws_penjualan = wb["Unit Kendaraan"]
-    assert ws_penjualan["B6"].value == 500000000.0
-
-    # Sheet 2 (Servis): fallback ke rows preview karena query SQL gagal
-    ws_servis = wb["Jasa Servis Bengkel"]
-    assert ws_servis["A6"].value == "WO-FALLBACK-001"
-
-    # Sheet 3 (Suku Cadang): hasil streamed SQL
-    ws_sparepart = wb["Suku Cadang & Sparepart"]
-    assert ws_sparepart["A6"].value == "Filter Oli"
-
-    app.dependency_overrides.clear()
+    tabs = [
+        {'id': 'sales', 'title': 'Unit Kendaraan', 'sql': 'SELECT bulan, omzet FROM untt_penjualan',
+         'columns': ['bulan', 'omzet'], 'rows': [['Jan', 500000000]]},
+        {'id': 'service', 'title': 'Jasa Servis Bengkel', 'sql': 'SELECT nomor FROM srvt_wo',
+         'columns': ['nomor'], 'rows': []},
+        {'id': 'parts', 'title': 'Suku Cadang & Sparepart', 'sql': 'SELECT part, stok FROM srvt_stockparts',
+         'columns': ['part', 'stok'], 'rows': [['Filter Oli', 45]]},
+    ]
+    answer = {'query_id': 42, 'question': 'Laporan Kinerja 3S Dealer 2025',
+              'sql': tabs[0]['sql'], 'is_multi_tab': True, 'tabs': tabs}
+    client, executor = _owned_export_client(monkeypatch, answer)
+    try:
+        resp = client.post('/chat/export-excel', json={'branch_code': 'TST_01', 'query_id': 42,
+            'tabs': [{'id': t['id'], 'rows': [['WO-FALLBACK-001', 250000]],
+                      'columns': ['nomor', 'biaya']} for t in tabs]})
+        assert resp.status_code == 200, resp.text
+        wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+        assert wb.sheetnames == [t['title'] for t in tabs]
+        assert wb.worksheets[0]['B6'].value == 500000000
+        assert wb.worksheets[1]['A6'].value is None
+        assert wb.worksheets[2]['A6'].value == 'Filter Oli'
+        executor.assert_not_awaited()
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_validasi_readonly_ast_vanna_rejects_cte_mutations():
@@ -517,56 +456,17 @@ def test_validasi_readonly_ast_vanna_rejects_cte_mutations():
 
 
 def test_endpoint_export_excel_with_query_id_resolution(monkeypatch):
-    """Verifikasi resolusi query_id dari audit_logs tanpa tebak-tebakan LIMIT 1."""
-    import app.routers.chat as chat_router
-    from fastapi.testclient import TestClient
+    """Exact owned ID resolves persisted data; hidden SQL is not a new query."""
     from app.main import app
-    from app.core.security import require_user_role
-
-    client = TestClient(app)
-    app.dependency_overrides[require_user_role] = lambda: {
-        "user_id": 99,
-        "username": "tester01",
-        "role": "user",
-        "allowed_branches": ["TST_01"]
-    }
-
-    class MockCorePool:
-        async def fetchrow(self, sql, *args):
-            # Assert bahwa query mencocokkan id spesifik dan user_id
-            if "WHERE id = $1 AND user_id = $2" in sql and args[0] == 42:
-                return {
-                    "generated_sql": "SELECT id, tipe FROM untm_tipe WHERE id = 42",
-                    "ai_json_filter": None
-                }
-            return None
-
-    async def _mock_core_pool():
-        return MockCorePool()
-
-    async def _mock_konteks(core_pool, branch_code, user):
-        return object(), {"tables": {}}, []
-
-    executed_queries = []
-
-    async def _mock_eksekusi(pool, sql, sc=None, kb_forbidden=None, max_rows=500):
-        executed_queries.append(sql)
-        return [{"id": 42, "tipe": "Avanza G"}], ["id", "tipe"]
-
-    monkeypatch.setattr(chat_router, "get_core_pool", _mock_core_pool)
-    monkeypatch.setattr(chat_router, "_konteks_ekspor", _mock_konteks)
-    monkeypatch.setattr(chat_router, "_eksekusi_sql_ekspor", _mock_eksekusi)
-
-    payload = {
-        "branch_code": "TST_01",
-        "question": "mobil 42",
-        "query_id": 42,
-        "sql": "-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]"
-    }
-    resp = client.post("/chat/export-excel", json=payload)
-    assert resp.status_code == 200
-    assert len(executed_queries) == 1
-    assert "WHERE id = 42" in executed_queries[0]
-
-    app.dependency_overrides.clear()
-
+    answer = {'query_id': 42, 'question': 'mobil 42',
+              'sql': 'SELECT id, tipe FROM untm_tipe WHERE id = 42',
+              'columns': ['id', 'tipe'], 'rows': [[42, 'Avanza G']]}
+    client, executor = _owned_export_client(monkeypatch, answer)
+    try:
+        resp = client.post('/chat/export-excel', json={'branch_code': 'TST_01', 'query_id': 42,
+            'sql': '-- [Protected Enterprise SQL Query: Eksekusi Terverifikasi]'})
+        assert resp.status_code == 200, resp.text
+        assert openpyxl.load_workbook(io.BytesIO(resp.content)).active['A6'].value == 42
+        executor.assert_not_awaited()
+    finally:
+        app.dependency_overrides.clear()

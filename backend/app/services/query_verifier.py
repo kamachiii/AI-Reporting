@@ -24,9 +24,11 @@ import json
 import logging
 import time
 import math
-from app.services.query_failure import failure,from_postgres
+from app.services.query_failure import failure,from_tenant_exception
 
 from app.services.sql_guard import MAX_EXPORT_LIMIT, verify_sql
+from app.services.database_source import current_source, schema_dialect
+from app.services.sql_parameters import offline_parameter_sql, _petakan_sql_eksekusi
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +42,14 @@ _GATE_EXPLAIN = "explain"
 
 def _tolak_explain(reason: str, *, code='preflight_unavailable', identity=None, **detail) -> dict:
     return {"ok": False, "gate": _GATE_EXPLAIN, "reason": reason, "detail": detail,
-            'failure':identity or failure(code,'preflight','postgresql',sql_executed=False,
+            'failure':identity or failure(code,'preflight',current_source().db_engine,sql_executed=False,
                 admin_detail={'reason':reason,**detail})}
 
 
+@schema_dialect
 async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
                        kb_forbidden=None, budget: dict | None = None,
-                       max_rows: int = 500) -> dict:
+                       max_rows: int = 500, *, params=None) -> dict:
     """Jalankan gerbang #1–#4 (offline) lalu #5 (EXPLAIN pre-flight).
 
     Args:
@@ -71,7 +74,8 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
 
     # --- Gerbang #1–#4: offline, tidak menyentuh DB ---
     mulai_offline = time.perf_counter()
-    verdict = verify_sql(sql, schema_config, kb_forbidden=kb_forbidden,
+    offline_sql = offline_parameter_sql(sql) if params else sql
+    verdict = verify_sql(offline_sql, schema_config, kb_forbidden=kb_forbidden,
                          budget=budget, max_rows=max_rows)
     offline_ms = round((time.perf_counter() - mulai_offline) * 1000, 1)
     if not verdict["ok"]:
@@ -80,6 +84,9 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         }
         return verdict
     final_sql = verdict["detail"]["final_sql"]
+    # Restore only binds and the verified cap. The same AST proof is required
+    # by execution, so parameters cannot alter columns, operators, or scope.
+    preflight_sql = _petakan_sql_eksekusi(sql, final_sql, params)
 
     # --- Gerbang #5: EXPLAIN pre-flight pada koneksi tenant ---
     mulai_acquire = time.perf_counter()
@@ -87,18 +94,24 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         conn = await tenant_conn_factory()
     except Exception as error:
         return _tolak_explain('Koneksi pemeriksaan awal tidak tersedia.',
-            identity=from_postgres(error,stage='preflight',sql_executed=False),
+            identity=from_tenant_exception(error,stage='preflight',sql_executed=False),
+            final_sql=final_sql,
             timing_ms={'offline':offline_ms,'connection_acquire':round((time.perf_counter()-mulai_acquire)*1000,1),'explain':0.0})
     acquire_ms = round((time.perf_counter() - mulai_acquire) * 1000, 1)
     mulai_explain = time.perf_counter()
     try:
-        rows = await conn.fetch(f"EXPLAIN (FORMAT JSON) {final_sql}")
+        from app.services.database_adapters import AdapterConnection
+        native_plan = (await conn.explain_checked(preflight_sql, params) if params else await conn.explain_checked(preflight_sql)) if isinstance(conn,AdapterConnection) else None
+        rows = None if native_plan is not None else await conn.fetch(f"EXPLAIN (FORMAT JSON) {preflight_sql}", *(params or []))
     except Exception as e:  # fail-closed: kegagalan apa pun = tolak
         explain_ms = round((time.perf_counter() - mulai_explain) * 1000, 1)
         logger.info("verifier: EXPLAIN gagal: %s sqlstate=%s",type(e).__name__,getattr(e,'sqlstate',None))
         ditolak = _tolak_explain(
             f"EXPLAIN gagal: {type(e).__name__}",
-            identity=from_postgres(e,stage='preflight',sql_executed=False),final_sql=final_sql)
+            identity=from_tenant_exception(e,stage='preflight',sql_executed=False),final_sql=final_sql)
+        requirement=(getattr(e,'failure_info',{}).get('admin_detail') or {}).get('required_qualification')
+        if requirement:
+            ditolak['reason']='Nama tabel SQL Server harus menyertakan skema '+str(requirement)+'; skema bawaan akun berbeda'
         ditolak["detail"]["timing_ms"] = {
             "offline": offline_ms, "connection_acquire": acquire_ms,
             "explain": explain_ms,
@@ -107,7 +120,10 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
     explain_ms = round((time.perf_counter() - mulai_explain) * 1000, 1)
 
     try:
-        cost, rows_est = _baca_explain(rows)
+        if native_plan is not None:
+            cost,rows_est=native_plan['total_cost'],native_plan['plan_rows']
+        else:
+            cost, rows_est = _baca_explain(rows)
     except Exception as e:
         logger.info("verifier: output EXPLAIN tak terbaca: %s", e)
         ditolak = _tolak_explain(f"output EXPLAIN tidak terbaca: {e}",
@@ -118,7 +134,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         }
         return ditolak
 
-    if cost > EXPLAIN_MAX_COST:
+    if native_plan is None and cost > EXPLAIN_MAX_COST:
         ditolak = _tolak_explain(
             f"estimasi cost {cost:.0f} melebihi budget {EXPLAIN_MAX_COST:.0f}",
             code='query_cost_exceeded',final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est},limit=EXPLAIN_MAX_COST)
@@ -127,7 +143,7 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
             "explain": explain_ms,
         }
         return ditolak
-    if rows_est > EXPLAIN_MAX_ROWS:
+    if rows_est is not None and rows_est > EXPLAIN_MAX_ROWS:
         ditolak = _tolak_explain(
             f"estimasi baris {rows_est} melebihi budget {EXPLAIN_MAX_ROWS}",
             code='query_rows_estimate_exceeded',final_sql=final_sql, explain={"total_cost": cost, "plan_rows": rows_est},limit=EXPLAIN_MAX_ROWS)
@@ -137,8 +153,9 @@ async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
         }
         return ditolak
 
-    logger.debug("verifier: lolos gerbang #5 (cost=%.0f rows=%d)", cost, rows_est)
+    logger.debug("verifier: lolos gerbang #5 (cost=%s rows=%s)", cost, rows_est)
     verdict["detail"]["explain"] = {"total_cost": cost, "plan_rows": rows_est}
+    verdict['detail']['database_engine']=current_source().db_engine
     verdict["detail"]["timing_ms"] = {
         "offline": offline_ms, "connection_acquire": acquire_ms,
         "explain": explain_ms,

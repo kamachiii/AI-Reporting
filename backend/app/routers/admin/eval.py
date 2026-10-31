@@ -279,10 +279,27 @@ async def run_eval(branch_code: str, batas: int | None = Query(default=None,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
+        from app.services.ai_entitlements import check_ai_entitlement, AIEntitlementError
+        try:
+            await check_ai_entitlement(pool, branch_code)
+        except AIEntitlementError as error:
+            from app.services.query_failure import public_failure
+            safe = public_failure(error.failure_info)
+            if safe is None:
+                logger.error("eval router: unsupported entitlement failure identity")
+                raise HTTPException(
+                    status_code=500, detail="Internal server error")
+            raise HTTPException(status_code=403, detail={
+                'message': safe['safe_reason'], 'failure': safe})
         username = (user or {}).get("username") or "admin"
-        hasil = await jalankan_eval(
-            pool, branch_code, username, batas=batas,
-            tenant_pool_manager=get_tenant_pool_manager())
+        from app.services.ai_usage import UsageSession, usage_context
+        usage_token = usage_context.set(UsageSession(pool, user, branch_code))
+        try:
+            hasil = await jalankan_eval(
+                pool, branch_code, username, batas=batas,
+                tenant_pool_manager=get_tenant_pool_manager())
+        finally:
+            usage_context.reset(usage_token)
         hasil["dijalankan_oleh"] = username
         ringkas = await simpan_metrik(pool, branch_code, hasil)
         run_terakhir = await ambil_run_terakhir(pool, tenant["tenant_id"])
@@ -301,6 +318,21 @@ async def run_eval(branch_code: str, batas: int | None = Query(default=None,
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
+        from app.services.chat_pipeline import KuotaTokenHabis
+        if isinstance(e, KuotaTokenHabis):
+            from app.services.query_failure import from_exception, http_status, public_failure
+            identity = from_exception(e)
+            safe = public_failure(identity)
+            if safe is None:
+                logger.error("eval router: unsupported quota failure identity")
+                raise HTTPException(
+                    status_code=500, detail="Internal server error")
+            status = http_status(safe, 429)
+            if pool is not None:
+                await _audit(pool, user, branch_code, "run", "error",
+                             pesan=identity.get("code", "quota_rejected"))
+            raise HTTPException(status_code=status, detail={
+                "message": safe["safe_reason"], "failure": safe})
         logger.error(f"Error running eval {branch_code}: {e}")
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",

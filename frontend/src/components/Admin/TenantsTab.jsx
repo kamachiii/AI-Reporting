@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Plus, Search, X, RefreshCw } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
@@ -10,6 +10,17 @@ import TenantConnectionsTable from './tenants/TenantConnectionsTable';
 import { api } from '../../services/api';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
+import useResource from '../../hooks/useResource';
+import { requireList, connectionStatuses } from '../../utils/resourceStore';
+import ResourceError from './common/ResourceError';
+
+const EMPTY = [];
+async function loadRegistry(signal) {
+  const [connections, tenants, branches] = await Promise.all([
+    api.getDbConnections(signal), api.getTenants(signal), api.getBranches(signal),
+  ]);
+  return { connections: requireList(connections), tenants: requireList(tenants), branches: requireList(branches) };
+}
 
 const REFRESH_MS = 45000;
 
@@ -26,14 +37,11 @@ export default function TenantsTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
 
-  // data registry
-  const [connections, setConnections] = useState([]);
-  // data tenant (relasi)
-  const [tenants, setTenants] = useState([]);
-  // daftar cabang (untuk picker hubungkan: hanya yang belum terhubung)
-  const [branches, setBranches] = useState([]);
-
-  const [loading, setLoading] = useState(true);
+  const { data, loading, error, reload: fetchData, updateData } = useResource(loadRegistry);
+  const connections = data?.connections || EMPTY;
+  const tenants = data?.tenants || EMPTY;
+  const branches = data?.branches || EMPTY;
+  const setTenants = update => updateData(previous => previous ? { ...previous, tenants: update(previous.tenants) } : previous);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState(null);
   const [processingKey, setProcessingKey] = useState(null);
@@ -42,17 +50,22 @@ export default function TenantsTab() {
   const [confirmState, setConfirmState] = useState(null);
 
   // status koneksi NYATA milik DATABASE (registry): { "<id>": {status, message} }
-  const [dbStatus, setDbStatus] = useState({});
-  const [statusLoading, setStatusLoading] = useState(false);
+  const loadStatuses = useCallback(async signal => connections.length ? api.testAllDbConnections(signal) : {}, [connections]);
+  const health = useResource(loadStatuses);
+  const dbStatus = useMemo(() => connectionStatuses(connections, health.data, health.loading), [connections, health.data, health.loading]);
+  const statusLoading = health.loading;
+  const fetchStatuses = health.reload;
 
   // modal
   const [showConnModal, setShowConnModal] = useState(false);      // hubungkan cabang
   const [showDbModal, setShowDbModal] = useState(false);          // daftarkan/edit database
   const [editingDb, setEditingDb] = useState(null);
+  const dbModalOpener = useRef(null);
 
   // pagination
   const [dbPage, setDbPage] = useState(1);
   const [connPage, setConnPage] = useState(1);
+
 
   useAdminShortcuts({
     onEscape: () => {
@@ -64,51 +77,16 @@ export default function TenantsTab() {
     searchInputId: 'tenant-search',
   });
 
-  const fetchStatuses = async () => {
-    // SATU request batch untuk semua database (backend paralel, timeout 4s)
-    if (!connections.length) return;
-    setStatusLoading(true);
-    try {
-      const result = await api.testAllDbConnections();
-      setDbStatus(result || {});
-    } catch {
-      // diam: biarkan status lama bertahan
-    } finally {
-      setStatusLoading(false);
-    }
-  };
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [conns, tns, brs] = await Promise.all([
-        api.getDbConnections(), api.getTenants(), api.getBranches(),
-      ]);
-      setConnections(conns || []);
-      setTenants(tns || []);
-      setBranches(brs || []);
-      // status awal semua 'checking' sampai batch selesai
-      const initial = {};
-      (conns || []).forEach(c => { initial[String(c.id)] = { status: 'checking', message: '' }; });
-      setDbStatus(initial);
-      api.testAllDbConnections().then(r => setDbStatus(r || {})).catch(() => {});
-    } catch {
-      notify.error('Gagal memuat data database');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchData(); }, []);
-
   const handleTestRegistry = async (conn) => {
     setTestingId(conn.id);
     try {
       const result = await api.testDbConnection(conn.id);
+      health.updateData(previous => ({ ...previous, [String(conn.id)]: result }));
       result.status === 'connected'
         ? notify.success(`Koneksi "${conn.name}" berhasil!`)
         : notify.error(`Gagal: ${result.message || ''}`);
     } catch {
+      health.updateData(previous => ({ ...previous, [String(conn.id)]: { status: 'unknown' } }));
       notify.error('Gagal menguji koneksi');
     } finally {
       setTestingId(null);
@@ -130,7 +108,10 @@ export default function TenantsTab() {
       setEditingDb(null);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menyimpan database');
+      const detail=e.response?.data?.detail;
+      const message=typeof detail==='string' ? detail : 'Gagal menyimpan database. Periksa konfigurasi koneksi.';
+      notify.error(message);
+      return {error:message};
     } finally {
       setSaving(false);
     }
@@ -253,64 +234,69 @@ export default function TenantsTab() {
       if (document.visibilityState === 'visible') fetchStatuses();
     }, REFRESH_MS);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connections.length]);
+  }, [fetchStatuses]);
 
   const openConnectModal = () => setShowConnModal(true);
 
-  if (loading) return <SkeletonTable rows={5} columns={4} />;
+  if (loading && !data) return <SkeletonTable rows={5} columns={4} />;
+  if (error && !data) return <ResourceError title="Gagal memuat database & tenant" onRetry={fetchData} busy={loading} />;
 
   return (
-    <div className="space-y-6">
-      {/* Toolbar: search kiri - switch tengah-kanan - aksi kanan */}
-      <div className="flex items-center gap-4 flex-wrap">
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} />
-          <input
-            id="tenant-search"
-            type="text"
-            placeholder="Cari nama, host, atau cabang...  ( / )"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 border border-hairline rounded-md bg-canvas text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
-          {searchTerm && (
-            <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
-              <X size={14} />
-            </button>
-          )}
+    <div className="space-y-5">
+      {error && <ResourceError title="Gagal memuat database & tenant" stale onRetry={fetchData} busy={loading} />}
+      {health.error && <ResourceError title="Status koneksi belum dapat diperbarui" description="Status terakhir yang tersedia tetap ditampilkan. Database tanpa hasil pemeriksaan ditandai belum diketahui." onRetry={fetchStatuses} busy={statusLoading} />}
+
+      <section className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h3 className="font-serif text-lg text-ink">Sumber data cabang</h3>
+          <p className="mt-1 max-w-2xl text-sm text-muted">Daftarkan koneksi database, lalu petakan koneksi itu ke cabang yang menggunakannya.</p>
         </div>
-
-        <div className="ml-auto flex items-center gap-3 flex-wrap">
-          <button onClick={fetchStatuses} disabled={statusLoading}
-            title="Refresh status koneksi" aria-label="Refresh status koneksi"
-            className="p-2 border border-hairline rounded-md text-muted hover:text-primary hover:border-primary/30 disabled:opacity-50">
-            <RefreshCw size={14} className={statusLoading ? 'animate-spin' : ''} />
+        <div role="group" aria-label="Jenis pengelolaan" className="flex w-full border-b border-hairline sm:w-auto">
+          <button type="button" aria-pressed={activeTab === 'database'} onClick={() => setActiveTab('database')} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'database' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+            Database <span className="ml-1 text-xs tabular-nums">{connections.length}</span>
           </button>
-          <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
-            <button onClick={() => setActiveTab('database')}
-              className={`px-4 py-1.5 text-xs font-medium rounded transition-colors ${activeTab === 'database' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
-              Database
-            </button>
-            <button onClick={() => setActiveTab('koneksi')}
-              className={`px-4 py-1.5 text-xs font-medium rounded transition-colors ${activeTab === 'koneksi' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
-              Koneksi
-            </button>
-          </div>
+          <button type="button" aria-pressed={activeTab === 'koneksi'} onClick={() => setActiveTab('koneksi')} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'koneksi' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+            Pemetaan cabang <span className="ml-1 text-xs tabular-nums">{tenants.length}</span>
+          </button>
+        </div>
+      </section>
 
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <label className="block w-full min-w-0 sm:max-w-sm">
+          <span className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'database' ? 'database' : 'cabang atau database'}</span>
+          <span className="relative block">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
+            <input
+              id="tenant-search"
+              type="search"
+              aria-label="Cari nama, host, atau cabang"
+              placeholder={activeTab === 'database' ? 'Nama, host, database, atau engine' : 'Kode cabang, database, atau host'}
+              value={searchTerm}
+              onChange={(e) => { setSearchTerm(e.target.value); setDbPage(1); setConnPage(1); }}
+              className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
+            />
+            {searchTerm && (
+              <button type="button" onClick={() => { setSearchTerm(''); setDbPage(1); setConnPage(1); }} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                <X size={16} />
+              </button>
+            )}
+          </span>
+        </label>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={fetchStatuses} disabled={statusLoading} title="Perbarui status koneksi" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline px-3 py-2 text-sm font-medium text-body hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-wait disabled:opacity-60">
+            <RefreshCw size={15} aria-hidden="true" className={statusLoading ? 'animate-spin' : ''} />
+            <span>{statusLoading ? 'Memeriksa…' : 'Perbarui status'}</span>
+          </button>
           {activeTab === 'database' ? (
-            <button onClick={() => { setEditingDb(null); setShowDbModal(true); }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-primary text-white rounded-md text-xs hover:bg-primary-active whitespace-nowrap cursor-pointer">
-              <Plus size={14} /> Daftarkan Database
+            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+              <Plus size={16} aria-hidden="true" /> Daftarkan Database
             </button>
           ) : (
-            <button onClick={openConnectModal}
-              className="flex items-center gap-2 px-3 py-1.5 bg-primary text-white rounded-md text-xs hover:bg-primary-active whitespace-nowrap cursor-pointer">
-              <Plus size={14} /> Hubungkan
+            <button onClick={openConnectModal} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+              <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
             </button>
           )}
-
         </div>
       </div>
 
@@ -326,7 +312,7 @@ export default function TenantsTab() {
           testingId={testingId}
           processingKey={processingKey}
           onTest={handleTestRegistry}
-          onEdit={(c) => { setEditingDb(c); setShowDbModal(true); }}
+          onEdit={(c, trigger) => { dbModalOpener.current = trigger; setEditingDb(c); setShowDbModal(true); }}
           onDelete={handleDeleteDb}
         />
       )}
@@ -364,6 +350,7 @@ export default function TenantsTab() {
         <DbConnectionModal
           key={editingDb?.id || 'new'}
           isOpen
+          returnFocusRef={dbModalOpener}
           onClose={() => { setShowDbModal(false); setEditingDb(null); }}
           onSave={handleSaveDb}
           editing={editingDb}

@@ -50,6 +50,20 @@ def _ringkas_kb(kb: dict) -> dict:
     }
 
 
+def _validate_for_branch(payload: dict, branch_code: str):
+    """Dry-run and save must report the same owned-document validation errors."""
+    clean, errors = validate_kb(payload)
+    for item in clean.get('knowledge_items', []):
+        # Structural errors have already been collected. Do not dereference
+        # malformed metadata and turn a correct 422 into an application error.
+        if not isinstance(item, dict):
+            continue
+        metadata = item.get('metadata')
+        if isinstance(metadata, dict) and metadata.get('branch_code') != branch_code:
+            errors.append('knowledge_items: cabang item harus sama dengan cabang yang disimpan')
+    return clean, errors
+
+
 @router.get("/tenants/{branch_code}/knowledge-base")
 async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admin_role)):
     """KB saat ini milik tenant (atau struktur kosong bila belum diisi) + metadata."""
@@ -78,10 +92,7 @@ async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admi
 async def put_knowledge_base(branch_code: str, payload: dict,
                              user: dict = Depends(require_admin_role)):
     """Simpan KB tenant: validate -> UPDATE parameterized -> kembalikan hasil."""
-    clean, errors = validate_kb(payload)
-    for item in clean.get('knowledge_items',[]):
-        if item.get('metadata',{}).get('branch_code')!=branch_code:
-            errors.append('knowledge_items: cabang item harus sama dengan cabang yang disimpan')
+    clean, errors = _validate_for_branch(payload, branch_code)
     if errors:
         raise HTTPException(status_code=422, detail={
             "message": "Knowledge base tidak valid",
@@ -124,5 +135,5 @@ async def validate_knowledge_base(branch_code: str, payload: dict,
     Dipakai tombol 'Validasi' di form admin; juga berguna untuk pemeriksaan
     massal via API. Return {ok, errors} — errors kosong berarti valid.
     """
-    _, errors = validate_kb(payload)
+    _, errors = _validate_for_branch(payload, branch_code)
     return {"ok": len(errors) == 0, "errors": errors}

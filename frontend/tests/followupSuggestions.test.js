@@ -78,3 +78,45 @@ test('penjelasan lintas domain mempertahankan periode masing-masing sumber', () 
   assert.match(questions[1],/servis.*2023/);
   assert.doesNotMatch(questions[1],/2024/);
 });
+
+for (const [name,bounds,expected] of [
+  ['bulan', {start:'2024-02-01',end_exclusive:'2024-03-01'}, 'Februari 2024'],
+  ['bulan berurutan', {start:'2024-04-01',end_exclusive:'2024-07-01'}, 'April sampai Juni 2024'],
+  ['lintas tahun', {start:'2023-11-01',end_exclusive:'2024-02-01'}, 'November 2023 sampai Januari 2024'],
+  ['hari kabisat', {start:'2024-02-29',end_exclusive:'2024-03-01'}, '29 Februari 2024'],
+  ['tanggal parsial', {start:'2024-02-14',end_exclusive:'2024-03-03'}, '14 Februari 2024 sampai 2 Maret 2024'],
+]) {
+  test(`saran mempertahankan batas ${name} dari metadata`, () => {
+    const questions=buatRekomendasiPertanyaan('per model',[],[],'',{
+      resultScope:{domain:'penjualan',periods:['2023','2024'],date_range:bounds}});
+    assert.ok(questions.every(q=>q.includes(expected)));
+  });
+}
+
+test('saran bulan terpisah tidak mengisi celah atau memakai month_window lama',()=>{
+  const questions=buatRekomendasiPertanyaan('per model',[],[],'',{
+    resultScope:{domain:'penjualan',periods:['2024'],month_window:[4,6],date_ranges:[
+      {start:'2024-01-01',end_exclusive:'2024-02-01'},
+      {start:'2024-03-01',end_exclusive:'2024-04-01'},
+    ]}});
+  assert.ok(questions.every(q=>q.includes('Januari 2024 dan Maret 2024')));
+  assert.ok(questions.every(q=>!/Februari|April|Juni|Januari sampai Maret/.test(q)));
+});
+
+test('rentang rusak tidak diperluas diam-diam menjadi tahun penuh',()=>{
+  const questions=buatRekomendasiPertanyaan('per model',[],[],'',{
+    resultScope:{domain:'penjualan',periods:['2024'],date_range:{start:'2024-02-30',end_exclusive:'2024-03-01'}}});
+  assert.ok(questions.every(q=>q.includes('pada cakupan periode laporan ini')));
+});
+
+test('seluruh periode mengabaikan rentang historis yang sudah dibatalkan',()=>{
+  const questions=buatRekomendasiPertanyaan('per model',[],[],'',{
+    resultScope:{domain:'penjualan',periods:[],all_periods:true,date_range:{start:'2024-02-01',end_exclusive:'2024-03-01'}}});
+  assert.ok(questions.every(q=>q.includes('seluruh periode') && !q.includes('2024')));
+});
+
+test('legacy calendar precision unavailable never becomes a whole-year suggestion',()=>{
+  const questions=buatRekomendasiPertanyaan('Penjualan Januari dan Maret 2024',[],[],'',{
+    resultScope:{domain:'penjualan',periods:['2024'],calendar_precision:'unavailable'}});
+  assert.ok(questions.every(q=>q.includes('pada cakupan periode laporan ini')&&!q.includes('untuk 2024')));
+});

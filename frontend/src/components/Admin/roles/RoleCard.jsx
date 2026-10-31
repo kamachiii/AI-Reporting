@@ -108,7 +108,7 @@ export default function RoleCard({
         role="button"
         tabIndex={0}
         aria-expanded={expanded}
-        className={`p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer hover:bg-canvas/60 transition-colors focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
+        className={`p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 cursor-pointer hover:bg-canvas/60 transition-colors focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
           expanded ? 'border-b border-hairline/60' : ''
         }`}
       >
@@ -133,9 +133,9 @@ export default function RoleCard({
         </div>
 
         {/* Status indicator & Summary chips */}
-        <div className="flex items-center gap-3 shrink-0 self-end md:self-auto">
+        <div className="flex items-center gap-3 shrink-0 self-end xl:self-auto">
           {/* Quick Summary Chips when collapsed or at-a-glance */}
-          <div className="hidden sm:flex items-center gap-2 text-xs">
+          <div className="hidden xl:flex items-center gap-2 text-xs">
             <span className="px-2.5 py-0.5 rounded-md bg-surface-soft border border-hairline font-mono tabular-nums text-muted">
               {currentDraft.allowed_tables.length} tabel
             </span>
@@ -172,19 +172,19 @@ export default function RoleCard({
         <div className="p-5 md:p-6 space-y-6">
           {/* Quick Toolbar: Copy from another role */}
           {otherRoles.length > 0 && (
-            <div className="flex items-center justify-between pb-3 border-b border-hairline/60">
+            <div className="flex flex-col gap-2 pb-3 border-b border-hairline/60 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-xs text-muted">
                 Atur konfigurasi izin secara manual atau replikasi dari role lain:
               </span>
-              <div className="flex items-center gap-2">
-                <Copy size={13} className="text-muted" aria-hidden="true" />
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <Copy size={13} className="shrink-0 text-muted" aria-hidden="true" />
                 <select
                   defaultValue=""
                   onChange={(e) => {
                     handleCopyFromRole(e.target.value);
                     e.target.value = '';
                   }}
-                  className="h-8 px-2.5 bg-canvas border border-hairline rounded-lg text-xs text-ink focus:outline-none focus:border-primary cursor-pointer"
+                  className="min-h-11 min-w-0 flex-1 px-2.5 bg-canvas border border-hairline rounded-lg text-xs text-ink focus:outline-none focus:border-primary cursor-pointer sm:h-8 sm:min-h-0 sm:flex-none"
                   aria-label="Salin izin dari role lain"
                 >
                   <option value="" disabled>

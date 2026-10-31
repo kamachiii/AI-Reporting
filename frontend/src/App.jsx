@@ -1,34 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
-import AdminLayout from './components/Admin/AdminLayout';
-import UserWorkspace from './components/User/UserWorkspace';
+const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
+const UserWorkspace=lazy(()=>import('./components/User/UserWorkspace'));
 import ErrorBoundary from './components/ErrorBoundary';
 import toast, { Toaster } from 'react-hot-toast';
 
-function App() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+function WorkspaceLoading() {
+  return <main className="flex min-h-screen items-center justify-center bg-canvas text-sm text-muted" role="status">Memuat halaman…</main>;
+}
 
-  useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    const userData = localStorage.getItem('user_data');
-    if (token && userData) {
-      try {
-        setUser(JSON.parse(userData));
-      } catch (e) {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('user_data');
-      }
-    }
-    // Notifikasi sesi kadaluarsa (di-set oleh interceptor api.js)
-    if (sessionStorage.getItem('session_expired')) {
-      sessionStorage.removeItem('session_expired');
-      toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');
-    }
-    setLoading(false);
-  }, []);
+function App() {
+  const [user,setUser]=useState(()=>{
+    const token=localStorage.getItem('access_token'),stored=localStorage.getItem('user_data');
+    if (!token || !stored) return null;
+    try {return JSON.parse(stored);} catch {localStorage.removeItem('access_token');localStorage.removeItem('user_data');return null;}
+  });
+  useEffect(()=>{
+    if(sessionStorage.getItem('session_expired')) {sessionStorage.removeItem('session_expired');toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');}
+  },[]);
 
   const handleLogin = (userData) => {
     setUser(userData);
@@ -41,10 +32,16 @@ function App() {
     toast('Anda telah logout.');
   };
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-canvas text-ink">Memuat aplikasi...</div>;
   return (
     <MotionConfig reducedMotion="user">
-      <Toaster position="top-right" />
+      <Toaster position="top-right" toastOptions={{
+        className: 'app-toast',
+        style: { maxWidth: 'min(420px, calc(100vw - 32px))', minWidth: 0,
+          overflowWrap: 'anywhere', fontSize: '13px', lineHeight: 1.5,
+          background: 'var(--color-canvas)', color: 'var(--color-ink)',
+          border: '1px solid var(--color-hairline)' },
+        ariaProps: { role: 'status', 'aria-live': 'polite' },
+      }} />
       {!user ? (
         <Routes>
           <Route path="*" element={
@@ -55,21 +52,21 @@ function App() {
         </Routes>
       ) : user.role === 'admin' ? (
         <Routes>
-          <Route path="/admin" element={<Navigate to="/admin/perusahaan-cabang" replace />} />
-          <Route path="/" element={<Navigate to="/admin/perusahaan-cabang" replace />} />
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="/" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="/admin/:tabSlug" element={
             <ErrorBoundary>
-              <AdminLayout user={user} onLogout={handleLogout} />
+              <Suspense fallback={<WorkspaceLoading />}><AdminLayout user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>
           } />
-          <Route path="*" element={<Navigate to="/admin/perusahaan-cabang" replace />} />
+          <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
         </Routes>
       ) : (
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={
             <ErrorBoundary>
-              <UserWorkspace user={user} onLogout={handleLogout} view="chat" />
+              <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} view="chat" /></Suspense>
             </ErrorBoundary>
           } />
           {/* Dashboard disembunyikan sementara -> alihkan ke /chat */}

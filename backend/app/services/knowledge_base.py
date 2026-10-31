@@ -414,7 +414,7 @@ def validate_kb(payload) -> tuple[dict, list[str]]:
 
 
 async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
-                          branch_code: str | None = None) -> dict:
+                          branch_code: str | None = None, *, source_identity: dict | None = None) -> dict:
     """Gabungkan KB global + KB per-tenant (F3).
 
     Aturan merge (tenant menang jika konflik):
@@ -450,13 +450,25 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     global_provenance = {}
     global_catatan = {}
     global_contoh = []
+    mandatory_policies = []
 
     owned=[]
+    from app.services.kb_scope import example_engine_applies
     for item in tenant_kb.get('knowledge_items',[]):
         if not isinstance(item,dict):continue
         meta=item.get('metadata') or {}
         if not isinstance(meta, dict):continue
         if meta.get('kb_scope')!='tenant' or (branch_code and meta.get('branch_code')!=branch_code):continue
+        binding = meta.get('source_binding')
+        if binding is not None:
+            # Curated physical evidence belongs to the verified connection,
+            # not merely a branch name. Old unbound KB remains compatible.
+            if (not isinstance(binding, dict) or not binding.get('fingerprint')
+                    or not source_identity or any(binding.get(k) != source_identity.get(k)
+                        for k in ('fingerprint', 'db_engine', 'database', 'schemas', 'revision'))):
+                health.setdefault('source_mismatch_ids', []).append(item.get('id'))
+                continue
+        if (item.get('kind')=='example' or item.get('sql_example')) and not example_engine_applies(item):continue
         owned.append(item)
     for row in list(global_rows)+owned:
         metadata = row.get('metadata') or {}
@@ -478,6 +490,20 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
             continue
         if review.get('category') == 'archived':
             continue
+        from app.services.kb_scope import GLOBAL_POLICIES, global_scope_error
+        policy_key = metadata.get('policy_key')
+        portable_policy = (metadata.get('kb_scope') == 'global'
+                           and policy_key in GLOBAL_POLICIES
+                           and row.get('kind') == 'text'
+                           and global_scope_error(dict(row, metadata=metadata)) is None)
+        if portable_policy:
+            source_id = row.get('id', row.get('external_id', policy_key))
+            mandatory_policies.append({
+                'id': f'policy:{source_id}', 'policy_key': policy_key,
+                'kb_scope': 'global', 'scope_version': metadata.get('scope_version'),
+                'sumber': f'global_knowledge_base:{source_id}',
+                'kb_review': dict(review), 'isi': row['content'].strip(),
+            })
         kind = row["kind"]
         if kind == "text":
             content = row["content"].strip()
@@ -502,13 +528,24 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
                     global_glossary[istilah] = content
                 else:
                     istilah = (content[:30] + "...") if len(content) > 30 else content
+                    if istilah in global_glossary and global_glossary[istilah] != content:
+                        import hashlib
+                        identity = row.get('id') or row.get('external_id') or hashlib.sha256(content.encode()).hexdigest()[:16]
+                        istilah += f' [{identity}]'
                     global_glossary[istilah] = content
-                if row.get('id') is not None:
+                if row.get('id') is not None or portable_policy:
+                    identity = row.get('id', row.get('external_id', policy_key))
                     source=(f'tenant_knowledge_base:{metadata.get("branch_code")}:{row["id"]}'
-                            if metadata.get('kb_scope')=='tenant' else f'global_knowledge_base:{row["id"]}')
+                            if metadata.get('kb_scope')=='tenant' else f'global_knowledge_base:{identity}')
                     global_provenance[istilah] = {'sumber': source,
-                                                 '_kb_review': review}
+                                                 '_kb_review': review,
+                                                 '_kb_scope': metadata.get('kb_scope'),
+                                                 '_scope_version': metadata.get('scope_version'),
+                                                 '_policy_key': policy_key if portable_policy else None}
         elif kind == "example":
+            from app.services.database_source import current_source
+            example_engine=metadata.get('db_engine','postgresql')
+            if example_engine!=current_source().db_engine:continue
             if row.get("question"):
                 contoh = {"tanya": row["question"]}
                 if row.get("sql_example"):
@@ -520,6 +557,7 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     merged_kb = {
         **policy,
         '_kb_health': health,
+        '_mandatory_policies': mandatory_policies,
         "nilai_map": dict(tenant_kb.get("nilai_map", {})),
         "knowledge_items": owned,
     }
@@ -540,7 +578,7 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
     merged_kb["catatan_kolom"] = merged_catatan
 
     # Merge contoh_tanya
-    merged_kb["contoh_tanya"] = list(tenant_kb.get("contoh_tanya", [])) + global_contoh
+    merged_kb["contoh_tanya"] = [item for item in tenant_kb.get('contoh_tanya',[]) if not item.get('sql_example') or example_engine_applies(item)] + global_contoh
 
     # Merge relasi_tabel (tenant diutamakan, global melengkapi)
     seen_relasi = set()

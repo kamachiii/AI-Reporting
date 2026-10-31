@@ -37,6 +37,12 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           base_url: '', // kosong: wajib diisi sesuai provider (default OpenAI menyesatkan utk provider lain)
         }
   );
+  const [pricing, setPricing] = useState({
+    input_per_million: editing?.manual_pricing?.input_per_million ?? '',
+    output_per_million: editing?.manual_pricing?.output_per_million ?? '',
+    cached_input_per_million: editing?.manual_pricing?.cached_input_per_million ?? '',
+    currency: editing?.manual_pricing?.currency ?? 'USD',
+  });
   const [showPass, setShowPass] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [models, setModels] = useState([]);
@@ -47,7 +53,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
 
   // Muat opsi TargetPicker sesuai scope (sekali per perubahan scope)
   useEffect(() => {
-    if (!isOpen || form.scope === 'global') { setTargetOptions([]); return; }
+    if (!isOpen || form.scope === 'global') return;
     let cancelled = false;
     if (form.scope === 'tenant') {
       api.getBranchesWithTenants().then((rows) => {
@@ -65,7 +71,6 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       }).catch(() => setTargetOptions([]));
     }
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, form.scope]);
 
   if (!isOpen) return null;
@@ -128,7 +133,11 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       return;
     }
     // Payload identik dengan skema backend; password/api_key kosong saat edit = tidak diubah
-    onSave({ ...form, target_id: form.target_id.trim() });
+    const hasPricing = pricing.input_per_million !== '' || pricing.output_per_million !== '';
+    if (hasPricing && (pricing.input_per_million === '' || pricing.output_per_million === '')) {
+      toast.error('Isi kedua tarif input dan output, atau kosongkan keduanya.'); return;
+    }
+    onSave({ ...form, target_id: form.target_id.trim(), manual_pricing:hasPricing ? { ...pricing,cached_input_per_million:pricing.cached_input_per_million === '' ? null : pricing.cached_input_per_million } : null });
   };
 
   return (
@@ -148,13 +157,21 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
         </h3>
         <form onSubmit={handleSubmit} className="space-y-3">
 
+          <fieldset className="border border-hairline rounded-md p-3 space-y-2">
+            <legend className="text-sm font-medium">Tarif manual per 1 juta token</legend>
+            <p className="text-xs text-muted">Dipakai untuk estimasi biaya, bukan tagihan aktual provider. Input cache memakai tarif cache bila tersedia. Tarif cache kosong memakai tarif input biasa, sehingga estimasi belum memperhitungkan diskon cache. Kosongkan kedua tarif bila belum diketahui.</p>
+            <div className="grid grid-cols-2 gap-3">
+              {[['input_per_million','Input biasa'],['cached_input_per_million','Input cache (opsional)'],['output_per_million','Output']].map(([key,label]) => <label key={key} className="text-xs">{label}<input aria-label={`Tarif ${label} per sejuta token`} type="number" min="0" max="1000000000" step="any" className="w-full border border-hairline rounded-md px-3 py-2 tabular-nums font-mono focus-visible:ring-1 focus-visible:ring-primary/40" value={pricing[key]} onChange={(e) => setPricing({ ...pricing, [key]:e.target.value })} /></label>)}
+            </div>
+            <label className="block text-xs">Mata uang tarif manual<select aria-label="Mata uang tarif manual" className="block w-full border border-hairline rounded-md px-3 py-2 focus-visible:ring-1 focus-visible:ring-primary/40" value={pricing.currency} onChange={(e) => setPricing({ ...pricing, currency:e.target.value })}><option value="USD">USD</option><option value="IDR">IDR</option></select></label>
+          </fieldset>
           {/* Scope */}
           <div>
             <label className="block text-sm font-medium text-ink mb-2">Scope</label>
             <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
               {['global', 'tenant', 'user'].map((s) => (
                 <button key={s} type="button"
-                  onClick={() => setForm({ ...form, scope: s, target_id: '' })}
+                  onClick={() => { setTargetOptions([]); setForm({ ...form, scope: s, target_id: '' }); }}
                   className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
                     form.scope === s ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
                   }`}>

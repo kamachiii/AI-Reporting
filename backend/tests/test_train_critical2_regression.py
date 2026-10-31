@@ -206,6 +206,22 @@ def test_validasi_sql_latih_memakai_verifier_yang_sama():
 # ===========================================================================
 # 3. ADMIN — SELECT sah tetap 200/success
 # ===========================================================================
+def test_train_missing_optional_module_returns_503(monkeypatch):
+    client = _admin_client()
+    original_import = __import__
+
+    def import_without_training_module(name, *args, **kwargs):
+        if name == 'app.services.vanna_pgvector':
+            raise ImportError('optional training module unavailable')
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr('builtins.__import__', import_without_training_module)
+    response = client.post('/chat/train', json={
+        'branch_code': 'TST_01', 'question': 'probe', 'sql': 'SELECT 1'})
+    assert response.status_code == 503
+    assert response.json()['detail'] == 'Fitur pelatihan AI sedang tidak tersedia.'
+
+
 def test_train_admin_select_sah_200(monkeypatch):
     """Admin + SELECT sah -> 200 success, dan vektor TERSIMPAN."""
     client = _admin_client()

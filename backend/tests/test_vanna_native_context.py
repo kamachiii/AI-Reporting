@@ -11,6 +11,13 @@ from app.services.vanna_context import request_context as _request_context, rank
 from app.services.conversation_intent import build_conversation_tool, ConversationResponseArgs
 from app.services.previous_result_context import asks_to_explain_result
 
+@pytest.fixture(autouse=True)
+def native_source_fixture(monkeypatch):
+    # Native orchestration unit tests provide no core DB; source resolution is explicit.
+    monkeypatch.setattr('app.services.vanna_engine.resolve_tenant',AsyncMock(return_value={
+        'db_connection_id':1,'db_engine':'postgresql','db_name':'fixture','db_schemas':['public'],
+        'source_revision':1,'branch_code':'TST_01'}))
+
 def request_context(text,resolved=None):
     return _request_context(text,resolved or text)
 
@@ -274,6 +281,29 @@ async def test_recorded_failure_answer_does_not_require_live_provider(monkeypatc
 
 
 @pytest.mark.anyio
+async def test_recorded_partial_failure_explains_the_nested_cause_without_provider(monkeypatch):
+    from app.services import vanna_engine as engine
+    from app.services.query_failure import failure
+    recorded=failure('partial_result','supporting_query','vanna',cause='supporting_query_failed',
+        parts=[{'title':'Pemeriksaan tambahan','failure':failure('application_failure','result_metadata','application',
+            cause='result_metadata_unavailable',admin_detail={'message':'private driver text'})}])
+    state={'last_failure':recorded,'active_request':{'periods':['2024']}}
+    store=SimpleNamespace(load_state=AsyncMock(return_value=state),patch_state=AsyncMock(),
+        sdk_id='dms:42:main',sdk_user_id='dms-user-7',get_conversation=AsyncMock(return_value=None),
+        update_conversation=AsyncMock())
+    async def save(*args,**kwargs):
+        return {'conversation_kind':'failure_explanation','ringkasan':kwargs['clarification']['message']}
+    monkeypatch.setattr(engine,'_simpan_percakapan_vanna_sdk',save)
+    provider=AsyncMock(side_effect=AssertionError('provider must not be needed'))
+    monkeypatch.setattr(engine,'_jalankan_mode_vanna_sdk',provider)
+    response=await engine._proses_native_chat(None,None,{'user_id':7,'username':'tester01'},
+        'kenapa pemeriksaan tadi gagal?','TST_01',42,None,store,[])
+    assert 'Pemeriksaan tambahan' in response['ringkasan'] and 'kolom' in response['ringkasan']
+    assert 'private' not in response['ringkasan']
+    provider.assert_not_awaited()
+
+
+@pytest.mark.anyio
 async def test_ai_declared_explanation_restores_active_request_and_keeps_verified_extra_evidence(monkeypatch):
     from copy import deepcopy
     from app.services import vanna_engine as engine
@@ -318,7 +348,11 @@ async def test_failed_request_preserves_active_scope_and_success_evidence(monkey
 async def test_social_response_keeps_pending_choice_and_active_request(monkeypatch,kind):
     from app.services import vanna_engine as engine
     frame={'periods':['2024','2025']};pending={'question':'Gabungan atau per tahun?'}
-    store=SimpleNamespace(load_state=AsyncMock(return_value={'active_request':frame,'pending_clarification':pending}),
+    from app.services.database_source import source_fingerprint
+    fingerprint=source_fingerprint({'db_connection_id':1,'db_engine':'postgresql','db_name':'fixture',
+        'db_schemas':['public'],'source_revision':1,'branch_code':'TST_01'})
+    store=SimpleNamespace(load_state=AsyncMock(return_value={'active_request':frame,'pending_clarification':pending,
+        'source_identity':{'fingerprint':fingerprint}}),
         patch_state=AsyncMock(),sdk_id='dms:42:main',sdk_user_id='dms-user-7',
         get_conversation=AsyncMock(return_value=None),update_conversation=AsyncMock())
     monkeypatch.setattr(engine,'_jalankan_mode_vanna_sdk',AsyncMock(return_value={
@@ -328,6 +362,22 @@ async def test_social_response_keeps_pending_choice_and_active_request(monkeypat
         'TST_01',42,None,store,[])
     patch=store.patch_state.call_args.args[0]
     assert patch['active_request']==frame and 'pending_clarification' not in patch
+    if kind in {'greeting','thanks'}:
+        assert all('source_identity' not in call.args[0] for call in store.patch_state.call_args_list)
+
+
+@pytest.mark.anyio
+async def test_source_change_rejects_new_data_query_before_agent_without_deleting_history(monkeypatch):
+    from app.services import vanna_engine as engine
+    stored={'source_identity':{'fingerprint':'old-source'},'successful_result':{'query_id':123}}
+    store=SimpleNamespace(load_state=AsyncMock(return_value=stored),patch_state=AsyncMock())
+    agent=AsyncMock()
+    monkeypatch.setattr(engine,'_jalankan_mode_vanna_sdk',agent)
+    with pytest.raises(NativeContextConflict):
+        await engine._proses_native_chat(None,None,{'user_id':7},'penjualan 2024','TST_01',42,None,store,[])
+    agent.assert_not_called()
+    store.patch_state.assert_not_called()
+    assert stored['successful_result']['query_id']==123
 
 
 def test_old_tools_do_not_turn_first_provider_call_into_repair():

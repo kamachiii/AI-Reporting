@@ -1,8 +1,9 @@
 """Structured interpretation on existing tools, with partial-update semantics."""
 from copy import deepcopy
+import json
 import re
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field,model_validator,field_validator
 from vanna.tools.run_sql import RunSqlToolArgs
 from app.services.vanna_context import request_context
 
@@ -48,42 +49,92 @@ class DomainSourceInterpretation(BaseModel):
     value_policies:dict[str,str]|None=None
     definition_evidence:str|None=None
     comparison_values:ComparisonValueChoice|None=None
+    model_source:Literal['order','vehicle']|None=None
+
+
+class RequestDateRange(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    start:str
+    end_exclusive:str
+
+    @model_validator(mode='after')
+    def validate_bounds(self):
+        from app.services.period_scope import checked_range
+        checked_range(self.model_dump())
+        return self
 
 
 class RequestInterpretation(BaseModel):
     model_config=ConfigDict(extra='forbid')
+    @model_validator(mode='before')
+    @classmethod
+    def decode_json_object(cls,value):
+        # Actual provider transcripts include an object encoded as a JSON string.
+        # Decode the transport representation; all fields still validate below.
+        if isinstance(value,str):
+            value=json.loads(value)
+            if not isinstance(value,dict):raise ValueError('request_interpretation harus objek JSON')
+        return value
     action:Literal['refine','new_topic']='refine'
     domain:Literal['penjualan','pembelian','servis','part']|None=None
     dimensions:list[str]|None=None
-    periods:list[str]|None=None
+    periods:list[str]|None=Field(default=None,description='Label ISO: tahun YYYY, bulan YYYY-MM, hari YYYY-MM-DD. Omit bila periode tidak berubah; [] hanya untuk seluruh periode.')
+    date_ranges:list[RequestDateRange]|None=Field(default=None,description='Rentang sumber eksplisit start inklusif/end_exclusive eksklusif. Beberapa rentang tidak berarti seluruh celah di antaranya.')
     ranking:RankingInterpretation|None=None
     domain_updates:dict[DomainName,DomainSourceInterpretation]|None=None
+
+    @field_validator('periods')
+    @classmethod
+    def valid_period_labels(cls,value):
+        if value is not None:
+            from app.services.period_scope import label_range
+            for label in value:label_range(label)
+        return value
 
 
 def interpretation_source_error(interpretation,schema,kb_forbidden=None):
     """Validate metadata identifiers only; never inspect or rewrite the SQL."""
     if interpretation is None or not interpretation.domain_updates:return None
-    tables=(schema or {}).get('tables',{})
-    forbidden={str(name).casefold() for name in kb_forbidden or []}
     def check(reference,table_only=False):
         if not reference:return True
-        pieces=reference.split('.')
-        if len(pieces)!=(1 if table_only else 2):return False
-        table=pieces[0]
-        if table not in tables or table.casefold() in forbidden:return False
-        return table_only or pieces[1] in {c.get('name') for c in tables[table].get('columns',[])}
+        import sqlglot
+        from sqlglot import exp,TokenType
+        from app.services.database_source import source_from_schema
+        from app.services.sql_guard import verify_sql
+        dialect=source_from_schema(schema).dialect
+        try:
+            if any(t.token_type==TokenType.SEMICOLON for t in sqlglot.tokenize(reference,read=dialect)):return False
+            node=sqlglot.parse_one(reference,read=dialect,into=exp.Table if table_only else exp.Column)
+            if not all(isinstance(p,exp.Identifier) for p in node.parts):return False
+            if node.args.get('alias'):return False
+            if table_only:
+                sql='SELECT 1 FROM '+node.sql(dialect=dialect)
+            else:
+                if not node.table:return False
+                table=exp.Table(this=node.args['table'],db=node.args.get('db'),catalog=node.args.get('catalog'))
+                sql='SELECT '+node.sql(dialect=dialect)+' FROM '+table.sql(dialect=dialect)
+            return bool(verify_sql(sql,schema,kb_forbidden=kb_forbidden)['ok'])
+        except (ValueError,TypeError,sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False
     for updates in interpretation.domain_updates.values():
         if not check(updates.fact_source,True) or not check(updates.date_source):
             return 'Sumber pada request_interpretation tidak tersedia pada skema efektif/izin cabang. Gunakan nama fisik yang tersedia dari tool KB, bukan alias SQL atau tebakan.'
         for metric in (updates.metric_sources or {}).values():
-            refs=[metric.source,metric.date_source]+(metric.sources or [])
-            if any(not check(reference) for reference in refs):
+            # COUNT(*) counts physical rows, so its source is a table rather
+            # than an invented/non-null surrogate column. Column-based COUNT
+            # remains valid; SUM/AVG/DISTINCT still require physical columns.
+            row_count = str(metric.aggregation or '').strip().casefold() in {'count', 'count_rows', 'row_count', 'count(*)'}
+            source_ok = check(metric.source) or (row_count and check(metric.source, True))
+            refs=[metric.date_source]+(metric.sources or [])
+            if not source_ok or any(not check(reference) for reference in refs):
                 return 'Sumber metrik pada request_interpretation tidak tersedia pada skema efektif/izin cabang. Gunakan kolom fisik yang tersedia dari tool KB, bukan alias SQL atau tebakan.'
     return None
 
 
 class ContextualRunSqlArgs(RunSqlToolArgs):
-    request_interpretation:RequestInterpretation|None=None
+    result_role:Literal['answer','supporting']|None=Field(default=None,
+        description='Field tingkat teratas, sejajar dengan sql, BUKAN di dalam request_interpretation. answer untuk jawaban; supporting untuk pemeriksaan tambahan.')
+    request_interpretation:RequestInterpretation|None=Field(default=None,
+        description='Opsional: hanya perubahan konteks atau sumber baru yang belum terikat. sql/result_role bukan bagian objek ini.')
 
 
 def explicit_comparison_values(question):
@@ -143,7 +194,7 @@ def comparison_choice_error(spec,question,*,schema=None):
     return None
 
 
-def unresolved_choice(spec,question,*,schema=None):
+def unresolved_choice(spec,question,*,schema=None,runtime_kb=None):
     """Missing user choices, independent of SQL/result meaning checks."""
     from app.services.conversation_intent import unresolved_ranking_metric
     ranking=(spec or {}).get('ranking') or {}
@@ -151,21 +202,25 @@ def unresolved_choice(spec,question,*,schema=None):
         return "Ukuran 'terbaik' belum ditentukan. Gunakan respond_to_conversation kind clarification, tanyakan ukuran bisnis yang dimaksud, dengan clarification_slot ranking.basis. Jangan menebak ukuran."
     if ranking.get('count') and len((spec or {}).get('comparison_periods') or [])>1 and not ranking.get('cohort'):
         return 'Pemilihan kelompok ranking lintas periode belum ditentukan pengguna. Gunakan respond_to_conversation kind clarification dengan clarification_slot ranking.cohort: apakah top N dipilih dari gabungan periode atau terpisah di setiap periode? Pilihan yang sudah ada di riwayat tidak ditanyakan ulang.'
-    return comparison_choice_error(spec,question,schema=schema)
+    from app.services.model_source_choice import model_source_choice_error
+    return (comparison_choice_error(spec,question,schema=schema)
+            or model_source_choice_error(spec,question,runtime_kb))
 
 
-def unresolved_choice_for_run(spec, question, pending, interpretation,*,choice_question=None,schema=None):
+def unresolved_choice_for_run(spec, question, pending, interpretation,*,choice_question=None,schema=None,runtime_kb=None):
     """Do not trust an AI-chosen slot unless it answers a stored user prompt."""
     candidate = apply_pending_choice(spec, pending, interpretation,question=choice_question or question)
     with_sources=apply_confirmed_interpretation(candidate,interpretation,choice_question or question,pending)
     # Metadata sources can explain physical nullability. Ranking choices still
     # require the user's pending reply, never an unsolicited model default.
     with_sources['ranking']=candidate.get('ranking') or {}
-    return unresolved_choice(with_sources, question,schema=schema)
+    return unresolved_choice(with_sources, question,schema=schema,runtime_kb=runtime_kb)
 
 
 def apply_pending_choice(spec,pending,interpretation,*,question=None):
     """A native tool may resolve a user's free-form clarification reply."""
+    from app.services.model_source_choice import confirmed_model_source
+    spec=confirmed_model_source(spec,question,pending)
     if not pending or interpretation is None:
         return spec
     slot=pending.get('slot') or ''
@@ -214,7 +269,13 @@ def apply_confirmed_interpretation(spec,interpretation,question,pending):
         choices={**(established.get('domains',{}).get(name,{}).get('comparison_values') or {}),**known}
         if choices:domain['comparison_values']=choices
         else:domain.pop('comparison_values',None)
-    return result
+        # A native declaration may describe a source, but cannot invent consent.
+        confirmed=established.get('domains',{}).get(name,{})
+        for field in ('model_source','model_source_origin','model_source_evidence'):
+            if field in confirmed:domain[field]=confirmed[field]
+            else:domain.pop(field,None)
+    from app.services.model_source_choice import confirmed_model_source
+    return confirmed_model_source(result,question,None if fresh else pending)
 
 
 def apply_interpretation(spec,interpretation):
@@ -225,23 +286,27 @@ def apply_interpretation(spec,interpretation):
     if values.get('action')=='new_topic':
         original=spec.get('original_question') or spec.get('resolved_question') or ''
         result=request_context(original,original)
+        # A new topic drops inherited scope, but keeps this invocation's confirmed form.
+        from app.services.chat_deadline import request_state
+        current_scope=(request_state.get() or {}).get('template_scope')
+        if current_scope:
+            from app.services.template_scope import apply_scope
+            result=apply_scope(result,current_scope)
     if values.get('domain'):
         from app.services.request_semantics import domain_specs
         name=values['domain']
         if name not in result.get('domains',{}):
             result['domains']=domain_specs(('suku cadang' if name=='part' else name)+' '+result.get('resolved_question',''))
             for domain in result['domains'].values():domain['periods']=result.get('periods',[])
-    if 'periods' in values:
-        periods=list(dict.fromkeys(values['periods']))
+    if 'periods' in values or 'date_ranges' in values:
+        from app.services.period_scope import apply_period_update,refresh_period_summary
         targets=result.get('domains',{})
         if values.get('domain') in targets:
             targets={values['domain']:targets[values['domain']]}
-        for domain in targets.values():
-            domain.update(periods=periods,all_periods=not periods,
-                          period_kind='comparison_years' if len(periods)>1 else 'single_year' if periods else 'all_periods')
-        all_domains=result.get('domains',{})
-        result['periods']=list(dict.fromkeys(p for domain in all_domains.values() for p in domain.get('periods',[]))) if all_domains else periods
-        result['comparison_periods']=result['periods'] if any(len(d.get('periods',[]))>1 for d in all_domains.values()) or not all_domains and len(periods)>1 else []
+        for name,domain in list(targets.items()):
+            result['domains'][name]=apply_period_update(domain,values.get('periods'),values.get('date_ranges'))
+        if not targets:result=apply_period_update(result,values.get('periods'),values.get('date_ranges'))
+        refresh_period_summary(result)
     if 'dimensions' in values:result['dimensions']=values['dimensions']
     if 'ranking' in values:
         result['ranking']={**result.get('ranking',{}),**values['ranking']}
@@ -271,6 +336,24 @@ def apply_interpretation(spec,interpretation):
             provenance.update(amount_source='vanna_native_tool_declaration',quantity_source='vanna_native_tool_declaration')
         domain['source_origin']='vanna_native_tool_declaration'
     result['interpretation_source']='vanna_native_tool'
+    if result.get('template_scope'):
+        from app.services.chat_deadline import request_state
+        current_form=(request_state.get() or {}).get('template_scope')
+        if not current_form and ('periods' in values or 'date_ranges' in values):
+            # A confirmed template constrains its invocation, not every later
+            # calendar correction. Domain contracts now contain the new scope.
+            result.pop('template_scope',None)
+            (result.get('provenance') or {}).pop('template_scope',None)
+            return result
+        if not (request_state.get() or {}).get('template_scope') and 'dimensions' in values:
+            # A later Agent declaration can change the grain, preserving the
+            # previously confirmed date interval. The form is not a permanent constraint.
+            scope=deepcopy(result['template_scope'])
+            temporal=set(values['dimensions']) & {'day','month','year'}
+            scope['grain']=next(iter(temporal)) if len(temporal)==1 else 'question'
+            result['template_scope']=scope
+        from app.services.template_scope import apply_scope
+        result=apply_scope(result,result['template_scope'])
     return result
 
 
@@ -278,14 +361,21 @@ def inherit_request(spec,previous,question):
     """Missing legacy parser fields never erase established semantics."""
     import re
     if not previous:return spec
+    from app.services.period_scope import normalize_context_periods,refresh_period_summary
+    previous=normalize_context_periods(previous)
     explicit=spec.get('domains') or {}
     old=previous.get('domains') or {}
+    correction = bool(re.search(r'\b(?:ubah|ganti|koreksi|tetap|rincikan|pecah)\b', question, re.I))
+    partial_correction = correction and bool(explicit) and set(explicit) < set(old)
     new_topic=bool(re.search(r'\b(?:lupakan|ganti\s+topik)\b',question,re.I)
-                   or explicit and set(explicit)!=set(old))
+                   or explicit and set(explicit)!=set(old) and not partial_correction)
     if new_topic:return spec
-    if explicit and spec.get('resolved_question')==spec.get('original_question') and not re.search(
-            r'\b(?:ubah|ganti|tetap|rincikan|pecah|sisanya|other|nya)\b',question,re.I):return spec
+    if (explicit and spec.get('resolved_question')==spec.get('original_question')
+            and not correction and not any(d.get('period_origin')=='previous_domain' for d in explicit.values())
+            and not re.search(r'\b(?:sisanya|other|nya)\b',question,re.I)):return spec
     result=deepcopy(spec)
+    if partial_correction:
+        result['domains'] = {**deepcopy(old), **deepcopy(explicit)}
     if (explicit_comparison_values(question) and previous.get('resolved_question')
             and not re.search(r'\b(?:lupakan|ganti\s+topik)\b',question,re.I)):
         result['resolved_question']=previous['resolved_question']+'\nKoreksi perlakuan nilai pengguna: '+question
@@ -295,6 +385,15 @@ def inherit_request(spec,previous,question):
         if not result.get(field):result[field]=deepcopy(previous.get(field) or ([] if field!='domains' else {}))
     for name,domain in result.get('domains',{}).items():
         prior=(previous.get('domains') or {}).get(name,{})
+        if prior.get('model_source_origin')=='user':
+            for field in ('model_source','model_source_origin','model_source_evidence'):
+                if field in prior:domain[field]=deepcopy(prior[field])
+        # An explicit dimension/domain mention does not supply a new period.
+        # Keep each domain's scope rather than copying the global year list.
+        if not domain.get('periods') and not domain.get('all_periods') and not domain.get('date_range') and not domain.get('date_ranges'):
+            for field in ('periods', 'period_kind', 'all_periods', 'date_range','date_ranges'):
+                if field in prior:
+                    domain[field] = deepcopy(prior[field])
         if prior.get('source_origin')=='vanna_native_tool_declaration':
             declared={key for key,value in (prior.get('source_provenance') or {}).items()
                       if value=='vanna_native_tool_declaration'}
@@ -304,6 +403,25 @@ def inherit_request(spec,previous,question):
             from app.services.request_semantics import DATE_BASIS_CUE
             if not DATE_BASIS_CUE.search(question) and 'date_source' in declared and 'date_source' in prior:
                 domain['date_source']=prior['date_source']
+            if not DATE_BASIS_CUE.search(question) and prior.get('requested_date_basis'):
+                domain['requested_date_basis']=prior['requested_date_basis']
+            if DATE_BASIS_CUE.search(question):
+                # The calculation may stay the same while its date basis is
+                # changed. Do not carry the previous date inside each metric.
+                for metric in domain.get('metric_sources',{}).values():
+                    if metric.get('date_source')==prior.get('date_source'):
+                        metric['date_source']=domain.get('date_source')
+                domain.setdefault('source_provenance',{})['date_source']='kb_default_candidate'
+    inherited_scope=previous.get('template_scope')
+    changed_period=bool(re.search(r'\b20\d{2}\b|\b(?:hari ini|bulan ini|tahun ini|tahun lalu|bulan lalu|seluruh periode|semua periode|rentang)\b',question,re.I))
+    if inherited_scope and not changed_period and not result.get('template_scope'):
+        inherited_scope=deepcopy(inherited_scope)
+        for cue,grain in ((r'per\s*hari','day'),(r'per\s*bulan','month'),(r'per\s*tahun','year')):
+            if re.search(cue,question,re.I): inherited_scope['grain']=grain
+        from app.services.template_scope import apply_scope
+        result=apply_scope(result,inherited_scope)
+    # A calendar correction already supplies its new per-domain bounds above.
+    # Releasing an old form must not erase those bounds or unaffected domains.
     from app.services.vanna_context import presentation_aggregation,PRESENTATION_AGGREGATION_CUE
     mentioned=presentation_aggregation(question)
     if PRESENTATION_AGGREGATION_CUE.search(question):result['presentation_aggregation']=mentioned
@@ -322,18 +440,42 @@ def inherit_request(spec,previous,question):
     if not result.get('dimensions'):result['dimensions']=deepcopy(previous.get('dimensions') or [])
     if not result.get('result_selection'):result['result_selection']=deepcopy(previous.get('result_selection'))
     result['reference']['uses_history']=True
-    return result
+    return refresh_period_summary(result)
 
 
 NATIVE_INTERPRETATION_INSTRUCTION='''
 Riwayat ini adalah percakapan yang dipilih pengguna, dengan konteks tersimpan.
-Pada run_sql, isi request_interpretation untuk menyatakan pemahaman permintaan:
-domain, periode, dimensi hasil, dan ranking bila relevan. Ini bukan SQL pengganti.
+Pada run_sql, sql dan result_role adalah field tingkat teratas yang sejajar
+dengan request_interpretation, bukan berada di dalamnya. Tulis sql lebih dulu.
+request_interpretation menyatakan perubahan pemahaman: domain, periode, dimensi
+hasil, ranking atau sumber baru yang memang dipilih. Jangan menyalin seluruh
+active_request pada setiap panggilan. Bagian yang tidak berubah boleh dihilangkan.
+Jika sumber belum terikat/source_origin masih kb_default_candidate, nyatakan
+sumber yang dipilih melalui domain_updates untuk domain tersebut. Gunakan ID
+KB pada definition_evidence, bukan menyalin ulang dokumen ke setiap metrik.
+Metadata tidak mengganti SQL. Jangan mengirim sql atau result_role di dalamnya.
+requested_date_basis adalah istilah bisnis, bukan nama kolom fisik. date_source
+yang belum terikat berarti parser belum memilih sumber, bukan bukti bahwa kolom
+yang dibutuhkan tidak tersedia. Nama bisnis tidak harus sama dengan nama kolom:
+gunakan pemetaan KB tenant dan skema efektif, lalu nyatakan date_source fisiknya.
+Jangan mengarang nama kolom dari label tanggal. Minta klarifikasi hanya bila
+pemetaan belum dapat ditentukan dari KB dan percakapan, bukan karena ejaannya berbeda.
+periods memakai tahun YYYY, bulan YYYY-MM, atau hari YYYY-MM-DD. Untuk rentang
+lain gunakan date_ranges dengan start inklusif/end_exclusive eksklusif. Beberapa
+rentang adalah cakupan terpisah, jangan mengisi celah di antaranya. Pilih domain
+agar perubahan periode tidak memengaruhi domain lain. Field periode yang tidak
+berubah dihilangkan; periods=[] hanya untuk seluruh periode, bukan modifier
+perbulan/permodel. Jika pergantian tahun masih ambigu antara bulan yang sama
+dan seluruh tahun, tanyakan pilihan spesifik sebelum query. Rincian waktu
+berbeda dari cakupan tanggal dan tidak menghapus batas yang sudah diketahui.
 Gunakan domain_updates untuk menyimpan sumber/definisi yang benar-benar dipilih
 dalam domain itu: fact_source, date_source, metric_sources, value_policies dan
 definition_evidence (kutipan pilihan pengguna atau ID/sumber KB yang dipakai).
 metric_sources adalah peta seluruh metrik yang dipilih; tiap metrik memakai
 source (tabel.kolom fisik) atau sources untuk perhitungan beberapa sumber,
+untuk COUNT(*) sumber boleh nama tabel fisik dengan aggregation count; jangan
+mengarang kolom pengganti untuk hitungan baris. COUNT(kolom) dan COUNT DISTINCT
+tetap menunjuk kolom yang dihitung, bukan dianggap setara dengan COUNT(*).
 aggregation dan definition bila perlu. Beberapa metrik header/rincian/selisih
 tetap berbeda; jangan menggantinya dengan satu ukuran amount/grandtotal.
 value_policies menyimpan pilihan yang memang diketahui, misalnya perlakuan

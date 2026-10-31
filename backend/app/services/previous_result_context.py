@@ -1,8 +1,11 @@
 """Evidence from this conversation, never from the reusable SQL Memory library."""
+from app.services.sql_analysis import parse_analysis
+from app.services.database_source import current_dialect, result_dialect,source_metadata
 import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
+from app.services.supporting_evidence import SupportingAnswer
 
 
 def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False):
@@ -13,7 +16,7 @@ def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False)
     from sqlglot import exp
     from sqlglot.optimizer.scope import build_scope, Scope
     try:
-        tree = sqlglot.parse_one(sql, read="postgres")
+        tree = parse_analysis(sql, read=current_dialect())
         scope = build_scope(tree)
     except Exception:
         return ([],[],[]) if include_columns else []
@@ -80,6 +83,7 @@ def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False)
     return (zeros,names,population) if include_columns else zeros
 
 
+@result_dialect
 def previous_result_context(answer: dict) -> dict | None:
     if answer.get("source") == "memory":
         return None
@@ -94,6 +98,7 @@ def previous_result_context(answer: dict) -> dict | None:
         if refreshed:
             for tab,old in zip(refreshed['tabs'],stored['tabs']):
                 if old.get('additional_evidence'):tab['additional_evidence']=old['additional_evidence']
+                if old.get('supporting_results'):tab['supporting_results']=old['supporting_results']
         return refreshed
     tabs = answer.get("tabs") or [answer]
     evidence = []
@@ -118,21 +123,27 @@ def previous_result_context(answer: dict) -> dict | None:
             and str(columns[i]).casefold() not in {'month','bulan','periode_bulan','year','tahun','thn'})
         all_counts_zero=all_counts_zero and not other_values_present
         unavailable = (tab.get('result_quality') or answer.get('result_quality'))=='dimension_data_unavailable'
-        request=tab.get('request_context') or answer.get('request_context') or {}
+        from app.services.public_result_scope import result_request_context
+        request=result_request_context(tab,answer if tab is not answer else None)
         domains=request.get('domains') or {}
         value_choices=tab.get('requested_value_choices') or {}
         if not value_choices and isinstance(domains,dict):
             value_choices={name:item['comparison_values'] for name,item in domains.items()
                           if isinstance(item,dict) and item.get('comparison_values')}
         if not isinstance(value_choices,dict):value_choices={}
+        from app.services.public_result_scope import public_result_scope
+        from app.services.answer_completion import incomplete_current_data
+        completion=tab.get('answer_completion') if incomplete_current_data(tab) else None
         evidence.append({
             "id": str(tab.get("id") or f"result_{index}"),
             "title": tab.get("title") or "Hasil sebelumnya",
             "scope": tab.get("query_context") or answer.get("query_context")
                      or answer.get("question") or "",
+            "scope_metadata":public_result_scope(request,sql),
             "sql": sql, "columns": columns,
             "rows": rows[:500], "row_count": tab.get("row_count", len(rows)),
             "sample_complete": complete,
+            **({'answer_completion':dict(completion)} if completion else {}),
             "zero_count_columns": zero_counts,
             "count_columns":count_columns,
             "population_count_columns":population_columns,
@@ -146,7 +157,7 @@ def previous_result_context(answer: dict) -> dict | None:
     if not evidence:
         return None
     for tab in evidence:
-        tab['derived_totals'] = _additive_group_totals(tab)
+        tab['derived_totals'] = [] if tab.get('answer_completion') else _additive_group_totals(tab)
         from app.services.result_semantics import result_column_metadata
         metadata=result_column_metadata(tab['sql'],tab['columns'])
         tab['dimension_cardinalities']={name:len({str(row[i]) for row in tab['rows'] if row[i] is not None})
@@ -156,6 +167,7 @@ def previous_result_context(answer: dict) -> dict | None:
         tab['policy_examples']={name:example for name,choices in tab['requested_value_choices'].items()
                                 if (example:=comparison_policy_examples(choices)) is not None}
         tab['observation_basis'] = {'kind':'returned_query_rows',
+                                   **({'answer_complete':False} if tab.get('answer_completion') else {}),
                                    'population_absence_proven':False,
                                    'population_presence_proven':any(
                                        i<len(row) and isinstance(row[i],(int,float,Decimal))
@@ -165,6 +177,7 @@ def previous_result_context(answer: dict) -> dict | None:
                                    'source_completeness_proven':False,
                                    'meaning':OBSERVATION_MEANING}
     return {"question": answer.get("query_context") or answer.get("question") or "",
+            'database_source':answer.get('database_source') or source_metadata(),
             **({'is_partial':True} if answer.get('is_partial') else {}),
             "query_id": answer.get("query_id"), "tabs": evidence}
 
@@ -245,6 +258,7 @@ class ExplainPreviousResultArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tab_ids: list[str] = Field(min_length=1)
     explanation: str = Field(min_length=1, max_length=2400)
+    supporting_answers: list[SupportingAnswer] = Field(default_factory=list,max_length=8)
 
 
 class DiagnosePreviousResultArgs(BaseModel):
@@ -259,14 +273,15 @@ def _additive_group_totals(tab):
     These are totals of returned scope, never an assertion about omitted groups.
     Ratios, averages, DISTINCT and window values cannot be rolled up.
     """
-    if not tab.get('sample_complete') or tab.get('truncated') or not tab.get('rows'):
+    from app.services.answer_completion import incomplete_current_data
+    if incomplete_current_data(tab) or not tab.get('sample_complete') or tab.get('truncated') or not tab.get('rows'):
         return []
     from decimal import Decimal
     from app.services.result_semantics import result_column_metadata
     import sqlglot
     from sqlglot import exp
     try:
-        tree=sqlglot.parse_one(tab.get('sql') or '',read='postgres')
+        tree=parse_analysis(tab.get('sql') or '',read=current_dialect())
         if not isinstance(tree,exp.Select) or not tree.args.get('group'):
             return []
         columns=tab['columns']; projections=tree.expressions
@@ -309,6 +324,11 @@ def _additive_group_totals(tab):
         return []
 
 
+def _returned_evidence_complete(tab):
+    return bool(tab.get('sample_complete',tab.get('row_count',0)==len(tab.get('rows') or []))
+                and not tab.get('truncated'))
+
+
 def _explanation_numeric_evidence(tab):
     """Add only proven additive totals of complete single-calendar groups.
 
@@ -318,14 +338,14 @@ def _explanation_numeric_evidence(tab):
     from app.services.presenter import kumpulkan_angka_diizinkan
     from app.services.result_semantics import MONEY_FIELDS
     from app.services.fanout_engine import _format_rupiah_singkat
-    allowed=kumpulkan_angka_diizinkan(tab['scope']+' '+tab['title'],tab['rows'],tab['row_count'])
+    allowed=kumpulkan_angka_diizinkan('',tab['rows'],tab['row_count'])
     money=set()
     from app.services.result_semantics import result_column_metadata
     metadata=result_column_metadata(tab.get('sql') or '',tab.get('columns') or [])
     from app.services.summary_evidence import build_summary_evidence
     shared = build_summary_evidence(tab.get('sql') or '', tab.get('columns') or [],
         tab.get('rows') or [], tab.get('row_count',0),
-        complete=bool(tab.get('sample_complete') and not tab.get('truncated')))
+        complete=_returned_evidence_complete(tab))
     allowed.extend(shared['allowed_numbers'])
     allowed.extend(tab.get('dimension_cardinalities',{}).values())
     for derived in _additive_group_totals(tab):
@@ -338,7 +358,7 @@ def _explanation_numeric_evidence(tab):
         from sqlglot import exp
         from sqlglot.lineage import lineage
         from decimal import Decimal
-        tree=sqlglot.parse_one(tab.get('sql') or '',read='postgres')
+        tree=parse_analysis(tab.get('sql') or '',read=current_dialect())
         cte_sources={cte.alias:cte.this for cte in tree.find_all(exp.CTE)}
         rows=tab['rows'];columns=tab['columns']
         def calendar(expression):
@@ -359,7 +379,7 @@ def _explanation_numeric_evidence(tab):
             if isinstance(expression,exp.Alias):
                 try:
                     return any(calendar(n.expression) for n in lineage(expression.alias_or_name,select,
-                        sources=cte_sources,dialect='postgres').walk())
+                        sources=cte_sources,dialect=current_dialect()).walk())
                 except Exception:return False
             if isinstance(expression,exp.Column):
                 # SQLGlot trims unneeded projections from a measure's lineage.
@@ -368,7 +388,7 @@ def _explanation_numeric_evidence(tab):
                     probe=select.copy()
                     probe.set('expressions',[exp.alias_(expression.copy(),'calendar_evidence')])
                     return any(calendar(n.expression) for n in lineage('calendar_evidence',probe,
-                        sources=cte_sources,dialect='postgres').walk())
+                        sources=cte_sources,dialect=current_dialect()).walk())
                 except Exception:return False
             return False
         month_idx=next((i for i,c in enumerate(columns) if str(c).casefold() in {'month','bulan','periode_bulan'}),None)
@@ -377,7 +397,7 @@ def _explanation_numeric_evidence(tab):
                       len({str(r[month_idx]) for r in rows})==len(rows) and not tree.find(exp.Window) and
                       all(not str(l.expression.this).isdigit() or int(l.expression.this)>=500 for l in tree.find_all(exp.Limit)))
         for i,column in enumerate(columns):
-            nodes=list(lineage(str(column),tree,dialect='postgres').walk())
+            nodes=list(lineage(str(column),tree,dialect=current_dialect()).walk())
             expressions=[n.expression for n in nodes if not isinstance(n.expression,exp.Table)]
             fields={n.name.split('.')[-1].casefold() for n in nodes if isinstance(n.expression,exp.Table)}
             values=[r[i] for r in rows if i<len(r) and isinstance(r[i],(int,float,Decimal)) and not isinstance(r[i],bool)]
@@ -395,7 +415,7 @@ def _explanation_numeric_evidence(tab):
 
 def _explanation_dates(tab):
     """Dates from returned cells or reachable, constraining period predicates."""
-    from datetime import date,datetime,timedelta
+    from datetime import date,datetime
     dates=set()
     def parse(value):
         if isinstance(value,(date,datetime)):return value.date() if isinstance(value,datetime) else value
@@ -407,39 +427,8 @@ def _explanation_dates(tab):
         for value in row:
             d=parse(value)
             if d:dates.add(d)
-    try:
-        import sqlglot
-        from sqlglot import exp
-        from sqlglot.optimizer.scope import build_scope,Scope
-        root=build_scope(sqlglot.parse_one(tab.get('sql') or '',read='postgres'))
-        reachable=[];seen=set()
-        def visit(scope):
-            if scope is None or id(scope) in seen:return
-            seen.add(id(scope));reachable.append(scope)
-            for _node,source in scope.selected_sources.values():
-                if isinstance(source,Scope):visit(source)
-            for source in scope.subquery_scopes+scope.union_scopes:visit(source)
-        visit(root)
-        for scope in reachable:
-            where=scope.expression.args.get('where')
-            if not where:continue
-            narrowed_calendar=any(str(e.this).upper()!='YEAR' for e in where.find_all(exp.Extract)) or any(
-                literal.is_string and re.match(r'^\d{4}-\d{2}-\d{2}',str(literal.this)) for literal in where.find_all(exp.Literal))
-            for predicate in where.find_all(exp.EQ,exp.In,exp.GTE,exp.GT,exp.LTE,exp.LT):
-                if predicate.find_ancestor(exp.Or):continue
-                right=predicate.expression
-                literal=right if isinstance(right,exp.Literal) else right.find(exp.Literal) if right is not None else None
-                d=parse(literal.this) if literal and literal.is_string else None
-                if d and predicate.this.find(exp.Column):
-                    dates.add(d)
-                    if isinstance(predicate,exp.LT):dates.add(d-timedelta(days=1))
-                if (isinstance(predicate,(exp.EQ,exp.In)) and isinstance(predicate.this,exp.Extract)
-                        and str(predicate.this.this).upper()=='YEAR' and not narrowed_calendar):
-                    values=predicate.expressions if isinstance(predicate,exp.In) else [literal]
-                    for value in values:
-                        if isinstance(value,exp.Literal) and re.fullmatch(r'20\d{2}',str(value.this)):
-                            year=int(value.this);dates.update([date(year,1,1),date(year,12,31)])
-    except Exception:pass
+    from app.services.calendar_evidence import sql_boundary_dates
+    dates.update(sql_boundary_dates(tab.get('sql') or ''))
     return dates
 
 
@@ -458,7 +447,7 @@ def _scoped_zero_count_claim(text, evidences):
     for tab in evidences:
         if not tab.get('sample_complete') or tab.get('truncated'):continue
         try:
-            tree=sqlglot.parse_one(tab['sql'],read='postgres')
+            tree=parse_analysis(tab['sql'],read=current_dialect())
             if not isinstance(tree,exp.Select):continue
             columns=tab['columns'];metadata=result_column_metadata(tab['sql'],columns)
             identities=[i for i,c in enumerate(columns) if metadata.get(c,{}).get('kind')=='dimension' and not metadata[c].get('period_unit')]
@@ -483,6 +472,12 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_
     selected = [t for t in context["tabs"] if t["id"] in args.tab_ids]
     if set(args.tab_ids) != {t["id"] for t in selected}:
         return "Rujukan tab tidak tersedia dalam hasil percakapan ini."
+    if args.supporting_answers:
+        from app.services.supporting_evidence import validate_supporting_answers
+        try:
+            validate_supporting_answers([item.model_dump() for item in args.supporting_answers],
+                [item for tab in selected for item in tab.get('supporting_results',[])],question=context.get('question',''))
+        except ValueError as error:return str(error)
     if answer_checks_enabled and any(t.get('fact_status')=='dimension_data_unavailable' for t in selected) and re.search(
             r'tidak ada (?:transaksi|data|baris)|tidak ditemukan (?:transaksi|data)',args.explanation,re.I):
         return 'Kelompok tanpa pemetaan dimensi disembunyikan. Ini tidak membuktikan transaksi kosong; jelaskan ketiadaan pemetaan, bukan ketiadaan transaksi.'
@@ -513,6 +508,24 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_
     number_text=re.sub(r'^\s*\d{1,2}[.)]\s+', '', args.explanation, flags=re.M)
     from app.services.summary_evidence import build_summary_evidence,remove_supported_rank_phrases,remove_table_row_numbers,remove_supported_rank_lists
     number_text,_=remove_table_row_numbers(number_text)
+    from app.services.summary_evidence import remove_request_number_labels
+    unmatched_labels=[]
+    for tab in selected:
+        number_text,_,unsupported_labels=remove_request_number_labels(number_text,tab['scope']+' '+tab['title'],
+            legacy_years=not tab.get('sql'),packages=False)
+        unmatched_labels.extend(unsupported_labels)
+    unresolved_labels=[label for label in unmatched_labels if re.search(re.escape(label)+r'(?!\w)',number_text,re.I)]
+    if unresolved_labels:return 'Label ranking pada penjelasan tidak sesuai permintaan tab pilihan: '+repr(unresolved_labels)
+    from app.services.summary_evidence import remove_nonstatistical_zero_phrases
+    number_text=remove_nonstatistical_zero_phrases(number_text)
+    from app.services.narrative_comparisons import remove_supported_comparisons
+    for tab in selected:
+        for item in [tab]+tab.get('additional_evidence',[]):
+            number_text,_,comparison_errors=remove_supported_comparisons(number_text,item.get('sql') or '',
+                item.get('columns') or [],item.get('rows') or [],item.get('row_count',0),
+                complete=_returned_evidence_complete(item))
+            if comparison_errors:
+                return 'Perbandingan angka belum sesuai metrik/periode tab pilihan: '+repr(comparison_errors)
     from app.services.summary_evidence import remove_supported_filter_codes
     for tab in selected:
         for item in [tab]+tab.get('additional_evidence',[]):
@@ -522,7 +535,7 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_
         for item in [tab]+tab.get('additional_evidence',[]):
             shared=build_summary_evidence(item.get('sql') or '',item.get('columns') or [],
                 item.get('rows') or [],item.get('row_count',0),
-                complete=bool(item.get('sample_complete') and not item.get('truncated')))
+                complete=_returned_evidence_complete(item))
             rank_facts.extend(shared['rank_positions'])
             rank_period_facts.extend(shared['ranking_period_facts'])
     number_text,_=remove_supported_rank_lists(number_text,rank_period_facts)
@@ -534,36 +547,34 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_
             if isinstance(v,str) and re.search(r'[A-Za-z]',v) and re.search(r'\d',v)}
     for label in sorted(labels,key=len,reverse=True):
         number_text=re.sub(r'(?<!\w)'+re.escape(label)+r'(?!\w)',' identitas hasil ',number_text,flags=re.I)
-    dates=set().union(*(_explanation_dates(t) for t in selected))
-    months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']
-    month_numbers={m.casefold():i+1 for i,m in enumerate(months)}
-    month_numbers.update({m.casefold():i+1 for i,m in enumerate(['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Ags','Sep','Okt','Nov','Des'])})
-    month_numbers.update(agu=8,sept=9)
-    date_pattern=r'\b(\d{1,2})\s+('+'|'.join(sorted(month_numbers,key=len,reverse=True))+r')\s*,?\s+(20\d{2})\b'
-    def replace_date(match):
-        from datetime import date
-        try:d=date(int(match[3]),month_numbers[match[2].casefold()],int(match[1]))
-        except ValueError:return match[0]
-        return ' tanggal dalam bukti ' if d in dates else match[0]
-    number_text=re.sub(date_pattern,replace_date,number_text,flags=re.I)
-    def numeric_date(match,year_first=False):
-        from datetime import date
-        try:d=date(int(match[1] if year_first else match[3]),int(match[2]),int(match[3] if year_first else match[1]))
-        except ValueError:return match[0]
-        return ' tanggal dalam bukti ' if d in dates else match[0]
-    number_text=re.sub(r'\b(20\d{2})-(\d{1,2})-(\d{1,2})\b',lambda m:numeric_date(m,True),number_text)
-    number_text=re.sub(r'\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b',numeric_date,number_text)
+    from app.services.calendar_evidence import unsupported_date_ranges
+    from app.services.summary_evidence import mask_result_entity_labels
+    range_narrative=args.explanation
+    for tab in selected:
+        for evidence in [tab]+tab.get('additional_evidence',[]):
+            range_narrative=mask_result_entity_labels(range_narrative,evidence.get('sql') or '',
+                evidence.get('columns') or [],evidence.get('rows') or [])
+    if unsupported_date_ranges(range_narrative,[t.get('sql') or '' for t in selected]):
+        return 'Rentang tanggal pada penjelasan mengisi celah periode yang tidak termasuk cakupan query.'
+    from app.services.summary_evidence import remove_supported_dates
+    for tab in selected:
+        for evidence in [tab]+tab.get('additional_evidence',[]):
+            number_text,_=remove_supported_dates(number_text,evidence.get('sql') or '',
+                evidence.get('columns') or [],evidence.get('rows') or [])
     for money in sorted(money_text,key=len,reverse=True):
         pattern=r'(?<!\w)'+r'\s*'.join(re.escape(part) for part in money.split())+r'(?![\w\d])'
         number_text=re.sub(pattern,' nilai rupiah terformat ',number_text,flags=re.I)
     from app.services.summary_evidence import build_summary_evidence, remove_supported_money_phrases
-    scoped_money=[]
+    scoped_money=[];scoped_quantity=[];scoped_counts={}
     for tab in selected:
         for item in [tab]+tab.get('additional_evidence',[]):
             shared=build_summary_evidence(item.get('sql') or '', item.get('columns') or [],
                 item.get('rows') or [], item.get('row_count',0),
-                complete=bool(item.get('sample_complete') and not item.get('truncated')))
-            scoped_money.extend(shared['money_values'])
+                complete=_returned_evidence_complete(item))
+            values=shared['metric_values']
+            scoped_money.extend(values['money']+values['untyped'])
+            scoped_quantity.extend(values['quantity']+values['untyped'])
+            for unit,counts in shared['count_values'].items():scoped_counts.setdefault(unit,[]).extend(counts)
     number_text, _, unsupported_money = remove_supported_money_phrases(number_text,scoped_money)
     if unsupported_money:
         return 'Nominal dengan satuan rupiah belum didukung bukti tab pilihan: '+repr(unsupported_money)
@@ -585,6 +596,20 @@ def explanation_error(context: dict, args: ExplainPreviousResultArgs, *, answer_
                     f'Pernyataan: {excerpt!r}. Pilih tab sumber label itu; jangan mengubah jumlah transaksi atau menebak paket lain.')
         package_labels.append(match)
     for match in reversed(package_labels):number_text=number_text[:match.start()]+'paket servis'+number_text[match.end():]
+    from app.services.summary_evidence import remove_supported_quantity_phrases
+    number_text,_,unsupported_quantity=remove_supported_quantity_phrases(number_text,scoped_quantity,count_values=scoped_counts)
+    if unsupported_quantity:
+        candidates={}
+        for tab in context['tabs']:
+            if tab['id'] in args.tab_ids:continue
+            other=build_summary_evidence(tab.get('sql') or '',tab.get('columns') or [],tab.get('rows') or [],tab.get('row_count',0),
+                complete=_returned_evidence_complete(tab))
+            values=other['metric_values']
+            supported=[phrase for phrase in unsupported_quantity if not remove_supported_quantity_phrases(
+                phrase,values['quantity']+values['untyped'],count_values=other['count_values'])[2]]
+            if supported:candidates[tab['id']]=supported
+        return ('Angka jumlah pada penjelasan belum didukung metrik jumlah tab pilihan: '+repr(unsupported_quantity)
+                +'. Tab lain dengan bukti jumlah tersebut: '+repr(candidates))
     violations = sorted(set(angka_melanggar(number_text, allowed + [0])))
     if violations:
         candidates = {t['id']: sorted(set(violations) -
@@ -641,8 +666,8 @@ def diagnostic_scope_error(sql: str, tab: dict) -> str | None:
     from sqlglot import exp
     from app.services.result_shape_guard import _period_scope_error
     try:
-        previous = sqlglot.parse_one(tab["sql"], read="postgres")
-        current = sqlglot.parse_one(sql, read="postgres")
+        previous = parse_analysis(tab["sql"], read=current_dialect())
+        current = parse_analysis(sql, read=current_dialect())
     except Exception:
         return "SQL diagnosis tidak dapat diparsing."
     def physical_tables(tree):
@@ -694,7 +719,7 @@ def diagnostic_scope_error(sql: str, tab: dict) -> str | None:
                             else:children.append(key(n))
                         flatten(node);return type(node).__name__+'('+','.join(sorted(children))+')'
                     if isinstance(node,exp.EQ):return 'EQ('+','.join(sorted([key(node.this),key(node.expression)]))+')'
-                    return node.sql(dialect='postgres',normalize=True)
+                    return node.sql(dialect=current_dialect(),normalize=True)
                 result.add(key(normalized))
         return result
     if not fact_filters(previous)<=fact_filters(current):
@@ -725,7 +750,7 @@ def diagnostic_scope_error(sql: str, tab: dict) -> str | None:
 
             flatten(node)
             return type(node).__name__ + "(" + ",".join(sorted(parts)) + ")"
-        return node.sql(dialect="postgres").casefold()
+        return node.sql(dialect=current_dialect()).casefold()
 
     def classification_clauses(tree):
         from sqlglot.optimizer.scope import build_scope, Scope
@@ -805,6 +830,8 @@ def build_previous_result_tools(context, question, records, attempts, executions
                 "Jawab pertanyaan yang meminta penjelasan hasil sebelumnya, misalnya 'kok bisa 0 rupiah?'. "
                 "Tulis explanation dalam bahasa pengguna berdasarkan bukti tab_ids saja. "
                 "Gunakan judul tab dan istilah kunjungan/faktur/omzet, tanpa nama field internal "
+                "Penjelasan pemeriksaan supporting_results dikirim terpisah melalui supporting_answers "
+                "berisi result_id dan answer. explanation memakai angka hasil utama saja. "
                 "seperti fact_status, zero_count_columns atau id sub_servis. "
                 "Hasil tanpa baris berarti tidak ada hasil pada cakupan query itu, bukan nilai transaksi Rp0. "
                 "Jika zero_count_columns tersedia, jumlah kunjungan/faktur yang dihitung nol. "
@@ -871,8 +898,12 @@ def build_previous_result_tools(context, question, records, attempts, executions
                     disclosures.append(f"{tab['title']}: jumlah yang dihitung bernilai nol pada cakupan query sebelumnya. Nol pada agregat tidak berarti ada transaksi bernilai Rp0.")
                 elif tab["rows"] and all(all(v is None for v in r) for r in tab["rows"]):
                     disclosures.append(f"{tab['title']}: nilai hasil tidak tersedia (NULL), bukan nol.")
-            message = args.explanation + ("\n\n" + "\n".join(disclosures) if disclosures else "")
+            from app.services.supporting_evidence import append_supporting_answers
+            message = append_supporting_answers(args.explanation,[item.model_dump() for item in args.supporting_answers])
+            message += ("\n\n" + "\n".join(disclosures) if disclosures else "")
             records.append({"kind": "result_explanation", "message": message,
+                            'explanation':args.explanation,
+                            'supporting_answers':[item.model_dump() for item in args.supporting_answers],
                             "tab_ids": args.tab_ids,"result_context":active_context,
                             "evidence_origin":"verified_diagnosis" if diagnosed else "prior_result"})
             return ToolResult(success=True, result_for_llm=message,

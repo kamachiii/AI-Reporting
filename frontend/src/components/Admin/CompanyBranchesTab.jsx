@@ -15,6 +15,7 @@ import BranchesTable from './branch/BranchesTable';
 import ConnectDbModal from './tenants/ConnectDbModal';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useCompanyBranchData from '../../hooks/useCompanyBranchData';
+import ResourceError from './common/ResourceError';
 
 /**
  * Orkestrator tipis: state data & tabel ada di useCompanyBranchData +
@@ -24,7 +25,7 @@ import useCompanyBranchData from '../../hooks/useCompanyBranchData';
 export default function CompanyBranchesTab() {
   const data = useCompanyBranchData();
   const {
-    companies, loading, fetchData,
+    companies, branches, loading, fetchData, error, health,
     tenantData, connectionStatus, companiesByCode, tableContainerRef,
     dbConnectionsById,
     searchTerm, setSearchTerm,
@@ -286,50 +287,67 @@ export default function CompanyBranchesTab() {
   // ==========================================
   // RENDER
   // ==========================================
-  if (loading) return <SkeletonTable rows={5} columns={4} />;
+  if (loading && !data.data) return <SkeletonTable rows={5} columns={4} />;
+  if (error && !data.data) return <ResourceError title="Gagal memuat perusahaan & cabang" onRetry={fetchData} busy={loading} />;
 
   return (
-    <div className="space-y-6">
-      {/* Toolbar: search kiri - switch tengah - aksi kanan */}
-<div className="flex items-center gap-4 flex-wrap">
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} />
-          <input
-            id="cb-search"
-            type="text"
-            placeholder={activeTab === 'companies' ? 'Cari kode atau nama perusahaan...  ( / )' : 'Cari kode, nama, atau host...  ( / )'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 border border-hairline rounded-md bg-canvas text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
-          {searchTerm && (
-            <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
-              <X size={14} />
-            </button>
-          )}
-        </div>
+    <div className="space-y-5">
+      {error && <ResourceError title="Gagal memuat perusahaan & cabang" stale onRetry={fetchData} busy={loading} />}
+      {health.error && <ResourceError title="Status koneksi belum dapat diperiksa" description="Daftar cabang tetap tersedia. Kegagalan pemeriksaan belum membuktikan database terputus." onRetry={health.reload} busy={health.loading} />}
 
-        <div className="ml-auto flex items-center gap-3 flex-wrap">
-          <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
-            <button onClick={() => { setActiveTab('companies'); setSearchTerm(''); }} className={`px-4 py-1.5 text-xs font-medium rounded transition-colors ${activeTab === 'companies' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
-              Perusahaan
+      <section className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h3 className="font-serif text-lg text-ink">Struktur bisnis</h3>
+          <p className="mt-1 text-sm text-muted">Kelola identitas perusahaan, cabang, dan hubungan database-nya.</p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+          <span className="rounded-md border border-hairline bg-white px-3 py-2 text-body">{companies.length} perusahaan</span>
+          <span className="rounded-md border border-hairline bg-white px-3 py-2 text-body">{branches.length} cabang</span>
+        </div>
+      </section>
+
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="w-full sm:w-72">
+            <label htmlFor="cb-search" className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'companies' ? 'perusahaan' : 'cabang'}</label>
+            <span className="relative block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
+              <input
+                id="cb-search"
+                type="search"
+                aria-label={`Cari ${activeTab === 'companies' ? 'perusahaan' : 'cabang'}`}
+                placeholder={activeTab === 'companies' ? 'Kode atau nama perusahaan' : 'Kode, nama, atau host'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
+              />
+              {searchTerm && (
+                <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                  <X size={16} />
+                </button>
+              )}
+            </span>
+          </div>
+
+          <div role="group" aria-label="Jenis data" className="flex w-full border-b border-hairline sm:w-auto">
+            <button type="button" aria-pressed={activeTab === 'companies'} onClick={() => { setActiveTab('companies'); setSearchTerm(''); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'companies' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+              Perusahaan <span className="ml-1 text-xs tabular-nums">{companies.length}</span>
             </button>
-            <button onClick={() => { setActiveTab('branches'); setSearchTerm(''); }} className={`px-4 py-1.5 text-xs font-medium rounded transition-colors ${activeTab === 'branches' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'}`}>
-              Cabang / Dealer
+            <button type="button" aria-pressed={activeTab === 'branches'} onClick={() => { setActiveTab('branches'); setSearchTerm(''); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'branches' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+              Cabang / Dealer <span className="ml-1 text-xs tabular-nums">{branches.length}</span>
             </button>
           </div>
-          {activeTab === 'companies' ? (
-            <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-primary text-white rounded-md text-xs hover:bg-primary-active whitespace-nowrap">
-              <Plus size={14} /> Tambah Perusahaan
-            </button>
-          ) : (
-            <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }}
-              className="flex items-center gap-2 px-3 py-1.5 bg-primary text-white rounded-md text-xs hover:bg-primary-active whitespace-nowrap">
-              <Plus size={14} /> Tambah Cabang
-            </button>
-          )}
         </div>
+
+        {activeTab === 'companies' ? (
+          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+            <Plus size={16} aria-hidden="true" /> Tambah Perusahaan
+          </button>
+        ) : (
+          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+            <Plus size={16} aria-hidden="true" /> Tambah Cabang
+          </button>
+        )}
       </div>
 
       {activeTab === 'companies' && (

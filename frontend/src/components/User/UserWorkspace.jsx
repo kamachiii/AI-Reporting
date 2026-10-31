@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, memo } from 'react';
+import { useEffect, useRef, useState, useCallback, memo, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -6,20 +6,28 @@ import {
   LogOut, Bot, RotateCcw,
   PanelLeftOpen, MessageSquareText,
   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
-  TrendingUp, Compass,
+  TrendingUp, Compass, LayoutTemplate, Gauge,
 } from 'lucide-react';
 
 import AssistantAnswerCard from './AssistantAnswerCard';
 import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
+import QuestionTemplates from './QuestionTemplates';
+import UsageModal from './UsageModal';
+import UsageSummary from './UsageSummary';
 import { readActiveConversation, saveActiveConversation } from '../../utils/activeConversation';
 import ChatHistorySidebar from './ChatHistorySidebar';
-import DashboardTab from './Dashboard/DashboardTab';
+import HistoryDrawer from './HistoryDrawer';
+const DashboardTab = lazy(() => import('./Dashboard/DashboardTab'));
 import { api } from '../../services/api';
 import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
 import { historyFailureMessage } from '../../utils/historyFailure';
 import { historyScrollTarget } from '../../utils/historyScroll';
+import useResource from '../../hooks/useResource';
+import { requireList } from '../../utils/resourceStore';
+
+const EMPTY_CONVERSATIONS = [];
 
 // Cabang aktif = penugasan PERTAMA user (App.jsx: user.allowed_branches =
 // list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
@@ -143,7 +151,7 @@ function ThinkingIndicator({ teks }) {
         <span className="w-2 h-2 rounded-full bg-primary/60 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.2s' }} />
         <span className="w-2 h-2 rounded-full bg-primary/40 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.4s' }} />
       </div>
-      <span className="text-body font-sans text-xs">{teks || 'Menganalisis pertanyaan dan menyiapkan jawaban…'}</span>
+      <span className="text-body font-sans text-xs">{(teks || 'Menganalisis pertanyaan dan menyiapkan jawaban…').replace(/\bVanna(?: SDK)?\b/gi, 'AI')}</span>
     </div>
   );
 }
@@ -194,7 +202,7 @@ const MessageBubble = memo(function MessageBubble({
         <span className="text-hairline">•</span>
         <span className="font-mono text-[10px] text-muted-soft">
           {message.answer?.metode?.startsWith('vanna_sdk') || message.mode === 'vanna'
-            ? 'Vanna SDK' : 'Core Engine'}
+            ? 'AI' : 'Core Engine'}
         </span>
         {message.createdAt && (
           <span className="font-mono text-[10px] text-muted-soft ml-auto tabular-nums">
@@ -259,6 +267,7 @@ const MessageBubble = memo(function MessageBubble({
           />
         </div>
       )}
+      {(message.status === 'error' || message.answer?.source === 'clarification') && <UsageSummary usage={message.usage || message.answer?.usage} />}
     </motion.div>
   );
 });
@@ -267,17 +276,39 @@ const MessageBubble = memo(function MessageBubble({
  * Halaman chat untuk role `user` — tersambung ke Chat API nyata (F4):
  * POST /chat/query + GET /chat/history + confirm/reject SQL memory.
  */
+const reportToolButton = 'flex h-10 sm:h-9 min-w-10 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-2 sm:px-3 text-xs font-medium text-ink hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40';
+
 export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   const branchCode = cabangPertama(user);
   const navigate = useNavigate();
   const tampilan = view === 'dashboard' ? 'dashboard' : 'chat';
-  const [conversations, setConversations] = useState([]);
+  const userKey=String(user.user_id || user.id || user.username);
+  const loadCatalog = useCallback(async signal => {
+    if (!branchCode || !userKey) return [];
+    const result = await api.getConversations(branchCode, signal);
+    return requireList(Array.isArray(result) ? result : result?.conversations);
+  }, [branchCode, userKey]);
+  // Restoration owns the first load; an additional automatic load could cancel
+  // the promise restoration is waiting for and falsely report missing history.
+  const { data: catalog, error: catalogError, loading: catalogLoading, reload: reloadCatalog, updateData: updateCatalog } = useResource(loadCatalog, { autoLoad: false });
+  const conversations = catalog || EMPTY_CONVERSATIONS;
+  const setConversations = update => updateCatalog(previous => typeof update === 'function' ? update(previous || EMPTY_CONVERSATIONS) : update);
   const [activeConversationId, setActiveConversationId] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [compact,setCompact]=useState(()=>window.matchMedia('(max-width: 767px)').matches);
+  const [sidebarOpen, setSidebarOpen] = useState(()=>!window.matchMedia('(max-width: 767px)').matches);
+  useEffect(()=>{
+    const media=window.matchMedia('(max-width: 767px)');
+    const change=()=>{setCompact(media.matches);setSidebarOpen(!media.matches);};
+    media.addEventListener('change',change);
+    return ()=>media.removeEventListener('change',change);
+  },[]);
   const [messages, setMessages] = useState([]);
   const requestAbort = useRef(null);
   useEffect(()=>()=>requestAbort.current?.abort(),[branchCode]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [templateWorking, setTemplateWorking] = useState(false);
+  const [templateOpen,setTemplateOpen] = useState(false);
+  const [usageOpen,setUsageOpen] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyError,setHistoryError]=useState(false);
   const [historyReload,setHistoryReload]=useState(0);
@@ -288,7 +319,6 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   const [loadingOlder,setLoadingOlder]=useState(false);
   const sendRef=useRef(null);
   const askFromMessage=useCallback(text=>sendRef.current?.(text),[]);
-  const userKey=String(user.user_id || user.id || user.username);
   const isAtBottomRef = useRef(true);
 
   const handleScroll = useCallback(() => {
@@ -303,16 +333,10 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   }, [tampilan]);
 
   const loadConversations = useCallback(async (bCode) => {
-    if (!bCode) return [];
-    try {
-      const data = await api.getConversations(bCode);
-      const list = Array.isArray(data) ? data : (data?.conversations || []);
-      setConversations(list);
-      return list;
-    } catch {
-      return null;
-    }
-  }, []);
+    if (!bCode || bCode !== branchCode) return null;
+    const snapshot = await reloadCatalog();
+    return snapshot.error ? null : snapshot.data;
+  }, [branchCode, reloadCatalog]);
 
   // Restore a choice, including an explicit new chat. Authorization stays server-side.
   useEffect(() => {
@@ -442,7 +466,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
 
   const handleSend = useCallback(async (rawText) => {
     const trimmed = typeof rawText==='string'?rawText.trim():'';
-    if (!trimmed || isProcessing || historyError || historyGate.current.isPending() || !branchCode) return;
+    if (!trimmed || isProcessing || templateWorking || historyError || historyGate.current.isPending() || !branchCode) return;
 
     isAtBottomRef.current = true;
     setTimeout(() => {
@@ -504,52 +528,52 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           ? { ...m, status: 'error', question:trimmed, text: pesanErrorChat(error),
               errorKind: kategoriErrorChat(error),
               failure:failureChat(error),
-              debugDetail: debugVerifierChat(error) }
+              debugDetail: debugVerifierChat(error), usage:error?.response?.data?.usage }
           : m
       )));
     } finally {
       if(requestAbort.current===controller){requestAbort.current=null;setIsProcessing(false);}
     }
-  },[isProcessing,historyError,branchCode,activeConversationId,loadConversations,userKey]);
+  },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey]);
   useEffect(()=>{sendRef.current=handleSend;},[handleSend]);
 
   return (
-    <div className="h-screen bg-canvas flex flex-col overflow-hidden">
+    <div className="h-dvh min-h-0 bg-canvas flex flex-col overflow-hidden">
+      <QuestionTemplates key={`templates:${userKey}:${branchCode}`} open={templateOpen} onClose={() => setTemplateOpen(false)} branchCode={branchCode} busy={isProcessing} onBusy={setTemplateWorking} onOpenConversation={handleSelectConversation} onRefreshHistory={() => loadConversations(branchCode)} />
+      <UsageModal key={`usage:${userKey}:${branchCode}`} open={usageOpen} onClose={() => setUsageOpen(false)} branchCode={branchCode} />
       {/* Header (Top Navigation 64px sesuai DESIGN-claude.md) */}
-      <header className="h-16 bg-canvas border-b border-hairline shrink-0 px-4">
+      <header className="h-14 sm:h-16 bg-canvas border-b border-hairline shrink-0 px-2 sm:px-4">
         <div className="h-full flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shrink-0 shadow-2xs">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button type="button" onClick={()=>setSidebarOpen(true)} aria-label="Buka riwayat percakapan" title="Riwayat percakapan" aria-expanded={sidebarOpen} className="md:hidden h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-md border border-hairline text-primary hover:bg-surface-soft"><PanelLeftOpen size={18}/></button>
+            <div className="hidden sm:flex w-8 h-8 rounded-lg bg-primary/10 text-primary items-center justify-center border border-primary/20 shrink-0 shadow-2xs">
               <Bot size={18} />
             </div>
-            <div>
-              <h1 className="font-serif text-base sm:text-lg text-ink font-medium tracking-tight leading-none">
+            <div className="min-w-0">
+              <h1 className="truncate font-serif text-base sm:text-lg text-ink font-medium tracking-tight leading-none">
                 DMS AI Platform
               </h1>
-              <p className="text-[11px] text-muted-soft mt-0.5 font-sans">
+              <p className="hidden sm:block truncate text-[11px] text-muted-soft mt-0.5 font-sans">
                 Asisten Laporan Dealer
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {branchCode && (
-              <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-card border border-hairline text-xs font-medium text-ink">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="font-mono font-medium">{branchCode}</span>
-                <span className="text-hairline text-[10px]">|</span>
-                <span className="text-muted text-[11px]">Database Siap</span>
-              </div>
-            )}
-
-            <div className="h-4 w-[1px] bg-hairline hidden md:block mx-0.5" />
-
-            <span className="hidden md:inline text-xs text-muted-soft font-medium font-mono">{user?.username}</span>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <nav aria-label="Alat laporan" className="flex items-center gap-1 sm:gap-2">
+              <button type="button" aria-label={templateWorking ? 'Template · berjalan' : 'Template'} title="Template pertanyaan" className={reportToolButton} onClick={() => setTemplateOpen(true)}><LayoutTemplate size={15} aria-hidden="true" /><span className="hidden sm:inline">Template</span>{templateWorking && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="Sedang berjalan" />}</button>
+              <button type="button" aria-label="Pemakaian" title="Pemakaian token dan biaya" className={reportToolButton} onClick={() => setUsageOpen(true)}><Gauge size={15} aria-hidden="true" /><span className="hidden sm:inline">Pemakaian</span></button>
+            </nav>
+            <span title={user?.username} className="inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-card px-2 sm:px-3 py-1.5 text-xs font-medium text-ink">
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[9px] font-semibold text-primary" aria-hidden="true">{user?.username?.slice(0,1).toUpperCase()}</span>
+              <span className="hidden sm:inline max-w-28 truncate">{user?.username}</span>
+            </span>
 
             <button
               onClick={onLogout}
               title="Keluar dari sesi"
-              className="h-9 flex items-center gap-1.5 px-2.5 border border-hairline rounded-md text-xs text-muted hover:bg-surface-soft hover:text-ink transition-colors cursor-pointer"
+              aria-label="Keluar dari sesi"
+              className="h-10 sm:h-9 min-w-10 flex justify-center items-center gap-1.5 px-2 sm:px-2.5 border border-hairline rounded-md text-xs text-muted hover:bg-surface-soft hover:text-ink transition-colors cursor-pointer"
             >
               <LogOut size={13} />
               <span className="hidden sm:inline">Keluar</span>
@@ -594,11 +618,11 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
       )}
 
       {/* Main Container: Sidebar Riwayat (Kiri) + Area Chat (Kanan) / Dashboard */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {tampilan !== 'chat' && (
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-5xl mx-auto px-4 py-6">
-              <DashboardTab branchCode={branchCode} />
+              <Suspense fallback={<p role="status" className="text-sm text-muted">Memuat dashboard…</p>}><DashboardTab branchCode={branchCode} /></Suspense>
             </div>
           </div>
         )}
@@ -606,16 +630,21 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           <>
         <AnimatePresence initial={false}>
           {sidebarOpen && (
+            <HistoryDrawer compact={compact} onClose={()=>setSidebarOpen(false)}>
             <ChatHistorySidebar
               conversations={conversations}
+              loading={catalogLoading}
+              error={!!catalogError}
+              onRetry={reloadCatalog}
               activeId={activeConversationId}
-              onSelectConversation={handleSelectConversation}
-              onNewChat={handleNewChat}
+              onSelectConversation={id=>{if(compact)setSidebarOpen(false);handleSelectConversation(id);}}
+              onNewChat={()=>{if(compact)setSidebarOpen(false);handleNewChat();}}
               onDeleteConversation={handleDeleteConversation}
               onClearAll={handleClearAllConversations}
               isOpen={sidebarOpen}
               onToggleOpen={() => setSidebarOpen(false)}
             />
+            </HistoryDrawer>
           )}
         </AnimatePresence>
 
@@ -632,7 +661,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                 onClick={() => setSidebarOpen(true)}
                 title="Buka Riwayat Percakapan (Ctrl+B)"
                 aria-label="Buka Riwayat Percakapan"
-                className="absolute left-0 top-3 z-30 group flex items-center gap-2 pl-2.5 pr-3 py-1.5 bg-surface-card hover:bg-surface-cream-strong border-y border-r border-hairline rounded-r-lg shadow-xs hover:shadow-sm text-body hover:text-ink transition-colors cursor-pointer select-none"
+                className="absolute left-0 top-3 z-30 group hidden md:flex items-center gap-2 pl-2.5 pr-3 py-1.5 bg-surface-card hover:bg-surface-cream-strong border-y border-r border-hairline rounded-r-lg shadow-xs hover:shadow-sm text-body hover:text-ink transition-colors cursor-pointer select-none"
               >
                 <PanelLeftOpen size={14} className="text-primary group-hover:scale-105 transition-transform" />
                 <span className="text-xs font-sans font-normal text-body group-hover:text-ink tracking-tight">
@@ -643,8 +672,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           </AnimatePresence>
 
           {/* Area percakapan */}
-          <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
-            <div className="max-w-3xl mx-auto px-4 py-6 space-y-4">
+          <main ref={mainRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">
+            <div className="max-w-3xl min-w-0 mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
               {messages.length === 0 && (
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
@@ -721,8 +750,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           </main>
 
           {/* Kolom input console */}
-          <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0">
-            <div className="max-w-3xl mx-auto px-4 py-3 space-y-2">
+          <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
+            <div className="max-w-3xl min-w-0 mx-auto px-3 sm:px-4 py-2 sm:py-3 space-y-2">
               {/* Quick Operational Dock: Pil Kueri Cepat Siap Klik */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 <span className="text-[11px] font-mono text-muted uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
@@ -744,12 +773,12 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                 ))}
               </div>
 
-              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
+              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck size={12} className="text-emerald-600" />
-                  <span>Kueri dieksekusi secara aman dengan verifikasi read-only</span>
+                  <span><span className="sm:hidden">Akses data baca-saja</span><span className="hidden sm:inline">Kueri dieksekusi secara aman dengan verifikasi read-only</span></span>
                 </span>
                 <span className="font-mono text-[10px] hidden sm:inline">Enter ↵ kirim · Shift+Enter baris baru</span>
               </div>

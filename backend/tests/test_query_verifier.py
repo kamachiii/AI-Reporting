@@ -55,6 +55,15 @@ def _factory(conn, pencatat):
 
 @pytest.mark.skipif(not HAS_VERIFIER, reason="query_verifier belum diimplementasikan (F2.3')")
 class TestQueryVerifier:
+    def test_acquire_failure_preserves_offline_final_sql_without_claiming_execution(self):
+        async def unavailable():
+            raise ConnectionError('private connection details')
+        verdict = asyncio.run(verify_query(SQL_MURAH, SCHEMA_CONFIG_DEALER, unavailable))
+        assert not verdict['ok'] and verdict['gate'] == 'explain'
+        assert verdict['detail']['final_sql'].endswith('LIMIT 500')
+        assert verdict['failure']['sql_executed'] is False
+        assert 'private connection details' not in str(verdict)
+
     def test_query_murah_lolos_dengan_estimasi(self):
         conn = FakeConn(_plan(cost=250.5, rows=42))
         pencatat = []

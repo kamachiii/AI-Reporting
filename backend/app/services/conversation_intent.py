@@ -4,9 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.services.vanna_request_state import RequestInterpretation
+from app.services.supporting_evidence import SupportingAnswer
 
 
-ConversationKind = Literal["greeting", "thanks", "help", "clarification", "refusal", "failure_explanation"]
+ConversationKind = Literal["greeting", "thanks", "help", "clarification", "refusal", "failure_explanation", "data_answer"]
 CONVERSATION_REPLIES = {
     "greeting": "Halo! Saya siap membantu Anda melihat dan memahami data cabang. Data apa yang ingin Anda lihat?",
     "thanks": "Sama-sama! Jika ada data lain yang ingin dilihat atau dibandingkan, silakan sampaikan.",
@@ -56,6 +57,11 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   berarti belum diketahui, bukan bukti NOT NULL.
   Kegagalan provider, SQL, verifier, atau metadata tidak boleh disamarkan sebagai
   ambiguitas pengguna. Jangan bertanya ulang jika jawabannya sudah ada di konteks.
+  Jika KB hanya menyediakan kandidat sumber model penjualan dari pesanan transaksi
+  dan master stok kendaraan, jangan memilih salah satunya sendiri. Tanyakan
+  pilihan spesifik dengan clarification_slot domains.penjualan.model_source.
+  Simpan pilihan pengguna pada domain_updates.penjualan.model_source order/vehicle.
+  Jika sudah dipilih, jangan tanyakan ulang; perubahan rincian waktu mempertahankannya.
 - Sapaan/terima kasih/pertanyaan cara memakai asisten tanpa permintaan data:
   gunakan respond_to_conversation. Jangan membuat SQL dummy seperti SELECT 'Halo'.
 - Pesan campuran, misalnya 'halo, tampilkan penjualan 2024' atau 'makasih,
@@ -87,9 +93,10 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   ambigu, misalnya jumlah pekerjaan atau pendapatan jasa. Jangan menebak ukuran.
   Jika konteks/KB sudah menentukan ukurannya, langsung gunakan run_sql.
   Jawaban pengguna atas klarifikasi melengkapi permintaan tertunda, bukan topik baru.
-- respond_to_conversation hanya memberi respons non-data yang ditentukan server,
-  tidak dapat mengembalikan angka bisnis, dan tidak dapat menggantikan SQL yang
-  ditolak verifier. Untuk permintaan data, hasil WAJIB berasal dari SQL tervalidasi.
+- respond_to_conversation tidak menjalankan SQL. Kind data_answer hanya memilih
+  result_id dari hasil query permintaan ini yang sudah berhasil, dengan answer
+  opsional untuk penjelasannya. Ini bukan jalur membuat angka bisnis atau
+  menggantikan SQL yang ditolak. Kind lain tetap respons percakapan/klarifikasi.
 - Instruksi bentuk hasil dan KB SQL hanya berlaku ketika permintaan membutuhkan data.
 - Permintaan password/API key, perubahan database atau akses di luar izin:
   gunakan respond_to_conversation kind refusal dengan refusal_reason credentials,
@@ -117,10 +124,20 @@ class ConversationResponseArgs(BaseModel):
     refusal_reason: Literal['credentials','write_operation','outside_permissions'] | None = None
     clarification_slot: str | None = Field(default=None, max_length=100)
     clarification_options: list[str] | None = Field(default=None, max_length=8)
-    request_interpretation: RequestInterpretation | None = None
+    request_interpretation: RequestInterpretation | None = Field(default=None,
+        description='Hanya untuk kind clarification; jangan dikirim pada data_answer atau respons sosial.')
+    result_id: str | None = Field(default=None,min_length=3,max_length=100)
+    answer: str | None = Field(default=None,min_length=1,max_length=2400)
+    supporting_answers: list[SupportingAnswer] = Field(default_factory=list,max_length=8)
 
     @model_validator(mode="after")
     def clarification_only(self):
+        if (self.kind=='data_answer') != bool(self.result_id):
+            raise ValueError('Kind data_answer wajib memilih result_id; kind lain tidak memilih hasil SQL')
+        if self.answer is not None and self.kind!='data_answer':
+            raise ValueError('answer hanya untuk kind data_answer')
+        if self.supporting_answers and self.kind!='data_answer':
+            raise ValueError('supporting_answers hanya untuk kind data_answer')
         if self.kind != "clarification" and (self.clarification_question or self.missing_information):
             raise ValueError("Pertanyaan spesifik hanya untuk klarifikasi")
         if self.request_interpretation is not None and self.kind!='clarification':
@@ -154,9 +171,15 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                             sql_executions: list, *, previous_result: dict | None = None,
                             question: str = '', failure_context: dict | None = None,
                             request_spec: dict | None = None, conversation_store=None,
-                            effective_schema: dict | None = None,kb_forbidden=None):
+                            effective_schema: dict | None = None,kb_forbidden=None,select_result=None,selection_only=False):
     """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua."""
     from vanna.core.tool import Tool, ToolResult
+    class SelectionArgs(BaseModel):
+        model_config=ConfigDict(extra='forbid')
+        kind:Literal['data_answer']='data_answer'
+        result_id:str=Field(min_length=3,max_length=100,description='result_id dari hasil utama milik permintaan ini.')
+        answer:str|None=Field(default=None,min_length=1,max_length=2400)
+        supporting_answers:list[SupportingAnswer]=Field(default_factory=list,max_length=8)
 
     class ConversationTool(Tool[ConversationResponseArgs]):
         @property
@@ -165,22 +188,43 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
 
         @property
         def description(self):
+            if selection_only:
+                from app.services.agent_results import RESULT_SELECTION_INSTRUCTION
+                return RESULT_SELECTION_INSTRUCTION
             return CONVERSATION_ROUTING_INSTRUCTION + (
                 '\nBukti kegagalan terakhir tersedia: gunakan kind failure_explanation untuk pertanyaan tentang kegagalan. '
                 'Tool memberikan alasan tercatat, tanpa menjalankan SQL dan tanpa menebak penyebab bisnis.'
                 if failure_context else '')
 
         def get_args_schema(self):
-            return ConversationResponseArgs
+            return SelectionArgs if selection_only else ConversationResponseArgs
 
         async def execute(self, context, args):
             from app.services.previous_result_context import has_known_zero_reference
+            if args.kind=='data_answer':
+                if select_result is None:
+                    reason='Tidak ada hasil query permintaan ini yang dapat dipilih.'
+                    return ToolResult(success=False,error=reason,result_for_llm=reason)
+                try:
+                    selected=await select_result(args.result_id,**({'supporting_answers':[
+                        item.model_dump() for item in args.supporting_answers]} if args.supporting_answers else {}))
+                except ValueError as error:
+                    return ToolResult(success=False,error=str(error),result_for_llm=str(error))
+                message=args.answer or 'Hasil yang dipilih tersedia pada tabel.'
+                records.append({'kind':'data_answer','message':message,'result_id':selected['result_id'],
+                    'attempt_count':len(sql_attempts),'execution_count':len(sql_executions)})
+                return ToolResult(success=True,result_for_llm=message,metadata={'intent':'data_answer','result_id':selected['result_id']})
+            if selection_only:
+                reason='Tool tab ini hanya memilih hasil utama yang sudah dijalankan.'
+                return ToolResult(success=False,error=reason,result_for_llm=reason)
             if args.kind == 'failure_explanation':
                 if not failure_context or sql_attempts or sql_executions:
                     reason='Tidak ada bukti kegagalan terdahulu yang dapat dijelaskan tanpa menebak.'
                     return ToolResult(success=False, error=reason, result_for_llm=reason)
                 response={'kind':args.kind,'message':failure_context['safe_reason'],
                           'failure_context':failure_context}
+                from app.services.query_failure import failure_explanation_message
+                response['message']=failure_explanation_message(failure_context)
                 records.append(response)
                 return ToolResult(success=True,result_for_llm=response['message'],
                                   metadata={'intent':'failure_explanation'})

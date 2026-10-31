@@ -1,0 +1,124 @@
+import {formatDurationMs} from './formatDuration.js';
+import {dashboardPeriods} from './adminDashboard.js';
+
+export const auditStates=[['success','Sukses'],['partial','Parsial'],['error','Gagal'],['rejected','Ditolak'],['other','Lainnya']];
+export const auditCategoryLabels={
+  data_query:'Kueri data',conversational_guide:'Panduan modul',conversational_explanation:'Penjelasan konteks',
+  clarification:'Klarifikasi',provider_error:'Gangguan provider',sql_error:'Kesalahan SQL',
+  verifier_rejected:'Penolakan SQL',admin:'Aksi admin',generation_error:'Jawaban belum terbentuk',
+  conversational:'Percakapan',error:'Kesalahan (riwayat)',request_timeout:'Waktu permintaan habis',
+  result_explanation:'Penjelasan hasil',rincian_terpisah:'Rincian terpisah',pembelian:'Pembelian',penjualan:'Penjualan',
+  data_cutoff_audit:'Pemeriksaan cakupan data',meta_verification:'Pemeriksaan jawaban sebelumnya',
+  schema_map:'Peta skema',static_narrative:'Narasi tanpa data',vanna:'Vanna (riwayat)',
+  instrumented_native_agent_diagnostic:'Diagnostik Agent Vanna',verification_probe:'Uji verifikasi lokal',
+};
+export const auditCategoryLabel=value=>auditCategoryLabels[value] || (value ? String(value).replace(/[_-]+/g,' ').replace(/^./,letter=>letter.toUpperCase()) : 'Belum tercatat');
+// Display labels never replace stored filter values, including unknown historical codes.
+export function auditFilterOptions(kind,values=[],selected=[],query='') {
+  const selectedValues=Array.isArray(selected) ? selected : selected ? [selected] : [];
+  const search=query.trim().toLocaleLowerCase('id-ID');
+  return [...new Set([...(values || []),...selectedValues])]
+    .filter(value=>typeof value==='string' && value)
+    .map(value=>({value,label:kind==='category' ? auditCategoryLabel(value) : value}))
+    .filter(row=>!search || `${row.label} ${row.value}`.toLocaleLowerCase('id-ID').includes(search))
+    .sort((left,right)=>left.label.localeCompare(right.label,'id',{sensitivity:'base'}));
+}
+export const auditControl='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 py-2 text-xs font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
+const positive=(value,fallback)=>/^\d+$/.test(value || '') && Number.isSafeInteger(Number(value)) && Number(value)>0 ? Number(value) : fallback;
+
+export function auditScope(params) {
+  const period=params.get('period'),dates={date_from:params.get('date_from') || '',date_to:params.get('date_to') || ''};
+  const values=key=>[...new Set(params.getAll(key).map(value=>value.trim()).filter(Boolean))];
+  const validResults=new Set(auditStates.map(([key])=>key));
+  return {period:dashboardPeriods.some(([key])=>key===period) ? period : dates.date_from || dates.date_to ? 'custom' : 'all',
+    ...dates,legacy_range:!period && !!(dates.date_from || dates.date_to),company_code:params.get('company_code') || '',
+    branch_code:params.get('branch_code') || '',branch_codes:[...new Set(params.getAll('branch_codes'))],
+    q:params.get('q') || '',providers:values('provider'),categories:values('category'),statuses:values('status'),
+    result_statuses:values('result_status').filter(value=>validResults.has(value)),
+    page:positive(params.get('page'),1),sort_by:params.get('sort_by') || 'created_at',sort_dir:params.get('sort_dir')==='asc' ? 'asc' : 'desc',
+    log_id:String(positive(params.get('log_id'),'') )};
+}
+
+export function auditParams(scope,detail=true) {
+  const params=new URLSearchParams();
+  if(!scope.legacy_range) params.set('period',scope.period);
+  for(const field of ['company_code','branch_code','q']) if(scope[field]) params.set(field,scope[field]);
+  for(const [field,key] of [['provider','providers'],['category','categories'],['status','statuses'],['result_status','result_statuses']])
+    for(const value of new Set(scope[key] || [])) if(value) params.append(field,value);
+  for(const code of new Set(scope.branch_codes || [])) params.append('branch_codes',code);
+  if(scope.period==='custom') for(const key of ['date_from','date_to']) if(scope[key]) params.set(key,scope[key]);
+  if(scope.page>1) params.set('page',String(scope.page));
+  if(scope.sort_by!=='created_at') params.set('sort_by',scope.sort_by);
+  if(scope.sort_dir==='asc') params.set('sort_dir','asc');
+  if(detail && scope.log_id) params.set('log_id',String(scope.log_id));
+  return params;
+}
+export const auditListKey=scope=>auditParams(scope,false).toString();
+export const auditAppliedCount=scope=>(scope.result_statuses?.length || 0)+(scope.statuses?.length || 0)+(scope.providers?.length || 0)+(scope.categories?.length || 0);
+export function auditFilterChips(scope) {
+  const chips=[];
+  for(const value of scope.result_statuses || []) chips.push({key:`result_status:${value}`,label:`Hasil: ${auditStates.find(([key])=>key===value)?.[1] || value}`,clear:{result_statuses:scope.result_statuses.filter(item=>item!==value)}});
+  for(const value of scope.statuses || []) chips.push({key:`status:${value}`,label:`Status asli: ${value}`,clear:{statuses:scope.statuses.filter(item=>item!==value)}});
+  for(const value of scope.categories || []) chips.push({key:`category:${value}`,label:`Kategori: ${auditCategoryLabel(value)}`,clear:{categories:scope.categories.filter(item=>item!==value)}});
+  for(const value of scope.providers || []) chips.push({key:`provider:${value}`,label:`Provider: ${value}`,clear:{providers:scope.providers.filter(item=>item!==value)}});
+  return chips;
+}
+export function auditTimingRows(timing) {
+  const total=Number(timing?.total_ms),hasTotal=Number.isFinite(total) && total>0;
+  return [['queue_ms','Antrean'],['llm_ms','Provider AI'],['verifier_ms','Pemeriksaan SQL'],['sql_ms','Eksekusi SQL'],['lainnya_ms','Aplikasi lainnya']]
+    .filter(([key])=>formatDurationMs(timing?.[key])!==null)
+    .map(([key,label])=>({key,label,duration:formatDurationMs(timing[key]),percent:hasTotal ? Math.min(100,Number(timing[key])/total*100) : null}));
+}
+export function auditChange(scope,update) {
+  const detailOnly=Object.keys(update).every(key=>key==='log_id');
+  const next={...scope,...(detailOnly ? {} : {page:1,log_id:''}),...update};
+  if(update.period) next.legacy_range=false;
+  if(next.period!=='custom') {next.date_from='';next.date_to='';}
+  return next;
+}
+export function auditMetadata(value) {
+  try {const data=typeof value==='string' ? JSON.parse(value) : value;return data && typeof data==='object' && !Array.isArray(data) ? data : {};} catch {return {};}
+}
+export function auditRawJson(value) {
+  if(value==null) return 'Belum tercatat';
+  try{return JSON.stringify(typeof value==='string' ? JSON.parse(value) : value,null,2);}catch{return String(value);}
+}
+export function auditStatus(log) {
+  if(auditStates.some(([key])=>key===log.result_status)) return log.result_status;
+  const data=auditMetadata(log.ai_json_filter);
+  if(log.status==='partial' || data.failure?.code==='partial_result' || data.trace?.failure?.code==='partial_result') return 'partial';
+  if(['success','rejected'].includes(log.status)) return log.status;
+  return ['error','failed'].includes(log.status) ? 'error' : 'other';
+}
+export function auditDate(value) {
+  const date=new Date(value);
+  return value && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(date) : 'Belum tercatat';
+}
+export function auditTrace(value) {
+  if(Array.isArray(value)) return value.map(auditTrace);
+  if(!value || typeof value!=='object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key,item])=>{
+    if(!key.endsWith('_ms')) return [key,auditTrace(item)];
+    const convert=v=>formatDurationMs(v) ?? v;
+    return [`${key.slice(0,-3)}_durasi`,Array.isArray(item) ? item.map(convert) : item && typeof item==='object' ? Object.fromEntries(Object.entries(item).map(([k,v])=>[k,convert(v)])) : convert(item)];
+  }));
+}
+const token=value=>Number.isSafeInteger(value) && value>=0 ? value : null;
+export function auditUsage(metadata) {
+  const data=auditMetadata(metadata),usage=data.usage,timing=data.stage_timing || data.timing;
+  if(!usage && !timing) return null;
+  const observed=usage ? usage.usage_complete===true || Number(usage.reported_tokens?.total)>0 : timing?.token_usage_available===true || Number(timing?.llm_total_tokens)>0;
+  const input=observed ? token(usage?.reported_tokens?.input ?? timing?.llm_prompt_tokens) : null,output=observed ? token(usage?.reported_tokens?.output ?? timing?.llm_completion_tokens) : null;
+  const rawTotal=observed ? token(usage?.reported_tokens?.total ?? timing?.llm_total_tokens) : null;
+  const total=input!==null && output!==null && rawTotal===input+output ? rawTotal : null;
+  const calls=token(usage?.calls ?? timing?.llm_calls),perCall=Array.isArray(timing?.llm_per_call_usage) ? timing.llm_per_call_usage : [];
+  const cacheRows=perCall.filter(row=>token(row.cached_tokens)!==null && token(row.prompt_tokens)!==null && row.cached_tokens<=row.prompt_tokens);
+  const cacheUnknown=usage ? token(usage.cache_unknown_calls) : calls!==null && perCall.length>0 ? Math.max(0,calls-cacheRows.length) : null;
+  const cache=token(usage?.cached_input_tokens ?? timing?.llm_cached_tokens ?? (cacheRows.length ? cacheRows.reduce((sum,row)=>sum+row.cached_tokens,0) : null));
+  const cached=input!==null && cache!==null && cache<=input && !(cache===0 && cacheUnknown>0) ? cache : null;
+  const rawCosts=usage?.cost_kind==='manual_estimate' && Array.isArray(usage.costs) ? usage.costs : [];
+  const costs=rawCosts.filter(row=>row && typeof row.currency==='string' && row.currency && row.estimated_cost!=null && row.estimated_cost!=='' && Number.isFinite(Number(row.estimated_cost)) && Number(row.estimated_cost)>=0);
+  return {input,output,total,cached,calls,cacheUnknown,
+    complete:usage ? usage.usage_complete===true : timing?.token_usage_available===true && calls!==null && perCall.length===calls && perCall.every(row=>token(row.prompt_tokens)!==null && token(row.completion_tokens)!==null && row.total_tokens===row.prompt_tokens+row.completion_tokens),
+    costs,costComplete:usage?.cost_complete===true && costs.length===rawCosts.length};
+}

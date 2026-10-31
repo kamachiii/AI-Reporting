@@ -11,6 +11,7 @@ Memastikan isolasi mutlak antar-tenant:
 import asyncio
 import json
 import pytest
+from unittest.mock import patch, AsyncMock, ANY
 from fastapi.testclient import TestClient
 
 from app.core.security import encrypt_credential, require_user_role
@@ -192,20 +193,12 @@ class TestCrossTenantApiGuards:
 
 class TestTokenQuotaEnforcement:
     def test_kuota_token_habis_raise_error(self):
-        class _StubPool:
-            async def fetchval(self, sql, *args):
-                return 100  # 100 query * 500 = 50,000 token
-
-        pool = _StubPool()
-        with pytest.raises(KuotaTokenHabis) as exc:
-            _run(_cek_kuota_token(pool, "JKT_01", kuota_harian=50000))
-        assert "telah mencapai batas" in str(exc.value)
+        with patch('app.services.ai_usage.daily_usage', AsyncMock(return_value={'remaining_tokens':0})) as measured:
+            with pytest.raises(KuotaTokenHabis) as exc:
+                _run(_cek_kuota_token(object(), "JKT_01", kuota_harian=50000))
+            measured.assert_awaited_once_with(ANY,"JKT_01")
+            assert "bersama" in str(exc.value) and "habis" in str(exc.value)
 
     def test_kuota_token_masih_cukup_tidak_error(self):
-        class _StubPool:
-            async def fetchval(self, sql, *args):
-                return 10  # 10 query * 500 = 5,000 token
-
-        pool = _StubPool()
-        # Kuota 50,000 token -> lolos tanpa exception
-        _run(_cek_kuota_token(pool, "JKT_01", kuota_harian=50000))
+        with patch('app.services.ai_usage.daily_usage', AsyncMock(return_value={'remaining_tokens':45000})):
+            _run(_cek_kuota_token(object(), "JKT_01", kuota_harian=50000))

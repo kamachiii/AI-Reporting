@@ -1,7 +1,17 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback } from 'react';
 import { api } from '../services/api';
-import { notify } from '../utils/notification';
 import useDebounce from './useDebounce';
+import useResource from './useResource';
+import { requireList, connectionStatuses } from '../utils/resourceStore';
+
+const EMPTY = [];
+async function loadCompanyBranches(signal) {
+  const [companies, branches, dbConnections, tenants] = await Promise.all([
+    api.getCompanies(signal), api.getBranches(signal), api.getDbConnections(signal), api.getTenants(signal),
+  ]);
+  return { companies: requireList(companies), branches: requireList(branches),
+    dbConnections: requireList(dbConnections), tenants: requireList(tenants) };
+}
 
 /**
  * Sumber data tunggal untuk CompanyBranchesTab:
@@ -12,82 +22,23 @@ import useDebounce from './useDebounce';
  * duplikasi state/logika antar dua tabel.
  */
 export default function useCompanyBranchData() {
-  const [companies, setCompanies] = useState([]);
-  const [branches, setBranches] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, error, loading, reload: fetchData } = useResource(loadCompanyBranches);
+  const companies = data?.companies || EMPTY;
+  const branches = data?.branches || EMPTY;
+  const dbConnections = data?.dbConnections || EMPTY;
+  const tenantData = useMemo(() => Object.fromEntries((data?.tenants || EMPTY).map(tenant => [tenant.branch_code, tenant])), [data]);
+  const dbConnectionsById = useMemo(() => Object.fromEntries(dbConnections.map(connection => [connection.id, connection])), [dbConnections]);
+  const loadStatuses = useCallback(async signal => dbConnections.length ? api.testAllDbConnections(signal) : {}, [dbConnections]);
+  const health = useResource(loadStatuses);
+  const connectionStatus = useMemo(() => {
+    const statuses = connectionStatuses(dbConnections, health.data, health.loading);
+    return Object.fromEntries(Object.entries(tenantData).map(([code, tenant]) => [code, statuses[String(tenant.db_connection_id)]?.status || 'unknown']));
+  }, [dbConnections, health.data, health.loading, tenantData]);
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
 
-  const [connectionStatus, setConnectionStatus] = useState({});
-  const [tenantData, setTenantData] = useState({});
-  const [dbConnections, setDbConnections] = useState([]);
-  const [dbConnectionsById, setDbConnectionsById] = useState({});
-
   const tableContainerRef = useRef(null);
   const PAGE_SIZE = 15;
-
-  const fetchData = useCallback(async () => {
-    const scrollTop = tableContainerRef.current?.scrollTop || 0;
-    setLoading(true);
-    try {
-      const [companiesData, branchesData, connectionsData] = await Promise.all([
-        api.getCompanies(),
-        api.getBranches(),
-        api.getDbConnections(),
-      ]);
-      setCompanies(companiesData || []);
-      setDbConnections(connectionsData || []);
-
-      const byId = {};
-      (connectionsData || []).forEach(c => { byId[c.id] = c; });
-      setDbConnectionsById(byId);
-
-      // Tenant aktif per cabang (model baru: penunjuk ke registry)
-      const tenantsData = await api.getTenants();
-      const tenantsByBranch = {};
-      (tenantsData || []).forEach(t => { tenantsByBranch[t.branch_code] = t; });
-      setTenantData(tenantsByBranch);
-
-      const formattedBranches = (branchesData || []).map(b => ({
-        code: b.code,
-        name: b.name,
-        company_code: b.company_code,
-        address: b.address,
-        is_active: b.is_active,
-      }));
-
-      const initial = {};
-      Object.keys(tenantsByBranch).forEach(code => { initial[code] = 'checking'; });
-
-      setBranches(formattedBranches);
-      // Set awal; hasil batch nyata menimpa di bawah
-      setConnectionStatus(initial);
-
-      // Status koneksi NYATA per DATABASE: 1 request batch paralel
-      // (bukan N request per cabang — tiap request membuka koneksi DB nyata)
-      const statusByConn = await api.testAllDbConnections().catch(() => ({}));
-      const statuses = {};
-      Object.entries(tenantsByBranch).forEach(([code, t]) => {
-        const st = statusByConn[String(t.db_connection_id)];
-        statuses[code] = st ? st.status : 'disconnected';
-      });
-      setConnectionStatus(statuses);
-    } catch {
-      notify.error('Gagal memuat data perusahaan & cabang');
-    } finally {
-      setLoading(false);
-      setTimeout(() => {
-        if (tableContainerRef.current) {
-          tableContainerRef.current.scrollTop = scrollTop;
-        }
-      }, 0);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // ---------- FILTER / SORT / PAGINATION ----------
   const companiesByCode = useMemo(() => {
@@ -145,7 +96,6 @@ export default function useCompanyBranchData() {
 
   const [companyPage, setCompanyPage] = useState(1);
   const companyTotalPages = Math.max(1, Math.ceil(sortedCompanies.length / PAGE_SIZE));
-  useEffect(() => { setCompanyPage(1); }, [debouncedSearch]);
   const safeCompanyPage = Math.min(companyPage, companyTotalPages);
   const paginatedCompanies = useMemo(() => {
     const start = (safeCompanyPage - 1) * PAGE_SIZE;
@@ -182,11 +132,16 @@ export default function useCompanyBranchData() {
       if (aVal > bVal) return branchSortConfig.direction === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [filteredBranches, branchSortConfig, companiesByCode, connectionStatus, tenantData]);
+  }, [filteredBranches, branchSortConfig, companiesByCode, tenantData]);
 
   const [branchPage, setBranchPage] = useState(1);
   const branchTotalPages = Math.max(1, Math.ceil(sortedBranches.length / PAGE_SIZE));
-  useEffect(() => { setBranchPage(1); }, [debouncedSearch]);
+  const [previousSearch, setPreviousSearch] = useState(debouncedSearch);
+  if (previousSearch !== debouncedSearch) {
+    setPreviousSearch(debouncedSearch);
+    setCompanyPage(1);
+    setBranchPage(1);
+  }
   const safeBranchPage = Math.min(branchPage, branchTotalPages);
   const paginatedBranches = useMemo(() => {
     const start = (safeBranchPage - 1) * PAGE_SIZE;
@@ -195,16 +150,16 @@ export default function useCompanyBranchData() {
 
   return {
     // data
-    companies, branches, loading, fetchData,
+    companies, branches, data, error, loading, fetchData, health,
     tenantData, connectionStatus, dbConnections, dbConnectionsById,
     companiesByCode, tableContainerRef,
     // search
     searchTerm, setSearchTerm, debouncedSearch,
     // company list
-    paginatedCompanies, companyPage, setCompanyPage, companyTotalPages, filteredCompanies,
+    paginatedCompanies, companyPage: safeCompanyPage, setCompanyPage, companyTotalPages, filteredCompanies,
     companySortConfig, handleCompanySort,
     // branch list
-    paginatedBranches, branchPage, setBranchPage, branchTotalPages, filteredBranches,
+    paginatedBranches, branchPage: safeBranchPage, setBranchPage, branchTotalPages, filteredBranches,
     branchSortConfig, handleBranchSort,
     PAGE_SIZE,
   };

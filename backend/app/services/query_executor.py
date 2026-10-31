@@ -25,7 +25,8 @@ dengan placeholder $n TIDAK bisa diverifikasi langsung (kontrak F2.2:
 `ganti_placeholder_null` HANYA untuk verifikasi offline). Konsekuensinya di
 `verify_and_execute`:
 
-- Verifikasi (#1–#5) dijalankan pada `sql_cek = ganti_placeholder_null(sql)`.
+- Gerbang offline (#1–#4) memakai AST salinan dengan bind diganti NULL.
+- EXPLAIN (#5) memakai SQL dengan bind asli serta nilai asli melalui driver.
 - TANPA params  -> yang dieksekusi adalah `verdict.detail["final_sql"]`
   (render sqlglot dari SQL yang baru saja terverifikasi — jaminan kuat SQL
   eksekusi == SQL verifikasi).
@@ -37,32 +38,30 @@ dengan placeholder $n TIDAK bisa diverifikasi langsung (kontrak F2.2:
   params (composer tidak pernah menaruh literal di SQL), substitusi NULL
   tidak menyembunyikan apa pun kecuali nilai itu sendiri.
 
-Catatan EXPLAIN (#5): dijalankan pada teks NULL-substitusi (verify_query
-tidak menerima args), sehingga estimasi cost bisa sedikit berbeda dari
-eksekusi nyata. Penangkal tetap: budget gerbang #4 (join/CTE), statement
-timeout 10 dtk, dan cap baris di gerbang #6 — tidak ada jalur eksekusi tanpa
-#6.
+Catatan EXPLAIN (#5): pemeriksaan struktur offline memakai NULL, tetapi
+preflight mengembalikan placeholder yang struktur dan cap-nya terbukti sama.
+Nilai asli dikirim sebagai parameter driver, tidak diinterpolasi ke SQL.
+Rencana tidak lagi berasal dari predikat konstan NULL yang dapat membuang scan.
 
-Konversi tipe (dokumentasi): Decimal -> float (nilai rupiah pada skema dealer
-jauh di bawah 2^53 sehingga aman; bila suatu saat perlu presisi penuh,
-kirim sebagai string — keputusan v1: float agar chart langsung bisa memakai),
+Konversi tipe: Decimal/bilangan besar mengikuti result_numbers.json_number
+untuk mempertahankan presisi; nilai yang tidak aman direpresentasikan sebagai teks,
 date/datetime -> ISO string, time/timedelta/UUID/bytes -> string, sisanya
 diteruskan apa adanya (None/bool/int/float/str). Konversi rekursif untuk
 list/dict (tipe array/composite asyncpg).
 """
+from app.services.database_source import current_dialect, schema_dialect
+from app.services.database_adapters import set_query_timeout, timeout_ms, AdapterConnection
 import logging
 import time
 import uuid
 from datetime import date, datetime, time as dtime, timedelta
 from decimal import Decimal
+from app.services.result_numbers import json_number
 
-import sqlglot
-from sqlglot import exp
-from sqlglot.errors import ParseError
+from app.services.sql_parameters import ExecutorError, _petakan_sql_eksekusi, requires_bind_values
 
 from app.core.config import settings
 from app.services.query_verifier import verify_query
-from app.services.sql_composer import ganti_placeholder_null
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +70,6 @@ STATEMENT_TIMEOUT = settings.statement_timeout
 DEFAULT_ROW_CAP = settings.query_row_cap
 
 
-class ExecutorError(Exception):
-    """Pelanggaran invarian internal executor (fail-closed, tidak dieksekusi)."""
 
 
 def _konversi_nilai(v):
@@ -80,7 +77,7 @@ def _konversi_nilai(v):
 
     asyncpg mengembalikan tipe Python kaya (Decimal, date, UUID, ...) yang
     tidak bisa di-serialize FastAPI JSONResponse langsung. Aturan:
-    - Decimal -> float (lihat catatan presisi di docstring modul)
+    - Decimal/bilangan besar -> representasi eksak melalui json_number
     - date/datetime -> ISO-8601 string; time/timedelta/UUID -> string
     - bytes -> UTF-8 bila mungkin, kalau tidak hex string
     - list/tuple/set (array/composite) -> konversi per elemen
@@ -89,10 +86,8 @@ def _konversi_nilai(v):
     - tipe lain -> string repr (jangan pernah gagalkan query hanya karena
       tipe presentasional tak terduga)
     """
-    if v is None or isinstance(v, (bool, int, float, str)):
-        return v
-    if isinstance(v, Decimal):
-        return float(v)
+    if v is None or isinstance(v, (bool, int, float, str, Decimal)):
+        return json_number(v)
     if isinstance(v, datetime):
         return v.isoformat()
     if isinstance(v, date):
@@ -139,35 +134,55 @@ async def execute_tenant_query(pool, final_sql: str, params=None,
     """
     if params is None:
         params = []
-    if "$" in final_sql and not params:
+    if not params and requires_bind_values(final_sql):
         # SQL berparameter tanpa nilai = pasti salah jalur (mis. entri memory
         # tanpa plan_json). Lebih baik gagal jelas daripada mengeksekusi teks
         # NULL-substitusi yang semantiknya berbeda (WHERE x = NULL).
-        raise ExecutorError("SQL berparameter ($n) dieksekusi tanpa params — tolak")
+        raise ExecutorError("SQL berparameter dieksekusi tanpa params — tolak")
 
-    conn = await pool.acquire()
+    conn = None
     mulai = time.monotonic()
     sql_started=False
     identity=None
+    operation_stage='connection'
     try:
+        conn = await pool.acquire()
+        operation_stage='execution'
         async with conn.transaction(readonly=True):
             # SET LOCAL hanya berlaku untuk transaksi ini; nilai konstanta
             # internal (bukan input user) — tidak bisa diparameterkan.
-            await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
-            stmt = await conn.prepare(final_sql)
-            # get_attributes() memberi nama kolom WALAU hasilnya kosong.
-            kolom = [attr.name for attr in stmt.get_attributes()]
-            sql_started=True
-            cursor = await conn.cursor(final_sql, *params)
-            baris = await cursor.fetch(row_cap + 1)
+            await set_query_timeout(conn, STATEMENT_TIMEOUT)
+            if isinstance(conn,AdapterConnection):
+                sql_started=True
+                records=await conn.query(final_sql,params,max_rows=row_cap+1)
+                kolom=conn._columns
+                baris=[list(r.values()) for r in records]
+            else:
+                operation_stage='result_metadata'
+                stmt = await conn.prepare(final_sql)
+                kolom = [attr.name for attr in stmt.get_attributes()]
+                operation_stage='execution'
+                sql_started=True
+                cursor = await conn.cursor(final_sql, *params)
+                baris = await cursor.fetch(row_cap + 1)
     except Exception as error:
-        from app.services.query_failure import from_postgres
-        identity=from_postgres(error,sql_executed=sql_started,cleanup_completed=False)
+        from app.services.query_failure import from_tenant_exception
+        identity=from_tenant_exception(error,stage=operation_stage,sql_executed=sql_started,
+            cleanup_completed=False if conn is not None else None)
         error.failure_info=identity
         raise
     finally:
-        await pool.release(conn)
-        if identity is not None:identity['cleanup_completed']=True
+        if conn is not None:
+            try:
+                await pool.release(conn)
+            except Exception as cleanup_error:
+                from app.services.query_failure import failure,public_failure
+                cleanup_error.failure_info=failure('cleanup_failed','cleanup','tenant_pool',
+                    sql_executed=sql_started,cleanup_completed=False,
+                    admin_detail={'exception_type':type(cleanup_error).__name__,
+                        **({'operation_failure':public_failure(identity)} if identity is not None else {})})
+                raise
+            if identity is not None and identity.get('code')!='cleanup_failed':identity['cleanup_completed']=True
 
     durasi_ms = int((time.monotonic() - mulai) * 1000)
     truncated = len(baris) > row_cap
@@ -182,34 +197,9 @@ async def execute_tenant_query(pool, final_sql: str, params=None,
     }
 
 
-def _petakan_sql_eksekusi(sql: str, final_sql: str, params) -> str:
-    """Tentukan SQL yang dieksekusi + buktikan struktur == SQL terverifikasi.
-
-    - Tanpa params: kembalikan `final_sql` (render sqlglot dari SQL yang baru
-      diverifikasi) — bukti paling kuat.
-    - Dengan params: SQL asli (berparameter) dipertahankan agar asyncpg
-      mengirim nilai via protokol prepared statement. Struktur asli dibuktikan
-      identik dengan `final_sql` (Parameter -> Null lalu bandingkan render).
-    """
-    if not params:
-        return final_sql
-    try:
-        ast_asli = sqlglot.parse_one(sql, read="postgres")
-        ast_cek = sqlglot.parse_one(final_sql, read="postgres")
-    except ParseError as e:
-        raise ExecutorError(f"SQL eksekusi tidak bisa diparse ulang: {e}") from e
-
-    def _null_kan(node):
-        return exp.Null() if isinstance(node, exp.Parameter) else node
-
-    ast_asli = ast_asli.transform(_null_kan)
-    if ast_asli.sql(dialect="postgres") != ast_cek.sql(dialect="postgres"):
-        raise ExecutorError(
-            "struktur SQL eksekusi tidak cocok dengan SQL terverifikasi "
-            "(fail-closed) — jangan eksekusi")
-    return sql
 
 
+@schema_dialect
 async def verify_and_execute(pool, sql: str, schema_config: dict, *,
                              params=None, kb_forbidden=None,
                              tenant_conn_factory=None,
@@ -220,7 +210,7 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
     Args:
         pool: pool tenant (dipakai untuk EXPLAIN pre-flight bila
             `tenant_conn_factory` tidak diberikan, dan untuk eksekusi).
-        sql: SQL dari composer / SQL Memory (boleh berparameter $1..$n).
+        sql: SQL terverifikasi dari pemanggil aplikasi (boleh berparameter native).
         schema_config: bentuk `tenants.schema_config_json`.
         params: nilai placeholder (urut $1..$n); wajib konsisten dengan sql.
         kb_forbidden: `tabel_dilarang` dari knowledge base tenant.
@@ -240,11 +230,13 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
         asyncpg.exceptions.*: kegagalan eksekusi runtime (mis. QueryCanceled
             pada timeout — dipetakan router ke 504).
     """
-    sql_cek = ganti_placeholder_null(sql)
+    verification_options = dict(kb_forbidden=kb_forbidden, budget=budget)
+    if params:
+        verification_options['params'] = params
 
     if tenant_conn_factory is not None:
-        verdict = await verify_query(sql_cek, schema_config, tenant_conn_factory,
-                                     kb_forbidden=kb_forbidden, budget=budget)
+        verdict = await verify_query(sql, schema_config, tenant_conn_factory,
+                                     **verification_options)
     else:
         # Satu koneksi dari pool untuk EXPLAIN; dilepas lagi (verifier tidak
         # mengelola siklus hidup koneksi — kontrak di docstring-nya).
@@ -252,8 +244,8 @@ async def verify_and_execute(pool, sql: str, schema_config: dict, *,
         try:
             async def _factory():
                 return conn
-            verdict = await verify_query(sql_cek, schema_config, _factory,
-                                         kb_forbidden=kb_forbidden, budget=budget)
+            verdict = await verify_query(sql, schema_config, _factory,
+                                         **verification_options)
         finally:
             await pool.release(conn)
 

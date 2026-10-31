@@ -1,3 +1,4 @@
+import SortableHeader from '../common/SortableHeader';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -358,15 +359,15 @@ export default function GlobalKbManager() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                     <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-xs">
-                    <th className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')}>
+                    <SortableHeader className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')} columnKey="id" sortConfig={sortConfig}>
                       ID <SortIcon columnKey="id" sortConfig={sortConfig} />
-                    </th>
-                    <th className="py-2.5 px-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('kind')}>
+                    </SortableHeader>
+                    <SortableHeader className="py-2.5 px-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('kind')} columnKey="kind" sortConfig={sortConfig}>
                       Jenis <SortIcon columnKey="kind" sortConfig={sortConfig} />
-                    </th>
-                    <th className="py-2.5 px-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('content')}>
+                    </SortableHeader>
+                    <SortableHeader className="py-2.5 px-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('content')} columnKey="content" sortConfig={sortConfig}>
                       Konten / Aturan / Contoh SQL <SortIcon columnKey="content" sortConfig={sortConfig} />
-                    </th>
+                    </SortableHeader>
                     <th className="py-2.5 px-3 w-24 text-right">Aksi</th>
                   </tr>
                 </thead>

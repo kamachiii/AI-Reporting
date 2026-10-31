@@ -1,0 +1,109 @@
+from unittest.mock import AsyncMock, MagicMock
+import pytest
+from fastapi.testclient import TestClient
+from app.main import app
+from app.core.security import require_admin_role
+
+
+@pytest.fixture
+def audit_client(monkeypatch):
+    pool=MagicMock(fetchval=AsyncMock(return_value=1),fetch=AsyncMock(return_value=[]),fetchrow=AsyncMock(return_value=None))
+    monkeypatch.setattr('app.routers.admin.audit_logs.get_core_pool',AsyncMock(return_value=pool))
+    app.dependency_overrides[require_admin_role]=lambda:{'role':'admin','user_id':1}
+    try: yield TestClient(app),pool
+    finally: app.dependency_overrides.pop(require_admin_role,None)
+
+
+@pytest.mark.parametrize('status,metadata,expected',[
+    ('success',{},'success'),('failed',{},'error'),('partial',{},'partial'),
+    ('success',{'failure':{'code':'partial_result'}},'partial'),
+    ('error',{'trace':{'failure':{'code':'partial_result'}}},'partial'),
+    ('rejected',{},'rejected'),('old_value',{},'other')])
+def test_status_uses_same_meaning_as_dashboard(status,metadata,expected):
+    from app.services.audit_reporting import audit_result_status
+    assert audit_result_status(status,metadata)==expected
+
+
+def test_canonical_filter_is_bound_and_legacy_status_retained(audit_client):
+    client,pool=audit_client
+    response=client.get('/admin/audit-logs?result_status=partial&provider=Bynara')
+    assert response.status_code==200
+    sql,*args=pool.fetchval.call_args.args
+    assert args==[['partial'],['%Bynara%']]
+    assert "'{failure,code}'" in sql and "status IN ('error','failed')" in sql
+    assert "= ANY($1::text[])" in sql and "ILIKE ANY($2::text[])" in sql
+    assert "Bynara" not in sql
+    assert client.get('/admin/audit-logs?status=failed').status_code==200
+    assert pool.fetchval.call_args.args[1:]==(['failed'],)
+    assert client.get('/admin/audit-logs?result_status=unknown').status_code==422
+
+
+def test_multiple_filter_values_use_or_within_each_bound_filter(audit_client):
+    client,pool=audit_client
+    response=client.get('/admin/audit-logs?status=failed&status=success&result_status=partial&result_status=error&category=admin&category=data_query&provider=groq&provider=OpenAI')
+    assert response.status_code==200
+    sql,*args=pool.fetchval.call_args.args
+    assert 'al.status = ANY($1::text[])' in sql
+    assert "(CASE" in sql or "status IN ('error','failed')" in sql
+    assert '= ANY($2::text[])' in sql
+    assert "COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') = ANY($3::text[])" in sql
+    assert "al.ai_json_filter->>'provider' ILIKE ANY($4::text[])" in sql
+    assert args==[['failed','success'],['partial','error'],['admin','data_query'],['%groq%','%OpenAI%']]
+    assert client.get('/admin/audit-logs?result_status=partial&result_status=unknown').status_code==422
+
+
+def test_rows_keep_raw_status_and_add_canonical_status(audit_client):
+    client,pool=audit_client
+    pool.fetch.return_value=[{'id':1,'status':'success','ai_json_filter':'{"failure":{"code":"partial_result"}}'}]
+    row=client.get('/admin/audit-logs').json()['data'][0]
+    assert row['status']=='success' and row['result_status']=='partial'
+
+
+def test_options_include_historical_providers_without_tenant_access(audit_client):
+    client,pool=audit_client
+    pool.fetch.side_effect=[
+        [{'branch_code':'TST_01','branch_name':'Test','company_code':'C'}],
+        [{'code':'C','name':'Company'}],
+        [{'value':'Bynara'},{'value':'retired-provider'}],
+        [{'value':'data_query'},{'value':'legacy_mode'}]]
+    response=client.get('/admin/audit-logs/options')
+    assert response.status_code==200
+    assert response.json()['providers']==['Bynara','retired-provider']
+    assert response.json()['categories']==['data_query','legacy_mode']
+    assert response.json()['branch_options'][0]['branch_code']=='TST_01'
+
+
+def test_direct_detail_parameterized_not_found_and_legacy_json(audit_client):
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs/789').status_code==404
+    assert pool.fetchrow.call_args.args[1:]==(789,)
+    assert 'al.id = $1' in pool.fetchrow.call_args.args[0]
+    pool.fetchrow.return_value={'id':789,'status':'failed','generated_sql':'SELECT 1','ai_json_filter':'bad json'}
+    response=client.get('/admin/audit-logs/789')
+    assert response.status_code==200 and response.json()['result_status']=='error'
+    assert response.json()['generated_sql']=='SELECT 1'
+    assert client.get('/admin/audit-logs/0').status_code==422
+
+
+def test_period_and_dates_are_validated_without_replacing_legacy_ranges(audit_client):
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs?period=custom&date_from=2024-02-28&date_to=2024-02-29').status_code==200
+    args=pool.fetchval.call_args.args[1:]
+    assert args[0].date().isoformat()=='2024-02-27'
+    assert args[1].isoformat().startswith('2024-02-29T17:00')
+    assert client.get('/admin/audit-logs?period=custom&date_from=2024-03-01&date_to=2024-02-29').status_code==400
+    assert client.get('/admin/audit-logs?period=month&date_from=2024-01-01').status_code==400
+    assert client.get('/admin/audit-logs?period=custom&date_from=9999-12-31&date_to=9999-12-31').status_code==400
+    assert client.get('/admin/audit-logs?date_from=2024-02-29').status_code==200
+
+
+def test_new_endpoints_do_not_allow_unauthenticated_access():
+    client=TestClient(app)
+    for path in ('/admin/audit-logs/options','/admin/audit-logs/1'):
+        assert client.get(path).status_code in (401,403)
+
+
+def test_longest_duration_keeps_unknown_duration_after_measured_rows(audit_client):
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs?sort_by=execution_time_ms&sort_dir=desc').status_code==200
+    assert 'ORDER BY al.execution_time_ms DESC NULLS LAST, al.id DESC' in pool.fetch.call_args.args[0]
