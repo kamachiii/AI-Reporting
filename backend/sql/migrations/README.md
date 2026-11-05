@@ -12,7 +12,7 @@ Rollback files are not executed by the runner. Review each rollback before relyi
 
 ## Current migration sequence
 
-The current main files are 001–015 and 017–024. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; their presence here does not mean they have been applied to a database.
+The current main files are 001–015 and 017–030. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
 
 | Migration | Purpose |
 | --- | --- |
@@ -24,7 +24,7 @@ The current main files are 001–015 and 017–024. There is no 016 file in this
 | 006 | SQL memory |
 | 007 | SQL memory summaries |
 | 008 | Tenant chat tier 2 |
-| 009–010 | Evaluation cases and runs |
+| 009–010 | Golden-set cases and historical evaluation runs |
 | 011 | Global KB and few-shot support |
 | 012 | Tenant chat mode |
 | 013 | pgvector setup; requires compatible PostgreSQL/pgvector support |
@@ -38,6 +38,12 @@ The current main files are 001–015 and 017–024. There is no 016 file in this
 | 022 | Database engine support |
 | 023 | Tenant daily USD quota |
 | 024 | Tenant AI quota windows and subscription state |
+| 025 | Evaluation engine metadata; existing snapshots remain NULL/legacy |
+| 026 | Deduplicated admin error incidents; excludes partial results and stores safe summaries |
+| 027 | Dynamic scoped role registry and explicit role table permissions per registered database |
+| 028 | Idempotently add missing role registry descriptions to databases where 027 predated that field |
+| 029 | Additive per-user, per-company role assignments and explicit configuration state; existing assignments are not copied or changed |
+| 030 | Add unrestricted, allow-only, and deny-only table policy modes per role/source; existing non-empty allowlists are unchanged, empty rules become unrestricted per the agreed default |
 
 ## Historical migration-record discrepancy
 

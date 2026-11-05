@@ -157,9 +157,9 @@ def build_user_prompt(question: str, schema_config: dict, kb: dict,
     `_skema_ringkas`; keterangan formatnya ditulis di header agar LLM tidak
     salah baca.
 
-    Parameter fewshot (F3): contoh pertanyaan→plan/SQL yang sudah terbukti
-    benar dari sql_memory (approved) + global KB. Opsional — backward
-    compatible (None = tanpa contoh, output identik dengan versi lama).
+    `fewshot` hanya menerima contoh yang disediakan pemanggil; fungsi ini
+    tidak membaca atau memutar ulang entri SQL Memory. `None` berarti tanpa
+    contoh tambahan.
     """
     tabel_efektif = set((schema_config or {}).get("tables", {}).keys())
     catatan_kolom_efektif = {

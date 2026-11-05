@@ -63,10 +63,9 @@ async def create_company(payload: CompanyCreate, user: dict = Depends(require_ad
 @router.put("/companies/{code}")
 @audit_admin("company-update", target="code")
 async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends(require_admin_role)):
-    """
-    Update perusahaan (transaksional).
-    - Nonaktifkan  -> semua cabang ikut nonaktif.
-    - Aktifkan     -> cabang diaktifkan kembali (simetris).
+    """Update company metadata and its parent access gate only.
+
+    Branch status is independent and is never changed by this operation.
     """
     try:
         pool = await get_core_pool()
@@ -79,10 +78,6 @@ async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends
                     "UPDATE companies SET name=$1, address=$2, is_active=$3 WHERE code=$4",
                     payload.name, payload.address, payload.is_active, code
                 )
-                if not payload.is_active:
-                    await conn.execute("UPDATE branches SET is_active=false WHERE company_code=$1", code)
-                else:
-                    await conn.execute("UPDATE branches SET is_active=true WHERE company_code=$1", code)
         return {"message": "Perusahaan berhasil diperbarui"}
     except HTTPException:
         raise
@@ -132,8 +127,18 @@ async def delete_company(code: str, user: dict = Depends(require_admin_role)):
 async def get_branches(user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
-        rows = await pool.fetch("SELECT b.code, b.name, b.company_code, b.address, b.is_active FROM branches b")
-        return [{"code": r["code"], "name": r["name"], "company_code": r["company_code"], "address": r["address"], "is_active": r["is_active"]} for r in rows]
+        rows = await pool.fetch("""
+            SELECT b.code, b.name, b.company_code, b.address, b.is_active,
+                   COALESCE(c.is_active, FALSE) AS company_active
+            FROM branches b
+            LEFT JOIN companies c ON c.code = b.company_code
+        """)
+        return [{
+            "code": r["code"], "name": r["name"],
+            "company_code": r["company_code"], "address": r["address"],
+            "is_active": r["is_active"],
+            "company_active": r["company_active"],
+        } for r in rows]
     except Exception as e:
         logger.error(f"Error fetching branches: {e}")
         raise HTTPException(status_code=500, detail="Gagal memuat cabang") from e
@@ -143,8 +148,21 @@ async def get_branches(user: dict = Depends(require_admin_role)):
 async def create_branch(payload: BranchCreate, user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
+        company = await pool.fetchrow(
+            "SELECT is_active FROM companies WHERE code = $1",
+            payload.company_code)
+        if not company:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Perusahaan '{payload.company_code}' tidak ditemukan")
+        if not company["is_active"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Perusahaan '{payload.company_code}' sedang nonaktif; aktifkan perusahaan sebelum menambahkan cabang.")
         await pool.execute("INSERT INTO branches (code, name, company_code, address) VALUES ($1, $2, $3, $4)", payload.code, payload.name, payload.company_code, payload.address)
         return {"message": "Cabang berhasil ditambahkan"}
+    except HTTPException:
+        raise
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail="Kode cabang sudah digunakan")
     except asyncpg.exceptions.ForeignKeyViolationError:
@@ -215,9 +233,13 @@ async def get_branches_with_tenants(user: dict = Depends(require_admin_role)):
         rows = await pool.fetch("""
             SELECT
                 b.code, b.name, b.company_code, b.address, b.is_active,
+                COALESCE(c.is_active, FALSE) AS company_active,
+                COALESCE(t.is_active, FALSE) AS tenant_active,
+                COALESCE(d.is_active, FALSE) AS db_connection_active,
                 t.db_connection_id, d.name AS db_name_label,
                 d.db_host, d.db_port, d.db_name
             FROM branches b
+            LEFT JOIN companies c ON c.code = b.company_code
             LEFT JOIN tenants t ON t.branch_code = b.code
             LEFT JOIN db_connections d ON d.id = t.db_connection_id
             ORDER BY b.code
@@ -227,6 +249,9 @@ async def get_branches_with_tenants(user: dict = Depends(require_admin_role)):
                 "code": r["code"], "name": r["name"],
                 "company_code": r["company_code"], "address": r["address"],
                 "is_active": r["is_active"],
+                "company_active": r["company_active"],
+                "tenant_active": r["tenant_active"],
+                "db_connection_active": r["db_connection_active"],
                 "db_connection_id": r["db_connection_id"],
                 "db_name_label": r["db_name_label"],
                 "db_host": r["db_host"], "db_port": r["db_port"], "db_name": r["db_name"],

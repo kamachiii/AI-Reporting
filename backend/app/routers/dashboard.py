@@ -62,26 +62,45 @@ def _parse_cabang(cabang: Optional[str]) -> list:
     return [k.strip() for k in cabang.split(",") if k.strip()][:20]
 
 
-async def _konteks_tenant(branch_code: str):
-    """(pool tenant, schema_config, kemampuan) atau raise HTTP yang sesuai."""
+async def _konteks_tenant(branch_code: str, user: dict):
+    """Pool tenant, skema efektif role, kemampuan sumber, dan skema penuh."""
     core_pool = await get_core_pool()
     try:
         tenant = await resolve_tenant(core_pool, branch_code)
     except TenantTidakAda as e:
         raise HTTPException(status_code=409, detail=str(e))
     try:
+        schema_penuh = _parse_schema_config(tenant.get("schema_config_json"))
+        validate_snapshot(tenant, schema_penuh)
+    except SkemaTidakTersedia as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=409, detail='Skema belum sesuai sumber aktif; refresh skema diperlukan')
+
+    from app.services.role_guard import (
+        RolePermissionUnavailable, catat_gagal_scope_role)
+    from app.routers.chat import _user_for_branch
+    from app.services.vanna_engine import _sc_berperan
+    scoped_user = _user_for_branch(user, branch_code)
+    try:
+        schema, _, _, schema_penuh, _ = await _sc_berperan(
+            core_pool, tenant, scoped_user)
+    except RolePermissionUnavailable as error:
+        await catat_gagal_scope_role(
+            core_pool, role=error.role, reason_code=error.reason_code,
+            user_id=user.get("user_id"), branch_code=branch_code,
+            error_type=type(error.__cause__).__name__ if error.__cause__
+            else type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Izin role belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+
+    try:
         pool = await get_tenant_pool_manager().get_pool(tenant)
     except TenantPoolError as e:
         raise HTTPException(
             status_code=503, detail=f"Database tenant tidak tersedia: {e}")
-    try:
-        schema = _parse_schema_config(tenant.get("schema_config_json"))
-        validate_snapshot(tenant,schema)
-    except SkemaTidakTersedia as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except ValueError:
-        raise HTTPException(status_code=409,detail='Skema belum sesuai sumber aktif; refresh skema diperlukan')
-    return pool, schema, dm.deteksi_kemampuan(schema)
+    return pool, schema, dm.deteksi_kemampuan(schema_penuh), schema_penuh
 
 
 @router.get("/cabang")
@@ -90,20 +109,22 @@ async def daftar_cabang(branch_code: str = Query(min_length=1, max_length=50),
     """Opsi filter cabang intra-DB (kode + label master)."""
     _cek_akses(user, branch_code)
     cek_rate_limit(user["user_id"])
-    pool, schema, mampu = await _konteks_tenant(branch_code)
+    pool, schema, _, schema_penuh = await _konteks_tenant(branch_code, user)
     tables = (schema or {}).get("tables") or {}
     if dm.PROFIL_OTOBITZ["cabang_master"] not in tables:
         return {"cabang": [{"kode": branch_code, "nama": branch_code}]}
     sql, params = dm.sql_daftar_cabang(dm.PROFIL_OTOBITZ)
+    if dm.alasan_scope_metrik(sql, schema, schema_penuh):
+        return {"cabang": [{"kode": branch_code, "nama": branch_code}]}
     hasil = await dm.jalankan_metrik(pool, schema, "cabang", sql, params)
     if not hasil.get("ok"):
         return {"cabang": [{"kode": branch_code, "nama": branch_code}]}
     return {"cabang": hasil["rows"]}
 
 
-async def _satu_metrik(pool, schema, branch_code: str, profil: dict,
-                     mampu: dict, nama: str, syarat: str, builder,
-                     dari: date, sampai: date, cabang: list) -> tuple:
+async def _satu_metrik(pool, schema, schema_penuh, branch_code: str,
+                     profil: dict, mampu: dict, nama: str, syarat: str,
+                     builder, dari: date, sampai: date, cabang: list) -> tuple:
     """Satu metrik -> (nama, hasil); aman diparalel via gather (pool asyncpg
     melayani banyak koneksi sekaligus). Gagal satu != gagal semua."""
     if syarat and not mampu.get(syarat):
@@ -113,6 +134,11 @@ async def _satu_metrik(pool, schema, branch_code: str, profil: dict,
         sql, params = builder(profil, dari, sampai, cabang)
     except TypeError:
         sql, params = builder(profil, cabang)
+    scope_reason = dm.alasan_scope_metrik(sql, schema, schema_penuh)
+    if scope_reason:
+        reason = ("di_luar_scope_role" if scope_reason == "role_scope"
+                  else "scope_metrik_tidak_dapat_diverifikasi")
+        return nama, {"ok": False, "available": False, "alasan": reason}
     try:
         async with _SEMAPHORE_METRIK:
             hasil = await dm.jalankan_metrik(pool, schema, nama, sql, params)
@@ -129,17 +155,17 @@ async def _satu_metrik(pool, schema, branch_code: str, profil: dict,
 
 
 async def _ringkasan(branch_code: str, dari: str, sampai: str, cabang: list,
-                     paket: list) -> dict:
+                     paket: list, user: dict) -> dict:
     """Jalankan paket [(nama, butuh_mampu, builder)] PARALEL -> {metrik}.
 
     Sebelumnya berurutan (~4-5 dtk per endpoint); gather memangkas ke
     metrik terlambat saja. Pool tenant melayani konkurensi dengan aman.
     """
-    pool, schema, mampu = await _konteks_tenant(branch_code)
+    pool, schema, mampu, schema_penuh = await _konteks_tenant(branch_code, user)
     profil = dm.PROFIL_OTOBITZ
     hasil = await asyncio.gather(*(
-        _satu_metrik(pool, schema, branch_code, profil, mampu, nama, syarat,
-                     builder, dari, sampai, cabang)
+        _satu_metrik(pool, schema, schema_penuh, branch_code, profil, mampu,
+                     nama, syarat, builder, dari, sampai, cabang)
         for nama, syarat, builder in paket
     ))
     return {"branch_code": branch_code, "dari": dari, "sampai": sampai,
@@ -172,7 +198,7 @@ async def dashboard_unit(
         ("top_leasing", "leasing", dm.sql_top_leasing),
         ("ar_aging", "ar_aging", dm.sql_ar_aging),
     ]
-    return await _ringkasan(branch_code, d1, d2, daftar, paket)
+    return await _ringkasan(branch_code, d1, d2, daftar, paket, user)
 
 
 @router.get("/bengkel")
@@ -201,4 +227,4 @@ async def dashboard_bengkel(
         ("ar_aging", "ar_aging", dm.sql_ar_aging),
         ("ap_aging", "ap_aging", dm.sql_ap_aging),
     ]
-    return await _ringkasan(branch_code, d1, d2, daftar, paket)
+    return await _ringkasan(branch_code, d1, d2, daftar, paket, user)

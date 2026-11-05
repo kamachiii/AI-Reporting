@@ -18,12 +18,18 @@ VALID_ROLES = ("admin",) + CHAT_ROLES
 # ==========================================
 # SCHEMAS
 # ==========================================
+class CompanyRoleAssignment(BaseModel):
+    company_code: str = Field(min_length=1, max_length=50)
+    role: str = Field(min_length=2, max_length=30)
+    branch_codes: list[str] = Field(default_factory=list)
+
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=100)
     email: EmailStr | None = None
     password: str = Field(min_length=8)
     role: str = "user"
     branch_codes: list[str] = []
+    company_roles: list[CompanyRoleAssignment] | None = None
 
 class UserUpdate(BaseModel):
     email: EmailStr | None = None
@@ -31,6 +37,7 @@ class UserUpdate(BaseModel):
     # Password opsional saat update (kosong = tidak diubah)
     password: str | None = Field(default=None, min_length=8)
     branch_codes: list[str] | None = None
+    company_roles: list[CompanyRoleAssignment] | None = None
 
 class UserStatusUpdate(BaseModel):
     is_active: bool
@@ -41,7 +48,10 @@ class UserStatusUpdate(BaseModel):
 # ==========================================
 async def _validate_role_and_branches(pool, role: str, branch_codes: list[str]):
     if role not in VALID_ROLES:
-        raise HTTPException(status_code=400, detail=f"Role harus salah satu dari: {', '.join(VALID_ROLES)}")
+        registered = await pool.fetchval(
+            "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
+        if not registered:
+            raise HTTPException(status_code=400, detail="Role tidak terdaftar atau dinonaktifkan.")
     # Keputusan domain (2026-08-31): admin = pengatur sistem (orang FBS) —
     # TIDAK punya penugasan cabang dan tidak punya akses chat AI.
     if role == "admin" and branch_codes:
@@ -77,24 +87,40 @@ async def get_users(user: dict = Depends(require_admin_role)):
         pool = await get_core_pool()
         rows = await pool.fetch("""
             SELECT u.id, u.username, u.email, u.role, u.is_active,
-                   COALESCE(
-                       ARRAY_AGG(b.code ORDER BY b.code) FILTER (WHERE b.code IS NOT NULL),
-                       '{}'
-                   ) AS branches
+                   COALESCE(ARRAY_AGG(b.code ORDER BY b.code)
+                       FILTER (WHERE b.code IS NOT NULL), '{}') AS branches
             FROM users u
             LEFT JOIN user_branches ub ON ub.user_id = u.id
             LEFT JOIN branches b ON b.code = ub.branches_code
-            GROUP BY u.id
-            ORDER BY u.id
+            GROUP BY u.id ORDER BY u.id
         """)
+        assignment_rows = await pool.fetch("""
+            SELECT ucr.user_id, ucr.company_code, ucr.role, ucr.branch_codes,
+                   c.name AS company_name, rp.allowed_branches_mode
+            FROM user_company_roles ucr
+            JOIN companies c ON c.code = ucr.company_code
+            LEFT JOIN role_permissions rp ON rp.role = ucr.role
+            ORDER BY ucr.company_code
+        """)
+        configured_rows = await pool.fetch(
+            "SELECT user_id FROM user_company_role_settings WHERE configured = TRUE")
+        configured_ids = {row["user_id"] for row in configured_rows}
+        assignments = {}
+        for assignment in assignment_rows:
+            assignments.setdefault(assignment["user_id"], []).append({
+                "company_code": assignment["company_code"],
+                "company_name": assignment["company_name"],
+                "role": assignment["role"],
+                "allowed_branches_mode": assignment["allowed_branches_mode"] or "own",
+                "branch_codes": list(assignment["branch_codes"] or []),
+            })
         return [
             {
-                "id": r["id"],
-                "username": r["username"],
-                "email": r["email"],
-                "role": r["role"],
-                "is_active": r["is_active"],
+                "id": r["id"], "username": r["username"], "email": r["email"],
+                "role": r["role"], "is_active": r["is_active"],
                 "branches": r["branches"],
+                "company_roles": assignments.get(r["id"], []),
+                "company_roles_configured": r["id"] in configured_ids,
             } for r in rows
         ]
     except Exception as e:
@@ -121,6 +147,11 @@ async def create_user(payload: UserCreate, user: dict = Depends(require_admin_ro
                     RETURNING id
                 """, payload.username, pw_hash, payload.email, payload.role)
                 await _replace_user_branches(conn, new_id, payload.branch_codes)
+                if payload.company_roles is not None:
+                    from app.services.user_company_scope import replace_company_role_assignments
+                    await replace_company_role_assignments(
+                        conn, pool, new_id,
+                        [item.model_dump() for item in payload.company_roles])
         return {"message": f"User '{payload.username}' berhasil dibuat", "user_id": new_id}
     except HTTPException:
         raise
@@ -141,7 +172,10 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
         # Validasi input yang dikirim
         new_role = payload.role
         if new_role is not None and new_role not in VALID_ROLES:
-            raise HTTPException(status_code=400, detail=f"Role harus salah satu dari: {', '.join(VALID_ROLES)}")
+            registered = await pool.fetchval(
+                "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", new_role)
+            if not registered:
+                raise HTTPException(status_code=400, detail="Role tidak terdaftar atau dinonaktifkan.")
 
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -171,6 +205,12 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
                         f"UPDATE users SET {', '.join(sets)}, updated_at = CURRENT_TIMESTAMP WHERE id = ${n}",
                         *args
                     )
+
+                if payload.company_roles is not None:
+                    from app.services.user_company_scope import replace_company_role_assignments
+                    await replace_company_role_assignments(
+                        conn, pool, user_id,
+                        [item.model_dump() for item in payload.company_roles])
 
                 if payload.branch_codes is not None:
                     if (new_role or "user") == "admin" or (new_role is None and current_role == "admin"):

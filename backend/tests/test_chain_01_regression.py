@@ -25,6 +25,11 @@ class _FakePool:
             return {"allowed_branches_mode": "assigned"}
         return None
 
+    async def fetchval(self, query, *args):
+        if "user_company_role_settings" in query:
+            return None
+        return None
+
     async def fetch(self, query, *args):
         if "FROM user_branches" in query:
             return [{"code": b} for b in self._branches]

@@ -283,7 +283,7 @@ def _post(client, question="omzet bulan ini", branch="JKT_01"):
 def lingkungan(monkeypatch):
     from app.main import app
     from app.routers import chat as chat_router
-    from app.services import chat_pipeline
+    from app.services import chat_pipeline, vanna_engine
 
     fake_core = FakeCorePool()
     fake_core.seed_tenant()
@@ -304,6 +304,16 @@ def lingkungan(monkeypatch):
                         lambda: fake_tpm)
     monkeypatch.setattr(chat_router, "_chat_calls", defaultdict(deque))
     monkeypatch.setattr(chat_pipeline, "plan_query", fake_plan_query)
+
+    async def legacy_pipeline_harness(core_pool, tenant_pool_manager, user,
+                                     question, branch_code, *,
+                                     conversation_id=None, lapor=None):
+        return await chat_pipeline.proses_pertanyaan(
+            core_pool, tenant_pool_manager, user, question, branch_code,
+            conversation_id=conversation_id)
+
+    monkeypatch.setattr(vanna_engine, "jalankan_mode_vanna",
+                        legacy_pipeline_harness)
 
     app.dependency_overrides[require_user_role] = lambda: dict(PAYLOAD_USER)
     client = TestClient(app)

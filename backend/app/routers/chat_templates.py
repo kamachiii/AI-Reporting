@@ -209,7 +209,7 @@ async def get_run(run_id: int, user=Depends(require_user_role)):
 
 @router.post('/template-runs/{run_id}/items/{index}')
 async def execute_item(run_id: int, index: int, user=Depends(require_user_role)):
-    from app.routers.chat import ChatQueryRequest, _chat_query_impl, _with_chat_budget, _mask_sql_if_needed
+    from app.routers.chat import ChatQueryRequest, _chat_query_impl, _with_chat_budget, _mask_sql_if_needed, _user_for_branch
     pool = await get_core_pool()
     preflight_run = await pool.fetchrow(
         'SELECT branch_code FROM question_template_runs WHERE id=$1 AND user_id=$2',
@@ -240,6 +240,7 @@ async def execute_item(run_id: int, index: int, user=Depends(require_user_role))
             item['status'] = 'running'
             await conn.execute('UPDATE question_template_runs SET items=$2 WHERE id=$1', run_id, json.dumps(items))
     payload = ChatQueryRequest(question=item['question'], branch_code=row['branch_code'], mode='vanna',template_scope=item.get('template_scope'))
+    user = _user_for_branch(user, row['branch_code'])
     try:
         response = await _with_chat_budget(_chat_query_impl(payload, user), pool, payload, user)
         if isinstance(response, JSONResponse):

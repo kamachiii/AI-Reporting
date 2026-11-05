@@ -665,6 +665,68 @@ def test_fanout_vanna_memecah_perbandingan_ke_dua_tab_terverifikasi(monkeypatch)
     assert "secret" not in json.dumps(trace)
 
 
+def test_fanout_scope_denial_only_returns_normal_refusal(monkeypatch):
+    def denied(_cfg, _prompt, idx, _schema, **_kwargs):
+        return {
+            "status": "DITOLAK", "jumlah_sql_dicek_verifier": 1,
+            "jumlah_lolos_verifier": 0, "jumlah_ditolak_verifier": 1,
+            "jumlah_sql_dieksekusi": 0,
+            "sql_ditolak": [{"sql": "SELECT x FROM restricted_table",
+                              "gate": "whitelist", "role_scope_rejection": True}],
+        }
+
+    _, manager = _siapkan_vanna_fanout(monkeypatch, denied)
+    full_schema = {"tables": {"untt_penjualan": {}, "srvt_wo": {}}}
+    monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
+        return_value=({"tables": {"untt_penjualan": {}}}, [], True,
+                      full_schema, {})))
+    response = asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        object(), manager, {"user_id": 5, "username": "tester01", "role": "sales_manager"},
+        "berikan laporan perbandingan servis 20000 kilometer vs penjualan 2024",
+        "TST_01"))
+
+    assert response["source"] == "conversational"
+    assert response["conversation_kind"] == "refusal"
+    assert response["refusal_reason"] == "outside_permissions"
+
+
+def test_fanout_keeps_authorized_tab_and_explains_scope_omission(monkeypatch):
+    def result(_cfg, _prompt, idx, _schema, **_kwargs):
+        if idx == 0:
+            return {
+                "status": "DITOLAK", "jumlah_sql_dicek_verifier": 1,
+                "jumlah_lolos_verifier": 0, "jumlah_ditolak_verifier": 1,
+                "jumlah_sql_dieksekusi": 0,
+                "sql_ditolak": [{"sql": "SELECT x FROM restricted_table",
+                                  "gate": "whitelist", "role_scope_rejection": True}],
+            }
+        return {
+            "status": "OK", "sql_final": "SELECT 10 AS unit_terjual, 200 AS total_omzet LIMIT 500",
+            "jumlah_sql_dicek_verifier": 1, "jumlah_lolos_verifier": 1,
+            "jumlah_ditolak_verifier": 0, "jumlah_sql_dieksekusi": 1,
+            "sql_final_kolom": ["unit_terjual", "total_omzet"],
+            "sql_final_baris": [{"unit_terjual": 10, "total_omzet": 200}],
+            "sql_final_n_baris": 1, "durasi_s": 0.1,
+            "jawaban_teks": "Sepuluh unit tercatat.",
+        }
+
+    _, manager = _siapkan_vanna_fanout(monkeypatch, result)
+    full_schema = {"tables": {"untt_penjualan": {}, "srvt_wo": {}}}
+    monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
+        return_value=({"tables": {"untt_penjualan": {}}}, [], True,
+                      full_schema, {})))
+    response = asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        object(), manager, {"user_id": 5, "username": "tester01", "role": "sales_manager"},
+        "berikan laporan perbandingan servis 20000 kilometer vs penjualan 2024",
+        "TST_01"))
+
+    assert response["is_partial"] is True
+    assert response["failure"] is None
+    assert response["tab_gagal"] == []
+    assert len(response["tabs"]) == 1
+    assert "di luar hak akses role tidak disertakan" in response["ringkasan"]
+
+
 def test_audit_fanout_parsial_menyimpan_penyebab_aman_per_tab(monkeypatch):
     def hasil(_cfg, _prompt, idx, _schema, **_kwargs):
         if idx == 0:

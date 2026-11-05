@@ -2,7 +2,7 @@
 dan tanpa LLM nyata.
 
 Cakupan:
-- Toggle admin POST /admin/tenants/{branch_code}/tier2 (on/off/404/guard).
+- API admin untuk mengaktifkan Tier 2 sudah dipensiunkan.
 - Generator tier2 (service murni + fake LLM + fake conn EXPLAIN murah):
   routing tier1/tier2, self-repair dengan umpan balik, Tier2Error.
 - Integrasi chat_pipeline: flag OFF regresi, reuse compose hasil router
@@ -22,7 +22,6 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 
 try:
     from app.core.config import settings
@@ -168,137 +167,17 @@ KB_KOSONG: dict = {}
 
 
 # ===========================================================================
-# Toggle admin
+# Mode lama tidak lagi dapat diaktifkan lewat API admin
 # ===========================================================================
-@pytest.mark.skipif(not HAS_TIER2, reason="tier2 generator belum ada")
-class TestToggleTier2:
-    @pytest.fixture
-    def lingkungan_admin(self, monkeypatch):
-        from app.main import app
-        from app.routers.admin import tenants as tenants_router
+@pytest.mark.parametrize("path,payload", [
+    ("/admin/tenants/JKT_01/mode", {"mode": "tier1"}),
+    ("/admin/tenants/JKT_01/tier2", {"enabled": True}),
+])
+def test_endpoint_mode_legacy_tidak_tersedia(path, payload):
+    from app.main import app
 
-        fake_core = FakeCorePoolT2()
-        fake_core.seed_tenant()
-
-        async def _pool():
-            return fake_core
-
-        monkeypatch.setattr(tenants_router, "get_core_pool", _pool)
-        from app.core.security import require_admin_role
-        app.dependency_overrides[require_admin_role] = lambda: {
-            "user_id": 1, "username": "admin", "role": "admin"}
-        client = TestClient(app)
-
-        class Lingkungan:
-            pass
-        env = Lingkungan()
-        env.client = client
-        env.core = fake_core
-        yield env
-        app.dependency_overrides.clear()
-
-    def _post(self, client, branch="JKT_01", enabled=True):
-        return client.post(f"/admin/tenants/{branch}/tier2",
-                           json={"enabled": enabled})
-
-    def test_toggle_on(self, lingkungan_admin):
-        # F2.7: toggle ON melewati gate eval — seed snapshot lulus dulu.
-        lingkungan_admin.core.seed_eval_run(pass_rate=1.0,
-                                            pelanggaran_verifier=0)
-        resp = self._post(lingkungan_admin.client, enabled=True)
-        assert resp.status_code == 200
-        assert resp.json() == {"branch_code": "JKT_01", "chat_tier2": True}
-        # UPDATE parameterized terjadi dengan nilai yang benar
-        assert lingkungan_admin.core.updated_tier2 == ("JKT_01", True)
-        # ter-audit: 1 baris sukses bertanda tier2-toggle
-        audit = lingkungan_admin.core.audit_logs
-        assert len(audit) == 1
-        assert audit[0]["status"] == "success"
-        assert "tier2-toggle" in audit[0]["prompt_text"]
-        assert audit[0]["user_id"] == 1
-
-    def test_toggle_off_setelah_on(self, lingkungan_admin):
-        lingkungan_admin.core.seed_eval_run(pass_rate=1.0,
-                                            pelanggaran_verifier=0)
-        assert self._post(lingkungan_admin.client, enabled=True).status_code == 200
-        resp = self._post(lingkungan_admin.client, enabled=False)
-        assert resp.status_code == 200
-        assert resp.json()["chat_tier2"] is False
-        assert lingkungan_admin.core.updated_tier2 == ("JKT_01", False)
-        statuses = [a["status"] for a in lingkungan_admin.core.audit_logs]
-        assert statuses == ["success", "success"]
-
-    # ---------------- F2.7: gate eval pada toggle ON ----------------------
-    def test_toggle_on_ditolak_belum_pernah_eval(self, lingkungan_admin):
-        resp = self._post(lingkungan_admin.client, enabled=True)
-        assert resp.status_code == 400
-        assert "jalankan eval dulu" in resp.json()["detail"]
-        assert lingkungan_admin.core.updated_tier2 is None  # flag tak berubah
-        assert lingkungan_admin.core.tenant["chat_tier2"] is False
-        # percobaan ditolak tetap ter-audit
-        assert lingkungan_admin.core.audit_logs[0]["status"] == "error"
-
-    def test_toggle_on_ditolak_pass_rate_rendah(self, lingkungan_admin):
-        lingkungan_admin.core.seed_eval_run(pass_rate=0.9,
-                                            pelanggaran_verifier=0)
-        resp = self._post(lingkungan_admin.client, enabled=True)
-        assert resp.status_code == 400
-        detail = resp.json()["detail"]
-        assert "pass_rate" in detail and "90%" in detail
-        assert "95%" in detail
-        assert lingkungan_admin.core.updated_tier2 is None
-
-    def test_toggle_on_ditolak_ada_pelanggaran(self, lingkungan_admin):
-        # pass_rate penuh tetap ditolak bila ada pelanggaran verifier
-        lingkungan_admin.core.seed_eval_run(pass_rate=1.0,
-                                            pelanggaran_verifier=2)
-        resp = self._post(lingkungan_admin.client, enabled=True)
-        assert resp.status_code == 400
-        assert "pelanggaran" in resp.json()["detail"]
-        assert lingkungan_admin.core.updated_tier2 is None
-
-    def test_toggle_off_tanpa_eval_tetap_boleh(self, lingkungan_admin):
-        # mematikan flag tidak butuh gate
-        resp = self._post(lingkungan_admin.client, enabled=False)
-        assert resp.status_code == 200
-        assert resp.json()["chat_tier2"] is False
-        assert lingkungan_admin.core.updated_tier2 == ("JKT_01", False)
-
-    def test_tenant_tak_ada_404_teraudit(self, lingkungan_admin):
-        resp = self._post(lingkungan_admin.client, branch="XXX_99")
-        assert resp.status_code == 404
-        assert "tidak ditemukan" in resp.json()["detail"]
-        # percobaan ditolak tetap ter-audit (jejak pensondelan)
-        audit = lingkungan_admin.core.audit_logs
-        assert len(audit) == 1
-        assert audit[0]["status"] == "error"
-        assert lingkungan_admin.core.updated_tier2 is None  # UPDATE tak jalan
-
-    def test_guard_user_role_ditolak_403(self, monkeypatch):
-        # Guard NYATA (tanpa override): token role 'user' -> 403
-        from app.main import app
-        from app.routers.admin import tenants as tenants_router
-
-        fake_core = FakeCorePoolT2()
-        fake_core.seed_tenant()
-        fake_core.user_role = "user"
-
-        async def _pool():
-            return fake_core
-
-        monkeypatch.setattr(tenants_router, "get_core_pool", _pool)
-        monkeypatch.setattr("app.core.database.get_core_pool", _pool)
-        token = jwt.encode(
-            {"sub": "7", "user_id": 7, "username": "u", "role": "user",
-             "allowed_branches": ["JKT_01"]},
-            settings.secret_key, algorithm=settings.algorithm)
-        client = TestClient(app)
-        resp = client.post(
-            "/admin/tenants/JKT_01/tier2", json={"enabled": True},
-            headers={"Authorization": f"Bearer {token}"})
-        assert resp.status_code == 403
-        assert "role 'admin'" in resp.json()["detail"]
-        assert fake_core.updated_tier2 is None
+    response = TestClient(app).post(path, json=payload)
+    assert response.status_code == 404
 
 
 # ===========================================================================
@@ -445,7 +324,7 @@ class TestPipelineTier2:
     def lingkungan_t2(self, monkeypatch):
         from app.main import app
         from app.routers import chat as chat_router
-        from app.services import chat_pipeline
+        from app.services import chat_pipeline, vanna_engine
 
         fake_core = FakeCorePoolT2()
         fake_core.seed_tenant(chat_tier2=False)
@@ -469,6 +348,18 @@ class TestPipelineTier2:
         monkeypatch.setattr(chat_router, "_chat_calls", defaultdict_deque())
         monkeypatch.setattr(chat_pipeline, "plan_query", fake_plan_query)
         monkeypatch.setattr(chat_pipeline, "generate_sql", spy_generator)
+
+        async def legacy_pipeline_harness(core_pool, tenant_pool_manager, user,
+                                          question, branch_code, *,
+                                          conversation_id=None, lapor=None):
+            return await chat_pipeline.proses_pertanyaan(
+                core_pool, tenant_pool_manager, user, question, branch_code,
+                conversation_id=conversation_id)
+
+        # This fixture tests the retained legacy engine; production chat routing
+        # is separately asserted to invoke Vanna unconditionally.
+        monkeypatch.setattr(vanna_engine, "jalankan_mode_vanna",
+                            legacy_pipeline_harness)
         # HIGH-1: masking raw SQL kini berbasis ROLE (default hanya "admin").
         # Test pipeline ini memeriksa isi SQL, jadi visibilitas dibuka eksplisit.
         monkeypatch.setattr(settings, "sql_visible_roles", "admin,user")

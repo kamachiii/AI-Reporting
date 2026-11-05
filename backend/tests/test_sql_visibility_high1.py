@@ -100,18 +100,16 @@ def test_endpoint_query_role_user_menyensor_sql_untuk_curl(monkeypatch):
         "allowed_branches": ["TST_01"]}
 
     async def _fake_proses(*a, **kw):
-        return {"source": "tier1", "confidence": "B",
+        return {"source": "vanna", "confidence": "B",
                 "sql": "SELECT kode FROM glbm_cabang",
                 "rows": [["JKT_01"]], "row_count": 1,
                 "question": "daftar cabang"}
 
-    monkeypatch.setattr(chat_router, "proses_pertanyaan", _fake_proses)
+    monkeypatch.setattr(
+        "app.services.vanna_engine.jalankan_mode_vanna", _fake_proses)
 
     async def _fake_core_pool():
-        class P:
-            async def fetchrow(self, *a, **kw):
-                return {"chat_mode": "tier1", "chat_tier2": False}
-        return P()
+        return object()
 
     monkeypatch.setattr(chat_router, "get_core_pool", _fake_core_pool)
     chat_router._chat_calls.clear()
@@ -134,15 +132,13 @@ def test_endpoint_query_tanpa_header_ua_tetap_disenor(monkeypatch):
         "allowed_branches": ["TST_01"]}
 
     async def _fake_proses(*a, **kw):
-        return {"source": "tier1", "sql": "SELECT 1", "rows": [], "row_count": 0}
+        return {"source": "vanna", "sql": "SELECT 1", "rows": [], "row_count": 0}
 
-    monkeypatch.setattr(chat_router, "proses_pertanyaan", _fake_proses)
+    monkeypatch.setattr(
+        "app.services.vanna_engine.jalankan_mode_vanna", _fake_proses)
 
     async def _fake_core_pool():
-        class P:
-            async def fetchrow(self, *a, **kw):
-                return {"chat_mode": "tier1", "chat_tier2": False}
-        return P()
+        return object()
 
     monkeypatch.setattr(chat_router, "get_core_pool", _fake_core_pool)
     chat_router._chat_calls.clear()

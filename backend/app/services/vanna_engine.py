@@ -26,23 +26,25 @@ from app.services.chat_pipeline import (
     ambil_atau_buat_conversation,
     simpan_pesan,
     normalisasi_pertanyaan,
-    tandai_memory_stale,
     _siapkan_skema_efektif,
     VerifierDitolak,
 )
 from app.services.role_guard import (
     RoleDitolak,
+    RolePermissionUnavailable,
     ambil_izin_role,
     bisnis_role_user,
+    catat_gagal_scope_role,
     komposisikan_izin,
     saring_konteks_untuk_role,
+    sql_ditolak_hanya_oleh_scope_role,
 )
 from app.services.knowledge_base import muat_kb_gabungan, teks_glosarium_untuk_prompt
 from app.services.query_executor import _konversi_nilai, verify_and_execute
 from app.services.presenter import angka_lolos, angka_melanggar, kumpulkan_angka_diizinkan
 from app.services.query_planner import AIConfigError, panggil_llm_default, resolve_ai_config
 from app.services.conversation_intent import (
-    CONVERSATION_REPLIES, VannaOutputError, pure_social_kind,
+    CONVERSATION_REPLIES, REFUSAL_REPLIES, VannaOutputError, pure_social_kind,
 )
 from app.services.previous_result_context import (
     previous_result_context, latest_result_context, ExplainPreviousResultArgs, explanation_error,
@@ -158,7 +160,7 @@ async def _sc_berperan(core_pool, tenant, user):
     skema penuh tenant + kb_forbidden (paritas penuh perilaku lama; KB
     allowlist TIDAK diterapkan di jalur vanna, seperti semula). Dengan role
     = skema efektif hasil _siapkan_skema_efektif; konfigurasi role rusak ->
-    SqlGuardError (fail-closed keras, bukan akses diam-diam). sc_full =
+    RolePermissionUnavailable (fail-closed dan dicatat untuk admin). sc_full =
     skema penuh pra-potong (untuk saring konteks prompt). kb = KB gabungan
     (untuk glosarium prompt).
     """
@@ -194,9 +196,10 @@ async def _sc_berperan(core_pool, tenant, user):
     role = bisnis_role_user(user)
     if not role:
         return sc_full, kb_forbidden, False, sc_full, kb
-    role_perms = await ambil_izin_role(core_pool, role)
+    role_perms = await ambil_izin_role(
+        core_pool, role, tenant.get("db_connection_id"))
     if not role_perms:
-        return sc_full, kb_forbidden, False, sc_full, kb
+        raise RolePermissionUnavailable(role, "permission_row_missing")
     try:
         diizinkan, dikecualikan, _ = komposisikan_izin(
             [], [],
@@ -205,54 +208,14 @@ async def _sc_berperan(core_pool, tenant, user):
              for t, info in (sc_full.get("tables") or {}).items()})
         sc_eff, _ = _siapkan_skema_efektif(
             sc_full, kb_forbidden, diizinkan, dikecualikan)
-    except (RoleDitolak, VerifierDitolak) as e:
-        raise SqlGuardError(f"izin role '{role}': {e}")
+    except RoleDitolak as error:
+        raise RolePermissionUnavailable(
+            role, "permission_scope_mismatch") from error
+    except VerifierDitolak as error:
+        raise RolePermissionUnavailable(
+            role, "permission_scope_invalid") from error
     return sc_eff, kb_forbidden, True, sc_full, kb
 
-
-async def _replay_memory_terverifikasi(core_pool, pool_tenant, tenant,
-                                       entri_id: int, sql_mem: str,
-                                       user: dict | None = None):
-    """Replay entri memory approved lewat gerbang penuh (K1 — tutup eksekusi mentah).
-
-    Returns dict result (`columns/rows/row_count/duration_ms/truncated`) atau
-    None bila MISS:
-    - verdict deterministik gagal (bentuk/whitelist/profil/budget/skema) ->
-      tandai `stale` + MISS (pola Tier1 `chat_pipeline`);
-    - transient (timeout/executor/asyncpg, mis. `$n` tanpa params) ->
-      MISS TANPA menyentuh status (anti false-stale).
-    - Fase C anti-poison: bila user dibatasi role DAN verdict gagal pada
-      skema-efektif-role TAPI lolos pada skema penuh -> MISS TANPA stale
-      (memori milik scope lain, bukan SQL basi; role lain tak boleh
-      menginvalidasi memori bersama).
-    """
-    sc, kb_forbidden, dibatasi, _, kb_vanna = await _sc_berperan(core_pool, tenant, user)
-    if not isinstance(sc, dict) or "tables" not in sc:
-        return None
-    try:
-        hasil = await verify_and_execute(pool_tenant, sql_mem, sc, params=None,
-                                         kb_forbidden=kb_forbidden, row_cap=500)
-    except Exception:
-        return None
-    if not hasil["verdict"]["ok"]:
-        if dibatasi:
-            try:
-                sc_full = tenant.get("schema_config_json") or {}
-                if isinstance(sc_full, str):
-                    sc_full = json.loads(sc_full)
-                ulang = await verify_and_execute(
-                    pool_tenant, sql_mem, sc_full, params=None,
-                    kb_forbidden=kb_forbidden, row_cap=500)
-                if ulang["verdict"]["ok"]:
-                    return None  # MISS lintas-role, jangan stale-kan
-            except Exception:
-                pass
-        try:
-            await tandai_memory_stale(core_pool, entri_id)
-        except Exception:
-            pass
-        return None
-    return hasil["result"]
 
 
 async def _eksekusi_vanna_terverifikasi(pool_tenant, sql: str, sc: dict,
@@ -4906,8 +4869,9 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
 
         # Describe only the active source's effective, permitted schema.
         if is_schema_map_question(question):
-            schema_map,map_forbidden,_,_,_=await _sc_berperan(core_pool,tenant,user)
-            schema_map,_=_siapkan_skema_efektif(schema_map,map_forbidden,[],[])
+            schema_map,map_forbidden,map_scoped,_,_=await _sc_berperan(core_pool,tenant,user)
+            schema_map,_=_siapkan_skema_efektif(
+                schema_map,map_forbidden,[],[],allow_large_schema=map_scoped)
             db_map = await dapatkan_peta_database_tenant(None,db_name=tenant.get('db_name','Database'),schema_config=schema_map)
             durasi_ms = int((time.monotonic() - t0) * 1000)
             total_fmt = f"{db_map['total_tables']:,}".replace(",", ".")
@@ -7224,7 +7188,28 @@ def _native_agent_arguments(store,domain=None):
     return {'conversation_store':child,'sdk_conversation_id':child.sdk_id}
 
 
-def _failure_evidence(exc,question):
+def _penolakan_hanya_scope_role(hasil: dict | None) -> bool:
+    """True only when every checked SQL was rejected solely by role scope."""
+    if (not isinstance(hasil, dict)
+            or hasil.get("status") not in {"DITOLAK", "PARTIAL"}
+            or hasil.get("failure")):
+        return False
+    rejected = hasil.get("sql_ditolak") or []
+    return bool(rejected) and all(
+        item.get("role_scope_rejection") is True for item in rejected
+    ) and int(hasil.get("jumlah_sql_dieksekusi") or 0) == 0 and int(
+        hasil.get("jumlah_lolos_verifier") or 0) == 0 and int(
+        hasil.get("jumlah_sql_dicek_verifier") or len(rejected)) == len(rejected)
+
+
+def _punya_penolakan_scope_role(hasil: dict | None) -> bool:
+    return bool(isinstance(hasil, dict) and any(
+        item.get("role_scope_rejection") is True
+        for item in hasil.get("sql_ditolak") or []
+    ))
+
+
+def _failure_evidence(exc, question):
     from app.services.query_failure import from_exception
     code='provider_failure' if isinstance(exc,AIConfigError) else 'generation_failure' if isinstance(exc,VannaOutputError) else 'query_check_failed' if isinstance(exc,SqlGuardError) else None
     identity=from_exception(exc,code=code)
@@ -7409,7 +7394,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             await lapor({"jenis": "status", "pesan": "Vanna sedang menganalisis pertanyaan..."})
         tenant = current_tenant_row() or await resolve_tenant(core_pool, branch_code)
         tenant_id = tenant["tenant_id"]
-        schema, kb_forbidden, _, full_schema, merged_kb = await _sc_berperan(
+        schema, kb_forbidden, dibatasi_role, full_schema, merged_kb = await _sc_berperan(
             core_pool, tenant, user)
         if not isinstance(schema, dict) or "tables" not in schema:
             raise SqlGuardError("skema tenant tidak tersedia untuk Agent Vanna")
@@ -7597,6 +7582,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             allow_implicit_report_monthly=False,
                             runtime_kb=runtime_kb,
                             request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
+                            role_scope_schema=full_schema if dibatasi_role else None,
                             **_native_agent_arguments(native_store,domain['id']),
                             skip_final_after_verified_sql=True)
                         hasil_tab.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
@@ -7742,6 +7728,10 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             fanout_attempts = {
                 t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
                 for t in fanout_tabs}
+            scope_only_tabs = [t for t in fanout_tabs
+                               if _penolakan_hanya_scope_role(t["_hasil_agent"])]
+            scope_omitted_tabs = [t for t in fanout_tabs
+                                  if _punya_penolakan_scope_role(t["_hasil_agent"])]
             # An executed monthly query with no matching rows is a valid empty
             # report, not a security failure. Keep its tab and actual scope.
             tabs_with_data = [t for t in fanout_tabs if t["_query_valid"]]
@@ -7751,8 +7741,17 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             ]
             tab_gagal = [{"id": t["id"], "title": t["title"],
                           "error": t["error"] or "tidak ada baris"}
-                         for t in fanout_tabs if t not in tabs_with_data]
+                         for t in fanout_tabs
+                         if t not in tabs_with_data and t not in scope_only_tabs]
             if not tabs_with_data:
+                if len(scope_only_tabs) == len(fanout_tabs) and fanout_tabs:
+                    return await _simpan_percakapan_vanna_sdk(
+                        core_pool, user, question, branch_code, conversation_id,
+                        "refusal", mulai, origin="role_scope",
+                        ai_config=ai_config,
+                        clarification={"message": REFUSAL_REPLIES["outside_permissions"],
+                                       "refusal_reason": "outside_permissions"},
+                        request_spec=request_spec)
                 if any(t["_hasil_agent"].get("provider_access_denied")
                        for t in fanout_tabs):
                     raise AIConfigError(
@@ -7770,15 +7769,21 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     raise error
                 raise SqlGuardError("Semua laporan fanout ditolak verifier atau tidak menghasilkan data.")
             tab_default = tabs_with_data[0]
-            parsial = len(tabs_with_data) != len(rencana_fanout) or any(incomplete_current_data(t) for t in tabs_with_data) or any(
-                t["_hasil_agent"].get("status") == "PARTIAL"
-                and (not t.get("_cakupan_metrik_lengkap") or t.get('failure'))
-                for t in tabs_with_data)
+            parsial = (len(tabs_with_data) != len(rencana_fanout)
+                or any(incomplete_current_data(t) for t in tabs_with_data)
+                or bool(scope_omitted_tabs)
+                or any(t["_hasil_agent"].get("status") == "PARTIAL"
+                    and (not t.get("_cakupan_metrik_lengkap") or t.get('failure'))
+                    for t in tabs_with_data))
+            failure_tabs = [t for t in fanout_tabs
+                            if (not t["_query_valid"] or incomplete_current_data(t)
+                                or t.get("is_partial"))
+                            and t not in scope_only_tabs]
             from app.services.query_failure import failure as make_failure
-            partial_failure=make_failure('partial_result','fanout','vanna',sql_executed=True,
+            partial_failure=(make_failure('partial_result','fanout','vanna',sql_executed=True,
                 **({'cause':'narrative_incomplete'} if not tab_gagal and any(incomplete_current_data(t) for t in tabs_with_data) else {}),
                 parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')}
-                       for t in fanout_tabs if not t['_query_valid'] or incomplete_current_data(t) or t.get('is_partial')]) if parsial else None
+                       for t in failure_tabs]) if parsial and failure_tabs else None)
             fanout_ms = int((time.monotonic() - mulai) * 1000)
             ringkasan = _bersihkan_emoji_teks(
                 susun_ringkasan_eksekutif_multi([t for t in tabs_with_data if not incomplete_current_data(t)], question)
@@ -7788,6 +7793,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             for empty_tab in tabs_with_data:
                 if not empty_tab["rows"]:
                     ringkasan += f" {empty_tab['title']}: tidak ada data untuk cakupan ini."
+            if scope_omitted_tabs:
+                ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
             if tab_gagal:
                 detail_gagal = "; ".join(f"{t['title']}: {t['error']}" for t in tab_gagal)
                 ringkasan += f" Catatan: {len(tab_gagal)} bagian tidak tampil ({detail_gagal})."
@@ -7825,7 +7832,10 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             }
             if parsial:
                 response["is_partial"] = True
-                response["partial_reason"] = partial_failure['safe_reason']
+                response["partial_reason"] = (
+                    partial_failure['safe_reason'] if partial_failure else
+                    "Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+                    if scope_omitted_tabs else None)
             sql = tab_default["sql"]
             durasi_ms = fanout_ms
             conv_id = await ambil_atau_buat_conversation(
@@ -7859,7 +7869,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                     t["id"]: _waktu_tahap_audit_aman(t["_hasil_agent"])
                                     for t in fanout_tabs
                                 },
-                                "tab_failures": tab_failures,'failure':partial_failure},
+                                "tab_failures": tab_failures,
+                                "role_scope_omitted_tabs": [t["id"] for t in scope_omitted_tabs],
+                                'failure':partial_failure},
                 generated_sql=sql, execution_time_ms=durasi_ms,
                 status="error" if parsial else "success",
                 error_message=("Hasil parsial: sebagian tab tidak memiliki hasil tervalidasi."
@@ -7886,6 +7898,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     previous_result=prior_result, current_question=question,
                     runtime_kb=runtime_kb,
                     request_spec=request_spec,
+                    role_scope_schema=full_schema if dibatasi_role else None,
                     **_native_agent_arguments(native_store),
                     # Presenter menghitung komparasi dari baris kedua tahun.
                     # Tidak perlu round-trip provider untuk narasi angka yang sama.
@@ -7905,6 +7918,14 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 "Layanan AI sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat.")
         if status.startswith("TIMEOUT"):
             raise TimeoutError("Agent Vanna melewati batas waktu.")
+        if _penolakan_hanya_scope_role(hasil):
+            return await _simpan_percakapan_vanna_sdk(
+                core_pool, user, question, branch_code, conversation_id,
+                "refusal", mulai, origin="role_scope", ai_config=ai_config,
+                hasil=hasil,
+                clarification={"message": REFUSAL_REPLIES["outside_permissions"],
+                               "refusal_reason": "outside_permissions"},
+                request_spec=request_spec)
         if status == "DITOLAK":
             rejected = hasil.get("sql_ditolak") or []
             tool_errors=(hasil.get('durasi_tahap') or {}).get('tool_rejections') or []
@@ -7924,7 +7945,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             if (hasil.get('failure') or {}).get('code')=='generation_failure':
                 raise VannaOutputError(hasil['failure']['safe_reason'])
             raise RuntimeError(f"Agent Vanna tidak menghasilkan jawaban: {status}")
-        parsial = status == "PARTIAL" or incomplete_answer
+        role_scope_omitted = _punya_penolakan_scope_role(hasil)
+        parsial = status == "PARTIAL" or incomplete_answer or role_scope_omitted
 
         sql = hasil.get("sql_final") or ""
         explanation = hasil.get("result_explanation")
@@ -7996,6 +8018,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             sql=sql,
             supporting_answers=hasil.get('supporting_answers'),
             diagnostics=summary_diagnostics))
+        if role_scope_omitted:
+            ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
         durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
         response = {
             "source": "vanna",
@@ -8030,8 +8054,10 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             response["is_partial"] = True
             response["partial_reason"] = (
                 dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
-                (hasil.get('failure') or {}).get('safe_reason') or
-                "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi."
+                ((hasil.get('failure') or {}).get('safe_reason') if not role_scope_omitted else None) or
+                ("Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+                 if role_scope_omitted else
+                 "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi.")
             )
         if incomplete_answer:
             from app.services.query_failure import failure as make_failure
@@ -8083,38 +8109,52 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         return response
     except Exception as exc:
         durasi_ms = int((time.monotonic() - mulai) * 1000)
-        if isinstance(hasil_agent,dict) and isinstance(hasil_agent.get('failure'),dict):
+        if isinstance(exc, RolePermissionUnavailable):
+            from app.services.query_failure import failure as make_failure
+            exc.failure_info = make_failure(
+                "role_scope_unavailable", "authorization", "role_guard",
+                sql_executed=False,
+                admin_detail={"role": exc.role, "reason_code": exc.reason_code})
+        elif isinstance(hasil_agent,dict) and isinstance(hasil_agent.get('failure'),dict):
             exc.failure_info=hasil_agent['failure']
         exc.failure_evidence=_failure_evidence(exc,question)
         if isinstance(hasil_agent,dict):
             trace=_jejak_verifier_aman(hasil_agent)
             exc.failure_evidence.update(verifier_trace=trace,
                 executed_queries=int(hasil_agent.get('jumlah_sql_dieksekusi') or 0))
-        try:
-            audit_id=await tulis_audit(
-                core_pool, user_id=user.get("user_id"), branch_code=branch_code,
-                prompt_text=question,
-                ai_json_filter={"category": ("generation_error" if isinstance(exc, VannaOutputError)
-                                             else "data_query"), "mode": "vanna_sdk",
-                                'failure':exc.failure_evidence,
-                                **({'provider':ai_config.get('provider'),'model':ai_config.get('model')}
-                                   if isinstance(ai_config,dict) else {}),
-                                **({'request_context':request_spec} if request_spec else {}),
-                                **({"verifier_trace": verifier_trace}
-                                   if verifier_trace else {}),
-                                **({"tab_sql_attempts": fanout_attempts}
-                                   if fanout_attempts else {}),
-                                **({"verifier_trace": _jejak_verifier_aman(hasil_agent)}
-                                   if isinstance(hasil_agent, dict) else {}),
-                                **({"sql_attempts": _percobaan_sql_untuk_audit(hasil_agent)}
-                                   if isinstance(hasil_agent, dict) else {}),
-                                **({"stage_timing": _waktu_tahap_audit_aman(hasil_agent)}
-                                   if isinstance(hasil_agent, dict) else {})},
-                generated_sql=sql, execution_time_ms=durasi_ms,
-                status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}",atomic_id=True)
-            exc.failure_evidence['audit_id']=audit_id
-        except Exception:
-            logger.exception("Vanna Agent: audit error tidak tersimpan")
+        if isinstance(exc, RolePermissionUnavailable):
+            audit_id = await catat_gagal_scope_role(
+                core_pool, role=exc.role, reason_code=exc.reason_code,
+                user_id=user.get("user_id"), branch_code=branch_code,
+                error_type=type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__)
+            if type(audit_id) is int:
+                exc.failure_evidence['audit_id'] = audit_id
+        else:
+            try:
+                audit_id=await tulis_audit(
+                    core_pool, user_id=user.get("user_id"), branch_code=branch_code,
+                    prompt_text=question,
+                    ai_json_filter={"category": ("generation_error" if isinstance(exc, VannaOutputError)
+                                                 else "data_query"), "mode": "vanna_sdk",
+                                    'failure':exc.failure_evidence,
+                                    **({'provider':ai_config.get('provider'),'model':ai_config.get('model')}
+                                       if isinstance(ai_config,dict) else {}),
+                                    **({'request_context':request_spec} if request_spec else {}),
+                                    **({"verifier_trace": verifier_trace}
+                                       if verifier_trace else {}),
+                                    **({"tab_sql_attempts": fanout_attempts}
+                                       if fanout_attempts else {}),
+                                    **({"verifier_trace": _jejak_verifier_aman(hasil_agent)}
+                                       if isinstance(hasil_agent, dict) else {}),
+                                    **({"sql_attempts": _percobaan_sql_untuk_audit(hasil_agent)}
+                                       if isinstance(hasil_agent, dict) else {}),
+                                    **({"stage_timing": _waktu_tahap_audit_aman(hasil_agent)}
+                                       if isinstance(hasil_agent, dict) else {})},
+                    generated_sql=sql, execution_time_ms=durasi_ms,
+                    status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}",atomic_id=True)
+                exc.failure_evidence['audit_id']=audit_id
+            except Exception:
+                logger.exception("Vanna Agent: audit error tidak tersimpan")
         try:
             await _simpan_konteks_gagal_vanna(core_pool,owned_id,question,request_spec,exc,user=user,branch_code=branch_code)
         except Exception:

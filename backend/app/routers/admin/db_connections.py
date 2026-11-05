@@ -27,6 +27,10 @@ class DbConnectionCreate(SourceConfig):
     db_password: str
 
 
+class DbConnectionStatusUpdate(BaseModel):
+    is_active: bool
+
+
 def merge_connection_source(payload,previous):
     incoming=payload.model_dump()
     for key in ('db_engine','db_schemas','connection_options'):
@@ -130,6 +134,39 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
         raise HTTPException(status_code=400, detail=f"Nama database '{payload.name}' sudah digunakan")
     except Exception as e:
         logger.error(f"Error updating db connection {conn_id}: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.put("/db-connections/{conn_id}/status")
+@audit_admin("db-connection-status", target="conn_id")
+async def set_db_connection_status(
+        conn_id: int, payload: DbConnectionStatusUpdate,
+        user: dict = Depends(require_admin_role)):
+    """Toggle registry availability without probing or removing mappings."""
+    try:
+        pool = await get_core_pool()
+        row = await pool.fetchrow(
+            "UPDATE db_connections SET is_active = $1 WHERE id = $2 "
+            "RETURNING id, name, is_active",
+            payload.is_active, conn_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="Database tidak ditemukan")
+        used_by = await pool.fetchval(
+            "SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1", conn_id)
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "is_active": row["is_active"],
+            "used_by": int(used_by or 0),
+            "message": (
+                f"Database '{row['name']}' berhasil "
+                f"{'diaktifkan' if payload.is_active else 'dinonaktifkan'}; "
+                "pemetaan tenant tetap tersimpan."),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error setting db connection status %s: %s", conn_id, e)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 

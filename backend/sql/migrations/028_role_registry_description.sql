@@ -1,0 +1,2 @@
+ALTER TABLE role_registry
+    ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';

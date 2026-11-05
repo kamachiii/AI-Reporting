@@ -39,7 +39,7 @@ def client_user(monkeypatch):
         "user_id": uid, "username": "tester_medium1c", "role": "user",
         "allowed_branches": ["TST_01"],
     }
-    # Pool core palsu: fetchrow -> None (mode auto lanjut ke proses_pertanyaan).
+    # Pool core palsu; query stream tidak lagi membaca chat_mode tenant.
     fake_pool = AsyncMock()
     fake_pool.fetchrow = AsyncMock(return_value=None)
     monkeypatch.setattr("app.routers.chat.get_core_pool",
@@ -59,7 +59,7 @@ def _stream(client):
 def test_stream_planning_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_stream_plan"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=PlanningError(secret))):
             resp = _stream(client_user)
 
@@ -76,7 +76,7 @@ def test_stream_planning_error_tidak_bocor(client_user, caplog):
 def test_stream_compose_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_stream_compose"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=SqlComposerError(secret))):
             resp = _stream(client_user)
 
@@ -90,7 +90,7 @@ def test_stream_compose_error_tidak_bocor(client_user, caplog):
 def test_stream_generic_error_tidak_bocor_dan_tercatat(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_stream_generic"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=RuntimeError(secret))):
             resp = _stream(client_user)
 

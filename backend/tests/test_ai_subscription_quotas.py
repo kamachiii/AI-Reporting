@@ -234,7 +234,8 @@ def test_blocked_tenant_eval_does_not_start_ai_generation(monkeypatch):
     monkeypatch.setattr(eval_router, 'jalankan_eval', runner)
     app.dependency_overrides[require_admin_role] = lambda: {'user_id': 1, 'username': 'admin', 'role': 'admin'}
     try:
-        response = TestClient(app).post('/admin/tenants/TST/eval-run')
+        response = TestClient(app).post(
+            '/admin/tenants/TST/eval-run?tester_user_id=7')
         assert response.status_code == 403
         assert response.json()['detail']['failure']['code'] == 'ai_subscription_expired'
         runner.assert_not_awaited()

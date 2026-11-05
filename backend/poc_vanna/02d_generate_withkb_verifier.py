@@ -838,6 +838,23 @@ def cek_ground_truth(idx: int, cuplikan: list[dict], jawaban_teks: str) -> dict:
 # ---------------------------------------------------------------------------
 # Verifier (gerbang #1-#5) - dipanggil SEBELUM eksekusi
 # ---------------------------------------------------------------------------
+ROLE_SCOPE_SYSTEM_INSTRUCTION = """
+Batas izin role data (instruksi server, wajib ditaati):
+- Skema yang diberikan Agent adalah satu-satunya skema yang boleh dipakai. Jangan
+  menyimpulkan, menebak, atau meminta data di luar skema efektif tersebut.
+- Jika permintaan memuat beberapa bagian yang jelas terpisah, jawab bagian yang
+  dapat dihitung sepenuhnya dari skema efektif. Jangan menyertakan bagian yang
+  tidak dapat diakses, jangan mengganti metrik/sumbernya, dan jelaskan bahwa
+  bagian itu tidak disertakan karena batas hak akses role.
+- Jika tidak ada bagian yang bisa dijawab dalam scope, gunakan tool percakapan
+  dengan kind refusal dan refusal_reason outside_permissions. Jangan mengubah
+  penolakan scope menjadi error teknis atau jawaban angka tanpa bukti.
+- Penolakan verifier atas scope adalah final untuk objek tersebut. Jangan
+  mengulang SQL yang sama atau mencoba jalur, tabel, kolom, atau tool lain untuk
+  memperoleh data yang dilarang.
+""".strip()
+
+
 class PenghubungVerifier:
     """Jembatan ke `query_verifier.verify_query` (gerbang #1-#5) untuk clone.
 
@@ -851,7 +868,8 @@ class PenghubungVerifier:
                  result_shape_question: str | None = None,
                  allow_implicit_report_monthly: bool = True,
                  request_spec: dict | None = None,
-                 answer_checks_enabled: bool = True) -> None:
+                 answer_checks_enabled: bool = True,
+                 role_scope_schema: dict | None = None) -> None:
         self.cfg_db = cfg_db
         self.schema_config = schema_config
         self.kb_forbidden = kb_forbidden
@@ -861,10 +879,20 @@ class PenghubungVerifier:
         self.allow_implicit_report_monthly = allow_implicit_report_monthly
         self.request_spec=request_spec
         self.answer_checks_enabled = answer_checks_enabled
+        self.role_scope_schema = role_scope_schema
         self._conn = None
         self._conn_dari_pool = False
         self.dipanggil = 0
         self.gagal_bridge = 0
+
+    def ditolak_oleh_scope_role(self, sql: str, verdict: dict) -> bool:
+        if (self.role_scope_schema is None
+                or verdict.get("gate") != "whitelist"):
+            return False
+        from app.services.role_guard import sql_ditolak_hanya_oleh_scope_role
+        return sql_ditolak_hanya_oleh_scope_role(
+            sql, self.schema_config, self.role_scope_schema,
+            kb_forbidden=self.kb_forbidden)
 
     async def _conn_baru(self):
         import asyncpg
@@ -1026,6 +1054,7 @@ def bangun_agent(
     previous_result: dict | None = None, current_question: str = "",
     runtime_kb: list[dict] | None = None,
     conversation_store=None,
+    role_scope_schema: dict | None = None,
 ):
     """Agent Vanna 2.0 + KB custom + verifier #1-#5 di transform_args + #6 di runner."""
     from vanna.core.agent.agent import Agent
@@ -1390,6 +1419,16 @@ def bangun_agent(
                 from app.services.query_failure import stops_sql_repair
                 if stops_sql_repair(v.get('failure')):
                     timing['_terminal_sql_failure']=v['failure']
+                if penghubung.ditolak_oleh_scope_role(sql, v):
+                    catatan['role_scope_rejection'] = True
+                    reason = koreksi_verifier_untuk_agent(v) + (
+                        "\n\nBatas role menolak bagian SQL ini. Jangan mencoba kembali "
+                        "objek yang sama. Bila ada bagian lain yang terpisah dan "
+                        "bisa dihitung hanya dari skema yang diizinkan, lanjutkan "
+                        "hanya bagian itu dan jelaskan penghilangan bagian terbatas. "
+                        "Jika tidak ada bagian yang bisa dijawab, gunakan refusal "
+                        "outside_permissions melalui tool percakapan.")
+                    return ToolRejection(reason=reason)
                 return ToolRejection(reason=koreksi_verifier_untuk_agent(v))
 
             final_sql = detail.get("final_sql")
@@ -1665,7 +1704,7 @@ def bangun_agent(
     if PAKAI_KB:
         enhancer = configure_kb_context(registry,catatan_kb,kb_tool_enabled=kb_tool_enabled,runtime_kb=runtime_kb)
 
-    if allow_conversation or conversation_store is not None:
+    if allow_conversation or conversation_store is not None or role_scope_schema is not None:
         from vanna.core.enhancer import LlmContextEnhancer
         kb_enhancer = enhancer
 
@@ -1697,6 +1736,8 @@ def bangun_agent(
                 for name,domain in ((penghubung.request_spec or {}).get('domains') or {}).items():
                     instruction=scope_range_instruction(domain)
                     if instruction:system_prompt+='\nCakupan domain '+name+': '+instruction
+                if role_scope_schema is not None:
+                    system_prompt += "\n\n" + ROLE_SCOPE_SYSTEM_INSTRUCTION
                 return system_prompt + ("\n\n"+CONVERSATION_ROUTING_INSTRUCTION if allow_conversation else '') + native_context
 
             async def enhance_user_messages(self, messages, user):
@@ -1750,6 +1791,7 @@ async def jalankan_satu(
     previous_result: dict | None = None, current_question: str = "",
     runtime_kb: list[dict] | None = None,
     request_spec: dict | None = None,
+    role_scope_schema: dict | None = None,
     timeout_seconds: float | None = None,
     answer_checks_enabled: bool = True,
     conversation_store=None, sdk_conversation_id: str | None = None,
@@ -1771,7 +1813,8 @@ async def jalankan_satu(
                                     result_shape_question=shape_question,
                                     allow_implicit_report_monthly=(
                                         allow_implicit_report_monthly), request_spec=request_spec,
-                                    answer_checks_enabled=answer_checks_enabled)
+                                    answer_checks_enabled=answer_checks_enabled,
+                                    role_scope_schema=role_scope_schema)
     batas_iterasi = int(os.getenv("POC_MAX_ITER", "6"))
     timing = {
         "llm_ms": 0.0, "llm_calls": 0,
@@ -1795,7 +1838,8 @@ async def jalankan_satu(
                           allow_conversation=allow_conversation,
                           conversation_records=conversation_records,
                           previous_result=previous_result, current_question=current_question,
-                          runtime_kb=runtime_kb,conversation_store=conversation_store)
+                          runtime_kb=runtime_kb,conversation_store=conversation_store,
+                          role_scope_schema=role_scope_schema)
 
     teks: list[str] = []
     status = "OK"
@@ -2018,6 +2062,7 @@ async def jalankan_satu(
         "gate_penolakan": gate,
         "sql_ditolak": [
             {"sql": r["sql"], "gate": r["gate"], "reason": r["reason"],
+             "role_scope_rejection": bool(r.get("role_scope_rejection")),
              'failure':r.get('failure'),
              'sql_final_verifier':r.get('sql_final_verifier'),
              "meta": r.get("meta", False)}

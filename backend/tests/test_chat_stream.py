@@ -48,7 +48,8 @@ def test_stream_tolak_cabang_asing_sebelum_stream(monkeypatch):
         _teardown()
 
 
-def test_stream_vanna_status_lalu_selesai(monkeypatch):
+@pytest.mark.parametrize("legacy_mode", ["auto", "tier1", "tier2", "vanna", None])
+def test_stream_chat_selalu_memanggil_vanna(monkeypatch, legacy_mode):
     import app.routers.chat as chat_router
     import app.services.vanna_engine as ve
 
@@ -68,9 +69,11 @@ def test_stream_vanna_status_lalu_selesai(monkeypatch):
     monkeypatch.setattr(ve, "jalankan_mode_vanna", _palsu)
     client = _klien({"user_id": 998, "username": "t",
                      "allowed_branches": ["TST_02"]})
+    payload = {"branch_code": "TST_02", "question": "halo"}
+    if legacy_mode is not None:
+        payload["mode"] = legacy_mode
     try:
-        r = client.post("/chat/query-stream", json={
-            "branch_code": "TST_02", "question": "halo", "mode": "vanna"})
+        r = client.post("/chat/query-stream", json=payload)
         assert r.status_code == 200
         assert "text/event-stream" in r.headers["content-type"]
         events = _bingkai(r)

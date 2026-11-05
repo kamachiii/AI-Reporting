@@ -1,22 +1,13 @@
-"""Chat Pipeline: pertanyaan data -> AI -> SQL terverifikasi -> hasil + audit.
+"""Helper chat bersama dan pipeline Tier lama.
 
-Tenant, role, skema efektif dan KB membatasi akses sesuai konfigurasi.
-Tier 1 membuat plan JSON dan SQL composer. Tier 2 membuat SQL melalui AI
-dan tetap diverifikasi ulang sebelum eksekusi baca-saja.
-SQL Memory historis tidak dipakai untuk replay, contoh prompt, atau fallback.
-Tidak membuat entri pending baru dari jawaban chat. Helper pengelolaan
-catatan lama dipertahankan untuk API admin yang sudah ada.
-Presenter memakai hasil query baru dengan number check dan fallback template.
-Audit ditulis untuk sukses maupun gagal. Response memory_id tetap None.
+Router chat aktif menggunakan Agent Vanna. Fungsi resolver tenant, audit,
+percakapan, skema dan transisi SQL Memory di modul ini masih dipakai oleh
+Vanna serta endpoint admin. `proses_pertanyaan` dan jalur Tier di bawahnya
+merupakan implementasi legacy yang tidak dipanggil oleh router aktif.
 
-Exception service-layer -> router memetakan ke HTTP (lihat routers/chat.py):
-TenantTidakAda/SkemaTidakTersedia -> 409, AIConfigError -> 503,
-PlanningError/SqlComposerError -> 502, VerifierDitolak -> 422,
-QueryCanceledError (timeout #6) -> 504, ExecutorError -> 500,
-MemoryTidakDitemukan -> 404, StatusMemoryBertentangan -> 409.
-
-Semua query core DB parameterized ($1, $2, ...) — tanpa eksepsi (pelajaran
-PROGRES §4). Tidak ada import FastAPI — layer service murni.
+SQL Memory historis tidak direplay otomatis, tidak menjadi contoh prompt,
+dan tidak menjadi fallback saat provider gagal. Pengelolaan manual tetap
+tersedia melalui endpoint admin dan feedback jawaban.
 """
 import json
 import logging
@@ -28,17 +19,17 @@ from app.core.config import settings
 from app.services.fewshot_provider import ambil_fewshot
 from app.services.knowledge_base import (
     muat_kb_gabungan,
-    parse_stored_kb,
     suntikkan_relasi_ke_skema,
 )
 from app.services.presenter import buat_ringkasan
 from app.services.query_executor import verify_and_execute
-from app.services.query_planner import AIConfigError, PlanningError, plan_query, \
-    resolve_ai_config
+from app.services.query_planner import PlanningError, plan_query, resolve_ai_config
 from app.services.role_guard import (
     RoleDitolak,
+    RolePermissionUnavailable,
     ambil_izin_role,
     bisnis_role_user,
+    catat_gagal_scope_role,
     komposisikan_izin,
 )
 from app.services.sql_composer import SqlComposerError, compose_sql
@@ -46,23 +37,15 @@ from app.services.tier2_generator import Tier2Error, generate_sql
 
 logger = logging.getLogger(__name__)
 
-# --- Normalisasi pertanyaan untuk replay (keputusan v2 §11 #2: lowercase +
-# strip tanda baca; kecocokan longgar, jawaban replay tetap level A karena
-# entri yang di-replay wajib approved). Tanda baca diganti spasi lalu spasi
-# dirapatkan — "omzet, bulan ini?" == "omzet bulan ini" == "OMZET BULAN INI".
+# Normalisasi mempertahankan arti operator dan merapikan tanda baca.
 _TANDA_BACA_RE = re.compile(r"[^\w\s]", re.UNICODE)
 _SPASI_RE = re.compile(r"\s+")
-_PLACEHOLDER_RE = re.compile(r"\$\d+")
-# Literal tanggal/timestamp ISO pada SQL (menangkap literal string
-# 'YYYY-MM-DD' maupun cast 'YYYY-MM-DD'::date) — penanda data basi untuk
-# replay entri tier2 (jendela waktu beku saat SQL dibuat).
-_TANGGAL_LITERAL_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 _STATUS_SUCCESS = "success"
 _STATUS_REJECTED = "rejected"
 _STATUS_ERROR = "error"
 
-_SOURCE_MEMORY = "memory"
+
 _SOURCE_TIER1 = "tier1"
 _SOURCE_TIER2 = "tier2"
 _CONF_A = "A"
@@ -125,8 +108,8 @@ def normalisasi_pertanyaan(pertanyaan: str) -> str:
     """Lowercase + preserving operator makna + strip tanda baca umum + rapikan spasi.
 
     Operator logika & aritmatika (>=, <=, !=, >, <, =, +, %) dikonversi ke token
-    eksplisit agar pertanyaan dengan maksud komparasi berkebalikan (mis. 'omzet > 100'
-    vs 'omzet < 100') TIDAK mengalami collision/tabrakan saat replay memory.
+    eksplisit agar pertanyaan dengan maksud komparasi berbeda tetap memiliki
+    normalisasi berbeda.
     """
     if not pertanyaan:
         return ""
@@ -169,7 +152,8 @@ _SKEMA_MAX_TABEL = 150
 
 def _siapkan_skema_efektif(schema_config: dict, tabel_dilarang: list[str],
                            tabel_diizinkan: list[str],
-                           kolom_dikecualikan: list[str]) -> tuple[dict, list[str]]:
+                           kolom_dikecualikan: list[str], *,
+                           allow_large_schema: bool = False) -> tuple[dict, list[str]]:
     """Skema penuh tenant -> skema EFEKTIF untuk seluruh tahap downstream.
 
     Urutan pemotongan (terikat keputusan):
@@ -188,6 +172,10 @@ def _siapkan_skema_efektif(schema_config: dict, tabel_dilarang: list[str],
     allowlist terisi tetapi tidak cocok satu tabel pun — -> VerifierDitolak
     dengan verdict sintetis gate "skema" (dipetakan 422 oleh router lewat
     pola error map verifier yang sudah ada; tanpa class error baru).
+
+    `allow_large_schema=True` hanya dipakai bila batas tabel sudah ditentukan
+    oleh izin role yang tersimpan. Izin itu sudah memotong skema, jadi ambang
+    gagal-cepat milik jalur tenant tanpa izin tidak boleh menolaknya.
     """
     tables = dict(schema_config.get("tables") or {})
     semua_tabel_db = set(tables.keys())
@@ -205,7 +193,7 @@ def _siapkan_skema_efektif(schema_config: dict, tabel_dilarang: list[str],
                 "reason": "tabel_diizinkan tidak cocok dengan skema tenant "
                           "(tidak ada nama yang dikenal). Periksa kembali "
                           "allowlist di Knowledge Base."})
-    elif len(tables) > _SKEMA_MAX_TABEL:
+    elif len(tables) > _SKEMA_MAX_TABEL and not allow_large_schema:
         raise VerifierDitolak({
             "ok": False, "gate": "skema",
             "reason": f"Skema tenant terlalu besar ({len(tables)} tabel). "
@@ -234,11 +222,14 @@ def _siapkan_skema_efektif(schema_config: dict, tabel_dilarang: list[str],
 
 _SQL_TENANT = (
     "SELECT t.id AS tenant_id, t.branch_code, t.daily_token_quota, t.daily_cost_quota_usd, t.schema_config_json, "
-    "       t.knowledge_base, t.is_active AS tenant_aktif, t.chat_tier2, "
-    "       t.chat_mode, "
+    "       t.knowledge_base, t.is_active AS tenant_aktif, "
+    "       b.is_active AS branch_aktif, c.is_active AS company_aktif, "
     "       dc.id AS db_connection_id, dc.db_host, dc.db_port, dc.db_name, "
-    "       dc.db_username, dc.db_password, dc.db_engine, dc.db_schemas, dc.connection_options, dc.source_revision, dc.is_active AS koneksi_aktif "
+    "       dc.db_username, dc.db_password, dc.db_engine, dc.db_schemas, dc.connection_options, dc.source_revision, dc.is_active AS koneksi_aktif, "
+    "       (SELECT COUNT(*) FROM tenants shared WHERE shared.db_connection_id = t.db_connection_id) AS connection_tenant_count "
     "FROM tenants t "
+    "JOIN branches b ON b.code = t.branch_code "
+    "JOIN companies c ON c.code = b.company_code "
     "JOIN db_connections dc ON dc.id = t.db_connection_id "
     "WHERE t.branch_code = $1")
 
@@ -249,79 +240,34 @@ async def resolve_tenant(core_pool, branch_code: str) -> dict:
     if not row:
         raise TenantTidakAda(
             f"Cabang '{branch_code}' belum terhubung ke database tenant.")
-    if not row["tenant_aktif"] or not row["koneksi_aktif"]:
+    if not (row["tenant_aktif"] and row["branch_aktif"]
+            and row["company_aktif"] and row["koneksi_aktif"]):
         raise TenantTidakAda(
-            f"Database tenant untuk cabang '{branch_code}' sedang nonaktif.")
+            f"Akses tenant untuk cabang '{branch_code}' sedang nonaktif.")
+    if int(row.get("connection_tenant_count") or 1) > 1:
+        try:
+            await tulis_audit(
+                core_pool, user_id=None, branch_code=branch_code,
+                prompt_text="[shared_database_without_row_scope]",
+                ai_json_filter={
+                    "category": "row_scope_configuration",
+                    "mode": "rbac",
+                    "reason_code": "shared_connection_without_verified_row_scope",
+                }, generated_sql=None, execution_time_ms=None,
+                status="error",
+                error_message="shared_connection_without_verified_row_scope",
+            )
+        except Exception as error:
+            logger.error("Audit shared DB tanpa row-scope gagal (%s)",
+                         type(error).__name__)
+        raise TenantTidakAda(
+            "Akses dihentikan karena koneksi database dipakai beberapa cabang "
+            "tanpa aturan isolasi baris yang terverifikasi.")
     return dict(row)
 
 
-async def cari_memory_approved(core_pool, tenant_id: int, q_norm: str):
-    """Entri sql_memory approved terbaik untuk pertanyaan ini (atau None)."""
-    return await core_pool.fetchrow(
-        "SELECT id, sql, plan_json, times_used, fingerprint_tabel, "
-        "ringkasan, saran "
-        "FROM sql_memory "
-        "WHERE tenant_id = $1 AND pertanyaan_ternormalisasi = $2 "
-        "  AND status = 'approved' "
-        "ORDER BY times_used DESC, last_used DESC NULLS LAST, id DESC "
-        "LIMIT 1", tenant_id, q_norm)
 
-
-async def tandai_memory_dipakai(core_pool, memory_id: int) -> None:
-    """times_used++ + last_used (metrik memory hit rate, docs v2 §8)."""
-    await core_pool.execute(
-        "UPDATE sql_memory SET times_used = times_used + 1, "
-        "last_used = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP "
-        "WHERE id = $1", memory_id)
-
-
-async def tandai_memory_stale(core_pool, memory_id: int) -> None:
-    """Invalidasi otomatis: verifier/komposisi tidak cocok lagi (docs v2 §3)."""
-    await core_pool.execute(
-        "UPDATE sql_memory SET status = 'stale', "
-        "updated_at = CURRENT_TIMESTAMP WHERE id = $1", memory_id)
-
-
-async def simpan_memory_pending(core_pool, tenant_id: int, q_norm: str,
-                                sql: str, plan: dict, sumber: str,
-                                fingerprint_tabel: str | None,
-                                ringkasan: str | None = None,
-                                saran: list | None = None) -> int:
-    """Upsert SQL baru (lolos verifier) berstatus 'pending' (mode auto v2 §7).
-
-    "Upsert" pada kunci (tenant_id, pertanyaan_ternormalisasi, sql): entri
-    yang sudah ada diperbarui plan/fingerprints-nya TANPA menurunkan status
-    (approved tetap approved — menaikkan boleh, menurunkan tidak). Entri baru
-    -> INSERT status 'pending'; konfirmasi user/admin yang mengangkat ke
-    'approved' (di luar jalur ini). F2.5: ringkasan & saran hasil presenter
-    ikut disimpan agar replay tidak memanggil LLM lagi (NULL = self-heal
-    pada replay berikutnya).
-    """
-    lama = await core_pool.fetchrow(
-        "SELECT id FROM sql_memory WHERE tenant_id = $1 AND "
-        "pertanyaan_ternormalisasi = $2 AND sql = $3 LIMIT 1",
-        tenant_id, q_norm, sql)
-    if lama:
-        await core_pool.execute(
-            "UPDATE sql_memory SET plan_json = $1, sumber = $2, "
-            "fingerprint_tabel = $3, ringkasan = $4, saran = $5, "
-            "updated_at = CURRENT_TIMESTAMP "
-            "WHERE id = $6",
-            json.dumps(plan, ensure_ascii=False), sumber, fingerprint_tabel,
-            ringkasan, json.dumps(saran, ensure_ascii=False)
-            if saran is not None else None,
-            lama["id"])
-        return lama["id"]
-    return await core_pool.fetchval(
-        "INSERT INTO sql_memory (tenant_id, pertanyaan_ternormalisasi, sql, "
-        "plan_json, status, sumber, fingerprint_tabel, ringkasan, saran) "
-        "VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8) RETURNING id",
-        tenant_id, q_norm, sql, json.dumps(plan, ensure_ascii=False), sumber,
-        fingerprint_tabel, ringkasan,
-        json.dumps(saran, ensure_ascii=False) if saran is not None else None)
-
-
-# --- F4: konfirmasi / penolakan entri pending dari tombol UI chat ----------
+# --- Konfirmasi / penolakan entri memory dari feedback pengguna -----------
 # Status TIDAK PERNAH diturunkan (docs v2 §3): confirm hanya menaikkan
 # pending -> approved; reject menurunkan pending -> rejected. Transisi lain:
 # approved kembali ditolak = DITOLAK; no-op untuk kondisi yang sudah sama.
@@ -465,15 +411,38 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
         generated_sql, execution_time_ms, status, error_message)
     if atomic_id:
         return await core_pool.fetchval(insert_sql + " RETURNING id", *values)
-    await core_pool.execute(insert_sql, *values)
-    try:
-        if hasattr(core_pool, "fetchval"):
-            return await core_pool.fetchval(
-                "SELECT id FROM audit_logs WHERE user_id = $1 AND branch_code = $2 ORDER BY id DESC LIMIT 1",
-                user_id, branch_code)
-    except Exception:
-        pass
-    return None
+    if status in ("error", "failed") and hasattr(core_pool, "fetchval"):
+        try:
+            audit_id = await core_pool.fetchval(insert_sql + " RETURNING id", *values)
+            if audit_id == 0:
+                # A legacy in-memory pool uses zero for unsupported fetchval queries.
+                await core_pool.execute(insert_sql, *values)
+                audit_id = None
+        except AssertionError:
+            # Minimal in-memory test pools may expose fetchval without supporting
+            # INSERT ... RETURNING; keep their established execute contract.
+            await core_pool.execute(insert_sql, *values)
+            audit_id = None
+    else:
+        await core_pool.execute(insert_sql, *values)
+        audit_id = None
+        try:
+            if hasattr(core_pool, "fetchval"):
+                audit_id = await core_pool.fetchval(
+                    "SELECT id FROM audit_logs WHERE user_id = $1 AND branch_code = $2 ORDER BY id DESC LIMIT 1",
+                    user_id, branch_code)
+        except Exception:
+            pass
+
+    if status in ("error", "failed") and audit_id is not None:
+        try:
+            from app.services.admin_error_incidents import record_admin_error_incident
+            await record_admin_error_incident(
+                core_pool, status=status, ai_json_filter=ai_json_filter,
+                branch_code=branch_code, audit_id=audit_id)
+        except Exception as error:
+            logger.error("Insiden admin gagal disimpan (%s)", type(error).__name__)
+    return audit_id
 
 
 async def ambil_atau_buat_conversation(core_pool, user_id: int,
@@ -639,8 +608,6 @@ async def _jalur_tier2(core_pool, pool_tenant, *, tenant_id: int, q_norm: str,
         raise VerifierDitolak(hasil["verdict"])
 
     durasi_ms = hasil["result"]["duration_ms"]
-    fingerprint = ",".join(
-        hasil["verdict"]["detail"].get("tabel_direferensikan") or [])
     # Presenter seperti biasa (fail-open); hasil ikut tersimpan di memory.
     ringkasan, saran, metode_r = await _ringkasan_tier1(
         question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
@@ -735,7 +702,15 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
         # yang dikecualikan KB). Fase C: izin role bisnis (bila ada) menyempit
         # lebih dulu — tanpa role = paritas penuh perilaku lama.
         _role = bisnis_role_user(user)
-        _role_perms = await ambil_izin_role(core_pool, _role) if _role else None
+        try:
+            _role_perms = await ambil_izin_role(
+                            core_pool, _role, tenant.get("db_connection_id")) if _role else None
+        except RolePermissionUnavailable as error:
+            await catat_gagal_scope_role(
+                core_pool, role=error.role, reason_code=error.reason_code,
+                user_id=user.get("user_id"), branch_code=branch_code,
+                error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
+            raise
         try:
             _diizinkan, _dikecualikan, _dibatasi = komposisikan_izin(
                 kb.get("tabel_diizinkan") or [],
@@ -856,8 +831,6 @@ async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
                 raise VerifierDitolak(hasil["verdict"])
 
             durasi_ms = hasil["result"]["duration_ms"]
-            fingerprint = ",".join(
-                hasil["verdict"]["detail"].get("tabel_direferensikan") or [])
             # F2.5: ringkasan + saran (LLM #2, fail-open ke template)
             # dibentuk dari hasil query baru, tanpa menyimpan SQL Memory.
             ringkasan, saran, metode_r = await _ringkasan_tier1(

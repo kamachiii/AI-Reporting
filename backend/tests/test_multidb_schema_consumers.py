@@ -33,5 +33,5 @@ def test_dashboard_rejects_schema_from_previous_source(monkeypatch):
     monkeypatch.setattr(dashboard,'get_core_pool',core)
     monkeypatch.setattr(dashboard,'resolve_tenant',tenant)
     monkeypatch.setattr(dashboard,'get_tenant_pool_manager',lambda:Manager())
-    with pytest.raises(HTTPException) as error:asyncio.run(dashboard._konteks_tenant('FIXTURE'))
+    with pytest.raises(HTTPException) as error:asyncio.run(dashboard._konteks_tenant('FIXTURE',{'user_id':1,'role':'sales_manager'}))
     assert error.value.status_code==409

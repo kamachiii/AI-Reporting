@@ -189,6 +189,70 @@ def ask(manager, question, conversation_id=None):
         question, "TST_01", conversation_id))
 
 
+def test_role_scope_denial_returns_conversational_refusal_and_passes_full_schema(monkeypatch):
+    full_schema = {"tables": {"untt_penjualan": {}}}
+    agent, manager = setup_engine(monkeypatch, {
+        "status": "DITOLAK", "sql_ditolak": [
+            {"sql": "SELECT nomor FROM srvt_wo", "gate": "whitelist",
+             "role_scope_rejection": True}],
+        "jumlah_sql_dicek_verifier": 1, "jumlah_ditolak_verifier": 1,
+        "jumlah_lolos_verifier": 0, "jumlah_sql_dieksekusi": 0,
+    })
+    monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
+        return_value=({"tables": {"untt_penjualan": {}}}, [], True,
+                      full_schema, {})))
+    response = asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        SimpleNamespace(fetchrow=AsyncMock(return_value=None)), manager,
+        {"user_id": 5, "username": "tester01", "role": "sales_manager"},
+        "tampilkan data servis", "TST_01"))
+    assert response["source"] == "conversational"
+    assert response["conversation_kind"] == "refusal"
+    assert response["refusal_reason"] == "outside_permissions"
+    assert "di luar hak akses" in response["ringkasan"]
+    assert agent.jalankan_satu.await_args.kwargs["role_scope_schema"] == full_schema
+
+
+def test_role_scope_denial_with_authorized_result_is_partial_not_failure(monkeypatch):
+    full_schema = {"tables": {"untt_penjualan": {}, "srvt_wo": {}}}
+    result = {
+        "status": "OK", "sql_final": "SELECT nomor FROM untt_penjualan",
+        "sql_final_kolom": ["nomor"], "sql_final_baris": [{"nomor": "P-1"}],
+        "sql_final_n_baris": 1, "durasi_s": 0.01, "jawaban_teks": "Satu hasil tersedia.",
+        "jumlah_sql_dicek_verifier": 2, "jumlah_ditolak_verifier": 1,
+        "jumlah_lolos_verifier": 1, "jumlah_sql_dieksekusi": 1,
+        "sql_ditolak": [{"sql": "SELECT nomor FROM srvt_wo", "gate": "whitelist",
+                          "role_scope_rejection": True}],
+    }
+    agent, manager = setup_engine(monkeypatch, result)
+    monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
+        return_value=({"tables": {"untt_penjualan": {}}}, [], True,
+                      full_schema, {})))
+    monkeypatch.setattr(vanna_engine, "_ringkasan_vanna_sdk_aman",
+                        lambda *args, **kwargs: "Hasil penjualan tersedia.")
+    response = asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+        SimpleNamespace(fetchrow=AsyncMock(return_value=None)), manager,
+        {"user_id": 5, "username": "tester01", "role": "sales_manager"},
+        "tampilkan penjualan 2024", "TST_01"))
+    assert response["is_partial"] is True
+    assert "di luar hak akses role tidak disertakan" in response["ringkasan"]
+    assert response.get("failure") is None
+    assert agent.jalankan_satu.await_args.kwargs["role_scope_schema"] == full_schema
+
+
+def test_scope_refusal_classifier_does_not_hide_other_failures():
+    assert vanna_engine._penolakan_hanya_scope_role({
+        "status": "DITOLAK", "sql_ditolak": [{"role_scope_rejection": True}],
+        "jumlah_sql_dicek_verifier": 1})
+    assert not vanna_engine._penolakan_hanya_scope_role({
+        "status": "DITOLAK", "sql_ditolak": [
+            {"role_scope_rejection": True}, {"role_scope_rejection": False}],
+        "jumlah_sql_dicek_verifier": 2})
+    assert not vanna_engine._penolakan_hanya_scope_role({
+        "status": "DITOLAK", "failure": {"code": "generation_failure"},
+        "sql_ditolak": [{"role_scope_rejection": True}],
+        "jumlah_sql_dicek_verifier": 1})
+
+
 def test_invalid_native_tool_arguments_are_technical_failure_not_sql_verifier(monkeypatch):
     _,manager=setup_engine(monkeypatch,{'status':'DITOLAK','sql_ditolak':[],
         'durasi_tahap':{'tool_rejections':[{'tool':'explain_previous_result','kind':'arguments',

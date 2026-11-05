@@ -10,13 +10,13 @@ import logging
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
-from app.services.chat_pipeline import tulis_audit
+
 from app.services.admin_audit import audit_admin
-from app.services.eval_runner import ambil_run_terakhir, status_gate
+
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Tenants"])
@@ -25,6 +25,28 @@ router = APIRouter(prefix="/admin", tags=["Admin - Tenants"])
 class TenantCreate(BaseModel):
     branch_code: str
     db_connection_id: int
+
+
+class TenantStatusUpdate(BaseModel):
+    is_active: bool
+
+
+async def _validate_active_branch(pool, branch_code: str) -> None:
+    row = await pool.fetchrow(
+        "SELECT b.is_active AS branch_aktif, c.is_active AS company_aktif "
+        "FROM branches b JOIN companies c ON c.code = b.company_code "
+        "WHERE b.code = $1", branch_code)
+    if not row:
+        raise HTTPException(
+            status_code=404, detail=f"Cabang '{branch_code}' tidak ditemukan.")
+    if not row["company_aktif"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Perusahaan induk cabang '{branch_code}' sedang nonaktif.")
+    if not row["branch_aktif"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cabang '{branch_code}' sedang nonaktif — aktifkan dulu sebelum menghubungkan database.")
 
 
 async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
@@ -48,17 +70,21 @@ async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
 @router.get("/tenants")
 async def get_tenants(user: dict = Depends(require_admin_role)):
     """
-    Daftar semua tenant (cabang yang terhubung database).
-    Kredensial tidak dikirim balik — hanya metadata ringkas.
+    Daftar tenant untuk admin. Password tidak pernah dikirim; username
+    database disertakan sebagai metadata koneksi untuk detail cabang.
     """
     try:
         pool = await get_core_pool()
         rows = await pool.fetch("""
             SELECT t.branch_code, t.db_connection_id,
                    dc.name AS db_name_label, dc.db_host, dc.db_port,
-                   dc.db_name, dc.db_engine, t.is_active, t.chat_tier2,
-                   COALESCE(t.chat_mode, CASE WHEN t.chat_tier2 THEN 'tier2' ELSE 'vanna' END) AS chat_mode
+                   dc.db_name, dc.db_username, dc.db_engine,
+                   t.is_active, b.is_active AS branch_active,
+                   c.is_active AS company_active,
+                   dc.is_active AS db_connection_active
             FROM tenants t
+            JOIN branches b ON b.code = t.branch_code
+            JOIN companies c ON c.code = b.company_code
             JOIN db_connections dc ON dc.id = t.db_connection_id
             ORDER BY t.branch_code
         """)
@@ -70,10 +96,12 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
                 "db_host": r["db_host"],
                 "db_port": r["db_port"],
                 "db_name": r["db_name"],
+                "db_username": r["db_username"],
                 'db_engine':r.get('db_engine','postgresql'),
                 "is_active": r["is_active"],
-                "chat_tier2": r["chat_tier2"],
-                "chat_mode": r["chat_mode"],
+                "branch_active": r["branch_active"],
+                "company_active": r["company_active"],
+                "db_connection_active": r["db_connection_active"],
             } for r in rows
         ]
     except Exception as e:
@@ -87,14 +115,7 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admi
     """Hubungkan cabang ke database registry (pilih dari dropdown)."""
     try:
         pool = await get_core_pool()
-        branch_row = await pool.fetchrow(
-            "SELECT is_active FROM branches WHERE code = $1", payload.branch_code)
-        if not branch_row:
-            raise HTTPException(status_code=404,
-                detail=f"Cabang '{payload.branch_code}' tidak ditemukan.")
-        if not branch_row["is_active"]:
-            raise HTTPException(status_code=400,
-                detail=f"Cabang '{payload.branch_code}' sedang nonaktif — aktifkan dulu sebelum menghubungkan database.")
+        await _validate_active_branch(pool, payload.branch_code)
         conn_row = await pool.fetchrow(
             "SELECT id, is_active FROM db_connections WHERE id = $1", payload.db_connection_id)
         if not conn_row:
@@ -147,6 +168,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
     """Ganti database yang ditunjuk cabang."""
     try:
         pool = await get_core_pool()
+        await _validate_active_branch(pool, branch_code)
         new_conn = payload.db_connection_id
         conn_ok = await pool.fetchval(
             "SELECT is_active FROM db_connections WHERE id = $1", new_conn)
@@ -195,6 +217,56 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+@router.put("/tenants/{branch_code}/status")
+@audit_admin("tenant-status", target="branch_code", branch="branch_code")
+async def set_tenant_status(branch_code: str, payload: TenantStatusUpdate,
+                            user: dict = Depends(require_admin_role)):
+    """Enable/disable a tenant mapping without removing the mapping."""
+    try:
+        pool = await get_core_pool()
+        row = await pool.fetchrow("""
+            SELECT t.db_connection_id, b.is_active AS branch_active,
+                   c.is_active AS company_active, dc.is_active AS connection_active
+            FROM tenants t
+            LEFT JOIN branches b ON b.code = t.branch_code
+            LEFT JOIN companies c ON c.code = b.company_code
+            LEFT JOIN db_connections dc ON dc.id = t.db_connection_id
+            WHERE t.branch_code = $1
+        """, branch_code)
+        if not row:
+            raise HTTPException(status_code=404, detail="Tenant tidak ditemukan")
+
+        statuses = {
+            "company_active": bool(row["company_active"]),
+            "branch_active": bool(row["branch_active"]),
+            "db_connection_active": bool(row["connection_active"]),
+        }
+        if payload.is_active and not all(statuses.values()):
+            inactive = [name for name, active in statuses.items() if not active]
+            raise HTTPException(
+                status_code=400,
+                detail=("Tenant tidak dapat diaktifkan karena status nonaktif: "
+                        + ", ".join(inactive)))
+
+        await pool.execute(
+            "UPDATE tenants SET is_active = $1, updated_at = CURRENT_TIMESTAMP "
+            "WHERE branch_code = $2", payload.is_active, branch_code)
+        return {
+            "branch_code": branch_code,
+            "db_connection_id": row["db_connection_id"],
+            "is_active": payload.is_active,
+            "effective_access": payload.is_active and all(statuses.values()),
+            **statuses,
+            "message": f"Tenant cabang {branch_code} berhasil "
+                       f"{'diaktifkan' if payload.is_active else 'dinonaktifkan'}",
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error setting tenant status %s: %s", branch_code, e)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.delete("/tenants/{branch_code}")
 @audit_admin("tenant-delete", target="branch_code", branch="branch_code")
 async def delete_tenant(branch_code: str, user: dict = Depends(require_admin_role)):
@@ -234,115 +306,3 @@ async def refresh_tenant_schema(branch_code: str, user: dict = Depends(require_a
     schema=json.loads(raw) if isinstance(raw,str) else raw
     columns=sum(len(info.get('columns') or []) for info in schema['tables'].values())
     return {'message':f'Skema {branch_code} diperbarui: {count} tabel/view','tables':count,'columns':columns}
-
-
-# ===========================================================================
-# F2.6 — toggle Tier 2 (Verified Text2SQL) per tenant
-# ===========================================================================
-class Tier2ToggleRequest(BaseModel):
-    enabled: bool
-
-
-class TenantModeUpdate(BaseModel):
-    mode: str = Field(pattern="^(vanna|tier2|tier1)$")
-
-
-@router.post("/tenants/{branch_code}/mode")
-async def set_tenant_mode(branch_code: str, payload: TenantModeUpdate,
-                          user: dict = Depends(require_admin_role)):
-    """Ubah mode eksekusi AI untuk satu tenant: vanna | tier2 | tier1.
-
-    - vanna: Pure Vanna engine (cepat, luwes, tanpa gerbang verifier).
-    - tier2: Enterprise Verified Text2SQL (kueri kompleks, wajib lolos 6 gerbang
-             dan gate aktivasi eval golden-set).
-    - tier1: Deterministik (rencana JSON, paling ketat).
-    """
-    pool = await get_core_pool()
-    try:
-        row = await pool.fetchrow(
-            "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
-        if not row:
-            pesan = f"Tenant untuk cabang '{branch_code}' tidak ditemukan."
-            await tulis_audit(
-                pool, user_id=(user or {}).get("user_id"),
-                branch_code=branch_code,
-                prompt_text=f"[mode-toggle] {branch_code}",
-                ai_json_filter={"chat_mode": payload.mode},
-                generated_sql=None, execution_time_ms=None,
-                status="error", error_message=pesan)
-            raise HTTPException(status_code=404, detail=pesan)
-
-        is_tier2 = (payload.mode == "tier2")
-        if is_tier2:
-            run_terakhir = await ambil_run_terakhir(pool, row["id"])
-            gate = status_gate({"branch_code": branch_code}, run_terakhir)
-            if not gate["tier2_diizinkan"]:
-                await tulis_audit(
-                    pool, user_id=(user or {}).get("user_id"),
-                    branch_code=branch_code,
-                    prompt_text=f"[mode-toggle] {branch_code}",
-                    ai_json_filter={"chat_mode": payload.mode,
-                                    "gate_ditolak": gate["alasan"]},
-                    generated_sql=None, execution_time_ms=None,
-                    status="error", error_message=gate["alasan"])
-                raise HTTPException(status_code=400, detail=gate["alasan"])
-    except HTTPException:
-        raise
-
-    await pool.execute(
-        "UPDATE tenants SET chat_mode = $2, chat_tier2 = $3, updated_at = CURRENT_TIMESTAMP "
-        "WHERE branch_code = $1",
-        branch_code, payload.mode, is_tier2)
-    await tulis_audit(
-        pool, user_id=(user or {}).get("user_id"), branch_code=branch_code,
-        prompt_text=f"[mode-toggle] {branch_code}",
-        ai_json_filter={"chat_mode": payload.mode, "chat_tier2": is_tier2},
-        generated_sql=None, execution_time_ms=None,
-        status="success", error_message=None)
-    return {"branch_code": branch_code, "chat_mode": payload.mode, "chat_tier2": is_tier2}
-
-
-@router.post("/tenants/{branch_code}/tier2")
-async def set_tenant_tier2(branch_code: str, payload: Tier2ToggleRequest,
-                           user: dict = Depends(require_admin_role)):
-    """Aktifkan/matikan jalur Tier 2 (docs v2 §1) untuk satu tenant."""
-    pool = await get_core_pool()
-    try:
-        row = await pool.fetchrow(
-            "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
-        if not row:
-            pesan = f"Tenant untuk cabang '{branch_code}' tidak ditemukan."
-            await tulis_audit(
-                pool, user_id=(user or {}).get("user_id"),
-                branch_code=branch_code,
-                prompt_text=f"[tier2-toggle] {branch_code}",
-                ai_json_filter={"chat_tier2": payload.enabled},
-                generated_sql=None, execution_time_ms=None,
-                status="error", error_message=pesan)
-            raise HTTPException(status_code=404, detail=pesan)
-        if payload.enabled:
-            run_terakhir = await ambil_run_terakhir(pool, row["id"])
-            gate = status_gate({"branch_code": branch_code}, run_terakhir)
-            if not gate["tier2_diizinkan"]:
-                await tulis_audit(
-                    pool, user_id=(user or {}).get("user_id"),
-                    branch_code=branch_code,
-                    prompt_text=f"[tier2-toggle] {branch_code}",
-                    ai_json_filter={"chat_tier2": True,
-                                    "gate_ditolak": gate["alasan"]},
-                    generated_sql=None, execution_time_ms=None,
-                    status="error", error_message=gate["alasan"])
-                raise HTTPException(status_code=400, detail=gate["alasan"])
-    except HTTPException:
-        raise
-    await pool.execute(
-        "UPDATE tenants SET chat_tier2 = $2, updated_at = CURRENT_TIMESTAMP "
-        "WHERE branch_code = $1",
-        branch_code, payload.enabled)
-    await tulis_audit(
-        pool, user_id=(user or {}).get("user_id"), branch_code=branch_code,
-        prompt_text=f"[tier2-toggle] {branch_code}",
-        ai_json_filter={"chat_tier2": payload.enabled},
-        generated_sql=None, execution_time_ms=None,
-        status="success", error_message=None)
-    return {"branch_code": branch_code, "chat_tier2": payload.enabled}

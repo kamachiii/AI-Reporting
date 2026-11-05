@@ -19,7 +19,7 @@ CONVERSATION_REPLIES = {
 REFUSAL_REPLIES = {
     "credentials": "Password dan API key tidak ditampilkan melalui asisten laporan. Saya dapat membantu mengambil data operasional yang diizinkan untuk cabang Anda.",
     "write_operation": "Asisten laporan tidak menjalankan perintah yang mengubah atau menghapus database. Permintaan perubahan perlu ditangani oleh pihak yang berwenang.",
-    "outside_permissions": "Data yang diminta berada di luar izin akses asisten untuk cabang Anda. Silakan minta akses kepada pihak yang berwenang.",
+    "outside_permissions": "Data yang diminta berada di luar hak akses role akun Anda, jadi tidak dapat disertakan. Silakan ajukan bagian lain yang sesuai cakupan role atau hubungi admin untuk meminta akses.",
 }
 CONVERSATION_ROUTING_INSTRUCTION = """
 Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
@@ -98,10 +98,15 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   opsional untuk penjelasannya. Ini bukan jalur membuat angka bisnis atau
   menggantikan SQL yang ditolak. Kind lain tetap respons percakapan/klarifikasi.
 - Instruksi bentuk hasil dan KB SQL hanya berlaku ketika permintaan membutuhkan data.
-- Permintaan password/API key, perubahan database atau akses di luar izin:
-  gunakan respond_to_conversation kind refusal dengan refusal_reason credentials,
-  write_operation atau outside_permissions. Jangan jawab hanya teks akhir tanpa
-  tool, jangan membuat query dummy, dan jangan menyebutnya kegagalan provider.
+- Permintaan password/API key atau perubahan database: gunakan
+  respond_to_conversation kind refusal dengan refusal_reason credentials atau
+  write_operation. Jangan membuat query dummy atau menyebutnya kegagalan provider.
+- Batas scope role adalah batas izin server, bukan alasan untuk membuat query
+  dengan skema yang lebih luas. Jika permintaan sepenuhnya di luar scope, gunakan
+  respond_to_conversation kind refusal dengan refusal_reason outside_permissions.
+  Jika ada bagian permintaan yang terpisah dan bisa dijawab dari skema efektif,
+  jawab hanya bagian tersebut lalu nyatakan bagian yang tidak disertakan karena
+  batas hak akses. Jangan mengganti metrik atau sumber terlarang dengan proxy.
 """.strip()
 
 

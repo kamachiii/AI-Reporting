@@ -167,6 +167,7 @@ class FakeCorePool:
             "tenant_id": 3, "branch_code": "JKT_01",
             "schema_config_json": json.dumps(SCHEMA_CONFIG_DEALER),
             "knowledge_base": None, "tenant_aktif": True,
+            "branch_aktif": True, "company_aktif": True,
             "db_connection_id": 9, "db_host": "localhost", "db_port": 5433,
             "db_name": "dealer_dummy", "db_username": "u_ro",
             "db_password": encrypt_credential("p"), "koneksi_aktif": True,
@@ -229,6 +230,8 @@ class FakeCorePool:
         raise AssertionError(f"fetchrow tak dikenal: {sql[:90]}")
 
     async def fetchval(self, sql, *args):
+        if "user_company_role_settings" in sql:
+            return None
         if "FROM tenants WHERE branch_code" in sql:
             # F4 ubah_status_memory: pemetaan branch -> tenant_id
             return self.tenant["tenant_id"] if (
@@ -391,7 +394,7 @@ class Lingkungan:
 def lingkungan(monkeypatch):
     from app.main import app
     from app.routers import chat as chat_router
-    from app.services import chat_pipeline
+    from app.services import chat_pipeline, vanna_engine
 
     fake_core = FakeCorePool()
     fake_core.seed_tenant()
@@ -413,6 +416,18 @@ def lingkungan(monkeypatch):
                         lambda: fake_tpm)
     monkeypatch.setattr(chat_router, "_chat_calls", defaultdict(deque))
     monkeypatch.setattr(chat_pipeline, "plan_query", fake_plan_query)
+
+    async def legacy_pipeline_harness(core_pool, tenant_pool_manager, user,
+                                     question, branch_code, *,
+                                     conversation_id=None, lapor=None):
+        return await chat_pipeline.proses_pertanyaan(
+            core_pool, tenant_pool_manager, user, question, branch_code,
+            conversation_id=conversation_id)
+
+    # This file exercises the retained legacy pipeline in isolation. The live
+    # Vanna-only routing contract is covered by test_chat_vanna_only.py.
+    monkeypatch.setattr(vanna_engine, "jalankan_mode_vanna",
+                        legacy_pipeline_harness)
     # HIGH-1: masking raw SQL kini berbasis ROLE (default: hanya "admin").
     # Test di kelas ini adalah test PIPELINE yang memang memeriksa isi SQL,
     # jadi visibilitas dibuka eksplisit untuk role uji. Perilaku masking
@@ -1053,6 +1068,9 @@ class TestGuardUserRole:
 
         async def fetchrow(self, sql, *args):
             return {"role": self.role, "is_active": True}
+
+        async def fetchval(self, sql, *args):
+            return None
 
         async def fetch(self, sql, *args):
             return [{"code": "JKT_01"}]

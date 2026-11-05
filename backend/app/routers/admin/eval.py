@@ -11,9 +11,10 @@ EFEKTIF tenant (KB tabel_diizinkan/tabel_dilarang/kolom_dikecualikan) —
 golden set yang salah tidak boleh masuk (422 gate+reason).
 
 Eksekusi eval + riwayat (tabel `eval_runs`, migration 010):
-- POST /admin/tenants/{branch_code}/eval-run          — jalankan eval
-    (memanggil LLM nyata per kasus; parameter query `batas` membatasi
-    jumlah kasus) lalu simpan snapshot metrik + ter-audit.
+- POST /admin/tenants/{branch_code}/eval-run?tester_user_id=... — jalankan
+    golden set lewat Vanna sebagai pengguna aktif yang ditugaskan ke cabang.
+    Parameter `batas` membatasi jumlah kasus; percakapan, audit, dan kuota
+    mengikuti identitas pengguna tersebut.
 - GET  /admin/tenants/{branch_code}/eval-runs?limit=5 — riwayat snapshot.
 
 Semua endpoint di-guard `require_admin_role` (pola router admin lain) dan
@@ -29,8 +30,7 @@ from app.core.security import require_admin_role
 from app.services.chat_pipeline import TenantTidakAda, resolve_tenant, \
     tulis_audit
 from app.services.eval_runner import (
-    ambil_run_terakhir, jalankan_eval, simpan_metrik, status_gate,
-    verifikasi_sql_harapan)
+    ambil_pengguna_eval, jalankan_eval, simpan_metrik, verifikasi_sql_harapan)
 from app.services.tenant_pool import get_tenant_pool_manager
 
 logger = logging.getLogger(__name__)
@@ -262,23 +262,20 @@ async def delete_eval_case(branch_code: str, case_id: int,
 
 
 # ===========================================================================
-# Eksekusi eval + riwayat + gate
+# Eksekusi eval Vanna + riwayat
 # ===========================================================================
 @router.post("/tenants/{branch_code}/eval-run")
-async def run_eval(branch_code: str, batas: int | None = Query(default=None,
-                           ge=1, description="Maks kasus per run (default "
-                           "semua kasus aktif)"),
+async def run_eval(branch_code: str,
+                   tester_user_id: int = Query(..., ge=1,
+                       description="ID pengguna aktif yang berhak chat di cabang ini"),
+                   batas: int | None = Query(default=None, ge=1,
+                       description="Maks kasus per run (default semua kasus aktif)"),
                    user: dict = Depends(require_admin_role)):
-    """Jalankan eval golden-set + simpan snapshot metrik (docs v2 §8).
-
-    Memanggil LLM nyata per kasus (planner/generator) — pakai `batas` untuk
-    run kecil. Hasil per kasus: persis / semantik / gagal / pelanggaran;
-    baris eval_runs terbaru menjadi dasar gate aktivasi Tier 2.
-    """
+    """Run the golden set through Vanna as an explicitly assigned chat user."""
     pool = None
     try:
         pool = await get_core_pool()
-        tenant = await _resolve_tenant_atau_404(pool, branch_code)
+        await _resolve_tenant_atau_404(pool, branch_code)
         from app.services.ai_entitlements import check_ai_entitlement, AIEntitlementError
         try:
             await check_ai_entitlement(pool, branch_code)
@@ -291,32 +288,39 @@ async def run_eval(branch_code: str, batas: int | None = Query(default=None,
                     status_code=500, detail="Internal server error")
             raise HTTPException(status_code=403, detail={
                 'message': safe['safe_reason'], 'failure': safe})
+        tester = await ambil_pengguna_eval(
+            pool, tester_user_id, branch_code)
         username = (user or {}).get("username") or "admin"
-        from app.services.ai_usage import UsageSession, usage_context
-        usage_token = usage_context.set(UsageSession(pool, user, branch_code))
-        try:
-            hasil = await jalankan_eval(
-                pool, branch_code, username, batas=batas,
-                tenant_pool_manager=get_tenant_pool_manager())
-        finally:
-            usage_context.reset(usage_token)
-        hasil["dijalankan_oleh"] = username
-        ringkas = await simpan_metrik(pool, branch_code, hasil)
-        run_terakhir = await ambil_run_terakhir(pool, tenant["tenant_id"])
-        gate = status_gate({"branch_code": branch_code}, run_terakhir)
+        hasil = await jalankan_eval(
+            pool, branch_code, tester, batas=batas,
+            tenant_pool_manager=get_tenant_pool_manager())
+        ringkas = await simpan_metrik(
+            pool, branch_code, hasil, dijalankan_oleh=username)
         await _audit(pool, user, branch_code, "run", "success",
                      extra={"run_id": ringkas["run_id"],
                             "total": hasil["total"],
                             "lulus": hasil["lulus"],
                             "pelanggaran_verifier":
                                 hasil["pelanggaran_verifier"],
-                            "pass_rate": hasil["pass_rate"]})
+                            "pass_rate": hasil["pass_rate"],
+                            "engine": "vanna",
+                            "tester_user_id": tester["user_id"]})
         return {**ringkas, "gagal": hasil["gagal"], "detail": hasil["detail"],
-                "gate": gate}
+                "dijalankan_dengan": {
+                    "user_id": tester["user_id"],
+                    "username": tester["username"],
+                    "role": tester["role"],
+                }}
     except HTTPException:
         raise
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        if pool is not None:
+            await _audit(pool, user, branch_code, "run", "error",
+                         pesan="tester_access_denied",
+                         extra={"tester_user_id": tester_user_id})
+        raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
         from app.services.chat_pipeline import KuotaTokenHabis
         if isinstance(e, KuotaTokenHabis):
@@ -333,10 +337,11 @@ async def run_eval(branch_code: str, batas: int | None = Query(default=None,
                              pesan=identity.get("code", "quota_rejected"))
             raise HTTPException(status_code=status, detail={
                 "message": safe["safe_reason"], "failure": safe})
-        logger.error(f"Error running eval {branch_code}: {e}")
+        logger.error("Vanna eval failed for branch %s: %s",
+                     branch_code, type(e).__name__)
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",
-                         pesan=str(e)[:500])
+                         pesan=type(e).__name__)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -344,13 +349,14 @@ async def run_eval(branch_code: str, batas: int | None = Query(default=None,
 async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
                         le=50),
                         user: dict = Depends(require_admin_role)):
-    """Riwayat snapshot eval (terbaru dulu) — metrik mingguan + gate."""
+    """Riwayat evaluasi; run tanpa engine tercatat berasal dari runner legacy."""
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
         rows = await pool.fetch(
             "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-            "dijalankan_oleh, created_at FROM eval_runs WHERE tenant_id = $1 "
+            "dijalankan_oleh, created_at, engine FROM eval_runs "
+            "WHERE tenant_id = $1 "
             "ORDER BY created_at DESC, id DESC LIMIT $2",
             tenant["tenant_id"], limit)
         return [{
@@ -358,6 +364,7 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
             "pelanggaran_verifier": r["pelanggaran_verifier"],
             "pass_rate": float(r["pass_rate"]),
             "dijalankan_oleh": r["dijalankan_oleh"],
+            "engine": r.get("engine") or "legacy",
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
         } for r in rows]
     except HTTPException:

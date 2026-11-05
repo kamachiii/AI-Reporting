@@ -1,4 +1,4 @@
-"""Test wiring RBAC Fase C K2 (guard, sc berperilaku, replay anti-poison, login all-branch)."""
+"""Test wiring RBAC Fase C K2 (guard, skema berperan, login all-branch)."""
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -40,8 +40,11 @@ async def test_require_roles_terima_bisnis_tolak_admin():
         p = AsyncMock()
 
         async def _fr(q, *a):
+            if "role_permissions" in q:
+                return dict(SALES_ROW)
             return {"role": role, "is_active": aktif}
         p.fetchrow = _fr
+        p.fetch = AsyncMock(return_value=[])
         return p
 
     async def _panggil(guard, db_role, token_role="user", aktif=True):
@@ -69,6 +72,30 @@ async def test_require_roles_terima_bisnis_tolak_admin():
 
 
 @pytest.mark.anyio
+async def test_require_roles_hentikan_dan_audit_scope_role_tidak_tersedia():
+    from jose import jwt
+    from fastapi import HTTPException
+    from app.core import security as sec
+    from app.core.config import settings
+    from app.services.role_guard import RolePermissionUnavailable
+
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={"role": "sales_manager", "is_active": True})
+    audit = AsyncMock(return_value=123)
+    token = jwt.encode({"user_id": 7, "role": "sales_manager"},
+                       settings.secret_key, algorithm=settings.algorithm)
+    credentials = MagicMock(credentials=token)
+    with patch("app.core.database.get_core_pool", return_value=pool), \
+         patch("app.services.role_guard.ambil_izin_role",
+               side_effect=RolePermissionUnavailable("sales_manager", "permission_read_failed")), \
+         patch("app.services.role_guard.catat_gagal_scope_role", audit):
+        with pytest.raises(HTTPException) as exc:
+            await sec.require_roles("sales_manager")(credentials)
+    assert exc.value.status_code == 503
+    audit.assert_awaited_once()
+
+
+@pytest.mark.anyio
 async def test_require_user_role_tolak_admin_terima_7():
     from jose import jwt
     from fastapi import HTTPException
@@ -83,6 +110,8 @@ async def test_require_user_role_tolak_admin_terima_7():
         p = AsyncMock()
 
         async def _fr(q, *a):
+            if "role_permissions" in q:
+                return dict(SALES_ROW)
             return {"role": db_role, "is_active": True}
         p.fetchrow = _fr
         with patch("app.core.database.get_core_pool", return_value=p):
@@ -125,6 +154,33 @@ async def test_sc_berperan_role_menyempit():
 
 
 @pytest.mark.anyio
+async def test_sc_berperan_role_explicit_allows_schema_over_150_tables():
+    from app.services.vanna_engine import _sc_berperan
+    tables = {
+        f"table_{index}": {"columns": [{"name": "id"}]}
+        for index in range(200)
+    }
+    tenant = {
+        "tenant_id": 3, "branch_code": "TST_01", "knowledge_base": {},
+        "schema_config_json": {"tables": tables},
+    }
+    role_permissions = {
+        "permission_mode": "unrestricted", "allowed_tables": [],
+        "denied_tables": [], "denied_columns": [],
+        "allowed_branches_mode": "own",
+    }
+    with patch("app.services.vanna_engine.muat_kb_gabungan",
+               return_value={"tabel_dilarang": []}), \
+         patch("app.services.vanna_engine.ambil_izin_role",
+               return_value=role_permissions):
+        schema, _, scoped, _, _ = await _sc_berperan(
+            AsyncMock(), tenant,
+            {"user_id": 1, "username": "t", "role": "sales_manager"})
+    assert scoped is True
+    assert set(schema["tables"]) == set(tables)
+
+
+@pytest.mark.anyio
 async def test_sc_berperan_role_rusak_fail_closed():
     from app.services.sql_guard import SqlGuardError
     from app.services.vanna_engine import _sc_berperan
@@ -133,77 +189,12 @@ async def test_sc_berperan_role_rusak_fail_closed():
          patch("app.services.vanna_engine.ambil_izin_role",
                return_value={"allowed_tables": [], "denied_columns": [],
                              "allowed_branches_mode": "own"}):
-        with pytest.raises(SqlGuardError):
+        from app.services.role_guard import RolePermissionUnavailable
+        with pytest.raises(RolePermissionUnavailable):
             await _sc_berperan(
                 AsyncMock(), _tenant_dua_tabel(),
                 {"user_id": 1, "username": "t", "role": "sales_manager"})
 
-
-# --- replay anti-poison ------------------------------------------------------
-@pytest.mark.anyio
-async def test_replay_lintas_role_miss_tanpa_stale():
-    """Memori scope lain: MISS, baris bersama TIDAK di-stale-kan."""
-    from app.services.vanna_engine import _replay_memory_terverifikasi
-
-    async def _verify(pool, sql, sc, **kw):
-        # skema-efektif-role (tanpa srvt_wo) -> gagal; skema penuh -> lolos
-        ok = "srvt_wo" in (sc.get("tables") or {})
-        if ok:
-            return {"verdict": {"ok": True, "gate": None, "reason": "lolos",
-                                "detail": {}},
-                    "result": {"columns": ["a"], "rows": [[1]],
-                               "row_count": 1, "duration_ms": 1,
-                               "truncated": False}}
-        return {"verdict": {"ok": False, "gate": "whitelist",
-                            "reason": "di luar izin role"}, "result": None}
-
-    exec_calls = []
-
-    class PoolEksekusi(AsyncMock):
-        async def execute(self, q, *a):
-            exec_calls.append(q)
-
-    with patch("app.services.vanna_engine.muat_kb_gabungan",
-               return_value={"tabel_dilarang": []}), \
-         patch("app.services.vanna_engine.ambil_izin_role",
-               return_value=dict(SALES_ROW)), \
-         patch("app.services.vanna_engine.verify_and_execute",
-               side_effect=_verify):
-        out = await _replay_memory_terverifikasi(
-            PoolEksekusi(), AsyncMock(), _tenant_dua_tabel(), 77,
-            "SELECT nomor FROM srvt_wo",
-            {"user_id": 1, "username": "t", "role": "sales_manager"})
-    assert out is None
-    assert not any("stale" in q for q in exec_calls)
-
-
-@pytest.mark.anyio
-async def test_replay_basi_beneran_tetap_stale():
-    """Gagal di skema penuh juga -> stale seperti K1 (meski user ber-role)."""
-    from app.services.vanna_engine import _replay_memory_terverifikasi
-
-    async def _verify_gagal(pool, sql, sc, **kw):
-        return {"verdict": {"ok": False, "gate": "profil",
-                            "reason": "fungsi dilarang"}, "result": None}
-
-    exec_calls = []
-
-    class PoolEksekusi(AsyncMock):
-        async def execute(self, q, *a):
-            exec_calls.append(q)
-
-    with patch("app.services.vanna_engine.muat_kb_gabungan",
-               return_value={"tabel_dilarang": []}), \
-         patch("app.services.vanna_engine.ambil_izin_role",
-               return_value=dict(SALES_ROW)), \
-         patch("app.services.vanna_engine.verify_and_execute",
-               side_effect=_verify_gagal):
-        out = await _replay_memory_terverifikasi(
-            PoolEksekusi(), AsyncMock(), _tenant_dua_tabel(), 77,
-            "SELECT pg_sleep(1)",
-            {"user_id": 1, "username": "t", "role": "sales_manager"})
-    assert out is None
-    assert any("stale" in q for q in exec_calls)
 
 
 # --- login branches-all ------------------------------------------------------
@@ -362,14 +353,21 @@ async def test_login_direksi_dapat_semua_cabang():
                 return {"id": 9, "username": "dir", "password_hash": pw,
                         "role": "direksi", "is_active": True}
             if "role_permissions" in q:
-                return {"allowed_branches_mode": "all"}
+                return {"allowed_tables": ["untt_penjualan"],
+                        "denied_columns": [], "allowed_branches_mode": "all"}
+            return None
+
+        async def fetchval(self, q, *a):
+            if "user_company_role_settings" in q:
+                return None
             return None
 
         async def fetch(self, q, *a):
+            if "target.company_code = c.code" in q:
+                assert "anchor.company_code" in q
+                return [{"code": "TST_01"}, {"code": "TST_02"}]
             if "user_branches" in q:
                 return [{"code": "TST_01"}]
-            if "FROM branches" in q:
-                return [{"code": "TST_01"}, {"code": "TST_02"}]
             return []
 
     with patch("app.routers.auth.get_core_pool", return_value=PoolLogin()):
@@ -377,3 +375,148 @@ async def test_login_direksi_dapat_semua_cabang():
         web = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
         out = await auth_mod.login(req, web)
     assert set(out.allowed_branches) == {"TST_01", "TST_02"}
+
+
+@pytest.mark.anyio
+async def test_login_hentikan_dan_audit_izin_role_yang_hilang():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.core.security import hash_password
+    from app.routers import auth as auth_mod
+
+    pw = hash_password("rahasia123")
+    pool = AsyncMock()
+
+    async def fetchrow(query, *args):
+        if "FROM users" in query:
+            return {"id": 9, "username": "sales", "password_hash": pw,
+                    "role": "sales_manager", "is_active": True}
+        if "role_permissions" in query:
+            return None
+        return None
+
+    pool.fetchrow = fetchrow
+    audit = AsyncMock(return_value=124)
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+    with patch("app.routers.auth.get_core_pool", return_value=pool), \
+         patch("app.services.role_guard.catat_gagal_scope_role", audit):
+        with pytest.raises(HTTPException) as exc:
+            await auth_mod.login(
+                SimpleNamespace(username="sales", password="rahasia123"), request)
+    assert exc.value.status_code == 503
+    audit.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_direksi_all_cabang_dibatasi_ke_perusahaan_assignment_di_guard():
+    from jose import jwt
+    from app.core import security as sec
+    from app.core.config import settings
+
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(side_effect=[
+        {"role": "direksi", "is_active": True},
+        {"allowed_tables": ["untt_penjualan"], "denied_columns": [],
+         "allowed_branches_mode": "all"},
+    ])
+
+    async def fetch(sql, *args):
+        assert args == (9,)
+        assert "anchor.company_code" in sql
+        assert "target.company_code = c.code" in sql
+        assert "target_company.is_active = true" in sql
+        return [{"code": "A1"}, {"code": "A2"}]
+
+    pool.fetch = fetch
+    pool.fetchval = AsyncMock(return_value=None)
+    token = jwt.encode({"user_id": 9, "role": "direksi"},
+                       settings.secret_key, algorithm=settings.algorithm)
+    credentials = MagicMock(credentials=token)
+    with patch("app.core.database.get_core_pool", return_value=pool):
+        result = await sec.require_roles("direksi")(credentials)
+    assert result["allowed_branches"] == ["A1", "A2"]
+
+
+@pytest.mark.anyio
+async def test_company_role_assignment_overrides_legacy_scope_and_sets_effective_role():
+    from jose import jwt
+    from app.core import security as sec
+    from app.core.config import settings
+
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={"role": "user", "is_active": True})
+
+    async def fetchval(query, *_args):
+        if "user_company_role_settings" in query:
+            return True
+        return None
+
+    async def fetch(query, *args):
+        if "FROM user_branches" in query:
+            return [{"code": "LEGACY"}]
+        if "FROM user_company_roles" in query:
+            return [{"company_code": "CO_A", "role": "sales_manager",
+                     "branch_codes": ["A1"], "company_active": True,
+                     "allowed_branches_mode": "own", "registry_active": True}]
+        assert args == (["A1"], "CO_A")
+        return [{"code": "A1"}]
+
+    pool.fetchval = fetchval
+    pool.fetch = fetch
+    token = jwt.encode({"user_id": 9, "role": "user", "allowed_branches": ["FORGED"]},
+                       settings.secret_key, algorithm=settings.algorithm)
+    with patch("app.core.database.get_core_pool", return_value=pool):
+        result = await sec.require_roles("user")(MagicMock(credentials=token))
+    assert result["allowed_branches"] == ["A1"]
+    assert result["branch_roles"] == {"A1": "sales_manager"}
+    assert result["company_codes"] == ["CO_A"]
+
+
+@pytest.mark.anyio
+async def test_user_branch_scope_read_failure_is_audited_and_denied():
+    from jose import jwt
+    from fastapi import HTTPException
+    from app.core import security as sec
+    from app.core.config import settings
+
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={"role": "user", "is_active": True})
+    pool.fetch = AsyncMock(side_effect=RuntimeError("database unavailable"))
+    audit = AsyncMock(return_value=125)
+    token = jwt.encode({"user_id": 11, "role": "user"},
+                       settings.secret_key, algorithm=settings.algorithm)
+    credentials = MagicMock(credentials=token)
+    with patch("app.core.database.get_core_pool", return_value=pool), \
+         patch("app.services.role_guard.catat_gagal_scope_role", audit):
+        with pytest.raises(HTTPException) as error:
+            await sec.require_user_role(credentials)
+    assert error.value.status_code == 503
+    audit.assert_awaited_once()
+    assert audit.await_args.kwargs["reason_code"] == "branch_scope_read_failed"
+
+
+@pytest.mark.anyio
+async def test_login_user_branch_scope_read_failure_is_audited_and_denied():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.core.security import hash_password
+    from app.routers import auth as auth_mod
+
+    password_hash = hash_password("rahasia123")
+    pool = AsyncMock()
+    pool.fetchrow = AsyncMock(return_value={
+        "id": 12, "username": "legacy-user", "password_hash": password_hash,
+        "role": "user", "is_active": True,
+    })
+    pool.fetch = AsyncMock(side_effect=RuntimeError("database unavailable"))
+    audit = AsyncMock(return_value=126)
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+    with patch("app.routers.auth.get_core_pool", return_value=pool), \
+         patch("app.services.role_guard.catat_gagal_scope_role", audit):
+        with pytest.raises(HTTPException) as error:
+            await auth_mod.login(
+                SimpleNamespace(username="legacy-user", password="rahasia123"),
+                request)
+    assert error.value.status_code == 503
+    audit.assert_awaited_once()
+    assert audit.await_args.kwargs["reason_code"] == "branch_scope_read_failed"

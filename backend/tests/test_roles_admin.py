@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.core.security import require_admin_role
 from app.main import app
+from app.routers.admin import roles as roles_router
 
 
 class FakeRolePool:
@@ -11,7 +12,9 @@ class FakeRolePool:
         self.rows = {
             "sales_manager": {
                 "role": "sales_manager",
+                "permission_mode": "allow",
                 "allowed_tables": ["untt_penjualan"],
+                "denied_tables": [],
                 "denied_columns": ["untt_penjualan.hjpokok"],
                 "allowed_branches_mode": "own",
                 "updated_at": None,
@@ -36,11 +39,13 @@ class FakeRolePool:
 
     async def execute(self, query, *args):
         if query.strip().startswith("UPDATE role_permissions"):
-            r = self.rows.get(args[3])
+            r = self.rows.get(args[5])
             if r:
-                r["allowed_tables"] = args[0]
-                r["denied_columns"] = args[1]
-                r["allowed_branches_mode"] = args[2]
+                r["permission_mode"] = args[0]
+                r["allowed_tables"] = args[1]
+                r["denied_tables"] = args[2]
+                r["denied_columns"] = args[3]
+                r["allowed_branches_mode"] = args[4]
                 return "UPDATE 1"
             return "UPDATE 0"
         if query.strip().startswith("INSERT INTO audit_logs"):
@@ -87,20 +92,121 @@ def test_update_role_ok_dan_audit(client_admin):
 
 def test_update_role_tak_dikenal_400(client_admin):
     client, _ = client_admin
+    # Hanya role yang telah terdaftar dapat diubah.
     assert client.put("/admin/roles/superhero", json={
         "allowed_tables": ["a"], "denied_columns": [],
-        "allowed_branches_mode": "own"}).status_code == 400
+        "allowed_branches_mode": "own"}).status_code == 404
+
+
+def test_schema_catalog_filters_invalid_and_normalizes_columns():
+    catalog = roles_router._parse_catalog({
+        "tables": {
+            "sales_header": {"columns": [
+                {"name": "id"}, {"name": "net_total"}, {"name": "bad-name"},
+            ]},
+            "bad-table-name": {"columns": [{"name": "id"}]},
+        },
+    })
+    assert catalog == [{"name": "sales_header", "columns": ["id", "net_total"]}]
+    assert roles_router._parse_catalog("not-json") == []
+
+
+@pytest.mark.anyio
+async def test_save_mapping_validates_catalog_and_records_exact_permission(monkeypatch):
+    class SourcePool:
+        def __init__(self):
+            self.writes = []
+
+        async def fetchrow(self, query, *args):
+            if "FROM db_connections" in query:
+                return {"id": 8, "name": "Dealer Demo", "db_name": "dealer_demo"}
+            return None
+
+        async def fetchval(self, query, *args):
+            if "schema_config_json" in query:
+                return {"tables": {"sales_header": {"columns": [
+                    {"name": "id"}, {"name": "net_total"}, {"name": "cost"},
+                ]}}}
+            if "role_registry" in query or "FROM db_connections" in query:
+                return 1
+            return None
+
+        async def execute(self, query, *args):
+            self.writes.append((query, args))
+            return "INSERT 1"
+
+    pool = SourcePool()
+    async def _pool():
+        return pool
+    monkeypatch.setattr(roles_router, "get_core_pool", _pool)
+    result = await roles_router.update_role_source(
+        "branch_analyst", 8,
+        roles_router.RoleSourceUpdate(
+            permission_mode="allow",
+            allowed_tables=["sales_header"],
+            denied_tables=[],
+            denied_columns=["sales_header.cost"],
+        ),
+        {"user_id": 7},
+    )
+    mapping_write = next(write for write in pool.writes if "role_source_permissions" in write[0])
+    assert result["allowed_tables"] == ["sales_header"]
+    assert mapping_write[1][2:] == (
+        "allow", ["sales_header"], [], ["sales_header.cost"])
+
+
+@pytest.mark.anyio
+async def test_save_mapping_rejects_table_outside_selected_source(monkeypatch):
+    from fastapi import HTTPException
+
+    class SourcePool:
+        async def fetchrow(self, query, *args):
+            if "FROM db_connections" in query:
+                return {"id": 8, "name": "Dealer Demo", "db_name": "dealer_demo"}
+            return None
+
+        async def fetchval(self, query, *args):
+            if "schema_config_json" in query:
+                return {"tables": {"sales_header": {"columns": [{"name": "id"}]}}}
+            return None
+
+    async def _pool():
+        return SourcePool()
+    monkeypatch.setattr(roles_router, "get_core_pool", _pool)
+    with pytest.raises(HTTPException) as rejected:
+        await roles_router.update_role_source(
+            "branch_analyst", 8,
+            roles_router.RoleSourceUpdate(
+                permission_mode="allow", allowed_tables=["payroll_private"]),
+            {"user_id": 7},
+        )
+    assert rejected.value.status_code == 400
 
 
 def test_update_role_validasi_400(client_admin):
     client, _ = client_admin
-    base = {"allowed_tables": ["untt_penjualan"], "denied_columns": [],
+    base = {"permission_mode": "allow", "allowed_tables": ["untt_penjualan"],
+            "denied_tables": [], "denied_columns": [],
             "allowed_branches_mode": "own"}
     assert client.put("/admin/roles/sales_manager", json={
         **base, "allowed_tables": []}).status_code in (400, 422)
+    assert client.put("/admin/roles/sales_manager", json={
+        **base, "permission_mode": "mystery"}).status_code == 400
     assert client.put("/admin/roles/sales_manager", json={
         **base, "allowed_tables": ["tabel rusak!"]}).status_code == 400
     assert client.put("/admin/roles/sales_manager", json={
         **base, "denied_columns": ["bukan format"]}).status_code == 400
     assert client.put("/admin/roles/sales_manager", json={
+        **base, "denied_columns": ["hjpokok"]}).status_code == 400
+    assert client.put("/admin/roles/sales_manager", json={
         **base, "allowed_branches_mode": "semua"}).status_code == 400
+    assert client.put("/admin/roles/sales_manager", json={
+        **base, "permission_mode": "unrestricted",
+        "allowed_tables": [], "denied_tables": ["untt_penjualan"]
+    }).status_code == 400
+    deny_response = client.put("/admin/roles/sales_manager", json={
+        **base, "permission_mode": "deny", "allowed_tables": [],
+        "denied_tables": ["untt_penjualan"]
+    })
+    assert deny_response.status_code == 200
+    assert deny_response.json()["denied_tables"] == ["untt_penjualan"]

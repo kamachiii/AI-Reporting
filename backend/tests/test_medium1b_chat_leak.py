@@ -41,12 +41,12 @@ def client_user(monkeypatch):
         "user_id": uid, "username": "tester_medium1b", "role": "user",
         "allowed_branches": ["TST_01"],
     }
-    # Pool core palsu: fetchrow -> None (mode auto lanjut ke pipeline).
+    # Pool core palsu; query user tidak lagi membaca chat_mode tenant.
     fake_pool = AsyncMock()
     fake_pool.fetchrow = AsyncMock(return_value=None)
     monkeypatch.setattr("app.routers.chat.get_core_pool",
                         AsyncMock(return_value=fake_pool))
-    # get_tenant_pool_manager() dievaluasi walau proses_pertanyaan di-mock.
+    # Tenant pool manager diteruskan ke Agent Vanna.
     monkeypatch.setattr("app.routers.chat.get_tenant_pool_manager",
                         lambda: MagicMock())
     client = TestClient(app, raise_server_exceptions=False)
@@ -62,7 +62,7 @@ def _query(client, question="omzet bulan ini"):
 def test_query_tenant_pool_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_query_pool"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=TenantPoolError(secret))):
             resp = _query(client_user)
 
@@ -75,7 +75,7 @@ def test_query_tenant_pool_error_tidak_bocor(client_user, caplog):
 def test_query_planning_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_query_plan"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=PlanningError(secret))):
             resp = _query(client_user)
 
@@ -88,7 +88,7 @@ def test_query_planning_error_tidak_bocor(client_user, caplog):
 def test_query_compose_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_query_compose"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=SqlComposerError(secret))):
             resp = _query(client_user)
 
@@ -119,7 +119,7 @@ def test_export_excel_error_tidak_bocor(client_user, caplog):
 def test_query_stream_tenant_pool_error_tidak_bocor(client_user, caplog):
     secret = "LEAK_PROBE_XYZ_stream_pool"
     with caplog.at_level(logging.ERROR, logger="app.routers.chat"):
-        with patch("app.routers.chat.proses_pertanyaan",
+        with patch("app.services.vanna_engine.jalankan_mode_vanna",
                    AsyncMock(side_effect=TenantPoolError(secret))):
             resp = client_user.post("/chat/query-stream", json={
                 "branch_code": "TST_01", "question": "omzet bulan ini"})

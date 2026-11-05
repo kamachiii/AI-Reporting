@@ -76,6 +76,81 @@ def _ada_kolom(tables: dict, tabel: str, kolom: str) -> bool:
         return False
 
 
+def alasan_scope_metrik(sql: str, schema_efektif: dict,
+                        schema_penuh: dict) -> str | None:
+    """Pastikan tabel dan kolom SQL metrik internal ada pada skema efektif.
+
+    Builder dashboard adalah SQL tetap, bukan SQL AI. Pemeriksaan ini hanya
+    menegakkan objek yang diizinkan role tanpa menjalankan verifier fitur SQL
+    yang memang tidak menerima konstruksi internal FILTER/ANY.
+    """
+    try:
+        from sqlglot import exp, parse_one
+        from app.services.sql_guard import parser_dialect
+
+        tree = parse_one(sql, read=parser_dialect())
+        if not isinstance(tree, exp.Select):
+            return "scope_unverifiable"
+    except Exception:
+        return "scope_unverifiable"
+
+    tables_eff = (schema_efektif or {}).get("tables") or {}
+    tables_full = (schema_penuh or {}).get("tables") or {}
+
+    def resolve(name, tables):
+        if name in tables:
+            return name
+        matches = [key for key in tables if key.casefold() == name.casefold()]
+        return matches[0] if len(matches) == 1 else None
+
+    alias_to_table = {}
+    query_tables = []
+    for node in tree.find_all(exp.Table):
+        name = node.name
+        table = resolve(name, tables_eff)
+        if table is None:
+            return "role_scope" if resolve(name, tables_full) else "schema_unavailable"
+        query_tables.append(table)
+        alias_to_table[node.alias_or_name.casefold()] = table
+        alias_to_table[name.casefold()] = table
+
+    if not query_tables:
+        return "scope_unverifiable"
+
+    def has_column(table, name, tables):
+        columns = (tables.get(table) or {}).get("columns") or []
+        return any(str(column.get("name", "")).casefold() == name.casefold()
+                   for column in columns)
+
+    for node in tree.find_all(exp.Column):
+        column = node.name
+        if not column or column == "*":
+            continue
+        qualifier = node.table
+        if qualifier:
+            table = alias_to_table.get(qualifier.casefold())
+            if table is None:
+                table = resolve(qualifier, tables_eff)
+            if table is None or not has_column(table, column, tables_eff):
+                full_table = resolve(qualifier, tables_full) or table
+                if full_table and has_column(full_table, column, tables_full):
+                    return "role_scope"
+                return "schema_unavailable"
+            continue
+
+        effective_matches = [table for table in set(query_tables)
+                             if has_column(table, column, tables_eff)]
+        if len(effective_matches) == 1:
+            continue
+        full_matches = [table for table in set(query_tables)
+                        if has_column(table, column, tables_full)]
+        if not effective_matches and full_matches:
+            return "role_scope"
+        return "scope_unverifiable"
+
+    return None
+
+
 def deteksi_kemampuan(schema_config: dict, profil: dict = PROFIL_OTOBITZ) -> dict:
     """Metrik apa saja yang bisa dihitung dari skema tenant ini."""
     tables = (schema_config or {}).get("tables") or {}

@@ -7,10 +7,7 @@ Guard berlapis (urutan eksekusi):
    HANYA /chat/query (confirm/reject bersifat jarang & murah).
 3. branch_code WAJIB anggota `allowed_branches` pada token — selain itu 403
    (isolasi antar cabang berlapis dengan isolasi koneksi di pipeline).
-4. Pipeline (chat_pipeline.proses_pertanyaan) + pemetaan exception -> HTTP:
-   TenantTidakAda/SkemaTidakTersedia -> 409, AIConfigError -> 503,
-   PlanningError/SqlComposerError -> 502, VerifierDitolak -> 422 (gate+reason),
-   QueryCanceledError (statement_timeout) -> 504, ExecutorError/sisanya -> 500.
+4. Agent Vanna + pemetaan kegagalan provider, akses, dan SQL ke HTTP/SSE.
 
 F4 — POST /chat/confirm-memory & /chat/reject-memory {branch_code, memory_id}:
 guard sama (role + allowed_branches), baris wajib milik tenant cabang itu
@@ -42,7 +39,7 @@ from app.core.security import require_admin_role, require_user_role
 from app.services.chat_pipeline import (
     KuotaTokenHabis, MemoryTidakDitemukan, SkemaTidakTersedia,
     StatusMemoryBertentangan, TenantTidakAda, VerifierDitolak,
-    proses_pertanyaan, resolve_tenant, ubah_status_memory)
+    resolve_tenant, ubah_status_memory)
 from app.services.query_planner import AIConfigError, PlanningError
 from app.services.query_executor import ExecutorError, verify_and_execute
 from app.services.sql_composer import SqlComposerError
@@ -91,7 +88,7 @@ def cek_rate_limit(user_id: int, *, max_panggilan: int = CHAT_MAX_PER_WINDOW,
 class ChatQueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     branch_code: str = Field(min_length=1, max_length=50)
-    mode: str = Field(default="auto", max_length=20)
+
     conversation_id: Optional[int] = None
     template_scope: TemplateScope | None = None
 
@@ -177,6 +174,16 @@ def _galat_verifier_422(exc: SqlGuardError, user=None) -> HTTPException:
 # disalahartikan sebagai kueri nyata. Sengaja bukan komentar "-- ..." supaya
 # klien tidak bisa membedakan "SQL disensor" dari "SQL berkomentar".
 from app.services.export_snapshot import SQL_DISEMBUNYIKAN
+
+
+def _user_for_branch(user: dict, branch_code: str) -> dict:
+    branch_roles = user.get("branch_roles")
+    if not isinstance(branch_roles, dict):
+        return user
+    role = branch_roles.get(branch_code)
+    if not role:
+        raise HTTPException(status_code=403, detail="Role akun belum ditetapkan untuk perusahaan cabang ini.")
+    return {**user, "role": role}
 
 
 def sql_boleh_dilihat(user: dict | None) -> bool:
@@ -340,29 +347,11 @@ async def _chat_query_impl(payload: ChatQueryRequest,
 
     core_pool = await get_core_pool()
     try:
-        if payload.mode == "vanna":
-            from app.services.vanna_engine import jalankan_mode_vanna
-            raw_res = await jalankan_mode_vanna(
-                core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True}, payload.question,
-                payload.branch_code, conversation_id=payload.conversation_id)
-            return _mask_sql_if_needed(raw_res, user)
-
-        if payload.mode in ("auto", ""):
-            t_row = await core_pool.fetchrow(
-                "SELECT t.chat_mode, t.chat_tier2 FROM tenants t WHERE t.branch_code = $1",
-                payload.branch_code
-            )
-            mode_tenant = t_row.get("chat_mode") if (t_row and hasattr(t_row, "get")) else None
-            if mode_tenant == "vanna":
-                from app.services.vanna_engine import jalankan_mode_vanna
-                raw_res = await jalankan_mode_vanna(
-                    core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True}, payload.question,
-                    payload.branch_code, conversation_id=payload.conversation_id)
-                return _mask_sql_if_needed(raw_res, user)
-
-        raw_res = await proses_pertanyaan(
-            core_pool, get_tenant_pool_manager(), user, payload.question,
-            payload.branch_code, conversation_id=payload.conversation_id)
+        from app.services.vanna_engine import jalankan_mode_vanna
+        raw_res = await jalankan_mode_vanna(
+            core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
+            payload.question, payload.branch_code,
+            conversation_id=payload.conversation_id)
         return _mask_sql_if_needed(raw_res, user)
     except AIEntitlementError as e:
         return _failure_response(e, 403, str(e), user)
@@ -467,12 +456,13 @@ async def chat_runtime_config(user: dict = Depends(require_user_role)):
 async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user_role),request: Request = None):
     if payload.branch_code not in (user.get('allowed_branches') or []):
         raise HTTPException(403,detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
+    request_user = _user_for_branch(user, payload.branch_code)
     core_pool=await get_core_pool()
     try:
         await check_ai_entitlement(core_pool, payload.branch_code)
-        return await _with_chat_budget(_chat_query_impl(payload,user),core_pool,payload,user,request)
+        return await _with_chat_budget(_chat_query_impl(payload,request_user),core_pool,payload,request_user,request)
     except AIEntitlementError as error:
-        return _failure_response(error, 403, str(error), user)
+        return _failure_response(error, 403, str(error), request_user)
     except ChatRequestTimeout as error:
         return _failure_response(error,504,str(error))
     except ChatCleanupError as error:
@@ -728,7 +718,8 @@ async def chat_explain(payload: ChatExplainRequest, user: dict = Depends(require
         await check_ai_entitlement(pool, payload.branch_code)
     except AIEntitlementError as error:
         return _failure_response(error, 403, str(error), user)
-    return await _with_chat_budget(_chat_explain_impl(payload,user),pool,payload,user)
+    request_user = _user_for_branch(user, payload.branch_code)
+    return await _with_chat_budget(_chat_explain_impl(payload,request_user),pool,payload,request_user)
 
 
 async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
@@ -742,6 +733,7 @@ async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
     from app.services.vanna_engine import _sc_berperan
 
     tenant = await resolve_tenant(core_pool, branch_code)
+    user = _user_for_branch(user, branch_code)
     sc, kb_forbidden, _, _, _ = await _sc_berperan(core_pool, tenant, user)
     pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
     return pool_tenant, sc, kb_forbidden
@@ -927,7 +919,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
     tab selesai, {"jenis":"selesai","jawaban":{...}} di akhir,
     {"jenis":"galat","status":<http>, "detail":...} bila gagal.
     Guard 403/409/429 keluar SEBELUM stream (status HTTP normal).
-    Non-vanna: dijalankan biasa lalu dikirim sebagai satu event selesai.
+    Semua request menggunakan Agent Vanna; field mode lama dari klien diabaikan.
     """
     cek_rate_limit(user["user_id"])
 
@@ -936,6 +928,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
+    user = _user_for_branch(user, payload.branch_code)
 
     core_pool = await get_core_pool()
     try:
@@ -956,30 +949,11 @@ async def chat_query_stream(payload: ChatQueryRequest,
 
         async def jalankan_impl():
             try:
-                if payload.mode == "vanna":
-                    from app.services.vanna_engine import jalankan_mode_vanna
-                    hasil = await jalankan_mode_vanna(
-                        core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
-                        payload.question, payload.branch_code,
-                        conversation_id=payload.conversation_id, lapor=lapor)
-                    await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
-                    return
-                if payload.mode in ("auto", ""):
-                    t_row = await core_pool.fetchrow(
-                        "SELECT t.chat_mode, t.chat_tier2 FROM tenants t WHERE t.branch_code = $1",
-                        payload.branch_code)
-                    mode_tenant = t_row.get("chat_mode") if (t_row and hasattr(t_row, "get")) else None
-                    if mode_tenant == "vanna":
-                        from app.services.vanna_engine import jalankan_mode_vanna
-                        hasil = await jalankan_mode_vanna(
-                            core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
-                            payload.question, payload.branch_code,
-                            conversation_id=payload.conversation_id, lapor=lapor)
-                        await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
-                        return
-                hasil = await proses_pertanyaan(
-                    core_pool, get_tenant_pool_manager(), user, payload.question,
-                    payload.branch_code, conversation_id=payload.conversation_id)
+                from app.services.vanna_engine import jalankan_mode_vanna
+                hasil = await jalankan_mode_vanna(
+                    core_pool, get_tenant_pool_manager(), {**user, "_use_vanna_sdk": True},
+                    payload.question, payload.branch_code,
+                    conversation_id=payload.conversation_id, lapor=lapor)
                 await queue_event({"jenis": "selesai", "jawaban": _mask_sql_if_needed(hasil, user)})
             except HTTPException as e:
                 await queue_event({"jenis": "galat", "status": e.status_code,

@@ -27,6 +27,7 @@ MESSAGES = {
     'ai_subscription_expired':'Layanan AI tenant tidak tersedia karena masa berlangganan telah berakhir.',
     'ai_subscription_suspended':'Layanan AI tenant sedang dinonaktifkan oleh admin.',
     'access_denied':'Permintaan membutuhkan data yang tidak diizinkan untuk akun Anda.',
+    'role_scope_unavailable':'Izin role belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.',
     'query_cost_exceeded':'Permintaan belum dijalankan karena estimasi beban query melebihi batas server.',
     'query_rows_estimate_exceeded':'Permintaan belum dijalankan karena estimasi jumlah baris melebihi batas server.',
     'query_row_limit_exceeded':'Query yang dibuat AI melewati batas jumlah baris yang diizinkan untuk tampilan ini.',
@@ -128,7 +129,7 @@ def http_status(value,default):
             'usd_quota_pricing_unavailable':429,'quota_configuration_unavailable':503,
             'ai_subscription_scheduled':403,'ai_subscription_expired':403,'ai_subscription_suspended':403,
             'query_timeout':504,'request_timeout':504,'provider_failure':503,'sql_invalid':422,
-            'cleanup_failed':500}.get((value or {}).get('code'),default)
+            'role_scope_unavailable':503,'cleanup_failed':500}.get((value or {}).get('code'),default)
 
 def from_verdict(verdict):
     if isinstance(verdict.get('failure'),dict):return verdict['failure']

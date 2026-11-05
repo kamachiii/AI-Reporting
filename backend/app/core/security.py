@@ -62,43 +62,93 @@ def require_roles(*roles):
             row = await pool.fetchrow("SELECT role, is_active FROM users WHERE id = $1", user_id)
         except Exception:
             raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
-        if not row or not row["is_active"] or row["role"] not in diizinkan:
+        role_allowed = bool(row and row["role"] in diizinkan)
+        if (row and not role_allowed and diizinkan == frozenset(_CHAT_ROLES)
+                and row["role"] not in {"admin", "user"}):
+            try:
+                registered = await pool.fetchval(
+                    "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE",
+                    row["role"])
+                role_allowed = bool(registered)
+            except Exception:
+                raise HTTPException(status_code=503,
+                                    detail="Layanan verifikasi role sedang tidak tersedia.")
+        if not row or not row["is_active"] or not role_allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
             )
-        # Re-query allowed_branches dari database core
-        # Menutup kerentanan CHAIN-01 (klaim JWT tidak boleh dipercayai tanpa validasi DB)
+        from app.services.role_guard import (
+            RolePermissionUnavailable, ambil_izin_role, bisnis_role_user,
+            catat_gagal_scope_role,
+        )
+        role = row["role"]
+        role_perms = None
+        try:
+            if bisnis_role_user({"role": role}):
+                role_perms = await ambil_izin_role(pool, role)
+        except RolePermissionUnavailable as error:
+            await catat_gagal_scope_role(
+                pool, role=role, reason_code=error.reason_code,
+                user_id=user_id, branch_code="GLOBAL",
+                error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="Izin role belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+
         allowed_branches = []
         try:
-            crow = await pool.fetchrow(
-                "SELECT allowed_branches_mode FROM role_permissions WHERE role = $1",
-                row["role"])
-            if crow and crow["allowed_branches_mode"] == "all":
-                semua = await pool.fetch(
-                    "SELECT code FROM branches WHERE is_active = true")
-                allowed_branches = [r["code"] for r in semua]
+            if role_perms and role_perms["allowed_branches_mode"] == "all":
+                rows = await pool.fetch(
+                    "SELECT DISTINCT target.code FROM user_branches ub "
+                    "JOIN branches anchor ON anchor.code = ub.branches_code "
+                    "JOIN companies c ON c.code = anchor.company_code "
+                    "JOIN branches target ON target.company_code = c.code "
+                    "JOIN companies target_company ON target_company.code = target.company_code "
+                    "WHERE ub.user_id = $1 AND anchor.is_active = true "
+                    "AND c.is_active = true AND target.is_active = true "
+                    "AND target_company.is_active = true", user_id)
             else:
                 rows = await pool.fetch("""
                     SELECT b.code FROM user_branches ub
                     JOIN branches b ON ub.branches_code = b.code
+                    JOIN companies c ON c.code = b.company_code
                     WHERE ub.user_id = $1 AND b.is_active = true
+                      AND c.is_active = true
                 """, user_id)
-                allowed_branches = [r["code"] for r in rows]
-        except Exception:
+            allowed_branches = [r["code"] for r in rows]
+            from app.services.user_company_scope import (
+                CompanyRoleScopeUnavailable, resolve_company_role_scope,
+            )
             try:
-                rows = await pool.fetch("""
-                    SELECT b.code FROM user_branches ub
-                    JOIN branches b ON ub.branches_code = b.code
-                    WHERE ub.user_id = $1 AND b.is_active = true
-                """, user_id)
-                allowed_branches = [r["code"] for r in rows]
-            except Exception:
-                allowed_branches = []
+                company_scope = await resolve_company_role_scope(pool, user_id)
+            except CompanyRoleScopeUnavailable as scope_error:
+                await catat_gagal_scope_role(
+                    pool, role=role, reason_code=f"company_scope_{scope_error}",
+                    user_id=user_id, branch_code="GLOBAL",
+                    error_type=type(scope_error.__cause__).__name__ if scope_error.__cause__ else type(scope_error).__name__)
+                raise HTTPException(
+                    status_code=503,
+                    detail="Cakupan perusahaan belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+            if company_scope is not None:
+                allowed_branches = company_scope["allowed_branches"]
+        except HTTPException:
+            raise
+        except Exception as error:
+            await catat_gagal_scope_role(
+                pool, role=role, reason_code="branch_scope_read_failed",
+                user_id=user_id, branch_code="GLOBAL",
+                error_type=type(error).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="Cakupan cabang belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
 
         segar = dict(payload)
         segar["role"] = row["role"]
         segar["allowed_branches"] = allowed_branches
+        if company_scope is not None:
+            segar["branch_roles"] = company_scope["branch_roles"]
+            segar["company_codes"] = company_scope["company_codes"]
         return segar
 
     return _guard

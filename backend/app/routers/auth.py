@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from jose import jwt
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict, deque
@@ -31,6 +31,7 @@ class LoginResponse(BaseModel):
     username: str
     role: str
     allowed_branches: list[str]
+    branch_roles: dict[str, str] = Field(default_factory=dict)
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
@@ -82,30 +83,72 @@ async def login(req: LoginRequest, request: Request):
     # Login sukses -> reset hitungan gagal untuk user ini
     attempts.clear()
 
+    from app.services.role_guard import (
+        RolePermissionUnavailable, ambil_izin_role, bisnis_role_user,
+        catat_gagal_scope_role,
+    )
+    role = user["role"]
+    role_perms = None
     try:
-        rows = await pool.fetch("""
-            SELECT b.code FROM user_branches ub
-            JOIN branches b ON ub.branches_code = b.code
-            WHERE ub.user_id = $1 AND b.is_active = true
-        """, user["id"])
-        allowed_branches = [row["code"] for row in rows]
-    except Exception as e:
-        logger.error(f"Failed to fetch allowed branches: {e}")
-        allowed_branches = []
+        if bisnis_role_user({"role": role}):
+            role_perms = await ambil_izin_role(pool, role)
+    except RolePermissionUnavailable as error:
+        await catat_gagal_scope_role(
+            pool, role=role, reason_code=error.reason_code,
+            user_id=user["id"], branch_code="GLOBAL",
+            error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Izin role belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
 
-    # Fase C RBAC: role mode 'all' (direksi) membawa SELURUH cabang aktif
-    # di token — cek cabang downstream (allowed_branches) jalan tanpa ubahan.
-    # Tabel 017 belum ada (instalasi lama) -> fallback perilaku lama.
     try:
-        crow = await pool.fetchrow(
-            "SELECT allowed_branches_mode FROM role_permissions WHERE role = $1",
-            user["role"])
-        if crow and crow["allowed_branches_mode"] == "all":
-            semua = await pool.fetch(
-                "SELECT code FROM branches WHERE is_active = true")
-            allowed_branches = [r["code"] for r in semua]
-    except Exception:
-        pass
+        if role_perms and role_perms["allowed_branches_mode"] == "all":
+            rows = await pool.fetch(
+                "SELECT DISTINCT target.code FROM user_branches ub "
+                "JOIN branches anchor ON anchor.code = ub.branches_code "
+                "JOIN companies c ON c.code = anchor.company_code "
+                "JOIN branches target ON target.company_code = c.code "
+                "JOIN companies target_company ON target_company.code = target.company_code "
+                "WHERE ub.user_id = $1 AND anchor.is_active = true "
+                "AND c.is_active = true AND target.is_active = true "
+                "AND target_company.is_active = true", user["id"])
+        else:
+            rows = await pool.fetch("""
+                SELECT b.code FROM user_branches ub
+                JOIN branches b ON ub.branches_code = b.code
+                JOIN companies c ON c.code = b.company_code
+                WHERE ub.user_id = $1 AND b.is_active = true
+                  AND c.is_active = true
+            """, user["id"])
+        allowed_branches = [row["code"] for row in rows]
+        from app.services.user_company_scope import (
+            CompanyRoleScopeUnavailable, resolve_company_role_scope,
+        )
+        try:
+            company_scope = await resolve_company_role_scope(pool, user["id"])
+        except CompanyRoleScopeUnavailable as scope_error:
+            await catat_gagal_scope_role(
+                pool, role=role, reason_code=f"company_scope_{scope_error}",
+                user_id=user["id"], branch_code="GLOBAL",
+                error_type=type(scope_error.__cause__).__name__ if scope_error.__cause__ else type(scope_error).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="Cakupan perusahaan belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
+        if company_scope is not None:
+            allowed_branches = company_scope["allowed_branches"]
+            branch_roles = company_scope["branch_roles"]
+        else:
+            branch_roles = {}
+    except HTTPException:
+        raise
+    except Exception as error:
+        await catat_gagal_scope_role(
+            pool, role=role, reason_code="branch_scope_read_failed",
+            user_id=user["id"], branch_code="GLOBAL",
+            error_type=type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Cakupan cabang belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
 
     payload = {
         "sub": str(user["id"]),
@@ -113,6 +156,7 @@ async def login(req: LoginRequest, request: Request):
         "username": user["username"],
         "role": user["role"],
         "allowed_branches": allowed_branches,
+        "branch_roles": branch_roles,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     }
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
@@ -122,5 +166,6 @@ async def login(req: LoginRequest, request: Request):
         user_id=user["id"],
         username=user["username"],
         role=user["role"],
-        allowed_branches=allowed_branches
+        allowed_branches=allowed_branches,
+        branch_roles=branch_roles
     )

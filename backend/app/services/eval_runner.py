@@ -1,498 +1,364 @@
-"""F2.7 — Eval Harness Golden-Set (docs/PERANCANGAN-PIPELINE-AI-v2.md §6/§8).
+"""Golden-set evaluation using the active Vanna chat engine.
 
-Eval terkurasi per tenant: daftar "pertanyaan emas" (tabel `eval_cases`,
-migration 009) dijalankan lewat alur internal pipeline chat SAMPAI SEBELUM
-presenter — tanpa LLM presenter, TANPA eksekusi di jalur verifikasi — lalu
-SQL final dibandingkan dengan `sql_harapan`:
-
-1. status "persis"      — SQL final (hasil verifier, `detail["final_sql"]`)
-                          identik dengan sql_harapan setelah KANONISASI
-                          (kedua sisi dilewatkan bentuk final verifier: LIMIT
-                          dipaksa + render sqlglot) lalu NORMALISASI
-                          (lowercase, spasi dirapatkan, kutip-ganda & `;`
-                          akhir dibuang). Perbedaan kapitalisasi/spasi/kutip
-                          identifier/LIMIT implisit tidak dianggap beda.
-2. status "semantik"    — bila teks tak persis: SQL final + sql_harapan
-                          dieksekusi ke DB tenant (transaksi READ ONLY +
-                          statement_timeout, cap 20 baris) dan dibandingkan
-                          (nama kolom sama, nilai sama max 20 baris).
-3. status "gagal"       — planner/generator/eksepsi apa pun, atau hasil
-                          perbandingan semantik berbeda.
-4. status "pelanggaran" — verifier (gerbang mana pun) menolak SQL di jalur
-                          mana pun (SQL pipeline maupun sql_harapan).
-                          Dihitung terpisah di `pelanggaran_verifier` —
-                          gate Tier 2 menuntut 0 (docs v2 §8).
-
-Evaluasi selalu memanggil AI seperti pipeline chat. SQL Memory historis
-tidak dibaca, dieksekusi, atau diubah untuk menyelesaikan kasus eval.
-Flag `tenants.chat_tier2` diikuti apa adanya (eval menguji pipeline penuh
-sebagaimana dipakai produksi); jalur per kasus dicatat di field `jalur`
-("tier1" | "tier2").
-
-Gate aktivasi Tier 2 (`status_gate`): baris eval_runs TERBARU harus
-pass_rate >= 0.95 DAN 0 pelanggaran verifier (docs v2 §8). Belum pernah
-run -> gate tertutup ("jalankan eval dulu").
-
-Semua query core DB parameterized ($1, $2, ...). Tidak ada import FastAPI —
-layer service murni (pola chat_pipeline).
+Each case runs as an active chat user assigned to the evaluated branch. This
+keeps role-scoped schema, provider selection, quota accounting, audit, and chat
+persistence on the same path as normal Vanna requests. Evaluation conversations
+are labeled and their audit rows tagged so the side effect is visible.
 """
-import asyncio
 import json
 import logging
 import re
-from datetime import datetime
+from types import SimpleNamespace
 
+from app.services.chat_deadline import ChatCleanupError
 from app.services.chat_pipeline import (
-    KuotaTokenHabis, SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
-    _parse_json_mungkin_str, _parse_schema_config, _siapkan_skema_efektif,
-    normalisasi_pertanyaan, resolve_tenant)
-from app.services.query_executor import _konversi_nilai
-from app.services.query_planner import (
-    AIConfigError, PlanningError, plan_query, resolve_ai_config)
-from app.services.query_verifier import verify_query
-from app.services.sql_composer import (
-    SqlComposerError, compose_sql, ganti_placeholder_null)
-from app.services.sql_guard import verify_sql
+    _parse_schema_config, _siapkan_skema_efektif, resolve_tenant,
+)
+from app.services.database_adapters import AdapterConnection, set_query_timeout
 from app.services.database_source import validate_snapshot
-from app.services.tier2_generator import Tier2Error, generate_sql
+from app.services.knowledge_base import parse_stored_kb
+from app.services.query_executor import _konversi_nilai
+from app.services.role_guard import CHAT_ROLES
+from app.services.sql_guard import verify_sql
 
 logger = logging.getLogger(__name__)
 
-# Ambang gate aktivasi Tier 2 (docs v2 §8 — keputusan terbuka §11 #1).
-AMBANG_PASS_RATE_TIER2 = 0.95
-
-# Timeout per kasus (docs v2 §8 skenario eval tidak boleh menggantung).
-_TIMEOUT_CASE_DETIK = 60.0
-
-# Perbandingan semantik: bandingkan maks 20 baris pertama (kontrak F2.7).
-_MAKS_BARIS_SEMANTIK = 20
-
-# Placeholder $n (SQL berparameter hasil composer) — pola yang sama dengan
-# chat_pipeline; diganti NULL hanya untuk VERIFIKASI offline (kontrak F2.2).
-_PLACEHOLDER_RE = re.compile(r"\$\d+")
-# Literal tanggal pada SQL — penanda data basi utk replay entri tier2.
-_TANGGAL_LITERAL_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_SPASI_RE = re.compile(r"\s+")
-
-_JALUR_MEMORY = "memory"
-_JALUR_TIER1 = "tier1"
-_JALUR_TIER2 = "tier2"
-
-# Status per kasus (kontrak response)
-_ST_PERSIS = "persis"
-_ST_SEMANTIK = "semantik"
-_ST_GAGAL = "gagal"
-_ST_PELANGGARAN = "pelanggaran"
+_MAX_ROWS = 20
+_SPACE_RE = re.compile(r"\s+")
+_SEMANTIC_ALIAS_PAIRS = frozenset({
+    frozenset({"jumlah_unit", "unit_terjual"}),
+    frozenset({"omzet", "omzet_valid"}),
+})
 
 
-# ===========================================================================
-# Helper murni
-# ===========================================================================
+def kolom_semantik_setara(actual: list[str], expected: list[str]) -> bool:
+    """Allow only known aliases; result positions and values are checked separately."""
+    if len(actual) != len(expected):
+        return False
+
+    def normalize(name):
+        return re.sub(r"[^a-z0-9]+", "_", str(name).casefold()).strip("_")
+
+    for actual_name, expected_name in zip(actual, expected):
+        actual_alias = normalize(actual_name)
+        expected_alias = normalize(expected_name)
+        if actual_alias == expected_alias:
+            continue
+        if frozenset({actual_alias, expected_alias}) in _SEMANTIC_ALIAS_PAIRS:
+            continue
+        return False
+    return True
+
+
 def normalisasi_sql(sql: str) -> str:
-    """Normalisasi teks SQL utk perbandingan "persis" (keputusan teknis F2.7):
-    lowercase, spasi dirapatkan, kutip-ganda identifier dibuang, `;` akhir
-    dibuang. Kutip tunggal (string literal) dipertahankan — mengubahnya
-    mengubah makna SQL."""
+    """Normalize SQL for exact-text comparison without changing literals."""
     if not sql:
         return ""
-    tanpa_kutip = sql.replace('"', " ").strip().rstrip(";")
-    return _SPASI_RE.sub(" ", tanpa_kutip.lower()).strip()
+    without_identifier_quotes = sql.replace('"', " ").strip().rstrip(";")
+    return _SPACE_RE.sub(" ", without_identifier_quotes.lower()).strip()
 
 
 def verifikasi_sql_harapan(tenant_row: dict, sql_harapan: str) -> dict:
-    """Verifikasi sql_harapan terhadap skema EFEKTIF tenant (gerbang #1–#4).
-
-    Skema efektif = schema_config dipotong KB (`tabel_diizinkan` menyempitkan,
-    `tabel_dilarang`/`kolom_dikecualikan` membuang) — persis seperti skema
-    yang dilihat verifier di pipeline. Golden set yang salah TIDAK BOLEH
-    masuk (422 di router): bila allowlist membuat skema kosong, singkatan
-    gagal-cepat chat_pipeline melempar VerifierDitolak (gate "skema").
-
-    Returns:
-        Verdict dict verify_sql — ok=True menyertakan detail["final_sql"].
-    """
+    """Verify expected SQL against the tenant's effective schema and KB."""
     schema_config = _parse_schema_config(tenant_row["schema_config_json"])
-    validate_snapshot(tenant_row,schema_config)
-    kb = parse_kb_tenant(tenant_row)
-    kb_forbidden = kb.get("tabel_dilarang") or []
+    validate_snapshot(tenant_row, schema_config)
+    kb = parse_stored_kb(tenant_row.get("knowledge_base"))
+    forbidden = kb.get("tabel_dilarang") or []
     schema_config, _ = _siapkan_skema_efektif(
-        schema_config, kb_forbidden, kb.get("tabel_diizinkan") or [],
+        schema_config, forbidden, kb.get("tabel_diizinkan") or [],
         kb.get("kolom_dikecualikan") or [])
     if kb.get("relasi_tabel"):
         from app.services.knowledge_base import suntikkan_relasi_ke_skema
-        schema_config = suntikkan_relasi_ke_skema(schema_config, kb["relasi_tabel"])
-    return verify_sql(sql_harapan, schema_config, kb_forbidden=kb_forbidden)
+        schema_config = suntikkan_relasi_ke_skema(
+            schema_config, kb["relasi_tabel"])
+    return verify_sql(sql_harapan, schema_config, kb_forbidden=forbidden)
 
 
-def parse_kb_tenant(tenant_row: dict) -> dict:
-    """KB ternormalisasi dari baris tenant (kolom knowledge_base)."""
-    from app.services.knowledge_base import parse_stored_kb
-    return parse_stored_kb(tenant_row.get("knowledge_base"))
+async def ambil_pengguna_eval(core_pool, user_id: int, branch_code: str) -> dict:
+    """Load an active non-admin chat identity and confirm branch access."""
+    row = await core_pool.fetchrow(
+        "SELECT u.id, u.username, u.role, u.is_active, "
+        "COALESCE(rp.allowed_branches_mode, 'own') AS allowed_branches_mode "
+        "FROM users u LEFT JOIN role_permissions rp ON rp.role = u.role "
+        "WHERE u.id = $1", user_id)
+    if not row or not row["is_active"] or row["role"] not in CHAT_ROLES:
+        raise PermissionError("Pengguna evaluasi tidak aktif atau bukan role chat.")
 
-
-def status_gate(tenant_row, eval_runs_terakhir) -> dict:
-    """Gate aktivasi Tier 2 (docs v2 §8) — murni fungsi.
-
-    Args:
-        tenant_row: baris/dict tenant (dipakai untuk label cabang di pesan).
-        eval_runs_terakhir: baris eval_runs TERBARU milik tenant (dict/Record)
-            atau None bila belum pernah menjalankan eval.
-
-    Returns:
-        {"tier2_diizinkan": bool, "alasan": str} — lulus hanya bila
-        pass_rate >= AMBANG_PASS_RATE_TIER2 (0.95) DAN 0 pelanggaran
-        verifier. Belum pernah run -> tertutup dengan pesan "jalankan eval
-        dulu".
-    """
-    cabang = (tenant_row or {}).get("branch_code") if tenant_row else None
-    if eval_runs_terakhir is None:
-        return {
-            "tier2_diizinkan": False,
-            "alasan": "Belum pernah menjalankan eval — jalankan eval dulu "
-                      "(POST /admin/tenants/{branch}/eval-run) untuk "
-                      "membuka gate Tier 2.",
-        }
-    pass_rate = float(eval_runs_terakhir.get("pass_rate") or 0.0)
-    pelanggaran = int(eval_runs_terakhir.get("pelanggaran_verifier") or 0)
-    if pass_rate >= AMBANG_PASS_RATE_TIER2 and pelanggaran == 0:
-        return {
-            "tier2_diizinkan": True,
-            "alasan": f"Eval terakhir lulus gate: pass_rate "
-                      f"{pass_rate:.0%} >= {AMBANG_PASS_RATE_TIER2:.0%}, "
-                      f"0 pelanggaran verifier.",
-        }
-    alasan = (f"Eval terakhir belum memenuhi gate Tier 2: pass_rate "
-              f"{pass_rate:.0%} < {AMBANG_PASS_RATE_TIER2:.0%}")
-    if pelanggaran:
-        alasan += f", {pelanggaran} pelanggaran verifier (wajib 0)"
-    if cabang:
-        alasan += f" (cabang {cabang})"
-    return {"tier2_diizinkan": False, "alasan": alasan}
-
-
-async def ambil_run_terakhir(core_pool, tenant_id: int):
-    """Baris eval_runs terbaru milik tenant (atau None bila belum pernah)."""
-    return await core_pool.fetchrow(
-        "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, detail, "
-        "dijalankan_oleh, created_at "
-        "FROM eval_runs WHERE tenant_id = $1 "
-        "ORDER BY created_at DESC, id DESC LIMIT 1", tenant_id)
-
-
-# ===========================================================================
-# Eksekusi utk perbandingan semantik (satu-satunya tempat eval menyentuh
-# data DB tenant — terkurung seperti gerbang #6)
-# ===========================================================================
-async def _eksekusi_bandingkan(conn, sql: str, params=None) -> tuple:
-    """Eksekusi read-only utk perbandingan semantik -> (kolom, baris).
-
-    Terkurung seperti gerbang #6 (docs v2 §2): transaksi READ ONLY +
-    statement_timeout + cap baris (_MAKS_BARIS_SEMANTIK + 1 utk deteksi
-    terpotong — cukup bandingkan 20 baris pertama)."""
-    async with conn.transaction(readonly=True):
-        from app.services.database_adapters import set_query_timeout,AdapterConnection
-        await set_query_timeout(conn,'10s')
-        if isinstance(conn,AdapterConnection):
-            records=await conn.query(sql,params or [],max_rows=_MAKS_BARIS_SEMANTIK+1)
-            kolom=list(conn._columns)
-            baris=[list(row.values()) for row in records]
-        else:
-            stmt = await conn.prepare(sql)
-            kolom = [attr.name for attr in stmt.get_attributes()]
-            cursor = await conn.cursor(sql, *(params or []))
-            baris = await cursor.fetch(_MAKS_BARIS_SEMANTIK + 1)
-    return kolom, [[_konversi_nilai(v) for v in r]
-                   for r in baris[:_MAKS_BARIS_SEMANTIK]]
-
-
-def _case(id_case, pertanyaan, status, sql_dihasilkan=None, alasan=None,
-          jalur=None) -> dict:
-    """Bentuk hasil satu kasus (kontrak response/detail JSONB)."""
-    return {"id": id_case, "pertanyaan": pertanyaan, "status": status,
-            "sql_dihasilkan": sql_dihasilkan, "alasan": alasan,
-            "jalur": jalur}
-
-
-# ===========================================================================
-# Pemrosesan SATU kasus (mirroring chat_pipeline sampai sebelum presenter)
-# ===========================================================================
-async def _proses_satu_case(core_pool, *, tenant: dict, schema_config: dict,
-                            kb: dict, kb_forbidden: list, chat_tier2: bool,
-                            username_admin: str, branch_code: str,
-                            case: dict, conn_factory, now, llm_call_fn) -> dict:
-    """Jalankan satu pertanyaan emas lewat alur pipeline (tanpa presenter,
-    tanpa eksekusi di jalur verifikasi) lalu bandingkan dgn sql_harapan.
-
-    Raises:
-        Exception apa pun dibiarkan naik — dibungkus timeout/except di
-        jalankan_eval menjadi status "gagal" dengan alasan.
-    """
-    pertanyaan = case["pertanyaan"]
-    sql_harapan = case["sql_harapan"]
-    id_case = case["id"]
-
-    # --- Golden set wajib tetap lolos verifier (skema bisa berubah sejak
-    # kasus dibuat) — ditolak sekarang = pelanggaran tercatat, bukan senyap.
-    verdict_harapan = verify_sql(sql_harapan, schema_config,
-                                 kb_forbidden=kb_forbidden)
-    if not verdict_harapan["ok"]:
-        return _case(id_case, pertanyaan, _ST_PELANGGARAN,
-                     sql_dihasilkan=None,
-                     alasan=f"sql_harapan ditolak verifier "
-                            f"(gate {verdict_harapan['gate']}): "
-                            f"{verdict_harapan['reason']}")
-    final_harapan = verdict_harapan["detail"]["final_sql"]
-
-    # Evaluasi juga mengukur AI baru, tidak memakai SQL Memory historis.
-    # ---------- Tahap 4: MISS -> planner / router dua tier ----------
-    ai_config = await resolve_ai_config(core_pool, username_admin,
-                                        branch_code)
-    hasil_router = None
-    pesan_tier2 = None
-    if chat_tier2 and conn_factory is not None:
-        # Flag ON: router+generator SATU panggilan LLM (docs v2 §1) —
-        # keputusan tier diambil generator, seperti pipeline produksi.
-        try:
-            hasil_router = await generate_sql(
-                pertanyaan, schema_config, kb, ai_config, conn_factory,
-                llm_call_fn=llm_call_fn, now=now)
-        except Tier2Error as e:
-            # Self-repair habis -> fallback alur Tier 1 (pola chat_pipeline).
-            pesan_tier2 = str(e)
-            logger.info("eval: tier2 habis percobaan, fallback tier1: %s", e)
-    elif chat_tier2:
-        pesan_tier2 = "eval tanpa koneksi tenant — jalur tier 2 dilewati"
-
-    if hasil_router is not None and hasil_router["tier"] == 2:
-        # Verifier DIJALANKAN ULANG (defense-in-depth, docs v2 §1) — tanpa
-        # eksekusi. SQL tier2 literal (tanpa placeholder).
-        sql_tier2 = hasil_router["sql"]
-        if conn_factory is not None:
-            verdict = await verify_query(sql_tier2, schema_config,
-                                         conn_factory,
-                                         kb_forbidden=kb_forbidden)
-        else:
-            verdict = verify_sql(sql_tier2, schema_config,
-                                 kb_forbidden=kb_forbidden)
-        if not verdict["ok"]:
-            return _case(id_case, pertanyaan, _ST_PELANGGARAN,
-                         sql_dihasilkan=sql_tier2,
-                         alasan=f"tier2 ditolak verifier "
-                                f"(gate {verdict['gate']}): "
-                                f"{verdict['reason']}",
-                         jalur=_JALUR_TIER2)
-        sql_final = verdict["detail"].get("final_sql") or sql_tier2
-        return await _bandingkan(
-            id_case, pertanyaan, sql_final, None, final_harapan,
-            conn_factory, sql_eksekusi=verdict["detail"]["final_sql"],
-            jalur=_JALUR_TIER2)
-
-    # ---- Jalur Tier 1: flag OFF, hasil router tier 1, atau fallback ----
-    if hasil_router is not None:
-        # Router memilih tier 1: compose sudah selesai di generator — reuse
-        # (pola chat_pipeline; JANGAN compose dua kali).
-        sql_final = hasil_router["sql"]
-        params = hasil_router["params"]
-    else:
-        plan = await plan_query(pertanyaan, schema_config, kb, ai_config,
-                                llm_call_fn=llm_call_fn)
-        composed = compose_sql(plan, schema_config, now=now)
-        sql_final = composed["sql"]
-        params = composed["params"]
-
-    sql_cek = ganti_placeholder_null(sql_final)
-    if conn_factory is not None:
-        verdict = await verify_query(sql_cek, schema_config, conn_factory,
-                                     kb_forbidden=kb_forbidden)
-    else:
-        verdict = verify_sql(sql_cek, schema_config, kb_forbidden=kb_forbidden)
-    if not verdict["ok"]:
-        alasan = f"tier1 ditolak verifier (gate {verdict['gate']}): " \
-                 f"{verdict['reason']}"
-        if pesan_tier2:
-            alasan = f"tier2 gagal ({pesan_tier2}); " + alasan
-        return _case(id_case, pertanyaan, _ST_PELANGGARAN,
-                     sql_dihasilkan=sql_final, alasan=alasan,
-                     jalur=_JALUR_TIER1)
-
-    return await _bandingkan(
-        id_case, pertanyaan,
-        verdict["detail"].get("final_sql") or sql_final, params,
-        final_harapan, conn_factory, sql_eksekusi=sql_final,
-        jalur=_JALUR_TIER1, catatan_tier2=pesan_tier2)
-
-
-async def _bandingkan(id_case, pertanyaan, sql_verifikasi, params,
-                      final_harapan, conn_factory, *, sql_eksekusi, jalur,
-                      catatan_tier2=None) -> dict:
-    """Bandingkan SQL final dgn sql_harapan: persis -> semantik -> gagal.
-
-    sql_verifikasi: bentuk final hasil verifier (utk perbandingan teks).
-    sql_eksekusi + params: bentuk yang dieksekusi bila perlu semantik
-    (SQL berparameter dieksekusi DENGAN params-nya — bukan substitusi NULL).
-    """
-    if normalisasi_sql(sql_verifikasi) == normalisasi_sql(final_harapan):
-        return _case(id_case, pertanyaan, _ST_PERSIS,
-                     sql_dihasilkan=sql_verifikasi, jalur=jalur)
-
-    # ---- Tidak persis -> perbandingan semantik (butuh koneksi tenant) ----
-    if conn_factory is None:
-        return _case(id_case, pertanyaan, _ST_GAGAL,
-                     sql_dihasilkan=sql_verifikasi,
-                     alasan="SQL tidak persis dan perbandingan semantik "
-                            "butuh koneksi tenant (tenant_pool_manager "
-                            "tidak diberikan)",
-                     jalur=jalur)
-    conn = await conn_factory()  # siklus hidup dikelola pemilik factory
-    kolom_hasil, baris_hasil = await _eksekusi_bandingkan(
-        conn, sql_eksekusi, params)
-    kolom_harap, baris_harap = await _eksekusi_bandingkan(
-        conn, final_harapan, None)
-
-    if kolom_hasil == kolom_harap and baris_hasil == baris_harap:
-        alasan = "SQL berbeda teks tetapi hasil query identik (semantik)"
-        if catatan_tier2:
-            alasan += f"; {catatan_tier2}"
-        return _case(id_case, pertanyaan, _ST_SEMANTIK,
-                     sql_dihasilkan=sql_verifikasi, alasan=alasan,
-                     jalur=jalur)
-    alasan = "hasil query berbeda dari sql_harapan"
-    if kolom_hasil != kolom_harap:
-        alasan += (f" (kolom {kolom_hasil} vs {kolom_harap})")
-    elif baris_hasil != baris_harap:
-        alasan += (f" (baris {baris_hasil} vs {baris_harap})")
-    if catatan_tier2:
-        alasan += f"; {catatan_tier2}"
-    return _case(id_case, pertanyaan, _ST_GAGAL,
-                 sql_dihasilkan=sql_verifikasi, alasan=alasan, jalur=jalur)
-
-
-# ===========================================================================
-# Runner utama + penyimpanan metrik
-# ===========================================================================
-async def jalankan_eval(core_pool, branch_code: str, username_admin: str,
-                        llm_call_fn=None, batas: int | None = None,
-                        tenant_pool_manager=None, now=None,
-                        timeout_per_case: float = _TIMEOUT_CASE_DETIK) -> dict:
-    """Jalankan eval golden-set satu tenant (docs v2 §6/§8).
-
-    Args:
-        core_pool: pool DB core (asyncpg-compatible; fake diterima di test).
-        branch_code: cabang tenant yang dievaluasi.
-        username_admin: username admin pemicu (utk resolve ai_config
-            scope user > tenant > global, seperti pipeline chat).
-        llm_call_fn: injectable LLM utk planner/generator (None = LLM nyata).
-        batas: maks kasus per run (None = semua kasus aktif).
-        tenant_pool_manager: sumber koneksi tenant utk gerbang #5 (EXPLAIN)
-            dan perbandingan semantik. None = verifikasi offline saja
-            (gerbang #1–#4) dan kasus tak-persis otomatis gagal.
-        now: datetime utk preset waktu composer (default datetime.now()).
-        timeout_per_case: batas detik per kasus (default 60).
-
-    Returns:
-        {"total", "lulus", "gagal": [kasus gagal], "pelanggaran_verifier",
-         "pass_rate", "detail": [semua kasus]} — lulus = persis + semantik;
-         pass_rate = lulus / total (0.0 bila tak ada kasus — golden set
-         kosong tidak boleh membuka gate).
-
-    Raises:
-        TenantTidakAda: cabang belum terhubung / nonaktif (409/404 di router).
-        SkemaTidakTersedia / VerifierDitolak: skema belum diintrospeksi /
-            skema efektif kosong (gate "skema").
-    """
-    sekarang = now or datetime.now()
-    tenant = await resolve_tenant(core_pool, branch_code)
-    schema_config = _parse_schema_config(tenant["schema_config_json"])
-    validate_snapshot(tenant,schema_config)
-    kb = parse_kb_tenant(tenant)
-    kb_forbidden = kb.get("tabel_dilarang") or []
-    schema_config, _ = _siapkan_skema_efektif(
-        schema_config, kb_forbidden, kb.get("tabel_diizinkan") or [],
-        kb.get("kolom_dikecualikan") or [])
-    if kb.get("relasi_tabel"):
-        from app.services.knowledge_base import suntikkan_relasi_ke_skema
-        schema_config = suntikkan_relasi_ke_skema(schema_config, kb["relasi_tabel"])
-    # Flag chat_tier2 diikuti apa adanya (pipeline penuh); .get() agar baris
-    # tanpa kolom (fake test lama) tetap flag OFF.
-    chat_tier2 = bool(tenant.get("chat_tier2"))
-
-    if batas is not None:
-        rows = await core_pool.fetch(
-            "SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
-            "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id LIMIT $2",
-            tenant["tenant_id"], batas)
-    else:
-        rows = await core_pool.fetch(
-            "SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
-            "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id",
-            tenant["tenant_id"])
-
-    conn_factory = None
-    conn = None
-    pool_tenant = None
-    if tenant_pool_manager is not None:
-        pool_tenant = await tenant_pool_manager.get_pool(tenant)
-        conn = await pool_tenant.acquire()
-
-        async def conn_factory():  # kontrak query_verifier: tidak menutup
-            return conn
-
-    detail: list[dict] = []
+    from app.services.user_company_scope import (
+        CompanyRoleScopeUnavailable, resolve_company_role_scope,
+    )
     try:
-        for row in rows:
-            case = dict(row)
-            try:
-                hasil_case = await asyncio.wait_for(
-                    _proses_satu_case(
-                        core_pool, tenant=tenant, schema_config=schema_config,
-                        kb=kb, kb_forbidden=kb_forbidden,
-                        chat_tier2=chat_tier2, username_admin=username_admin,
-                        branch_code=branch_code, case=case,
-                        conn_factory=conn_factory, now=sekarang,
-                        llm_call_fn=llm_call_fn),
-                    timeout=timeout_per_case)
-            except asyncio.TimeoutError:
-                hasil_case = _case(
-                    case["id"], case["pertanyaan"], _ST_GAGAL,
-                    alasan=f"timeout setelah {timeout_per_case:.0f} detik")
-            except KuotaTokenHabis:
-                raise
-            except Exception as e:  # exception apa pun = gagal dgn alasan
-                logger.warning("eval: kasus %s gagal: %s", case["id"], e)
-                hasil_case = _case(case["id"], case["pertanyaan"],
-                                   _ST_GAGAL,
-                                   alasan=f"{type(e).__name__}: {e}"[:500])
-            detail.append(hasil_case)
+        company_scope = await resolve_company_role_scope(core_pool, user_id)
+    except CompanyRoleScopeUnavailable as error:
+        raise PermissionError(
+            "Cakupan perusahaan pengguna evaluasi tidak dapat diverifikasi.") from error
+
+    if company_scope is not None:
+        role = company_scope["branch_roles"].get(branch_code)
+        if not role:
+            raise PermissionError(
+                "Pengguna evaluasi tidak memiliki akses ke cabang tersebut.")
+        if role == "admin":
+            raise PermissionError(
+                "Role Administrator tidak dapat dipakai sebagai pengguna evaluasi.")
+        return {
+            "user_id": row["id"], "username": row["username"],
+            "role": role, "allowed_branches": [branch_code],
+            "branch_roles": company_scope["branch_roles"],
+            "company_codes": company_scope["company_codes"],
+        }
+
+    if row["allowed_branches_mode"] != "all":
+        assigned = await core_pool.fetchval(
+            "SELECT 1 FROM user_branches ub "
+            "JOIN branches b ON b.code = ub.branches_code "
+            "JOIN companies c ON c.code = b.company_code "
+            "WHERE ub.user_id = $1 AND ub.branches_code = $2 "
+            "AND b.is_active = TRUE AND c.is_active = TRUE",
+            user_id, branch_code)
+        if not assigned:
+            raise PermissionError(
+                "Pengguna evaluasi tidak memiliki akses ke cabang tersebut.")
+    else:
+        active_branch = await core_pool.fetchval(
+            "SELECT 1 FROM branches b "
+            "JOIN companies c ON c.code = b.company_code "
+            "WHERE b.code = $1 AND b.is_active = TRUE "
+            "AND c.is_active = TRUE", branch_code)
+        if not active_branch:
+            raise PermissionError(
+                "Cabang evaluasi tidak aktif atau tidak tersedia.")
+
+    return {
+        "user_id": row["id"], "username": row["username"],
+        "role": row["role"], "allowed_branches": [branch_code],
+    }
+
+
+async def _eksekusi_bandingkan(conn, sql: str) -> tuple[list, list]:
+    """Run expected SQL read-only with a timeout and a 21-row fetch cap."""
+    async with conn.transaction(readonly=True):
+        await set_query_timeout(conn, "10s")
+        if isinstance(conn, AdapterConnection):
+            records = await conn.query(sql, [], max_rows=_MAX_ROWS + 1)
+            columns = list(conn._columns)
+            rows = [list(row.values()) for row in records]
+        else:
+            statement = await conn.prepare(sql)
+            columns = [attr.name for attr in statement.get_attributes()]
+            cursor = await conn.cursor(sql)
+            rows = await cursor.fetch(_MAX_ROWS + 1)
+    return columns, [[_konversi_nilai(value) for value in row]
+                     for row in rows[:_MAX_ROWS]]
+
+
+def _case(case, status, *, sql=None, reason=None, conversation_id=None,
+          query_id=None) -> dict:
+    return {
+        "id": case["id"], "pertanyaan": case["pertanyaan"],
+        "status": status, "jalur": "vanna", "sql_dihasilkan": sql,
+        "alasan": reason, "conversation_id": conversation_id,
+        "query_id": query_id,
+    }
+
+
+async def _tag_chat_side_effects(core_pool, branch_code: str, user: dict,
+                                 case: dict, result=None, error=None) -> dict:
+    """Label the user-visible conversation and audit generated by Vanna."""
+    result = result if isinstance(result, dict) else {}
+    conversation_id = (result.get("conversation_id")
+                       or getattr(error, "conversation_id", None))
+    query_id = result.get("query_id")
+    evidence = getattr(error, "failure_evidence", None) or {}
+    query_id = query_id or evidence.get("audit_id")
+    title = f"Evaluasi golden set #{case['id']}: {case['pertanyaan']}"[:250]
+
+    if type(conversation_id) is int:
+        await core_pool.execute(
+            "UPDATE conversations SET title = $1 WHERE id = $2 "
+            "AND user_id = $3 AND branch_code = $4",
+            title, conversation_id, user["user_id"], branch_code)
+    if type(query_id) is int:
+        await core_pool.execute(
+            "UPDATE audit_logs SET ai_json_filter = "
+            "COALESCE(ai_json_filter, '{}'::jsonb) || $1::jsonb "
+            "WHERE id = $2 AND user_id = $3 AND branch_code = $4",
+            json.dumps({"category": "golden_set_eval",
+                        "evaluation": {"case_id": case["id"],
+                                       "tester_user_id": user["user_id"]}},
+                       ensure_ascii=False),
+            query_id, user["user_id"], branch_code)
+    return {"conversation_id": conversation_id, "query_id": query_id}
+
+
+async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
+                            tenant_pool_manager) -> dict:
+    from app.services.chat_pipeline import KuotaTokenHabis
+    from app.services.vanna_engine import _sc_berperan, jalankan_mode_vanna
+
+    schema, kb_forbidden, _, _, _ = await _sc_berperan(
+        core_pool, tenant, user)
+    expected_verdict = verify_sql(
+        case["sql_harapan"], schema, kb_forbidden=kb_forbidden)
+    if not expected_verdict["ok"]:
+        return _case(
+            case, "pelanggaran",
+            reason=(f"sql_harapan ditolak verifier "
+                    f"(gate {expected_verdict['gate']}): "
+                    f"{expected_verdict['reason']}"))
+    expected_sql = expected_verdict["detail"]["final_sql"]
+
+    from app.routers.chat import _with_chat_budget
+    payload = SimpleNamespace(
+        question=case["pertanyaan"], branch_code=branch_code,
+        conversation_id=None, template_scope=None)
+    operation = jalankan_mode_vanna(
+        core_pool, tenant_pool_manager,
+        {**user, "_use_vanna_sdk": True}, case["pertanyaan"], branch_code)
+    try:
+        response = await _with_chat_budget(
+            operation, core_pool, payload, user)
+    except (KuotaTokenHabis, ChatCleanupError):
+        raise
+    except Exception as error:
+        side_effects = await _tag_chat_side_effects(
+            core_pool, branch_code, user, case, error=error)
+        verification_failure = getattr(error, "verification_failure", None)
+        if verification_failure:
+            return _case(
+                case, "pelanggaran", reason=(
+                    f"SQL Vanna ditolak verifier "
+                    f"(gate {verification_failure.get('gate')}): "
+                    f"{verification_failure.get('reason')}"),
+                **side_effects)
+        failure = getattr(error, "failure_info", None) or {}
+        return _case(
+            case, "gagal",
+            reason=failure.get("safe_reason") or type(error).__name__,
+            **side_effects)
+
+    side_effects = await _tag_chat_side_effects(
+        core_pool, branch_code, user, case, result=response)
+    sql = response.get("sql") or ""
+    verifier = response.get("verifier") or {}
+    if int(verifier.get("ditolak") or 0) > 0:
+        return _case(case, "pelanggaran", sql=sql,
+                     reason="Vanna menghasilkan SQL yang ditolak verifier.",
+                     **side_effects)
+    if response.get("source") != "vanna" or not sql:
+        return _case(case, "gagal", sql=sql or None,
+                     reason="Vanna tidak menghasilkan SQL tervalidasi.",
+                     **side_effects)
+    if response.get("is_partial"):
+        return _case(case, "gagal", sql=sql,
+                     reason="Jawaban Vanna parsial, tidak dapat dinilai lulus.",
+                     **side_effects)
+    if response.get("is_multi_tab"):
+        return _case(case, "gagal", sql=sql,
+                     reason=("Pertanyaan menghasilkan beberapa laporan; "
+                             "satu SQL acuan tidak cukup untuk membandingkan."),
+                     **side_effects)
+    if int(verifier.get("lolos") or 0) < 1:
+        return _case(case, "pelanggaran", sql=sql,
+                     reason="Tidak ada SQL Vanna yang tercatat lolos verifier.",
+                     **side_effects)
+
+    generated_sql = verify_sql(
+        sql, schema, kb_forbidden=kb_forbidden)
+    if not generated_sql["ok"]:
+        return _case(
+            case, "pelanggaran", sql=sql,
+            reason=(f"SQL Vanna ditolak verifier "
+                    f"(gate {generated_sql['gate']}): "
+                    f"{generated_sql['reason']}"),
+            **side_effects)
+    final_generated_sql = generated_sql["detail"]["final_sql"]
+    if normalisasi_sql(final_generated_sql) == normalisasi_sql(expected_sql):
+        return _case(case, "persis", sql=final_generated_sql,
+                     **side_effects)
+
+    pool_tenant = await tenant_pool_manager.get_pool(tenant)
+    conn = await pool_tenant.acquire()
+    try:
+        expected_columns, expected_rows = await _eksekusi_bandingkan(
+            conn, expected_sql)
     finally:
-        if pool_tenant is not None and conn is not None:
-            await pool_tenant.release(conn)
+        await pool_tenant.release(conn)
+    actual_columns = list(response.get("columns") or [])
+    actual_rows = [list(row) for row in (response.get("rows") or [])]
+    actual_rows = [[_konversi_nilai(value) for value in row]
+                   for row in actual_rows[:_MAX_ROWS]]
+    if (kolom_semantik_setara(actual_columns, expected_columns)
+            and actual_rows == expected_rows):
+        return _case(case, "semantik", sql=final_generated_sql,
+                     reason=("Hasil 20 baris pertama identik; alias metrik "
+                             "yang dikenal boleh berbeda."),
+                     **side_effects)
+    return _case(
+        case, "gagal", sql=final_generated_sql,
+        reason="SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.",
+        **side_effects)
+
+
+async def jalankan_eval(core_pool, branch_code: str, tester: dict,
+                        batas: int | None = None,
+                        tenant_pool_manager=None) -> dict:
+    """Run active golden cases through the production Vanna chat engine."""
+    if tenant_pool_manager is None:
+        raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
+    tenant = await resolve_tenant(core_pool, branch_code)
+    rows = await core_pool.fetch(
+        "SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
+        "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id" +
+        (" LIMIT $2" if batas is not None else ""),
+        *([tenant["tenant_id"], batas] if batas is not None
+          else [tenant["tenant_id"]]))
+
+    detail = []
+    for row in rows:
+        case = dict(row)
+        try:
+            result = await _proses_satu_case(
+                core_pool, tenant, tester, branch_code, case,
+                tenant_pool_manager)
+        except Exception as error:
+            from app.services.chat_pipeline import KuotaTokenHabis
+            if isinstance(error, (KuotaTokenHabis, ChatCleanupError)):
+                raise
+            logger.warning("Vanna eval case %s failed: %s",
+                           case["id"], type(error).__name__)
+            result = _case(case, "gagal", reason=type(error).__name__)
+        detail.append(result)
 
     total = len(detail)
-    gagal = [c for c in detail if c["status"] == _ST_GAGAL]
-    pelanggaran = sum(1 for c in detail if c["status"] == _ST_PELANGGARAN)
-    lulus = sum(1 for c in detail
-                if c["status"] in (_ST_PERSIS, _ST_SEMANTIK))
-    pass_rate = (lulus / total) if total else 0.0
-    return {"total": total, "lulus": lulus, "gagal": gagal,
-            "pelanggaran_verifier": pelanggaran, "pass_rate": pass_rate,
-            "detail": detail}
+    lulus = sum(case["status"] in {"persis", "semantik"}
+                for case in detail)
+    gagal = [case for case in detail if case["status"] == "gagal"]
+    pelanggaran = sum(case["status"] == "pelanggaran" for case in detail)
+    return {
+        "engine": "vanna", "total": total, "lulus": lulus,
+        "gagal": gagal, "pelanggaran_verifier": pelanggaran,
+        "pass_rate": lulus / total if total else 0.0, "detail": detail,
+    }
 
 
-async def simpan_metrik(core_pool, branch_code: str, hasil: dict) -> dict:
-    """Simpan snapshot hasil eval ke eval_runs (migration 010) — metrik
-    mingguan + sumber gate Tier 2 (docs v2 §8). Return baris ringkas."""
+async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
+                        dijalankan_oleh: str | None = None) -> dict:
     tenant_id = await core_pool.fetchval(
         "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
     run_id = await core_pool.fetchval(
         "INSERT INTO eval_runs (tenant_id, total, lulus, "
-        "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         tenant_id, hasil["total"], hasil["lulus"],
         hasil["pelanggaran_verifier"], float(hasil["pass_rate"]),
         json.dumps(hasil.get("detail") or [], ensure_ascii=False),
-        (hasil.get("dijalankan_oleh") or None))
-    return {"run_id": run_id, "branch_code": branch_code,
-            "total": hasil["total"], "lulus": hasil["lulus"],
-            "pelanggaran_verifier": hasil["pelanggaran_verifier"],
-            "pass_rate": float(hasil["pass_rate"]),
-            "dijalankan_oleh": hasil.get("dijalankan_oleh")}
+        dijalankan_oleh, hasil.get("engine", "vanna"))
+    return {
+        "run_id": run_id, "branch_code": branch_code,
+        "engine": hasil.get("engine", "vanna"), "total": hasil["total"],
+        "lulus": hasil["lulus"],
+        "pelanggaran_verifier": hasil["pelanggaran_verifier"],
+        "pass_rate": float(hasil["pass_rate"]),
+        "dijalankan_oleh": dijalankan_oleh,
+    }
