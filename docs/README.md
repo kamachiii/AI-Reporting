@@ -13,6 +13,7 @@ Tidak perlu membaca semua file. Mulai dari aturan proyek, status terbaru, lalu b
 
 - [`PANDUAN-KB-TENANT.md`](PANDUAN-KB-TENANT.md): penggunaan editor KB tenant.
 - [`DUKUNGAN-MULTI-DATABASE.md`](DUKUNGAN-MULTI-DATABASE.md): catatan dukungan engine; status dan hasil tes perlu dicocokkan dengan progres/kode.
+- [`PANDUAN-AKUN-BACA-SAJA-DATABASE.md`](PANDUAN-AKUN-BACA-SAJA-DATABASE.md): panduan DBA/admin menyiapkan akun baca-saja dan mendaftarkan sumber tenant.
 - [`ANALISIS-DOMAIN-ROLE-DEALER.md`](ANALISIS-DOMAIN-ROLE-DEALER.md): konteks domain; bukan aturan akses atau definisi bisnis yang disahkan.
 - [`DEMO-CLICKHOUSE.md`](DEMO-CLICKHOUSE.md), [`PANDUAN-PRESENTASI-OTOBITZ.md`](PANDUAN-PRESENTASI-OTOBITZ.md), [`PAKET-DEMO-VANNA.md`](PAKET-DEMO-VANNA.md), dan [`VANNA-DEMO-GUIDE.md`](VANNA-DEMO-GUIDE.md): hanya buka saat menyiapkan demo, setelah memeriksa tanggal dan prasyaratnya.
 - Dokumen `PERANCANGAN-*` dan `POC-VANNA-*` yang masih di root dapat dirujuk kode atau demo; isinya sejarah desain/eksperimen, bukan kontrak runtime. Cocokkan dengan kode aktif.

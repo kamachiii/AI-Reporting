@@ -21,7 +21,8 @@ export function databaseForm(editing) {
     db_username: editing?.db_username || '', db_password: '', db_engine: engine.id,
     schemas: decode(editing?.db_schemas, [engine.schema].filter(Boolean)).join(', '),
     tls_mode: options.tls_mode || (editing ? 'legacy' : 'verify'),
-    ca_file: options.ca_file || '', server_hostname: options.server_hostname || '',
+    ca_file: engine.id !== 'sqlserver' && options.tls_mode === 'verify' ? options.ca_file || '' : '',
+    server_hostname: engine.id === 'sqlserver' && options.tls_mode === 'verify' ? options.server_hostname || '' : '',
   };
 }
 
@@ -37,6 +38,8 @@ export function changeDatabaseEngine(form, next) {
 export function changeDatabaseTls(form, mode) {
   const automatic = form.db_engine === 'clickhouse' && [8123, 8443].includes(Number(form.db_port));
   return { ...form, tls_mode: mode,
+    ca_file: mode === 'verify' ? form.ca_file : '',
+    server_hostname: mode === 'verify' ? form.server_hostname : '',
     db_port: automatic ? String(mode === 'disable' ? 8123 : 8443) : form.db_port };
 }
 
@@ -47,7 +50,9 @@ export function databasePayload(form, id) {
     db_schemas: schemas.split(',').map(s => s.trim()).filter(Boolean).length
       ? schemas.split(',').map(s => s.trim()).filter(Boolean) : [engine.schema || base.db_name],
     ...(tls_mode === 'legacy' ? {} : { connection_options: {
-      tls_mode, ca_file: ca_file || null, server_hostname: server_hostname || null,
+      tls_mode,
+      ca_file: tls_mode === 'verify' && base.db_engine !== 'sqlserver' ? ca_file || null : null,
+      server_hostname: tls_mode === 'verify' && base.db_engine === 'sqlserver' ? server_hostname || null : null,
     } }),
   };
 }

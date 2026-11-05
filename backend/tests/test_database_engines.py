@@ -16,6 +16,17 @@ def test_unknown_engine_and_arbitrary_connection_options_rejected():
     for data in [{'db_engine':'oracle'},{'db_engine':'sqlserver','connection_options':{'odbc_connect':'injected'}}]:
         with pytest.raises(ValueError):SourceConfig(**data)
 
+def test_admin_connection_options_reject_ca_and_hostname_outside_verify_mode():
+    from app.services.database_source import ConnectionOptions,validate_connection_options
+    with pytest.raises(ValueError,match='mode Verifikasi'):
+        validate_connection_options('postgresql',ConnectionOptions(tls_mode='require',ca_file='/srv/ca.pem'))
+    with pytest.raises(ValueError,match='SQL Server'):
+        validate_connection_options('sqlserver',ConnectionOptions(ca_file='/srv/ca.pem'))
+    with pytest.raises(ValueError,match='hostname'):
+        validate_connection_options('postgresql',ConnectionOptions(server_hostname='db.internal'))
+    validate_connection_options('postgresql',ConnectionOptions())
+    validate_connection_options('sqlserver',ConnectionOptions(server_hostname='db.internal'))
+
 def test_fingerprint_changes_with_credentials_and_source_without_exposing_secrets():
     row={'id':1,'db_name':'dealer','db_password':'encrypted-secret','source_revision':1}
     first=source_fingerprint(row)

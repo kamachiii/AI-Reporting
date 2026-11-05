@@ -237,7 +237,7 @@ class ClickHousePool(AdapterPool):
             host=self.row['db_host'], port=self.config.db_port,
             username=self.row['db_username'], password=self.password,
             database=self.config.db_name, secure=options.tls_mode != 'disable',
-            verify=options.tls_mode == 'verify', ca_cert=options.ca_file,
+            verify=options.tls_mode == 'verify', ca_cert=options.ca_file if options.tls_mode == 'verify' else None,
             connect_timeout=5, send_receive_timeout=35,
             autogenerate_session_id=False, connector_limit=2,
         )

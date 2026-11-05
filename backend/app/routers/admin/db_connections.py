@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 import asyncpg
 import logging
 import json
-from app.services.database_source import SourceConfig, engine_catalog
+from app.services.database_source import SourceConfig, engine_catalog, validate_connection_options
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, encrypt_credential
@@ -87,6 +87,10 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama database wajib diisi")
     try:
+        validate_connection_options(payload.db_engine,payload.connection_options)
+    except ValueError as error:
+        raise HTTPException(status_code=422,detail=str(error))
+    try:
         pool = await get_core_pool()
         encrypted = encrypt_credential(payload.db_password)
         new_id = await pool.fetchval("""
@@ -117,6 +121,12 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
                 if not existing:raise HTTPException(status_code=404,detail="Database tidak ditemukan")
                 previous=dict(existing)
                 source=merge_connection_source(payload,previous)
+                options_changed='connection_options' in payload.model_fields_set or source.db_engine!=previous.get('db_engine','postgresql')
+                if options_changed:
+                    try:
+                        validate_connection_options(source.db_engine,source.connection_options)
+                    except ValueError as error:
+                        raise HTTPException(status_code=422,detail=str(error))
                 encrypted=encrypt_credential(payload.db_password) if payload.db_password.strip() else previous.get('db_password')
                 changed=any(getattr(payload,k)!=previous.get(k) for k in ('db_host','db_name','db_username')) or bool(payload.db_password.strip())
                 changed=changed or any(source.model_dump().get(k)!=SourceConfig(**previous).model_dump().get(k) for k in ('db_engine','db_port','db_schemas','connection_options'))

@@ -24,6 +24,17 @@ class ConnectionOptions(BaseModel):
     ca_file: str | None=None
     server_hostname: str | None=None
 
+def validate_connection_options(db_engine,options):
+    if db_engine=='sqlserver' and options.ca_file:
+        raise ValueError('SQL Server memakai trust store sistem operasi; ca_file tidak didukung')
+    if db_engine in {'postgresql','mysql','mariadb','clickhouse'} and options.server_hostname:
+        raise ValueError(f'{ENGINES[db_engine]["name"]} memverifikasi hostname dari Host; server_hostname tidak didukung')
+    if options.tls_mode!='verify' and options.ca_file:
+        raise ValueError('Berkas CA hanya dapat diatur pada mode Verifikasi sertifikat')
+    if options.tls_mode!='verify' and options.server_hostname:
+        raise ValueError('Nama server pada sertifikat hanya dapat diatur pada mode Verifikasi sertifikat')
+
+
 class SourceConfig(BaseModel):
     model_config=ConfigDict(extra='ignore')
     db_engine: Literal['postgresql','mysql','mariadb','sqlserver','clickhouse']='postgresql'

@@ -36,6 +36,26 @@ test('ClickHouse uses HTTP/TLS ports, preserves custom ports and selected databa
   assert.deepEqual(databasePayload(form).db_schemas,['fixture']);
 });
 
+test('CA options are cleared and omitted from payload when certificate verification is disabled', () => {
+  const verified={...changeDatabaseEngine(databaseForm(),'postgresql'),ca_file:'/etc/dms/private-ca.pem',server_hostname:'db.internal'};
+  for(const tls_mode of ['require','disable']){
+    const changed=changeDatabaseTls(verified,tls_mode);
+    assert.equal(changed.ca_file,'');
+    assert.equal(changed.server_hostname,'');
+    assert.deepEqual(databasePayload(changed).connection_options,{tls_mode,ca_file:null,server_hostname:null});
+  }
+});
+
+test('CA and certificate hostname are only restored for supported verified engines', () => {
+  const postgres=databaseForm({db_engine:'postgresql',connection_options:{tls_mode:'verify',ca_file:'/etc/dms/ca.pem',server_hostname:'ignored'}});
+  assert.equal(postgres.ca_file,'/etc/dms/ca.pem');
+  assert.equal(postgres.server_hostname,'');
+  const sqlserver=databaseForm({db_engine:'sqlserver',connection_options:{tls_mode:'verify',ca_file:'/etc/dms/ca.pem',server_hostname:'db.internal'}});
+  assert.equal(sqlserver.ca_file,'');
+  assert.equal(sqlserver.server_hostname,'db.internal');
+  assert.deepEqual(databasePayload(sqlserver).connection_options,{tls_mode:'verify',ca_file:null,server_hostname:'db.internal'});
+});
+
 test('connection step checks identity and endpoint without requiring credentials early', () => {
   const blank=databaseForm();
   const errors=databaseFormErrors(blank,{step:0});
