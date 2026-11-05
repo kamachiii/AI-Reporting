@@ -1,0 +1,22 @@
+# Indeks dokumentasi
+
+Tidak perlu membaca semua file. Mulai dari aturan proyek, status terbaru, lalu buka hanya referensi yang cocok dengan tugas.
+
+## Acuan aktif
+
+- [`../AGENTS.md`](../AGENTS.md): urutan sumber kebenaran dan batas keselamatan.
+- [`PROGRES-IMPLEMENTASI.md`](PROGRES-IMPLEMENTASI.md): keputusan, hasil uji, dan pekerjaan. Baca bagian terbaru atau bagian yang relevan, bukan seluruh riwayat.
+- [`KB-GLOBAL-DAN-TENANT.md`](KB-GLOBAL-DAN-TENANT.md): pemisahan KB global dan KB tenant.
+- [`PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md`](PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md): definisi bisnis yang masih perlu pengesahan.
+
+## Referensi sesuai topik
+
+- [`PANDUAN-KB-TENANT.md`](PANDUAN-KB-TENANT.md): penggunaan editor KB tenant.
+- [`DUKUNGAN-MULTI-DATABASE.md`](DUKUNGAN-MULTI-DATABASE.md): catatan dukungan engine; status dan hasil tes perlu dicocokkan dengan progres/kode.
+- [`ANALISIS-DOMAIN-ROLE-DEALER.md`](ANALISIS-DOMAIN-ROLE-DEALER.md): konteks domain; bukan aturan akses atau definisi bisnis yang disahkan.
+- [`DEMO-CLICKHOUSE.md`](DEMO-CLICKHOUSE.md), [`PANDUAN-PRESENTASI-OTOBITZ.md`](PANDUAN-PRESENTASI-OTOBITZ.md), [`PAKET-DEMO-VANNA.md`](PAKET-DEMO-VANNA.md), dan [`VANNA-DEMO-GUIDE.md`](VANNA-DEMO-GUIDE.md): hanya buka saat menyiapkan demo, setelah memeriksa tanggal dan prasyaratnya.
+- Dokumen `PERANCANGAN-*` dan `POC-VANNA-*` yang masih di root dapat dirujuk kode atau demo; isinya sejarah desain/eksperimen, bukan kontrak runtime. Cocokkan dengan kode aktif.
+
+## Arsip
+
+[`archive/`](archive/) berisi matriks, laporan bertanggal, rencana fase lama, serta handbook dan panduan demo yang sudah tidak menjadi acuan aktif. Buka hanya jika membutuhkan bukti atau konteks historis. Beberapa dokumen arsip lokal sengaja diabaikan Git, sesuai aturan di `.gitignore`.

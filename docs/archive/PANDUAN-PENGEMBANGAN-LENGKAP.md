@@ -2,7 +2,9 @@
 ## DMS AI Platform — Multi-Tenant Conversational Database Reporting
 
 > **Untuk Programmer & AI Agent yang Melanjutkan Proyek Ini:**
-> Dokumen ini adalah panduan teknis komprehensif untuk memahami, memelihara, dan mengembangkan **DMS AI Platform**. Baca dokumen ini bersama dengan [PROGRES-IMPLEMENTASI.md](file:///d:/Kerja%20PKL/ai-report-database-mandiri/docs/PROGRES-IMPLEMENTASI.md) dan [PERANCANGAN-PIPELINE-AI-v2.md](file:///d:/Kerja%20PKL/ai-report-database-mandiri/docs/PERANCANGAN-PIPELINE-AI-v2.md).
+> Dokumen ini merangkum desain dan implementasi historis. Baca bersama [PROGRES-IMPLEMENTASI.md](../PROGRES-IMPLEMENTASI.md) dan [PERANCANGAN-PIPELINE-AI-v2.md](../PERANCANGAN-PIPELINE-AI-v2.md), tetapi cocokkan status runtime dengan branch aktif.
+>
+> **Catatan branch (2026-11-04):** platform chat saat ini menggunakan Vanna. Tier 1/Tier 2 dan SQL Memory replay otomatis yang dijelaskan di bawah bukan jalur aktif chat. Pernyataan lama tentang data residency, keamanan, dan kesiapan deployment bukan jaminan konfigurasi saat ini. Untuk acuan aktif, baca `AGENTS.md`, `docs/PROGRES-IMPLEMENTASI.md`, serta `backend/app/routers/chat.py` dan `backend/app/services/vanna_engine.py`.
 
 ---
 
@@ -77,10 +79,9 @@ ai-report-database-mandiri/
 │   │   │   ├── auth.py               # Login & refresh token JWT
 │   │   │   ├── chat.py               # Endpoint utama chat query, feedback, & history
 │   │   │   └── admin/
-│   │   │       ├── companies.py      # CRUD perusahaan induk
-│   │   │       ├── branches.py       # CRUD cabang / dealer
-│   │   │       ├── connections.py   # Registry database tenant
-│   │   │       ├── tenants.py        # Relasi cabang <-> database & toggle Tier 2
+│   │   │       ├── companies.py      # CRUD perusahaan dan cabang
+│   │   │       ├── db_connections.py # Registry database bersama
+│   │   │       ├── tenants.py        # Relasi cabang <-> database
 │   │   │       ├── ai_configs.py     # Konfigurasi LLM provider (OpenAI/Anthropic/Custom)
 │   │   │       ├── users.py          # Manajemen user, role, & akses cabang
 │   │   │       ├── audit_logs.py     # Riwayat query AI, durasi, & sorting server-side
@@ -97,7 +98,7 @@ ai-report-database-mandiri/
 │   │   │   ├── presenter.py          # Ringkasan bahasa natural + NUMBER CHECK anti-halusinasi
 │   │   │   ├── knowledge_base.py     # Penggabungan KB, skema efektif, & Virtual FK
 │   │   │   ├── tenant_pool.py        # Single interface koneksi ke DB tenant
-│   │   │   ├── eval_runner.py        # Benchmark golden set & gate aktivasi Tier 2
+│   │   │   ├── eval_runner.py        # Golden set yang dijalankan lewat Vanna
 │   │   │   └── vanna_sync.py         # Snapshot sync dari Vanna API lama
 │   │   └── main.py                   # Entrypoint FastAPI, CORS middleware, lifespan
 │   ├── sql/
@@ -280,15 +281,18 @@ Salah satu kelemahan terbesar LLM adalah **halusinasi angka** saat meringkas dat
 | `GET` | `/chat/history` | `require_user_role` | Riwayat percakapan pengguna |
 | `GET` | `/admin/companies` | `require_admin_role` | Daftar perusahaan induk |
 | `GET` | `/admin/branches` | `require_admin_role` | Daftar seluruh cabang / dealer |
-| `GET` | `/admin/connections` | `require_admin_role` | Registry koneksi database tenant |
-| `POST` | `/admin/tenants/{branch}/tier2` | `require_admin_role` | Toggle aktivasi Tier 2 (dengan security gate) |
-| `POST` | `/admin/tenants/{branch}/refresh-schema`| `require_admin_role` | Introspeksi skema database cabang |
+| `GET` | `/admin/db-connections` | `require_admin_role` | Registry database bersama |
+| `PUT` | `/admin/companies/{code}` | `require_admin_role` | Ubah perusahaan; status aktif menjadi gerbang akses cabang tanpa mengubah status cabang |
+| `PUT` | `/admin/branches/{code}/status` | `require_admin_role` | Jeda atau aktifkan status cabang secara mandiri |
+| `PUT` | `/admin/db-connections/{conn_id}/status` | `require_admin_role` | Jeda atau aktifkan penggunaan registry tanpa menghapus pemetaan |
+| `PUT` | `/admin/tenants/{branch}/status` | `require_admin_role` | Jeda atau aktifkan pemetaan; aktivasi mensyaratkan perusahaan, cabang, dan registry aktif |
+| `POST` | `/admin/tenants/{branch}/refresh-schema` | `require_admin_role` | Introspeksi skema database cabang |
 | `GET` | `/admin/ai-configs` | `require_admin_role` | Daftar konfigurasi provider model AI |
 | `GET` | `/admin/users` | `require_admin_role` | Manajemen pengguna & izin cabang |
 | `GET` | `/admin/audit-logs` | `require_admin_role` | Log aktivitas AI (server-side sort & filter) |
 | `GET` | `/admin/global-kb/items` | `require_admin_role` | Daftar item Global Knowledge Base |
 | `POST` | `/admin/global-kb/items` | `require_admin_role` | Menambah aturan/contoh baru ke Global KB |
-| `POST` | `/admin/tenants/{branch}/eval-run` | `require_admin_role` | Menjalankan benchmark eval Golden-Set |
+| `POST` | `/admin/tenants/{branch}/eval-run?tester_user_id=...` | `require_admin_role` | Menjalankan golden set lewat Vanna sebagai pengguna cabang |
 | `GET` | `/admin/tenants/{branch}/eval-runs` | `require_admin_role` | Riwayat metrik evaluasi per cabang |
 
 ---

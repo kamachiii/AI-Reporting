@@ -521,7 +521,7 @@ erDiagram
 > seperti `/v1//models`. Pastikan base_url sudah memuat prefix versi yang benar
 > (mis. `https://api.b.ai/v1`) — host root tanpa `/v1` tetap akan ditolak gateway.
 
-> 📖 **Panduan Lengkap Pengembang**: Baca [docs/PANDUAN-PENGEMBANGAN-LENGKAP.md](docs/PANDUAN-PENGEMBANGAN-LENGKAP.md) untuk rincian arsitektur Unified Vanna AI, pgvector, dan panduan konfigurasi sistem.
+> 📚 **Dokumentasi**: Mulai dari [indeks docs](docs/README.md). [Handbook historis](docs/archive/PANDUAN-PENGEMBANGAN-LENGKAP.md) memuat desain lama dan bukan acuan runtime aktif.
 > Dokumentasi OpenAPI interaktif tersedia di **http://localhost:8000/docs** (Swagger UI).
 
 ---

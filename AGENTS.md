@@ -1,6 +1,6 @@
 # AGENTS.md — Panduan DMS AI Platform
 
-> Diperbarui 2026-10-13 untuk Vanna pada `master` dan `feat/vanna-poc`.
+> Diperbarui 2026-11-04 untuk Vanna dan pengelolaan arsip docs.
 > Pengguna memilih Vanna sebagai implementasi utama pada master. Panduan ini
 > mengikuti kode Vanna aktif; periksa kode sebelum memakai acuan custom engine lama.
 > Jangan mengklaim selesai, semua pertanyaan benar, atau siap production tanpa bukti.
@@ -13,14 +13,26 @@
    `backend/app/services/vanna_context.py`, `backend/poc_vanna/02d_generate_withkb_verifier.py`.
 3. `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB;
    `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis belum disahkan.
-4. Handbook/README/desain dua-tier berguna sebagai referensi sejarah. Cocokkan
-   pernyataan arsitektur dengan branch dan kode sebelum mengikuti contoh lama.
+4. `docs/README.md` adalah indeks. Handbook/desain dua-tier dan `docs/archive/`
+   berguna sebagai referensi sejarah, bukan acuan runtime. Cocokkan setiap klaim
+   dengan branch dan kode aktif sebelum mengikuti contoh lama. Jangan membaca
+   seluruh docs atau arsip; buka hanya file yang relevan dengan tugas.
 
 ## 2. Arsitektur aktif pada branch ini
 
 - FastAPI + asyncpg/PostgreSQL, React/Vite. Frontend existing pada 5173,
   backend `app.main:app` pada 8000. Chat platform menggunakan Agent Vanna resmi,
   `run_sql`, tool KB existing, percakapan/klarifikasi dan penjelasan hasil.
+- `/chat/query` dan `/chat/query-stream` selalu merutekan ke Vanna; nilai mode
+  lama dari body request atau kolom tenant tidak memilih engine. Jangan
+  menghidupkan kembali fallback Tier 1/Tier 2 atau selector admin.
+- Admin golden-set evaluation sekarang menjalankan Vanna, bukan pipeline Tier 1/Tier 2.
+  Run harus memakai ID pengguna aktif yang berhak ke cabang; percakapan dan audit
+  penguji diberi label evaluasi, dan run lama tanpa metadata engine dianggap legacy.
+- Implementasi Tier 1/Tier 2 dan beberapa helper masih ada di `chat_pipeline.py`
+  serta modul terkait. Jangan menghapus `chat_pipeline.py` utuh karena Vanna masih
+  memakai helper bersama; audit pemakai dan tes sebelum menghapus potongan legacy.
+  Jangan mengubah data tenant massal.
 - SDK platform memuat implementasi bersama dari `poc_vanna`; folder itu masih
   berisi modul yang digunakan platform. Jangan menghapusnya karena namanya POC.
   Demo mandiri 9000 adalah jalur eksperimen opsional.

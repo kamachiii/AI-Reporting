@@ -156,7 +156,7 @@ Audit penutupan 12 Oktober 2026 setelah status demo diserahkan:
 | 2. Verifikasi fase tanpa memperluas refactor | Perubahan aplikasi telah diuji; tidak ada perubahan aplikasi setelah suite final; temuan tambahan dicatat |
 | 3. Paket chat → rincian → klarifikasi/lanjutan → refresh/riwayat → ekspor | Audit12280/12281 dan12389–12392, query sumber, workbook dan screenshot. Data lulus untuk paket ini; narasi yang belum lulus disebut eksplisit |
 | 4. Pemeriksaan final, server terbaru, urutan/bukti/masalah tersisa | 1920/90passed,compile/lint/build0, runtime8000/5173 aktif; dokumen ini berisi urutan dan batas bukti |
-| 5. Rencana SQL rejection/notifier dari prompt berikut, sebagai fase terpisah | Prompt diterima 12 Oktober; rencana di RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md, implementasi dan bukti di PROGRES §3cx |
+| 5. Rencana SQL rejection/notifier dari prompt berikut, sebagai fase terpisah | Prompt diterima 12 Oktober; rencana di `docs/archive/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md`, implementasi dan bukti di PROGRES §3cx |
 
 Pemeriksaan lanjutan menemukan0berkasPython aplikasi/poc_vanna/tests yang lebih
 baru dari akhir log backend14:34:14+07, dan0berkasJS/JSX/TS/TSXsrc/tests yang
@@ -166,7 +166,7 @@ klaim hash baseline pengujian tersimpan. Bukti data dicek ulang dari artefak:
 tahun2024, missing_detail=zero dan result_selection=different_only.
 
 Prompt poin5 diterima12Oktober2026 dan dicatat pada
-`docs/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md`, implementasi dilaporkan di PROGRES3cx.
+`docs/archive/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md`, implementasi dilaporkan di PROGRES3cx.
 Penutupan paket
 demo tidak menyatakan narasi sempurna, seluruh matriks atau goal luas selesai.
 Tidak menetapkan penerima/channel notifier, memperluas izin, mengaktifkan

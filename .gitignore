@@ -67,17 +67,17 @@ frontend/.playwright-cli/
 /backend/knowledge/otobitz-lcl01-20261019.json
 /backend/scripts/*otobitz*.py
 /scripts/Prepare-Otobitz-ReadOnly.sql
-/docs/DIAGNOSIS-LATENSI-OTOBITZ-2026-10-19.md
-/docs/LAPORAN-DIAGNOSIS-AGENT-2026-10-15.md
-/docs/LAPORAN-UJI-FUNGSI-2026-10-15.md
+/docs/archive/DIAGNOSIS-LATENSI-OTOBITZ-2026-10-19.md
+/docs/archive/LAPORAN-DIAGNOSIS-AGENT-2026-10-15.md
+/docs/archive/LAPORAN-UJI-FUNGSI-2026-10-15.md
 /docs/OTOBITZ-BUKTI-DEFINISI-2026-10-19.md
 /docs/OTOBITZ-KB-AKTIF.md
 /docs/PANDUAN-PRESENTASI-OTOBITZ.md
 /docs/PANDUAN-KB-TENANT.md
 /docs/DEMO-CLICKHOUSE.md
 /docs/DUKUNGAN-MULTI-DATABASE.md
-/docs/MATRIKS-KETEPATAN-LIMA-ENGINE.md
-/docs/RENCANA-PENINGKATAN-VANNA-2026-10-19.md
+/docs/archive/MATRIKS-KETEPATAN-LIMA-ENGINE.md
+/docs/archive/RENCANA-PENINGKATAN-VANNA-2026-10-19.md
 /backend/tests/test_otobitz_curated_kb.py
 /backend/tests/test_accuracy_ai_runner.py
 

@@ -2,26 +2,26 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-10-09 (§3cm: konteks native, penanganan ambiguitas dan KB diterapkan; resolver CTE/alias, cohort ranking dan wildcard tabel fisik diperbaiki dengan regresi. Lihat hasil tes dan E2E terbaru di bawah. Tidak ada commit; master dan production tidak diubah).
+> Terakhir diperbarui: 2026-11-05 (§3do: mode akses tabel role, dukungan skema sumber besar, dan batas verifikasi).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
-Pada branch `feat/vanna-poc`, baca AGENTS.md terbaru dan §3ci–3cj terlebih dahulu.
-Arsitektur dua-tier/SQL Memory di bagian awal berikut adalah sejarah custom
-engine; chat Vanna aktif memakai Agent SDK resmi dan SQL Memory otomatis nonaktif.
+Pada branch `master`, chat platform dan evaluasi golden-set memakai Vanna.
+Desain dua-tier dan SQL Memory replay pada catatan fase lama adalah sejarah,
+bukan routing aktif. SQL Memory replay otomatis nonaktif.
 
-1. Baca `docs/PERANCANGAN-PIPELINE-AI-v2.md` — desain final yang disetujui owner (dua tier:
-   Tier 1 constrained composer + Tier 2 verified text2sql, verifier 6 gerbang, SQL Memory,
-   taxonomy kegagalan, rollout order). Dokumen v1 (`PERANCANGAN-PIPELINE-AI.md`) masih berisi
-   acuan bentuk Knowledge Base (§3), model deployment, dan skalabilitas dasar.
-2. Baca `Readme.md` untuk arsitektur umum, setup, dan ERD.
-3. Keputusan owner yang mengikat (dari diskusi 2026-08-31):
-   - Desain v2 disetujui sebagai dasar eksekusi, bertahap, wajib verifikasi tiap fase.
-   - Default TANPA antrean persetujuan admin untuk SQL baru (mode `auto`, §7 v2) —
-     keamanan dari verifier, bukan persetujuan manusia.
-   - UI chat role `user` sudah ada (mock) — dibangun lebih dulu atas permintaan owner.
+1. Baca `AGENTS.md` untuk urutan sumber kebenaran dan batas keselamatan.
+2. Cocokkan perilaku runtime dengan kode aktif, terutama `backend/app/routers/chat.py`,
+   `backend/app/services/vanna_engine.py`, serta router admin yang terkait.
+4. Baca bagian progres yang relevan: §3dh untuk status akses perusahaan/cabang,
+   registry dan pemetaan; §3do untuk mode izin tabel dan skema sumber besar;
+   §3db untuk evaluasi golden-set melalui Vanna.
+4. Baca `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB dan
+   `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis yang belum disahkan.
+5. Bagian §1–§3 lama, handbook dan desain pipeline dua-tier adalah riwayat.
+   Gunakan sebagai konteks, bukan sebagai status implementasi atau instruksi runtime.
 
-## 1. Urutan kerja yang disepakati (dari v2 §10)
+## 1. Urutan kerja historis (desain v2 lama)
 
 ```
 F2.0  Knowledge base                 ← SELESAI (lihat §3)
@@ -40,7 +40,7 @@ F5    Mode laporan + export + PII Masking
 F6    Hardening (Statistik DB, Redis rate limit, cache, metrik)
 ```
 
-## 2. Status fase
+## 2. Status fase historis
 
 | Fase | Status | Commit | Catatan |
 |---|---|---|---|
@@ -53,7 +53,7 @@ F6    Hardening (Statistik DB, Redis rate limit, cache, metrik)
 | **F4 UI chat nyata + skema efektif** | selesai | `6961f3a` | UI chat -> POST /chat/query (badge keyakinan, Lihat SQL, Jawaban benar/salah); KB `tabel_diizinkan`+`kolom_dikecualikan` -> skema efektif per tenant (DB 2.387 tabel terkelola); prompt planner dipadatkan 37.648->9.109 chars (lolos TPM); live: Groq/GLM tier1 B + replay memory A |
 | **F2.5 Presenter + Number Check** | selesai | `653ea0c` | `presenter.py`: ringkasan maks 2 kalimat + saran lanjutan; NUMBER CHECK id-ID (ribuan titik/desimal koma/persen) — angka karangan ditolak, 1x retry, fallback template; migration 007 (sql_memory.ringkasan+saran); replay pakai cache = 0 LLM, self-heal bila kosong; UI: paragraf ringkasan + chip saran; 385 test |
 | **F2.6 Tier 2 Verified Text2SQL** | selesai | `238ad2d` | Generator 1-panggilan router tier1/tier2 + self-repair maks 2x (feedback verifier); flag `chat_tier2` per tenant (default OFF, toggle admin UI); tier2 = source tier2/Level C/attempts; replay tier2 dgn literal tanggal = MISS; fallback tier1 otomatis; 410 test |
-| **F2.7 Eval Harness Golden-Set** | selesai | `2df6c41` | eval_cases (009) + eval_runs (010); jalankan_eval (persis/semantik/pelanggaran), status_gate pass>=95% & 0 pelanggaran; toggle Tier 2 kini wajib lolos gate; admin CRUD eval-cases + eval-run + riwayat; 458 test |
+| **Golden-set eval (aktif)** | Vanna | — | CRUD kasus tetap; run memakai Vanna sebagai pengguna aktif yang ditugaskan ke cabang; hasil exact/semantic/verifier; run lama dibedakan sebagai legacy. Detail dan batas evaluasi: §3db |
 | **F3' Few-Shot & KB Global** | selesai | (lihat git log) | KB Global dari Vanna API (~2.407 docs) di-sync ke `global_knowledge_base` (migration 011); `muat_kb_gabungan` (global + per-tenant merge, tenant menang jika konflik); `fewshot_provider` (injeksi approved sql_memory + global examples ke prompt LLM); admin endpoints CRUD/sync global KB; 483 test |
 | **F3.1 Quick Hardening Fondasi** | selesai | (lihat git log) | Strict Operator Normalization (anti-collision komparasi); Schema-Aware Few-Shot Filter (anti-halusinasi tabel asing); Cross-Tenant Isolation Test Suite; Penegakan token quota harian (HTTP 429) + Request Decision Trace di audit; 493 test |
 | **F3.2 Global KB SSOT & Full CRUD** | selesai | (lihat git log) | Snapshot final Vanna (2.407 items tersimpan permanen); Backend CRUD lengkap (`POST /admin/global-kb/items` [extra=forbid], `PUT /items/{id}`, `GET /items/{id}`, `DELETE /items/{id}`); Frontend Admin Modal `GlobalKnowledgeBaseModal.jsx` (List, Search, Filter Kind, Pagination, Tambah, Edit, Hapus, Sync); 498 test |
@@ -288,18 +288,12 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
   'N percobaan' di chat.
 - BELUM: eval harness golden-set (gate aktivasi otomatis), metrik mingguan, kuota token.
 
-## 3g. Detail F2.7 Eval Harness (2026-09-02)
+## 3g. Detail F2.7 Eval Harness (2026-09-02, riwayat runner legacy; diganti §3db)
 
 - Golden set per tenant: tabel `eval_cases` (pertanyaan + sql_harapan; sql_harapan wajib
   lolos verify_sql saat dibuat/diedit — golden set salah tidak boleh masuk).
-- `POST /admin/tenants/{b}/eval-run`: jalankan_eval memanggil pipeline internal per case
-  (tanpa presenter), bandingkan SQL final vs harapan: `persis` (normalisasi: lowercase,
-  spasi, kutip-ganda, LIMIT implisit) atau `semantik` (eksekusi keduanya, bandingkan hasil
-  maks 20 baris, params dipakai utk SQL pipeline). Pelanggaran verifier dihitung terpisah.
-- Snapshot ke `eval_runs`; `GET eval-runs?limit=5` riwayat.
-- GATE: `status_gate` — Tier 2 hanya boleh diaktifkan bila run terakhir pass_rate>=95%
-  & 0 pelanggaran; toggle menolak 400 + pesan alasan (belum pernah run -> 'jalankan eval
-  dulu'). Ini melaksanakan janji v2 §8 secara mekanis.
+- Saat fase awal, endpoint menjalankan pipeline custom lama dan hasilnya dipakai sebagai gate Tier 2. Implementasi itu tidak lagi aktif; lihat §3db.
+- Skema `eval_cases` dan `eval_runs` serta snapshot historis tetap dipertahankan.
 - Alat regresi: eval TIDAK mengubah state (memory tidak di-stale saat eval).
 - Sisa roadmap desain v2: hanya F5 (laporan+export PDF) & F6 (hardening: kuota token,
   Redis rate limit, cache skema, metrik mingguan) — keduanya peningkatan, bukan fondasi.
@@ -796,7 +790,7 @@ memory pending->approved); F2.5 presenter LLM #2 + number check; Tier 2 + eval h
      - Sub-tab switcher: *"Analitik & Kuota Cabang"* (Visualisasi Area Chart Recharts 7 hari + Tabel Kuota Cabang dengan progress bar dinamis) vs *"Log Aktivitas Kueri"* (Tabel detail audit logs).
      - Modal Ubah Kuota Cabang dengan preset 1-klik (`25.000`, `50.000`, `100.000`, `250.000`) dan pembaruan real-time ke database.
      - Kepatuhan lint React 19 mutlak (0 error, 0 warning pada file baru/modifikasi).
-  3. **Dokumen Panduan Sidang PKL (`docs/PANDUAN-DEMO-SIDANG-PKL.md`)**:
+  3. **Dokumen Panduan Sidang PKL (`docs/archive/PANDUAN-DEMO-SIDANG-PKL.md`)**:
      - Matriks perbandingan teknis DMS AI vs Solusi Kompetitor (18.840 token vs ~500-1500 token, deterministik vs halusinasi angka).
      - 7 Skenario demonstrasi langsung langkah-demi-langkah (Penjualan kuartal, Ekspor Excel ber-chart native, Multi-Table 3S Fan-Out, Interactive Clarification, SQL Memory Replay, Uji Verifier Keamanan, dan Panel Admin).
      - Panduan antisipasi tanya-jawab dosen penguji / pembimbing PKL.
@@ -4268,7 +4262,7 @@ dijalankan pada fase ini.
 Fase ini melanjutkan working tree `feat/vanna-poc`, HEAD `37709b5`.
 Perubahan sebelumnya dipertahankan. Tidak membuat commit, mengubah master,
 atau mengakses TST_02/production. Matriks ditentukan sebelum implementasi
-di `docs/MATRIKS-KETEPATAN-VANNA.md`: 30 skenario, delapan rangkaian percakapan.
+di `docs/archive/MATRIKS-KETEPATAN-VANNA.md`: 30 skenario, delapan rangkaian percakapan.
 Kecepatan bukan syarat kelulusan. Data setiap kelompok dibandingkan dengan
 query sumber READ ONLY melalui tenant_pool TST_01 lokal.
 
@@ -5066,7 +5060,7 @@ tidak mengklaim seluruh pertanyaan atau readinessproduction sudah lulus.
 - Owner memilih menunda perubahan izin KB/role. Perilaku allowlist SDK lama
   tetap berlaku. View cache TST_03 yang belum aktif tidak ditambahkan.
 - Matriks30skenario pertenant, termasuk8rangkaian percakapan, ditetapkan di
-  MATRIKS-KB-PASCA-PEMISAHAN.md. Acuan dihitung ulang per database, tidak memakai
+  docs/archive/MATRIKS-KB-PASCA-PEMISAHAN.md. Acuan dihitung ulang per database, tidak memakai
   angka TST_01 untuk tenant lain. Setiap kelompok/baris dibandingkan.
 - Acuan model/warna mengagregasikan master kendaraan per VIN agar pemetaan
   ganda tidak menggandakan fakta. Pemetaan bertentangan tetap tidak diketahui.
@@ -5420,7 +5414,7 @@ akses role berbeda dari pengetahuan bisnis dan tetap tidak diubah.
 ### Eksplorasi baru dan hasil
 
 Matriks baru ditetapkan sebelum perubahan aplikasi di
-`docs/MATRIKS-EKSPLORASI-VANNA.md`. Ada 18 skenario dan 28 pertanyaan setiap
+`docs/archive/MATRIKS-EKSPLORASI-VANNA.md`. Ada 18 skenario dan 28 pertanyaan setiap
 tenant, total **84 respons** dalam **satu putaran diagnostik**. Kasus meliputi
 ranking per bulan, kuartal/semester, perbandingan Q1 dua tahun, AVG per model
 pada Q2, bahasa 15 ribu/20K, negasi per WO, selisih jasa per faktur, perubahan
@@ -7337,7 +7331,7 @@ aturan umum, bukan transaksi TST_01. Bukti:
 ## 3cx. Penolakan SQL, identitas kegagalan dan cleanup (2026-10-12)
 
 Prompt lanjutan diterima setelah paket demo diserahkan. Rencana terpisah ada
-di docs/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md. Branch feat/vanna-poc/HEAD9c3f2dc,
+di docs/archive/RENCANA-PENOLAKAN-SQL-DAN-NOTIFIER.md. Branch feat/vanna-poc/HEAD9c3f2dc,
 perubahan sebelumnya dipertahankan. Tanpa commit/master/production, tanpa
 perubahan izin/kredensial/struktur/data tenant. Pemeriksa makna tetap off,
 SQL Memory otomatis off, provider/model dari konfigurasi web tetap digunakan.
@@ -7657,3 +7651,213 @@ Perbaikan dipublikasikan ke master sesuai izin commit/push pengguna. Hasil
 runner GitHub pada commit perbaikan diperiksa setelah push dan diserahkan
 dengan tautan run; bukti lokal di atas tidak dianggap kelulusan runner Linux.
 Tidak melakukan deployment atau perubahan database production.
+
+## 3da. Kunci chat platform ke Vanna dan pensiunkan pemilih mode cabang (2026-11-02)
+
+### Akar masalah dan perubahan
+
+Pemeriksaan kode menemukan bahwa selector di pemetaan cabang benar-benar
+menulis `tenants.chat_mode`/`chat_tier2`; `/chat/query` dan SSE hanya memilih
+Vanna pada mode tertentu lalu fallback ke `chat_pipeline.proses_pertanyaan`.
+Jika nilai mode tenant kosong, nilai lawas, atau berbeda dari `vanna`, chat masih
+bisa masuk ke engine lama. Tampilan tenant bahkan menghitung default Vanna yang
+tidak sama dengan routing runtime.
+
+- REST dan streaming sekarang memanggil Agent Vanna tanpa membaca mode request
+  atau konfigurasi mode tenant. Field `mode` lama pada request tidak lagi menjadi
+  kontrak API dan diabaikan sebagai field tambahan oleh Pydantic.
+- Selector Tier 1/Tier 2/Vanna dan handler-nya di halaman koneksi cabang dihapus.
+  API daftar tenant tidak lagi membaca/mengirim `chat_mode` atau `chat_tier2`;
+  endpoint admin pengubah mode dan toggle Tier 2 dipensiunkan (404).
+- Klien chat berhenti mengirim mode; migrasi maupun UPDATE massal kolom tenant
+  sengaja tidak dilakukan. Nilai legacy tersimpan tidak memengaruhi chat.
+- Pada saat routing Vanna-only diterapkan, admin eval masih memakai runner legacy. Fase §3db di bawah mengganti runner itu dengan Vanna. `chat_pipeline.py` tetap berisi helper yang dipakai Vanna dan potongan custom legacy; jangan menghapus seluruh modul tanpa audit pemakai.
+
+### Verifikasi
+
+- Regresi baru menguji REST dan SSE dengan nilai body lama `auto`, `tier1`,
+  `tier2`, `vanna`, serta tanpa mode; semuanya memanggil Vanna. Endpoint pengubah
+  mode lama diuji tidak tersedia.
+- Tes backend terarah: **114 passed**, exit 0.
+- Suite penuh backend: **3073 passed, 2116 warning**, exit 0; `compileall app
+  poc_vanna` exit 0. Warning yang tercatat berasal dari Pydantic/Vanna `utcnow()`.
+- Frontend: **246 passed**, lint exit 0, build exit 0; tidak ada warning lint
+  pada file perubahan.
+- Tidak menguji provider/database tenant hidup untuk fase routing ini; semua tes
+  routing memakai mock, jadi bukti ini memastikan pemilihan jalur kode, bukan
+  kualitas jawaban/data runtime.
+
+## 3db. Evaluasi golden-set dialihkan ke Vanna (2026-11-03)
+
+### Perubahan
+
+- `eval_runner.py` tidak lagi memanggil planner/composer/generator Tier 1/Tier 2. Setiap pertanyaan emas sekarang dijalankan melalui entry point chat Vanna yang sama, dengan batas waktu, konfigurasi provider, verifier, query tenant baca-saja, dan pencatatan penggunaan yang berlaku untuk chat.
+- Endpoint `POST /admin/tenants/{branch}/eval-run` mewajibkan `tester_user_id`. Penguji harus pengguna chat aktif dan berhak ke cabang; role admin tidak bisa dipakai untuk melewati guard chat. Konfigurasi AI dan kuota mengikuti penguji.
+- Eksekusi membuat percakapan dan audit atas nama penguji. Percakapan diberi judul evaluasi, dan audit diberi `category=golden_set_eval`; ID percakapan/audit dicantumkan per kasus.
+- Hasil per kasus tetap membedakan SQL persis, hasil semantik yang cocok, gagal, dan pelanggaran verifier. Evaluasi satu SQL acuan menandai hasil fan-out/parsial sebagai gagal, bukan kelulusan.
+- Gate Tier 2 dihapus dari response eval karena Tier 2 sudah bukan engine aktif.
+- Migration 025 menambah metadata `engine` secara nullable. Snapshot lama tetap NULL dan ditampilkan sebagai `legacy`; run baru disimpan sebagai `vanna`. Migration 025 tercatat telah diterapkan pada core DB lokal saat pemeriksaan runtime 2026-11-03; rollback tersedia, tetapi tidak dijalankan.
+- Golden set dan riwayat lama tidak dihapus atau diperbarui massal. SQL verifier tetap dipakai router promosi KB.
+
+### Verifikasi dan batas
+
+- Tes eval terarah: **32 passed**, exit 0. Suite backend penuh `pytest tests/ -q` -> **3042 passed, 2116 warnings**, exit 0. Warning yang terlihat berasal dari Pydantic/Vanna dan `datetime.utcnow()` pada dependency; `compileall app poc_vanna` serta `git diff --check` juga exit 0.
+- Uji runtime lokal 2026-11-03 pada `TST_01`, tester `user_id=2`, satu kasus aktif: run `id=6`, engine `vanna`, `total=1`, `lulus=0`, `pass_rate=0`, dan `pelanggaran_verifier=0`. Kasus berhenti sebelum SQL dibuat atau dieksekusi; audit `id=14075`, percakapan `id=4854`.
+- Diagnostik aman audit menunjukkan `provider_failure` pada stage `provider`, exception `APIStatusError`, HTTP 402, dan `sql_executed=false`. Ledger `ai_usage_calls` untuk tester/cabang mencatat panggilan terkait berstatus `failed`, tanpa token terpakai yang terkonfirmasi. Tidak ada jawaban atau hasil query Vanna yang dapat dibandingkan dengan acuan, sehingga akurasi belum terbukti. Uji ini juga menggunakan satu panggilan provider dan kuota.
+- Pemeriksaan ulang setelah pengguna mengganti konfigurasi menunjukkan tester `user_id=2` tidak lagi memiliki override scope user; konfigurasi global yang baru menjadi konfigurasi efektif sesuai prioritas user > tenant > global. Target tetap satu kasus `TST_01` dengan tenant DB lokal.
+- Run ulang setelah login admin: `run_id=7`, engine `vanna`, satu kasus aktif (`case_id=1`), `lulus=0`, `pass_rate=0`, pelanggaran verifier 0. Audit `id=14090`, percakapan `id=4857`. Provider/model efektif tercatat sebagai model global baru; ledger mencatat panggilan completed dengan 30.321 token provider-reported dan 27.258 estimasi reservasi. Trace berisi satu tool call (`finish_reason=tool_calls`) tanpa konten jawaban; hasil percakapan tersimpan sebagai klarifikasi tentang dasar pemeringkatan cabang. `sql_calls=0`, `verifier_calls=0`, dan tidak ada SQL tersimpan (`generated_sql` NULL). Kasus emas #1 bertanya “tampilkan 5 cabang” tetapi SQL acuan hanya `LIMIT 5` tanpa `ORDER BY`/metrik; ini mungkin ketidakselarasan spesifikasi karena klarifikasi ranking dapat dibenarkan. Kasus tidak membuktikan benar atau salahnya jawaban data. Panggilan ini sudah menggunakan kuota; tidak ada retry otomatis.
+- Uji tersebut hanya menargetkan `TST_01` karena tenant DB-nya lokal loopback. Jangan menjalankan kasus di `TST_02` tanpa izin khusus karena host-nya nonlokal. Sebelum mengulang uji, pemilik konfigurasi perlu menyelesaikan penyebab HTTP 402 pada akun/layanan provider; jangan mengganti provider/model atau mengirim panggilan provider baru tanpa persetujuan.
+- Pembersihan pada fase ini berarti runner evaluasi golden-set sudah tidak memanggil pipeline Tier 1/Tier 2. Modul dan helper legacy Tier masih ada di `chat_pipeline.py` dan modul terkait; belum dibersihkan menyeluruh karena sebagian helper dipakai bersama oleh Vanna.
+- Cleanup lanjutan setelah audit pemanggil: helper SQL Memory otomatis untuk pencarian approved, replay, penghitung penggunaan, penyimpanan pending, dan stale sudah dihapus karena tidak memiliki pemanggil aplikasi dan kebijakan aktif menonaktifkan replay/contoh/fallback memory. Helper replay Vanna yang juga tidak memiliki pemanggil runtime dihapus bersama tes khusus helper tersebut. CRUD admin dan feedback manual memory tetap ada.
+- Resolver tenant bersama tidak lagi memilih kolom flag `chat_mode`/`chat_tier2`; routing aktif memang Vanna-only. Kolom dan data migration lama dipertahankan, tanpa perubahan skema atau data tenant. Tier 1/Tier 2 legacy tetap dipertahankan karena masih punya tes layanan langsung dan penghapusan penuh memerlukan pemisahan helper bersama.
+- Validasi pasca-cleanup: suite penuh `pytest tests/ -q` **3041 passed, 2116 warnings**, exit 0; `compileall app poc_vanna` dan `git diff --check` juga exit 0. Satu tes baru memverifikasi resolver tidak membaca flag engine legacy; dua tes helper replay dihapus bersama implementasinya.
+- Untuk menjalankan eval melalui API, gunakan ID pengguna yang memang terdaftar di cabang, misalnya `POST /admin/tenants/JKT_01/eval-run?tester_user_id=<id>`; setiap kasus menggunakan kuota dan menambah percakapan/audit pengguna tersebut.
+- Migration `025_eval_engine.sql` telah diterapkan pada core DB lokal. Terapkan pada target deploy lain sebelum kode yang menyimpan/membaca `eval_runs.engine`; jangan jalankan terhadap production tanpa persetujuan dan prosedur deploy yang sesuai.
+
+## 3dc. Kasus evaluasi omzet cabang tertinggi (2026-11-03)
+
+- Kasus emas #1 pada core DB lokal diperbarui melalui endpoint admin menjadi pertanyaan `Tampilkan 5 cabang berdasarkan omzet tertinggi`. SQL acuan memakai `SUM(untt_penjualan.hjakhir)`, mengecualikan `batal` dan `retur`, menghubungkan `untt_penjualan.kode_cabang` ke `glbm_cabang.kode`, lalu mengurutkan omzet menurun dan membatasi lima baris. Verifier skema efektif TST_01 menerima SQL acuan (HTTP 200 saat update).
+- Validasi tenant dilakukan read-only dengan timeout 10 detik. KB TST_01 mencatat relasi tersebut; constraint FK fisik tidak ditemukan, tetapi kode master unik, 13.093 transaksi valid tidak memiliki kode cabang NULL/tidak cocok, dan query agregat menghasilkan omzet valid Rp2.612.399.900.000 untuk cabang 210, FOURBEST SYNERGY. `glbm_cabang` pada dataset ini hanya berisi satu cabang, sehingga permintaan top-5 mengembalikan satu baris dan tidak dapat membuktikan peringkat antar-lima cabang.
+- Satu run Vanna dimulai (`run_id=8`, `case_id=1`, `tester_user_id=2`), tetapi gagal pada pemeriksaan kuota (`failure_stage=quota`); audit `id=14119`, percakapan `id=4858`, `generated_sql` NULL. Tidak ada SQL Vanna atau jawaban model untuk dibandingkan; run ini bukan bukti akurasi maupun ketidakakuratan. Tidak dilakukan retry karena kuota tidak cukup.
+- `git diff --check` dijalankan; exit 0 dengan peringatan CRLF/LF yang sudah ada pada beberapa file kerja. Tidak ada kode aplikasi yang diubah pada langkah ini; cakupan bukti data terbatas ke snapshot lokal TST_01.
+
+## 3dd. Pencarian dataset lokal multi-cabang untuk evaluasi (2026-11-03)
+
+- Pengguna memilih opsi evaluasi pada satu database/clone lokal, bukan fitur fan-out lintas tenant. Pemetaan core menunjukkan user `id=30` memiliki enam assignment tenant; run sebelumnya tetap menggunakan tester `id=2`. Assignment lintas tenant tidak menggabungkan isi database karena endpoint eval/chat menerima satu `branch_code`.
+- Scan baca-saja melalui `tenant_pool` terhadap seluruh sembilan tenant aktif yang host-nya loopback: TST_01 dan `LCL_CH_01` masing-masing hanya memiliki satu baris `glbm_cabang` dan transaksi valid pada satu kode cabang; `LCL_CH_02` tidak memiliki tabel terkait; `FIX_CH` hanya memiliki `untt_penjualan` dengan satu kode cabang valid, tanpa master `glbm_cabang`. `FIX_MA`/`FIX_MY` gagal koneksi (native code 2003), `FIX_PG` menolak koneksi, dan `FIX_SS`/`LCL_01` timeout (SQL Server `08001`, native code 258). Tidak ada kandidat lokal terhubung yang memenuhi kebutuhan lima cabang. Compose lokal hanya menjalankan core PostgreSQL dan Redis; tidak ada dump `*.dump`, `*.backup`, atau `*backup*.sql` di repo. Tidak ada data yang diubah dan tidak ada kuota AI yang dipakai.
+- Agar opsi ini dapat dijalankan, perlu clone/backup lokal yang memiliki minimal lima kode `glbm_cabang` dan transaksi penjualan valid terpetakan ke beberapa kode, lalu didaftarkan sebagai tenant aktif melalui jalur onboarding/koneksi yang berlaku. Setelah koneksi read-only terverifikasi dan kuota tester tersedia, barulah SQL sumber dan satu run Vanna dapat dibandingkan. Belum ada bukti ranking top-5 lintas cabang.
+
+## 3de. Kandidat uji akurasi lokal: penjualan valid 2023–2024 (2026-11-03)
+
+- Untuk beralih dari pertanyaan cabang yang belum didukung dataset, query baca-saja via `tenant_pool` pada TST_01 mengonfirmasi: 2023 = 1.032 transaksi/nomor unik dan omzet Rp205.884.000.000; 2024 = 952 transaksi/nomor unik dan omzet Rp189.924.000.000. Filter `tanggal` inklusif-awal/eksklusif-akhir, `batal=false`, `retur=false`. Angka cocok dengan ground truth E2 di `docs/EVALUASI-ENGINE-ADIL.md`.
+- Setelah pengguna meminta kuota dan uji ulang, kasus cabang #1 diparkir (`aktif=false`, tidak dihapus) dan kasus #14 untuk komparasi 2023–2024 dibuat aktif. Run `id=9` gagal pada reservasi panggilan lanjutan setelah satu panggilan provider selesai dengan 32.451 token; audit `id=14314`, percakapan `id=4859`, tanpa SQL Vanna. Run `id=10` menghasilkan SQL Vanna tervalidasi, tetapi evaluator menandai gagal karena nama kolom berbeda: acuan `unit_terjual`, Vanna `jumlah_unit`.
+- SQL Vanna run 10 dan SQL acuan dijalankan ulang secara read-only pada TST_01. Keduanya menghasilkan urutan/nilai yang sama: 2023 = 1.032 dan Rp205.884.000.000; 2024 = 952 dan Rp189.924.000.000. `COUNT(p.nomor)` dan `COUNT(DISTINCT nomor)` sama pada periode/data ini. Jadi angka jawaban Vanna cocok pada sampel ini; status historis run 10 tetap `gagal` karena pembanding lama mensyaratkan nama kolom persis sama. Audit `id=14321`, percakapan `id=4860`; tidak ada pelanggaran verifier.
+- `eval_runner.py` kini menganggap hanya alias `unit_terjual` dan `jumlah_unit` setara bila jumlah/urutan kolom dan seluruh nilai baris tetap identik. Perbedaan alias lain tetap gagal. Regresi di `tests/test_eval_runner.py` membuktikan pasangan ini diterima dan alias tidak terkait/urutan berbeda ditolak: **15 passed**, 1 warning deprecation Pydantic. Run 10 tidak diulang setelah perubahan karena kuota tersisa hanya 7.804 token; status run historis tidak diubah.
+- Kuota harian TST_01 sementara dinaikkan dari 250.000 ke 300.000 lalu 500.000 melalui endpoint admin untuk uji, kemudian dipulihkan ke 250.000. Saat pemulihan tercatat 242.196 token terpakai dan 7.804 tersisa. Tidak ada batas biaya USD harian/bulanan yang dikonfigurasi; pemanggilan model dapat menimbulkan biaya provider.
+- Run #43 (`eval_runs.id=43`) dijalankan ulang secara baca-saja bersama SQL acuan di tenant TST_01. Hasil keduanya identik: kolom posisi 1 `tahun`; 2023 = 1.032 unit dan Rp205.884.000.000; 2024 = 952 unit dan Rp189.924.000.000. Status #43 tetap historis `gagal` karena saat itu alias `omzet_valid` belum diterima sebagai setara dengan `omzet`.
+- Evaluator kini menerima dua pasangan alias yang terbukti pada sampel ini: `jumlah_unit`/`unit_terjual` dan `omzet_valid`/`omzet`. Perbandingan tetap mensyaratkan jumlah dan urutan kolom sama serta semua nilai baris identik. Tes juga menolak pasangan alias tak dikenal, posisi berbeda, dan nilai berbeda.
+- Setelah perubahan, satu run Vanna baru #44 pada kasus #14 lulus semantik (1/1, `pass_rate=1.0`, 0 pelanggaran verifier). SQL Vanna dan acuan sekali lagi dieksekusi read-only pada TST_01; kolom berbeda hanya pada dua alias tadi dan seluruh nilai dua baris sama. Tester `user_jkt` (ID 2) berhak ke TST_01; audit `id=14355`, percakapan `id=4894`.
+- Untuk run #44, kuota harian dinaikkan sementara ke 600.000 lewat endpoint admin dan dipulihkan ke 250.000; nilai akhir diverifikasi langsung. Ledger mencatat dua panggilan Bynara `deepseek-v4.1-flash-fast`, total 67.077 token dan estimasi biaya USD 0,0009461205. Angka biaya adalah estimasi ledger, bukan tagihan provider final; tenant tetap tidak memiliki batas biaya USD harian/bulanan.
+- Verifikasi kode: `pytest tests/test_eval_runner.py -q` **16 passed**, 1 warning deprecation Pydantic; `git diff --check` exit 0 dengan warning line-ending yang sudah ada. Cakupan bukti terbatas pada pertanyaan perbandingan TST_01, bukan akurasi umum atau ranking top-5 cabang.
+- Ground truth baca-saja untuk penjualan valid bulanan 2024 di TST_01: `COUNT(*)` dan `COUNT(DISTINCT nomor)` cocok pada setiap bulan; total 12 bulan adalah 952 transaksi dan omzet Rp189.924.000.000. Kandidat ini kemudian diverifikasi dan ditambahkan sebagai kasus #15.
+- Status sesudah run #44: pemakaian 376.258 token, sisa 0 dari kuota 250.000. Ledger hari/bulan saat itu mencatat estimasi USD 0,01095711; batas biaya USD tidak dikonfigurasi.
+- Atas permintaan uji langsung, kasus #15 `Tampilkan jumlah unit terjual dan omzet valid per bulan sepanjang 2024` ditambahkan via endpoint admin setelah SQL acuan lolos verifier. Run #45 menguji #14 dan #15: #14 semantik lulus, #15 gagal sebelum menghasilkan SQL karena reservasi token panggilan berikutnya ditolak. Tiga panggilan provider tercatat; hasil #45 tetap historis 1/2.
+- Kuota dinaikkan sementara ke 1.000.000. Kasus #14 dinonaktifkan sementara hanya selama run #46 untuk menguji #15 saja, kemudian status aktif #14 dipulihkan dan kuota dikembalikan ke 250.000. Run #46 lulus semantik 1/1, 0 pelanggaran verifier; SQL Vanna menghasilkan 12 baris dan cocok sepenuhnya dengan query acuan baca-saja. Kolom hanya berbeda alias `omzet_valid`/`omzet`. Tester `user_jkt` ID 2; audit `id=14366`, percakapan `id=4897`.
+- Verifikasi akhir sesudah run #46: kasus #14 dan #15 aktif, kasus #1 tetap nonaktif, kuota harian 250.000, pemakaian hari ini 543.586 token dan sisa 0. Ledger estimasi hari/bulan USD 0,01582961, naik sekitar USD 0,00487250 sejak setelah run #44. Tidak ada batas biaya USD; nilai biaya adalah estimasi ledger, bukan tagihan provider final.
+
+## 3df. Perbaikan detail cabang dan nilai koneksi panjang (2026-11-03)
+
+- Akar username DB kosong: `GET /admin/tenants` dipakai halaman Perusahaan & Cabang, tetapi query/serialisasi hanya mengirim host, port, dan nama database. Endpoint admin kini mengirim `db_username`; `db_password` tetap tidak dikirim. Regresi endpoint di `backend/tests/test_tenant_mode.py` memeriksa username tersedia dan password tidak ada.
+- Baris detail pada modal cabang dan perusahaan sebelumnya memakai flex dengan lebar label tetap tanpa batas overflow. Keduanya kini memakai grid `minmax(0, ...)` dan pembungkusan nilai panjang; modal cabang memakai fallback `-` untuk metadata kosong. Nilai panjang juga dibatasi/dibungkus di tabel cabang, perusahaan, koneksi, dan registry database. Kartu pemilih koneksi memberi `title` berisi nama penuh; ringkasan sumber di `DbConnectionModal` sudah memiliki `overflow-wrap:anywhere`, jadi tidak diubah.
+- Validasi: `pytest tests/test_tenant_mode.py -q` **4 passed** (1 warning deprecation Pydantic); frontend `npm test` **246 passed**, `npm run lint:strict` lulus tanpa warning, `npm run build` lulus. Playwright memeriksa halaman lokal dengan fixture backend: username tampil, nama database panjang tetap utuh tanpa horizontal overflow pada modal di viewport 1366px dan 390px, serta tombol tutup menutup modal. `git diff --check` exit 0; Git hanya melaporkan warning line-ending CRLF/LF.
+- Backend lokal yang sedang berjalan memakai `uvicorn app.main:app` tanpa `--reload`; perubahan serializer belum termuat di proses tersebut. Backend perlu direstart agar halaman aktual menerima `db_username`. Proses tidak dihentikan di sesi ini agar listener yang sedang dipakai pengguna tidak terganggu.
+
+## 3dg. Perbaikan pemilih database pada layar sempit (2026-11-03)
+
+- Pemeriksaan lanjutan menemukan kartu pemilih database masih memotong nama koneksi dan database dengan `truncate`, selalu dua kolom pada layar kecil, dan modal tidak memiliki batas tinggi/scroll internal. Pada ponsel, pengguna sulit membedakan nama panjang dan isi modal berisiko mendorong tombol keluar dari viewport.
+- `ConnectDbModal.jsx` kini menampilkan satu kolom pada viewport sempit dan dua kolom pada breakpoint `sm`; nama koneksi/database membungkus seluruh teks. Modal dibatasi `85dvh` dengan scroll internal, padding mengecil untuk layar kecil, dan kontrol close/paginasi/tambah database memiliki target sentuh serta fokus yang terlihat.
+- Regresi Playwright `frontend/e2e/localhost-admin-branch-detail.spec.mjs` memeriksa detail cabang dan pemilih database bernama panjang dengan API mock melalui `localhost` desktop dan `127.0.0.1` mobile; username tampil, nama penuh tidak terpotong, modal tidak melebar, dan dapat ditutup. Hasil: **2 passed**. Pengujian tidak menyentuh database tenant atau memakai kuota AI.
+- Validasi frontend: `npm test` lulus, `npm run lint:strict` lulus tanpa warning, `npm run build` lulus. `git diff --check` exit 0; warning line-ending LF/CRLF pada file lama tetap ada. Kedua URL frontend merespons HTTP 200 saat diverifikasi.
+
+## 3dh. Pemisahan status akses perusahaan, cabang, registry, dan pemetaan (2026-11-04)
+
+- Status perusahaan menjadi gerbang parent tanpa menulis ulang `branches.is_active`; cabang yang sebelumnya dinonaktifkan tetap nonaktif setelah perusahaan aktif kembali. Pemeriksaan akses login/request/evaluasi dan resolusi tenant mengikuti status perusahaan dan cabang. Pembuatan atau penggantian pemetaan mewajibkan parent aktif.
+- Status registry database dan pemetaan cabang-database dapat dijeda/diaktifkan secara terpisah melalui endpoint admin yang diaudit. Aktivasi pemetaan ditolak jika perusahaan, cabang, atau registry masih nonaktif. Data/pemetaan tetap tersimpan. Daftar admin mengirim status efektif parent, cabang, dan registry untuk menjelaskan penghalang akses.
+- UI membedakan status konfigurasi/penggunaan dari hasil tes koneksi langsung. Perusahaan menjadi gerbang semua cabangnya, sementara status cabang tidak ikut berubah. Tabel tenant memperlihatkan alasan akses terhenti dan memberi kontrol jeda/aktifkan pada registry serta pemetaan. Pemilih konfigurasi dan onboarding tidak menawarkan target nonaktif.
+- E2E mengungkap bahwa perubahan array registry lokal mengganti identitas loader health dan memicu tes koneksi ulang. `TenantsTab.jsx` kini menstabilkan loader terhadap perubahan flag status (hanya berubah saat jumlah koneksi berubah); regresi memastikan pause/activate tidak menambah health probe dan hasil tes koneksi tetap terpisah.
+- Regresi Playwright untuk registry/pemetaan, gerbang perusahaan, detail cabang, serta localhost desktop dan 127.0.0.1 mobile: **4 passed**. Frontend: `npm test` **246 passed**, `npm run lint:strict` lulus tanpa warning, `npm run build` lulus. Backend: `pytest tests/ -q` **3068 passed** (2116 warning deprecation/legacy); `compileall app poc_vanna` lulus.
+- Batas verifikasi: E2E memakai API mock; suite backend menguji logika aplikasi, bukan koneksi ke database produksi. Tidak ada migrasi status baru atau perubahan data tenant yang dijalankan. Backend lokal yang tidak dijalankan dengan reload perlu direstart sebelum kode backend baru berlaku; proses aktif tidak dihentikan.
+
+## 3di. Fail-closed izin role dan penolakan scope yang wajar (2026-11-04)
+
+- Akar masalah: role bisnis yang izin tabelnya hilang/gagal dibaca berisiko diperlakukan seperti role tanpa pembatasan. Penolakan whitelist role juga sebelumnya dapat berakhir sebagai error verifier merah, termasuk pada permintaan campuran yang masih memiliki bagian aman untuk dijawab.
+- `role_guard.py` kini menolak konfigurasi izin role bisnis yang hilang, tidak terbaca, atau invalid. Login, validasi request, dan chat menghentikan proses; kegagalan scope dicatat pada kategori `role_scope_configuration` untuk Log Aktivitas admin, dengan fallback log aplikasi bila audit database tidak tersedia. Pusat insiden dan notifikasi berkala admin ditambahkan pada §3dj.
+- Jalur Agent Vanna menerima skema penuh hanya untuk mengklasifikasikan penolakan whitelist. Verifikasi dan eksekusi tetap memakai skema efektif ber-role, tidak ada retry dengan akses lebih luas, dan nama tabel/kolom yang ditolak tidak dimasukkan ke respons user.
+- Jika semua query langsung/fanout yang diperiksa ditolak khusus karena scope role dan tidak ada query berhasil dieksekusi, respons menjadi penjelasan percakapan biasa bahwa data di luar hak akses. Jika sebagian hasil sah tersedia, hasil itu tetap ditampilkan sebagai parsial dengan catatan bagian terbatas tidak disertakan. Kegagalan provider/verifier/teknis yang independen tetap dilaporkan sebagai kegagalan.
+- Regresi mencakup konfigurasi izin hilang, gagal baca dan invalid; audit admin pada login/guard; paritas role legacy `user`; klasifikasi diferensial verifier; refusal biasa; dan hasil terotorisasi parsial. Backend: tes terarah **140 passed**; suite penuh `pytest tests/ -q` **3076 passed**, **2116 warning** deprecation/legacy; `compileall app poc_vanna` lulus; `git diff --check` exit 0.
+- Batas bukti: audit admin dan respons diuji dengan mock; belum diverifikasi lewat UI Log Aktivitas atau request ke provider/database produksi. Tidak ada perubahan data tenant, kebijakan verifier default-deny, maupun migrasi yang dijalankan.
+
+## 3dj. Pusat Error & Alert admin dan notifikasi berkala (2026-11-04)
+
+- Kegagalan teknis dan kegagalan konfigurasi scope role sebelumnya hanya bisa dicari dari Log Aktivitas. Migrasi `026_admin_error_incidents.sql` menambah inbox insiden terdeduplikasi dengan status terbuka, ditangani, dan selesai; insiden yang berulang menaikkan hitungan, dan kejadian baru setelah selesai membuka kembali insiden.
+- `tulis_audit()` tetap menjadi sumber audit. Status error/failed membuat upsert insiden best-effort memakai ID audit atomik. Partial result tidak menjadi insiden. Inbox hanya menyimpan kategori/kode yang dinormalisasi, role/cabang, ringkasan tetap dan tautan ID audit; prompt, SQL, pesan error mentah, kredensial, dan detail provider tidak disalin. Gagal menulis insiden tidak menggagalkan permintaan utama dan dicatat ke log aplikasi.
+- API `GET /admin/errors`, `/admin/errors/summary`, dan `PATCH /admin/errors/{id}/status` memakai autentikasi admin. Perubahan status juga dicatat di `audit_logs`; detail sensitif hanya dibuka lewat panel Log Aktivitas yang sudah ada.
+- Admin mendapat tab Error & Alert, badge jumlah insiden terbuka, filter status dan paginasi, kontrol tandai/selesaikan/buka kembali, dan tautan ke log sumber. Ringkasan dipoll setiap 15 detik ketika halaman terlihat; perubahan kejadian terakhir menampilkan toast. Ini near-real-time berbasis polling, bukan WebSocket/push.
+- Validasi kode: `pytest tests/ -q` **3086 passed**, **2116 warning** lama deprecation/legacy; setelah cast parameter status diperbaiki, suite endpoint insiden terkait **19 passed**; `compileall app poc_vanna` lulus. Frontend `npm test` **246 passed**, `npm run lint:strict` dan `npm run build` lulus. Playwright lokal dengan API mock menguji badge/notifikasi pengulangan, refresh, filter, alur status sampai dibuka kembali, tautan audit, paginasi, error/retry, dan viewport mobile: **4 passed**. `git diff --check` exit 0; Git masih memberi peringatan line ending pada berkas yang sudah berubah sebelumnya.
+- Verifikasi PostgreSQL terisolasi: container sementara `pgvector/pgvector:pg15` memakai skema induk minimal `users`/`audit_logs`; migrasi 026 diterapkan dua kali, upsert insiden nyata menguji deduplikasi, FK audit, ringkasan tanpa teks sensitif, partial exclusion dan reopen. Endpoint summary/list/status dijalankan terhadap koneksi container yang di-inject; acknowledge/resolve, actor timestamp, dan audit tulis lolos. Rollback dijalankan dan tabel serta kedua indeks dipastikan hilang. Container dibersihkan; `dms_pg`, Redis, dan ClickHouse aplikasi tetap berjalan.
+- Batas bukti saat implementasi awal: migrasi belum diverifikasi pada database aplikasi. Uji PostgreSQL ketika itu memakai container disposable dan tabel induk minimal, bukan keseluruhan schema aplikasi; E2E UI memakai API mock. Bila core database/audit tidak tersedia, inbox tidak dapat diperbarui; fallback yang tersedia hanya log backend.
+- Verifikasi lanjutan database lokal (2026-11-04): koneksi read-only ke `ai-dms` PostgreSQL 15.19 menemukan 26 record migrasi dan `026_admin_error_incidents.sql` tercatat applied. Definisi kolom, constraint, foreign key, unique key, dan kedua indeks cocok dengan migrasi; tabel berisi 0 insiden. Karena migrasi sudah diterapkan, tidak ada DDL/`init_db.py` yang dijalankan dan tidak ada backup atau data yang diubah.
+- Verifikasi runtime lokal: backend pada `127.0.0.1:8000` mengiklankan ketiga route `/admin/errors`; GET tanpa autentikasi mendapat 403 sesuai proteksi admin. Handler summary dan list kemudian dijalankan langsung dengan konteks admin uji serta koneksi database read-only: keduanya berhasil dan mengembalikan 0 insiden.
+- E2E UI lokal dengan login admin nyata (2026-11-04): login ke frontend `localhost:5173` berhasil, dashboard menampilkan Administrator, tab Error & Alert tampil, GET summary/list terautentikasi mendapat HTTP 200, filter “Semua” bekerja, dan UI menampilkan 0 insiden sesuai database. Logout setelah verifikasi; tidak membuat atau mengubah insiden. Uji ini membuktikan alur login/UI/API untuk inbox kosong, bukan kontrol status pada insiden berisi.
+
+## 3dk. Audit scoping role (2026-11-04; read-only)
+
+- Kontrol chat Vanna yang terverifikasi: role pengguna dibaca ulang dari DB pada setiap request; izin role bisnis hilang/gagal baca/invalid fail-closed; cabang diperiksa terhadap daftar aktif; SQL Agent/verifier menerima skema efektif role. Skema penuh hanya dipakai untuk mengklasifikasikan penolakan, tidak dieksekusi. Penolakan scope biasa dan hasil sah parsial sudah punya regresi. Tes terkait: **149 passed** (`test_role_guard`, `test_role_wiring`, `test_vanna_conversation`, `test_vanna_sdk_fanout`, `test_dashboard_metrics`) dan **14 passed** (`test_roles_admin`, `test_role_scope_validation`).
+- **Temuan HIGH — bypass allowlist role di dashboard.** `require_user_role` menerima 7 role bisnis, tetapi `/dashboard/cabang`, `/dashboard/unit`, `/dashboard/bengkel` hanya mengecek cabang. `_konteks_tenant` mengembalikan skema penuh dan `dashboard_metrics.jalankan_metrik()` menjalankan SQL profil tetap langsung melalui `execute_tenant_query`, tanpa `_sc_berperan`/verifier role. Contoh: `service_manager` yang tidak diizinkan `srvt_faktur`/view aging tetap mendapat metrik faktur dan AP/AR; `sales_manager` yang tidak diizinkan `untt_datakendaraan` dan view piutang tetap mendapat nilai unit/AR. Simulasi handler role `sales_manager`/`service_manager` mengonfirmasi route mengirim seluruh paket metrik. Tes dashboard yang ada menguji builder SQL, bukan otorisasi role. Perlu membatasi role/metric atau menerapkan scope efektif sebelum endpoint dianggap aman.
+- **Temuan HIGH bersyarat — `all` bersifat global lintas perusahaan.** `direksi` tersimpan dengan `allowed_branches_mode='all'`; guard mengambil semua cabang aktif tanpa membatasi `company_code` atau `user_branches`. Snapshot read-only lokal menunjukkan 13 cabang aktif di 13 perusahaan aktif, 11 mapping tenant di 3 perusahaan, dan 1 akun aktif `direksi`; akun dengan role itu diberi daftar cabang global. Jika perusahaan adalah batas keamanan (multi-tenant), ini memberi akses lintas perusahaan. Bila memang dimaksudkan demikian, keputusan harus ditegaskan; jika tidak, model izin perlu membatasi `all` pada perusahaan yang berhak.
+- **Temuan MEDIUM — penolakan kolom dapat salah konfigurasi tanpa efek.** Validator admin menerima nama kolom tanpa `tabel.` (`_NAMA_KOLOM_RE`), sedangkan komposisi skema hanya membuang exact `tabel.kolom`. Reproduksi read-only: `hjpokok` lolos validator, tetapi tetap ada di skema efektif. Nilai penolakan yang tersimpan saat audit ini memakai format berkualifikasi atau prefix, jadi belum ditemukan konfigurasi live yang terdampak. Validator sebaiknya menolak kolom tanpa tabel dan konfigurasi exact yang tidak cocok harus memberi peringatan/stop, bukan diabaikan.
+- **Temuan MEDIUM bersyarat — batas cabang bukan row-level pada sumber bersama.** Migrasi 003 secara eksplisit mengizinkan satu koneksi DB dipakai beberapa cabang. Guard memilih `branch_code`/tenant, tetapi query SQL tidak mendapat predicate cabang wajib; jika dua cabang berbagi database dengan baris multi-cabang, daftar cabang saja tidak mengisolasi baris. Snapshot lokal saat audit memiliki 11 tenant mapping, tanpa koneksi bersama (maksimum satu cabang per koneksi), jadi paparan ini tidak tereproduksi di DB lokal. Sumber bersama perlu RLS/predicate terverifikasi atau harus dilarang untuk cakupan yang tidak memiliki pemetaan row-scope.
+- **Temuan legacy, bukan jalur chat aktif:** pada `chat_pipeline.proses_pertanyaan`, irisan `KB allowlist ∩ role allowlist` kosong menghasilkan `tabel_diizinkan=[]`; `_siapkan_skema_efektif` menafsirkan allowlist kosong sebagai tanpa allowlist dan mempertahankan semua tabel. Reproduksi helper menghasilkan kedua tabel tetap efektif. Router platform saat ini mengunci chat ke Vanna, tetapi helper legacy jangan diaktifkan kembali sebelum kondisi irisan kosong dibuat fail-closed.
+- Catatan kebijakan: role legacy `user` memang tidak memakai `role_permissions` dan menerima skema tenant penuh untuk paritas lama; terdapat 15 akun aktif ber-role `user` pada snapshot lokal. Jangan anggap nama `user` berarti least-privilege. Pembacaan scope cabang yang gagal untuk role bisnis diaudit; pada role legacy `user`, `security.py` hanya log dan memberi daftar cabang kosong. Akses tetap fail-closed, tetapi konsistensi notifikasi admin belum sama.
+- Batas audit: database hanya dibaca agregat/policy metadata; tidak diuji query tenant produksi, tidak ada prompt/provider live, dan tidak ada izin/data yang diubah. `GET /chat/conversations/{id}` memeriksa pemilik dan cabang, bukan scope tabel historis; bila perubahan role harus langsung menyembunyikan jawaban lama, perlu kebijakan dan tes revokasi tersendiri.
+
+## 3dl. Penegakan scope dashboard dan isolasi cabang (2026-11-04)
+
+- `/dashboard/cabang`, `/dashboard/unit`, dan `/dashboard/bengkel` sekarang meminta skema efektif dari `_sc_berperan`, sama dengan jalur Vanna. SQL internal dashboard diperiksa tabel/kolomnya terhadap skema efektif sebelum dieksekusi. Metrik di luar izin dilewati dengan `available=false` dan alasan `di_luar_scope_role`; SQL yang tidak dapat diverifikasi juga tidak dieksekusi. `glbm_cabang` tidak dibaca jika tidak termasuk skema efektif. Ini menjaga metrik lain yang diizinkan tetap dapat tampil.
+- Validator admin untuk `denied_columns` kini hanya menerima format berkualifikasi `tabel.kolom` atau pola prefix yang didukung; entri seperti `hjpokok` ditolak agar tidak tersimpan sebagai aturan tanpa efek.
+- Mode cabang `all` untuk role bisnis kini hanya memperluas cabang aktif di perusahaan yang terwakili oleh assignment cabang user, dengan company dan branch aktif. Kegagalan baca scope cabang pada login maupun request diaudit lalu dihentikan dengan 503, termasuk pada role legacy `user`.
+- `resolve_tenant` kini menghentikan akses bila satu koneksi registry dipetakan ke lebih dari satu cabang. Belum ada metadata/predicate row-scope yang terverifikasi, jadi koneksi bersama tidak diasumsikan aman. Percobaan ini dicatat sebagai insiden admin `row_scope_configuration`; audit biasa tetap menjadi sumber jika penyimpanan insiden belum tersedia.
+- Regresi mencakup seluruh builder dashboard pada skema lengkap, tabel/kolom terlarang, SQL internal tidak terverifikasi, larangan eksekusi metrik, tidak membaca master cabang di luar scope, isolasi koneksi bersama, scope `all` antarcabang, serta audit kegagalan baca scope user legacy. Satu tes konsumen dashboard yang memanggil signature lama diperbarui.
+- Verifikasi: tes fokus terakhir **85 passed**; suite backend penuh **3097 passed** dalam 163,10 detik; `compileall` untuk modul terkait berhasil; `git diff --check` bersih. Suite mengeluarkan 2116 warning dependensi deprecation (Pydantic/Vanna `datetime.utcnow`), tidak ada kegagalan. Tidak ada migrasi atau perubahan izin/data database yang dijalankan.
+- Batas/keputusan tersisa: role `user` masih belum mendapat allowlist tabel karena belum ada daftar yang disetujui dan belum ada jalur konfigurasi untuk izin itu; jangan mengunci 15 akun legacy dengan allowlist tebakan. Role pengujian “semua database” belum dibuat atau diberikan ke akun karena akun penerima dan arti cakupannya belum ditentukan. Mode `all` saat ini adalah semua cabang dalam perusahaan yang ditugaskan, bukan akses lintas perusahaan/semua database. Riwayat percakapan tetap tidak difilter ulang sesuai keputusan pengguna.
+
+## 3dm. Registry role dinamis dan izin per sumber database (2026-11-04)
+
+- Halaman izin role tidak lagi menampilkan label “RBAC”, fase internal, atau klaim jumlah role tetap. Admin kini memiliki formulir buat role dan pemetaan tabel eksplisit per koneksi database. Form pemetaan menerima nama tabel fisik berbeda untuk sumber berbeda; daftar database berasal dari registry aktif.
+- Migrasi baru `027_dynamic_roles.sql` menambahkan registry role dan `role_source_permissions`. Role yang baru dibuat memulai dengan allowlist kosong, sehingga tidak dapat mengakses data sebelum pemetaan sumber tersimpan. Guard Vanna memilih mapping berdasarkan `db_connection_id`; database tanpa mapping gagal tertutup. Role bawaan lama tetap memakai konfigurasi lama agar migrasi tidak menebak pemetaan bisnis dan tidak memutus izin existing.
+- Assignment user kini menerima role yang terdaftar aktif, daftar role pada modal user berasal dari endpoint izin, dan autentikasi menerima role chat dinamis hanya setelah registry aktif. Role tak dikenal bukan lagi diperlakukan sebagai role tanpa batas di pemeriksaan scope. Role Admin sistem tetap terpisah dari role chat.
+- Tes terarah setelah koreksi terakhir: `test_roles_admin.py`, `test_role_guard.py`, `test_role_wiring.py` **32 passed**; suite backend lengkap pada iterasi sebelumnya **3098 passed** dengan 2116 warning dependensi; `compileall app poc_vanna tests` berhasil. Frontend `npm test` **249 passed**, `npm run lint`, dan `npm run build` berhasil setelah perubahan UI terakhir; `git diff --check` bersih.
+- Batas bukti awal: pengelolaan mapping UI menyimpan daftar eksplisit untuk role yang ditandai `requires_source_mapping`; verifikasi fakta bahwa tabel/kolom benar-benar mewakili domain bisnis per sumber tetap harus dilakukan admin/pemilik data. Role bawaan masih memakai izin nama tabel legacy sampai dipetakan/ditransisikan secara terencana; mapping per-source baru aktif bagi role custom. Belum ada role yang diberi hak lintas seluruh database/perusahaan atau ditugaskan ke akun.
+- Verifikasi lanjutan 2026-11-04: `frontend npm test` **249 passed**, `npm run lint` lulus, `npm run build` lulus; backend terarah `test_roles_admin.py`, `test_role_wiring.py`, `test_role_guard.py` **35 passed** (1 warning Pydantic), `git diff --check` tanpa error whitespace (hanya peringatan normal LF/CRLF). Diagnostik frontend tidak melaporkan warning/error; backend roles.py hanya warning gaya/konvensi yang sudah ada (import ordering, Depends default, exception broad catch, nested context manager).
+- Uji browser lokal awal pada `http://localhost:5173/admin/pengguna?subtab=roles` tampak menunjukkan role dan mapping, tetapi konteksnya masih memakai route mock dari uji terdahulu. Respons itu bukan bukti data database. Request UI historis `/admin/roles` juga memuat 500 sebelum migrasi 028; verifikasi setelah migrasi dilakukan lagi pada tab terisolasi tanpa mock dan dirinci di bawah.
+- Koreksi batas bukti atas interpretasi awal network: request POST/PUT yang tampak membuat `branch_analyst` berasal dari konteks browser ber-route-mock, bukan mutasi pada database aktif. Query langsung `ai-dms` dan API langsung dari tab terisolasi mengonfirmasi role itu tidak ada; jangan menganggap payload/respons browser mock sebagai perubahan yang tersimpan. Tidak ada role custom atau mapping yang dibuat pada database aktif dalam verifikasi ini.
+- Batas verifikasi lanjutan: ini membuktikan API/UI lokal dapat membaca role, katalog sumber, mapping dan akun, tetapi bukan pembuktian kapan migrasi 027 diterapkan atau validitas semantik allowlist. Tidak dilakukan klik simpan mapping, pembuatan role, perubahan akun, maupun migrasi pada putaran ini. Suite backend penuh belum dijalankan ulang setelah perubahan terbaru; hanya tiga berkas tes terkait yang dijalankan.
+
+### Tindak lanjut setelah log backend menunjukkan kolom hilang
+
+- Log runtime 2026-11-04 memberi akar masalah langsung untuk HTTP 500: query `GET /admin/roles` memilih `r.description`, tetapi database yang dipakai tidak memiliki kolom `role_registry.description`. `GET /admin/users` dan `/admin/roles/sources` tetap 200; endpoint daftar role gagal saat menyusun query registry.
+- Migrasi 027 saat ini mendefinisikan `description`, tetapi memakai `CREATE TABLE IF NOT EXISTS`; bila tabel lama sudah ada tanpa kolom itu, DDL tersebut tidak menambah kolom. Karena migrasi lama bisa sudah tercatat, perubahan kompatibilitas dibuat sebagai migrasi forward baru `028_role_registry_description.sql`, dengan `ADD COLUMN IF NOT EXISTS` dan nilai default kosong. Rollback manual `028_role_registry_description_rollback.sql` menghapus deskripsi dan berpotensi kehilangan data yang diisi setelah migrasi.
+- Tindak lanjut setelah persetujuan pengguna: koneksi read-only mengonfirmasi target backend `localhost:5433/ai-dms` pada server PostgreSQL internal Docker `172.20.0.3`; `_migrations` mencatat `027_dynamic_roles.sql`, tidak mencatat 028, dan satu-satunya migrasi forward yang tertunda adalah `028_role_registry_description.sql`. Registry memiliki 7 baris dan belum memiliki kolom `description`. Backup rotation nonaktif dan mode bypass backup tidak aktif.
+- Runner resmi `backend/.venv/Scripts/python.exe init_db.py` berhasil pada target lokal. Backup baru dibuat terlebih dahulu di `backend/backups/ai-dms_20261104_152730.sql` (141,074 KB); runner memastikan schema dasar, menerapkan 028, mencatat migrasi, dan melewati bootstrap karena database sudah memiliki user. Tidak ada perintah rollback atau perubahan izin role dijalankan.
+- Verifikasi setelah migrasi: `_migrations` memiliki record 028, kolom `role_registry.description` bertipe text NOT NULL dengan default string kosong, registry tetap 7 baris. Request API langsung dari browser terisolasi menunjukkan `GET /admin/roles` **200** dengan 7 role bawaan; `branch_analyst` tidak terdaftar dan endpoint sumber role itu menjawab 404. Klaim mapping `Fixture Demo` dari tab lama adalah mock, bukan data aktif.
+- Tes backend role terarah setelah koreksi kode: `test_roles_admin.py`, `test_role_guard.py`, `test_role_wiring.py` **35 passed**, satu warning Pydantic. Belum menjalankan suite backend penuh setelah migrasi. Nilai/semantik izin mapping tetap perlu ditinjau bisnis; migrasi ini hanya memperbaiki kolom deskripsi registry.
+- UX tambah role diperbaiki di `frontend/src/components/Admin/roles/RoleCreateModal.jsx`: form inline diganti dialog native yang fokus ke ID role, memakai field dan instruksi terstruktur, menampilkan error di dalam dialog, menahan tutup selama submit, dapat ditutup dengan Escape/backdrop/tombol, dan mengembalikan fokus ke pemicu. Pesan error load role juga tidak lagi menyalahkan migrasi 027 secara spesifik; instruksinya mengarahkan ke log backend, target DB core, dan migrasi role terbaru.
+- Klik browser pada tab terisolasi tanpa route mock: login admin berhasil, UI menampilkan 7 role bawaan dari API lokal; dialog “Buat role” terbuka, fokus awal di ID role, pola ID tidak valid ditolak validasi browser, Escape menutup dan mengembalikan fokus ke tombol “Tambah role”. Pada viewport 390×844, dialog muat tanpa overflow horizontal (lebar dokumen 380 px). Tidak mengirim submit valid agar tidak menambah data role ke database. Frontend `npm test` **249 passed**, lint dan build lulus; tidak ada error konsol pada click-through dialog.
+- Uji restore backup atas permintaan pengguna: file plain SQL `backend/backups/ai-dms_20261104_152730.sql` (144,460,122 byte; SHA-256 `a370776f9d21248423800109765ecf51d661ebe5a0535e2c030b7c52f7e86c59`) dipulihkan dengan `psql --single-transaction --set ON_ERROR_STOP=on` ke database sementara baru `ai_dms_restore_verify_20261104`, bukan ke `ai-dms`. Restore keluar sukses tanpa error SQL; hitungan tabel penting sama dengan sumber saat dump (users 23, role_registry 7, role_permissions 7, db_connections 11, tenants 11, companies 3, branches 13, user_branches 31, _migrations 27). Database sementara kemudian menerima migrasi 028 melalui `run_migrations`, kolom/record terverifikasi, lalu database sementara dihapus. Ekstensi `vector` dan `plpgsql` ada pada hasil restore. Uji ini bukan restore ke production, tidak menguji failover aplikasi penuh, dan tidak membuktikan bahwa backup dapat dipulihkan pada host PostgreSQL berbeda.
+- Koreksi investigasi mapping: ketidaksesuaian sebelumnya berasal dari konteks browser uji lama yang masih memakai route mock; respons sintetis `branch_analyst`/mapping bukan data database aktif. Uji lewat tab terisolasi tanpa mock, login admin, dan request API langsung mengembalikan 7 role bawaan; tidak ada `branch_analyst`; `GET /admin/roles/branch_analyst/sources` menjawab 404 “Role tidak ditemukan.” Query database `ai-dms` cocok: `role_registry`/`role_permissions` masing-masing 7 baris, role `branch_analyst` 0, `role_source_permissions` 0, assignment user dengan role tersebut 0. Pemanggilan `ambil_izin_role` untuk role yang tidak terdaftar juga berhenti dengan `permission_row_missing`. Tidak ada role, mapping, atau assignment user yang dibuat/diubah selama verifikasi.
+- Batas keputusan izin: `branch_analyst` dan mapping-nya tidak ada di database aktif, jadi tidak ada akses `sales_header.cost` melalui role tersebut. Audit berikutnya menemukan kolom kandidat biaya/HPP lain pada allowlist role bawaan; lihat §3dn. Jangan membuat mapping atau mengubah denylist sebelum pemilik data mengonfirmasi arti dan kebutuhan aksesnya.
+
+## 3dn. Audit read-only allowlist role bawaan terhadap snapshot sumber (2026-11-04)
+
+- Cakupan: koneksi `localhost:5433/ai-dms`; hanya membaca role, assignment cabang, registry koneksi aktif, dan snapshot skema yang tersimpan. Tidak membuka koneksi ke tenant eksternal, membaca baris transaksi, atau mengubah izin.
+- Registry berisi 7 role bawaan dan 11 sumber aktif, masing-masing memiliki satu snapshot. Masing-masing role bawaan memiliki satu akun assigned. Enam role (`accounting_manager`, `admin_head`, `finance_manager`, `sales_manager`, `sales_supervisor`, `service_manager`) ditugaskan ke `TST_01`, yang terhubung ke sumber ID 17 (`DB Backup`, `backup_demo_otobitzcloud`). Pada snapshot sumber 17, seluruh allowlist tabel role-role tersebut cocok (9/9, 8/8, 8/8, 8/8, 5/5, 8/8). `direksi` memiliki mode cabang `all` tetapi tidak mempunyai assignment cabang; guard membentuk daftar cabang dari assignment anchor, sehingga daftar efektifnya kosong dan akses chat tidak diberikan tanpa assignment.
+- Allowlist bawaan sama secara global, sementara skema aktif lain tidak selalu memiliki nama tabel tersebut. Pada 10 sumber selain ID 17, hasil statis role-per-sumber bervariasi: 1–2 sumber cocok penuh, 6–8 parsial, dan 1–2 tanpa kecocokan tergantung role; beberapa adalah fixture. Role yang ditugaskan ulang ke sumber tersebut berisiko mendapat cakupan analitik parsial atau kosong. Guard menginterseksikan allowlist dengan skema, bukan memperluas ke semua tabel; uji tabel-kebenaran per sumber sebelum assignment lintas sumber.
+- Temuan keamanan yang perlu keputusan pemilik data: pada snapshot aktif ID 17, **tidak satu pun** entri denylist dari 7 role cocok dengan kolom yang ada pada tabel yang diizinkan role itu. Beberapa deny entry menunjuk kolom yang tidak ada di snapshot atau tabel yang tidak ada dalam allowlist role. Jadi denylist yang terlihat tersimpan belum menjadi bukti bahwa kolom kandidat sensitif pada tabel yang diizinkan benar-benar dibatasi.
+- Nama kolom kandidat yang muncul pada tabel yang diizinkan, tanpa menafsirkan arti bisnisnya: `untm_tipe.hpunit` dan `untm_tipe.hppbm` pada `sales_manager`; `srvt_stockparts.cogs` dan `srvt_stockparts.cogsstd` pada `finance_manager` serta `service_manager`; `acctm_interfacejournal.closing_hpp` pada `accounting_manager`. Ada juga nama kandidat kontak seperti `cari_tagihanleasing.alamat`/`notelpdst` pada `finance_manager`, `untt_aplikasikredit.alamat` pada `sales_manager`, dan kolom alamat/telepon pada tabel yang diizinkan role lain. Semuanya perlu klasifikasi bisnis sebelum menetapkan denylist.
+- Belum mengubah apa pun karena denylist efektif menentukan akses data. Rekomendasi sementara: perlakukan kandidat yang menunjukkan biaya/HPP/COGS dan PII sebagai sensitif sampai pemilik data menyatakan sebaliknya; sebelum menerapkan, minta konfirmasi tabel/kolom mana yang wajib tetap tersedia untuk KPI (misalnya margin) dan mana yang harus ditutup. Setelah keputusan, buat denylist per role pada sumber 17, uji schema efektif dan penolakan SQL, lalu ulangi terhadap sumber yang hendak ditugaskan.
+
+## 3do. Mode akses tabel dan skema sumber besar (2026-11-05)
+
+- Implementasi izin role kini mendukung `unrestricted`, `allow`, dan `deny`, dikonfigurasi per role/per sumber. Default tanpa aturan berarti seluruh tabel pada sumber aktif itu, bukan akses otomatis ke seluruh database registry. Allowlist KB tetap hanya mempersempit izin; deny tabel/kolom tetap memotong akses. Tidak ada assignment user/perusahaan atau aturan role tersimpan yang diubah dalam fase ini.
+- Pemeriksaan baca-saja pada `localhost:5433/ai-dms`: migrasi `030_role_source_permission_modes.sql` sudah tercatat; kedua tabel permission memiliki kolom mode dan daftar denied. Tujuh role bawaan masih mempunyai allowlist (5–9 tabel), belum ada `role_source_permissions` tersimpan. Snapshot sumber lokal memuat 2.311–2.770 tabel pada empat sumber produksi/demo dan 9–10 tabel pada fixture.
+- Akar hambatan: `_siapkan_skema_efektif` menolak skema lebih dari 150 tabel tanpa allowlist walaupun role sudah mempunyai izin penuh. Jalur Vanna kini dapat melewati cap itu hanya setelah izin role dikomposisikan dan disaring; cap lama tetap berlaku untuk jalur tanpa scope role. Permintaan peta skema memakai pengecualian yang sama hanya bila role aktif.
+- Batas penting: seluruh izin tetap mencakup satu sumber database aktif yang dipilih bagi tenant. Ini bukan izin global lintas seluruh koneksi registry. Snapshot ribuan tabel masuk ke verifier, sementara Agent mengambil konteks relevan dari runtime KB; performa dan kualitas jawaban untuk sumber besar belum diukur dengan provider live.
+- Tes terarah setelah perubahan: `test_role_guard.py`, `test_roles_admin.py`, `test_role_wiring.py`, `test_vanna_conversation.py`, `test_multidb_schema_consumers.py`, dan `test_chat_api.py`: **149 passed** (49 warning dependensi), termasuk regresi: tanpa scope role eksplisit skema >150 tetap ditolak, unrestricted role diterima, dan mode deny menghapus tabel terlarang dari skema efektif. Suite backend penuh `backend/.venv/Scripts/python.exe -m pytest backend/tests -q -p no:randomly`: **3116 passed, 2116 warning dependensi**; `compileall app poc_vanna tests` lulus. Frontend `npm test`: **249 passed**; `npm run lint` dan `npm run build` lulus. `git diff --check` untuk berkas fase ini bersih setelah menghapus trailing whitespace yang sudah ada di `test_role_wiring.py`.
+- Batas/belum aman untuk klaim production: tidak dilakukan uji chat/provider live atas sumber 2.300+ tabel atau uji UI browser end-to-end untuk mode deny. DB lokal menunjukkan warning collation mismatch. `git diff --check` masih gagal pada trailing whitespace di `backend/tests/test_role_wiring.py:432`, dalam perubahan kerja yang lebih luas dan bukan baris yang ditambahkan fase ini. Backup terakhir lokal ada (144,466,538 byte), tetapi restore baru tidak diuji untuk migrasi 030; tidak menjalankan ulang migrasi karena 030 sudah tercatat.
+
+## 3dp. Verifikasi role cabang pada dashboard dan evaluasi (2026-11-05)
+
+- Perbaikan dashboard menerapkan role efektif untuk cabang yang diminta sebelum membuat skema efektif, lalu memeriksa tabel dan kolom metrik terhadap skema itu. Metrik atau daftar cabang yang berada di luar izin tidak dijalankan; SQL metrik yang gagal diverifikasi juga gagal tertutup.
+- Golden-set eval kini memastikan pengguna uji aktif dan berhak pada cabang target, serta memilih role yang ditetapkan untuk cabang tersebut ketika assignment perusahaan digunakan. Cabang tanpa assignment ditolak.
+- Regresi terkait dashboard, eval, scope user-perusahaan dan wiring role: **58 passed**. Full backend suite: **3119 passed** dalam 151,55 detik; `compileall app poc_vanna` berhasil. Frontend `npm test`: **249 passed**; `npm run lint` dan `npm run build` berhasil. `git diff --check` berhasil.
+- Verifikasi hanya memakai tes otomatis/mocks untuk perilaku assignment cabang; database lokal belum memiliki assignment company-role, sehingga tidak ada assignment nyata yang diubah atau dipakai. E2E browser admin yang sudah tercatat pada fase sebelumnya tidak membuktikan evaluasi/chat live dengan role per perusahaan. Tidak ada klaim uji provider live atau kesiapan production.
