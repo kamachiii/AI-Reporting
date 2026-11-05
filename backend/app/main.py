@@ -82,6 +82,12 @@ async def redoc_html(request: Request) -> HTMLResponse:
     )
 
 
+@app.get("/health", include_in_schema=False)
+async def health():
+    """Liveness endpoint; dependency readiness is checked separately."""
+    return {"status": "ok", "service": "dms-ai-platform-api"}
+
+
 @app.get("/")
 async def root():
     return {"message": "DMS AI Platform Backend is running!"}
