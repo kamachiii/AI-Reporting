@@ -100,8 +100,10 @@ export default function CompanyBranchesTab() {
     setConfirmState({
       title: company.is_active ? 'Nonaktifkan Perusahaan?' : 'Aktifkan Perusahaan?',
       message: company.is_active
-        ? `Semua cabang di bawah ${company.name} akan ikut dinonaktifkan. Lanjutkan?`
-        : `Perusahaan ${company.name} dan seluruh cabangnya akan diaktifkan kembali. Lanjutkan?`,
+        ? `Akses ke semua cabang ${company.name} akan dijeda. Status aktif/nonaktif tiap cabang tetap tersimpan. Lanjutkan?`
+        : `Akses cabang ${company.name} akan dibuka kembali. Cabang yang statusnya sendiri nonaktif akan tetap nonaktif. Lanjutkan?`,
+      confirmText: company.is_active ? 'Jeda perusahaan' : 'Aktifkan perusahaan',
+      confirmVariant: company.is_active ? 'danger' : 'primary',
       onConfirm: async () => {
         setProcessingCode(company.code);
         try {
@@ -264,8 +266,10 @@ export default function CompanyBranchesTab() {
     setConfirmState({
       title: b.is_active ? 'Nonaktifkan Cabang?' : 'Aktifkan Cabang?',
       message: b.is_active
-        ? `Cabang ${b.code} - ${b.name} akan dinonaktifkan. Lanjutkan?`
-        : `Cabang ${b.code} - ${b.name} akan diaktifkan kembali. Lanjutkan?`,
+        ? `Akses cabang ${b.code} - ${b.name} akan dijeda. Data dan pemetaan database tetap tersimpan. Lanjutkan?`
+        : `Akses cabang ${b.code} - ${b.name} akan dibuka kembali jika perusahaan induknya aktif. Lanjutkan?`,
+      confirmText: b.is_active ? 'Jeda cabang' : 'Aktifkan cabang',
+      confirmVariant: b.is_active ? 'danger' : 'primary',
       onConfirm: async () => {
         setProcessingCode(b.code);
         try {
@@ -451,6 +455,7 @@ export default function CompanyBranchesTab() {
           onClose={() => setDetailBranch(null)}
           branch={detailBranch}
           companyName={companiesByCode[detailBranch.company_code]?.name}
+          companyActive={companiesByCode[detailBranch.company_code]?.is_active !== false}
           tenantData={tenantData}
           connectionStatus={connectionStatus}
         />

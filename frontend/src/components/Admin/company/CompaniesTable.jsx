@@ -76,8 +76,12 @@ export default function CompaniesTable({
                   return (
                     <motion.tr key={c.code} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50 transition-colors">
                       <td className="p-3 font-medium text-sm">{c.code}</td>
-                      <td className="p-3 text-body text-sm">{c.name}</td>
-                      <td className="p-3 text-muted text-sm">{c.address || '-'}</td>
+                      <td className="p-3 text-body text-sm">
+                        <span className="block max-w-[16rem] break-words [overflow-wrap:anywhere]">{c.name}</span>
+                      </td>
+                      <td className="p-3 text-muted text-sm">
+                        <span className="block max-w-[18rem] break-words [overflow-wrap:anywhere]">{c.address || '-'}</span>
+                      </td>
                       {/* Status = badge pasif */}
                       <td className="p-3">
                         {isProcessing ? (

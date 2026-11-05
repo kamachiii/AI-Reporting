@@ -7,6 +7,8 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
     branch || { code: '', name: '', company_code: '', address: '', is_active: true }
   );
 
+  const companyOptions = companies.filter(c => c.is_active || c.code === form.company_code);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     onSave(form);
@@ -77,8 +79,8 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
                     disabled={!!branch}
                   >
                     <option value="">Pilih Perusahaan</option>
-                    {companies.filter(c => c.is_active).map(c => (
-                      <option key={c.code} value={c.code}>{c.code} - {c.name}</option>
+                    {companyOptions.map(c => (
+                      <option key={c.code} value={c.code}>{c.code} - {c.name}{c.is_active ? '' : ' (perusahaan nonaktif)'}</option>
                     ))}
                   </select>
                   {branch && (

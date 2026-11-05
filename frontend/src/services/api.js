@@ -139,12 +139,20 @@ export const api = {
     const response = await apiClient.post('/admin/db-connections/test-all', null, { signal });
     return response.data; // { "<id>": {status, message} }
   },
+  setDbConnectionStatus: async (id, isActive) => {
+    const response = await apiClient.put(`/admin/db-connections/${id}/status`, { is_active: isActive });
+    return response.data;
+  },
   createTenant: async (data) => {
     const response = await apiClient.post('/admin/tenants', data);
     return response.data;
   },
   updateTenantDb: async (branchCode, dbConnectionId) => {
     const response = await apiClient.put(`/admin/tenants/${branchCode}`, { branch_code: branchCode, db_connection_id: dbConnectionId });
+    return response.data;
+  },
+  setTenantStatus: async (branchCode, isActive) => {
+    const response = await apiClient.put(`/admin/tenants/${branchCode}/status`, { is_active: isActive });
     return response.data;
   },
   deleteTenant: async (branchCode) => {
@@ -162,16 +170,6 @@ export const api = {
   refreshTenantSchema: async (branch_code) => {
     const response = await apiClient.post(`/admin/tenants/${branch_code}/refresh-schema`);
     return response.data; // { message, tables, columns }
-  },
-  // Toggle Tier 2 (F2.6) per tenant — return { branch_code, chat_tier2 }
-  setTenantTier2: async (branch_code, enabled) => {
-    const response = await apiClient.post(`/admin/tenants/${branch_code}/tier2`, { enabled });
-    return response.data;
-  },
-  // Set Mode AI per tenant (Opsi 1: vanna | tier2 | tier1)
-  setTenantChatMode: async (branch_code, mode) => {
-    const response = await apiClient.post(`/admin/tenants/${branch_code}/mode`, { mode });
-    return response.data; // { branch_code, chat_mode, chat_tier2 }
   },
   // Knowledge Base tenant (F2.0) — lapisan semantik untuk AI
   getTenantKnowledgeBase: async (branchCode, signal) => {
@@ -224,6 +222,9 @@ export const api = {
   },
   getAuditLogOptions: async (signal) => (await apiClient.get('/admin/audit-logs/options',{signal})).data,
   getAuditLog: async (id,signal) => (await apiClient.get(`/admin/audit-logs/${encodeURIComponent(id)}`,{signal})).data,
+  getErrorIncidentSummary: async (signal) => (await apiClient.get('/admin/errors/summary',{signal})).data,
+  getErrorIncidents: async (params={},signal) => (await apiClient.get('/admin/errors',{params,signal})).data,
+  updateErrorIncidentStatus: async (id,status) => (await apiClient.patch(`/admin/errors/${encodeURIComponent(id)}/status`,{status})).data,
   getAIMetricsOverview: async () => {
     const response = await apiClient.get('/admin/ai-metrics/overview');
     return response.data;
@@ -280,14 +281,14 @@ export const api = {
   },
 
   // ==========================================
-  // 5. CHAT USER (F4) — pipeline AI nyata
+  // 5. CHAT USER — Agent Vanna
   // ==========================================
   // Jawaban: {source, confidence, sql, params, columns, rows, row_count,
   //           truncated, duration_ms, memory_id}
   // memory_id hanya terisi untuk jawaban baru (SQL memory pending) —
   // dipakai tombol feedback "Jawaban benar/salah".
-  askAssistant: async (branchCode, question, conversationId = null, mode = 'auto', signal = undefined) => {
-    const payload = { branch_code: branchCode, question, mode: (typeof mode === 'string' && mode) ? mode : 'auto' };
+  askAssistant: async (branchCode, question, conversationId = null, signal = undefined) => {
+    const payload = { branch_code: branchCode, question };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
@@ -304,9 +305,9 @@ export const api = {
   // sebagai error berbentuk axios ({response:{status, data:{detail}}})
   // agar pesanErrorChat di UserWorkspace bisa dipakai ulang.
   // Retry as REST only if the backend explicitly does not support SSE.
-  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, mode = 'auto', signal }) => {
+  askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, signal }) => {
     const token = localStorage.getItem('access_token');
-    const payload = { branch_code: branchCode, question, mode: (typeof mode === 'string' && mode) ? mode : 'auto' };
+    const payload = { branch_code: branchCode, question };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
@@ -500,6 +501,26 @@ export const api = {
   },
   updateRole: async (role, payload) => {
     const response = await apiClient.put('/admin/roles/' + role, payload);
+    return response.data;
+  },
+  createRole: async (payload) => {
+    const response = await apiClient.post('/admin/roles', payload);
+    return response.data;
+  },
+  getRoleSources: async (signal) => {
+    const response = await apiClient.get('/admin/roles/sources', { signal });
+    return response.data;
+  },
+  getRoleSourceMappings: async (role, signal) => {
+    const response = await apiClient.get(`/admin/roles/${encodeURIComponent(role)}/sources`, { signal });
+    return response.data;
+  },
+  getRoleSource: async (role, sourceId, signal) => {
+    const response = await apiClient.get(`/admin/roles/${encodeURIComponent(role)}/sources/${sourceId}`, { signal });
+    return response.data;
+  },
+  updateRoleSource: async (role, sourceId, payload) => {
+    const response = await apiClient.put(`/admin/roles/${encodeURIComponent(role)}/sources/${sourceId}`, payload);
     return response.data;
   },
 

@@ -85,10 +85,10 @@ function ConnectDbContent({
         onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-          className="bg-white rounded-xl p-6 max-w-md w-full shadow-xl border border-hairline relative"
+          className="relative max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-xl border border-hairline bg-white p-4 shadow-xl sm:p-6"
         >
-          <button onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
-            <X size={20} />
+          <button type="button" onClick={onClose} aria-label="Tutup pemilih database" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+            <X size={20} aria-hidden="true" />
           </button>
 
           <div className="flex items-center gap-3 mb-1">
@@ -96,7 +96,7 @@ function ConnectDbContent({
               <Database size={18} />
             </span>
             <div>
-              <h3 className="font-serif text-lg text-ink leading-tight">
+              <h3 className="pr-10 font-serif text-lg text-ink leading-tight text-pretty">
                 {isChange ? 'Ganti Database' : 'Hubungkan Database'}
               </h3>
               <p className="text-xs text-muted">
@@ -115,7 +115,7 @@ function ConnectDbContent({
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas text-sm focus:ring-2 focus:ring-primary/30"
               >
                 <option value="" disabled>— Pilih cabang —</option>
-                {branches.length === 0 && <option value="">Semua cabang sudah terhubung</option>}
+                {branches.length === 0 && <option value="">Tidak ada cabang aktif yang belum terhubung</option>}
                 {branches.map((b) => (
                   <option key={b.code} value={b.code}>{b.code} — {b.name}</option>
                 ))}
@@ -135,17 +135,18 @@ function ConnectDbContent({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 min-h-[264px] content-start">
+              <div className="grid grid-cols-1 gap-2 content-start sm:grid-cols-2">
                 {connections.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((c) => {
                   const active = c.id === Number(selectedId);
                   return (
                     <button key={c.id} type="button" onClick={() => setSelectedId(c.id)}
-                      className={`relative flex flex-col items-start gap-1.5 p-3 rounded-lg border text-left transition-all ${
+                      title={`${c.name} (${c.db_name})`}
+                      className={`relative flex min-w-0 flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
                         active
                           ? 'border-primary bg-primary/5 ring-1 ring-primary/40'
                           : 'border-hairline hover:border-muted/40 hover:bg-surface-soft'
                       }`}>
-                      <span className="flex items-center gap-2 w-full">
+                      <span className="flex w-full min-w-0 items-center gap-2">
                         <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
                           c.is_active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600'
                                       : 'bg-slate-400/10 border-slate-400/30 text-slate-400'
@@ -158,13 +159,16 @@ function ConnectDbContent({
                           </span>
                         )}
                       </span>
-                      <span className="block text-sm font-medium text-ink truncate w-full">{c.name}</span>
-                      <span className="block text-[11px] text-muted truncate w-full">{c.db_name}</span>
+                      <span className="block w-full min-w-0 wrap-anywhere text-sm font-medium text-ink" title={c.name}>{c.name}</span>
+                      <span className="block w-full min-w-0 wrap-anywhere text-[11px] text-muted" title={c.db_name}>{c.db_name}</span>
                       <span className="flex items-center justify-between w-full mt-auto pt-1">
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-surface-soft border border-hairline text-muted whitespace-nowrap">
                           {c.used_by} cabang
                         </span>
-                        <span className={`w-1.5 h-1.5 rounded-full ${c.is_active ? 'bg-success' : 'bg-slate-300'}`} />
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={`h-1.5 w-1.5 rounded-full ${c.is_active ? 'bg-success' : 'bg-muted'}`} aria-hidden="true" />
+                          <span className="text-[10px] text-muted">{c.is_active ? 'Aktif' : 'Dijeda'}</span>
+                        </span>
                       </span>
                     </button>
                   );
@@ -178,11 +182,11 @@ function ConnectDbContent({
                     {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, connections.length)} dari {connections.length}
                   </span>
                   <span className="flex gap-1.5">
-                    <button type="button" onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1}
-                      className="px-2 py-1 border border-hairline rounded text-xs hover:bg-surface-soft disabled:opacity-40">‹</button>
+                    <button type="button" onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1} aria-label="Halaman sebelumnya"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-hairline text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40">‹</button>
                     <span className="px-2 py-1 text-xs text-muted">{page} / {Math.ceil(connections.length / PAGE_SIZE)}</span>
-                    <button type="button" onClick={() => setPage(Math.min(Math.ceil(connections.length / PAGE_SIZE), page + 1))} disabled={page >= Math.ceil(connections.length / PAGE_SIZE)}
-                      className="px-2 py-1 border border-hairline rounded text-xs hover:bg-surface-soft disabled:opacity-40">›</button>
+                    <button type="button" onClick={() => setPage(Math.min(Math.ceil(connections.length / PAGE_SIZE), page + 1))} disabled={page >= Math.ceil(connections.length / PAGE_SIZE)} aria-label="Halaman berikutnya"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-hairline text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40">›</button>
                   </span>
                 </div>
               )}
@@ -193,7 +197,7 @@ function ConnectDbContent({
           <div className="flex items-center justify-between mt-5 pt-4 border-t border-hairline gap-2 flex-wrap">
             <div className="flex items-center gap-3">
               <button type="button" onClick={event => { addModalOpener.current = event.currentTarget; setShowAddModal(true); }}
-                className="flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary-active transition-colors">
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary transition-colors hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
                 <Plus size={14} /> Tambah Database
               </button>
               {isChange && onDisconnect && (

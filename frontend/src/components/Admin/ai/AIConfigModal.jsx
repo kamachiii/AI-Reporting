@@ -59,7 +59,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       api.getBranchesWithTenants().then((rows) => {
         if (cancelled) return;
         setTargetOptions((rows || [])
-          .filter((r) => r.is_active && r.db_host)  // hanya yang ter-hubung database
+          .filter((r) => r.is_active && r.company_active && r.tenant_active && r.db_connection_active && r.db_host)
           .map((r) => ({ value: r.code, label: `${r.code} — ${r.name}`, sub: `${r.db_name_label || ''}` })));
       }).catch(() => setTargetOptions([]));
     } else if (form.scope === 'user') {

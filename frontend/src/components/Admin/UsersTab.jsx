@@ -24,15 +24,25 @@ import ResourceError from './common/ResourceError';
 
 const EMPTY = [];
 async function loadUsers(signal) {
-  const [users, branches] = await Promise.all([api.getUsers(signal), api.getBranches(signal)]);
-  return { users: requireList(users), branches: requireList(branches) };
+  const [users, branches, roleResponse, companies] = await Promise.all([
+    api.getUsers(signal),
+    api.getBranches(signal),
+    api.getRoles(signal).catch(() => null),
+    api.getCompanies(signal),
+  ]);
+  return {
+    users: requireList(users),
+    branches: requireList(branches),
+    roles: Array.isArray(roleResponse?.items) ? roleResponse.items : [],
+    companies: requireList(companies),
+  };
 }
 
 const PAGE_SIZE = 10;
 
 const SUB_TABS = [
   { id: 'users', label: 'Akun Pengguna', icon: Users },
-  { id: 'roles', label: 'Izin Role Bisnis (RBAC)', icon: ShieldCheck },
+  { id: 'roles', label: 'Izin Role', icon: ShieldCheck },
 ];
 
 export default function UsersTab() {
@@ -55,6 +65,8 @@ export default function UsersTab() {
   const { data, error, loading, reload: fetchData } = useResource(loadUsers);
   const users = data?.users || EMPTY;
   const branches = data?.branches || EMPTY;
+  const roles = data?.roles || EMPTY;
+  const companies = data?.companies || EMPTY;
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [page, setPage] = useState(1);
@@ -88,6 +100,7 @@ export default function UsersTab() {
       (u.username || '').toLowerCase().includes(lower) ||
       (u.email || '').toLowerCase().includes(lower) ||
       (u.role || '').toLowerCase().includes(lower) ||
+      (u.company_roles || []).some(item => `${item.company_name} ${item.role}`.toLowerCase().includes(lower)) ||
       (u.branches || []).some((b) => (b || '').toLowerCase().includes(lower))
     );
   }, [users, debouncedSearch]);
@@ -318,28 +331,34 @@ export default function UsersTab() {
                     <td className="p-3 font-medium text-sm">{u.username}</td>
                     <td className="p-3 text-body text-sm">{u.email || '-'}</td>
                     <td className="p-3">
-                      {(() => {
-                        const meta = ROLE_METADATA[u.role];
-                        const label = meta?.title || (u.role === 'admin' ? 'Administrator' : u.role === 'user' ? 'Staff / User' : u.role);
-                        const badgeStyle = u.role === 'admin' || u.role === 'direksi'
-                          ? 'bg-primary/10 text-primary border border-primary/20'
-                          : 'bg-surface-soft text-body-strong border border-hairline';
-                        return (
-                          <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${badgeStyle}`}>
-                            {label}
-                          </span>
-                        );
-                      })()}
+                      {u.company_roles_configured ? (
+                        <div className="space-y-1">
+                          {(u.company_roles || []).length ? u.company_roles.map(item => {
+                            const roleLabel = roles.find(role => role.role === item.role)?.label
+                              || ROLE_METADATA[item.role]?.title || item.role;
+                            return <p key={item.company_code} className="text-xs leading-relaxed text-body"><span className="font-medium text-ink">{item.company_name}</span><br />{roleLabel}</p>;
+                          }) : <span className="text-xs text-warning">Tidak ada perusahaan, akses chat tertutup</span>}
+                        </div>
+                      ) : (
+                        (() => {
+                          const meta = ROLE_METADATA[u.role];
+                          const label = meta?.title || (u.role === 'admin' ? 'Administrator' : u.role === 'user' ? 'Staff / User' : u.role);
+                          const badgeStyle = u.role === 'admin' || u.role === 'direksi'
+                            ? 'bg-primary/10 text-primary border border-primary/20'
+                            : 'bg-surface-soft text-body-strong border border-hairline';
+                          return <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeStyle}`}>{label} <span className="font-normal text-muted">(lama)</span></span>;
+                        })()
+                      )}
                     </td>
                     <td className="p-3">
-                      {(u.branches || []).length === 0 ? (
+                      {u.company_roles_configured ? (
+                        (u.company_roles || []).length ? <div className="space-y-1">{u.company_roles.map(item => (
+                          <p key={item.company_code} className="text-xs leading-relaxed text-body"><span className="font-medium">{item.company_name}:</span> {item.allowed_branches_mode === 'all' ? 'semua cabang aktif' : item.branch_codes.length ? item.branch_codes.join(', ') : 'belum ada cabang'}</p>
+                        ))}</div> : <span className="text-xs text-muted">Belum ditetapkan</span>
+                      ) : (u.branches || []).length === 0 ? (
                         <span className="text-muted text-xs italic">belum ada</span>
                       ) : (
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {u.branches.map((b) => (
-                            <span key={b} className="text-xs bg-surface-soft text-body px-1.5 py-0.5 rounded-md">{b}</span>
-                          ))}
-                        </div>
+                        <div className="flex max-w-xs flex-wrap gap-1">{u.branches.map(b => <span key={b} className="rounded-md bg-surface-soft px-1.5 py-0.5 text-xs text-body">{b}</span>)}</div>
                       )}
                     </td>
                     <td className="p-3">
@@ -403,6 +422,8 @@ export default function UsersTab() {
           onSave={handleSaveUser}
           user={editingUser}
           branches={branches}
+          roles={roles}
+          companies={companies}
           isSaving={saving}
         />
       )}

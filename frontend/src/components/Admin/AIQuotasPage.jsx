@@ -316,7 +316,7 @@ export default function AIQuotasPage() {
   }
 
   const state = selectedTenant?.subscription_state || 'active';
-  const branchIsActive = selectedTenant?.is_active ?? true;
+  const mappingIsActive = selectedTenant?.is_active ?? true;
   const cycleUnknown = Number(selectedTenant?.cycle_unknown_cost_calls || 0);
   const monthUnknown = Number(selectedTenant?.monthly_unknown_cost_calls || 0);
   const tabPanelId = `ai-quota-panel-${section}`;
@@ -368,7 +368,7 @@ export default function AIQuotasPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={stateTone(state)}>AI: {STATE_LABELS[state] || state}</StatusPill>
-              <StatusPill tone={branchIsActive ? 'positive' : 'negative'}>Cabang: {branchIsActive ? 'Aktif' : 'Nonaktif'}</StatusPill>
+              <StatusPill tone={mappingIsActive ? 'positive' : 'negative'}>Pemetaan: {mappingIsActive ? 'Aktif' : 'Dijeda'}</StatusPill>
               <Link to="/admin/ai-config" className="inline-flex min-h-10 items-center rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">Provider & model</Link>
             </div>
           </div>

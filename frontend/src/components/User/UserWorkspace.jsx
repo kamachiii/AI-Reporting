@@ -492,7 +492,6 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           branchCode,
           question: trimmed,
           conversationId: activeConversationId,
-          mode: 'vanna',
           signal: controller.signal,
           onEvent: (ev) => {
             if (ev.jenis === 'status' && ev.pesan) {
@@ -505,7 +504,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
         });
       } catch (eStream) {
         if (!eStream?.safeFallback || controller.signal.aborted) throw eStream;
-        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, 'vanna',controller.signal);
+        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, controller.signal);
       }
       if(controller.signal.aborted)return;
       setMessages((prev) => prev.map((m) => (

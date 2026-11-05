@@ -41,16 +41,15 @@ export default function TenantsTab() {
   const connections = data?.connections || EMPTY;
   const tenants = data?.tenants || EMPTY;
   const branches = data?.branches || EMPTY;
-  const setTenants = update => updateData(previous => previous ? { ...previous, tenants: update(previous.tenants) } : previous);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState(null);
   const [processingKey, setProcessingKey] = useState(null);
   const [introspecting, setIntrospecting] = useState(null);
-  const [tier2Busy, setTier2Busy] = useState(null); // cabang yang sedang toggle Tier 2
   const [confirmState, setConfirmState] = useState(null);
 
   // status koneksi NYATA milik DATABASE (registry): { "<id>": {status, message} }
-  const loadStatuses = useCallback(async signal => connections.length ? api.testAllDbConnections(signal) : {}, [connections]);
+  const hasConnections = connections.length > 0;
+  const loadStatuses = useCallback(async signal => hasConnections ? api.testAllDbConnections(signal) : {}, [hasConnections]);
   const health = useResource(loadStatuses);
   const dbStatus = useMemo(() => connectionStatuses(connections, health.data, health.loading), [connections, health.data, health.loading]);
   const statusLoading = health.loading;
@@ -117,6 +116,36 @@ export default function TenantsTab() {
     }
   };
 
+  const handleToggleDbStatus = (conn) => {
+    const nextActive = !conn.is_active;
+    const usedBy = tenants.filter(tenant => tenant.db_connection_id === conn.id).length;
+    setConfirmState({
+      title: nextActive ? 'Aktifkan sumber database?' : 'Jeda sumber database?',
+      message: nextActive
+        ? `Database "${conn.name}" dapat digunakan kembali oleh cabang yang terhubung.`
+        : `Database "${conn.name}" akan berhenti melayani ${usedBy} cabang. Pemetaan dan data tidak dihapus.`,
+      confirmText: nextActive ? 'Aktifkan' : 'Jeda database',
+      confirmVariant: nextActive ? 'primary' : 'danger',
+      onConfirm: async () => {
+        setProcessingKey(`db-${conn.id}`);
+        try {
+          await api.setDbConnectionStatus(conn.id, nextActive);
+          updateData(previous => previous ? {
+            ...previous,
+            connections: previous.connections.map(item => item.id === conn.id ? { ...item, is_active: nextActive } : item),
+          } : previous);
+          notify.success(`Database ${conn.name} berhasil ${nextActive ? 'diaktifkan' : 'dijeda'}`);
+          setConfirmState(null);
+        } catch (e) {
+          notify.error(e.response?.data?.detail || 'Gagal mengubah status database');
+          setConfirmState(null);
+        } finally {
+          setProcessingKey(null);
+        }
+      },
+    });
+  };
+
   const handleDeleteDb = (conn) => {
     setConfirmState({
       title: 'Hapus Database?',
@@ -138,40 +167,6 @@ export default function TenantsTab() {
     });
   };
 
-  // ---- Tier 2 (F2.6) — toggle flag chat_tier2 tenant ----
-  // Hasil POST { branch_code, chat_tier2 } langsung direfleksikan ke state
-  // lokal (GET tenants kini menyertakan chat_tier2, jadi tetap benar saat reload).
-  // ---- Mode AI (Opsi 1: vanna | tier2 | tier1) ----
-  const handleSetChatMode = async (t, mode) => {
-    setTier2Busy(t.branch_code);
-    try {
-      const r = await api.setTenantChatMode(t.branch_code, mode);
-      setTenants((prev) => prev.map((x) =>
-        x.branch_code === t.branch_code
-          ? { ...x, chat_mode: r.chat_mode, chat_tier2: r.chat_tier2 }
-          : x));
-      const modeLabel = r.chat_mode === 'vanna' ? 'Mode Vanna' : r.chat_mode === 'tier2' ? 'Mode Tier 2' : 'Mode Tier 1';
-      notify.success(`Mode AI diubah ke ${modeLabel} untuk ${r.branch_code}`);
-    } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal mengubah Mode AI');
-    } finally {
-      setTier2Busy(null);
-    }
-  };
-
-  const handleToggleTier2 = async (t) => {
-    setTier2Busy(t.branch_code);
-    try {
-      const r = await api.setTenantTier2(t.branch_code, !t.chat_tier2);
-      setTenants((prev) => prev.map((x) =>
-        x.branch_code === t.branch_code ? { ...x, chat_tier2: r.chat_tier2, chat_mode: r.chat_tier2 ? 'tier2' : 'vanna' } : x));
-      notify.success(`Tier 2 ${r.chat_tier2 ? 'diaktifkan' : 'dinonaktifkan'} untuk ${r.branch_code}`);
-    } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal mengubah Tier 2');
-    } finally {
-      setTier2Busy(null);
-    }
-  };
 
   // ---- relasi ----
   const handleRefreshSchema = async (t) => {
@@ -203,6 +198,35 @@ export default function TenantsTab() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleTenantStatus = (tenant) => {
+    const nextActive = !tenant.is_active;
+    setConfirmState({
+      title: nextActive ? 'Aktifkan pemetaan cabang?' : 'Jeda pemetaan cabang?',
+      message: nextActive
+        ? `Pemetaan ${tenant.branch_code} → ${tenant.db_name_label} akan diaktifkan jika cabang, perusahaan, dan database semuanya aktif.`
+        : `Cabang ${tenant.branch_code} tidak dapat memakai database ini sampai pemetaan diaktifkan kembali. Pemetaan dan data tidak dihapus.`,
+      confirmText: nextActive ? 'Aktifkan pemetaan' : 'Jeda pemetaan',
+      confirmVariant: nextActive ? 'primary' : 'danger',
+      onConfirm: async () => {
+        setProcessingKey(tenant.branch_code);
+        try {
+          await api.setTenantStatus(tenant.branch_code, nextActive);
+          updateData(previous => previous ? {
+            ...previous,
+            tenants: previous.tenants.map(item => item.branch_code === tenant.branch_code ? { ...item, is_active: nextActive } : item),
+          } : previous);
+          notify.success(`Pemetaan ${tenant.branch_code} berhasil ${nextActive ? 'diaktifkan' : 'dijeda'}`);
+          setConfirmState(null);
+        } catch (e) {
+          notify.error(e.response?.data?.detail || 'Gagal mengubah status pemetaan');
+          setConfirmState(null);
+        } finally {
+          setProcessingKey(null);
+        }
+      },
+    });
   };
 
   const handleDisconnect = (t) => {
@@ -314,6 +338,7 @@ export default function TenantsTab() {
           onTest={handleTestRegistry}
           onEdit={(c, trigger) => { dbModalOpener.current = trigger; setEditingDb(c); setShowDbModal(true); }}
           onDelete={handleDeleteDb}
+          onToggleActive={handleToggleDbStatus}
         />
       )}
 
@@ -327,10 +352,8 @@ export default function TenantsTab() {
           dbStatus={dbStatus}
           introspecting={introspecting}
           processingKey={processingKey}
-          tier2Busy={tier2Busy}
           onRefreshSchema={handleRefreshSchema}
-          onToggleTier2={handleToggleTier2}
-          onSetChatMode={handleSetChatMode}
+          onToggleActive={handleToggleTenantStatus}
           onDisconnect={handleDisconnect}
         />
       )}
@@ -342,7 +365,7 @@ export default function TenantsTab() {
           isOpen
           onClose={() => setShowConnModal(false)}
           onSaved={handleSaveConnect}
-          branches={branches.filter((b) => !tenants.some((t) => t.branch_code === b.code))}
+          branches={branches.filter((b) => b.is_active && b.company_active && !tenants.some((t) => t.branch_code === b.code))}
         />
       )}
 

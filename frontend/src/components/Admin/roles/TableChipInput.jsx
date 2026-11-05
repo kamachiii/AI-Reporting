@@ -5,7 +5,7 @@ import TableCatalogModal from './TableCatalogModal';
 
 const ALL_KNOWN_TABLES = STANDARD_MODULES.flatMap((mod) => mod.tables);
 
-export default function TableChipInput({ tables = [], onChange }) {
+export default function TableChipInput({ tables = [], onChange, label = 'Tabel Diizinkan' }) {
   const [inputValue, setInputValue] = useState('');
   const [inputError, setInputError] = useState(null);
   const [showCatalog, setShowCatalog] = useState(false);
@@ -76,7 +76,7 @@ export default function TableChipInput({ tables = [], onChange }) {
   };
 
   const clearAllTables = () => {
-    if (window.confirm('Kosongkan semua tabel diizinkan untuk role ini?')) {
+    if (window.confirm(`Kosongkan daftar ${label.toLowerCase()} untuk role ini?`)) {
       onChange([]);
     }
   };
@@ -124,7 +124,7 @@ export default function TableChipInput({ tables = [], onChange }) {
       {/* Top action bar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <label className="text-xs font-medium text-ink flex flex-wrap items-center gap-1.5">
-          <span>Tabel Diizinkan</span>
+          <span>{label}</span>
           <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded bg-surface-soft text-muted border border-hairline">
             {tables.length} tabel
           </span>
@@ -135,7 +135,7 @@ export default function TableChipInput({ tables = [], onChange }) {
               type="button"
               onClick={clearAllTables}
               className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted hover:text-error transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
-              title="Hapus semua tabel diizinkan"
+              title={`Hapus semua ${label.toLowerCase()}`}
             >
               <Trash2 size={12} />
               <span>Kosongkan</span>

@@ -64,6 +64,7 @@ export default function BranchesTable({
                 {paginatedBranches.map((b, idx) => {
                   const isProcessing = processingCode === b.code;
                   const tenant = tenantData[b.code];
+                  const companyIsActive = companiesByCode[b.company_code]?.is_active !== false;
                   const dbLabel = tenant ? (dbConnectionsById[tenant.db_connection_id]?.name || tenant.db_name_label || `#${tenant.db_connection_id}`) : null;
                   const connState = connectionStatus[b.code]; // connected | disconnected | checking | undefined
 
@@ -73,13 +74,21 @@ export default function BranchesTable({
                   return (
                     <motion.tr key={b.code} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50 transition-colors relative">
                       <td className="p-3 font-medium text-sm">{b.code}</td>
-                      <td className="p-3 text-body text-sm">{b.name}</td>
-                      <td className="p-3 text-muted text-sm">{companiesByCode[b.company_code]?.name || b.company_code}</td>
+                      <td className="p-3 text-body text-sm">
+                        <span className="block max-w-[16rem] break-words [overflow-wrap:anywhere]">{b.name}</span>
+                      </td>
+                      <td className="p-3 text-muted text-sm">
+                        <span className="block max-w-[16rem] break-words [overflow-wrap:anywhere]">{companiesByCode[b.company_code]?.name || b.company_code}</span>
+                      </td>
 
                       {/* Status cabang: badge pasif */}
                       <td className="p-3">
                         {isProcessing ? (
                           <span className="inline-flex items-center gap-1.5 text-muted text-xs"><Loader2 size={13} className="animate-spin" /> Memproses…</span>
+                        ) : !companyIsActive ? (
+                          <span className="text-muted text-xs" title={b.is_active ? 'Status cabang aktif, tetapi perusahaan induk dijeda' : 'Status cabang dan perusahaan induk nonaktif'}>
+                            {b.is_active ? 'Perusahaan dijeda' : 'Cabang & perusahaan nonaktif'}
+                          </span>
                         ) : b.is_active ? (
                           <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-success" /> Aktif
@@ -95,7 +104,7 @@ export default function BranchesTable({
                       <td className="p-3">
                         {tenant ? (
                           <div className="flex flex-col gap-0.5">
-                            <span className="text-sm text-body font-medium">{dbLabel}</span>
+                            <span className="block max-w-[16rem] min-w-0 break-words text-sm text-body font-medium [overflow-wrap:anywhere]">{dbLabel}</span>
                             {connState === 'checking' || !connState ? (
                               <span className="inline-flex items-center text-muted text-xs">
                                 <Loader2 size={11} className="mr-1 animate-spin" /> Menguji…
@@ -113,9 +122,10 @@ export default function BranchesTable({
                             )}
                           </div>
                         ) : (
-                          <button onClick={() => onConnectDb(b)} disabled={isProcessing}
+                          <button type="button" onClick={() => onConnectDb(b)} disabled={isProcessing || !companyIsActive || !b.is_active}
+                            title={!companyIsActive ? 'Aktifkan perusahaan induk terlebih dahulu' : !b.is_active ? 'Aktifkan cabang terlebih dahulu' : 'Hubungkan database'}
                             className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-md border border-primary/30 px-3 py-2 text-sm text-primary transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
-                            <Link size={12} /> Hubungkan Database
+                            <Link size={12} aria-hidden="true" /> Hubungkan Database
                           </button>
                         )}
                       </td>
@@ -138,11 +148,11 @@ export default function BranchesTable({
                               >
                                 <Wifi size={16} />
                               </button>
-                              <button
+                              <button type="button"
                                 onClick={() => onConnectDb(b)}
-                                disabled={isProcessing}
+                                disabled={isProcessing || !companyIsActive || !b.is_active}
                                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
-                                title="Ganti Database"
+                                title={!companyIsActive ? 'Aktifkan perusahaan induk sebelum mengganti database' : !b.is_active ? 'Aktifkan cabang sebelum mengganti database' : 'Ganti Database'}
                                 aria-label={`Ganti database ${b.code}`}
                               >
                                 <Database size={16} />

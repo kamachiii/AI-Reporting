@@ -1,12 +1,29 @@
 import SortableHeader from '../common/SortableHeader';
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Zap, Layers, Shield } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Power } from 'lucide-react';
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
+
+function aksesPemetaan(tenant) {
+  if (!tenant.is_active) return { label: 'Pemetaan dijeda', canEnable: false };
+  const blockers = [];
+  if (tenant.company_active === false) blockers.push('perusahaan');
+  if (tenant.branch_active === false) blockers.push('cabang');
+  if (tenant.db_connection_active === false) blockers.push('database');
+  if (blockers.length) return { label: `${blockers.join(' + ')} dijeda`, canEnable: false };
+  return { label: 'Aktif', canEnable: true };
+}
+
+function alasanAktifkan(tenant) {
+  if (tenant.company_active === false) return 'Aktifkan perusahaan induk terlebih dahulu';
+  if (tenant.branch_active === false) return 'Aktifkan cabang terlebih dahulu';
+  if (tenant.db_connection_active === false) return 'Aktifkan database registry terlebih dahulu';
+  return '';
+}
 
 /**
  * Tabel relasi cabang ↔ database (sub-tab "Koneksi" di TenantsTab).
@@ -21,9 +38,8 @@ export default function TenantConnectionsTable({
   dbStatus,
   introspecting,
   processingKey,
-  tier2Busy,
   onRefreshSchema,
-  onSetChatMode,
+  onToggleActive,
   onDisconnect,
 }) {
   const [sortConfig, setSortConfig] = useState({ key: 'branch_code', direction: 'asc' });
@@ -53,6 +69,10 @@ export default function TenantConnectionsTable({
       if (sortConfig.key === 'status') {
         aVal = dbStatus[String(a.db_connection_id)]?.status || '';
         bVal = dbStatus[String(b.db_connection_id)]?.status || '';
+      }
+      if (sortConfig.key === 'access') {
+        aVal = aksesPemetaan(a).label.toLowerCase();
+        bVal = aksesPemetaan(b).label.toLowerCase();
       }
 
       if (typeof aVal === 'string') aVal = aVal.toLowerCase();
@@ -93,10 +113,13 @@ export default function TenantConnectionsTable({
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_host')} columnKey="db_host" sortConfig={sortConfig}>
                 Lokasi <SortIcon columnKey="db_host" sortConfig={sortConfig} />
               </SortableHeader>
-              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
-                Status <SortIcon columnKey="status" sortConfig={sortConfig} />
+              <SortableHeader className="p-3 w-40 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('access')} columnKey="access" sortConfig={sortConfig}>
+                Akses efektif <SortIcon columnKey="access" sortConfig={sortConfig} />
               </SortableHeader>
-              <th className="p-3 w-[310px] text-center">Mode & aksi</th>
+              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
+                Tes koneksi <SortIcon columnKey="status" sortConfig={sortConfig} />
+              </SortableHeader>
+              <th className="p-3 w-48 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
@@ -104,8 +127,26 @@ export default function TenantConnectionsTable({
               <motion.tr key={t.branch_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
                 <td className="p-3 text-sm font-medium">{t.branch_code}</td>
-                <td className="p-3 text-sm text-body">{t.db_name_label}</td>
-                <td className="p-3 text-sm text-muted">{t.db_host}:{t.db_port}</td>
+                <td className="p-3 text-sm text-body">
+                  <span className="block max-w-56 wrap-anywhere" title={t.db_name_label}>{t.db_name_label}</span>
+                </td>
+                <td className="p-3 text-sm text-muted">
+                  <span className="block max-w-52 wrap-anywhere">{t.db_host}:{t.db_port}</span>
+                </td>
+                <td className="p-3">
+                  {(() => {
+                    const access = aksesPemetaan(t);
+                    return access.label === 'Aktif' ? (
+                      <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium" title="Pemetaan, cabang, perusahaan, dan database registry aktif">
+                        <span className="h-1.5 w-1.5 rounded-full bg-success" /> Aktif
+                      </span>
+                    ) : (
+                      <span className="text-muted text-xs" title={access.label === 'Pemetaan dijeda' ? 'Pemetaan tetap tersimpan; chat tidak dapat menggunakannya' : `Akses terhenti karena ${access.label}`}>
+                        {access.label}
+                      </span>
+                    );
+                  })()}
+                </td>
                 <td className="p-3">
                   {(() => {
                     const st = dbStatus[String(t.db_connection_id)];
@@ -131,38 +172,12 @@ export default function TenantConnectionsTable({
                 </td>
                 <td className="p-3">
                   <div className="flex justify-end items-center gap-0.5">
-                    {/* Mode AI Selector (Opsi 1: vanna | tier2 | tier1) */}
-                    {(() => {
-                      const curMode = t.chat_mode || (t.chat_tier2 ? 'tier2' : 'vanna');
-                      return (
-                        <div className="relative inline-flex items-center mr-2">
-                          <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-muted">
-                            {curMode === 'vanna' ? (
-                              <Zap size={11} />
-                            ) : curMode === 'tier2' ? (
-                              <Layers size={11} />
-                            ) : (
-                              <Shield size={11} />
-                            )}
-                          </span>
-                          <select
-                            value={curMode}
-                            onChange={(e) => onSetChatMode && onSetChatMode(t, e.target.value)}
-                            disabled={tier2Busy === t.branch_code}
-                            aria-label={`Mode AI ${t.branch_code}`}
-                            title="Pilih Mode Eksekusi AI untuk cabang ini"
-                            className="min-h-11 rounded-md border border-hairline bg-canvas py-2 pl-7 pr-2 text-xs font-medium text-ink transition-colors hover:border-hairline-strong focus-visible:ring-2 focus-visible:ring-primary/40"
-                          >
-                            <option value="vanna">Mode Vanna</option>
-                            <option value="tier2">Tier 2 (Kompleks)</option>
-                            <option value="tier1">Tier 1 (Standar)</option>
-                          </select>
-                          {tier2Busy === t.branch_code && (
-                            <Loader2 size={12} className="animate-spin ml-1.5 text-primary" />
-                          )}
-                        </div>
-                      );
-                    })()}
+                    <button type="button" onClick={() => onToggleActive(t)} disabled={processingKey === t.branch_code || (!t.is_active && !aksesPemetaan({ ...t, is_active: true }).canEnable)}
+                      title={t.is_active ? 'Jeda pemetaan cabang' : alasanAktifkan(t) || 'Aktifkan pemetaan cabang'}
+                      aria-label={t.is_active ? `Jeda pemetaan ${t.branch_code}` : `Aktifkan pemetaan ${t.branch_code}`}
+                      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${t.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
+                      {processingKey === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
+                    </button>
                     <button onClick={() => onRefreshSchema(t)} disabled={introspecting === t.branch_code}
                       title="Perbarui Skema" aria-label={`Perbarui skema ${t.branch_code}`}
                       className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">

@@ -6,7 +6,7 @@ export function KartuKosong({ pesan, aksi, labelAksi = 'Coba Lagi' }) {
       <div className="w-9 h-9 rounded-lg bg-surface-soft border border-hairline text-muted flex items-center justify-center">
         <Database size={16} />
       </div>
-      <p className="text-xs text-muted font-sans max-w-xs">{pesan}</p>
+      <p className="text-xs text-body font-sans max-w-xs">{pesan}</p>
       {aksi && (
         <button
           type="button"
@@ -25,6 +25,11 @@ export default function MetricCard({ judul, sub, kanan, children, metrik, onUlan
   const tersedia = !metrik || metrik.available !== false;
   const gagal = metrik && metrik.ok === false && metrik.available !== false;
   const kosong = metrik && metrik.ok === true && (!metrik.rows || metrik.rows.length === 0);
+  const pesanTidakTersedia = metrik?.alasan === 'di_luar_scope_role'
+    ? 'Bagian ini tidak ditampilkan karena berada di luar cakupan akses akun Anda.'
+    : metrik?.alasan === 'scope_metrik_tidak_dapat_diverifikasi'
+      ? 'Bagian ini tidak ditampilkan karena cakupan data belum dapat diverifikasi.'
+      : 'Metrik ini tidak tersedia di database cabang ini.';
 
   return (
     <section className="bg-surface-card border border-hairline rounded-lg shadow-2xs">
@@ -37,7 +42,7 @@ export default function MetricCard({ judul, sub, kanan, children, metrik, onUlan
       </header>
       <div className="px-4 pb-4" style={tinggiMin ? { minHeight: tinggiMin } : undefined}>
         {!tersedia ? (
-          <KartuKosong pesan="Metrik ini tidak tersedia di database cabang ini." />
+          <KartuKosong pesan={pesanTidakTersedia} />
         ) : gagal ? (
           <KartuKosong
             pesan={metrik.alasan === 'timeout_10_detik'

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge } from 'lucide-react';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
@@ -10,6 +10,9 @@ import UsersTab from './UsersTab';
 import AuditLogTab from './AuditLogTab';
 import AdminDashboard from './AdminDashboard';
 import AIQuotasPage from './AIQuotasPage';
+import ErrorCenterTab from './ErrorCenterTab';
+import { api } from '../../services/api';
+import { notify } from '../../utils/notification';
 import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
 
 // Tab resmi + slug URL-nya (+ deskripsi singkat untuk header & title dokumen)
@@ -22,16 +25,18 @@ const TABS = [
   { id: 'ai-quotas', path: 'kuota-ai', label: 'Kuota & Langganan AI', desc: 'Pemakaian, batas kuota, dan masa langganan AI per cabang', icon: Gauge },
   { id: 'users', path: 'pengguna', label: 'Pengguna & Izin', desc: 'Akun, role, dan akses cabang', icon: Users },
   { id: 'audit', path: 'audit-log', label: 'Log Aktivitas', desc: 'Riwayat permintaan dan tindakan admin', icon: FileText },
+  { id: 'errors', path: 'error-alert', label: 'Error & Alert', desc: 'Kegagalan aplikasi yang perlu ditinjau admin', icon: CircleAlert },
 ];
 
 const NAV_GROUPS = [
   { label: 'Ringkasan', items: ['dashboard'] },
   { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
   { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
-  { label: 'Akses & audit', items: ['users', 'audit'] },
+  { label: 'Akses & audit', items: ['users', 'audit', 'errors'] },
 ];
 
 export default function AdminLayout({ user, onLogout }) {
+  const [openIncidentCount, setOpenIncidentCount] = useState(null);
   const navigate = useNavigate();
   const params = useParams();
   const kbEditorState = useRef({ dirty: false, busy: false, editing: false });
@@ -66,6 +71,39 @@ export default function AdminLayout({ user, onLogout }) {
     document.title = `${activeTabObj.label} · DMS AI Platform`;
   }, [activeTabObj.label]);
 
+  useEffect(() => {
+    let disposed = false;
+    let timer;
+    let previousActivity = null;
+    let controller;
+    const poll = async () => {
+      if (document.visibilityState === 'visible') {
+        controller = new AbortController();
+        try {
+          const summary = await api.getErrorIncidentSummary(controller.signal);
+          if (!disposed) {
+            setOpenIncidentCount(Number.isFinite(summary?.open_count) ? summary.open_count : null);
+            const latest = summary?.latest_activity;
+            const marker = latest ? `${latest.id}:${latest.occurrence_count}:${latest.last_seen_at}` : '';
+            if (previousActivity !== null && marker && marker !== previousActivity) {
+              notify.info('Ada kegagalan baru tercatat. Periksa tab Error & Alert.');
+            }
+            previousActivity = marker;
+          }
+        } catch {
+          // The tab itself exposes a readable retry state if the error API is unavailable.
+        }
+      }
+      if (!disposed) timer = window.setTimeout(poll, 15000);
+    };
+    poll();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      controller?.abort();
+    };
+  }, []);
+
   const setActiveTab = useCallback((id) => {
     const tab = TABS.find(t => t.id === id);
     if (tab) navigate(`/admin/${tab.path}`);
@@ -99,6 +137,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'ai-quotas': return <AIQuotasPage />;
       case 'users': return <UsersTab />;
       case 'audit': return <AuditLogTab />;
+      case 'errors': return <ErrorCenterTab />;
       default: return <div>Tab tidak dikenal</div>;
     }
   };
@@ -130,7 +169,8 @@ export default function AdminLayout({ user, onLogout }) {
                       }`}
                     >
                       <Icon size={18} aria-hidden="true" />
-                      {tab.label}
+                      <span className="min-w-0 flex-1">{tab.label}</span>
+                      {tab.id === 'errors' && openIncidentCount > 0 && <span aria-label={`${openIncidentCount} insiden belum ditangani`} className="rounded-md bg-white px-2 py-0.5 text-xs tabular-nums text-error">{openIncidentCount > 99 ? '99+' : openIncidentCount}</span>}
                     </button>
                   );
                 })}

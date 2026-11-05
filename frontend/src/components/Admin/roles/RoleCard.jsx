@@ -31,7 +31,9 @@ export default function RoleCard({
 
   const currentDraft = useMemo(() => {
     return draft || {
+      permission_mode: roleData.permission_mode || 'allow',
       allowed_tables: roleData.allowed_tables || [],
+      denied_tables: roleData.denied_tables || [],
       denied_columns: roleData.denied_columns || [],
       allowed_branches_mode: roleData.allowed_branches_mode || 'own',
     };
@@ -39,11 +41,17 @@ export default function RoleCard({
 
   // Deteksi perubahan (dirty state)
   const isDirty = useMemo(() => {
+    if ((roleData.permission_mode || 'allow') !== (currentDraft.permission_mode || 'allow')) return true;
+
     const origTables = [...(roleData.allowed_tables || [])].sort();
     const currTables = [...(currentDraft.allowed_tables || [])].sort();
     if (origTables.length !== currTables.length || origTables.some((t, i) => t !== currTables[i])) {
       return true;
     }
+
+    const origDeniedTables = [...(roleData.denied_tables || [])].sort();
+    const currDeniedTables = [...(currentDraft.denied_tables || [])].sort();
+    if (origDeniedTables.length !== currDeniedTables.length || origDeniedTables.some((t, i) => t !== currDeniedTables[i])) return true;
 
     const origDenied = [...(roleData.denied_columns || [])].sort();
     const currDenied = [...(currentDraft.denied_columns || [])].sort();
@@ -81,7 +89,9 @@ export default function RoleCard({
     const sourceRole = allRoles.find((r) => r.role === sourceRoleKey);
     if (!sourceRole) return;
 
+    onDraftChange(roleData.role, 'permission_mode', sourceRole.permission_mode || 'allow');
     onDraftChange(roleData.role, 'allowed_tables', [...(sourceRole.allowed_tables || [])]);
+    onDraftChange(roleData.role, 'denied_tables', [...(sourceRole.denied_tables || [])]);
     onDraftChange(roleData.role, 'denied_columns', [...(sourceRole.denied_columns || [])]);
     onDraftChange(roleData.role, 'allowed_branches_mode', sourceRole.allowed_branches_mode || 'own');
   };
@@ -137,7 +147,11 @@ export default function RoleCard({
           {/* Quick Summary Chips when collapsed or at-a-glance */}
           <div className="hidden xl:flex items-center gap-2 text-xs">
             <span className="px-2.5 py-0.5 rounded-md bg-surface-soft border border-hairline font-mono tabular-nums text-muted">
-              {currentDraft.allowed_tables.length} tabel
+              {(currentDraft.permission_mode || 'allow') === 'unrestricted'
+                ? 'Semua tabel'
+                : (currentDraft.permission_mode === 'deny'
+                  ? `${currentDraft.denied_tables.length} tabel dilarang`
+                  : `${currentDraft.allowed_tables.length} tabel`)}
             </span>
             {currentDraft.denied_columns.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-md bg-surface-card border border-hairline font-mono tabular-nums text-body-strong">
@@ -297,13 +311,32 @@ export default function RoleCard({
             </div>
           </div>
 
-          {/* 2. Allowed Tables with Chip Input */}
-          <div className="pt-2 border-t border-hairline/60">
-            <TableChipInput
-              tables={currentDraft.allowed_tables}
-              onChange={(newTables) => onDraftChange(roleData.role, 'allowed_tables', newTables)}
-            />
-          </div>
+          <fieldset className="pt-2 border-t border-hairline/60">
+            <legend className="mb-2 text-xs font-medium text-ink">Batas akses tabel</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {[
+                ['unrestricted', 'Semua tabel'],
+                ['allow', 'Hanya tabel terpilih'],
+                ['deny', 'Semua kecuali pilihan'],
+              ].map(([value, label]) => (
+                <label key={value} className="flex min-h-11 items-center gap-2 rounded-md border border-hairline px-3 text-xs text-body">
+                  <input type="radio" name={`role-mode-${roleData.role}`} checked={(currentDraft.permission_mode || 'allow') === value}
+                    onChange={() => onDraftChange(roleData.role, 'permission_mode', value)} className="accent-primary" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {(currentDraft.permission_mode || 'allow') !== 'unrestricted' && (
+            <div className="pt-2 border-t border-hairline/60">
+              <TableChipInput
+                label={currentDraft.permission_mode === 'deny' ? 'Tabel Dilarang' : 'Tabel Diizinkan'}
+                tables={currentDraft.permission_mode === 'deny' ? currentDraft.denied_tables : currentDraft.allowed_tables}
+                onChange={(newTables) => onDraftChange(roleData.role,
+                  currentDraft.permission_mode === 'deny' ? 'denied_tables' : 'allowed_tables', newTables)}
+              />
+            </div>
+          )}
 
           {/* 3. Denied Columns with Presets */}
           <div className="pt-2 border-t border-hairline/60">
@@ -336,9 +369,12 @@ export default function RoleCard({
               <button
                 type="button"
                 onClick={() => onSave(roleData.role)}
-                disabled={!isDirty || isSaving || currentDraft.allowed_tables.length === 0}
+                disabled={!isDirty || isSaving || (
+                  (currentDraft.permission_mode || 'allow') === 'allow'
+                  && currentDraft.allowed_tables.length === 0)}
                 className={`px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
-                  isDirty && currentDraft.allowed_tables.length > 0
+                  isDirty && ((currentDraft.permission_mode || 'allow') !== 'allow'
+                    || currentDraft.allowed_tables.length > 0)
                     ? 'bg-primary text-white hover:bg-primary-active'
                     : 'bg-surface-soft text-muted border border-hairline cursor-not-allowed opacity-60'
                 } disabled:cursor-not-allowed`}

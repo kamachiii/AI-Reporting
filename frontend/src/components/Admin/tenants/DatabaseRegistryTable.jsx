@@ -1,7 +1,7 @@
 import SortableHeader from '../common/SortableHeader';
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Loader2, Wifi, Pencil, Trash2 } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, Wifi, Pencil, Trash2, Power } from 'lucide-react';
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
@@ -25,6 +25,7 @@ export default function DatabaseRegistryTable({
   onTest,
   onEdit,
   onDelete,
+  onToggleActive,
 }) {
   const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
 
@@ -97,7 +98,7 @@ export default function DatabaseRegistryTable({
   return (
     <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left">
+        <table className="w-full min-w-225 text-left">
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('name')} columnKey="name" sortConfig={sortConfig}>
@@ -112,22 +113,27 @@ export default function DatabaseRegistryTable({
               <SortableHeader className="p-3 w-28 text-center cursor-pointer select-none hover:text-ink" onClick={() => handleSort('used_by')} columnKey="used_by" sortConfig={sortConfig}>
                 Dipakai <SortIcon columnKey="used_by" sortConfig={sortConfig} />
               </SortableHeader>
-              <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
-                Status <SortIcon columnKey="is_active" sortConfig={sortConfig} />
+              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
+                Penggunaan <SortIcon columnKey="is_active" sortConfig={sortConfig} />
               </SortableHeader>
               <SortableHeader className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('connection')} columnKey="connection" sortConfig={sortConfig}>
                 Koneksi <SortIcon columnKey="connection" sortConfig={sortConfig} />
               </SortableHeader>
-              <th className="p-3 w-40 text-center">Aksi</th>
+              <th className="p-3 w-48 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
             {paginatedDbs.map((c, idx) => (
               <motion.tr key={c.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
-                <td className="p-3 text-sm font-medium">{c.name}</td>
-                <td className="p-3 text-sm text-muted">{c.db_host}:{c.db_port}</td>
-                <td className="p-3 text-sm text-body">{c.db_name}
+                <td className="p-3 text-sm font-medium">
+                  <span className="block max-w-64 wrap-anywhere" title={c.name}>{c.name}</span>
+                </td>
+                <td className="p-3 text-sm text-muted">
+                  <span className="block max-w-52 wrap-anywhere">{c.db_host}:{c.db_port}</span>
+                </td>
+                <td className="p-3 text-sm text-body">
+                  <span className="block max-w-64 wrap-anywhere" title={c.db_name}>{c.db_name}</span>
                   <span className="block mt-1 text-xs text-muted">{({postgresql:'PostgreSQL',mysql:'MySQL',mariadb:'MariaDB',sqlserver:'SQL Server',clickhouse:'ClickHouse'})[c.db_engine || 'postgresql']}</span>
                 </td>
                 <td className="p-3 text-center text-sm text-muted">
@@ -136,11 +142,11 @@ export default function DatabaseRegistryTable({
                 <td className="p-3">
                   {c.is_active ? (
                     <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-success" /> Aktif
+                      <span className="w-1.5 h-1.5 rounded-full bg-success" /> Boleh dipakai
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-error text-xs font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-error opacity-70" /> Nonaktif
+                      <span className="w-1.5 h-1.5 rounded-full bg-error opacity-70" /> Dijeda
                     </span>
                   )}
                 </td>
@@ -174,6 +180,12 @@ export default function DatabaseRegistryTable({
                 })()}
                 <td className="p-3">
                   <div className="flex justify-end gap-0.5">
+                    <button onClick={() => onToggleActive(c)} disabled={processingKey === `db-${c.id}`}
+                      title={c.is_active ? 'Jeda penggunaan database' : 'Aktifkan penggunaan database'}
+                      aria-label={c.is_active ? `Jeda database ${c.name}` : `Aktifkan database ${c.name}`}
+                      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${c.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
+                      {processingKey === `db-${c.id}` ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
+                    </button>
                     <button onClick={() => onTest(c)} disabled={testingId === c.id}
                       title="Test Koneksi" aria-label={`Test koneksi ${c.name}`}
                       className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
