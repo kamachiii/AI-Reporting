@@ -8,6 +8,7 @@ from app.services.vanna_pgvector import (
     cari_konteks_pgvector,
     latih_pertanyaan_sql,
 )
+from app.services.vanna_engine import ambil_konteks_vanna
 
 
 @pytest.mark.anyio
@@ -28,24 +29,55 @@ async def test_hitung_embedding_local():
 
 
 @pytest.mark.anyio
-async def test_cari_konteks_pgvector_mock():
+async def test_cari_konteks_pgvector_tidak_mengambil_contoh_sql():
     fake_pool = AsyncMock()
-    # Mock row dengan content dan metadata
-    fake_pool.fetch = AsyncMock(side_effect=[
-        [{"content": "Table untt_penjualan (nomor, hjakhir, tanggal)", "metadata": "{}"}],
-        [{"content": "SELECT SUM(hjakhir) FROM untt_penjualan;", "metadata": {"question": "Berapa omzet?"}}]
+    fake_pool.fetch = AsyncMock(return_value=[
+        {"content": "Table untt_penjualan (nomor, hjakhir, tanggal)", "item_type": "ddl"},
+        {"content": "Gunakan tanggal invoice untuk periode penjualan", "item_type": "business_rule"},
     ])
 
     with patch("app.services.vanna_pgvector.hitung_embedding", return_value=[0.1] * 384):
         ctx, tables = await cari_konteks_pgvector(
-            fake_pool,
-            branch_code="TST_01",
-            question="omzet penjualan",
-            limit=5
+            fake_pool, branch_code="TST_01", question="omzet penjualan", limit=5
         )
-        assert "untt_penjualan" in ctx
-        assert "untt_penjualan" in tables
-        assert "Example SQL:" in ctx
+
+    assert "untt_penjualan" in ctx
+    assert "Gunakan tanggal invoice" in ctx
+    assert "Example SQL:" not in ctx
+    assert "untt_penjualan" in tables
+    query = fake_pool.fetch.call_args.args[0]
+    assert "item_type <> 'sql_example'" in query
+
+
+@pytest.mark.anyio
+async def test_fallback_global_pgvector_mengecualikan_contoh_sql():
+    fake_pool = AsyncMock()
+    fake_pool.fetch = AsyncMock(side_effect=[[], []])
+
+    with patch("app.services.vanna_pgvector.hitung_embedding", return_value=[0.1] * 384):
+        await cari_konteks_pgvector(fake_pool, "TST_01", "omzet penjualan")
+
+    assert fake_pool.fetch.await_count == 2
+    fallback_query = fake_pool.fetch.call_args_list[1].args[0]
+    assert "sql_example IS NULL" in fallback_query
+
+
+@pytest.mark.anyio
+async def test_fallback_teks_tidak_mengambil_contoh_sql():
+    fake_pool = AsyncMock()
+    fake_pool.fetch = AsyncMock(return_value=[
+        {"content": "Table untt_penjualan (nomor, hjakhir)"},
+        {"content": "Gunakan tanggal invoice untuk periode penjualan"},
+    ])
+
+    with patch("app.services.vanna_engine.cari_konteks_pgvector", side_effect=RuntimeError("pgvector down")):
+        ctx, _ = await ambil_konteks_vanna(fake_pool, "omzet penjualan", "TST_01")
+
+    assert "Table untt_penjualan" in ctx
+    assert "Gunakan tanggal invoice" in ctx
+    assert "Example SQL:" not in ctx
+    assert fake_pool.fetch.await_count == 1
+    assert "sql_example" not in fake_pool.fetch.call_args.args[0]
 
 
 @pytest.mark.anyio
@@ -120,5 +152,3 @@ def test_admin_vanna_train_endpoint(mock_admin_audit_pool, monkeypatch):
             assert resp.json()["id"] == 101
     finally:
         app.dependency_overrides.pop(require_admin_role, None)
-
-

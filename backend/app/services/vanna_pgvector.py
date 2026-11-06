@@ -7,8 +7,8 @@ Mendukung:
 2. Penyimpanan Vektor Terpadu:
    - Tabel tenant_vector_kb di database core PostgreSQL (port 5433).
    - Isolasi branch_code + entri GLOBAL (bebas kebocoran skema antar-cabang).
-3. Instant Training (Few-Shot SQL Injection):
-   - Menyimpan pasangan pertanyaan -> SQL ke vektor agar AI belajar seketika.
+3. Penyimpanan training SQL untuk pengelolaan admin.
+   - Contoh tetap tersimpan, tetapi tidak diambil sebagai konteks prompt chat.
 """
 import asyncio
 import hashlib
@@ -107,7 +107,7 @@ async def cari_konteks_pgvector(
     embedding_provider: str = "local",
     api_key: Optional[str] = None
 ) -> tuple[str, list[str]]:
-    """Cari tabel, contoh SQL, dan aturan bisnis domain relevan menggunakan semantic search pgvector."""
+    """Cari schema dan aturan bisnis domain relevan menggunakan semantic search pgvector."""
     # 0. Deteksi aturan domain otomotif & tabel utama terkait
     matched_rules = deteksi_konteks_domain(question)
     domain_instructions = susun_instruksi_domain(matched_rules)
@@ -127,6 +127,7 @@ async def cari_konteks_pgvector(
                1 - (embedding <=> $1::vector) AS similarity
         FROM tenant_vector_kb
         WHERE (branch_code = $2 OR branch_code = 'GLOBAL')
+          AND item_type <> 'sql_example'
           AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived'
         ORDER BY embedding <=> $1::vector ASC
         LIMIT $3;
@@ -151,6 +152,7 @@ async def cari_konteks_pgvector(
         fb_rows = await core_pool.fetch(
             "SELECT content FROM global_knowledge_base "
             "WHERE (content ILIKE '%penjualan%' OR content ILIKE '%pembelian%') "
+            "AND sql_example IS NULL "
             "AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived' "
             "LIMIT 5"
         )
@@ -159,25 +161,7 @@ async def cari_konteks_pgvector(
             if c:
                 contexts.append(c)
 
-    # Ambil 2 contoh SQL terlatih paling relevan jika ada
-    ex_sql = """
-        SELECT content, metadata
-        FROM tenant_vector_kb
-        WHERE (branch_code = $1 OR branch_code = 'GLOBAL')
-          AND item_type = 'sql_example'
-          AND COALESCE(metadata->'kb_review'->>'category','') <> 'archived'
-        ORDER BY embedding <=> $2::vector ASC
-        LIMIT 2;
-    """
-    ex_rows = await core_pool.fetch(ex_sql, branch_code, vec_str)
-    for ex in ex_rows:
-        raw_meta = ex.get("metadata") if hasattr(ex, "get") else (ex["metadata"] if "metadata" in ex else None)
-        meta = raw_meta if isinstance(raw_meta, dict) else json.loads(raw_meta or "{}")
-        q = meta.get("question", "") if isinstance(meta, dict) else ""
-        sql_content = ex.get("content", "") if hasattr(ex, "get") else (ex["content"] if "content" in ex else "")
-        contexts.append(f"Example question: {q}\nExample SQL: {sql_content}")
-
-    # Susun konteks akhir: panduan domain bisnis otomotif di awal, diikuti oleh DDL & contoh SQL
+    # Susun konteks akhir: panduan domain bisnis otomotif di awal, diikuti DDL dan aturan KB.
     all_contexts = []
     if domain_instructions:
         all_contexts.append(domain_instructions)

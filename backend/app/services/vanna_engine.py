@@ -443,13 +443,6 @@ async def ambil_konteks_vanna(core_pool, question: str, branch_code: str = "GLOB
         for r in rows:
             contexts.append(r["content"])
 
-    # Tambahkan 2 contoh query jika relevan
-    ex_rows = await core_pool.fetch(
-        "SELECT question, sql_example FROM global_knowledge_base "
-        "WHERE sql_example IS NOT NULL LIMIT 2"
-    )
-    for ex in ex_rows:
-        contexts.append(f"Example question: {ex['question']}\nExample SQL: {ex['sql_example']}")
 
     # Susun konteks fallback dengan aturan domain otomotif
     matched_rules = deteksi_konteks_domain(search_q)
