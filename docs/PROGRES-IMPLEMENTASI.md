@@ -2,7 +2,7 @@
 
 > Dokumen kontinuitas: dibaca PERTAMA kali oleh AI/engineer yang melanjutkan kerja.
 > Update dokumen ini SETIAP selesai satu fase. Jangan hapus riwayat — tambahkan.
-> Terakhir diperbarui: 2026-11-05 (§3ds: endpoint liveness `/health`).
+> Terakhir diperbarui: 2026-11-06 (§3du: rencana admin dua tingkat dan kategori akses).
 
 ## 0. Cara cepat paham konteks (5 menit)
 
@@ -7892,3 +7892,18 @@ tidak sama dengan routing runtime.
 - Menambahkan `GET /health` publik sebagai liveness minimal `{status: ok, service: dms-ai-platform-api}`. Endpoint tidak memeriksa database/Redis dan tidak mengeluarkan detail dependency; ini bukan readiness check. Disembunyikan dari OpenAPI publik.
 - Menambahkan regresi `backend/tests/test_health_endpoint.py` untuk status, payload minimal, dan pengecualian dari OpenAPI.
 - `pytest tests/test_health_endpoint.py -q`: 1 passed. Endpoint lokal diverifikasi memberi HTTP 200. Proses backend lama perlu restart/reload untuk memuat route; tidak ada proses yang dihentikan dalam fase ini.
+
+## 3dt. Contoh SQL KB tidak lagi masuk prompt chat (2026-11-05)
+
+- Temuan: meski replay SQL Memory otomatis nonaktif, jalur `cari_konteks_pgvector` masih mengambil contoh `sql_example` dan menambahkan blok `Example SQL` ke konteks; jalur teks fallback `ambil_konteks_vanna` juga mengambil contoh dari `global_knowledge_base.sql_example` tanpa penyaringan relevansi yang layak.
+- Perubahan: retrieval vektor kini mengecualikan `item_type='sql_example'`; fallback global pgvector mengecualikan row dengan `sql_example`; injeksi contoh terpisah pada kedua jalur dihapus. Schema/DDL, aturan bisnis/domain dan glossarium tetap bekerja. Data contoh dan endpoint training/admin tidak dihapus atau diubah.
+- Regresi menutup jalur pgvector, fallback global, dan fallback teks serta memeriksa konteks schema/aturan tetap dipertahankan. Tes fokus `test_vanna_pgvector.py`, `test_automotive_thesaurus.py`, `test_kb_query_examples.py`: **37 passed, 1 warning**. `test_vanna_engine.py`, `test_role_guard.py`, `test_role_wiring.py`: **108 passed, 1 warning**. `compileall app poc_vanna` dan `git diff --check` berhasil. Warning adalah deprecation Pydantic `class-based config`.
+- Tidak memanggil provider, browser atau database; validasi ini tidak membuktikan jawaban live. Perubahan belum di-commit. Working tree `anti-slop/` yang sudah ada tetap tidak disentuh.
+
+## 3du. Rencana admin dua tingkat dan kategori akses (2026-11-06)
+
+- Menulis `docs/RENCANA-ADMIN-DUA-TINGKAT-DAN-KATEGORI-AKSES.md` sebagai rancangan, belum implementasi. Isinya: pembagian admin platform dan admin perusahaan, kategori objek bertingkat per sumber, irisan izin platform/perusahaan/sumber, enforcement pada skema efektif dan verifier, audit, tahapan migrasi/cutover, kriteria penerimaan, serta keputusan yang masih perlu disahkan.
+- Fakta yang dicatat: `require_admin_role` masih global; `user_company_roles`/`user_company_role_settings` hanya assignment role per perusahaan/cabang, bukan delegasi admin; izin tabel/kolom lama di `role_permissions`/`role_source_permissions` masih aktif dan belum digantikan kategori.
+- Rencana menegaskan pembatasan tabel/kolom role tidak dimatikan lebih dulu sebelum pengganti dan uji negatif siap. Isolasi perusahaan, cabang, tenant dan sumber database tetap wajib dan tidak termasuk yang dinonaktifkan.
+- Contoh SQL KB tetap ditahan dari konteks chat sesuai §3dt. Dokumen rencana tidak mengubah retrieval KB, data contoh, SQL Memory, kode runtime, skema database, atau izin tersimpan.
+- Hanya dua berkas dokumentasi yang berubah (`docs/RENCANA-ADMIN-DUA-TINGKAT-DAN-KATEGORI-AKSES.md` dan tautannya di `docs/README.md`) beserta catatan ini. Belum ada migrasi, endpoint, UI, atau tes baru untuk fitur dua admin. Perubahan SQL KB yang belum di-commit dibiarkan apa adanya.
