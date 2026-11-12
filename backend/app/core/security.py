@@ -74,9 +74,16 @@ def require_roles(*roles):
                 raise HTTPException(status_code=503,
                                     detail="Layanan verifikasi role sedang tidak tersedia.")
         if not row or not row["is_active"] or not role_allowed:
+            pesan = "Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
+            if (row and row["is_active"] and row["role"] == "admin"
+                    and diizinkan == frozenset(_CHAT_ROLES)):
+                pesan = ("Akun admin tidak memiliki akses chat karena admin adalah "
+                         "pengatur sistem tanpa cabang. Gunakan akun dengan company "
+                         "role pada cabang terkait, atau minta administrator "
+                         "menugaskan role tersebut kepada akun Anda.")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
+                detail=pesan
             )
         from app.services.role_guard import (
             RolePermissionUnavailable, ambil_izin_role, bisnis_role_user,
