@@ -231,6 +231,11 @@ async def daily_usage(pool, branch, user_id=None):
         load_entitlement_settings, quota_usage, quota_window, subscription_state,
     )
 
+    def _zona_kuota(q):
+        # Baris tenants boleh tidak ada (instalasi tanpa tenant): jangan
+        # memanggil .get() pada None — dulu ini membuat /chat/usage 500.
+        return (q.get('quota_timezone') if q else None) or 'Asia/Jakarta'
+
     quotas = await load_entitlement_settings(pool, branch)
     if quotas:
         quotas = dict(quotas)
@@ -299,12 +304,12 @@ async def daily_usage(pool, branch, user_id=None):
             'subscription_grace_ends_at': grace_ends_iso,
             'usd_cost_unknown_calls': usd_unknown_calls,
             'usd_cost_complete': usd_unknown_calls == 0,
-            'date': start.astimezone(ZoneInfo(quotas.get('quota_timezone') or 'Asia/Jakarta')).date().isoformat(),
+            'date': start.astimezone(ZoneInfo(_zona_kuota(quotas))).date().isoformat(),
             'reset_at': end.isoformat(),
             'quota_window_start': start.isoformat(), 'quota_window_end': end.isoformat(),
             'quota_period': quotas.get('quota_period', 'daily') if quotas else 'daily',
-            'quota_timezone': quotas.get('quota_timezone', 'Asia/Jakarta') if quotas else 'Asia/Jakarta',
-            'timezone': quotas.get('quota_timezone', 'Asia/Jakarta') if quotas else 'Asia/Jakarta',
+            'quota_timezone': _zona_kuota(quotas),
+            'timezone': _zona_kuota(quotas),
             'costs': [dict(r) for r in costs], 'cost_kind': 'manual_estimate'}
 
 

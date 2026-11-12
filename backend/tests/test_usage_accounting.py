@@ -280,3 +280,40 @@ async def test_unconfirmed_provider_failure_keeps_full_reservation():
     assert row['total_tokens'] is None
     assert row['estimated_tokens'] == reserved_tokens
     assert row['estimated_cost'] == reserved_cost
+
+
+class _PoolTanpaTenant:
+    """Pool tiruan untuk instalasi yang belum punya baris di tabel tenants."""
+
+    def __init__(self):
+        self.sql = []
+
+    async def fetchrow(self, sql, *args):
+        self.sql.append(sql)
+        if 'FROM tenants' in sql:
+            return None
+        if 'COALESCE(SUM(total_tokens)' in sql:
+            return {
+                'reported_tokens': 0, 'estimated_tokens': 0, 'unknown_calls': 0,
+                'user_reported_tokens': 0, 'user_estimated_tokens': 0,
+                'cached_input_tokens': 0, 'fresh_input_tokens': 0,
+                'cache_unknown_calls': 0, 'cache_fallback_calls': 0,
+                'legacy_calls': 0, 'requests': 0, 'calls': 0,
+            }
+        return None
+
+    async def fetch(self, sql, *args):
+        self.sql.append(sql)
+        return []
+
+
+@pytest.mark.anyio
+async def test_daily_usage_tanpa_baris_tenant_tidak_error():
+    """/chat/usage tidak boleh 500 saat tabel tenants kosong (bug AttributeError)."""
+    state = await daily_usage(_PoolTanpaTenant(), 'JKT_01', user_id=2)
+    assert state['quota'] is None
+    assert state['quota_used_tokens'] == 0
+    assert state['quota_timezone'] == 'Asia/Jakarta'
+    assert state['timezone'] == 'Asia/Jakarta'
+    assert state['date'] == datetime.now(timezone.utc).astimezone(
+        __import__('zoneinfo').ZoneInfo('Asia/Jakarta')).date().isoformat()
