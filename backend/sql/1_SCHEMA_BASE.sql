@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     db_username VARCHAR(100) NOT NULL,
     db_password TEXT NOT NULL,
     schema_config_json JSONB,
-    daily_token_quota INTEGER DEFAULT 50000,
+    daily_token_quota INTEGER DEFAULT 2000000,
     tokens_used_today INTEGER DEFAULT 0,
     last_quota_reset DATE DEFAULT CURRENT_DATE,
     is_active BOOLEAN DEFAULT TRUE,

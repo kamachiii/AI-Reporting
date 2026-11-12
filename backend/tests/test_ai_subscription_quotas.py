@@ -266,3 +266,47 @@ def test_blocked_template_does_not_claim_pending_item(monkeypatch):
         pool.acquire.assert_not_awaited()
     finally:
         app.dependency_overrides.pop(require_user_role, None)
+
+
+def test_quota_api_rejects_usd_budget_without_known_pricing(mock_admin_audit_pool):
+    """Kuota biaya USD hanya boleh aktif bila ada manual_pricing USD yang valid."""
+    import app.routers.admin.ai_quotas as quota_router
+
+    _override_admin()
+    pool = SimpleNamespace(fetchrow=AsyncMock(return_value={
+        'branch_code': 'TST', 'subscription_starts_at': None,
+        'subscription_ends_at': None,
+    }), execute=AsyncMock(return_value='UPDATE 1'),
+        fetch=AsyncMock(return_value=[{'manual_pricing': None}]))
+    try:
+        with patch.object(quota_router, 'get_core_pool', AsyncMock(return_value=pool)):
+            client = TestClient(app)
+            blocked = client.patch('/admin/ai-quotas/TST',
+                                   json={'daily_cost_quota_usd': '3.00'})
+            assert blocked.status_code == 422
+            assert 'manual_pricing' in blocked.json()['detail']
+            assert pool.execute.await_count == 0
+    finally:
+        app.dependency_overrides.pop(require_admin_role, None)
+
+
+def test_quota_api_accepts_usd_budget_when_pricing_is_configured(mock_admin_audit_pool):
+    import app.routers.admin.ai_quotas as quota_router
+
+    _override_admin()
+    pool = SimpleNamespace(fetchrow=AsyncMock(return_value={
+        'branch_code': 'TST', 'subscription_starts_at': None,
+        'subscription_ends_at': None,
+    }), execute=AsyncMock(return_value='UPDATE 1'),
+        fetch=AsyncMock(return_value=[{'manual_pricing': {
+            'currency': 'USD', 'input_per_million': 0,
+            'output_per_million': 0}}]))
+    try:
+        with patch.object(quota_router, 'get_core_pool', AsyncMock(return_value=pool)):
+            response = TestClient(app).patch(
+                '/admin/ai-quotas/TST',
+                json={'daily_cost_quota_usd': '3.00', 'monthly_cost_quota_usd': '12.00'})
+        assert response.status_code == 200
+        assert pool.execute.await_count == 1
+    finally:
+        app.dependency_overrides.pop(require_admin_role, None)

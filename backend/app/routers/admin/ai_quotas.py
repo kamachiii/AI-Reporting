@@ -1,4 +1,5 @@
 """Admin API for tenant AI subscription and quota settings."""
+import json
 from datetime import UTC, datetime, time
 from decimal import Decimal
 from typing import Annotated
@@ -118,6 +119,40 @@ def _time_hhmm(value):
     return value.strftime('%H:%M') if value is not None else '00:00'
 
 
+def _pricing_usd_terbaca(pricing) -> bool:
+    """True bila manual_pricing memuat tarif USD input/output yang valid."""
+    if isinstance(pricing, str):
+        try:
+            pricing = json.loads(pricing)
+        except ValueError:
+            return False
+    if not isinstance(pricing, dict):
+        return False
+    if str(pricing.get('currency') or '').upper() != 'USD':
+        return False
+    try:
+        rates = [Decimal(str(pricing[key]))
+                 for key in ('input_per_million', 'output_per_million')]
+    except (KeyError, ValueError, ArithmeticError):
+        return False
+    return all(rate.is_finite() and rate >= 0 for rate in rates)
+
+
+async def _harga_usd_tersedia(pool, branch_code: str) -> bool:
+    """True bila ada konfigurasi AI aktif bercakupan cabang/global/user berharga USD.
+
+    Pemeriksaan sengaja permisif: satu konfigurasi berharga USD sudah cukup,
+    karena konfigurasi dapat di-resolve per user (user > tenant > global).
+    """
+    rows = await pool.fetch(
+        '''SELECT manual_pricing FROM ai_configs
+           WHERE scope = 'global'
+              OR (scope = 'tenant' AND target_id = $1)
+              OR scope = 'user' ''', branch_code)
+    return any(_pricing_usd_terbaca(row['manual_pricing']) for row in rows)
+
+
+
 @router.patch('/{branch_code}')
 @audit_admin('ai-quota-update', target='branch_code', branch='branch_code')
 async def update_ai_quota(branch_code: str, payload: QuotaUpdate,
@@ -135,6 +170,14 @@ async def update_ai_quota(branch_code: str, payload: QuotaUpdate,
     ends_at = payload.subscription_ends_at if 'subscription_ends_at' in fields else existing['subscription_ends_at']
     if starts_at is not None and ends_at is not None and ends_at < starts_at:
         raise HTTPException(422, 'Tanggal berakhir tidak boleh mendahului tanggal mulai.')
+    batas_biaya = [name for name in ('daily_cost_quota_usd', 'monthly_cost_quota_usd')
+                   if name in fields and getattr(payload, name) is not None]
+    if batas_biaya and not await _harga_usd_tersedia(pool, branch_code):
+        raise HTTPException(
+            422,
+            'Kuota biaya USD memerlukan harga model yang pasti. Isi manual_pricing '
+            '(currency USD, input_per_million, output_per_million) pada konfigurasi AI '
+            'cabang/global terlebih dahulu, atau kosongkan kuota biaya USD.')
     names = (
         'daily_token_quota', 'daily_cost_quota_usd', 'monthly_cost_quota_usd',
         'quota_period', 'quota_reset_time', 'quota_timezone',
