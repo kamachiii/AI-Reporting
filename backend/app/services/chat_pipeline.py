@@ -1,13 +1,13 @@
-"""Helper chat bersama dan pipeline Tier lama.
+"""Helper chat bersama untuk jalur Vanna SDK.
 
-Router chat aktif menggunakan Agent Vanna. Fungsi resolver tenant, audit,
-percakapan, skema dan transisi SQL Memory di modul ini masih dipakai oleh
-Vanna serta endpoint admin. `proses_pertanyaan` dan jalur Tier di bawahnya
-merupakan implementasi legacy yang tidak dipanggil oleh router aktif.
+Router chat aktif memakai Agent Vanna. Modul ini menyediakan resolver tenant,
+audit, percakapan, penyiapan skema efektif, dan pemeriksaan kuota token yang
+masih dipakai Vanna serta endpoint admin.
 
-SQL Memory historis tidak direplay otomatis, tidak menjadi contoh prompt,
-dan tidak menjadi fallback saat provider gagal. Pengelolaan manual tetap
-tersedia melalui endpoint admin dan feedback jawaban.
+Jalur lama (tier1/tier2, `proses_pertanyaan`, replay SQL Memory, antrean
+promosi KB) sudah dihapus — lihat `sql/migrations/032_hapus_mesin_memori.sql`.
+Tidak ada lagi pencocokan pertanyaan ternormalisasi maupun replay SQL; jawaban
+selalu dihasilkan model dari skema efektif + KB tenant.
 """
 import json
 import logging
@@ -16,14 +16,11 @@ from datetime import datetime
 
 from app.core.config import settings
 
-from app.services.fewshot_provider import ambil_fewshot
 from app.services.knowledge_base import (
     muat_kb_gabungan,
     suntikkan_relasi_ke_skema,
 )
-from app.services.presenter import buat_ringkasan
 from app.services.query_executor import verify_and_execute
-from app.services.query_planner import PlanningError, plan_query, resolve_ai_config
 from app.services.role_guard import (
     RoleDitolak,
     RolePermissionUnavailable,
@@ -32,8 +29,6 @@ from app.services.role_guard import (
     catat_gagal_scope_role,
     komposisikan_izin,
 )
-from app.services.sql_composer import SqlComposerError, compose_sql
-from app.services.tier2_generator import Tier2Error, generate_sql
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +40,6 @@ _STATUS_SUCCESS = "success"
 _STATUS_REJECTED = "rejected"
 _STATUS_ERROR = "error"
 
-
-_SOURCE_TIER1 = "tier1"
-_SOURCE_TIER2 = "tier2"
 _CONF_A = "A"
 _CONF_B = "B"
 _CONF_C = "C"
@@ -70,18 +62,6 @@ class VerifierDitolak(Exception):
     def __init__(self, verdict: dict):
         self.verdict = verdict
         super().__init__(verdict.get("reason") or "verifier menolak SQL")
-
-
-class MemoryTidakDitemukan(Exception):
-    """Entri sql_memory tidak ada / bukan milik tenant cabang ini (404).
-
-    Milik tenant lain sengaja memakai 404 yang sama — keberadaan entri
-    tenant lain tidak dibocorkan."""
-
-
-class StatusMemoryBertentangan(Exception):
-    """Transisi status memory tidak diizinkan (409) — status tidak pernah
-    diturunkan (docs v2 §3), mis. approved ditolak kembali."""
 
 
 class KuotaTokenHabis(Exception):
@@ -267,130 +247,9 @@ async def resolve_tenant(core_pool, branch_code: str) -> dict:
 
 
 
-# --- Konfirmasi / penolakan entri memory dari feedback pengguna -----------
-# Status TIDAK PERNAH diturunkan (docs v2 §3): confirm hanya menaikkan
-# pending -> approved; reject menurunkan pending -> rejected. Transisi lain:
-# approved kembali ditolak = DITOLAK; no-op untuk kondisi yang sudah sama.
-_TRANSISI_MEMORY = {
-    ("confirm", "pending"): "approved",
-    ("confirm", "approved"): "approved",  # no-op — sudah terverifikasi
-    ("reject", "pending"): "rejected",
-    ("reject", "rejected"): "rejected",   # no-op — sudah ditolak
-}
+# --- Catatan: konfirmasi/penolakan SQL memory dihapus (migrasi 032) -------
+# Jalur jawaban hanya Vanna SDK; tabel sql_memory & promosi_kb sudah tidak ada.
 
-# Pesan jelas untuk transisi yang dilarang (dikembalikan apa adanya ke UI).
-_PESAN_TRANSISI_TOLAK = {
-    ("confirm", "rejected"):
-        "Jawaban ini sudah ditandai salah sebelumnya dan tidak dapat "
-        "dikonfirmasi. Tanyakan ulang untuk membuat entri baru.",
-    ("confirm", "stale"):
-        "Jawaban ini sudah tidak berlaku (stale) dan tidak dapat "
-        "dikonfirmasi.",
-    ("reject", "approved"):
-        "Jawaban ini sudah terverifikasi (approved) — tidak dapat ditandai "
-        "salah. Status memori tidak pernah diturunkan.",
-    ("reject", "stale"):
-        "Jawaban ini sudah tidak berlaku (stale) — tidak perlu ditolak.",
-}
-
-
-async def ubah_status_memory(core_pool, user, branch_code: str, memory_id: int,
-                             aksi: str) -> dict:
-    """F4 — confirm/reject entri SQL Memory milik cabang user (tombol UI).
-
-    Entri hanya boleh milik tenant cabang tersebut; milik tenant lain /
-    tidak ada -> MemoryTidakDitemukan (404, keberadaan entri orang lain
-    tidak dibocorkan). SQL TIDAK disentuh di sini — SQL tersimpan sudah
-    tervalidasi verifier saat pertama dibuat; fungsi ini hanya menaikkan
-    status. Semua hasil ter-audit (sukses & penolakan).
-
-    Args:
-        aksi: "confirm" (jawaban benar) atau "reject" (jawaban salah).
-        user: payload token (guard role & cabang sudah di router).
-
-    Returns:
-        {"ok": True, "status": "<status final>"} — no-op sukses juga
-        mengembalikan bentuk ini.
-
-    Raises:
-        TenantTidakAda: cabang tidak terdaftar sebagai tenant (409).
-        MemoryTidakDitemukan: entri bukan milik tenant ini / tidak ada (404).
-        StatusMemoryBertentangan: transisi dilarang (409).
-    """
-    prompt_audit = f"[{aksi}-memory #{memory_id}]"
-    sql_audit = None
-    try:
-        tenant_id = await core_pool.fetchval(
-            "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
-        if tenant_id is None:
-            raise TenantTidakAda(
-                f"Cabang '{branch_code}' belum terhubung ke database tenant.")
-        baris = await core_pool.fetchrow(
-            "SELECT id, status, pertanyaan_ternormalisasi, sql "
-            "FROM sql_memory WHERE id = $1 AND tenant_id = $2",
-            memory_id, tenant_id)
-        if baris is None:
-            raise MemoryTidakDitemukan(
-                "Jawaban yang ingin dinilai tidak ditemukan.")
-        prompt_audit = (f"[{aksi}-memory #{memory_id}] "
-                        f"{baris['pertanyaan_ternormalisasi']}")
-        sql_audit = baris["sql"]
-
-        status_lama = baris["status"]
-        status_baru = _TRANSISI_MEMORY.get((aksi, status_lama))
-        if status_baru is None:
-            raise StatusMemoryBertentangan(
-                _PESAN_TRANSISI_TOLAK.get((aksi, status_lama))
-                or f"Status '{status_lama}' tidak dapat diubah oleh '{aksi}'.")
-        if status_baru != status_lama:
-            await core_pool.execute(
-                "UPDATE sql_memory SET status = $1, "
-                "updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-                status_baru, memory_id)
-            if aksi == "confirm" and status_baru == "approved":
-                await _nominasikan_promosi(
-                    core_pool, tenant_id, memory_id, baris,
-                    (user or {}).get("user_id"))
-        await tulis_audit(
-            core_pool, user_id=(user or {}).get("user_id"),
-            branch_code=branch_code, prompt_text=prompt_audit,
-            ai_json_filter=None, generated_sql=sql_audit,
-            execution_time_ms=None, status=_STATUS_SUCCESS, error_message=None)
-        return {"ok": True, "status": status_baru}
-    except (TenantTidakAda, MemoryTidakDitemukan,
-            StatusMemoryBertentangan) as e:
-        # Percobaan yang ditolak TETAP ter-audit (jejak keputusan/pensondelan).
-        await _audit_gagal(core_pool, user, branch_code, prompt_audit, None,
-                           sql_audit, None, _STATUS_ERROR, str(e))
-        raise
-
-
-async def _nominasikan_promosi(core_pool, tenant_id: int, memory_id: int,
-                             baris: dict, user_id) -> None:
-    """Ajukan pola terkonfirmasi pertama ke antrean promosi KB (governance).
-
-    Aturan nominasi cerdas: hanya bila BELUM ada promosi untuk pasangan
-    (tenant, pertanyaan ternormalisasi) berstatus diusulkan/disetujui —
-    klik Benar ke-2,3,4… tidak membanjiri antrean. Kegagalan di sini
-    TIDAK PERNAH menggagalkan confirm (best-effort).
-    """
-    try:
-        tanya = (baris or {}).get("pertanyaan_ternormalisasi") or ""
-        sql = (baris or {}).get("sql") or ""
-        if not tanya.strip() or not sql.strip():
-            return
-        ada = await core_pool.fetchval(
-            "SELECT 1 FROM promosi_kb WHERE tenant_id = $1 AND pertanyaan = $2 "
-            "AND status IN ('diusulkan', 'disetujui') LIMIT 1",
-            tenant_id, tanya)
-        if ada:
-            return
-        await core_pool.execute(
-            "INSERT INTO promosi_kb (tenant_id, memory_id, pertanyaan, sql, "
-            "dibuat_oleh) VALUES ($1, $2, $3, $4, $5)",
-            tenant_id, memory_id, tanya, sql, user_id)
-    except Exception as e:
-        logger.warning("nominasi promosi gagal (diabaikan): %s", e)
 
 
 async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
@@ -484,140 +343,8 @@ async def simpan_pesan(core_pool, conversation_id: int, role: str,
         "VALUES ($1, $2, $3)", conversation_id, role, content)
 
 
-def _bentuk_response(source: str, confidence: str, sql: str, params,
-                     result: dict, memory_id: int | None = None) -> dict:
-    """Bentuk response API — SQL selalu disertakan (kejujuran, docs v2 §4).
-
-    memory_id: id baris sql_memory PENDING yang baru dibuat (jalur tier1);
-    None untuk replay — entri yang di-replay sudah approved sehingga tidak
-    butuh tombol konfirmasi user. Field tambahan bersifat backward-compatible.
-    """
-    return {
-        "source": source,
-        "confidence": confidence,
-        "sql": sql,
-        "params": list(params or []),
-        "columns": result["columns"],
-        "rows": result["rows"],
-        "row_count": result["row_count"],
-        "truncated": result["truncated"],
-        "duration_ms": result["duration_ms"],
-        "memory_id": memory_id,
-    }
-
-
-# ===========================================================================
-# F2.5 — presenter (ringkasan + saran) pada tier1 & replay
-# ===========================================================================
-def _saring_saran(raw) -> list[str]:
-    """Kolom JSONB `saran` dari DB -> list[str] bersih (maks 3, buang kosong).
-
-    asyncpg pool inti tanpa codec JSON mengembalikan str — pola
-    _parse_json_mungkin_str; bentuk lain/rusak -> [] (tidak menjatuhkan
-    replay hanya karena saran tersimpan rusak)."""
-    data = _parse_json_mungkin_str(raw)
-    if not isinstance(data, list):
-        return []
-    return [s.strip() for s in data if isinstance(s, str) and s.strip()][:3]
-
-
-async def _ringkasan_replay(core_pool, entri, question: str, result: dict,
-                            username: str, branch_code: str,
-                            llm_call_fn=None) -> tuple:
-    """Ringkasan untuk jalur replay (F2.5): (ringkasan, saran, metode).
-
-    - baris memory PUNYA ringkasan -> pakai apa adanya (metode "cache",
-      0 panggilan LLM, 0 resolve config).
-    - ringkasan NULL -> self-heal: presenter dijalankan SEKALI lalu hasilnya
-      di-UPDATE ke baris memory itu (replay berikutnya sudah cache). Resolve
-      ai_config gagal -> tanpa LLM (kasus trivial tetap dapat template,
-      sisanya ringkasan None). Semua kegagalan presenter/log DB hanya
-      di-log — replay tidak pernah gagal karena pelapis presentasi.
-    """
-    tersimpan = entri["ringkasan"]
-    if tersimpan:
-        return tersimpan, _saring_saran(entri["saran"]), "cache"
-
-    ai_config = None
-    try:
-        ai_config = await resolve_ai_config(core_pool, username, branch_code)
-    except Exception as e:  # AIConfigError/dekripsi -> lanjut tanpa LLM
-        logger.warning("chat_pipeline: replay tanpa ai_config: %s", e)
-    try:
-        pres = await buat_ringkasan(
-            question, result["columns"], result["rows"],
-            result["row_count"], ai_config, llm_call_fn=llm_call_fn)
-    except Exception as e:  # belt-and-suspenders: presenter fail-open
-        logger.error("chat_pipeline: presenter replay gagal: %s", e)
-        pres = {"ringkasan": None, "saran": [], "metode": "template"}
-    try:
-        await core_pool.execute(
-            "UPDATE sql_memory SET ringkasan = $1, saran = $2, "
-            "updated_at = CURRENT_TIMESTAMP WHERE id = $3",
-            pres["ringkasan"],
-            json.dumps(pres["saran"], ensure_ascii=False)
-            if pres["saran"] else None,
-            entri["id"])
-    except Exception as e:
-        logger.error("chat_pipeline: gagal self-heal ringkasan memory: %s", e)
-    return pres["ringkasan"], pres["saran"], pres["metode"]
-
-
-async def _ringkasan_tier1(question: str, result: dict, ai_config: dict,
-                           llm_call_fn=None) -> tuple:
-    """Ringkasan untuk jalur tier1 — presenter dengan ai_config ter-resolve;
-    exception apa pun (tidak diharapkan: presenter fail-open) hanya di-log.
-    Mengembalikan TUPLE (ringkasan, saran, metode) — kontrak sama dengan
-    _ringkasan_replay (dict presenter dibongkar di sini, bukan di pemanggil)."""
-    try:
-        pres = await buat_ringkasan(
-            question, result["columns"], result["rows"],
-            result["row_count"], ai_config, llm_call_fn=llm_call_fn)
-        return pres["ringkasan"], pres["saran"], pres["metode"]
-    except Exception as e:
-        logger.error("chat_pipeline: presenter tier1 gagal: %s", e)
-        return None, [], "template"
-
-
-def _pasang_ringkasan(response: dict, ringkasan, saran, metode) -> None:
-    """Tambah field F2.5 ke response (ikut tersimpan di pesan assistant)."""
-    response["ringkasan"] = ringkasan
-    response["saran"] = saran
-    response["metode"] = metode
-
-
-async def _jalur_tier2(core_pool, pool_tenant, *, tenant_id: int, q_norm: str,
-                       question: str, sql: str, attempts: int,
-                       schema_config: dict, kb_forbidden: list,
-                       ai_config: dict, row_cap: int,
-                       llm_call_fn=None) -> tuple:
-    """F2.6 — jalur Tier 2: SQL baru dari generator -> eksekusi (mode auto,
-    docs v2 §7) -> presenter -> memory pending. Mengembalikan TUPLE
-    (response, plan_terpakai, sql, durasi_ms) — kontrak sama dengan jalur
-    tier1 agar audit di proses_pertanyaan seragam.
-
-    Verifier DIJALANKAN LAGI di sini lewat verify_and_execute (gerbang
-    #1–#5 ulang + gerbang #6) — defense-in-depth yang disengaja (docs v2
-    §1): verifier milidetik, keamanan tidak pernah bergantung pada
-    keputusan generator. SQL tier2 literal tanpa placeholder ($n).
-    """
-    hasil = await verify_and_execute(
-        pool_tenant, sql, schema_config, params=None,
-        kb_forbidden=kb_forbidden, row_cap=row_cap)
-    if not hasil["verdict"]["ok"]:
-        raise VerifierDitolak(hasil["verdict"])
-
-    durasi_ms = hasil["result"]["duration_ms"]
-    # Presenter seperti biasa (fail-open); hasil ikut tersimpan di memory.
-    ringkasan, saran, metode_r = await _ringkasan_tier1(
-        question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
-    response = _bentuk_response(_SOURCE_TIER2, _CONF_C, sql, None,
-                                hasil["result"])
-    response["attempts"] = attempts
-    _pasang_ringkasan(response, ringkasan, saran, metode_r)
-    plan_terpakai = {"tier2": True, "attempts": attempts}
-    return response, plan_terpakai, sql, durasi_ms
-
+# --- Jalur lama tier1/tier2 dihapus (migrasi 032) -------------------------
+# Di bawah ini hanya sisa helper yang masih dipakai jalur Vanna SDK.
 
 async def _cek_kuota_token(core_pool, branch_code: str, kuota_harian: int | None,
                            kuota_usd_harian=None) -> None:
@@ -640,292 +367,3 @@ async def _cek_kuota_token(core_pool, branch_code: str, kuota_harian: int | None
 # ===========================================================================
 # Pipeline utama
 # ===========================================================================
-async def proses_pertanyaan(core_pool, tenant_pool_manager, user: dict,
-                            question: str, branch_code: str, *, now=None,
-                            llm_call_fn=None,
-                            row_cap: int = 500,
-                            conversation_id: int | None = None) -> dict:
-    """Jalankan seluruh pipeline untuk SATU pertanyaan chat.
-
-    Args:
-        core_pool: pool DB core (asyncpg-compatible).
-        tenant_pool_manager: TenantPoolManager (interface tunggal koneksi
-            tenant; injectable fake di test).
-        user: payload token {user_id, username, allowed_branches, ...} —
-            guard role & cabang sudah dilakukan router.
-        question / branch_code: input user (sudah tervalidasi bentuk).
-        now: datetime untuk preset waktu composer. Default datetime.now()
-            TZ SERVER (keputusan TZ di pemanggil — kontrak F2.2; laporan
-            dealer mengikuti jam lokal server).
-        llm_call_fn: injectable untuk test (tanpa LLM nyata).
-        row_cap: diteruskan ke gerbang #6 (default 500).
-
-    Returns:
-        Response dict (lihat _bentuk_response) — dijamin memuat SQL.
-
-    Raises:
-        TenantTidakAda / SkemaTidakTersedia / TenantPoolError / AIConfigError
-        / PlanningError / SqlComposerError / VerifierDitolak / ExecutorError
-        / asyncpg.QueryCanceledError (timeout) — SEMUA kegagalan tetap
-        ter-audit di blok except di bawah. VerifierDitolak juga dipakai
-        gagal-cepat skema efektif (verdict sintetis gate "skema"): skema
-        terlalu besar tanpa tabel_diizinkan, atau allowlist tak cocok sama
-        sekali.
-    """
-    sekarang = now or datetime.now()  # TZ server — kontrak composer F2.2
-    q_norm = normalisasi_pertanyaan(question)
-
-    # Nilai untuk audit diisi progresif supaya kegagalan di tengah jalan
-    # tetap meninggalkan konteks sebanyak mungkin.
-    plan_terpakai = None
-    sql_final = None
-    durasi_ms = None
-    hasil_router = None
-    fewshot = []
-
-    try:
-        tenant = await resolve_tenant(core_pool, branch_code)
-        schema_config = _parse_schema_config(tenant["schema_config_json"])
-        # F3: KB gabungan (global + per-tenant). Tabel skema diambil SEBELUM
-        # skema efektif memotong, agar filter KB global mengacu skema penuh.
-        schema_tables = set((schema_config or {}).get("tables", {}).keys())
-        from app.services.database_source import source_metadata
-        kb = await muat_kb_gabungan(core_pool, tenant["knowledge_base"],
-                                   schema_tables, branch_code=branch_code,
-                                   source_identity=source_metadata(tenant))
-        kb_forbidden = kb.get("tabel_dilarang") or []
-
-        # ---------- Skema efektif (allowlist tabel_diizinkan KB + izin role) --
-        # Rebind sekali di sini: replay composer, planner, compose_sql, dan
-        # verify_and_execute semuanya menerima variabel schema_config — tidak
-        # ada tahap downstream yang masih melihat skema penuh (maupun kolom
-        # yang dikecualikan KB). Fase C: izin role bisnis (bila ada) menyempit
-        # lebih dulu — tanpa role = paritas penuh perilaku lama.
-        _role = bisnis_role_user(user)
-        try:
-            _role_perms = await ambil_izin_role(
-                            core_pool, _role, tenant.get("db_connection_id")) if _role else None
-        except RolePermissionUnavailable as error:
-            await catat_gagal_scope_role(
-                core_pool, role=error.role, reason_code=error.reason_code,
-                user_id=user.get("user_id"), branch_code=branch_code,
-                error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
-            raise
-        try:
-            _diizinkan, _dikecualikan, _dibatasi = komposisikan_izin(
-                kb.get("tabel_diizinkan") or [],
-                kb.get("kolom_dikecualikan") or [],
-                _role_perms,
-                {t: [c.get("name", "") for c in (info.get("columns") or [])]
-                 for t, info in (schema_config.get("tables") or {}).items()})
-        except RoleDitolak as e:
-            raise VerifierDitolak({
-                "ok": False, "gate": "skema",
-                "reason": f"izin role '{_role}': {e}"})
-        schema_config, tabel_diabaikan = _siapkan_skema_efektif(
-            schema_config, kb_forbidden, _diizinkan, _dikecualikan)
-        if kb.get("relasi_tabel"):
-            schema_config = suntikkan_relasi_ke_skema(schema_config, kb["relasi_tabel"])
-        jumlah_tabel_efektif = len(schema_config["tables"])
-        pool_tenant = await tenant_pool_manager.get_pool(tenant)
-        # F2.6: flag Tier 2 per tenant (migration 008, default FALSE; migration 012 chat_mode).
-        # .get() agar baris tanpa kolom (fake/test lama) tetap flag OFF.
-        chat_tier2_aktif = (tenant.get("chat_mode") == "tier2") or bool(tenant.get("chat_tier2"))
-        if tenant.get("chat_mode") == "tier1":
-            chat_tier2_aktif = False
-
-        # Semua pertanyaan data dibuat ulang oleh AI, tanpa SQL Memory.
-        await _cek_kuota_token(core_pool, branch_code, tenant.get("daily_token_quota"),
-                                tenant.get("daily_cost_quota_usd"))
-
-        ai_config = await resolve_ai_config(core_pool, user["username"],
-                                            branch_code)
-        # Contoh terkurasi dari global KB saja, disaring terhadap skema efektif.
-        fewshot = await ambil_fewshot(
-            core_pool, tenant["tenant_id"],
-            schema_tables=schema_tables,
-            max_total=settings.fewshot_max_examples)
-
-        # F2.6: flag ON -> router+generator SATU panggilan LLM dulu
-        # (docs v2 §1/§5); generator yang memutuskan tier 1 atau 2.
-        hasil_router = None
-        pesan_tier2 = None
-        if chat_tier2_aktif:
-            conn = await pool_tenant.acquire()
-            try:
-                async def _factory():
-                    return conn
-                try:
-                    try:
-                        hasil_router = await generate_sql(
-                            question, schema_config, kb, ai_config, _factory,
-                            llm_call_fn=llm_call_fn, now=sekarang,
-                            fewshot=fewshot)
-                    except TypeError as te:
-                        if "fewshot" in str(te):
-                            hasil_router = await generate_sql(
-                                question, schema_config, kb, ai_config, _factory,
-                                llm_call_fn=llm_call_fn, now=sekarang)
-                        else:
-                            raise
-                except Tier2Error as e:
-                    # Self-repair habis -> fallback alur Tier 1 lama;
-                    # alasan dibawa agar pesan 502 akhir jujur.
-                    pesan_tier2 = str(e)
-                    logger.warning("chat_pipeline: Tier 2 habis percobaan"
-                                   ", fallback Tier 1: %s", e)
-            finally:
-                await pool_tenant.release(conn)
-
-        if hasil_router is not None and hasil_router["tier"] == 2:
-            response, plan_terpakai, sql_final, durasi_ms = \
-                await _jalur_tier2(
-                    core_pool, pool_tenant, tenant_id=tenant["tenant_id"],
-                    q_norm=q_norm, question=question,
-                    sql=hasil_router["sql"],
-                    attempts=hasil_router["attempts"],
-                    schema_config=schema_config,
-                    kb_forbidden=kb_forbidden, ai_config=ai_config,
-                    row_cap=row_cap, llm_call_fn=llm_call_fn)
-        else:
-            # ---- Jalur Tier 1: flag OFF, hasil router tier 1, atau
-            # fallback setelah Tier2Error — alur lama persis.
-            if hasil_router is not None:
-                # Router memilih tier 1: compose SUDAH selesai di
-                # generator — reuse hasilnya, JANGAN compose dua kali.
-                plan = hasil_router["plan"]
-                plan_terpakai = plan
-                sql_final = hasil_router["sql"]
-                params_final = hasil_router["params"]
-            else:
-                try:
-                    try:
-                        plan = await plan_query(
-                            question, schema_config, kb, ai_config,
-                            llm_call_fn=llm_call_fn, fewshot=fewshot)
-                    except TypeError as te:
-                        if "fewshot" in str(te):
-                            plan = await plan_query(
-                                question, schema_config, kb, ai_config,
-                                llm_call_fn=llm_call_fn)
-                        else:
-                            raise
-                    plan_terpakai = plan
-                    composed = compose_sql(plan, schema_config,
-                                           now=sekarang)
-                except (PlanningError, SqlComposerError) as e:
-                    if pesan_tier2 is None:
-                        raise  # flag OFF — pemetaan lama apa adanya
-                    # 502 jujur: kegagalan Tier 2 + kegagalan fallback.
-                    raise PlanningError(
-                        f"Tier 2 gagal ({pesan_tier2}); fallback Tier 1 "
-                        f"juga gagal: {e}") from e
-                sql_final = composed["sql"]
-                params_final = composed["params"]
-
-            hasil = await verify_and_execute(
-                pool_tenant, sql_final, schema_config,
-                params=params_final, kb_forbidden=kb_forbidden,
-                row_cap=row_cap)
-            if not hasil["verdict"]["ok"]:
-                raise VerifierDitolak(hasil["verdict"])
-
-            durasi_ms = hasil["result"]["duration_ms"]
-            # F2.5: ringkasan + saran (LLM #2, fail-open ke template)
-            # dibentuk dari hasil query baru, tanpa menyimpan SQL Memory.
-            ringkasan, saran, metode_r = await _ringkasan_tier1(
-                question, hasil["result"], ai_config, llm_call_fn=llm_call_fn)
-            response = _bentuk_response(_SOURCE_TIER1, _CONF_B, sql_final,
-                                        params_final, hasil["result"])
-            _pasang_ringkasan(response, ringkasan, saran, metode_r)
-
-        # ---------- Tahap 6: percakapan (2 pesan) + audit sukses ----------
-        cid = await ambil_atau_buat_conversation(
-            core_pool, user["user_id"], branch_code, question,
-            conversation_id=conversation_id)
-        await simpan_pesan(core_pool, cid, "user", question)
-        response["conversation_id"] = cid
-        # default=str: params berisi date/datetime dari preset waktu composer
-        await simpan_pesan(core_pool, cid, "assistant",
-                           json.dumps(response, ensure_ascii=False, default=str))
-        # Catatan skema efektif & jejak keputusan (Decision Trace) di audit ai_json_filter:
-        # memudahkan debugging produksi (observability) tanpa menelusuri banyak lapis kode.
-        decision_trace = {
-            "source": response.get("source"),
-            "confidence": response.get("confidence"),
-            "memory_hit": False,
-            "tier_selected": 2 if (hasil_router and hasil_router.get("tier") == 2) else 1,
-            "fewshot_injected": len(fewshot),
-            "presenter_method": response.get("metode", "template"),
-            "tables_effective": jumlah_tabel_efektif,
-        }
-        catatan_ai = {
-            "provider": ai_config.get("provider") if ('ai_config' in locals() and ai_config) else None,
-            "model": ai_config.get("model") if ('ai_config' in locals() and ai_config) else None,
-            "category": "data_query",
-            "plan": plan_terpakai,
-            "tables_effective": jumlah_tabel_efektif,
-            "trace": decision_trace,
-        }
-        if tabel_diabaikan:
-            catatan_ai["tables_ignored"] = tabel_diabaikan
-        audit_id = await tulis_audit(
-            core_pool, user_id=user["user_id"], branch_code=branch_code,
-            prompt_text=question, ai_json_filter=catatan_ai,
-            generated_sql=sql_final, execution_time_ms=durasi_ms,
-            status=_STATUS_SUCCESS, error_message=None)
-        if audit_id:
-            response["query_id"] = audit_id
-        return response
-
-    except VerifierDitolak as e:
-        await _audit_gagal(core_pool, user, branch_code, question,
-                           plan_terpakai, sql_final, durasi_ms,
-                           _STATUS_REJECTED, e.verdict.get("reason"),
-                           ai_config=ai_config if 'ai_config' in locals() else None)
-        raise
-    except Exception as e:
-        pesan = f"{type(e).__name__}: {e}"[:500]
-        await _audit_gagal(core_pool, user, branch_code, question,
-                           plan_terpakai, sql_final, durasi_ms,
-                           _STATUS_ERROR, pesan,
-                           ai_config=ai_config if 'ai_config' in locals() else None)
-        raise
-
-
-async def _audit_gagal(core_pool, user, branch_code, question, plan, sql,
-                       durasi_ms, status, pesan, ai_config=None) -> None:
-    """Audit kegagalan — TIDAK PERNAH menelan exception asli (kegagalan
-    audit hanya di-log; error domain tetap sampai ke router)."""
-    try:
-        filter_dict = {}
-        if isinstance(plan, dict):
-            filter_dict = dict(plan)
-        elif plan is not None:
-            filter_dict = {"plan": plan}
-
-        filter_dict["provider"] = ai_config.get("provider") if ai_config else None
-        filter_dict["model"] = ai_config.get("model") if ai_config else None
-        if status == _STATUS_REJECTED:
-            filter_dict["category"] = "verifier_rejected"
-            filter_dict["error_type"] = "VERIFIER_REJECTED"
-        else:
-            pesan_lower = (pesan or "").lower()
-            if any(k in pesan_lower for k in ["429", "tpm", "503", "quota", "rate limit", "overloaded", "groq", "openai", "bad gateway", "ai belum dikonfigurasi", "service unavailable", "connection error"]):
-                filter_dict["category"] = "provider_error"
-                filter_dict["error_type"] = "PROVIDER_API_ERROR"
-            elif any(k in pesan_lower for k in ["syntax error", "does not exist", "column", "relation", "canceling statement", "timeout"]):
-                filter_dict["category"] = "sql_error"
-                filter_dict["error_type"] = "POSTGRES_SQL_ERROR"
-            else:
-                filter_dict["category"] = "error"
-                filter_dict["error_type"] = "GENERAL_ERROR"
-
-        await tulis_audit(
-            core_pool, user_id=(user or {}).get("user_id"),
-            branch_code=branch_code, prompt_text=question,
-            ai_json_filter=filter_dict, generated_sql=sql,
-            execution_time_ms=durasi_ms, status=status,
-            error_message=pesan[:500])
-    except Exception as audit_err:
-        logger.error("chat_pipeline: gagal menulis audit: %s", audit_err)

@@ -142,55 +142,6 @@ class TestCrossTenantApiGuards:
         assert resp.status_code == 403
         assert "bukan penugasan Anda" in resp.json()["detail"]
 
-    def test_user_confirm_memory_milik_tenant_lain_ditolak_404(self, lingkungan):
-        # Seed memory untuk tenant_id 99 (bukan tenant_id 3 JKT_01)
-        foreign_id = 999
-        lingkungan.core.sql_memory.append({
-            "id": foreign_id,
-            "tenant_id": 99,
-            "pertanyaan_ternormalisasi": "omzet",
-            "sql": "SELECT 1",
-            "plan_json": None,
-            "status": "pending",
-            "sumber": "tier1",
-            "times_used": 0,
-            "last_used": None,
-            "fingerprint_tabel": "penjualan",
-            "ringkasan": None,
-            "saran": None
-        })
-
-        resp = lingkungan.client.post("/chat/confirm-memory", json={
-            "branch_code": "JKT_01",
-            "memory_id": foreign_id
-        })
-        # Wajib 404 agar tidak membocorkan bahwa entri #999 ada di sistem
-        assert resp.status_code == 404
-
-    def test_user_reject_memory_milik_tenant_lain_ditolak_404(self, lingkungan):
-        foreign_id = 888
-        lingkungan.core.sql_memory.append({
-            "id": foreign_id,
-            "tenant_id": 99,
-            "pertanyaan_ternormalisasi": "omzet",
-            "sql": "SELECT 1",
-            "plan_json": None,
-            "status": "pending",
-            "sumber": "tier1",
-            "times_used": 0,
-            "last_used": None,
-            "fingerprint_tabel": "penjualan",
-            "ringkasan": None,
-            "saran": None
-        })
-
-        resp = lingkungan.client.post("/chat/reject-memory", json={
-            "branch_code": "JKT_01",
-            "memory_id": foreign_id
-        })
-        assert resp.status_code == 404
-
-
 class TestTokenQuotaEnforcement:
     def test_kuota_token_habis_raise_error(self):
         with patch('app.services.ai_usage.daily_usage', AsyncMock(return_value={'remaining_tokens':0})) as measured:

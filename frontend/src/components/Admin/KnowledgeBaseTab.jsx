@@ -1,27 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, Database, Inbox, ArrowUp } from 'lucide-react';
+import { BookOpen, Globe, ArrowUp } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import TenantKbEditor from './kb/TenantKbEditor';
 import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
 import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
-import MemoryTable from './audit/MemoryTable';
-import PromosiTable from './kb/PromosiTable';
 
 /**
- * Halaman "Pengetahuan" — satu atap governance (tanpa kata memory/KB
- * di sudut user): aturan & contoh, jawaban tersimpan, antrean promosi.
+ * Halaman "Pengetahuan" — KB per tenant & KB global.
+ *
+ * Tab "Jawaban Tersimpan" (SQL memory) dan "Antrean Promosi" dihapus bersama
+ * mesin memori lama (migrasi 032): jawaban selalu dihasilkan model dari KB +
+ * skema efektif, tidak ada arsip jawaban yang di-replay.
  */
 const SUB_TABS = [
   { id: 'tenant', label: 'KB per Tenant', icon: BookOpen },
   { id: 'global', label: 'KB Global', icon: Globe },
-  { id: 'memori', label: 'Jawaban Tersimpan', icon: Database },
-  { id: 'antrean', label: 'Antrean Promosi', icon: Inbox },
 ];
 
 export default function KnowledgeBaseTab({ onNavigationStateChange }) {
-  const [subTab, setSubTab] = useState('tenant'); // tenant|global|memori|antrean
+  const [subTab, setSubTab] = useState('tenant'); // tenant|global
   const [tenants, setTenants] = useState([]);
   const [cabang, setCabang] = useState('');
   const [memuat, setMemuat] = useState(true);
@@ -117,20 +116,6 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
         <section className="space-y-3">
           <h3 className="font-serif text-lg text-ink">KB Global</h3>
           <GlobalKbManager />
-        </section>
-      )}
-
-      {subTab === 'memori' && (
-        <section className="space-y-3">
-          <h3 className="font-serif text-lg text-ink">Jawaban Tersimpan</h3>
-          <MemoryTable />
-        </section>
-      )}
-
-      {subTab === 'antrean' && (
-        <section className="space-y-3">
-          <h3 className="font-serif text-lg text-ink">Antrean Promosi</h3>
-          <PromosiTable />
         </section>
       )}
 

@@ -271,7 +271,6 @@ def test_halo_tidak_memanggil_tenant_provider_atau_sql_dan_tetap_audit(monkeypat
     assert response["source"] == "conversational"
     assert response["sql"] == ""
     assert response["rows"] == []
-    assert response["memory_id"] is None
     assert response["is_conversational_text"]
     assert response["query_id"] == 91
     assert vanna_engine.simpan_pesan.await_count == 2

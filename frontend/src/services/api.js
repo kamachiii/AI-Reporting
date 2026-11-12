@@ -373,18 +373,8 @@ export const api = {
       { params: { branch_code: branchCode } });
     return response.data;
   },
-  // Feedback jawaban (F4): hanya berlaku bila response punya memory_id.
-  // Return {ok, status}; 409 bila transisi status dilarang.
-  confirmMemory: async (branchCode, memoryId) => {
-    const response = await apiClient.post('/chat/confirm-memory',
-      { branch_code: branchCode, memory_id: memoryId });
-    return response.data;
-  },
-  rejectMemory: async (branchCode, memoryId) => {
-    const response = await apiClient.post('/chat/reject-memory',
-      { branch_code: branchCode, memory_id: memoryId });
-    return response.data;
-  },
+  // Feedback jawaban (SQL memory) dihapus — migrasi 032. Tidak ada lagi
+  // memori pending yang bisa dikonfirmasi/ditolak dari UI chat.
   explainChat: async ({ branchCode, question, sql, rows }) => {
     const response = await apiClient.post('/chat/explain', {
       branch_code: branchCode,
@@ -473,25 +463,6 @@ export const api = {
     return response.data;
   },
 
-  // ==========================================
-  // 8. ADMIN: SQL MEMORY (QA2-01) - kurasi jawaban tersimpan
-  // ==========================================
-  getMemories: async ({ branch_code, status, limit = 25, offset = 0 } = {}) => {
-    const params = { limit, offset };
-    if (branch_code) params.branch_code = branch_code;
-    if (status) params.status = status;
-    const response = await apiClient.get('/admin/memories', { params });
-    return response.data;
-  },
-  deleteMemory: async (id) => {
-    const response = await apiClient.delete('/admin/memories/' + id);
-    return response.data;
-  },
-  restoreMemory: async (id) => {
-    const response = await apiClient.post('/admin/memories/' + id + '/pulihkan');
-    return response.data;
-  },
-
   // ------------------------------------------
   // 8b. ADMIN: IZIN ROLE (Fase C RBAC)
   // ------------------------------------------
@@ -525,21 +496,6 @@ export const api = {
   },
 
   // ------------------------------------------
-  // 9. ADMIN: ANTREAN PROMOSI KB (governance penyatuan)
+  // (9. ADMIN: ANTREAN PROMOSI KB dihapus — migrasi 032)
   // ------------------------------------------
-  getPromosi: async ({ branch_code, status, limit = 25, offset = 0 } = {}) => {
-    const params = { limit, offset };
-    if (branch_code) params.branch_code = branch_code;
-    if (status) params.status = status;
-    const response = await apiClient.get('/admin/promosi', { params });
-    return response.data; // { total, limit, offset, items }
-  },
-  setujuPromosi: async (id) => {
-    const response = await apiClient.post('/admin/promosi/' + id + '/setuju');
-    return response.data; // { message }
-  },
-  tolakPromosi: async (id, alasan) => {
-    const response = await apiClient.post('/admin/promosi/' + id + '/tolak', { alasan: alasan || null });
-    return response.data; // { message }
-  },
 };
