@@ -572,3 +572,6 @@ def test_profile_v8_bounds_derived_cte_graph_without_weakening_depth_32(schema_c
     assert not verify_sql(_rantai_cte(5), schema_config_dealer,
                           budget={'jumlah_cte': 2})['ok']
 
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

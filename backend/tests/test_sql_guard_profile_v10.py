@@ -57,3 +57,7 @@ def test_profile_v10_is_versioned_without_retroactively_expanding_v9():
     assert PROFILE_VERSION>=10
     assert 'NullSafeNEQ' not in SQL_FEATURE_PROFILE_V9['node_types']
     assert 'rank' not in SQL_FEATURE_PROFILE_V9['anonymous_functions']
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

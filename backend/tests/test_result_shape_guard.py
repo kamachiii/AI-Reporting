@@ -601,3 +601,7 @@ def test_group_kosong_tidak_dianggap_rincian_per_mekanik():
         sql, question, ["mekanik", "jumlah_servis"],
         [{"mekanik": "M001", "jumlah_servis": 150}],
     ) == []
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

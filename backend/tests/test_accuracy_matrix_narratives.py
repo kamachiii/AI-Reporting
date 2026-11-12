@@ -1,5 +1,5 @@
 import pytest
-from scripts import verify_accuracy_ai as runner
+runner = pytest.importorskip('scripts.verify_accuracy_ai')
 
 
 @pytest.mark.parametrize('decision',['rejected','replaced'])

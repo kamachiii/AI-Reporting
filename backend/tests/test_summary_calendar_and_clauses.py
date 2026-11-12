@@ -8,7 +8,12 @@ from app.services.summary_evidence import remove_supported_dates, remove_support
 from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
 from app.services.previous_result_context import previous_result_context, explanation_error, ExplainPreviousResultArgs
 
-CASES = json.loads((Path(__file__).parent/'fixtures/summary-calendar-and-clause-audits-20261022.json').read_text(encoding='utf8'))
+_FIXTURE = Path(__file__).parent / 'fixtures/summary-calendar-and-clause-audits-20261022.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
+
+CASES = json.loads(_FIXTURE.read_text(encoding='utf8'))
 FEB = "SELECT COUNT(*) AS jumlah_unit FROM sales WHERE tanggal>='2024-02-01' AND tanggal<'2024-03-01'"
 
 
@@ -117,3 +122,7 @@ def test_clause_boundary_does_not_create_a_quantity_phrase(text):
 def test_measured_or_malformed_quantities_are_still_rejected(text):
     _, _, unsupported = remove_supported_quantity_phrases(text, [3, 2])
     assert unsupported
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

@@ -10,8 +10,13 @@ from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
 
 SQL="SELECT COUNT(*) AS jumlah_unit,SUM(hjakhir) AS omzet FROM sales WHERE ((tanggal >= '2024-01-01' AND tanggal < '2024-02-01') OR (tanggal >= '2024-03-01' AND tanggal < '2024-04-01'))"
 
+_FIXTURE = Path(__file__).parent / 'fixtures/summary-calendar-disjoint-audits.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
 
-@pytest.mark.parametrize('case',json.loads((Path(__file__).parent/'fixtures/summary-calendar-disjoint-audits.json').read_text(encoding='utf8')))
+
+@pytest.mark.parametrize('case',json.loads(_FIXTURE.read_text(encoding='utf8')))
 def test_actual_rejected_summaries_have_evidenced_disjoint_dates(case):
     from app.services.database_source import source_scope,SourceConfig
     with source_scope(SourceConfig(db_engine=case['engine'])):
@@ -149,3 +154,7 @@ def test_boolean_calendar_set_laws_and_predicate_order(operator,left):
             for value in constraints for lo,hi in value.intervals)})
     expected=set(left[1])&set(range(4,9)) if operator=='AND' else set(left[1])|set(range(4,9))
     assert actual==[expected,expected]
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

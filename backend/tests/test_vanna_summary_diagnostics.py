@@ -575,3 +575,7 @@ def test_numeric_date_notations_do_not_whitelist_unobserved_dates_or_embedded_id
         assert remove_supported_dates(text,sql,[],[])==(text,[])
     unused="WITH ignored AS(SELECT id FROM sales WHERE tanggal='2026-01-01') "+sql
     assert remove_supported_dates('tanggal 2026-01-01',unused,[],[])==('tanggal 2026-01-01',[])
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

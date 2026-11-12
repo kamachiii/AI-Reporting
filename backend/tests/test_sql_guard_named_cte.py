@@ -47,3 +47,7 @@ def test_physical_column_list_cannot_map_an_allowed_name_to_a_hidden_position():
     verdict=verify_sql('SELECT s.amount FROM sales s(amount,other)',schema)
     assert not verdict['ok'] and verdict['gate']=='whitelist'
     assert verify_sql('WITH safe AS(SELECT amount FROM sales) SELECT s.visible FROM safe s(visible)',schema)['ok']
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

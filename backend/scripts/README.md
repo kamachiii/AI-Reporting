@@ -58,6 +58,7 @@ Confirm the target and inspect for writes before running. In particular, registr
 
 These may call the live API/provider, create conversations or audit/history records, consume quota, and write/overwrite artifacts. Run only with explicit approval, a sandbox tenant/provider, and a reviewed output location.
 
+- `smoke_chat.py` — **checklist regresi cepat** untuk jalur chat: dua putaran (tahun dasar → "Kalau tahun X?"), angka dibandingkan dengan ground truth (query SQL langsung bila `SMOKE_TENANT_DSN` diisi, konstanta dataset demo bila tidak), ringkasan lintas-putaran tidak ditolak, dan audit dicek bila `SMOKE_CORE_DSN` diisi. Autentikasi lewat `SMOKE_USERNAME`/`SMOKE_PASSWORD`, atau `--token`/`SMOKE_TOKEN` untuk CI. `--matriks-frasa` mengulang skenario dengan beberapa frasa lanjutan (`--frasa "Kalau {tahun}?,Kalau {tahun} bagaimana?"`), tiap frasa memakai percakapan baru — ini menangkap bug guard yang hanya muncul pada bentuk pertanyaan tertentu (mis. jawaban rincian per bulan). `--abaikan-ringkasan` memisahkan kegagalan kualitas model dari kegagalan wiring.
 - `verify_accuracy_ai.py`
 - `verify_multidb_ai.py`
 - `verify_multidb_fanout_ai.py`

@@ -5,7 +5,12 @@ from app.services.summary_evidence import remove_supported_filter_codes
 from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
 from app.services.previous_result_context import previous_result_context,explanation_error,ExplainPreviousResultArgs
 
-CASES=json.loads((Path(__file__).parent/'fixtures/summary-filter-punctuation-audits.json').read_text(encoding='utf8'))
+_FIXTURE = Path(__file__).parent / 'fixtures/summary-filter-punctuation-audits.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
+
+CASES=json.loads(_FIXTURE.read_text(encoding='utf8'))
 SQL="SELECT COUNT(*) AS jumlah_unit,SUM(hjakhir) AS omzet FROM sales WHERE batal=0 AND retur=0 AND ((tanggal>='2024-01-01' AND tanggal<'2024-02-01') OR (tanggal>='2024-03-01' AND tanggal<'2024-04-01'))"
 
 
@@ -108,3 +113,7 @@ def test_constant_period_annotation_cannot_hide_unsupported_date_span():
     _ringkasan_vanna_sdk_aman('Penjualan Januari dan Maret 2024',label+': 1 unit, omzet Rp 7.',
         [[label,1,7]],1,columns=['model','jumlah_unit','omzet'],sql=sql,diagnostics=proof)
     assert proof['reason']=='unsupported_date_range'
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

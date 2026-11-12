@@ -37,3 +37,7 @@ def test_list_format_never_approves_wrong_order_labels_or_business_numbers(draft
 def test_query_without_numeric_order_does_not_prove_ranking_ordinals():
     _,proof=checked(DRAFT,SQL.replace('ORDER BY jumlah_unit DESC','ORDER BY nama_model'))
     assert proof['decision']=='rejected'
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

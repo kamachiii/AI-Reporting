@@ -245,3 +245,7 @@ def test_month_threshold_uses_month_totals_when_rows_also_include_days(values,ac
     actual,proof=shown(draft,sql=sql,columns=['tahun','bulan','hari','jumlah_unit'],rows=rows)
     assert (actual==draft) is accepted
     assert (proof['decision']=='accepted') is accepted
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

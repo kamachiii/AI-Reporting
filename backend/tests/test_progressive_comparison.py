@@ -99,3 +99,7 @@ def test_format_ringkasan_otomatis_variasi_kolom_tahun():
     assert "Tahun 2020: 870 unit (total Rp 173,56 Miliar)" in summary
     assert "Tahun 2021: 777 unit (total Rp 155,01 Miliar)" in summary
     assert "Tahun 2022: 888 unit (total Rp 177,16 Miliar)" in summary
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

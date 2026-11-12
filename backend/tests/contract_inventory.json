@@ -1,0 +1,25 @@
+{
+  "modules": {
+    "test_calendar_summary_evidence": 13,
+    "test_clickhouse_demo_narrative_comparisons": 22,
+    "test_comparison_policy_examples": 5,
+    "test_comparison_value_choices": 19,
+    "test_contract_inventory": 2,
+    "test_cross_turn_comparison_summary": 15,
+    "test_multidomain_year_comparison": 5,
+    "test_progressive_comparison": 7,
+    "test_ranked_summary_bullets": 3,
+    "test_result_shape_guard": 33,
+    "test_role_guard": 19,
+    "test_route_snapshot": 3,
+    "test_sql_guard": 32,
+    "test_sql_guard_derived_scope": 7,
+    "test_sql_guard_named_cte": 4,
+    "test_sql_guard_profile_v10": 5,
+    "test_summary_calendar_and_clauses": 11,
+    "test_summary_filter_codes": 8,
+    "test_summary_format_boundaries": 9,
+    "test_supporting_narrative_evidence": 12,
+    "test_vanna_summary_diagnostics": 47
+  }
+}

@@ -75,6 +75,12 @@ jobs:
       - name: Import all app modules (catches missing deps in lazy imports)
         run: python -c "import importlib, pkgutil, app; mods=[m.name for m in pkgutil.walk_packages(app.__path__, 'app.')]; [importlib.import_module(m) for m in mods]; print('imported', len(mods), 'app modules OK')"
 
+      # Gate kontrak: subset penjaga/validator + snapshot rute + inventaris tes.
+      # Gagal di sini berarti perubahan menyentuh penjaga tanpa bukti, atau
+      # menghapus tes/rute untuk meluluskan perubahan — hentikan sebelum suite.
+      - name: Kontrak guard (gate wajib)
+        run: python -m pytest tests/ -q -m "contract"
+
       - name: Unit tests (pytest, tanpa DB)
         # Integration tests require a core/tenant fixture, absent in this job.
         # Unit tests fail if an unmocked connection is attempted.

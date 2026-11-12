@@ -48,3 +48,7 @@ def test_result_summary_does_not_allow_code_as_population_count():
     _ringkasan_vanna_sdk_aman('jumlah rincian jasa','Rincian jasa (jenis = 3) berjumlah 3 faktur.',[[10]],1,
         columns=['faktur'],sql="SELECT COUNT(*) AS faktur FROM srvt_fakturdetail WHERE jenis='3'",diagnostics=diagnostics)
     assert diagnostics['rejected_numbers']==[3.0]
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

@@ -8,7 +8,12 @@ import pytest
 from app.services.vanna_engine import _muat_agent_vanna_sdk
 from app.services.query_failure import failure,public_failure
 
-AUDIT=json.loads((Path(__file__).parent/'fixtures/tool-argument-audit-13429.json').read_text(encoding='utf8'))
+_FIXTURE = Path(__file__).parent / 'fixtures/tool-argument-audit-13429.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
+
+AUDIT=json.loads(_FIXTURE.read_text(encoding='utf8'))
 
 
 def test_real_malformed_json_reports_transport_failure_without_sql_missing_or_payload_leak():

@@ -13,9 +13,14 @@ from app.services.vanna_context import request_context
 RANGES = [{'start': '2024-01-01', 'end_exclusive': '2024-02-01'},
           {'start': '2024-03-01', 'end_exclusive': '2024-04-01'}]
 
+_FIXTURE = Path(__file__).parent / 'fixtures/calendar-reference-13538.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
+
 
 def fixture():
-    return json.loads((Path(__file__).parent / 'fixtures/calendar-reference-13538.json').read_text(encoding='utf8'))
+    return json.loads(_FIXTURE.read_text(encoding='utf8'))
 
 
 @pytest.mark.parametrize('tail', [

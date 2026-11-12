@@ -1,3 +1,4 @@
+import pytest
 from app.services.previous_result_context import previous_result_context
 from app.services.summary_evidence import comparison_policy_examples
 
@@ -34,3 +35,7 @@ def test_explanation_refresh_preserves_requested_policy_but_not_population_claim
     refreshed=previous_result_context({'source':'conversational','result_context':context})
     assert refreshed['tabs'][0]['policy_examples']==context['tabs'][0]['policy_examples']
     assert refreshed['tabs'][0]['observation_basis']['population_presence_proven'] is False
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

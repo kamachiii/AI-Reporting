@@ -1,3 +1,4 @@
+import pytest
 from app.services.vanna_context import request_context
 from app.services.vanna_request_state import RequestInterpretation,unresolved_choice,unresolved_choice_for_run,apply_pending_choice,apply_interpretation,inherit_request
 
@@ -123,3 +124,7 @@ def test_policy_modifier_keeps_request_text_as_well_as_typed_sources():
     updated=inherit_request(request_context(q,q),prior,q)
     assert QUESTION in updated['resolved_question'] and q in updated['resolved_question']
     assert updated['domains']['servis']['periods']==['2024']
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

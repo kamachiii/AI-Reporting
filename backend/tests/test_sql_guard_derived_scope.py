@@ -1,4 +1,5 @@
 """Regresi resolver kolom untuk scope CTE/UNION dan nama yang menimpa tabel."""
+import pytest
 from app.services.sql_guard import verify_sql
 
 
@@ -108,3 +109,7 @@ def test_physical_star_inside_cte_is_expanded_before_derived_star():
     assert 'select * from sales' not in final_sql
     assert 'select * from safe' in final_sql
     assert 'secret' not in final_sql
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

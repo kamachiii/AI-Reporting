@@ -276,3 +276,7 @@ def test_skema_besar_mode_deny_membuang_tabel_terlarang():
         BESAR, [], allowed, denied, allow_large_schema=True)
     assert "tabel_7" not in schema["tables"]
     assert len(schema["tables"]) == 199
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

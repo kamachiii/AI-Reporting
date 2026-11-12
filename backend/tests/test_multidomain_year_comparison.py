@@ -75,3 +75,7 @@ def test_no_fabricated_cutoff_and_no_ratio_between_different_years():
     summary=susun_ringkasan_eksekutif_multi(data,'bandingkan penjualan 2025 dengan pembelian 2026')
     assert 'Juni' not in summary and 'pertengahan tahun' not in summary
     assert 'Rasio ' not in summary
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

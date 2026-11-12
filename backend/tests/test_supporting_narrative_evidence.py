@@ -1,6 +1,12 @@
 """Supporting observations have their own owned reference and numeric scope."""
 from copy import deepcopy
+from pathlib import Path
 import pytest
+
+_FIXTURE = Path(__file__).parent / 'fixtures/supporting-summary-audit-13382.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
 
 MAIN_SQL='SELECT COUNT(*) AS jumlah_unit,SUM(hjakhir) AS omzet FROM untt_penjualan'
 SUPPORT_SQL='SELECT COUNT(*) AS jumlah_batal FROM untt_penjualan WHERE batal<>0'
@@ -162,3 +168,7 @@ def test_context_attachment_is_private_and_does_not_change_primary_table():
     from app.routers.chat import _mask_sql_if_needed
     public=_mask_sql_if_needed(response,{'role':'user'})
     assert 'result_context' not in public and 'supporting_results' not in public
+
+# Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
+# validator/penjaga, tanpa menunggu seluruh suite.
+pytestmark = pytest.mark.contract

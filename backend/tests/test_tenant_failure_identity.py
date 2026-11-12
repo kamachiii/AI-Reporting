@@ -1,6 +1,7 @@
 """An internal tenant-path error is not evidence of a PostgreSQL failure."""
 import asyncio
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock,MagicMock
 import asyncpg
@@ -8,6 +9,11 @@ import pytest
 from app.services.database_source import source_scope
 from app.services.database_adapters import TenantDatabaseError
 from app.services.query_failure import from_postgres,public_failure,failure
+
+_FIXTURE = Path(__file__).parent / 'fixtures/tenant-failure-audit-13477.json'
+if not _FIXTURE.exists():
+    pytest.skip(f'fixture audit {_FIXTURE.name} tidak tersedia (gitignored)',
+                allow_module_level=True)
 
 ENGINES=['postgresql','mysql','mariadb','sqlserver','clickhouse']
 

@@ -127,4 +127,5 @@ def schema_config_dealer():
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "integration: tanda pengujian yang membutuhkan database nyata")
+    config.addinivalue_line("markers", "contract: kontrak guard/validator (accept valid, reject invalid, reject tanpa bukti)")
 
