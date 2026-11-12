@@ -708,7 +708,7 @@ function KpiMetricBanner({ smartInsights }) {
             {(nonAdditive ? valueRangeFormatted : totalFormatted) || '—'}
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
-            {nonAdditive ? missingCount ? `Rentang nilai yang tersedia; ${missingCount} nilai kosong tetap di tabel` : semuaNilaiSama ? 'Nilai yang ditampilkan sama pada setiap kelompok' : 'Rentang nilai pada kelompok hasil yang ditampilkan' : !totalFormatted ? 'Metrik/kelompok ini tidak dapat dijumlahkan sebagai total' : coverage==='selected_groups'?'Cakupan kelompok terpilih pada ranking':missingCount ? `${missingCount} nilai kosong tidak dihitung` : hasMultiple ? `Akumulasi dari ${jumlahData} ${groupLabel==='periode'?'kelompok periode':'kelompok hasil'}` : 'Nilai pada hasil query'}
+            {nonAdditive ? missingCount ? `Rentang nilai yang tersedia; ${missingCount} nilai kosong tetap di tabel` : semuaNilaiSama ? 'Nilai yang ditampilkan sama pada setiap kelompok' : jumlahData<=1 ? 'Nilai pada hasil query' : 'Rentang nilai pada kelompok hasil yang ditampilkan' : !totalFormatted ? 'Metrik/kelompok ini tidak dapat dijumlahkan sebagai total' : coverage==='selected_groups'?'Cakupan kelompok terpilih pada ranking':missingCount ? `${missingCount} nilai kosong tidak dihitung` : hasMultiple ? `Akumulasi dari ${jumlahData} ${groupLabel==='periode'?'kelompok periode':'kelompok hasil'}` : 'Nilai pada hasil query'}
           </div>
         </div>
 

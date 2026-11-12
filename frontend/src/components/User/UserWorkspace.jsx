@@ -671,7 +671,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           </AnimatePresence>
 
           {/* Area percakapan */}
-          <main ref={mainRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">
+          <main ref={mainRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scroll-pt-20">
             <div className="max-w-3xl min-w-0 mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
               {messages.length === 0 && (
                 <motion.div
@@ -752,7 +752,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
             <div className="max-w-3xl min-w-0 mx-auto px-3 sm:px-4 py-2 sm:py-3 space-y-2">
               {/* Quick Operational Dock: Pil Kueri Cepat Siap Klik */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-1 scrollbar-none">
                 <span className="text-[11px] font-mono text-muted uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
                   <Compass size={12} className="text-primary" />
                   <span className="hidden sm:inline">Kueri Cepat:</span>
