@@ -16,7 +16,7 @@ def test_get_ai_metrics_overview():
     """Memastikan endpoint /admin/ai-metrics/overview mengembalikan agregasi dan estimasi token yang akurat."""
     app.dependency_overrides[require_admin_role] = lambda: {"role": "admin", "sub": "admin"}
     mock_pool = MagicMock()
-    mock_pool.fetchrow = AsyncMock(return_value={
+    _audit_ringkas = {
         "total_queries": 20,
         "total_success": 18,
         "total_error": 1,
@@ -26,7 +26,19 @@ def test_get_ai_metrics_overview():
         "today_success": 9,
         "avg_latency_ms": 142.5,
         "reported_tokens": 7700, "fallback_tokens": 100, "unknown_calls": 1,
-    })
+    }
+    mock_pool.fetchrow = AsyncMock(side_effect=[
+        _audit_ringkas,        # agregasi audit utama
+        _audit_ringkas,        # baris metrik token (ai_usage_calls)
+        # agregat kesehatan ringkasan (7 hari)
+        {"total": 10, "accepted": 8, "rejected": 2},
+        # agregat ulangan otomatis (7 hari)
+        {"dicoba": 4, "berhasil": 3, "fanout_dicoba": 1},
+    ])
+    mock_pool.fetch = AsyncMock(return_value=[
+        {"reason": "unsupported_numbers", "jumlah": 2},
+        {"reason": "unsupported_money", "jumlah": 1},
+    ])
 
     try:
         with patch("app.routers.admin.ai_metrics.get_core_pool", AsyncMock(return_value=mock_pool)):
@@ -50,6 +62,17 @@ def test_get_ai_metrics_overview():
             assert data["success_rate"] == 90.0
             assert data["avg_latency_ms"] == 142.5
             assert "AT TIME ZONE 'Asia/Jakarta'" in mock_pool.fetchrow.call_args_list[0].args[0]
+            # Kesehatan penjaga ringkasan: diterima/ditolak + alasan teratas.
+            assert data["summary_validation"] == {
+                "window_days": 7, "total": 10, "accepted": 8, "rejected": 2,
+                "accept_rate": 80.0,
+                "top_rejection_reasons": [
+                    {"reason": "unsupported_numbers", "count": 2},
+                    {"reason": "unsupported_money", "count": 1}]}
+            # Ulangan otomatis: 4 dicoba, 3 menyelamatkan permintaan.
+            assert data["guard_retries"] == {
+                "window_days": 7, "attempted": 4, "recovered": 3,
+                "recovery_rate": 75.0, "fanout_queries_with_tab_retry": 1}
     finally:
         app.dependency_overrides.pop(require_admin_role, None)
 

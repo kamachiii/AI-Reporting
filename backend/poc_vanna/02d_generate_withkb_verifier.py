@@ -1704,6 +1704,13 @@ def bangun_agent(
     if PAKAI_KB:
         enhancer = configure_kb_context(registry,catatan_kb,kb_tool_enabled=kb_tool_enabled,runtime_kb=runtime_kb)
 
+    NARRATIVE_EVIDENCE_INSTRUCTION = """
+ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
+- Pakai hanya angka, tahun, dan tanggal yang muncul pada hasil query atau pada konteks bukti; jangan menambah tanggal "hari ini", persentase, atau periode lain yang tidak ada di sana.
+- Bila membandingkan dengan hasil putaran sebelumnya, sebut periode pembandingnya dan arahkan kata naik/turun sesuai selisih angka yang benar-benar ada.
+- Jangan menyatakan periode lengkap atau tidak lengkap (mis. "tahun berjalan", "baru sampai tanggal X") kecuali hasil query memang menunjukkan batas tanggal tersebut.
+"""
+
     if allow_conversation or conversation_store is not None or role_scope_schema is not None:
         from vanna.core.enhancer import LlmContextEnhancer
         kb_enhancer = enhancer
@@ -1738,7 +1745,7 @@ def bangun_agent(
                     if instruction:system_prompt+='\nCakupan domain '+name+': '+instruction
                 if role_scope_schema is not None:
                     system_prompt += "\n\n" + ROLE_SCOPE_SYSTEM_INSTRUCTION
-                return system_prompt + ("\n\n"+CONVERSATION_ROUTING_INSTRUCTION if allow_conversation else '') + native_context
+                return system_prompt + ("\n\n"+CONVERSATION_ROUTING_INSTRUCTION if allow_conversation else '') + native_context + ("\n\n"+NARRATIVE_EVIDENCE_INSTRUCTION if native_context else '')
 
             async def enhance_user_messages(self, messages, user):
                 if kb_enhancer is not None:

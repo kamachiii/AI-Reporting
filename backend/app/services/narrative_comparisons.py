@@ -69,11 +69,117 @@ def _quantity_periods(sql, columns, rows, row_count, complete):
         return None
 
 
-def remove_supported_comparisons(narrative, sql, columns, rows, row_count, *, complete=None):
+def _single_period_buckets(sql, columns, rows, scope_text=''):
+    """Tahun tunggal dari hasil agregat tanpa GROUP BY (mis. total 2024 = 172).
+
+    Hanya dipakai bila periode dan metriknya tidak ambigu: satu nilai, satu
+    kolom kuantitas, dan tepat satu tahun pada scope/SQL.
+    """
+    from app.services.summary_evidence import build_summary_evidence, _sql_period_years
+
+    columns = list(columns or [])
+    rows = list(rows or [])
+    if len(rows) != 1 or not columns:
+        return None
+    try:
+        if sql:
+            tree = parse_analysis(sql)
+            if not isinstance(tree, exp.Select) or tree.args.get('group'):
+                return None  # GROUP BY sudah ditangani _quantity_periods.
+        evidence = build_summary_evidence(sql, columns, rows, 1, complete=True)
+        metadata = evidence['column_metadata']
+        years = set(_sql_period_years(sql)) | {
+            int(year) for year in re.findall(r'\b20\d{2}\b', scope_text or '')}
+        quantities = [index for index, name in enumerate(columns)
+                      if metadata.get(name, {}).get('kind') == 'quantity']
+        if len(years) != 1 or len(quantities) != 1:
+            return None
+        value = rows[0][quantities[0]]
+        if value is None or isinstance(value, bool):
+            return None
+        amount = Decimal(str(value))
+        if not amount.is_finite():
+            return None
+        return {'metric': columns[quantities[0]], 'buckets': {str(next(iter(years))): [amount]},
+                'monthly': False, 'month_counts': {}, 'month_values': {}}
+    except (ValueError, TypeError, IndexError, KeyError, InvalidOperation, ParseError):
+        return None
+
+
+def _merge_previous_buckets(scope, previous_tabs):
+    """Tambahkan periode dari hasil putaran sebelumnya sebagai bukti pembanding."""
+    if not scope:
+        return scope, set()
+    merged = {year: list(values) for year, values in scope['buckets'].items()}
+    borrowed = set()
+    for tab in previous_tabs or []:
+        if not isinstance(tab, dict) or tab.get('error'):
+            continue
+        rows = list(tab.get('rows') or [])
+        if len(rows) > 500:
+            continue
+        facts = _quantity_periods(tab.get('sql') or '', list(tab.get('columns') or []),
+                                  rows, tab.get('row_count', len(rows)), True)
+        if not facts:
+            facts = _single_period_buckets(tab.get('sql') or '', tab.get('columns'),
+                                           rows, tab.get('scope') or '')
+        if not facts or str(facts['metric']).casefold() != str(scope['metric']).casefold():
+            continue
+        for year, values in facts['buckets'].items():
+            if year not in merged:
+                merged[year] = list(values)
+                borrowed.add(year)
+    return {**scope, 'buckets': merged}, borrowed
+
+
+def previous_result_evidence(previous_result):
+    """Angka & tahun dari hasil putaran sebelumnya — bukti percakapan, bukan angka baru.
+
+    Dipakai hanya saat narasi memuat klaim perbandingan, sehingga angka lama yang
+    benar-benar pernah ditampilkan tidak membuat seluruh ringkasan ditolak.
+    """
+    values, years = [], set()
+    from app.services.summary_evidence import _sql_period_years
+    for tab in (previous_result or {}).get('tabs') or []:
+        if not isinstance(tab, dict) or tab.get('error'):
+            continue
+        rows = list(tab.get('rows') or [])
+        if len(rows) > 500:
+            continue
+        for row in rows:
+            for value in row:
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, (int, float, Decimal)):
+                    values.append(value)
+                elif isinstance(value, str) and re.fullmatch(r'20\d{2}', value.strip()):
+                    years.add(int(value.strip()))
+        years.update(int(year) for year in re.findall(r'\b20\d{2}\b', str(tab.get('scope') or '')))
+        years.update(int(year) for year in _sql_period_years(tab.get('sql') or ''))
+    return values, sorted(years)
+
+
+def _comparison_marker_present(text: str) -> bool:
+    return bool(re.search(r'lebih\s+(?:rendah|tinggi|besar|kecil|banyak|sedikit)|'
+                          r'dibanding|selisih|naik|turun|peningkatan|penurunan',
+                          text or '', re.I))
+
+
+def remove_supported_comparisons(narrative, sql, columns, rows, row_count, *, complete=None,
+                                 previous_tabs=None, question=''):
     """Mask only a proven phrase, never make its delta/threshold a measured value."""
     from app.services.summary_evidence import _AMOUNT, _narrative_decimal
 
     scope = _quantity_periods(sql, columns, rows, row_count, complete)
+    borrowed_years = set()
+    if previous_tabs:
+        # Hasil putaran sebelumnya adalah bukti yang sah untuk tahun pembanding.
+        if not scope and complete is not False:
+            scope = _single_period_buckets(sql, columns, rows, question)
+        scope, borrowed_years = _merge_previous_buckets(scope, previous_tabs)
+        if scope:
+            scope['current_years'] = {year for year in scope['buckets']
+                                      if year not in borrowed_years}
     if not scope:
         return narrative, [], []
     matched, unsupported = [], []
@@ -175,6 +281,40 @@ def remove_supported_comparisons(narrative, sql, columns, rows, row_count, *, co
         r'(?P<percent>[+-]?\d+(?:[.,]\d+)?)\s*%\s+di\s+'
         r'(?P<inner_direction>bawah|atas)\s+(?P<base>20\d{2})\s*\)',re.I)
     checked=base_in_parentheses.sub(delta,checked)
+    # Frasa tanpa tahun hasil saat ini ("22 unit lebih rendah dibandingkan tahun
+    # 2024"): tahun pembanding boleh berasal dari hasil putaran sebelumnya, dan
+    # selisihnya diperiksa terhadap total kedua putaran.
+    implicit_base = re.compile(
+        r'(?<![\w.,])(?P<amount>'+_AMOUNT+r')\s*'+units+r'\s+'
+        r'(?P<direction>lebih\s+(?P<direction_word>rendah|tinggi)|turun|naik)\s+'
+        r'dibanding(?:kan)?(?:\s+dengan)?\s+(?:tahun\s+|periode\s+)?(?P<base>20\d{2})(?!\w)', re.I)
+
+    def implicit(match):
+        current = scope.get('current_years') or set()
+        old = scope['buckets'].get(match['base'])
+        if not current or match['base'] in current or not old:
+            unsupported.append(match[0])
+            return match[0]  # Pembanding harus dari putaran lain yang terbukti.
+        new = [value for year in current for value in scope['buckets'].get(year, [])]
+        if not new:
+            unsupported.append(match[0])
+            return match[0]
+        with localcontext() as context:
+            context.prec = max(50, max(len(v.as_tuple().digits) for v in new + old) + 10)
+            after, before = sum(new), sum(old)
+            value = after - before
+        direction = 'tinggi' if value > 0 else 'rendah' if value < 0 else None
+        word = (match['direction_word'] or match['direction']).lower()
+        described = {'rendah':'rendah','tinggi':'tinggi','turun':'rendah','naik':'tinggi'}[word]
+        if described != direction or _narrative_decimal(match['amount']) != abs(value):
+            unsupported.append(match[0])
+            return match[0]
+        matched.append({'text':match[0], 'metric':scope['metric'], 'base_year':match['base'],
+                        'year':sorted(current)[0], 'base_value':str(before), 'value':str(after),
+                        'difference':str(value), 'coverage':'previous_turn_result'})
+        return ' [perbandingan dengan hasil sebelumnya] '
+
+    checked=implicit_base.sub(implicit,checked)
     rate_only = re.compile(r'(?<!\w)(?P<year>20\d{2})\s+'
         r'(?:lebih\s+(?P<prefix_direction>rendah|tinggi)\s+)?(?:sekitar\s+)?'
         r'(?P<percent>[+-]?\d+(?:[.,]\d+)?)\s*%\s+'

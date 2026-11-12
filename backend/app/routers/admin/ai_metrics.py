@@ -118,6 +118,39 @@ async def get_ai_metrics_overview(user: dict = Depends(require_admin_role)) -> d
     tokens_estimated = (measured or {}).get('reported_tokens',0) + (measured or {}).get('fallback_tokens',0)
     tokens_saved = 0  # Historical memory savings were never measured.
 
+    # Kesehatan penjaga ringkasan & ulangan otomatis (jendela 7 hari terakhir).
+    guard = await pool.fetchrow("""
+        SELECT
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE ai_json_filter->'summary_validation'->>'decision' = 'accepted') AS accepted,
+            COUNT(*) FILTER (WHERE ai_json_filter->'summary_validation'->>'decision' = 'rejected') AS rejected
+        FROM audit_logs
+        WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+          AND ai_json_filter->'summary_validation' IS NOT NULL
+    """)
+    alasan_penolakan = await pool.fetch("""
+        SELECT ai_json_filter->'summary_validation'->>'reason' AS reason, COUNT(*) AS jumlah
+        FROM audit_logs
+        WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+          AND ai_json_filter->'summary_validation'->>'decision' = 'rejected'
+        GROUP BY 1 ORDER BY jumlah DESC LIMIT 5
+    """)
+    ulangan = await pool.fetchrow("""
+        SELECT
+            COUNT(*) FILTER (WHERE (ai_json_filter->'retry') IS NOT NULL
+                             AND ai_json_filter->'retry' <> '{}'::jsonb) AS dicoba,
+            COUNT(*) FILTER (WHERE ai_json_filter->'retry'->>'recovered' = 'true') AS berhasil,
+            COUNT(*) FILTER (WHERE ai_json_filter ? 'tab_retry') AS fanout_dicoba
+        FROM audit_logs
+        WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+    """)
+
+    total_dinilai = int((guard or {}).get("total") or 0)
+    ringkasan_diterima = int((guard or {}).get("accepted") or 0)
+    ringkasan_ditolak = int((guard or {}).get("rejected") or 0)
+    retry_dicoba = int((ulangan or {}).get("dicoba") or 0)
+    retry_berhasil = int((ulangan or {}).get("berhasil") or 0)
+
     success_rate = round((total_success / total_queries * 100), 1) if total_queries > 0 else 100.0
 
     return {
@@ -137,6 +170,25 @@ async def get_ai_metrics_overview(user: dict = Depends(require_admin_role)) -> d
         "today_success": today_success,
         "avg_latency_ms": avg_latency,
         "success_rate": success_rate,
+        "summary_validation": {
+            "window_days": 7,
+            "total": total_dinilai,
+            "accepted": ringkasan_diterima,
+            "rejected": ringkasan_ditolak,
+            "accept_rate": (round(ringkasan_diterima / total_dinilai * 100, 1)
+                            if total_dinilai else None),
+            "top_rejection_reasons": [
+                {"reason": baris["reason"] or "(tanpa alasan)", "count": int(baris["jumlah"])}
+                for baris in alasan_penolakan],
+        },
+        "guard_retries": {
+            "window_days": 7,
+            "attempted": retry_dicoba,
+            "recovered": retry_berhasil,
+            "recovery_rate": (round(retry_berhasil / retry_dicoba * 100, 1)
+                              if retry_dicoba else None),
+            "fanout_queries_with_tab_retry": int((ulangan or {}).get("fanout_dicoba") or 0),
+        },
     }
 
 

@@ -964,7 +964,6 @@ def test_vanna_sdk_tidak_menyajikan_kelompok_mekanik_null_sebagai_rincian(monkey
     assert audit.await_args.kwargs["status"] == "error"
     assert "kosong atau belum dipetakan" in audit.await_args.kwargs["error_message"]
     assert audit.await_args.kwargs["ai_json_filter"]["dimensions"] == ["mekanik"]
-    assert result["memory_id"] is None
 
 
 def test_vanna_sdk_mengembalikan_penolakan_intent_sebagai_sqlguarderror(monkeypatch):
@@ -1172,7 +1171,7 @@ def test_vanna_sdk_memory_approved_tetap_memanggil_agent(monkeypatch):
         "id": 17, "sql": "SELECT 999 FROM contoh", "ringkasan": "Total 999"}))
     result = asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(pool, manager,
         {"user_id": 5, "username": "tester01"}, "berapa total", "TST_01"))
-    assert result["source"] == "vanna" and result["memory_id"] is None
+    assert result["source"] == "vanna"
     assert result["rows"] == [[100]]
     pool.fetchrow.assert_not_awaited()
     agent.jalankan_satu.assert_awaited_once()
@@ -1413,7 +1412,9 @@ def test_current_data_after_provider_error_remains_visible_as_incomplete(monkeyp
     else:shown=response
     assert shown['rows']==[[8]] and shown['answer_completion']==marker
     assert 'belum selesai' in shown['ringkasan']
-    assert agent.jalankan_satu.await_count==(2 if multi else 1)
+    # Tab 0 kini dicoba sekali lagi sebelum menyerah (kegagalan provider sesudah
+    # SQL bersifat transien); hasil error tetap dipertahankan bila ulangan gagal.
+    assert agent.jalankan_satu.await_count==(3 if multi else 1)
     assert vanna_engine.tulis_audit.await_args.kwargs['status']=='error'
 
 

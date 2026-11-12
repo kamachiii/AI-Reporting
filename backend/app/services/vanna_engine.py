@@ -1930,6 +1930,44 @@ async def _ekstrak_parent_canonical_metrics(core_pool, conversation_id: int | No
         return None
 
 
+async def _bukti_putaran_sebelumnya(core_pool, conversation_id):
+    """Tab hasil putaran terakhir untuk VALIDASI server (bukan untuk prompt).
+
+    SQL boleh sudah tersensor untuk non-admin; tahun pembanding diambil dari
+    scope pertanyaan dan angkanya dari baris yang tersimpan.
+    """
+    if not conversation_id:
+        return None
+    try:
+        row = await core_pool.fetchrow(
+            "SELECT content FROM messages WHERE conversation_id = $1 AND role = 'assistant' "
+            "ORDER BY id DESC LIMIT 1", conversation_id)
+    except Exception:
+        return None
+    if not row:
+        return None
+    try:
+        data = json.loads(row["content"] or "{}")
+    except Exception:
+        return None
+    if not isinstance(data, dict) or data.get("source") == "memory":
+        return None
+    kandidat = data.get("tabs") or ([data] if data.get("rows") else [])
+    evidence = []
+    for tab in kandidat[:8]:
+        if not isinstance(tab, dict) or tab.get("error"):
+            continue
+        columns = list(tab.get("columns") or [])
+        rows = list(tab.get("rows") or [])
+        if not columns or not rows:
+            continue
+        evidence.append({"sql": str(tab.get("sql") or ""), "columns": columns,
+                         "rows": rows[:500], "row_count": tab.get("row_count", len(rows)),
+                         "scope": str(tab.get("query_context") or data.get("query_context")
+                                      or data.get("question") or "")})
+    return {"tabs": evidence} if evidence else None
+
+
 async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | None, limit: int = 4) -> list[dict]:
     """Mengambil riwayat percakapan terakhir (user questions dan assistant summaries/numbers) untuk konteks multi-turn.
 
@@ -3119,7 +3157,6 @@ async def tangani_kueri_panduan_umum(
         "row_count": 0,
         "truncated": False,
         "duration_ms": durasi_ms,
-        "memory_id": None,
         "saran": saran,
         "metode": "conversational_guide",
         "is_conversational_text": True,
@@ -3654,7 +3691,6 @@ async def tangani_kueri_percakapan(
         "row_count": 0,
         "truncated": False,
         "duration_ms": durasi_ms,
-        "memory_id": None,
         "saran": saran,
         "metode": "conversational",
         "is_conversational_text": True,
@@ -4033,7 +4069,6 @@ async def tangani_kueri_verifikasi(
         "row_count": row_count,
         "truncated": prev_data.get("truncated", False),
         "duration_ms": durasi_ms,
-        "memory_id": None,
         "saran": saran,
         "metode": "meta_verification",
         "provenance": "static_narrative" if not punya_konteks else "previous_answer_rows",
@@ -4302,7 +4337,6 @@ async def tangani_kueri_eksplanatori(
         "row_count": 0,
         "truncated": False,
         "duration_ms": durasi_ms,
-        "memory_id": None,
         "saran": saran,
         "metode": "conversational_explanation",
         "is_conversational_text": True,
@@ -4887,7 +4921,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 "row_count": 0,
                 "truncated": False,
                 "duration_ms": durasi_ms,
-                "memory_id": None,
                 "saran": [
                     "Tampilkan 5 model mobil dengan penjualan tertinggi",
                     f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
@@ -5002,7 +5035,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "row_count": 0,
                     "truncated": False,
                     "duration_ms": durasi_ms,
-                    "memory_id": None,
                     "ringkasan": clarification_msg,
                     "saran": [],
                     "metode": "clarification",
@@ -5052,7 +5084,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 "row_count": len(res_cutoff["rows"]),
                 "truncated": False,
                 "duration_ms": durasi_ms,
-                "memory_id": None,
                 "ringkasan": res_cutoff["ringkasan"],
                 "saran": res_cutoff["saran"],
                 "metode": "data_cutoff_audit",
@@ -5293,7 +5324,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "is_truncated": bool(default_tab.get("truncated", False)),
                     "displayed_count": default_tab.get("displayed_count", len(default_tab.get("rows", []))),
                     "duration_ms": durasi_ms,
-                    "memory_id": None,
                     "ringkasan": ringkasan_multi,
                     "saran": saran_list,
                     "metode": "fanout_multi_tab" if has_multiple_tabs else "fanout_single_tab",
@@ -5356,7 +5386,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                 "row_count": 0,
                 "truncated": False,
                 "duration_ms": durasi_ms,
-                "memory_id": None,
                 "ringkasan": ambiguitas["message"],
                 "saran": [],
                 "metode": "clarification",
@@ -5513,7 +5542,6 @@ async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
                     "row_count": 0,
                     "truncated": False,
                     "duration_ms": durasi_ms,
-                    "memory_id": None,
                     "saran": [
                         "Tampilkan 5 model mobil dengan penjualan tertinggi",
                         f"Berapa total pendapatan servis bengkel tahun {tahun_referensi()}?",
@@ -5733,7 +5761,6 @@ Berikan ringkasan naratif eksekutif singkat (2-3 kalimat) dalam bahasa Indonesia
                 "total_full_count": parent_total_count,
                 "total_full_money": parent_total_money,
                 "duration_ms": durasi_ms,
-                "memory_id": None,
                 "question": question,
                 "ringkasan": ringkasan,
                 "saran": saran_list,
@@ -6624,6 +6651,105 @@ def _ringkasan_komparasi_tahunan(question: str, columns: list,
     return f"Perbandingan {topic}: " + "; ".join(statements) + "."
 
 
+def _satu_nilai(values):
+    """Satu nilai unik dari daftar metrik (None bila kosong/beragam)."""
+    from decimal import Decimal, InvalidOperation
+    unik = {str(v) for v in values or []}
+    if len(unik) != 1:
+        return None
+    try:
+        return Decimal(next(iter(unik)))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def _total_seluruh_baris(evidence, kind, row_count):
+    """Total bukti untuk satu jenis metrik saat hasil bukan satu nilai.
+
+    Hanya menerima SATU kelompok yang menutup seluruh baris yang dikembalikan
+    (`group_count == row_count`, coverage `returned_groups`) — total bucket
+    yang lengkap & disjoint, bukan penjumlahan bebas antar kelompok.
+    """
+    if not row_count:
+        return None
+    meta = evidence.get('column_metadata') or {}
+    kandidat = []
+    for group in (list(evidence.get('group_totals') or [])
+                  + list(evidence.get('monthly_totals') or [])):
+        if (group.get('coverage') or '') != 'returned_groups':
+            continue
+        if int(group.get('group_count') or 0) != int(row_count):
+            continue
+        for column, value in (group.get('totals') or {}).items():
+            if (meta.get(column) or {}).get('kind') == kind:
+                kandidat.append(value)
+    return kandidat[0] if len(kandidat) == 1 else None
+
+
+def _selisih_antar_putaran(evidence, previous_tabs, previous_result, row_count=None):
+    """Selisih kuantitas & uang antara hasil sekarang dan hasil putaran sebelumnya.
+
+    Kedua metrik dihitung terpisah: jawaban yang hanya memuat satu jenis metrik
+    (mis. COUNT unit tanpa kolom uang) tetap boleh menyebut selisihnya. Angka
+    selisih adalah turunan dari dua nilai yang sudah lolos validasi — bukan
+    angka baru — sehingga aman dijadikan bukti untuk verifier narasi.
+    """
+    from app.services.summary_evidence import build_summary_evidence
+    now = evidence.get('metric_values') or {}
+    cur_qty = _satu_nilai(now.get('quantity')) or _total_seluruh_baris(
+        evidence, 'quantity', row_count)
+    cur_money = _satu_nilai(now.get('money')) or _total_seluruh_baris(
+        evidence, 'money', row_count)
+    prev_qty = prev_money = None
+    for tab in previous_tabs or []:
+        rows = list(tab.get('rows') or [])
+        try:
+            prior = build_summary_evidence(str(tab.get('sql') or ''),
+                                           list(tab.get('columns') or []), rows,
+                                           int(tab.get('row_count') or len(rows)))
+        except Exception:
+            continue
+        metric = prior.get('metric_values') or {}
+        if prev_qty is None:
+            prev_qty = _satu_nilai(metric.get('quantity'))
+        if prev_money is None:
+            prev_money = _satu_nilai(metric.get('money'))
+    # float: nilai ikut masuk diagnostics/allowed_numbers yang diserialisasi JSON.
+    # Total bucket dikembalikan float, nilai sel tunggal bisa Decimal — samakan
+    # ke float agar pengurangan tidak melempar TypeError (Decimal - float).
+    def _f(v):
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    cur_qty_f, prev_qty_f = _f(cur_qty), _f(prev_qty)
+    cur_money_f, prev_money_f = _f(cur_money), _f(prev_money)
+    delta_qty = (cur_qty_f - prev_qty_f
+                 if cur_qty_f is not None and prev_qty_f is not None else None)
+    delta_money = (cur_money_f - prev_money_f
+                   if cur_money_f is not None and prev_money_f is not None else None)
+    if delta_qty is None and delta_money is None:
+        return None
+    return (delta_qty, delta_money,
+            [abs(d) for d in (delta_qty, delta_money) if d is not None])
+
+
+def _arah_perbandingan_salah(text, delta_qty, delta_money):
+    """Kata arah yang bertentangan dengan selisih kedua putaran (bila sepakat)."""
+    deltas = [d for d in (delta_qty, delta_money) if d not in (None, 0)]
+    if not deltas:
+        return None
+    turun = re.search(r'\b(?:penurunan|turun|menurun|lebih\s+rendah)\b', text or '', re.I)
+    naik = re.search(r'\b(?:kenaikan|naik|meningkat|lebih\s+tinggi)\b', text or '', re.I)
+    if bool(turun) == bool(naik):
+        return None  # Tanpa arah, atau dua arah sekaligus: biarkan verifier frasa.
+    if turun and all(delta > 0 for delta in deltas):
+        return turun.group(0)
+    if naik and all(delta < 0 for delta in deltas):
+        return naik.group(0)
+    return None
+
+
 def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                               rows: list[list], row_count: int,
                               parsial: bool = False,
@@ -6633,6 +6759,7 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                               sql: str = '',
                               diagnostics: dict | None = None,
                               supporting_answers: list | None = None,
+                              previous_result: dict | None = None,
                               _evidence_only: bool = False) -> str:
     """Bind measured narrative numbers to result metrics; mask context labels."""
     if supporting_answers:
@@ -6717,11 +6844,34 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
     from app.services.summary_evidence import build_summary_evidence, remove_supported_money_phrases, remove_supported_dates,remove_supported_rank_phrases,remove_table_row_numbers,remove_supported_rank_lists,remove_supported_filter_codes
     evidence = build_summary_evidence(sql, columns or [], rows, row_count)
     diizinkan.extend(evidence['allowed_numbers'])
+    previous_tabs = [t for t in ((previous_result or {}).get('tabs') or [])
+                     if isinstance(t, dict) and not t.get('error')]
+    previous_numbers = []
+    previous_money, previous_quantity = [], []
+    delta_qty = delta_money = None
+    if previous_tabs:
+        # Angka dari putaran sebelumnya adalah bukti percakapan, bukan karangan.
+        # Hanya relevan bila narasi memang membandingkan dengan putaran itu.
+        from app.services.narrative_comparisons import (
+            previous_result_evidence, _comparison_marker_present,
+            _single_period_buckets)
+        if _comparison_marker_present(ringkasan):
+            previous_numbers, previous_years = previous_result_evidence(previous_result)
+            diizinkan.extend(previous_numbers)
+            diizinkan.extend(previous_years)
+            # Selisih yang dapat dihitung dari angka kedua putaran juga bukti.
+            selisih = _selisih_antar_putaran(evidence, previous_tabs,
+                                             previous_result, row_count=row_count)
+            if selisih:
+                delta_qty, delta_money, nilai_selisih = selisih
+                previous_numbers = list(previous_numbers) + nilai_selisih
+                diizinkan.extend(nilai_selisih)
     from app.services.summary_evidence import remove_nonstatistical_zero_phrases
     numeric_narrative=remove_nonstatistical_zero_phrases(ringkasan)
     from app.services.narrative_comparisons import remove_supported_comparisons
     numeric_narrative,comparison_matches,comparison_errors=remove_supported_comparisons(
-        numeric_narrative,sql,columns or [],rows,row_count,complete=not parsial)
+        numeric_narrative,sql,columns or [],rows,row_count,complete=not parsial,
+        previous_tabs=previous_tabs or None,question=question)
     numeric_narrative,rank_list_matches=remove_supported_rank_lists(numeric_narrative,evidence['ranking_period_facts'])
     numeric_narrative,rank_matches,unsupported_rank = remove_supported_rank_phrases(numeric_narrative,evidence['rank_positions'])
     numeric_narrative,row_number_matches=remove_table_row_numbers(numeric_narrative)
@@ -6748,10 +6898,13 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
     numeric_narrative,request_label_matches,unsupported_request_labels=remove_request_number_labels(numeric_narrative,question,
         legacy_years=not sql,request_spec=request_spec)
     values=evidence['metric_values']
-    numeric_narrative, money_matches, unsupported_money = remove_supported_money_phrases(numeric_narrative, values['money']+values['untyped'])
+    numeric_narrative, money_matches, unsupported_money = remove_supported_money_phrases(numeric_narrative, values['money']+values['untyped']+previous_numbers)
     numeric_narrative, filter_code_matches = remove_supported_filter_codes(numeric_narrative,sql)
     numeric_narrative,quantity_matches,unsupported_quantity=remove_supported_quantity_phrases(numeric_narrative,
-        values['quantity']+values['untyped'],count_values=evidence['count_values'])
+        values['quantity']+values['untyped']+previous_numbers,count_values=evidence['count_values'])
+    arah_salah = _arah_perbandingan_salah(ringkasan, delta_qty, delta_money)
+    if arah_salah and not comparison_errors:
+        comparison_errors.append({'text': arah_salah, 'reason': 'comparison_direction'})
     rejected_numbers = angka_melanggar(numeric_narrative, diizinkan)
     if diagnostics is not None:
         diagnostics.update(checked_summary=numeric_narrative,
@@ -7076,7 +7229,7 @@ async def _simpan_percakapan_vanna_sdk(core_pool, user, question, branch_code,
         "intent": "ambiguous" if kind == "clarification" else "conversation",
         "conversation_kind": kind, "conversation_origin": origin,
         "sql": "", "params": [], "columns": [], "rows": [], "row_count": 0,
-        "truncated": False, "is_truncated": False, "memory_id": None,
+        "truncated": False, "is_truncated": False,
         "question": question, "ringkasan": explanation or CONVERSATION_REPLIES[kind],
         "saran": [], "allow_explain": False,
         "duration_ms": int((time.monotonic() - mulai) * 1000),
@@ -7208,6 +7361,39 @@ def _failure_evidence(exc, question):
     identity=from_exception(exc,code=code)
     return {**identity,'question':question,'completed':False,'exception_type':type(exc).__name__,
             'failure_code':identity['code']}
+
+
+def _kegagalan_generasi_tanpa_sql(hasil) -> bool:
+    """Kegagalan generasi sebelum SQL dieksekusi (argumen tool terpotong dsb.).
+
+    Hanya kondisi ini yang aman diulang: belum ada data, belum ada SQL, dan
+    penolakan izin/verifier tidak akan berubah bila diulang.
+    """
+    if not isinstance(hasil, dict):
+        return False
+    if int(hasil.get("jumlah_sql_dieksekusi") or 0) > 0:
+        return False
+    failure = hasil.get("failure") or {}
+    if str(failure.get("code") or "") != "generation_failure":
+        return False
+    return failure.get("cause") in (None, "invalid_tool_arguments")
+
+
+def _tab_perlu_diulang(hasil) -> bool:
+    """True bila tab gagal karena generasi tanpa SQL, bukan karena izin/verifier.
+
+    Hanya kegagalan generasi (termasuk argumen tool yang tidak lengkap) yang
+    layak diulang sekali: penolakan scope role atau verifier tidak akan berubah
+    bila diulang dan hanya membuang kuota.
+    """
+    if not isinstance(hasil, dict):
+        return False
+    # Provider gagal setelah SQL dijalankan (data sudah ada, narasi tidak pernah
+    # selesai). Kegagalan provider bersifat transien, jadi layak diulang sekali.
+    from app.services.answer_completion import incomplete_current_data
+    if incomplete_current_data(hasil):
+        return True
+    return _kegagalan_generasi_tanpa_sql(hasil)
 
 
 async def jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,branch_code,
@@ -7444,6 +7630,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                 'query_context':active.get('resolved_question',''),
                                 'pending_clarification':persisted.get('pending_clarification')}]
         prior_result = latest_result_context(history)
+        prior_evidence = prior_result
+        if not (prior_evidence or {}).get('tabs'):
+            prior_evidence = await _bukti_putaran_sebelumnya(core_pool, conversation_id)
         intent_question = _intent_vanna_dengan_riwayat(question, history)
         request_spec = request_context(question, intent_question)
         from app.services.chat_deadline import request_state
@@ -7498,7 +7687,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     "source": "vanna", "confidence": "C", "sql": sql,
                     "params": [], "columns": [], "rows": [], "row_count": 0,
                     "truncated": False, "is_truncated": False,
-                    "duration_ms": duration_ms, "memory_id": None,
+                    "duration_ms": duration_ms,
                     "question": question, "ringkasan": dimension_warning,
                     "saran": [], "metode": "vanna_sdk_preflight",
                     "allow_explain": False, "is_comparison": False,
@@ -7558,12 +7747,13 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             await lapor({"jenis": "status", "pesan": pesan_status})
 
         if rencana_fanout:
-            async def jalankan_tab(idx, domain):
+            async def _panggil_agent_tab(idx, domain):
+                """Satu panggilan agent untuk sebuah tab; kegagalan jadi status ERROR."""
                 try:
                     queue_started = time.monotonic()
                     async with VANNA_SEMAPHORE:
                         queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
-                        hasil_tab = await agent_module.jalankan_satu(
+                        hasil = await agent_module.jalankan_satu(
                             cfg_pool, domain["prompt"], idx, schema,
                             tenant_pool=pool_tenant, ai_config=ai_config,
                             principal=principal, kb_forbidden=kb_forbidden,
@@ -7578,11 +7768,26 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             role_scope_schema=full_schema if dibatasi_role else None,
                             **_native_agent_arguments(native_store,domain['id']),
                             skip_final_after_verified_sql=True)
-                        hasil_tab.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+                        hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+                        return hasil
                 except Exception:
                     logger.exception("Agent Vanna gagal pada tab fanout %s", domain["id"])
-                    hasil_tab = {"status": "ERROR", "jumlah_lolos_verifier": 0,
-                                 "jumlah_sql_dieksekusi": 0}
+                    return {"status": "ERROR", "jumlah_lolos_verifier": 0,
+                            "jumlah_sql_dieksekusi": 0}
+
+            async def jalankan_tab(idx, domain):
+                hasil_tab = await _panggil_agent_tab(idx, domain)
+                # Argumen tool yang terpotong dari model dapat berhasil pada
+                # percobaan baru. Batasi satu ulangan dan sisakan waktu request.
+                if (_tab_perlu_diulang(hasil_tab)
+                        and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
+                    logger.info("Fanout tab %s gagal generasi; mengulang sekali", domain["id"])
+                    ulang = await _panggil_agent_tab(idx, domain)
+                    # Dicatat ke audit: berapa kali ulangan menyelamatkan tab.
+                    hasil_tab["_retry"] = {"attempted": 1, "recovered": False}
+                    if not _tab_perlu_diulang(ulang):
+                        hasil_tab = ulang
+                        hasil_tab["_retry"] = {"attempted": 1, "recovered": True}
                 status_tab = str(hasil_tab.get("status", "ERROR"))
                 durasi_tahap = hasil_tab.get("durasi_tahap") or {}
                 logger.info(
@@ -7694,6 +7899,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         request_spec=tab_request,
                         sql=sql_tab,
                         supporting_answers=hasil_tab.get('supporting_answers'),
+                        previous_result=prior_evidence,
                         diagnostics=summary_diagnostics)
                         if valid and not dimension_warning else "",
                     "_cakupan_metrik_lengkap": cakupan_metrik_lengkap,
@@ -7808,7 +8014,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 "row_count": tab_default["row_count"],
                 "truncated": tab_default["truncated"],
                 "is_truncated": tab_default["truncated"],
-                "duration_ms": fanout_ms, "memory_id": None,
+                "duration_ms": fanout_ms,
                 "question": question, "query_context": intent_question,"request_context":request_spec,
                 "ringkasan": ringkasan, "saran": [],
                 "metode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
@@ -7851,6 +8057,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                     'results':t['_hasil_agent'].get('result_catalog',[])} for t in fanout_tabs},
                                 "answer_checks_enabled": settings.vanna_answer_checks_enabled,
                                 "tab_summary_validation": {t['id']: t['_summary_validation'] for t in fanout_tabs},
+                                "tab_retry": {t["id"]: t["_hasil_agent"].get("_retry")
+                                              for t in fanout_tabs
+                                              if t["_hasil_agent"].get("_retry")},
                                 "tab_answer_completion": {t['id']:t['answer_completion'] for t in fanout_tabs if t.get('answer_completion')},
                                 "tab_kb_source": {t["id"]: t["_hasil_agent"].get("kb_source") for t in fanout_tabs},
                                 "tab_kb_ids": {t["id"]: t["_hasil_agent"].get("kb_ids") or [] for t in fanout_tabs},
@@ -7878,28 +8087,44 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                json.dumps(response, ensure_ascii=False, default=str))
             return response
         else:
-            queue_started = time.monotonic()
-            async with VANNA_SEMAPHORE:
-                queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
-                hasil = await agent_module.jalankan_satu(
-                    cfg_pool, (question if native_store is not None else _prompt_vanna_dengan_riwayat(intent_question, history)),
-                    0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
-                    principal=principal, kb_forbidden=kb_forbidden,
-                    intent_question=intent_question,
-                    kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
-                    answer_checks_enabled=settings.vanna_answer_checks_enabled,
-                    previous_result=prior_result, current_question=question,
-                    runtime_kb=runtime_kb,
-                    request_spec=request_spec,
-                    role_scope_schema=full_schema if dibatasi_role else None,
-                    **_native_agent_arguments(native_store),
-                    # Presenter menghitung komparasi dari baris kedua tahun.
-                    # Tidak perlu round-trip provider untuk narasi angka yang sama.
-                    skip_final_after_verified_sql=bool(
-                        requested_comparison_years(intent_question)
-                        or requested_annual_monthly_contract(intent_question)),
-                )
-                hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+            async def _panggil_satu():
+                queue_started = time.monotonic()
+                async with VANNA_SEMAPHORE:
+                    queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
+                    keluaran = await agent_module.jalankan_satu(
+                        cfg_pool, (question if native_store is not None else _prompt_vanna_dengan_riwayat(intent_question, history)),
+                        0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
+                        principal=principal, kb_forbidden=kb_forbidden,
+                        intent_question=intent_question,
+                        kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
+                        answer_checks_enabled=settings.vanna_answer_checks_enabled,
+                        previous_result=prior_result, current_question=question,
+                        runtime_kb=runtime_kb,
+                        request_spec=request_spec,
+                        role_scope_schema=full_schema if dibatasi_role else None,
+                        **_native_agent_arguments(native_store),
+                        # Presenter menghitung komparasi dari baris kedua tahun.
+                        # Tidak perlu round-trip provider untuk narasi angka yang sama.
+                        skip_final_after_verified_sql=bool(
+                            requested_comparison_years(intent_question)
+                            or requested_annual_monthly_contract(intent_question)),
+                    )
+                    keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+                    return keluaran
+
+            hasil = await _panggil_satu()
+            # Argumen tool yang terpotong atau gangguan provider sebelum SQL
+            # dieksekusi dapat berhasil pada percobaan baru. Satu ulangan saja dan
+            # sisakan waktu request agar tidak menabrak batas waktu keseluruhan.
+            if (_kegagalan_generasi_tanpa_sql(hasil)
+                    and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
+                logger.info("Permintaan tunggal gagal generasi tanpa SQL; mengulang sekali")
+                ulang = await _panggil_satu()
+                # Dicatat ke audit: berapa kali ulangan menyelamatkan permintaan.
+                hasil["_retry"] = {"attempted": 1, "recovered": False}
+                if not _kegagalan_generasi_tanpa_sql(ulang):
+                    hasil = ulang
+                    hasil["_retry"] = {"attempted": 1, "recovered": True}
         hasil_agent = hasil
         status = str(hasil.get("status", "ERROR"))
         incomplete_answer=incomplete_current_data(hasil)
@@ -8010,6 +8235,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec,
             sql=sql,
             supporting_answers=hasil.get('supporting_answers'),
+            previous_result=prior_evidence,
             diagnostics=summary_diagnostics))
         if role_scope_omitted:
             ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
@@ -8025,7 +8251,6 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             "truncated": truncated,
             "is_truncated": truncated,
             "duration_ms": durasi_ms,
-            "memory_id": None,
             "question": question,
             "query_context": intent_question,
             "request_context": request_spec,
@@ -8082,6 +8307,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             "request_context": request_spec,
                             "answer_checks_enabled": settings.vanna_answer_checks_enabled,
                             "summary_validation": summary_diagnostics,
+                            "retry": hasil.get("_retry") or {},
                             **({'answer_completion':response['answer_completion'],'failure':response['failure']}
                                if incomplete_answer else {}),
                             **({'failure':response['failure']} if parsial and not incomplete_answer and response.get('failure') else {}),
