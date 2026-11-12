@@ -5,7 +5,7 @@ klaim allowed_branches dari database core (tabel user_branches), sehingga
 pemalsuan token JWT dengan cabang tambahan tidak dapat membobol isolasi tenant.
 """
 import asyncio
-from jose import jwt
+import jwt
 from app.core.config import settings
 from app.core.security import require_user_role
 from fastapi.security import HTTPAuthorizationCredentials

@@ -1,7 +1,8 @@
 from cryptography.fernet import Fernet
 import bcrypt
-from jose import jwt
-from jose.exceptions import JWTError, ExpiredSignatureError
+import jwt
+from jwt import ExpiredSignatureError
+from jwt import InvalidTokenError as JWTError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.core.config import settings
@@ -26,7 +27,18 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except (ValueError, TypeError):
         return False
 
-oauth2_scheme = HTTPBearer()
+# FastAPI >=0.1xx mengubah HTTPBearer: kredensial tidak ada → 401. Kontrak
+# aplikasi ini (seluruh tes + frontend) memakai 403 untuk permintaan tanpa
+# token, jadi kunci eksplisit lewat auto_error=False lalu naikkan 403 sendiri.
+oauth2_scheme = HTTPBearer(auto_error=False)
+
+
+def _tolak_tanpa_kredensial(credentials: HTTPAuthorizationCredentials | None) -> None:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Token tidak ditemukan.",
+        )
 
 
 def require_roles(*roles):
@@ -39,7 +51,8 @@ def require_roles(*roles):
     """
     diizinkan = frozenset(roles)
 
-    async def _guard(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
+    async def _guard(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
+        _tolak_tanpa_kredensial(credentials)
         token = credentials.credentials
         try:
             payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
@@ -160,7 +173,8 @@ def require_roles(*roles):
 
     return _guard
 
-async def require_admin_role(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
+async def require_admin_role(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
+    _tolak_tanpa_kredensial(credentials)
     token = credentials.credentials
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])

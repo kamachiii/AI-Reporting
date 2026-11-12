@@ -31,7 +31,7 @@ class _Ctx:
 # --- require_roles -----------------------------------------------------------
 @pytest.mark.anyio
 async def test_require_roles_terima_bisnis_tolak_admin():
-    from jose import jwt
+    import jwt
     from fastapi import HTTPException
     from app.core import security as sec
     from app.core.config import settings
@@ -73,7 +73,7 @@ async def test_require_roles_terima_bisnis_tolak_admin():
 
 @pytest.mark.anyio
 async def test_require_roles_hentikan_dan_audit_scope_role_tidak_tersedia():
-    from jose import jwt
+    import jwt
     from fastapi import HTTPException
     from app.core import security as sec
     from app.core.config import settings
@@ -97,7 +97,7 @@ async def test_require_roles_hentikan_dan_audit_scope_role_tidak_tersedia():
 
 @pytest.mark.anyio
 async def test_require_user_role_tolak_admin_terima_7():
-    from jose import jwt
+    import jwt
     from fastapi import HTTPException
     from app.core import security as sec
     from app.core.config import settings
@@ -409,7 +409,7 @@ async def test_login_hentikan_dan_audit_izin_role_yang_hilang():
 
 @pytest.mark.anyio
 async def test_direksi_all_cabang_dibatasi_ke_perusahaan_assignment_di_guard():
-    from jose import jwt
+    import jwt
     from app.core import security as sec
     from app.core.config import settings
 
@@ -439,7 +439,7 @@ async def test_direksi_all_cabang_dibatasi_ke_perusahaan_assignment_di_guard():
 
 @pytest.mark.anyio
 async def test_company_role_assignment_overrides_legacy_scope_and_sets_effective_role():
-    from jose import jwt
+    import jwt
     from app.core import security as sec
     from app.core.config import settings
 
@@ -474,7 +474,7 @@ async def test_company_role_assignment_overrides_legacy_scope_and_sets_effective
 
 @pytest.mark.anyio
 async def test_user_branch_scope_read_failure_is_audited_and_denied():
-    from jose import jwt
+    import jwt
     from fastapi import HTTPException
     from app.core import security as sec
     from app.core.config import settings

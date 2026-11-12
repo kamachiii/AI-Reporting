@@ -89,7 +89,7 @@ class AccessPool:
 
 @pytest.mark.parametrize("mode", ["all", "own", "missing"])
 def test_login_and_require_roles_only_return_effectively_active_branches(mode):
-    from jose import jwt
+    import jwt
     from app.core.config import settings
     from app.core.security import require_roles
     from app.routers import auth

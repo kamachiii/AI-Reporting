@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from jose import jwt
+import jwt
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict, deque
 import time
