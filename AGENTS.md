@@ -29,18 +29,22 @@
 - Admin golden-set evaluation sekarang menjalankan Vanna, bukan pipeline Tier 1/Tier 2.
   Run harus memakai ID pengguna aktif yang berhak ke cabang; percakapan dan audit
   penguji diberi label evaluasi, dan run lama tanpa metadata engine dianggap legacy.
-- Implementasi Tier 1/Tier 2 dan beberapa helper masih ada di `chat_pipeline.py`
-  serta modul terkait. Jangan menghapus `chat_pipeline.py` utuh karena Vanna masih
-  memakai helper bersama; audit pemakai dan tes sebelum menghapus potongan legacy.
-  Jangan mengubah data tenant massal.
+- Jalur Tier 1/Tier 2 sudah **dihapus** (migrasi 032): tidak ada lagi
+  `proses_pertanyaan`, pencocokan pertanyaan ternormalisasi, replay SQL, maupun
+  antrean promosi KB. `chat_pipeline.py` tinggal helper bersama yang dipakai
+  Vanna (resolver tenant, audit, percakapan, skema efektif, kuota token).
+  Jangan menghidupkan kembali mesin lama atau menambah fallback non-Vanna.
 - SDK platform memuat implementasi bersama dari `poc_vanna`; folder itu masih
   berisi modul yang digunakan platform. Jangan menghapusnya karena namanya POC.
   Demo mandiri 9000 adalah jalur eksperimen opsional.
 - Provider/model mengikuti konfigurasi web: user > tenant > global. Jangan
   mengganti provider/model untuk meluluskan pengujian tanpa izin pengguna.
-- SQL Memory otomatis **nonaktif**: tidak replay, tidak mengambil contoh dari
-  entri memory approved, dan tidak fallback ke SQL lama ketika provider gagal.
-  Riwayat memory tetap disimpan. Contoh KB yang dikurasi adalah sumber berbeda.
+- SQL Memory & antrean promosi KB **dihapus** bersama tabel `sql_memory` dan
+  `promosi_kb` (migrasi 032, rollback tersedia di
+  `sql/migrations/032_hapus_mesin_memori_rollback.sql`). Jawaban selalu
+  dihasilkan ulang oleh model dari KB + skema efektif; tidak ada arsip jawaban
+  yang di-replay, tidak ada endpoint `/chat/confirm-memory`,
+  `/chat/reject-memory`, `/admin/memories`, `/admin/promosi`.
 - Kontrak request v2 menyimpan domain, metrik/sumber/tanggal, periode, dimensi,
   filter/negasi, ranking dan rujukan hasil. Modifier mengubah bagian yang disebut;
   topik baru menghentikan pewarisan. Jangan membuat planner AI pengganti diam-diam.
@@ -53,6 +57,13 @@
   yang kebetulan sama. Jangan menebak rumus keuangan, arti kode atau relasi.
 - Verifier keamanan tetap default-deny. Penambahan SQL sah memakai profil
   versioned dan regresi penerimaan/penolakan; tidak membuka bypass.
+- Tiga gate wajib sebelum merge (dijalankan CI):
+  `pytest -m contract -q` (kontrak penjaga), `tests/test_route_snapshot.py`
+  (daftar rute API vs `tests/snapshots/api_routes.txt`), dan
+  `tests/test_contract_inventory.py` (ratchet: modul kontrak terdaftar, penanda
+  tidak dilepas, jumlah tes tidak menyusut). Menghapus tes/rute untuk meluluskan
+  perubahan akan menggagalkan gate; perbarui snapshot/inventaris hanya dengan
+  alasan tertulis di PR.
 - Koneksi tenant platform melalui `tenant_pool.py`. Skrip demo lama dengan
   runner mandiri bukan jalur untuk melewati kebijakan platform.
 - Gunakan dependency auth/role existing. Chat role user, pengelolaan role admin;
@@ -84,11 +95,12 @@
   sumber runtime harus sesuai tenant/skema efektif. Jangan memakai snapshot POC
   sebagai pengganti KB tenant yang gagal dimuat.
 - `VANNA_ANSWER_CHECKS_ENABLED` membedakan pemeriksa makna/bentuk jawaban dari
-  pengaman SQL. Default kode true, environment lokal sedang false sesuai arahan
-  pengguna (2026-10-09). Jangan aktifkan kembali tanpa arahan pengguna. Read-only,
-  akses, EXPLAIN, timeout/baris dan kepemilikan rujukan tetap aktif. Mode off
-  belum membuktikan ketepatan data. Rencana konteks native dan temuan ranking/KB
-  ada di `docs/RENCANA-KONTEKS-NATIVE-VANNA.md`.
+  pengaman SQL. Default kode true dan `.env.example` mengirim true; nilai efektif
+  ada di `backend/.env` (periksa berkas itu sebelum menyimpulkan perilaku lokal).
+  Menonaktifkannya menuntut arahan pengguna eksplisit. Read-only, akses, EXPLAIN,
+  timeout/baris dan kepemilikan rujukan tetap aktif. Mode off belum membuktikan
+  ketepatan data. Rencana konteks native dan temuan ranking/KB ada di
+  `docs/RENCANA-KONTEKS-NATIVE-VANNA.md`.
 - Jangan menambah dependency tanpa kebutuhan yang terbukti. Optimasi tidak
   boleh menghapus kontrak aktif, bukti hasil, dimensi atau mengubah angka.
 - `VANNA_NATIVE_CONTEXT_ENABLED`: default kode false untuk instalasi yang belum
@@ -104,7 +116,7 @@
 ## 5. Cara menjalankan lokal (PowerShell)
 
 ```powershell
-cd "D:/Kerja PKL/ai-report-database-mandiri"
+cd "D:/project-kamil/AI-Reporting"
 docker compose up -d
 cd backend
 .venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -113,7 +125,7 @@ cd backend
 Di terminal kedua:
 
 ```powershell
-cd "D:/Kerja PKL/ai-report-database-mandiri/frontend"
+cd "D:/project-kamil/AI-Reporting/frontend"
 npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
