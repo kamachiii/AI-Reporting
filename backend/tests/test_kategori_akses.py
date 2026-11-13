@@ -18,6 +18,7 @@ from app.services.kategori_akses import (
     buat_role_perusahaan,
     gabung_izin_kategori,
     hapus_kategori,
+    izin_efektif_sumber,
     jalur_kode,
     mode_sumber,
     muat_grant_role,
@@ -433,6 +434,66 @@ async def test_pratinjau_aktivasi_plumbing():
     hasil = await pratinjau_aktivasi(pool, db_connection_id=9, skema_tabel={"t1": []})
     assert hasil["items"] == []
     assert hasil["ringkas"] == {"role": 0, "menyempit": 0, "meluas": 0}
+
+
+@pytest.mark.anyio
+async def test_izin_efektif_sumber_mode_lama_meneruskan_izin_lama():
+    pool = PoolPeta(fetchval_map=[("FROM sumber_kategori_aktif", "lama")])
+    izin_lama = {"permission_mode": "allow", "allowed_tables": ["t1"],
+                 "denied_tables": [], "denied_columns": [],
+                 "allowed_branches_mode": "own"}
+    hasil = await izin_efektif_sumber(
+        pool, role="sales_manager", db_connection_id=9,
+        branch_code="LCL", izin_lama=izin_lama, nama_tabel_skema={"t1"})
+    assert hasil is izin_lama
+
+
+@pytest.mark.anyio
+async def test_izin_efektif_sumber_mode_kategori_tanpa_grant_fail_closed():
+    from app.services.role_guard import RolePermissionUnavailable
+    pool = PoolPeta(
+        fetchval_map=[
+            ("FROM sumber_kategori_aktif", "kategori"),
+            ("FROM branches", "LCL"),
+            ("FROM role_kategori", None),
+        ],
+        fetch_map=[("WITH RECURSIVE dipilih", [])],
+    )
+    with pytest.raises(RolePermissionUnavailable) as e:
+        await izin_efektif_sumber(
+            pool, role="sales_manager", db_connection_id=9,
+            branch_code="LCL", izin_lama=None, nama_tabel_skema={"t1"})
+    assert e.value.reason_code == "category_grant_missing"
+
+
+@pytest.mark.anyio
+async def test_izin_efektif_sumber_mode_kategori_menggabung_deny_lama():
+    pool = PoolPeta(
+        fetchval_map=[
+            ("FROM sumber_kategori_aktif", "kategori"),
+            ("FROM branches", "LCL"),
+            ("FROM role_kategori", 1),
+        ],
+        fetch_map=[("WITH RECURSIVE dipilih", [
+            {"objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
+             "objek_kolom": None, "diizinkan": True},
+            {"objek_tipe": "kolom", "objek_tabel": "untt_penjualan",
+             "objek_kolom": "hjpokok", "diizinkan": False},
+        ])],
+    )
+    izin_lama = {"permission_mode": "deny", "allowed_tables": [],
+                 "denied_tables": ["untt_rahasia"],
+                 "denied_columns": ["untt_penjualan.hjmargin"],
+                 "allowed_branches_mode": "own"}
+    hasil = await izin_efektif_sumber(
+        pool, role="sales_manager", db_connection_id=9, branch_code="LCL",
+        izin_lama=izin_lama,
+        nama_tabel_skema={"untt_penjualan", "untt_rahasia"})
+    assert hasil is not None
+    assert hasil["allowed_tables"] == ["untt_penjualan"]
+    assert "untt_penjualan.hjpokok" in hasil["denied_columns"]
+    assert "untt_penjualan.hjmargin" in hasil["denied_columns"]
+    assert hasil["allowed_branches_mode"] == "own"
 
 
 pytestmark = pytest.mark.contract

@@ -200,6 +200,14 @@ async def _sc_berperan(core_pool, tenant, user):
         core_pool, role, tenant.get("db_connection_id"))
     if not role_perms:
         raise RolePermissionUnavailable(role, "permission_row_missing")
+    # Sumber ber-mode 'kategori' (migrasi 033): izin efektif berasal dari
+    # pohon kategori untuk (role, perusahaan, cabang). Tanpa pemberian
+    # kategori -> fail-closed. Deny kolom lama tetap menang (gabung).
+    from app.services.kategori_akses import izin_efektif_sumber
+    role_perms = await izin_efektif_sumber(
+        core_pool, role=role, db_connection_id=tenant.get("db_connection_id"),
+        branch_code=tenant.get("branch_code"), izin_lama=role_perms,
+        nama_tabel_skema=schema_tables)
     try:
         diizinkan, dikecualikan, _ = komposisikan_izin(
             [], [],

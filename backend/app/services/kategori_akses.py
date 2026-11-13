@@ -657,6 +657,39 @@ _SQL_OBJEK_DENGAN_GRANT = (
 )
 
 
+async def perusahaan_dari_cabang(pool, branch_code: str | None) -> str | None:
+    """Kode perusahaan pemilik cabang (None bila cabang tak dikenal)."""
+    if not branch_code:
+        return None
+    return await pool.fetchval(
+        "SELECT company_code FROM branches WHERE code = $1", branch_code)
+
+
+async def izin_efektif_sumber(pool, *, role: str, db_connection_id: int | None,
+                              branch_code: str | None,
+                              izin_lama: dict | None,
+                              nama_tabel_skema) -> dict | None:
+    """Pilih izin efektif menurut mode sumber (migrasi bertahap).
+
+    - Mode 'lama' / sumber tak dikenal: izin lama apa adanya.
+    - Mode 'kategori': izin pohon kategori untuk (role, perusahaan, cabang)
+      digabung dengan izin lama (deny lama menang). Tanpa pemberian
+      kategori -> RolePermissionUnavailable (fail-closed, bukan akses penuh).
+    """
+    if not db_connection_id:
+        return izin_lama
+    if await mode_sumber(pool, db_connection_id) != "kategori":
+        return izin_lama
+    perusahaan = await perusahaan_dari_cabang(pool, branch_code)
+    izin_kat = await ambil_izin_kategori(
+        pool, role=role, db_connection_id=db_connection_id,
+        company_code=perusahaan, branch_code=branch_code)
+    if izin_kat is None:
+        from app.services.role_guard import RolePermissionUnavailable
+        raise RolePermissionUnavailable(role, "category_grant_missing")
+    return gabung_izin_kategori(izin_kat, izin_lama, nama_tabel_skema)
+
+
 async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
                               company_code: str,
                               branch_code: str | None) -> dict | None:
