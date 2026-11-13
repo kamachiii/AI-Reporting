@@ -1,0 +1,261 @@
+"""Admin dua tingkat (migrasi 033): guard platform/perusahaan + router baru."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import jwt
+import pytest
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.testclient import TestClient
+
+from app.core import database
+from app.core.config import settings
+from app.core.security import require_company_admin, require_platform_admin
+from app.main import app
+from app.routers.admin import delegasi as delegasi_router
+from app.routers.admin import kategori as kategori_router
+from app.routers.admin import perusahaan as perusahaan_router
+
+
+def _token(user_id: int = 1, role: str = "user") -> str:
+    return jwt.encode(
+        {"sub": "uji", "user_id": user_id, "role": role,
+         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
+        settings.secret_key, algorithm=settings.algorithm)
+
+
+def _creds(token: str) -> HTTPAuthorizationCredentials:
+    return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+
+class PoolGuard:
+    def __init__(self, row):
+        self.row = row
+
+    async def fetchrow(self, query, *args):
+        return self.row
+
+
+@pytest.fixture
+def pool_guard(monkeypatch):
+    def pasang(row):
+        pool = PoolGuard(row)
+
+        async def _pool():
+            return pool
+        monkeypatch.setattr(database, "get_core_pool", _pool)
+        return pool
+    return pasang
+
+
+def test_guard_platform_menerima_delegasi(pool_guard):
+    pool_guard({"role": "user", "is_active": True, "platform_admin": True,
+                "companies": []})
+    hasil = asyncio.run(require_platform_admin(_creds(_token(7))))
+    assert hasil["is_platform_admin"] is True
+    assert hasil["is_root_admin"] is False
+
+
+def test_guard_platform_menolak_user_biasa(pool_guard):
+    pool_guard({"role": "user", "is_active": True, "platform_admin": False,
+                "companies": ["LCL"]})
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(require_platform_admin(_creds(_token(7))))
+    assert e.value.status_code == 403
+
+
+def test_guard_platform_root_dari_role_admin(pool_guard):
+    pool_guard({"role": "admin", "is_active": True, "platform_admin": False,
+                "companies": []})
+    hasil = asyncio.run(require_platform_admin(_creds(_token(1, "admin"))))
+    assert hasil["is_root_admin"] is True
+
+
+def test_guard_perusahaan_membatasi_daftar(pool_guard):
+    pool_guard({"role": "user", "is_active": True, "platform_admin": False,
+                "companies": ["LCL"]})
+    hasil = asyncio.run(require_company_admin(_creds(_token(9))))
+    assert hasil["companies"] == ["LCL"]
+
+
+def test_guard_perusahaan_tolak_tanpa_penugasan(pool_guard):
+    pool_guard({"role": "user", "is_active": True, "platform_admin": False,
+                "companies": None})
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(require_company_admin(_creds(_token(9))))
+    assert e.value.status_code == 403
+
+
+def test_guard_tolak_token_palsu(pool_guard):
+    pool_guard({"role": "admin", "is_active": True, "platform_admin": True,
+                "companies": []})
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(require_platform_admin(_creds("bukan-token")))
+    assert e.value.status_code == 401
+
+
+class PoolRouter:
+    """Pool palsu berpola: cocokkan fragmen query -> hasil."""
+
+    def __init__(self):
+        self.fetch_map = []
+        self.fetchrow_map = []
+        self.fetchval_map = []
+        self.executed = []
+
+    def on_fetch(self, frag, hasil):
+        self.fetch_map.append((frag, hasil))
+
+    def on_fetchrow(self, frag, hasil):
+        self.fetchrow_map.append((frag, hasil))
+
+    def on_fetchval(self, frag, hasil):
+        self.fetchval_map.append((frag, hasil))
+
+    async def fetch(self, query, *args):
+        for frag, hasil in sorted(self.fetch_map, key=lambda x: -len(x[0])):
+            if frag in query:
+                return hasil(*args) if callable(hasil) else hasil
+        return []
+
+    async def fetchrow(self, query, *args):
+        for frag, hasil in sorted(self.fetchrow_map, key=lambda x: -len(x[0])):
+            if frag in query:
+                return hasil(*args) if callable(hasil) else hasil
+        return None
+
+    async def fetchval(self, query, *args):
+        for frag, hasil in sorted(self.fetchval_map, key=lambda x: -len(x[0])):
+            if frag in query:
+                return hasil(*args) if callable(hasil) else hasil
+        return None
+
+    async def execute(self, query, *args):
+        self.executed.append((query, args))
+        return "OK"
+
+
+@pytest.fixture
+def client_kategori(monkeypatch):
+    pool = PoolRouter()
+    async def _pool():
+        return pool
+    monkeypatch.setattr(kategori_router, "get_core_pool", _pool)
+    app.dependency_overrides[require_platform_admin] = lambda: {
+        "user_id": 1, "role": "admin", "is_root_admin": True,
+        "is_platform_admin": True, "companies": []}
+    client = TestClient(app)
+    yield client, pool
+    app.dependency_overrides.clear()
+
+
+def test_kategori_pohon_dengan_jumlah(client_kategori):
+    client, pool = client_kategori
+    pool.on_fetch("FROM kategori", [
+        {"id": 1, "kode": "unit", "nama": "Unit", "deskripsi": "",
+         "parent_id": None, "urutan": 0, "is_active": True},
+        {"id": 2, "kode": "unit/spk", "nama": "SPK", "deskripsi": "",
+         "parent_id": 1, "urutan": 0, "is_active": True},
+    ])
+    pool.on_fetch("FROM kategori_objek", [{"kategori_id": 2, "jumlah": 5}])
+    resp = client.get("/admin/kategori")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 2
+    akar = data["items"][0]
+    assert akar["children"][0]["objek_jumlah"] == 5
+
+
+def test_kategori_hapus_tidak_ada_404(client_kategori):
+    client, pool = client_kategori
+    pool.on_fetchrow("FROM kategori WHERE id = $1", None)
+    resp = client.delete("/admin/kategori/999")
+    assert resp.status_code == 404
+
+
+def test_kategori_tolak_tanpa_token():
+    app.dependency_overrides.clear()
+    client = TestClient(app)
+    resp = client.get("/admin/kategori")
+    assert resp.status_code in (401, 403)
+
+
+@pytest.fixture
+def client_delegasi(monkeypatch):
+    pool = PoolRouter()
+    async def _pool():
+        return pool
+    monkeypatch.setattr(delegasi_router, "get_core_pool", _pool)
+    app.dependency_overrides[require_platform_admin] = lambda: {
+        "user_id": 1, "role": "admin", "is_root_admin": True,
+        "is_platform_admin": True, "companies": []}
+    client = TestClient(app)
+    yield client, pool
+    app.dependency_overrides.clear()
+
+
+def test_platform_admin_hanya_root(client_delegasi):
+    client, _ = client_delegasi
+    app.dependency_overrides[require_platform_admin] = lambda: {
+        "user_id": 3, "role": "user", "is_root_admin": False,
+        "is_platform_admin": True, "companies": []}
+    try:
+        resp = client.post("/admin/platform-admins", json={"user_id": 5})
+        assert resp.status_code == 403
+    finally:
+        app.dependency_overrides[require_platform_admin] = lambda: {
+            "user_id": 1, "role": "admin", "is_root_admin": True,
+            "is_platform_admin": True, "companies": []}
+
+
+def test_platform_admin_angkat_ok(client_delegasi):
+    client, pool = client_delegasi
+    pool.on_fetchrow("FROM users", {"id": 5, "username": "budi",
+                                    "is_active": True})
+    resp = client.post("/admin/platform-admins", json={"user_id": 5})
+    assert resp.status_code == 201
+    assert resp.json()["username"] == "budi"
+    assert any("INSERT INTO platform_admins" in q for q, _ in pool.executed)
+
+
+def test_company_admin_validasi_perusahaan(client_delegasi):
+    client, pool = client_delegasi
+    pool.on_fetchrow("FROM users", {"id": 5, "username": "budi",
+                                    "is_active": True})
+    pool.on_fetchval("FROM companies", None)
+    resp = client.post("/admin/company-admins",
+                       json={"user_id": 5, "company_code": "TIDAK_ADA"})
+    assert resp.status_code == 404
+
+
+@pytest.fixture
+def client_perusahaan(monkeypatch):
+    pool = PoolRouter()
+    async def _pool():
+        return pool
+    monkeypatch.setattr(perusahaan_router, "get_core_pool", _pool)
+    app.dependency_overrides[require_company_admin] = lambda: {
+        "user_id": 9, "role": "user", "is_root_admin": False,
+        "is_platform_admin": False, "companies": ["LCL"]}
+    client = TestClient(app)
+    yield client, pool
+    app.dependency_overrides.clear()
+
+
+def test_perusahaan_tolak_scope_lain(client_perusahaan):
+    client, _ = client_perusahaan
+    resp = client.put("/admin/perusahaan/roles/sales/kategori", json={
+        "company_code": "JKT", "kategori_ids": [1]})
+    assert resp.status_code == 403
+
+
+def test_perusahaan_katalog_tanpa_objek(client_perusahaan):
+    client, pool = client_perusahaan
+    pool.on_fetch("FROM kategori", [
+        {"id": 1, "kode": "unit", "nama": "Unit", "deskripsi": "",
+         "parent_id": None, "urutan": 0, "is_active": True}])
+    resp = client.get("/admin/perusahaan/katalog-kategori")
+    assert resp.status_code == 200
+    node = resp.json()["items"][0]
+    assert "objek" not in node and "objek_jumlah" not in node
+    assert node["nama"] == "Unit"

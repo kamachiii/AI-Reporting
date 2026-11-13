@@ -347,6 +347,46 @@ async def hapus_pemetaan(pool, *, db_connection_id: int,
     return total
 
 
+async def jumlah_objek_per_kategori(pool) -> dict:
+    """Jumlah objek terpetakan per kategori (badge pohon admin)."""
+    baris = await pool.fetch(
+        "SELECT kategori_id, count(*) AS jumlah FROM kategori_objek "
+        "GROUP BY kategori_id")
+    return {row["kategori_id"]: int(row["jumlah"]) for row in baris}
+
+
+async def skema_tabel_sumber(pool, db_connection_id: int) -> dict[str, list[str]]:
+    """{nama objek: [kolom]} dari snapshot skema tenant (tables + views)."""
+    snapshot = await pool.fetchval(
+        "SELECT schema_config_json FROM tenants WHERE db_connection_id = $1 "
+        "AND is_active = TRUE ORDER BY updated_at DESC LIMIT 1", db_connection_id)
+    hasil: dict[str, list[str]] = {}
+    if not snapshot:
+        return hasil
+    data = snapshot if isinstance(snapshot, dict) else None
+    if data is None:
+        import json as _json
+        if not isinstance(snapshot, (str, bytes, bytearray)):
+            return hasil
+        try:
+            data = _json.loads(snapshot)
+        except (TypeError, ValueError):
+            return hasil
+    if not isinstance(data, dict):
+        return hasil
+    for kunci in ("tables", "views"):
+        bagian = data.get(kunci)
+        if not isinstance(bagian, dict):
+            continue
+        for nama, info in bagian.items():
+            kolom: list[str] = []
+            for c in (((info or {}) if isinstance(info, dict) else {}).get("columns") or []):
+                if isinstance(c, dict) and c.get("name"):
+                    kolom.append(str(c["name"]))
+            hasil[str(nama)] = kolom
+    return hasil
+
+
 async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
     """Statistik pemetaan satu sumber: objek dipetakan vs belum.
 
@@ -366,6 +406,8 @@ async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
         import json as _json
         data = snapshot if isinstance(snapshot, dict) else None
         if data is None:
+            if not isinstance(snapshot, (str, bytes, bytearray)):
+                return {"katalog": [], "dipetakan": jumlah, "belum": 0}
             try:
                 data = _json.loads(snapshot)
             except (TypeError, ValueError):

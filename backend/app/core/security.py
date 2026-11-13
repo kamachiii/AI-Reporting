@@ -211,6 +211,100 @@ async def require_admin_role(credentials: HTTPAuthorizationCredentials | None = 
     return payload
 
 
+# ---------------------------------------------------------------------------
+# Admin dua tingkat (migrasi 033): admin sistem/platform + admin perusahaan.
+# Bentuk tabel mengikuti sistem PKL (platform_admins &
+# company_admin_assignments) supaya database hasil restore tetap kompatibel.
+# ---------------------------------------------------------------------------
+def _klaim_token_terverifikasi(
+        credentials: HTTPAuthorizationCredentials | None) -> tuple[dict, int]:
+    """Decode JWT + kembalikan (payload, user_id); 401 bila tidak valid."""
+    _tolak_tanpa_kredensial(credentials)
+    try:
+        payload = jwt.decode(credentials.credentials, settings.secret_key,
+                             algorithms=[settings.algorithm])
+    except ExpiredSignatureError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Token sudah kadaluarsa. Silakan login ulang.")
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Token tidak valid. Silakan login ulang.")
+    user_id = payload.get("user_id")
+    if user_id is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Token tidak valid.")
+    return payload, user_id
+
+
+_SQL_DELEGASI_ADMIN = (
+    "SELECT u.role, u.is_active, "
+    "       (pa.user_id IS NOT NULL) AS platform_admin, "
+    "       (SELECT array_agg(ca.company_code ORDER BY ca.company_code) "
+    "        FROM company_admin_assignments ca "
+    "        WHERE ca.user_id = u.id AND ca.is_active = TRUE) AS companies "
+    "FROM users u LEFT JOIN platform_admins pa "
+    "  ON pa.user_id = u.id AND pa.is_active = TRUE "
+    "WHERE u.id = $1")
+
+
+async def _muat_delegasi_admin(user_id: int) -> dict | None:
+    from app.core.database import get_core_pool
+    try:
+        pool = await get_core_pool()
+        return await pool.fetchrow(_SQL_DELEGASI_ADMIN, user_id)
+    except Exception:
+        raise HTTPException(status_code=503,
+                            detail="Layanan verifikasi sedang tidak tersedia.")
+
+
+async def require_platform_admin(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
+    """Admin sistem/platform: role 'admin' (root) ATAU delegasi platform_admins.
+
+    Mengembalikan payload JWT yang disegarkan dari DB: role segar,
+    `is_root_admin` (khusus akun admin), `is_platform_admin`, dan `companies`.
+    """
+    payload, user_id = _klaim_token_terverifikasi(credentials)
+    row = await _muat_delegasi_admin(user_id)
+    is_root = bool(row and row["role"] == "admin")
+    if not row or not row["is_active"] or not (is_root or row["platform_admin"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: memerlukan admin sistem (platform).")
+    segar = dict(payload)
+    segar.update({
+        "role": row["role"],
+        "is_root_admin": is_root,
+        "is_platform_admin": True,
+        "companies": list(row["companies"] or []),
+    })
+    return segar
+
+
+async def require_company_admin(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
+    """Admin perusahaan: delegasi `company_admin_assignments` aktif.
+
+    Platform admin (root/delegasi) juga lolos untuk pengawasan; bagi mereka
+    `companies` bernilai None yang berarti "semua perusahaan aktif".
+    """
+    payload, user_id = _klaim_token_terverifikasi(credentials)
+    row = await _muat_delegasi_admin(user_id)
+    is_root = bool(row and row["role"] == "admin")
+    platform = is_root or bool(row and row["platform_admin"])
+    companies = list(row["companies"] or []) if row else []
+    if not row or not row["is_active"] or not (platform or companies):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: memerlukan admin perusahaan.")
+    segar = dict(payload)
+    segar.update({
+        "role": row["role"],
+        "is_root_admin": is_root,
+        "is_platform_admin": platform,
+        "companies": None if platform else companies,
+    })
+    return segar
+
+
 # Guard chat (Fase C): user legacy + 7 role bisnis BOLEH chat; admin tetap
 # TIDAK punya akses chat (keputusan domain 2026-08-31: admin = pengatur
 # sistem, tanpa cabang). Dibangun di atas factory generik — pola
