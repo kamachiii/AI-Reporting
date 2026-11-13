@@ -174,8 +174,14 @@ from app.services.export_snapshot import SQL_DISEMBUNYIKAN
 
 
 def _user_for_branch(user: dict, branch_code: str) -> dict:
+    """Role untuk cabang yang dipilih.
+
+    Akun yang belum punya penugasan perusahaan (`branch_roles` kosong) tetap
+    memakai role lamanya; akun yang punya penugasan wajib punya role untuk
+    cabang itu, kalau tidak ditolak (fail-closed).
+    """
     branch_roles = user.get("branch_roles")
-    if not isinstance(branch_roles, dict):
+    if not isinstance(branch_roles, dict) or not branch_roles:
         return user
     role = branch_roles.get(branch_code)
     if not role:
