@@ -26,7 +26,7 @@ def test_rejected_summary_records_draft_and_exact_unmatched_numbers():
     assert evidence['removed_labels'] == ['HR-V 1.5 E CVT']
     assert evidence['decision'] == 'rejected'
     assert evidence['reason'] == 'unsupported_numbers'
-    assert "999" not in visible and "belum berhasil dicocokkan" in visible
+    assert "999" not in visible and "belum bisa dipastikan" in visible
 
 
 def test_accepted_summary_records_decision_without_changing_text():

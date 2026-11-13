@@ -6948,13 +6948,13 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
                   if sql or summary_metadata else requested_group_dimensions(question))
     labels={'day':'hari','month':'bulan','year':'tahun','week':'minggu','quarter':'kuartal','customer':'pelanggan','mechanic':'mekanik'}
     dimensions=[labels.get(name,name.replace('_',' ')) for name in dimensions]
-    detail = ("Rincian per " + ", ".join(dimensions) + f" ditampilkan dalam {row_count} kelompok. "
-              if dimensions else f"Hasil query memuat {row_count} baris. ")
+    detail = ("Rincian per " + ", ".join(dimensions) + f" ada di tabel ({row_count} kelompok). "
+              if dimensions else f"{row_count} baris hasilnya ada di tabel di bawah. ")
     if date_range_errors:
-        return (detail + 'Ringkasan belum ditampilkan karena rentang tanggalnya '
-                'menggabungkan periode yang terpisah. Tabel hasil tetap bisa dibaca di bawah.')
-    return (detail + 'Ringkasan belum ditampilkan karena ada angka yang belum '
-            'berhasil dicocokkan dengan hasil query. Tabel hasil tetap bisa dibaca di bawah.')
+        return (detail + 'Rentang tanggalnya menggabungkan beberapa periode, jadi angkanya '
+                'belum bisa dipastikan. Tabelnya tetap bisa dibaca.')
+    return (detail + 'Angka ringkasannya belum bisa dipastikan, jadi belum kutaruh '
+            'kesimpulan di atas tabel. Tabelnya tetap bisa dibaca.')
 
 
 def _pesan_dimensi_data_tidak_tersedia(dimensions: list[str]) -> str:

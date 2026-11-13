@@ -39,7 +39,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable
 
-PESAN_PENOLAKAN_BAWAAN = "belum ditampilkan"
+PESAN_PENOLAKAN_BAWAAN = "belum bisa dipastikan"
 
 
 class KontrakGuard:
