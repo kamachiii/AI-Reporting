@@ -8138,3 +8138,31 @@ Perbaikan:
   lolos verifier.
 - Ekspektasi `tests/test_kategori_view_domain.py` disesuaikan: objek tanpa ciri
   kini masuk `umum/lain` karena subjek umum bertambah.
+
+## 3ef. Log aktivitas bersih dan penolakan akses bisa ditelusuri (2026-11-13)
+
+Dua keluhan pemilik setelah uji manual:
+
+1. Log aktivitas bertambah setiap kali admin pindah halaman.
+   Penyebab: halaman Perusahaan/Cabang dan Tenant memanggil
+   `POST /admin/db-connections/test-all` saat dimuat, dan endpoint itu memakai
+   dekorator audit admin. Jadi navigasi tercatat sebagai tindakan.
+   Perbaikan: `GET /admin/db-connections/status` (tanpa audit) untuk kebutuhan
+   tampilan; POST test-all tetap ada untuk kompatibilitas tetapi tidak diaudit.
+   Bukti: membuka halaman admin setelah perubahan menambah 0 baris audit.
+
+2. Error & Alert tidak menangkap kegagalan chat 403.
+   Penyebab: penolakan terjadi di guard sebelum audit ditulis. `audit_logs`
+   berisi 0 baris yang menyebut alasan penolakan, dan insiden hanya terbentuk
+   dari audit berstatus error.
+   Perbaikan: `catat_penolakan_chat` menulis audit best-effort dengan kategori
+   `role_scope_configuration` dan kode sebab `branch_role_missing` /
+   `branch_not_assigned`; lewat `tulis_audit` baris ini menjadi insiden di
+   `admin_error_incidents` sehingga tampil di Error & Alert dan memicu
+   notifikasi 15 detik milik layout admin.
+   Bukti uji: penolakan cabang TST_02 untuk `service_manager` menghasilkan
+   audit 14937 (status error) dan insiden id 1 "Verifikasi izin role gagal"
+   dengan cabang TST_02, role service_manager, kode branch_not_assigned.
+
+Catatan: kegagalan mencatat tidak mengubah respons 403; pengguna tetap
+menerima pesan yang sama.
