@@ -170,6 +170,21 @@ async def ringkasan_sumber(db_connection_id: int,
     return {"db_connection_id": db_connection_id, **hasil}
 
 
+@router.get("/sumber/{db_connection_id}/katalog")
+async def katalog_objek(db_connection_id: int, cari: str | None = None,
+                        hanya_belum: bool = False, tipe: str | None = None,
+                        limit: int = 200, offset: int = 0,
+                        user=Depends(require_platform_admin)):
+    """Katalog objek sumber + status pemetaan (termasuk yang belum dipetakan)."""
+    pool = await get_core_pool()
+    try:
+        return await svc.katalog_objek(
+            pool, db_connection_id=db_connection_id, cari=cari,
+            hanya_belum=hanya_belum, tipe=tipe, limit=limit, offset=offset)
+    except _GALAT as e:
+        raise _http(e)
+
+
 @router.get("/sumber/{db_connection_id}/objek")
 async def cari_objek(db_connection_id: int, cari: str | None = None,
                      kategori_id: int | None = None, tipe: str | None = None,

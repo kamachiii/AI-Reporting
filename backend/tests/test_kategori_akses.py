@@ -20,6 +20,7 @@ from app.services.kategori_akses import (
     hapus_kategori,
     izin_efektif_sumber,
     jalur_kode,
+    katalog_objek,
     mode_sumber,
     muat_grant_role,
     normalisasi_kode,
@@ -494,6 +495,29 @@ async def test_izin_efektif_sumber_mode_kategori_menggabung_deny_lama():
     assert "untt_penjualan.hjpokok" in hasil["denied_columns"]
     assert "untt_penjualan.hjmargin" in hasil["denied_columns"]
     assert hasil["allowed_branches_mode"] == "own"
+
+
+@pytest.mark.anyio
+async def test_katalog_objek_memisahkan_belum_dan_sudah():
+    snapshot = {
+        "tables": {"untt_penjualan": {"columns": [{"name": "id"},
+                                                  {"name": "total"}]},
+                   "untt_baru": {"columns": []}},
+        "views": {"v_laporan": {"columns": [{"name": "x"}]}},
+    }
+    pool = PoolPeta(
+        fetchval_map=[("SELECT schema_config_json", snapshot)],
+        fetch_map=[("FROM kategori_objek ko JOIN kategori",
+                    [{"nama": "untt_penjualan",
+                      "kategori_kode": "unit/jual"}])],
+    )
+    hasil = await katalog_objek(pool, db_connection_id=9, hanya_belum=True)
+    assert hasil["total"] == 2
+    assert hasil["belum"] == 2
+    nama = {item["tabel"] for item in hasil["items"]}
+    assert nama == {"untt_baru", "v_laporan"}
+    semua = await katalog_objek(pool, db_connection_id=9, tipe="view")
+    assert semua["items"][0]["tabel"] == "v_laporan"
 
 
 pytestmark = pytest.mark.contract

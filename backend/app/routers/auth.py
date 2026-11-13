@@ -32,6 +32,10 @@ class LoginResponse(BaseModel):
     role: str
     allowed_branches: list[str]
     branch_roles: dict[str, str] = Field(default_factory=dict)
+    # Admin dua tingkat (migrasi 033): dipakai frontend untuk memilih panel.
+    is_platform_admin: bool = False
+    is_company_admin: bool = False
+    companies: list[str] = Field(default_factory=list)
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
@@ -161,11 +165,23 @@ async def login(req: LoginRequest, request: Request):
     }
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
+    delegasi = await pool.fetchrow(
+        "SELECT (SELECT 1 FROM platform_admins "
+        "        WHERE user_id = $1 AND is_active) AS platform, "
+        "       (SELECT array_agg(company_code ORDER BY company_code) "
+        "        FROM company_admin_assignments "
+        "        WHERE user_id = $1 AND is_active) AS companies", user["id"])
+    is_platform = role == "admin" or bool(delegasi and delegasi["platform"])
+    companies = list((delegasi or {}).get("companies") or [])
+
     return LoginResponse(
         access_token=token,
         user_id=user["id"],
         username=user["username"],
         role=user["role"],
         allowed_branches=allowed_branches,
-        branch_roles=branch_roles
+        branch_roles=branch_roles,
+        is_platform_admin=is_platform,
+        is_company_admin=bool(companies),
+        companies=companies,
     )

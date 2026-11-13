@@ -355,12 +355,12 @@ async def jumlah_objek_per_kategori(pool) -> dict:
     return {row["kategori_id"]: int(row["jumlah"]) for row in baris}
 
 
-async def skema_tabel_sumber(pool, db_connection_id: int) -> dict[str, list[str]]:
-    """{nama objek: [kolom]} dari snapshot skema tenant (tables + views)."""
+async def katalog_tabel_sumber(pool, db_connection_id: int) -> dict[str, dict]:
+    """{nama_lower: {nama, tipe, kolom}} dari snapshot skema tenant."""
     snapshot = await pool.fetchval(
         "SELECT schema_config_json FROM tenants WHERE db_connection_id = $1 "
         "AND is_active = TRUE ORDER BY updated_at DESC LIMIT 1", db_connection_id)
-    hasil: dict[str, list[str]] = {}
+    hasil: dict[str, dict] = {}
     if not snapshot:
         return hasil
     data = snapshot if isinstance(snapshot, dict) else None
@@ -374,7 +374,7 @@ async def skema_tabel_sumber(pool, db_connection_id: int) -> dict[str, list[str]
             return hasil
     if not isinstance(data, dict):
         return hasil
-    for kunci in ("tables", "views"):
+    for kunci, tipe in (("tables", "tabel"), ("views", "view")):
         bagian = data.get(kunci)
         if not isinstance(bagian, dict):
             continue
@@ -383,8 +383,15 @@ async def skema_tabel_sumber(pool, db_connection_id: int) -> dict[str, list[str]
             for c in (((info or {}) if isinstance(info, dict) else {}).get("columns") or []):
                 if isinstance(c, dict) and c.get("name"):
                     kolom.append(str(c["name"]))
-            hasil[str(nama)] = kolom
+            hasil[str(nama).lower()] = {"nama": str(nama), "tipe": tipe,
+                                        "kolom": kolom}
     return hasil
+
+
+async def skema_tabel_sumber(pool, db_connection_id: int) -> dict[str, list[str]]:
+    """{nama objek: [kolom]} dari snapshot skema tenant (tables + views)."""
+    katalog = await katalog_tabel_sumber(pool, db_connection_id)
+    return {info["nama"]: info["kolom"] for info in katalog.values()}
 
 
 async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
@@ -431,6 +438,40 @@ async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
         "belum_dipetakan": len(belum),
         "belum_dipetakan_contoh": belum[:50],
     }
+
+
+async def katalog_objek(pool, *, db_connection_id: int,
+                        cari: str | None = None, hanya_belum: bool = False,
+                        tipe: str | None = None,
+                        limit: int = 200, offset: int = 0) -> dict:
+    """Katalog objek sumber + status pemetaan (alat bantu admin sistem)."""
+    katalog = await katalog_tabel_sumber(pool, db_connection_id)
+    baris = await pool.fetch(
+        "SELECT DISTINCT lower(ko.objek_tabel) AS nama, k.kode AS kategori_kode "
+        "FROM kategori_objek ko JOIN kategori k ON k.id = ko.kategori_id "
+        "WHERE ko.db_connection_id = $1 AND ko.objek_tipe IN ('tabel','view')",
+        db_connection_id)
+    peta: dict[str, list[str]] = {}
+    for row in baris:
+        peta.setdefault(row["nama"], []).append(row["kategori_kode"])
+    pola = (cari or "").strip().lower()
+    items = []
+    for nama_lower, info in katalog.items():
+        if pola and pola not in nama_lower:
+            continue
+        if tipe and info["tipe"] != tipe:
+            continue
+        kode = sorted(peta.get(nama_lower) or [])
+        if hanya_belum and kode:
+            continue
+        items.append({"tabel": info["nama"], "tipe": info["tipe"],
+                      "kategori_kode": kode, "jumlah_kolom": len(info["kolom"])})
+    items.sort(key=lambda item: item["tabel"].lower())
+    total = len(items)
+    return {"items": items[offset:offset + max(1, min(limit, 1000))],
+            "total": total,
+            "terpetakan": sum(1 for i in items if i["kategori_kode"]),
+            "belum": sum(1 for i in items if not i["kategori_kode"])}
 
 
 async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,

@@ -55,6 +55,7 @@ POST /admin/global-kb/sync
 GET /admin/kategori
 POST /admin/kategori
 GET /admin/kategori/sumber
+GET /admin/kategori/sumber/{db_connection_id}/katalog
 PUT /admin/kategori/sumber/{db_connection_id}/mode
 GET /admin/kategori/sumber/{db_connection_id}/objek
 DELETE /admin/kategori/sumber/{db_connection_id}/pemetaan
