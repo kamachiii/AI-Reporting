@@ -35,15 +35,17 @@ KATA_KUNCI = (
 # Subjek lebih halus di dalam domain. Yang tidak cocok masuk "lain".
 SUBJEK = {
     "keuangan": (
+        ("interface", ("interface", "vwij")),
         ("piutang", ("piutang", "tagihan", "receivable")),
         ("hutang", ("hutang", "payable")),
-        ("pajak", ("pajak", "tax", "ppn", "pph")),
+        ("pajak", ("pajak", "fakturpajak", "ppn", "pph", "tax")),
         ("jurnal", ("jurnal", "journal", "gl_", "account")),
         ("pembayaran", ("pembayaran", "bayar", "pelunasan", "kwitans", "giro",
                         "uangmuka", "bon")),
         ("kas-bank", ("kas", "bank")),
     ),
     "service": (
+        ("pencarian", ("cari", "find")),
         ("wo", ("wo", "workorder", "closewo")),
         ("part", ("part", "sparepart")),
         ("bahan", ("bahan", "stock")),
@@ -65,6 +67,11 @@ SUBJEK = {
         ("transfer", ("transfer", "mutasi")),
         ("opname", ("opname", "stock", "stok")),
     ),
+    "umum": (
+        ("pencarian", ("cari", "find")),
+        ("pemantauan", ("dashboard", "monitor", "status", "history", "log", "progress")),
+        ("voucher", ("bon", "kwitans", "giro")),
+    ),
     "sdm": (),
     "sistem": (),
 }
@@ -76,6 +83,10 @@ def bersih(nama: str) -> str:
 
 def domain(nama: str) -> str:
     n = bersih(nama)
+    # View integrasi jurnal (`vw_ij_*`, `interfaceshowroom`) adalah keuangan,
+    # bukan servis, meski namanya memuat "srvpart".
+    if "interface" in n or n.startswith("vwij"):
+        return "keuangan"
     for label, awalan in AWALAN:
         for a in awalan:
             if n.startswith(a):
@@ -98,8 +109,15 @@ def subjek(nama: str, domain_objek: str) -> str | None:
     return "lain"
 
 
+def bucket(kode: str) -> str:
+    """Ambil dua segmen pertama (view/cari) agar pemecahan bisa diulang."""
+    bagian = [b for b in kode.split("/") if b]
+    return "/".join(bagian[:2])
+
+
 def jalur_baru(kode_lama: str, nama_objek: str) -> str:
     """view/cari + cari_datapiutang -> view/cari/keuangan/piutang."""
+    kode_lama = bucket(kode_lama)
     d = domain(nama_objek)
     s = subjek(nama_objek, d)
     return f"{kode_lama}/{d}/{s}" if s else f"{kode_lama}/{d}"
