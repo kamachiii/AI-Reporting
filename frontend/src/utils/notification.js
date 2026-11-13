@@ -1,4 +1,6 @@
+import { createElement } from 'react';
 import toast from 'react-hot-toast';
+import { TriangleAlert } from 'lucide-react';
 
 // Wrapper untuk memastikan semua toast punya gaya yang sama (durasi, posisi)
 const defaultOptions = {
@@ -45,7 +47,7 @@ export const notify = {
    * @param {object} options - Opsi tambahan.
    */
   warning: (message, options = {}) => {
-    toast(message, { icon: '⚠️', ...defaultOptions, ...options });
+    toast(message, { icon: createElement(TriangleAlert, { size: 18, 'aria-hidden': true }), ...defaultOptions, ...options });
   },
 
   /**
