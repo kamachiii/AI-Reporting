@@ -349,7 +349,13 @@ async def panggil_llm_vanna_async_transport(service,request):
     """Cancelable HTTP with the official SDK payload and tool decoder."""
     from openai import AsyncOpenAI
     from vanna.core.llm.models import LlmResponse
-    async with AsyncOpenAI(**{**service._async_client_config, "max_retries": 0}) as client:
+    # Provider gateway kadang lambat pada koneksi pertama (connect timeout),
+    # dan satu pertanyaan memakai beberapa panggilan berurutan. Batas 60 detik
+    # bawaan SDK membuat satu koneksi lambat menggagalkan seluruh jawaban.
+    # Timeout per panggilan bisa diatur; kegagalan koneksi dicoba ulang sekali.
+    batas=float(os.getenv('LLM_CALL_TIMEOUT_SECONDS','90'))
+    ulang=int(os.getenv('LLM_CALL_MAX_RETRIES','1'))
+    async with AsyncOpenAI(**{**service._async_client_config,'timeout':batas,'max_retries':ulang}) as client:
         response=await client.chat.completions.create(**service._build_payload(request),stream=False)
     from app.services.ai_usage import normalize_usage, normalize_cached_input
     measured=normalize_usage(getattr(response,'usage',None))
