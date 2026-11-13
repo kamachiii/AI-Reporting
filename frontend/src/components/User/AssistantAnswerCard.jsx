@@ -860,7 +860,6 @@ export default function AssistantAnswerCard({
   answer,
   question,
   branchCode,
-  createdAt,
   onAsk,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
@@ -1232,9 +1231,7 @@ export default function AssistantAnswerCard({
             {!isVerification && !isResultExplanation && answer?.metode === 'conversational_explanation' && <span>Penjelasan konteks</span>}
           </div>
 
-          <div className="flex items-center gap-2.5 text-[11px] text-muted font-mono">
-            {createdAt && <span className="tabular-nums font-mono">{new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
-          </div>
+
         </div>
 
         <UsageSummary usage={answer.usage} />
@@ -1303,9 +1300,7 @@ export default function AssistantAnswerCard({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 text-[11px] text-muted font-mono">
-            {createdAt && <span className="tabular-nums font-mono">{new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
-          </div>
+
         </div>
 
         <UsageSummary usage={answer.usage} />
@@ -1313,7 +1308,7 @@ export default function AssistantAnswerCard({
         {partialView.narrative && !incompleteAnswer && (
           <div className="border-l-2 border-primary pl-3.5 py-2 bg-surface-card/60 rounded-r-md">
             <div className="mb-1 text-[11px] font-medium text-muted">
-              Ringkasan
+              Catatan
             </div>
             <div className="font-sans text-sm sm:text-[15px] leading-relaxed text-ink font-medium">
               <MarkdownNarrativeContent content={bersihkanRingkasan(partialView.narrative)} />

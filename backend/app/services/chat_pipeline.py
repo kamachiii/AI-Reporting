@@ -304,6 +304,21 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
     return audit_id
 
 
+def judul_percakapan(pertanyaan: str) -> str:
+    """Judul arsip yang layak dibaca dari pertanyaan pertama.
+
+    Potongan mentah menghasilkan entri seperti "pe" atau beberapa baris kembar;
+    judul dipendekkan pada batas kata dan diberi fallback bila terlalu pendek.
+    """
+    teks = " ".join((pertanyaan or "").split()).strip(" ?!.,;:")
+    if len(teks) < 4:
+        return "Percakapan baru"
+    if len(teks) > 60:
+        potong = teks[:60].rsplit(" ", 1)[0].rstrip(" ,;:-")
+        teks = potong or teks[:60]
+    return teks[0].upper() + teks[1:]
+
+
 async def ambil_atau_buat_conversation(core_pool, user_id: int,
                                        branch_code: str, judul: str,
                                        conversation_id: int | None = None) -> int:
@@ -321,7 +336,7 @@ async def ambil_atau_buat_conversation(core_pool, user_id: int,
                 pass
             return valid_cid
 
-    clean_title = (judul or "Percakapan Baru").strip().replace("\n", " ")[:100]
+    clean_title = judul_percakapan(judul)
     return await core_pool.fetchval(
         "INSERT INTO conversations (user_id, branch_code, title) "
         "VALUES ($1, $2, $3) RETURNING id", user_id, branch_code, clean_title)
