@@ -7932,3 +7932,17 @@ tidak sama dengan routing runtime.
 - Frontend: tab **Kategori Akses** (pohon kategori, progres per sumber, katalog objek belum/sudah terpetakan, pemetaan massal, pratinjau + aktivasi mode), **Delegasi Admin** (admin platform/perusahaan), dan **Role Perusahaan** (katalog kategori tanpa daftar objek, hak khusus per cabang, role lokal). Login mengembalikan `is_platform_admin`/`is_company_admin`/`companies` untuk memilih panel.
 - Tes: `tests/test_kategori_akses.py` (23) dan `tests/test_admin_dua_tingkat.py` (14) memakai pool palsu; gate kontrak dan snapshot rute diperbarui. Frontend `npm run build` sukses dan `node --test` 251 lulus.
 - Batas yang disengaja: seluruh sumber masih **mode `lama`** — belum ada perubahan izin runtime sampai admin sistem menekan Aktivasi setelah pratinjau. Pengelolaan pengguna oleh admin perusahaan, jalur ekspor, dan cutover produksi belum dikerjakan.
+
+## 3dx. Kategori sebagai bantuan pemilihan tabel/kolom untuk AI (2026-11-13)
+
+- Sebelumnya kategori hanya membatasi akses: AI tetap harus menebak arti tabel fisik (`untt_penjualan`, `srvt_wo`). Sekarang katalog kategori juga masuk konteks KB runtime sebagai item glosarium: satu item per kategori tabel ("Topik data: Work Order (WO)") dan satu per kategori kolom ("Kolom bertopik: Harga Pokok, HPP & Harga Beli").
+- `item_kategori_untuk_ai` (`services/kategori_akses.py`) hanya mencantumkan tabel dan kolom yang ada di **skema efektif** hasil izin role, sehingga daftar tidak bisa membocorkan objek yang ditutup. Kegagalan katalog menghasilkan daftar kosong; permintaan tetap jalan.
+- `vanna_engine` menambahkan item itu ke `runtime_kb` tepat setelah skema efektif dihitung, jadi jalur chat, peta skema, dan ekspor memakai konteks yang sama.
+- Pemilihan item (`vanna_context.retrieve_runtime_items`): kata pertanyaan harus cocok dengan judul topik dan tidak terlalu umum (frekuensi judul <= 2), supaya "unit" tidak menyeret semua topik unit. Item kolom sengaja tanpa acuan tabel agar tidak ikut terpilih hanya karena nama tabel domain muncul.
+- Bukti pada data nyata (sumber 17, 2.387 tabel):
+  - Role `service_manager` + grant kategori `service/*`: izin efektif 383 tabel, tidak ada `untt_*`, `srvt_wo` ada; topik kategori yang tersedia hanya `service/*`; pertanyaan "work order" memilih `kategori:service/wo`, pertanyaan "penjualan unit" tidak memilih topik apa pun (di luar izin). Diuji di dalam transaksi yang di-rollback.
+  - Mode kategori tanpa grant: `RolePermissionUnavailable` (`category_grant_missing`), bukan akses penuh.
+  - Chat nyata (`/chat/query`, pengguna `tester01`, TST_01): audit `kb_delivery` menunjukkan `kategori:service/wo` dikirim ke system prompt untuk pertanyaan work order, dan `kategori:unit/kredit` + `kategori_kolom:kol/limit` untuk pertanyaan limit kredit pelanggan.
+- Nama kategori kini teks biasa: migrasi **034** membersihkan 11 nama sub-kategori kolom, `buat_kategori` membuang emoji, dan toast peringatan memakai ikon `lucide-react`.
+- Panel admin: filter objek per kategori (termasuk sub-kategori) dengan chip + hapus filter, pilihan pemetaan bertahan lintas halaman, tombol "pilih semua hasil filter", banner urungkan, tri-state role perusahaan, konfirmasi simpan berisi diff, dan aksi delegasi dibatasi admin utama. Daftar pengguna/perusahaan boleh dibaca admin platform agar panel delegasi bisa dipakai.
+- Batas: `role_kategori` masih kosong dan semua sumber masih mode `lama`; bantuan kategori tetap aktif karena hanya berupa konteks, sedangkan penegakan izin kategori baru berlaku setelah aktivasi per sumber.
