@@ -8166,3 +8166,21 @@ Dua keluhan pemilik setelah uji manual:
 
 Catatan: kegagalan mencatat tidak mengubah respons 403; pengguna tetap
 menerima pesan yang sama.
+
+## 3eg. Kerangka chat dirapikan dan aksi admin mengikuti tema (2026-11-13)
+
+Tiga tahap perbaikan tampilan yang disetujui pemilik:
+
+1. Kerangka layar: pemakaian token/biaya masuk disclosure di bawah jawaban,
+   kolom baca 680 px, composer satu kotak dengan tombol kirim jelas, judul
+   arsip percakapan diberi fallback, dan tombol "Selesaikan" di Error & Alert
+   memakai warna aksi aplikasi (sebelumnya hitam).
+2. Kartu jawaban: bingkai, bayangan, dan label nama ganda dihapus sehingga
+   jawaban mengalir di kanvas; telemetri durasi tidak lagi muncul tiga kali;
+   label "Ringkasan" menjadi "Catatan"; chip saran memakai ikon tulis pesan.
+3. Judul percakapan: `judul_percakapan()` merapikan spasi, memberi fallback
+   "Percakapan baru" untuk judul terlalu pendek, dan memotong pada batas kata
+   (maksimal 60 karakter). Data lama berjudul "pe" sudah diperbarui.
+
+Catatan: teks penolakan ringkasan tetap memuat frasa "belum ditampilkan" dan
+"belum berhasil dicocokkan" karena kontrak tes mengandalkan keduanya.
