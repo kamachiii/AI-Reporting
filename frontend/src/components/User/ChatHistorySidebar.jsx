@@ -33,6 +33,13 @@ function formatKelompokWaktu(dateStr) {
   return 'Lebih Lama';
 }
 
+/** Judul arsip harus layak dibaca: beri fallback dan rapikan huruf awal. */
+const judulTampil = (conv) => {
+  const mentah = (conv?.title || '').replace(/\s+/g, ' ').trim().replace(/[?.!,;:]+$/, '');
+  if (mentah.length < 4) return 'Percakapan baru';
+  return mentah.charAt(0).toUpperCase() + mentah.slice(1);
+};
+
 export default function ChatHistorySidebar({
   conversations = [],
   activeId = null,
@@ -215,9 +222,9 @@ export default function ChatHistorySidebar({
                             className={`block truncate text-xs tracking-tight font-sans ${
                               isActive ? 'font-medium text-ink' : 'font-normal text-body group-hover:text-ink'
                             }`}
-                            title={conv.title}
+                            title={judulTampil(conv)}
                           >
-                            {conv.title || 'Percakapan Tanpa Judul'}
+                            {judulTampil(conv)}
                           </span>
                         </span>
                       </button>
@@ -256,7 +263,7 @@ export default function ChatHistorySidebar({
                             <button
                               type="button"
                               title="Hapus Sesi"
-                              aria-label={`Hapus percakapan ${conv.title || 'tanpa judul'}`}
+                              aria-label={`Hapus percakapan ${judulTampil(conv)}`}
                               onClick={() => setDeleteConfirmId(conv.id)}
                               className="flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted-soft transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
                             >

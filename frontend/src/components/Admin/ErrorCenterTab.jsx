@@ -130,7 +130,7 @@ export default function ErrorCenterTab() {
           {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
             className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Tandai ditangani</button>}
           {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
-            className="min-h-11 rounded-md bg-ink px-3 py-2 text-xs font-medium text-white hover:bg-body-strong disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Selesaikan</button>}
+            className="min-h-11 rounded-md bg-primary px-3 py-2 text-xs font-medium text-white hover:bg-primary-active disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Selesaikan</button>}
           {incident.status === 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'open')}
             className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Buka kembali</button>}
           {incident.last_audit_id && <button type="button" onClick={() => openAudit(incident.last_audit_id)}
