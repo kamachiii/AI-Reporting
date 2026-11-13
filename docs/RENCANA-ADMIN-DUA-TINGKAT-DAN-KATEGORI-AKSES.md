@@ -356,8 +356,12 @@ contoh SQL saat perubahan sistem akses dirancang.
 
 ## 11. Status dan langkah berikutnya
 
-Dokumen ini rencana, bukan bukti implementasi. Belum ada skema kategori,
-admin perusahaan terdelegasi, UI kategori, migrasi, atau enforcement baru.
-Langkah berikutnya yang aman adalah membahas/menyetujui keputusan pada §9,
-kemudian mengerjakan Fase 0 dan menyiapkan rancangan migrasi serta matriks tes
-sebelum perubahan runtime.
+Diperbarui 2026-11-13: fondasi Fase 1–4 sudah diimplementasikan bertahap
+(migrasi 033, servis kategori, guard admin dua tingkat, router admin, impor
+7.380 pemetaan objek/kolom keluarga Otobitz, panel frontend, tes). Catatan
+rinci ada di `docs/PROGRES-IMPLEMENTASI.md` §3dw.
+
+Yang belum: pengelolaan pengguna oleh admin perusahaan, jalur ekspor,
+pengujian beban, dan cutover produksi. Seluruh sumber masih ber-mode `lama`;
+aktivasi `kategori` dilakukan manual per sumber setelah pratinjau dampak.
+Keputusan §9 yang belum disahkan tetap menjadi prasyarat cutover.
