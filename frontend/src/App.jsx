@@ -50,7 +50,7 @@ function App() {
             </ErrorBoundary>
           } />
         </Routes>
-      ) : user.role === 'admin' ? (
+      ) : (user.role === 'admin' || user.is_platform_admin || user.is_company_admin) ? (
         <Routes>
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="/" element={<Navigate to="/admin/dashboard" replace />} />
