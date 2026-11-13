@@ -8114,3 +8114,27 @@ kecuali milik kategori bisnis `finance/interface` pada accounting_manager.
 Uji setelah perubahan: `service_manager` tidak lagi ditolak dan model hanya
 meminta penajaman kriteria "belum selesai"; `finance_manager` tetap memegang
 `cari_tagihanleasing`.
+
+## 3ee. Chat menolak 403 untuk akun role bisnis tanpa penugasan (2026-11-13)
+
+Gejala: akun uji seperti `user_service_mgr` bisa login, tetapi setiap pertanyaan
+gagal dengan `stream HTTP 403` tanpa penjelasan.
+
+Penyebab: login akun yang belum punya baris `user_company_roles` mengembalikan
+`branch_roles` kosong. Guard chat memperlakukan kamus kosong sebagai penugasan
+yang tidak lengkap, sehingga permintaan ditolak 403 sebelum audit dibuat.
+Token buatan tangan tidak terkena karena berisi `branch_roles` eksplisit.
+
+Perbaikan:
+
+- `_user_for_branch` menganggap `branch_roles` kosong/tidak ada sebagai akun
+  bercakupan lama: role dari akun dipakai apa adanya. Akun yang punya penugasan
+  tetap wajib punya role untuk cabang yang dipilih (fail-closed, 403).
+- Klien streaming membaca `detail` JSON saat respons gagal, jadi pesan seperti
+  "Akun admin tidak memiliki akses chat" atau "Role akun belum ditetapkan ..."
+  tampil apa adanya, bukan kode status mentah.
+- Test: `tests/test_chat_branch_scope.py` (4 kasus). Verifikasi UI: login
+  `user_service_mgr`, pertanyaan work order servis menghasilkan 38 baris dan
+  lolos verifier.
+- Ekspektasi `tests/test_kategori_view_domain.py` disesuaikan: objek tanpa ciri
+  kini masuk `umum/lain` karena subjek umum bertambah.
