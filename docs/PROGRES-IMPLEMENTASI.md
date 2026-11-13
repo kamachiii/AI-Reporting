@@ -8184,3 +8184,15 @@ Tiga tahap perbaikan tampilan yang disetujui pemilik:
 
 Catatan: teks penolakan ringkasan tetap memuat frasa "belum ditampilkan" dan
 "belum berhasil dicocokkan" karena kontrak tes mengandalkan keduanya.
+
+## 3eh. Kalimat penolakan ringkasan dan saran lanjutan (2026-11-13)
+
+- Pesan saat ringkasan ditahan tidak lagi dibuka dengan "Ringkasan belum
+  ditampilkan karena ...". Hasil disebut lebih dulu ("5 baris hasilnya ada di
+  tabel di bawah"), batasan dijelaskan sekali dalam bahasa biasa, lalu tabel
+  disebut sebagai tempat membacanya. Kontrak tes memakai frasa
+  "belum bisa dipastikan".
+- Saran pertanyaan lanjutan setelah jawaban dihapus seluruhnya: chip saran
+  percakapan, tawaran rincian terpisah, dan daftar saran reguler beserta
+  perhitungannya. Alasannya, saran dibuat dari pola sehingga berulang dan
+  tidak menambah informasi. Kartu saran di layar kosong tetap ada.
