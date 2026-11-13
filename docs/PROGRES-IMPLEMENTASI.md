@@ -7974,3 +7974,28 @@ dialog konfirmasi simpan dipertahankan.
   centang direset setiap pratinjau dibuka/ditutup.
 - Batas: `role_kategori` masih kosong di database kerja dan semua sumber masih mode
   `lama`; keputusan ini baru mengubah cara grant disimpan dan dievaluasi.
+
+## 3dz. Pratinjau per cabang dan pemisahan kolom sensitif (2026-11-13)
+
+Tindak lanjut telaah desain: pratinjau aktivasi tidak lagi hanya angka tingkat
+perusahaan, dan pohon izin tidak lagi mencampur topik data dengan kolom sensitif.
+
+- `pratinjau_aktivasi(..., branch_code=None)`: bila cabang diisi, seluruh angka
+  memakai cabang itu; bila kosong, tiap role membawa `per_cabang` berisi cabang
+  yang hasilnya berbeda (pencabutan aktif) beserta daftar objek yang tertutup.
+  Respons menyertakan daftar `cabang` untuk pemilih di UI. Endpoint menerima
+  `?branch_code=` dan menolak kode yang tidak dikenal (404).
+- Bukti data nyata dalam transaksi rollback: role `service_manager` diberi
+  `service`, lalu `service/wo` dicabut di TST_01. Pratinjau perusahaan 383 tabel,
+  pratinjau TST_01 369 tabel, dan `per_cabang` hanya memuat TST_01.
+- `lapisan_kategori(kode)`: `kol`/`kol/*` = lapisan `kolom`, sisanya `topik`.
+  Katalog admin perusahaan mengirim `lapisan` per node; UI memisahkan bagian
+  "Kolom sensitif" dengan penjelasan bahwa kategori kolom hanya membuka kolom
+  pada tabel yang topiknya sudah diberikan.
+- `simpan_grant_role` menambahkan `peringatan` bila sebuah role hanya diberi
+  kategori kolom (tidak menambah akses tabel); UI menampilkannya sebagai toast.
+- Aturan izin ditulis eksplisit di panel role: tabel terbuka bila salah satu
+  kategori topiknya diberikan, kolom sensitif tertutup bila kategori kolomnya
+  tidak diberikan, dan pencabutan di cabang selalu menang.
+- Test: 2 test router pratinjau (cabang diteruskan, cabang asing 404), 1 test
+  katalog berlapis, 1 test `lapisan_kategori`.
