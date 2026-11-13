@@ -3,7 +3,7 @@ import {
   AlertTriangle, Check, ChevronRight, ChevronLeft, Database, Layers, X,
   Loader2, TrendingUp, TrendingDown, Lightbulb, Compass, Award,
   Car, Wrench, Package, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown, Copy, Search,
-  SplitSquareVertical, Calendar, ArrowRight, Table2, ShieldCheck, Code2,
+  SplitSquareVertical, Calendar, MessageSquarePlus, Table2, ShieldCheck, Code2,
   BarChart2, LineChart as LineChartIcon, Table as TableIcon, Info,
 } from 'lucide-react';
 const AnalyticsChart = lazy(() => import('./AnalyticsChart'));
@@ -1223,31 +1223,17 @@ export default function AssistantAnswerCard({
             resultScopes: (currentTab.result_metadata || answer.result_metadata)?.scopes });
 
     return (
-      <div className="bg-canvas border border-hairline rounded-lg shadow-2xs p-4 sm:p-5 space-y-4">
+      <div className="space-y-3.5 py-1">
         {/* Header Badge */}
-        <div className="flex items-center justify-between gap-3 border-b border-hairline pb-2.5 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink text-xs font-medium">
-              {isVerification ? <ShieldCheck size={13} className="text-emerald-700" /> : <Compass size={13} className="text-primary" />}
-              <span>{isVerification ? 'Audit Integritas Data' : 'Asisten Dealer AI'}</span>
-            </span>
-            <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${
-              isVerification
-                ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800 font-medium'
-                : 'text-muted bg-surface-card border-hairline'
-            }`}>
-              {isVerification
-                ? 'Pemeriksaan tercatat'
-                : isResultExplanation
-                ? 'Penjelasan hasil sebelumnya'
-                : answer?.metode === 'conversational_explanation'
-                ? 'Penjelasan Konteks'
-                : 'Percakapan'}
-            </span>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted">
+            {isVerification && <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800"><ShieldCheck size={13} />Pemeriksaan tercatat</span>}
+            {!isVerification && isResultExplanation && <span>Penjelasan hasil sebelumnya</span>}
+            {!isVerification && !isResultExplanation && answer?.metode === 'conversational_explanation' && <span>Penjelasan konteks</span>}
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs text-muted font-mono">
-            {durasi && <span className="tabular-nums font-mono">{durasi}</span>}
+          <div className="flex items-center gap-2.5 text-[11px] text-muted font-mono">
+            {createdAt && <span className="tabular-nums font-mono">{new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
           </div>
         </div>
 
@@ -1287,9 +1273,9 @@ export default function AssistantAnswerCard({
                   key={`${s}-${idx}`}
                   type="button"
                   onClick={() => onAsk(s)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-hairline rounded-md bg-canvas hover:bg-surface-soft hover:border-primary/40 hover:text-ink text-body transition-colors cursor-pointer text-left shadow-2xs group"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-medium border border-hairline rounded-md bg-white/60 hover:bg-surface-soft hover:border-primary/40 hover:text-ink text-body transition-colors cursor-pointer text-left group"
                 >
-                  <ArrowRight size={11} className="text-primary group-hover:translate-x-0.5 transition-transform shrink-0" />
+                  <MessageSquarePlus size={12} className="text-primary shrink-0" />
                   <span>{s}</span>
                 </button>
               ))}
@@ -1302,10 +1288,10 @@ export default function AssistantAnswerCard({
 
   return (
     <>
-      <div className="bg-canvas border border-hairline rounded-lg shadow-2xs p-4 sm:p-5 space-y-4">
+      <div className="space-y-3.5 py-1">
         <PartialAnswerNotice notice={partialView.notice} />
         {/* Executive Dossier Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3 flex-wrap">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {answer.is_partial && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50/80 border border-amber-200 text-amber-800 text-xs font-medium">
@@ -1317,16 +1303,8 @@ export default function AssistantAnswerCard({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs text-muted font-mono">
-            {durasi && (
-              <span className="tabular-nums font-mono">{durasi}</span>
-            )}
-            {activeRows.length > 0 && (
-              <>
-                <span className="text-muted/40">•</span>
-                <span className="tabular-nums font-mono">{activeRows.length} baris</span>
-              </>
-            )}
+          <div className="flex items-center gap-2.5 text-[11px] text-muted font-mono">
+            {createdAt && <span className="tabular-nums font-mono">{new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
           </div>
         </div>
 
@@ -1334,8 +1312,8 @@ export default function AssistantAnswerCard({
         {/* Ringkasan Eksekutif Callout */}
         {partialView.narrative && !incompleteAnswer && (
           <div className="border-l-2 border-primary pl-3.5 py-2 bg-surface-card/60 rounded-r-md">
-            <div className="text-[10px] font-mono text-muted uppercase tracking-wider mb-1">
-              Ringkasan Eksekutif
+            <div className="mb-1 text-[11px] font-medium text-muted">
+              Ringkasan
             </div>
             <div className="font-sans text-sm sm:text-[15px] leading-relaxed text-ink font-medium">
               <MarkdownNarrativeContent content={bersihkanRingkasan(partialView.narrative)} />
@@ -1812,11 +1790,7 @@ export default function AssistantAnswerCard({
 
 
         {/* Meta info: baris + durasi + jam */}
-        <p className="text-[11px] text-muted">
-          {currentTab.row_count ?? activeRows.length} baris{durasi && ` · ${durasi}`}
-          {createdAt &&
-            ` · ${new Date(createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`}
-        </p>
+        {durasi && <p className="text-[11px] text-muted tabular-nums">{durasi}</p>}
 
 
       </div>
@@ -1839,7 +1813,7 @@ export default function AssistantAnswerCard({
                 {s.toLowerCase().includes('terpisah') ? (
                   <SplitSquareVertical size={12} className="text-primary group-hover:scale-105 transition-transform shrink-0" />
                 ) : (
-                  <ArrowRight size={12} className="text-primary group-hover:translate-x-0.5 transition-transform shrink-0" />
+                  <MessageSquarePlus size={12} className="text-primary shrink-0" />
                 )}
                 <span>{s}</span>
               </button>

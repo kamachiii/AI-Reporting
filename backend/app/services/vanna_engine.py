@@ -6951,11 +6951,10 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
     detail = ("Rincian per " + ", ".join(dimensions) + f" ditampilkan dalam {row_count} kelompok. "
               if dimensions else f"Hasil query memuat {row_count} baris. ")
     if date_range_errors:
-        return (detail+'Ringkasan belum ditampilkan karena rentang tanggalnya menggabungkan periode '
-                'yang terpisah pada query. Lihat tabel untuk rincian data.')
-    return (detail +
-            "Ringkasan belum ditampilkan karena ada angka yang belum berhasil "
-            "dicocokkan dengan bukti hasil. Lihat tabel untuk rincian data.")
+        return (detail + 'Ringkasan angkanya belum bisa dipastikan karena rentang tanggal '
+                'menggabungkan periode yang terpisah. Tabel di bawah tetap menampilkan hasilnya.')
+    return (detail + 'Angka ringkasannya belum bisa dipastikan, jadi hanya tabel hasil '
+            'yang ditampilkan.')
 
 
 def _pesan_dimensi_data_tidak_tersedia(dimensions: list[str]) -> str:
