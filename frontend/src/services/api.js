@@ -322,7 +322,16 @@ export const api = {
       signal: requestSignal,
     });
     if (!resp.ok || !resp.body) {
-      const error = { response: { status: resp.status, data: { detail: `stream HTTP ${resp.status}` } },
+      // Server mengirim alasan yang bisa dibaca (mis. akun admin tidak punya
+      // akses chat). Tampilkan alasan itu, bukan kode status mentah.
+      let detail = `stream HTTP ${resp.status}`;
+      try {
+        const isi = await resp.json();
+        if (typeof isi?.detail === 'string' && isi.detail.trim()) detail = isi.detail;
+      } catch {
+        // Bukan JSON: pakai pesan bawaan.
+      }
+      const error = { response: { status: resp.status, data: { detail } },
         safeFallback: [404,405,501].includes(resp.status) };
       throw error;
     }
