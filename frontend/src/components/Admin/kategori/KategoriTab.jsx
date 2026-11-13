@@ -101,6 +101,8 @@ export default function KategoriTab() {
   const [ubah, setUbah] = useState(null);
   const [pratinjau, setPratinjau] = useState(null);
   const [sumberAktivasi, setSumberAktivasi] = useState(null);
+  // Aktivasi fail-closed: dua langkah (pratinjau -> centang pernyataan).
+  const [setujuAktivasi, setSetujuAktivasi] = useState(false);
   const [bukaSemuaPratinjau, setBukaSemuaPratinjau] = useState(false);
   const namaRef = useRef(null);
   const panelRef = useRef(null);
@@ -353,6 +355,7 @@ export default function KategoriTab() {
     setSumberAktivasi(item);
     setBukaSemuaPratinjau(false);
     try {
+      setSetujuAktivasi(false);
       setPratinjau(await api.getPratinjauAktivasi(item.id));
     } catch (error) {
       notify.error(pesanGalat(error, 'Pratinjau aktivasi gagal dimuat.'));
@@ -530,7 +533,7 @@ export default function KategoriTab() {
               <h3 className="text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
               <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Tanpa pemberian kategori, role kehilangan akses data (fail-closed).</p>
             </div>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -595,9 +598,25 @@ export default function KategoriTab() {
             </div>
           )}
 
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-white">Batal</button>
-            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50">Aktifkan sekarang</button>
+          <label className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-white px-3 py-2 text-xs text-ink">
+            <input
+              type="checkbox"
+              checked={setujuAktivasi}
+              onChange={(event) => setSetujuAktivasi(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              Saya paham aktivasi ini berlaku langsung: setiap role bisnis yang belum
+              diberi kategori akan kehilangan akses data pada sumber ini.
+            </span>
+          </label>
+
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto text-[11px] text-muted">
+              {setujuAktivasi ? 'Langkah 2 dari 2 siap.' : 'Langkah 1 dari 2: baca pratinjau, lalu centang pernyataan.'}
+            </span>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-white">Batal</button>
+            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-soft disabled:text-muted">Aktifkan sekarang</button>
           </div>
         </section>
       )}

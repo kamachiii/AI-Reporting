@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Building2, ChevronDown, ChevronRight, Loader2, Plus,
+  AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, Plus,
   RefreshCw, Save, ShieldCheck,
 } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
-  diffKategori, formatAngka, gabungScope, idUntukSimpan, kategoriEfektif,
-  ratakanPohon, samaSet,
+  diffKategori, efektifDenganTolak, formatAngka, gabungScope, idUntukSimpan,
+  kategoriEfektif, ratakanPohon, samaSet,
 } from '../../../utils/kategoriIzin';
 import ResourceError from '../common/ResourceError';
 
@@ -28,7 +28,9 @@ export default function RolePerusahaanTab() {
   const [branch, setBranch] = useState('');
   const [grant, setGrant] = useState(null);
   const [dipilih, setDipilih] = useState(() => new Set());
+  const [ditolak, setDitolak] = useState(() => new Set());
   const [awal, setAwal] = useState(() => new Set());
+  const [awalTolak, setAwalTolak] = useState(() => new Set());
   const [memuat, setMemuat] = useState(true);
   const [memuatGrant, setMemuatGrant] = useState(false);
   const [sibuk, setSibuk] = useState(false);
@@ -40,7 +42,7 @@ export default function RolePerusahaanTab() {
 
   const datarKategori = useMemo(() => ratakanPohon(kategori), [kategori]);
   const roleAktif = roles.find((item) => item.role === role) || null;
-  const kotor = !samaSet(dipilih, awal);
+  const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
 
   // Peta id -> seluruh id subtree (diri sendiri + turunan) untuk tri-state.
   const petaTurunan = useMemo(() => {
@@ -69,12 +71,14 @@ export default function RolePerusahaanTab() {
   const efektif = useMemo(() => kategoriEfektif(kategori, dipilih), [kategori, dipilih]);
   const simpanIds = useMemo(() => idUntukSimpan(kategori, dipilih), [kategori, dipilih]);
 
-  // Efek gabungan untuk cabang terpilih: hak cabang DITAMBAHKAN di atas hak semua cabang.
+  // Efek gabungan untuk cabang terpilih: hak cabang ditambahkan di atas hak
+  // semua cabang, lalu kategori yang dicabut di cabang itu ditutup.
   const efektifCabang = useMemo(() => {
+    const tolak = branch ? kategoriEfektif(kategori, ditolak) : new Set();
     if (!branch) return efektif;
-    const khusus = new Set([...(grant?.per_cabang?.[branch] || [])]);
-    return gabungScope(efektif, kategoriEfektif(kategori, khusus));
-  }, [branch, efektif, grant, kategori]);
+    const khusus = new Set([...((grant?.per_cabang?.[branch] || {}).izin || [])]);
+    return efektifDenganTolak(kategori, gabungScope(efektif, kategoriEfektif(kategori, khusus)), tolak);
+  }, [branch, ditolak, efektif, grant, kategori]);
 
   const muatPerusahaan = useCallback(async () => {
     const data = await api.getPerusahaanRingkasan();
@@ -147,10 +151,18 @@ export default function RolePerusahaanTab() {
   // seluruh turunannya efektif, jadi tampilan harus mencentang turunannya juga.
   useEffect(() => {
     if (!grant || !kategori.length) return;
-    const daftar = branch ? (grant?.per_cabang?.[branch] || []) : (grant?.semua_cabang || []);
-    const set = kategoriEfektif(kategori, new Set(daftar));
-    setDipilih(set);
-    setAwal(new Set(set));
+    // Dukung bentuk baru {izin, tolak}; bentuk lama berupa array = izin.
+    const scope = branch
+      ? (grant?.per_cabang?.[branch] || {})
+      : (grant?.semua_cabang || {});
+    const izin = Array.isArray(scope) ? scope : (scope.izin || []);
+    const tolak = Array.isArray(scope) ? [] : (scope.tolak || []);
+    const setIzin = kategoriEfektif(kategori, new Set(izin));
+    const setTolak = branch ? kategoriEfektif(kategori, new Set(tolak)) : new Set();
+    setDipilih(setIzin);
+    setAwal(new Set(setIzin));
+    setDitolak(setTolak);
+    setAwalTolak(new Set(setTolak));
   }, [grant, branch, kategori]);
 
   const pindahScope = (aksi) => {
@@ -170,6 +182,27 @@ export default function RolePerusahaanTab() {
     });
   };
 
+  // Cabut hanya untuk cabang: menutup kategori (dan turunannya) di cabang ini
+  // walaupun perusahaan memberikannya.
+  const toggleTolak = (node) => {
+    const ids = petaTurunan.get(node.id) || [node.id];
+    const sudah = ids.every((id) => ditolak.has(id));
+    setDitolak((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (sudah) next.delete(id); else next.add(id);
+      }
+      return next;
+    });
+    if (!sudah) {
+      setDipilih((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  };
+
   const toggleLipat = (node) => setLipat((prev) => {
     const next = new Set(prev);
     if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
@@ -178,12 +211,17 @@ export default function RolePerusahaanTab() {
 
   const mintaSimpan = () => {
     if (!company || !role || !kotor) return;
+    const tolakIds = branch ? idUntukSimpan(kategori, ditolak) : [];
     setKonfirmasi({
       scope: branch ? `cabang ${branch}` : 'semua cabang',
       diff: diffKategori(kategori, new Set(idUntukSimpan(kategori, awal)), new Set(simpanIds)),
-      efektifAwal: awal.size,
-      efektifBaru: efektif.size,
+      diffTolak: diffKategori(kategori, new Set(branch ? idUntukSimpan(kategori, awalTolak) : []), new Set(tolakIds)),
+      efektifAwal: efektifCabang.size,
+      efektifBaru: branch
+        ? efektifDenganTolak(kategori, gabungScope(efektif, kategoriEfektif(kategori, new Set(simpanIds))), kategoriEfektif(kategori, ditolak)).size
+        : efektif.size,
       ids: simpanIds,
+      tolakIds,
     });
   };
 
@@ -194,7 +232,8 @@ export default function RolePerusahaanTab() {
       await api.setRoleKategori(role, {
         company_code: company,
         branch_code: branch || null,
-        kategori_ids: konfirmasi.ids,
+        izin_ids: konfirmasi.ids,
+        tolak_ids: konfirmasi.tolakIds,
       });
       setKonfirmasi(null);
       await Promise.all([muatGrant(company, role), muatRoles(company)]);
@@ -268,7 +307,7 @@ export default function RolePerusahaanTab() {
                       <span className="block truncate font-medium text-ink">{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span className={`${LABEL_BADGE} border-hairline text-muted`}>{(grants.semua_cabang || []).length} semua</span>
+                    <span className={`${LABEL_BADGE} border-hairline text-muted`}>{((grants.semua_cabang || {}).izin || []).length} semua</span>
                     {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang</span>}
                   </button>
                 </li>
@@ -306,8 +345,8 @@ export default function RolePerusahaanTab() {
             <ShieldCheck size={13} />
             <span>
               {branch
-                ? `Hak cabang ${branch} DITAMBAHKAN di atas hak semua cabang.`
-                : 'Hak “semua cabang” berlaku di semua cabang.'}
+                ? `Hak cabang ${branch} menimpa hak semua cabang. Tombol cabut menutup kategori di cabang ini.`
+                : 'Hak “semua cabang” berlaku di semua cabang; pencabutan dilakukan per cabang.'}
             </span>
             {branch && <span className={`${LABEL_BADGE} border-hairline bg-white text-muted`}>efektif di cabang ini {formatAngka(efektifCabang.size)} kategori</span>}
             {!branch && cabangKhusus.length > 0 && (
@@ -333,7 +372,7 @@ export default function RolePerusahaanTab() {
               const terbuka = !lipat.has(node.id);
               return (
                 <div key={node.id}>
-                  <div className="flex items-center gap-2 py-1 text-sm" style={{ paddingLeft: node.depth * 18 }}>
+                  <div className={`flex items-center gap-2 py-1 text-sm ${ditolak.has(node.id) ? 'rounded bg-error/5' : ''}`} style={{ paddingLeft: node.depth * 18 }}>
                     <button
                       type="button"
                       onClick={() => toggleLipat(node)}
@@ -354,16 +393,35 @@ export default function RolePerusahaanTab() {
                       />
                       <span className={status === 'sebagian' ? 'text-ink/70' : 'text-ink'}>{node.nama}</span>
                       <span className="font-mono text-[11px] text-muted">{node.kode}</span>
+                      {ditolak.has(node.id) && (
+                        <span className="rounded-full border border-error/40 bg-error/5 px-2 py-0.5 text-[11px] font-medium text-error">dicabut</span>
+                      )}
                       {turunan > 0 && (
                         <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
                           {status === 'sebagian' ? `sebagian dari ${turunan + 1}` : `+${formatAngka(turunan)} sub`}
                         </span>
                       )}
                     </label>
+                    {branch && (
+                      <button
+                        type="button"
+                        onClick={() => toggleTolak(node)}
+                        aria-pressed={ditolak.has(node.id)}
+                        aria-label={`${ditolak.has(node.id) ? 'Batalkan pencabutan' : 'Cabut'} ${node.nama} di cabang ${branch}`}
+                        title={ditolak.has(node.id)
+                          ? 'Batalkan pencabutan kategori ini di cabang terpilih'
+                          : 'Cabut kategori ini (dan turunannya) di cabang terpilih'}
+                        className={`shrink-0 rounded p-1 ${ditolak.has(node.id) ? 'text-error hover:bg-error/10' : 'text-muted hover:bg-surface-soft hover:text-error'}`}
+                      >
+                        <Ban size={13} />
+                      </button>
+                    )}
                   </div>
                   {!terbuka && punyaAnak && (
                     <p className="pb-1 text-[11px] italic text-muted" style={{ paddingLeft: node.depth * 18 + 44 }}>
-                      {status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
+                      {ditolak.has(node.id)
+                        ? 'Dicabut di cabang ini beserta turunannya.'
+                        : status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
                     </p>
                   )}
                 </div>
@@ -375,12 +433,12 @@ export default function RolePerusahaanTab() {
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3">
             <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <ShieldCheck size={13} />
-              <span>{formatAngka(efektif.size)} kategori efektif · {branch ? `cabang ${branch}` : 'semua cabang'}</span>
+              <span>{formatAngka(branch ? efektifCabang.size : efektif.size)} kategori efektif · {branch ? `cabang ${branch}` : 'semua cabang'}</span>
               {kotor && <span className={`${LABEL_BADGE} border-warning/40 bg-warning/5 text-warning`}>belum disimpan</span>}
             </span>
             <div className="flex items-center gap-2">
               {kotor && (
-                <button type="button" onClick={() => setDipilih(new Set(awal))} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batalkan perubahan</button>
+                <button type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batalkan perubahan</button>
               )}
               <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !role || !kotor ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-white hover:bg-primary/90'}`}>
                 <Save size={13} /> Simpan hak kategori
@@ -430,6 +488,17 @@ export default function RolePerusahaanTab() {
                 </ul>
               </div>
             </div>
+
+            {konfirmasi.tolakIds?.length > 0 && (
+              <div className="mt-2 rounded-md border border-error/30 bg-error/5 p-2">
+                <p className="text-[11px] font-semibold text-error">Dicabut di cabang ini ({konfirmasi.tolakIds.length})</p>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
+                  {konfirmasi.diffTolak.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {konfirmasi.diffTolak.tambah.length > 8 && <li className="text-muted">...dan {konfirmasi.diffTolak.tambah.length - 8} lainnya</li>}
+                </ul>
+                <p className="mt-1 text-[11px] text-muted">Pencabutan menang atas hak perusahaan: kategori ini tertutup untuk cabang {branch}, cabang lain tidak berubah.</p>
+              </div>
+            )}
 
             {konfirmasi.efektifBaru === 0 && (
               <p className="mt-2 flex items-start gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">

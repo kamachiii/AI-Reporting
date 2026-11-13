@@ -60,6 +60,14 @@ export function gabungScope(semuaCabang, khususCabang) {
   return hasil;
 }
 
+// Efektif setelah pencabutan per cabang: izin (perusahaan + cabang) dikurangi
+// subtree kategori yang dicabut di cabang itu. Cabut selalu menang (fail-closed).
+export function efektifDenganTolak(nodes, izinSet, tolakSet) {
+  const izin = kategoriEfektif(nodes, izinSet);
+  const tolak = kategoriEfektif(nodes, tolakSet || new Set());
+  return new Set([...izin].filter((id) => !tolak.has(id)));
+}
+
 export function diffKategori(pohon, awal, sekarang) {
   const peta = new Map(ratakanPohon(pohon).map((node) => [node.id, node]));
   const { tambah, kurang } = bedaSet(sekarang, awal);

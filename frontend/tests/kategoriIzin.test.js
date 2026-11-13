@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  bedaSet, diffKategori, gabungScope, idSubtree, idUntukSimpan,
-  kategoriEfektif, ratakanPohon, samaSet, saringPohon, usulkanKode,
+  bedaSet, diffKategori, efektifDenganTolak, gabungScope, idSubtree,
+  idUntukSimpan, kategoriEfektif, ratakanPohon, samaSet, saringPohon,
+  usulkanKode,
 } from '../src/utils/kategoriIzin.js';
 
 const POHON = [
@@ -98,4 +99,25 @@ test('idUntukSimpan tidak mengirim induk yang hanya sebagian dicentang', () => {
 test('idUntukSimpan mengirim anak-anak terpisah saat induk tidak dipilih', () => {
   const dipilih = new Set([2, 3]);
   assert.deepEqual(idUntukSimpan(POHON, dipilih), [2, 3]);
+});
+
+test('efektifDenganTolak menutup subtree yang dicabut di cabang', () => {
+  // Perusahaan memberi finance (1) dan kol (4); cabang mencabut finance/jurnal.
+  const izin = kategoriEfektif(POHON, new Set([1, 4]));
+  const efektif = efektifDenganTolak(POHON, izin, new Set([2]));
+  assert.ok(efektif.has(1) && efektif.has(3));
+  assert.ok(!efektif.has(2));
+  assert.ok(efektif.has(5));
+});
+
+test('efektifDenganTolak: mencabut induk menutup seluruh turunannya', () => {
+  const izin = kategoriEfektif(POHON, new Set([1, 4]));
+  const efektif = efektifDenganTolak(POHON, izin, new Set([1]));
+  assert.ok(!efektif.has(1) && !efektif.has(2) && !efektif.has(3));
+  assert.ok(efektif.has(4) && efektif.has(5));
+});
+
+test('efektifDenganTolak tanpa pencabutan sama dengan izin biasa', () => {
+  const izin = kategoriEfektif(POHON, new Set([1]));
+  assert.deepEqual([...efektifDenganTolak(POHON, izin, new Set())].sort(), [...izin].sort());
 });
