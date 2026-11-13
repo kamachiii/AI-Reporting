@@ -136,7 +136,8 @@ export const api = {
     return response.data;
   },
   testAllDbConnections: async (signal) => {
-    const response = await apiClient.post('/admin/db-connections/test-all', null, { signal });
+    // Status koneksi dipakai untuk tampilan: GET tanpa jejak audit.
+    const response = await apiClient.get('/admin/db-connections/status', { signal });
     return response.data; // { "<id>": {status, message} }
   },
   setDbConnectionStatus: async (id, isActive) => {

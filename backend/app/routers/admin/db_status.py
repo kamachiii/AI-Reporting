@@ -12,7 +12,6 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, decrypt_credential
-from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 
@@ -26,12 +25,12 @@ async def _probe(row) -> tuple[int, dict]:
     return row['id'],await probe_source(row,schema_loaded=current_schema_loaded(row,row.get('schema_snapshots')))
 
 
-@router.post("/db-connections/test-all")
-@audit_admin("db-connection-test-all")
-async def test_all_db_connections(user: dict = Depends(require_admin_role)):
-    """
-    Tes koneksi SEMUA database terdaftar secara paralel.
-    Return: { "<conn_id>": {status, message}, ... }
+async def _tes_semua_koneksi():
+    """Tes koneksi semua database terdaftar secara paralel.
+
+    Sengaja TIDAK diaudit: pemeriksaan koneksi bersifat baca-saja dan dipanggil
+    setiap halaman admin dibuka. Mencatatnya membuat log aktivitas penuh oleh
+    kunjungan halaman, bukan oleh tindakan admin.
     """
     try:
         pool = await get_core_pool()
@@ -54,3 +53,15 @@ async def test_all_db_connections(user: dict = Depends(require_admin_role)):
         logger.error(f"test-all failed: {e}")
         # tetap balikkan struktur agar frontend bisa render 'disconnected'
         return {}
+
+
+@router.get("/db-connections/status")
+async def status_semua_koneksi(user: dict = Depends(require_admin_role)):
+    """Status koneksi untuk kebutuhan tampilan (tanpa jejak audit)."""
+    return await _tes_semua_koneksi()
+
+
+@router.post("/db-connections/test-all")
+async def test_all_db_connections(user: dict = Depends(require_admin_role)):
+    """Sama dengan GET /db-connections/status, dipertahankan untuk klien lama."""
+    return await _tes_semua_koneksi()

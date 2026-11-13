@@ -36,6 +36,7 @@ POST /admin/company-admins
 DELETE /admin/company-admins/{user_id}/{company_code}
 GET /admin/db-connections
 POST /admin/db-connections
+GET /admin/db-connections/status
 POST /admin/db-connections/test-all
 DELETE /admin/db-connections/{conn_id}
 PUT /admin/db-connections/{conn_id}
