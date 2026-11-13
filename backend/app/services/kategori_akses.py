@@ -1,0 +1,742 @@
+"""Katalog kategori & izin akses berbasis kategori (migrasi 033).
+
+Modul ini menyatukan tiga lapis:
+
+1. **Katalog** — validasi pohon kategori (kedalaman bebas, kode jalur stabil)
+   dan operasi pemetaan objek per sumber database (tabel/view/kolom).
+2. **Pemberian kategori ke role** — per (role, perusahaan), opsional per
+   cabang; role yang sama boleh punya hak berbeda di cabang berbeda.
+3. **Resolver izin efektif** — memetakan pemberian kategori menjadi bentuk
+   izin yang SAMA dengan `role_guard.ambil_izin_role`
+   (permission_mode/allowed_tables/denied_tables/denied_columns/
+   allowed_branches_mode) sehingga `komposisikan_izin` dan
+   `_siapkan_skema_efektif` bekerja tanpa perubahan.
+
+Prinsip yang diikat (keputusan pemilik 2026-11-12/13):
+
+- fail-closed: objek tanpa kategori TIDAK pernah masuk `allowed_tables`
+  saat sumber ber-mode 'kategori' (migrasi bertahap per sumber);
+- union: objek di beberapa kategori boleh dipakai bila SALAH SATU kategori
+  yang memberinya sudah diberikan ke role;
+- kategori induk yang diberikan mencakup turunannya saat evaluasi;
+- deny lama (kolom/tabel dari role_permissions) tetap MENANG di atas
+  kategori — dipakai lewat `gabung_izin_kategori`.
+
+Modul ini tidak pernah mengeksekusi SQL tenant dan tidak menyentuh kredensial.
+"""
+
+from __future__ import annotations
+
+import re
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+# ===========================================================================
+# Exception domain (router memetakan ke HTTP)
+# ===========================================================================
+class KategoriTidakValid(ValueError):
+    """Input kategori/pemetaan tidak valid (400)."""
+
+
+class KategoriTidakAda(Exception):
+    """Kategori/objek/role yang dituju tidak ditemukan (404/409)."""
+
+
+class KategoriBentrok(Exception):
+    """Operasi tidak boleh dilakukan karena masih dipakai (409)."""
+
+
+# ===========================================================================
+# Validasi & util murni
+# ===========================================================================
+_KODE_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]{0,118}$")
+_KODE_TANPA_KARAKTER_AKHIR_RE = re.compile(r"[^a-z0-9]+")
+_RENTANG = ("tabel", "view", "kolom")
+
+
+def usulkan_kode(nama: str, *, prefiks: str = "kustom") -> str:
+    """Usulan kode jalur stabil dari nama bebas (dipakai form admin).
+
+    Selalu diawali prefiks (`kustom/…`) supaya tidak bertabrakan dengan kode
+    hasil import taksonomi resmi.
+    """
+    dasar = _KODE_TANPA_KARAKTER_AKHIR_RE.sub("-", (nama or "").strip().lower())
+    dasar = dasar.strip("-")[:60] or "kategori-baru"
+    return f"{prefiks}/{dasar}"
+
+
+def normalisasi_kode(kode: str) -> str:
+    """Kode jalur: huruf kecil, tanpa spasi; '/' sebagai pemisah level."""
+    bersih = (kode or "").strip().lower()
+    bersih = re.sub(r"\s+", "-", bersih)
+    if not _KODE_RE.fullmatch(bersih):
+        raise KategoriTidakValid(
+            "Kode kategori hanya boleh huruf kecil/angka/'/'/'-'/'_' "
+            "(contoh: unit/spk-unit).")
+    return bersih
+
+
+def _bersihkan_nama(nama: str) -> str:
+    bersih = (nama or "").strip()
+    if not bersih or len(bersih) > 160:
+        raise KategoriTidakValid("Nama kategori wajib diisi (maks 160 huruf).")
+    return bersih
+
+
+def _normalisasi_objek(objek: dict) -> dict:
+    """Normalisasi satu objek pemetaan {tipe, tabel, kolom?}."""
+    if not isinstance(objek, dict):
+        raise KategoriTidakValid("Objek pemetaan harus berupa dict.")
+    tipe = str(objek.get("tipe") or "").strip().lower()
+    tabel = str(objek.get("tabel") or "").strip()
+    kolom = objek.get("kolom")
+    kolom = str(kolom).strip() if kolom is not None else None
+    if tipe not in _RENTANG:
+        raise KategoriTidakValid(f"Tipe objek tidak dikenal: {tipe!r}.")
+    if not tabel or len(tabel) > 160:
+        raise KategoriTidakValid("Nama tabel wajib diisi (maks 160 huruf).")
+    if tipe == "kolom":
+        if not kolom or len(kolom) > 160:
+            raise KategoriTidakValid("Objek kolom wajib punya nama kolom.")
+    elif kolom:
+        raise KategoriTidakValid("Objek tabel/view tidak boleh punya kolom.")
+    return {"tipe": tipe, "tabel": tabel, "kolom": kolom}
+
+
+# ===========================================================================
+# Katalog kategori
+# ===========================================================================
+_SQL_POHON = (
+    "SELECT id, kode, nama, deskripsi, parent_id, urutan, is_active "
+    "FROM kategori ORDER BY urutan, kode")
+
+
+async def muat_pohon(pool, *, hanya_aktif: bool = False) -> list[dict]:
+    """Seluruh kategori (datar); pemanggil menyusun pohon dari parent_id."""
+    rows = await pool.fetch(_SQL_POHON)
+    hasil = [dict(row) for row in rows]
+    if hanya_aktif:
+        hasil = [row for row in hasil if row.get("is_active")]
+    return hasil
+
+
+def susun_pohon(rows: list[dict]) -> list[dict]:
+    """Datar -> pohon (list akar dengan 'children'); yatim ikut jadi akar."""
+    simpul = {row["id"]: {**row, "children": []} for row in rows}
+    akar: list[dict] = []
+    for row in rows:
+        induk = simpul.get(row.get("parent_id"))
+        if induk is not None and induk is not row:
+            induk["children"].append(simpul[row["id"]])
+        else:
+            akar.append(simpul[row["id"]])
+    return akar
+
+
+def jalur_kode(pohon: list[dict], kategori_id: int) -> str | None:
+    """Kode jalur lengkap node (kode kategori memang sudah berupa jalur)."""
+    def cari(nodes):
+        for node in nodes:
+            if node["id"] == kategori_id:
+                return node["kode"]
+            hasil = cari(node.get("children") or [])
+            if hasil:
+                return hasil
+        return None
+    return cari(pohon)
+
+
+async def _ambil_kategori(pool, kategori_id: int) -> dict:
+    row = await pool.fetchrow(
+        "SELECT id, kode, nama, parent_id, is_active FROM kategori WHERE id = $1",
+        kategori_id)
+    if not row:
+        raise KategoriTidakAda(f"Kategori id {kategori_id} tidak ditemukan.")
+    return dict(row)
+
+
+async def _cek_siklus(pool, kategori_id: int, parent_id: int | None) -> None:
+    """Parent tidak boleh dirinya sendiri atau turunannya."""
+    if parent_id is None:
+        return
+    if parent_id == kategori_id:
+        raise KategoriTidakValid("Kategori tidak boleh menjadi induk dirinya sendiri.")
+    baris = await pool.fetch(
+        "WITH RECURSIVE atas AS ("
+        "  SELECT id, parent_id FROM kategori WHERE id = $1 "
+        "  UNION ALL "
+        "  SELECT k.id, k.parent_id FROM kategori k JOIN atas a ON k.id = a.parent_id"
+        ") SELECT id FROM atas WHERE id = $2",
+        parent_id, kategori_id)
+    if baris:
+        raise KategoriTidakValid(
+            "Induk yang dipilih berada di bawah kategori ini (siklus).")
+
+
+async def buat_kategori(pool, *, kode: str, nama: str, deskripsi: str = "",
+                        parent_id: int | None = None, urutan: int = 0,
+                        user_id: int | None = None) -> dict:
+    kode_bersih = normalisasi_kode(kode)
+    nama_bersih = _bersihkan_nama(nama)
+    if parent_id is not None:
+        induk = await _ambil_kategori(pool, parent_id)
+        if not induk["is_active"]:
+            raise KategoriTidakValid("Kategori induk sedang nonaktif.")
+    sudah = await pool.fetchval("SELECT 1 FROM kategori WHERE kode = $1", kode_bersih)
+    if sudah:
+        raise KategoriBentrok(f"Kode kategori '{kode_bersih}' sudah dipakai.")
+    row = await pool.fetchrow(
+        "INSERT INTO kategori (kode, nama, deskripsi, parent_id, urutan, updated_by) "
+        "VALUES ($1, $2, $3, $4, $5, $6) "
+        "RETURNING id, kode, nama, deskripsi, parent_id, urutan, is_active",
+        kode_bersih, nama_bersih, (deskripsi or "").strip(), parent_id,
+        int(urutan or 0), user_id)
+    return dict(row)
+
+
+async def ubah_kategori(pool, *, kategori_id: int, nama: str | None = None,
+                        deskripsi: str | None = None,
+                        parent_id: int | None = None, ubah_parent: bool = False,
+                        urutan: int | None = None, is_active: bool | None = None,
+                        user_id: int | None = None) -> dict:
+    """Ubah atribut kategori. `ubah_parent=True` memindahkan node di pohon."""
+    await _ambil_kategori(pool, kategori_id)
+    bagian, nilai = [], []
+
+    def tambah(fragmen: str, value) -> None:
+        nilai.append(value)
+        bagian.append(f"{fragmen} = ${len(nilai)}")
+
+    if nama is not None:
+        tambah("nama", _bersihkan_nama(nama))
+    if deskripsi is not None:
+        tambah("deskripsi", str(deskripsi).strip())
+    if ubah_parent:
+        if parent_id is not None:
+            induk = await _ambil_kategori(pool, parent_id)
+            if not induk["is_active"]:
+                raise KategoriTidakValid("Kategori induk sedang nonaktif.")
+            await _cek_siklus(pool, kategori_id, parent_id)
+        tambah("parent_id", parent_id)
+    if urutan is not None:
+        tambah("urutan", int(urutan))
+    if is_active is not None:
+        tambah("is_active", bool(is_active))
+    if not bagian:
+        row = await _ambil_kategori(pool, kategori_id)
+        return row
+    nilai.append(kategori_id)
+    posisi_id = len(nilai)
+    if user_id is not None:
+        nilai.append(user_id)
+        bagian.append(f"updated_by = ${len(nilai)}")
+    bagian.append("updated_at = CURRENT_TIMESTAMP")
+    row = await pool.fetchrow(
+        f"UPDATE kategori SET {', '.join(bagian)} WHERE id = ${posisi_id} "
+        "RETURNING id, kode, nama, deskripsi, parent_id, urutan, is_active",
+        *nilai)
+    return dict(row)
+
+
+async def hapus_kategori(pool, *, kategori_id: int) -> None:
+    """Hapus PERMANEN — hanya untuk kategori kosong (tanpa anak/pemetaan/grant)."""
+    await _ambil_kategori(pool, kategori_id)
+    anak = await pool.fetchval(
+        "SELECT 1 FROM kategori WHERE parent_id = $1 LIMIT 1", kategori_id)
+    if anak:
+        raise KategoriBentrok(
+            "Kategori masih punya sub-kategori. Pindahkan atau hapus sub-nya dulu.")
+    dipakai = await pool.fetchval(
+        "SELECT 1 FROM kategori_objek WHERE kategori_id = $1 LIMIT 1", kategori_id)
+    if dipakai:
+        raise KategoriBentrok(
+            "Kategori masih dipakai di pemetaan objek. Lepas pemetaannya dulu.")
+    diberikan = await pool.fetchval(
+        "SELECT 1 FROM role_kategori WHERE kategori_id = $1 LIMIT 1", kategori_id)
+    if diberikan:
+        raise KategoriBentrok(
+            "Kategori masih diberikan ke role. Cabut pemberiannya dulu.")
+    await pool.execute("DELETE FROM kategori WHERE id = $1", kategori_id)
+
+
+# ===========================================================================
+# Pemetaan objek per sumber
+# ===========================================================================
+async def _cek_ukuran_dan_keunikan(objek_list: list[dict]) -> list[dict]:
+    if not objek_list:
+        raise KategoriTidakValid("Tidak ada objek yang dikirim.")
+    if len(objek_list) > 5000:
+        raise KategoriTidakValid("Maksimal 5000 objek per permintaan.")
+    bersih = [_normalisasi_objek(objek) for objek in objek_list]
+    kunci = {(o["tipe"], o["tabel"].lower(), (o["kolom"] or "").lower())
+             for o in bersih}
+    if len(kunci) != len(bersih):
+        raise KategoriTidakValid("Ada objek duplikat dalam permintaan.")
+    return bersih
+
+
+async def tetapkan_objek(pool, *, db_connection_id: int, kategori_id: int,
+                         objek_list: list[dict], user_id: int | None = None,
+                         ganti: bool = True) -> dict:
+    """Petakan objek ke kategori (bulk). `ganti=True` mengganti kategori lama.
+
+    Idempotent: objek yang sudah berada di kategori ini dilewati.
+    """
+    bersih = await _cek_ukuran_dan_keunikan(objek_list)
+    await _ambil_kategori(pool, kategori_id)
+    sumber = await pool.fetchval(
+        "SELECT 1 FROM db_connections WHERE id = $1 AND is_active = TRUE",
+        db_connection_id)
+    if not sumber:
+        raise KategoriTidakAda("Sumber database aktif tidak ditemukan.")
+
+    masuk = 0
+    ganti_jumlah = 0
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if ganti:
+                for tipe, tabel, kolom in (
+                        (o["tipe"], o["tabel"], o["kolom"]) for o in bersih):
+                    hasil = await conn.execute(
+                        "DELETE FROM kategori_objek WHERE db_connection_id = $1 "
+                        "AND objek_tipe = $2 AND lower(objek_tabel) = lower($3) "
+                        "AND coalesce(lower(objek_kolom), '') = coalesce(lower($4), '')",
+                        db_connection_id, tipe, tabel, kolom)
+                    if isinstance(hasil, str) and hasil.startswith("DELETE "):
+                        try:
+                            ganti_jumlah += int(hasil.split()[1])
+                        except (IndexError, ValueError):
+                            pass
+            for tipe, tabel, kolom in (
+                    (o["tipe"], o["tabel"], o["kolom"]) for o in bersih):
+                hasil = await conn.execute(
+                    "INSERT INTO kategori_objek "
+                    "(kategori_id, db_connection_id, objek_tipe, objek_tabel, "
+                    " objek_kolom, created_by) "
+                    "VALUES ($1, $2, $3, $4, $5, $6) "
+                    "ON CONFLICT (kategori_id, db_connection_id, objek_tipe, "
+                    "             lower(objek_tabel), lower(coalesce(objek_kolom, ''))) "
+                    "DO NOTHING",
+                    kategori_id, db_connection_id, tipe, tabel, kolom, user_id)
+                if isinstance(hasil, str) and hasil.startswith("INSERT "):
+                    masuk += 1
+    return {"diminta": len(bersih), "dipetakan": masuk, "diganti": ganti_jumlah}
+
+
+async def hapus_pemetaan(pool, *, db_connection_id: int,
+                         objek_list: list[dict]) -> int:
+    """Lepas pemetaan objek (semua kategori) pada satu sumber."""
+    bersih = await _cek_ukuran_dan_keunikan(objek_list)
+    total = 0
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            for o in bersih:
+                hasil = await conn.execute(
+                    "DELETE FROM kategori_objek WHERE db_connection_id = $1 "
+                    "AND objek_tipe = $2 AND lower(objek_tabel) = lower($3) "
+                    "AND coalesce(lower(objek_kolom), '') = coalesce(lower($4), '')",
+                    db_connection_id, o["tipe"], o["tabel"], o["kolom"])
+                if isinstance(hasil, str) and hasil.startswith("DELETE "):
+                    try:
+                        total += int(hasil.split()[1])
+                    except (IndexError, ValueError):
+                        pass
+    return total
+
+
+async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
+    """Statistik pemetaan satu sumber: objek dipetakan vs belum.
+
+    Katalog objek berisi: (a) katalog dari snapshot skema tenant
+    (tables + views, bila ada) dan (b) objek yang sudah dipetakan —
+    supaya objek di luar snapshot (mis. tabel baru) tetap terlihat.
+    """
+    baris = await pool.fetch(
+        "SELECT objek_tipe, count(*) AS jumlah FROM kategori_objek "
+        "WHERE db_connection_id = $1 GROUP BY objek_tipe", db_connection_id)
+    jumlah = {row["objek_tipe"]: int(row["jumlah"]) for row in baris}
+    snapshot = await pool.fetchval(
+        "SELECT schema_config_json FROM tenants WHERE db_connection_id = $1 "
+        "AND is_active = TRUE ORDER BY updated_at DESC LIMIT 1", db_connection_id)
+    katalog: set[str] = set()
+    if snapshot:
+        import json as _json
+        data = snapshot if isinstance(snapshot, dict) else None
+        if data is None:
+            try:
+                data = _json.loads(snapshot)
+            except (TypeError, ValueError):
+                data = None
+        if isinstance(data, dict):
+            for kunci in ("tables", "views"):
+                bagian = data.get(kunci)
+                if isinstance(bagian, dict):
+                    katalog.update(str(nama).lower() for nama in bagian.keys())
+    dipetakan_tabel = await pool.fetch(
+        "SELECT DISTINCT lower(objek_tabel) AS nama FROM kategori_objek "
+        "WHERE db_connection_id = $1 AND objek_tipe IN ('tabel','view')",
+        db_connection_id)
+    dipetakan = {row["nama"] for row in dipetakan_tabel}
+    katalog |= dipetakan
+    belum = sorted(katalog - dipetakan)
+    return {
+        "katalog_tabel": len(katalog),
+        "dipetakan": jumlah,
+        "tabel_dipetakan": len(dipetakan),
+        "belum_dipetakan": len(belum),
+        "belum_dipetakan_contoh": belum[:50],
+    }
+
+
+async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,
+                     kategori_id: int | None = None, tipe: str | None = None,
+                     limit: int = 200, offset: int = 0) -> dict:
+    """Telusuri objek terpetakan pada satu sumber (untuk alat bantu admin)."""
+    kondisi = ["ko.db_connection_id = $1"]
+    nilai: list = [db_connection_id]
+    if cari:
+        nilai.append(f"%{(cari or '').strip().lower()}%")
+        kondisi.append(
+            f"(lower(ko.objek_tabel) LIKE ${len(nilai)} "
+            f"OR lower(coalesce(ko.objek_kolom, '')) LIKE ${len(nilai)})")
+    if kategori_id is not None:
+        nilai.append(kategori_id)
+        kondisi.append(f"ko.kategori_id = ${len(nilai)}")
+    if tipe:
+        if tipe not in _RENTANG:
+            raise KategoriTidakValid(f"Tipe objek tidak dikenal: {tipe!r}.")
+        nilai.append(tipe)
+        kondisi.append(f"ko.objek_tipe = ${len(nilai)}")
+    nilai.append(max(1, min(int(limit or 200), 1000)))
+    batas = len(nilai)
+    nilai.append(max(0, int(offset or 0)))
+    baris = await pool.fetch(
+        "SELECT ko.objek_tipe, ko.objek_tabel, ko.objek_kolom, "
+        "       ko.kategori_id, k.kode AS kategori_kode, k.nama AS kategori_nama "
+        "FROM kategori_objek ko JOIN kategori k ON k.id = ko.kategori_id "
+        f"WHERE {' AND '.join(kondisi)} "
+        "ORDER BY lower(ko.objek_tabel), lower(coalesce(ko.objek_kolom, '')) "
+        f"LIMIT ${batas} OFFSET ${batas + 1}",
+        *nilai)
+    total = await pool.fetchval(
+        "SELECT count(*) FROM kategori_objek ko "
+        f"WHERE {' AND '.join(kondisi)}", *nilai[:-2])
+    return {"items": [dict(row) for row in baris], "total": int(total or 0)}
+
+
+# ===========================================================================
+# Pemberian kategori ke role (role x perusahaan x cabang)
+# ===========================================================================
+async def muat_grant_role(pool, *, role: str, company_code: str) -> dict:
+    """Kategori yang diberikan: {'semua_cabang': [id, ...], 'per_cabang': {…}}."""
+    baris = await pool.fetch(
+        "SELECT branch_code, kategori_id FROM role_kategori "
+        "WHERE role = $1 AND company_code = $2 ORDER BY branch_code, kategori_id",
+        role, company_code)
+    hasil = {"semua_cabang": [], "per_cabang": {}}
+    for row in baris:
+        if row["branch_code"] is None:
+            hasil["semua_cabang"].append(row["kategori_id"])
+        else:
+            hasil["per_cabang"].setdefault(row["branch_code"], []).append(
+                row["kategori_id"])
+    return hasil
+
+
+async def simpan_grant_role(pool, *, role: str, company_code: str,
+                            branch_code: str | None, kategori_ids: list[int],
+                            user_id: int | None = None) -> dict:
+    """Ganti SELURUH pemberian kategori untuk (role, perusahaan, cabang).
+
+    `branch_code=None` berarti berlaku untuk semua cabang perusahaan.
+    Mengirim daftar kosong = mencabut semua (efek: role tidak dapat data
+    saat sumber ber-mode kategori — fail-closed).
+    """
+    role_aktif = await pool.fetchval(
+        "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
+    if not role_aktif:
+        raise KategoriTidakAda(f"Role '{role}' tidak terdaftar atau nonaktif.")
+    perusahaan = await pool.fetchval(
+        "SELECT 1 FROM companies WHERE code = $1 AND is_active = TRUE",
+        company_code)
+    if not perusahaan:
+        raise KategoriTidakAda(f"Perusahaan '{company_code}' tidak aktif.")
+    if branch_code is not None:
+        cabang = await pool.fetchval(
+            "SELECT 1 FROM branches WHERE code = $1 AND company_code = $2 "
+            "AND is_active = TRUE", branch_code, company_code)
+        if not cabang:
+            raise KategoriTidakValid(
+                f"Cabang '{branch_code}' bukan milik {company_code} atau nonaktif.")
+    ids = sorted({int(k) for k in (kategori_ids or [])})
+    if len(ids) > 500:
+        raise KategoriTidakValid("Maksimal 500 kategori per role per lokasi.")
+    if ids:
+        baris = await pool.fetch(
+            "SELECT id FROM kategori WHERE id = ANY($1::int[]) AND is_active = TRUE",
+            ids)
+        dikenal = {row["id"] for row in baris}
+        hilang = [i for i in ids if i not in dikenal]
+        if hilang:
+            raise KategoriTidakValid(
+                f"Kategori tidak ditemukan/nonaktif: {hilang[:10]}.")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "DELETE FROM role_kategori WHERE role = $1 AND company_code = $2 "
+                "AND branch_code IS NOT DISTINCT FROM $3",
+                role, company_code, branch_code)
+            for kategori_id in ids:
+                await conn.execute(
+                    "INSERT INTO role_kategori "
+                    "(role, company_code, branch_code, kategori_id, created_by) "
+                    "VALUES ($1, $2, $3, $4, $5)",
+                    role, company_code, branch_code, kategori_id, user_id)
+    return {"role": role, "company_code": company_code,
+            "branch_code": branch_code, "kategori_ids": ids}
+
+
+async def role_untuk_perusahaan(pool, company_code: str) -> list[dict]:
+    """Role yang boleh dikelola admin perusahaan: role platform + miliknya."""
+    baris = await pool.fetch(
+        "SELECT r.role, r.label, r.description, r.company_code, r.is_builtin, "
+        "       r.requires_source_mapping "
+        "FROM role_registry r "
+        "WHERE r.is_active = TRUE AND (r.company_code IS NULL OR r.company_code = $1) "
+        "ORDER BY r.company_code NULLS FIRST, r.label", company_code)
+    return [dict(row) for row in baris]
+
+
+async def buat_role_perusahaan(pool, *, role: str, label: str,
+                               deskripsi: str = "", company_code: str,
+                               user_id: int | None = None) -> dict:
+    """Admin perusahaan membuat role lokal (kepemilikan = perusahaannya)."""
+    role_bersih = normalisasi_kode(role).replace("/", "_")
+    if role_bersih in {"admin", "user"} or len(role_bersih) < 2:
+        raise KategoriTidakValid("Nama role tersebut dicadangkan/terlalu pendek.")
+    label_bersih = _bersihkan_nama(label)
+    perusahaan = await pool.fetchval(
+        "SELECT 1 FROM companies WHERE code = $1 AND is_active = TRUE",
+        company_code)
+    if not perusahaan:
+        raise KategoriTidakAda(f"Perusahaan '{company_code}' tidak aktif.")
+    sudah = await pool.fetchval("SELECT 1 FROM role_registry WHERE role = $1",
+                                role_bersih)
+    if sudah:
+        raise KategoriBentrok(f"Role '{role_bersih}' sudah terdaftar.")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO role_registry "
+                "(role, label, description, is_builtin, requires_source_mapping, "
+                " company_code) "
+                "VALUES ($1, $2, $3, FALSE, TRUE, $4)",
+                role_bersih, label_bersih, (deskripsi or "").strip(), company_code)
+            await conn.execute(
+                "INSERT INTO role_permissions "
+                "(role, permission_mode, allowed_tables, denied_tables, "
+                " denied_columns, allowed_branches_mode) "
+                "VALUES ($1, 'unrestricted', '{}', '{}', '{}', 'own')",
+                role_bersih)
+    return {"role": role_bersih, "label": label_bersih,
+            "company_code": company_code}
+
+
+# ===========================================================================
+# Mode per sumber + pratinjau aktivasi
+# ===========================================================================
+async def mode_sumber(pool, db_connection_id: int) -> str:
+    """'kategori' bila sumber sudah diaktifkan; selain itu 'lama' (default)."""
+    return await pool.fetchval(
+        "SELECT mode FROM sumber_kategori_aktif WHERE db_connection_id = $1",
+        db_connection_id) or "lama"
+
+
+async def set_mode_sumber(pool, *, db_connection_id: int, mode: str,
+                          user_id: int | None = None) -> dict:
+    """Aktifkan/hentikan mode kategori untuk satu sumber.
+
+    Aktivasi ('kategori') menuntut mapping tuntas: 0 objek belum dipetakan.
+    """
+    if mode not in {"lama", "kategori"}:
+        raise KategoriTidakValid("Mode sumber harus 'lama' atau 'kategori'.")
+    sumber = await pool.fetchval(
+        "SELECT 1 FROM db_connections WHERE id = $1 AND is_active = TRUE",
+        db_connection_id)
+    if not sumber:
+        raise KategoriTidakAda("Sumber database aktif tidak ditemukan.")
+    if mode == "kategori":
+        ringkas = await ringkasan_sumber(pool, db_connection_id)
+        if ringkas["belum_dipetakan"] > 0:
+            raise KategoriBentrok(
+                f"Masih ada {ringkas['belum_dipetakan']} objek belum dipetakan. "
+                "Lengkapi pemetaan sebelum mengaktifkan mode kategori.")
+    if mode == "kategori":
+        await pool.execute(
+            "INSERT INTO sumber_kategori_aktif "
+            "(db_connection_id, mode, activated_at, activated_by) "
+            "VALUES ($1, 'kategori', CURRENT_TIMESTAMP, $2) "
+            "ON CONFLICT (db_connection_id) DO UPDATE SET mode = 'kategori', "
+            "activated_at = CURRENT_TIMESTAMP, activated_by = EXCLUDED.activated_by, "
+            "updated_at = CURRENT_TIMESTAMP",
+            db_connection_id, user_id)
+    else:
+        await pool.execute(
+            "INSERT INTO sumber_kategori_aktif (db_connection_id, mode) "
+            "VALUES ($1, 'lama') "
+            "ON CONFLICT (db_connection_id) DO UPDATE SET mode = 'lama', "
+            "updated_at = CURRENT_TIMESTAMP",
+            db_connection_id)
+    return {"db_connection_id": db_connection_id, "mode": mode}
+
+
+# ===========================================================================
+# Resolver izin efektif (dipakai jalur chat/ekspor saat sumber aktif)
+# ===========================================================================
+_SQL_OBJEK_DENGAN_GRANT = (
+    "WITH RECURSIVE dipilih AS ("
+    "  SELECT k.id FROM role_kategori rk "
+    "  JOIN kategori k ON k.id = rk.kategori_id "
+    "  WHERE rk.role = $1 AND rk.company_code = $2 "
+    "    AND (rk.branch_code IS NULL OR rk.branch_code = $3) "
+    "    AND k.is_active = TRUE "
+    "  UNION "
+    "  SELECT anak.id FROM kategori anak JOIN dipilih d ON anak.parent_id = d.id "
+    "  WHERE anak.is_active = TRUE"
+    ") "
+    "SELECT ko.objek_tipe, ko.objek_tabel, ko.objek_kolom, "
+    "       (ko.kategori_id IN (SELECT id FROM dipilih)) AS diizinkan "
+    "FROM kategori_objek ko "
+    "WHERE ko.db_connection_id = $4 "
+    "  AND (ko.kategori_id IN (SELECT id FROM dipilih) OR ko.objek_tipe = 'kolom')"
+)
+
+
+async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
+                              company_code: str,
+                              branch_code: str | None) -> dict | None:
+    """Izin efektif sisi kategori untuk satu (role, sumber, perusahaan, cabang).
+
+    Bentuk hasil = bentuk `role_guard.ambil_izin_role` agar dapat langsung
+    dikomposisikan. `None` bila tidak ada satu pun pemberian kategori untuk
+    kombinasi ini (pemanggil memutuskan fail-closed di jalur data).
+    """
+    baris = await pool.fetch(_SQL_OBJEK_DENGAN_GRANT, role, company_code,
+                             branch_code or "", db_connection_id)
+    allowed: set[str] = set()
+    ditutup: set[str] = set()
+    for row in baris:
+        tipe = row["objek_tipe"]
+        tabel = row["objek_tabel"]
+        kolom = row["objek_kolom"]
+        if tipe in ("tabel", "view"):
+            if row["diizinkan"]:
+                allowed.add(tabel)
+        elif tipe == "kolom" and not row["diizinkan"]:
+            ditutup.add(f"{tabel}.{kolom}")
+    ada_grant = await pool.fetchval(
+        "SELECT 1 FROM role_kategori WHERE role = $1 AND company_code = $2 "
+        "AND (branch_code IS NULL OR branch_code = $3) LIMIT 1",
+        role, company_code, branch_code or "")
+    if not ada_grant:
+        return None
+    return {
+        "permission_mode": "allow",
+        "allowed_tables": sorted(allowed),
+        "denied_tables": [],
+        "denied_columns": sorted(ditutup),
+        "allowed_branches_mode": "own",
+    }
+
+
+def gabung_izin_kategori(izin_kategori: dict, izin_lama: dict | None,
+                         nama_tabel_skema) -> dict:
+    """Gabung izin kategori dengan izin lama: DENY LAMA SELALU MENANG.
+
+    - Tabel: allowlist kategori dikurangi tabel terlarang pola izin lama
+      (mode deny); mode lain tidak mengurangi.
+    - Kolom: kolom tertutup kategori + pola denied_columns lama.
+    - allowed_branches_mode diambil dari izin lama bila ada (tidak diubah
+      oleh kategori).
+    """
+    allowed = list(izin_kategori.get("allowed_tables") or [])
+    denied_columns = list(izin_kategori.get("denied_columns") or [])
+    mode_cabang = (izin_lama or {}).get("allowed_branches_mode") or "own"
+    if izin_lama:
+        pola_tabel = izin_lama.get("denied_tables") or []
+        if izin_lama.get("permission_mode") == "deny" and pola_tabel:
+            potong: set[str] = set()
+            for entri in pola_tabel:
+                if entri.endswith("_*") and entri.count("*") == 1:
+                    awalan = entri[:-1]
+                    potong.update(t for t in nama_tabel_skema
+                                  if t.lower().startswith(awalan.lower()))
+                else:
+                    potong.add(entri)
+            allowed = [t for t in allowed if t not in potong
+                       and t.lower() not in {p.lower() for p in potong}]
+        denied_columns += list(izin_lama.get("denied_columns") or [])
+    return {
+        "permission_mode": "allow",
+        "allowed_tables": allowed,
+        "denied_tables": [],
+        "denied_columns": sorted(set(denied_columns)),
+        "allowed_branches_mode": mode_cabang,
+    }
+
+
+async def pratinjau_aktivasi(pool, *, db_connection_id: int,
+                             skema_tabel: dict[str, list[str]]) -> dict:
+    """Bandingkan izin lama vs kategori untuk semua role (tanpa ubah apa pun).
+
+    Dipakai admin sebelum mengaktifkan mode kategori pada satu sumber:
+    menampilkan role yang aksesnya menyempit/meluas (nama tabel, dibatasi).
+    """
+    from app.services.role_guard import ambil_izin_role, komposisikan_izin
+    role_rows = await pool.fetch(
+        "SELECT role FROM role_registry WHERE is_active = TRUE ORDER BY role")
+    items = []
+    for row in role_rows:
+        role = row["role"]
+        try:
+            izin_lama = await ambil_izin_role(pool, role, db_connection_id)
+        except Exception:
+            izin_lama = None
+        if izin_lama is None:
+            lama_set: set[str] = set(skema_tabel.keys())
+        else:
+            try:
+                diizinkan, _, _ = komposisikan_izin([], [], izin_lama, skema_tabel)
+                lama_set = set(diizinkan)
+            except Exception:
+                lama_set = set()
+        perusahaan_rows = await pool.fetch(
+            "SELECT DISTINCT company_code FROM user_company_roles WHERE role = $1",
+            role)
+        if not perusahaan_rows:
+            # role platform tanpa assignment: bawaan perusahaan tunggal aktif
+            perusahaan_rows = await pool.fetch(
+                "SELECT code AS company_code FROM companies WHERE is_active = TRUE")
+        baru_set: set[str] = set()
+        for pr in perusahaan_rows:
+            izin_new = await ambil_izin_kategori(
+                pool, role=role, db_connection_id=db_connection_id,
+                company_code=pr["company_code"], branch_code=None)
+            if izin_new is None:
+                continue
+            baru_set.update(izin_new["allowed_tables"])
+        baru_aktual = {t for t in baru_set if t.lower() in {k.lower() for k in skema_tabel}}
+        items.append({
+            "role": role,
+            "lama_jumlah": len(lama_set),
+            "kategori_jumlah": len(baru_aktual),
+            "baru_dibuka": sorted(baru_aktual - lama_set)[:10],
+            "ditutup": sorted(lama_set - baru_aktual)[:10],
+        })
+    menyempit = [i for i in items if i["lama_jumlah"] > i["kategori_jumlah"]]
+    meluas = [i for i in items if i["lama_jumlah"] < i["kategori_jumlah"]]
+    return {"items": items, "ringkas": {
+        "role": len(items), "menyempit": len(menyempit), "meluas": len(meluas)}}
