@@ -259,3 +259,58 @@ def test_perusahaan_katalog_tanpa_objek(client_perusahaan):
     node = resp.json()["items"][0]
     assert "objek" not in node and "objek_jumlah" not in node
     assert node["nama"] == "Unit"
+
+
+def test_pratinjau_aktivasi_meneruskan_cabang(client_kategori, monkeypatch):
+    """Cabang yang dipilih harus dipakai saat menghitung dampak aktivasi."""
+    client, pool = client_kategori
+    pool.on_fetchval("FROM branches", 1)
+    terekam = {}
+
+    async def skema_palsu(pool_, db_connection_id):
+        return {"untt_penjualan": ["id"]}
+
+    async def pratinjau_palsu(pool_, **kwargs):
+        terekam.update(kwargs)
+        return {"items": [], "ringkas": {}, "cabang": []}
+
+    monkeypatch.setattr(kategori_router.svc, "skema_tabel_sumber", skema_palsu)
+    monkeypatch.setattr(kategori_router.svc, "pratinjau_aktivasi", pratinjau_palsu)
+    resp = client.get(
+        "/admin/kategori/sumber/17/pratinjau-aktivasi?branch_code=TST_01")
+    assert resp.status_code == 200
+    assert terekam["branch_code"] == "TST_01"
+
+
+def test_pratinjau_aktivasi_cabang_tidak_dikenal_404(client_kategori):
+    client, pool = client_kategori
+    pool.on_fetchval("FROM branches", None)
+    resp = client.get(
+        "/admin/kategori/sumber/17/pratinjau-aktivasi?branch_code=XXX")
+    assert resp.status_code == 404
+
+
+def test_katalog_kategori_menandai_lapisan(client_kategori, monkeypatch):
+    """Katalog untuk admin perusahaan menandai topik vs kolom sensitif."""
+    pool = PoolRouter()
+
+    async def _pool():
+        return pool
+
+    monkeypatch.setattr(perusahaan_router, "get_core_pool", _pool)
+    app.dependency_overrides[require_company_admin] = lambda: {
+        "user_id": 1, "role": "admin", "is_company_admin": True,
+        "companies": ["CMP_01"]}
+    pool.on_fetch("FROM kategori", [
+        {"id": 1, "kode": "unit", "nama": "Unit", "deskripsi": "",
+         "parent_id": None, "urutan": 0, "is_active": True},
+        {"id": 2, "kode": "kol/hpp", "nama": "Harga Pokok", "deskripsi": "",
+         "parent_id": None, "urutan": 1, "is_active": True},
+    ])
+    try:
+        resp = TestClient(app).get("/admin/perusahaan/katalog-kategori")
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200
+    lapisan = {n["kode"]: n["lapisan"] for n in resp.json()["items"]}
+    assert lapisan == {"unit": "topik", "kol/hpp": "kolom"}

@@ -553,6 +553,16 @@ async def muat_grant_role(pool, *, role: str, company_code: str) -> dict:
     return hasil
 
 
+def lapisan_kategori(kode: str | None) -> str:
+    """Lapisan kategori: 'topik' (data bisnis) atau 'kolom' (kolom sensitif).
+
+    Kolom sensitif bukan topik: memberikannya hanya membuka kolom pada tabel
+    yang sudah diizinkan topiknya, jadi di UI dipisahkan dari pohon topik.
+    """
+    kode = (kode or "").strip().lower()
+    return "kolom" if kode == "kol" or kode.startswith("kol/") else "topik"
+
+
 async def simpan_grant_role(pool, *, role: str, company_code: str,
                             branch_code: str | None,
                             kategori_ids: list[int] | None = None,
@@ -620,9 +630,19 @@ async def simpan_grant_role(pool, *, role: str, company_code: str,
                     "(role, company_code, branch_code, kategori_id, efek, created_by) "
                     "VALUES ($1, $2, $3, $4, $5, $6)",
                     role, company_code, branch_code, kategori_id, efek, user_id)
+    peringatan: list[str] = []
+    if izin:
+        kode_izin = await pool.fetch(
+            "SELECT kode FROM kategori WHERE id = ANY($1::int[])", izin)
+        if kode_izin and all(lapisan_kategori(r["kode"]) == "kolom"
+                             for r in kode_izin):
+            peringatan.append(
+                "Semua kategori yang diberikan adalah kolom sensitif. Itu tidak "
+                "memberi akses tabel; pasangkan dengan kategori topik tabelnya.")
     return {"role": role, "company_code": company_code,
             "branch_code": branch_code, "izin_ids": izin,
-            "tolak_ids": tolak, "kategori_ids": izin}
+            "tolak_ids": tolak, "kategori_ids": izin,
+            "peringatan": peringatan}
 
 
 async def role_untuk_perusahaan(pool, company_code: str) -> list[dict]:
@@ -895,11 +915,17 @@ def gabung_izin_kategori(izin_kategori: dict, izin_lama: dict | None,
 
 
 async def pratinjau_aktivasi(pool, *, db_connection_id: int,
-                             skema_tabel: dict[str, list[str]]) -> dict:
+                             skema_tabel: dict[str, list[str]],
+                             branch_code: str | None = None) -> dict:
     """Bandingkan izin lama vs kategori untuk semua role (tanpa ubah apa pun).
 
     Dipakai admin sebelum mengaktifkan mode kategori pada satu sumber:
     menampilkan role yang aksesnya menyempit/meluas (nama tabel, dibatasi).
+
+    Karena cabang boleh mencabut kategori, angka tingkat perusahaan tidak
+    mewakili cabang. Bila `branch_code` diisi, hitungan memakai cabang itu;
+    bila kosong, setiap role juga membawa `per_cabang` berisi cabang yang
+    hasilnya berbeda dari tingkat perusahaan (pencabutan aktif).
     """
     from app.services.role_guard import ambil_izin_role, komposisikan_izin
     role_rows = await pool.fetch(
@@ -910,6 +936,14 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
     pengguna_per_role: dict[str, set[int]] = {}
     for row in pengguna_rows:
         pengguna_per_role.setdefault(row["role"], set()).add(row["user_id"])
+    cabang_rows = await pool.fetch(
+        "SELECT code, company_code, name FROM branches WHERE is_active = TRUE "
+        "ORDER BY company_code, code")
+    cabang_per_perusahaan: dict[str, list[dict]] = {}
+    for row in cabang_rows:
+        cabang_per_perusahaan.setdefault(row["company_code"], []).append(dict(row))
+    batas_teks = 50
+    skema_tabel_lower = {k.lower() for k in skema_tabel}
     items = []
     semua_pengguna: set[int] = set()
     for row in role_rows:
@@ -929,35 +963,71 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
         perusahaan_rows = await pool.fetch(
             "SELECT DISTINCT company_code FROM user_company_roles WHERE role = $1",
             role)
-        if not perusahaan_rows:
-            # role platform tanpa assignment: bawaan perusahaan tunggal aktif
-            perusahaan_rows = await pool.fetch(
-                "SELECT code AS company_code FROM companies WHERE is_active = TRUE")
-        baru_set: set[str] = set()
-        for pr in perusahaan_rows:
-            izin_new = await ambil_izin_kategori(
-                pool, role=role, db_connection_id=db_connection_id,
-                company_code=pr["company_code"], branch_code=None)
-            if izin_new is None:
-                continue
-            baru_set.update(izin_new["allowed_tables"])
-        baru_aktual = {t for t in baru_set if t.lower() in {k.lower() for k in skema_tabel}}
-        ditutup = sorted(lama_set - baru_aktual)
-        dibuka = sorted(baru_aktual - lama_set)
+        perusahaan = [r["company_code"] for r in perusahaan_rows]
+        if not perusahaan:
+            perusahaan = [r["code"] for r in await pool.fetch(
+                "SELECT code FROM companies WHERE is_active = TRUE")]
+
+        async def _set_untuk(cabang: str | None) -> set[str]:
+            kumpulan: set[str] = set()
+            for kode in perusahaan:
+                izin_new = await ambil_izin_kategori(
+                    pool, role=role, db_connection_id=db_connection_id,
+                    company_code=kode, branch_code=cabang)
+                if izin_new is None:
+                    continue
+                kumpulan.update(izin_new["allowed_tables"])
+            return kumpulan
+
+        def _hitung(baru: set[str]) -> dict:
+            aktual = {t for t in baru if t.lower() in skema_tabel_lower}
+            ditutup = sorted(lama_set - aktual)
+            dibuka = sorted(aktual - lama_set)
+            return {"jumlah": len(aktual), "ditutup_total": len(ditutup),
+                    "dibuka_total": len(dibuka), "ditutup": ditutup[:200],
+                    "ditutup_lebih": max(0, len(ditutup) - 200),
+                    "dibuka": dibuka[:batas_teks],
+                    "dibuka_lebih": max(0, len(dibuka) - batas_teks)}
+
+        ringkas_perusahaan = _hitung(await _set_untuk(None))
+        if branch_code is not None:
+            terpilih = _hitung(await _set_untuk(branch_code))
+        else:
+            terpilih = ringkas_perusahaan
+        per_cabang = []
+        if branch_code is None:
+            for kode in perusahaan:
+                for cabang in cabang_per_perusahaan.get(kode, [])[:20]:
+                    hasil = _hitung(await _set_untuk(cabang["code"]))
+                    if hasil["jumlah"] == ringkas_perusahaan["jumlah"]:
+                        continue
+                    per_cabang.append({
+                        "branch_code": cabang["code"],
+                        "branch_name": cabang["name"],
+                        "kategori_jumlah": hasil["jumlah"],
+                        "ditutup_total": hasil["ditutup_total"],
+                        "dibuka_total": hasil["dibuka_total"],
+                        "ditutup": hasil["ditutup"][:batas_teks],
+                        "ditutup_lebih": max(0, hasil["ditutup_total"] - batas_teks),
+                    })
         pengguna = pengguna_per_role.get(role, set())
         semua_pengguna |= pengguna
-        items.append({
+        item = {
             "role": role,
             "pengguna": len(pengguna),
             "lama_jumlah": len(lama_set),
-            "kategori_jumlah": len(baru_aktual),
-            "ditutup_total": len(ditutup),
-            "baru_dibuka_total": len(dibuka),
-            "baru_dibuka": dibuka[:50],
-            "baru_dibuka_lebih": max(0, len(dibuka) - 50),
-            "ditutup": ditutup[:200],
-            "ditutup_lebih": max(0, len(ditutup) - 200),
-        })
+            "kategori_jumlah": terpilih["jumlah"],
+            "ditutup_total": terpilih["ditutup_total"],
+            "baru_dibuka_total": terpilih["dibuka_total"],
+            "baru_dibuka": terpilih["dibuka"],
+            "baru_dibuka_lebih": terpilih["dibuka_lebih"],
+            "ditutup": terpilih["ditutup"],
+            "ditutup_lebih": terpilih["ditutup_lebih"],
+            "perusahaan_jumlah": ringkas_perusahaan["jumlah"],
+            "per_cabang": per_cabang[:30],
+            "per_cabang_lebih": max(0, len(per_cabang) - 30),
+        }
+        items.append(item)
     menyempit = [i for i in items if i["lama_jumlah"] > i["kategori_jumlah"]]
     meluas = [i for i in items if i["lama_jumlah"] < i["kategori_jumlah"]]
     return {"items": items, "ringkas": {
@@ -966,7 +1036,9 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
         "ditutup": sum(i["ditutup_total"] for i in items),
         "dibuka": sum(i["baru_dibuka_total"] for i in items),
         "objek_skema": len(skema_tabel),
-    }}
+        "cabang_terdampak": sum(len(i["per_cabang"]) for i in items),
+        "branch_code": branch_code,
+    }, "cabang": [dict(r) for r in cabang_rows[:200]]}
 
 
 # Batas nama tabel yang dicantumkan per kategori di konteks AI. Sisanya tetap

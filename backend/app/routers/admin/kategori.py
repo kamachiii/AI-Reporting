@@ -7,7 +7,7 @@ melihat daftar objek (tabel/kolom) milik sumber data.
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
@@ -252,12 +252,24 @@ async def lepas_pemetaan(db_connection_id: int, payload: PemetaanHapus,
 
 @router.get("/sumber/{db_connection_id}/pratinjau-aktivasi")
 async def pratinjau_aktivasi(db_connection_id: int,
+                             branch_code: str | None = Query(None),
                              user=Depends(require_platform_admin)):
-    """Dampak aktivasi mode kategori per role (tanpa mengubah apa pun)."""
+    """Dampak aktivasi mode kategori per role (tanpa mengubah apa pun).
+
+    `branch_code` opsional: karena cabang boleh mencabut kategori, angka
+    tingkat perusahaan tidak berlaku untuk cabang yang mencabut.
+    """
     pool = await get_core_pool()
     skema = await svc.skema_tabel_sumber(pool, db_connection_id)
+    if branch_code:
+        ada = await pool.fetchval(
+            "SELECT 1 FROM branches WHERE code = $1 AND is_active = TRUE",
+            branch_code)
+        if not ada:
+            raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
     hasil = await svc.pratinjau_aktivasi(
-        pool, db_connection_id=db_connection_id, skema_tabel=skema)
+        pool, db_connection_id=db_connection_id, skema_tabel=skema,
+        branch_code=branch_code or None)
     return {"db_connection_id": db_connection_id, **hasil}
 
 
