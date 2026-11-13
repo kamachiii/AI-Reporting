@@ -35,15 +35,18 @@ function NodePohon({ node, depth, bisaUbah, onUbah, onHapus }) {
           {punyaAnak ? (buka ? <ChevronDown size={15} /> : <ChevronRight size={15} />) : <span className="h-1.5 w-1.5 rounded-full bg-hairline" />}
         </button>
         <span className="text-sm font-medium text-ink">{node.nama}</span>
-        <span className="font-mono text-[11px] text-muted">{node.kode}</span>
-        <span className={`${LABEL_BADGE} ${node.objek_jumlah ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}>
-          {node.objek_jumlah || 0} objek
+        <span className="font-mono text-xs text-muted">{node.kode}</span>
+        <span
+          title={`${node.objek_jumlah || 0} objek langsung di kategori ini`}
+          className={`${LABEL_BADGE} ml-auto min-w-[72px] justify-center tabular-nums ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
+        >
+          {node.objek_subtree || 0} objek
         </span>
         {node.is_active === false && <span className={`${LABEL_BADGE} border-error/30 text-error`}>nonaktif</span>}
         {bisaUbah && (
-          <span className="ml-auto flex items-center gap-1">
+          <span className="flex items-center gap-1">
             <button type="button" onClick={() => onUbah(node)} className="rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink" aria-label={`Ubah ${node.nama}`}><Pencil size={14} /></button>
-            <button type="button" onClick={() => onHapus(node)} className="rounded p-1.5 text-muted hover:bg-error/10 hover:text-error" aria-label={`Hapus ${node.nama}`}><Trash2 size={14} /></button>
+            <button type="button" onClick={() => onHapus(node)} className="rounded p-1.5 text-error/70 hover:bg-error/10 hover:text-error" aria-label={`Hapus ${node.nama}`}><Trash2 size={14} /></button>
           </span>
         )}
       </div>
@@ -85,7 +88,14 @@ export default function KategoriTab() {
 
   const muatKategori = useCallback(async () => {
     const data = await api.getKategori();
-    setPohon(Array.isArray(data?.items) ? data.items : []);
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const hitung = (nodes) => nodes.map((node) => {
+      const anak = hitung(node.children || []);
+      const total = (node.objek_jumlah || 0)
+        + anak.reduce((jumlah, item) => jumlah + item.objek_subtree, 0);
+      return { ...node, children: anak, objek_subtree: total };
+    });
+    setPohon(hitung(items));
   }, []);
 
   const muatSumber = useCallback(async () => {
@@ -281,7 +291,7 @@ export default function KategoriTab() {
           </button>
         </header>
         <div className="grid gap-4 p-4 lg:grid-cols-[1.4fr_1fr]">
-          <ul className="max-h-80 overflow-y-auto">
+          <ul className="space-y-0.5 pr-1">
             {pohon.length === 0 && <li className="text-sm text-muted">Belum ada kategori.</li>}
             {pohon.map((node) => (
               <NodePohon key={node.id} node={node} depth={0} bisaUbah onUbah={(n) => setUbah({ id: n.id, nama: n.nama })} onHapus={hapusKategori} />
@@ -295,7 +305,7 @@ export default function KategoriTab() {
               <option value="">— akar —</option>
               {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
             </select>
-            <button type="submit" disabled={sibuk || !baru.nama.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <button type="submit" disabled={sibuk || !baru.nama.trim()} className={`inline-flex w-full items-center justify-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold ${sibuk || !baru.nama.trim() ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-white hover:bg-primary/90'}`}>
               <Plus size={13} /> Tambah
             </button>
           </form>
@@ -327,7 +337,7 @@ export default function KategoriTab() {
                   {item.mode === 'kategori' ? (
                     <button type="button" disabled={sibuk} onClick={() => ubahMode(item, 'lama')} className="rounded-md border border-hairline px-3 py-1.5 text-xs text-muted hover:bg-surface-soft disabled:opacity-50">Kembalikan ke lama</button>
                   ) : (
-                    <button type="button" disabled={sibuk || belum > 0} title={belum ? 'Lengkapi pemetaan dulu' : 'Aktifkan mode kategori'} onClick={() => mintaAktivasi(item)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Aktifkan kategori</button>
+                    <button type="button" disabled={sibuk || belum > 0} title={belum ? 'Lengkapi pemetaan dulu' : 'Aktifkan mode kategori'} onClick={() => mintaAktivasi(item)} className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${sibuk || belum > 0 ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-white hover:bg-primary/90'}`}>Aktifkan kategori</button>
                   )}
                 </div>
               </div>
@@ -361,7 +371,8 @@ export default function KategoriTab() {
             </table>
           </div>
           <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Aktifkan sekarang</button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50">Aktifkan sekarang</button>
           </div>
         </section>
       )}

@@ -168,7 +168,7 @@ export default function RolePerusahaanTab() {
             <h3 className="text-sm font-semibold text-ink">Role perusahaan</h3>
             <p className="text-xs text-muted">Role platform bisa dipakai bersama; role lokal hanya milik perusahaan ini.</p>
           </header>
-          <ul className="max-h-72 divide-y divide-hairline overflow-y-auto">
+          <ul className="divide-y divide-hairline">
             {roles.map((item) => {
               const grants = item.kategori || {};
               const perCabang = Object.keys(grants.per_cabang || {}).length;
@@ -211,7 +211,7 @@ export default function RolePerusahaanTab() {
               {cabang.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
             </select>
           </header>
-          <div className="max-h-80 overflow-y-auto px-4 py-2">
+          <div className="max-h-80 overflow-y-auto px-4 py-2 [scrollbar-gutter:stable]">
             {datarKategori.map((node) => (
               <label key={node.id} className="flex items-center gap-2 py-1 text-sm" style={{ paddingLeft: node.depth * 18 }}>
                 <input
