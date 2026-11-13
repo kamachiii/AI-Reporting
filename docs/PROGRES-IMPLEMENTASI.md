@@ -8086,3 +8086,31 @@ Bukti yang sebelumnya gagal kini lolos:
   model meminta penajaman ukuran, lalu "total nilai piutang yang tercatat"
   menghasilkan 1 baris (3.099.201.880.791 dari 29.264 baris) dan lolos verifier
   beserta pemeriksaan pendukung.
+
+## 3ed. Pemecahan lanjutan dan kebijakan akses view (2026-11-13)
+
+Tiga daun terbesar dipecah lagi memakai penanda yang benar-benar ada di nama
+objek: view antarmuka jurnal (`vw_ij_*`, `*interface*`) dipindah dari servis ke
+`view/layar/keuangan/interface`, layar pencarian (`cari_*`, `find*`) ke subjek
+`pencarian`, voucher (`bon*`, `kwitans*`, `giro*`) ke `voucher`, dan layar
+pemantauan (`dashboard`, `monitor`, `status`, `history`, `progress`) ke
+`pemantauan`. Total kini 169 kategori dengan 98 daun berisi objek.
+
+Kebijakan akses yang dipakai untuk pilot (kategori view saja):
+
+- Role operasional mendapat daun sesuai domainnya di bucket `layar`, `cari`,
+  `cetak`, `helper`; `direksi` mendapat bucket `laporan` + `helper`.
+- `interface`, `umum`, dan `lain` sengaja TIDAK diberikan otomatis: `interface`
+  adalah view teknis integrasi jurnal (242 objek) dan `umum`/`lain` adalah
+  penampung lintas topik. Keduanya bisa dicentang manual bila memang dibutuhkan.
+- Grant view lama yang serampangan diganti seluruhnya oleh kebijakan ini
+  (grant non-view tidak diubah).
+
+Hasil tabel efektif di sumber 17: direksi 288, admin_head 431, service_manager
+545, sales_manager 109, sales_supervisor 105, finance_manager 224,
+accounting_manager 152. Tidak ada view `interface` yang bocor ke role mana pun
+kecuali milik kategori bisnis `finance/interface` pada accounting_manager.
+
+Uji setelah perubahan: `service_manager` tidak lagi ditolak dan model hanya
+meminta penajaman kriteria "belum selesai"; `finance_manager` tetap memegang
+`cari_tagihanleasing`.
