@@ -6,7 +6,7 @@ import {
   LogOut, Bot, RotateCcw,
   PanelLeftOpen, MessageSquareText,
   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
-  TrendingUp, Compass, LayoutTemplate, Gauge,
+  LayoutTemplate, Gauge,
 } from 'lucide-react';
 
 import AssistantAnswerCard from './AssistantAnswerCard';
@@ -67,38 +67,6 @@ const PROMPT_SUGGESTIONS = [
     icon: BarChart3,
     query: 'Bandingkan performa penjualan unit per tahun',
     desc: 'Perbandingan performa operasional tahun ke tahun',
-  },
-];
-
-// Tahun berjalan untuk label/kueri cepat (LOW-6) — jangan hardcode tahun.
-const tahunIni = new Date().getFullYear();
-
-// Pil Kueri Cepat Operasional (Quick Operational Deck di atas input chat)
-const QUICK_OPERATIONAL_DECK = [
-  {
-    label: `Tren Omzet ${tahunIni}`,
-    query: `Bandingkan tren penjualan unit per bulan tahun ${tahunIni}`,
-    icon: TrendingUp,
-  },
-  {
-    label: '5 Model Terlaris',
-    query: 'Tampilkan 5 model mobil terlaris dengan total penjualan tertinggi',
-    icon: Car,
-  },
-  {
-    label: `Pendapatan Bengkel ${tahunIni}`,
-    query: `Berapa total pendapatan servis bengkel tahun ${tahunIni}?`,
-    icon: Wrench,
-  },
-  {
-    label: 'Suku Cadang Stok Menipis',
-    query: 'Tampilkan suku cadang dengan stok menipis di gudang',
-    icon: Package,
-  },
-  {
-    label: 'Komparasi Divisi 3S',
-    query: 'Bandingkan performa kontribusi omzet antara penjualan unit, servis, dan suku cadang',
-    icon: BarChart3,
   },
 ];
 
@@ -751,27 +719,6 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
           {/* Kolom input console */}
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
             <div className="max-w-3xl min-w-0 mx-auto px-3 sm:px-4 py-2 sm:py-3 space-y-2">
-              {/* Quick Operational Dock: Pil Kueri Cepat Siap Klik */}
-              <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-1 scrollbar-none">
-                <span className="text-[11px] font-mono text-muted uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
-                  <Compass size={12} className="text-primary" />
-                  <span className="hidden sm:inline">Kueri Cepat:</span>
-                </span>
-                {QUICK_OPERATIONAL_DECK.map((item, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleSend(item.query)}
-                    disabled={isProcessing || !branchCode}
-                    title={item.query}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-card border border-hairline text-body hover:text-ink hover:border-primary/40 hover:bg-surface-soft transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-2xs group disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <item.icon size={12} className="text-primary group-hover:scale-110 transition-transform shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-
               <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
