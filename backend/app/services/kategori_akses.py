@@ -532,30 +532,53 @@ async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,
 # Pemberian kategori ke role (role x perusahaan x cabang)
 # ===========================================================================
 async def muat_grant_role(pool, *, role: str, company_code: str) -> dict:
-    """Kategori yang diberikan: {'semua_cabang': [id, ...], 'per_cabang': {…}}."""
+    """Kategori per cakupan: {'semua_cabang': {...}, 'per_cabang': {...}}.
+
+    Tiap cakupan berisi {'izin': [id], 'tolak': [id]}. Baris cabang menimpa
+    baris perusahaan untuk kategori yang sama (cabang boleh mencabut).
+    """
     baris = await pool.fetch(
-        "SELECT branch_code, kategori_id FROM role_kategori "
-        "WHERE role = $1 AND company_code = $2 ORDER BY branch_code, kategori_id",
-        role, company_code)
-    hasil = {"semua_cabang": [], "per_cabang": {}}
+        "SELECT branch_code, kategori_id, efek FROM role_kategori "
+        "WHERE role = $1 AND company_code = $2 "
+        "ORDER BY branch_code, kategori_id", role, company_code)
+    hasil = {"semua_cabang": {"izin": [], "tolak": []}, "per_cabang": {}}
     for row in baris:
+        efek = "tolak" if row["efek"] == "tolak" else "izin"
         if row["branch_code"] is None:
-            hasil["semua_cabang"].append(row["kategori_id"])
+            wadah = hasil["semua_cabang"]
         else:
-            hasil["per_cabang"].setdefault(row["branch_code"], []).append(
-                row["kategori_id"])
+            wadah = hasil["per_cabang"].setdefault(
+                row["branch_code"], {"izin": [], "tolak": []})
+        wadah[efek].append(row["kategori_id"])
     return hasil
 
 
 async def simpan_grant_role(pool, *, role: str, company_code: str,
-                            branch_code: str | None, kategori_ids: list[int],
+                            branch_code: str | None,
+                            kategori_ids: list[int] | None = None,
+                            izin_ids: list[int] | None = None,
+                            tolak_ids: list[int] | None = None,
                             user_id: int | None = None) -> dict:
     """Ganti SELURUH pemberian kategori untuk (role, perusahaan, cabang).
 
     `branch_code=None` berarti berlaku untuk semua cabang perusahaan.
-    Mengirim daftar kosong = mencabut semua (efek: role tidak dapat data
-    saat sumber ber-mode kategori — fail-closed).
+    `izin_ids` = kategori yang diberikan, `tolak_ids` = kategori yang dicabut
+    untuk cabang itu (pencabutan hanya berlaku per cabang). Mengirim daftar
+    kosong = mencabut semua (efek: role tidak dapat data saat sumber ber-mode
+    kategori — fail-closed). `kategori_ids` dipertahankan untuk kompatibilitas
+    dan diperlakukan sebagai izin.
     """
+    izin = sorted({int(k) for k in (
+        izin_ids if izin_ids is not None else (kategori_ids or []))})
+    tolak = sorted({int(k) for k in (tolak_ids or [])})
+    if tolak and branch_code is None:
+        raise KategoriTidakValid(
+            "Pencabutan kategori berlaku per cabang; pilih cabang lebih dulu.")
+    bentrok = set(izin) & set(tolak)
+    if bentrok:
+        raise KategoriTidakValid(
+            "Kategori tidak boleh diberikan dan dicabut sekaligus: "
+            f"{sorted(bentrok)[:10]}.")
     role_aktif = await pool.fetchval(
         "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
     if not role_aktif:
@@ -572,7 +595,7 @@ async def simpan_grant_role(pool, *, role: str, company_code: str,
         if not cabang:
             raise KategoriTidakValid(
                 f"Cabang '{branch_code}' bukan milik {company_code} atau nonaktif.")
-    ids = sorted({int(k) for k in (kategori_ids or [])})
+    ids = sorted(set(izin) | set(tolak))
     if len(ids) > 500:
         raise KategoriTidakValid("Maksimal 500 kategori per role per lokasi.")
     if ids:
@@ -590,14 +613,16 @@ async def simpan_grant_role(pool, *, role: str, company_code: str,
                 "DELETE FROM role_kategori WHERE role = $1 AND company_code = $2 "
                 "AND branch_code IS NOT DISTINCT FROM $3",
                 role, company_code, branch_code)
-            for kategori_id in ids:
+            for kategori_id, efek in [(k, "izin") for k in izin] + [
+                    (k, "tolak") for k in tolak]:
                 await conn.execute(
                     "INSERT INTO role_kategori "
-                    "(role, company_code, branch_code, kategori_id, created_by) "
-                    "VALUES ($1, $2, $3, $4, $5)",
-                    role, company_code, branch_code, kategori_id, user_id)
+                    "(role, company_code, branch_code, kategori_id, efek, created_by) "
+                    "VALUES ($1, $2, $3, $4, $5, $6)",
+                    role, company_code, branch_code, kategori_id, efek, user_id)
     return {"role": role, "company_code": company_code,
-            "branch_code": branch_code, "kategori_ids": ids}
+            "branch_code": branch_code, "izin_ids": izin,
+            "tolak_ids": tolak, "kategori_ids": izin}
 
 
 async def role_untuk_perusahaan(pool, company_code: str) -> list[dict]:
@@ -701,23 +726,33 @@ async def set_mode_sumber(pool, *, db_connection_id: int, mode: str,
 # ===========================================================================
 # Resolver izin efektif (dipakai jalur chat/ekspor saat sumber aktif)
 # ===========================================================================
-_SQL_OBJEK_DENGAN_GRANT = (
-    "WITH RECURSIVE dipilih AS ("
-    "  SELECT k.id FROM role_kategori rk "
-    "  JOIN kategori k ON k.id = rk.kategori_id "
-    "  WHERE rk.role = $1 AND rk.company_code = $2 "
-    "    AND (rk.branch_code IS NULL OR rk.branch_code = $3) "
-    "    AND k.is_active = TRUE "
-    "  UNION "
-    "  SELECT anak.id FROM kategori anak JOIN dipilih d ON anak.parent_id = d.id "
-    "  WHERE anak.is_active = TRUE"
-    ") "
+_SQL_OBJEK_EFEKTIF = (
     "SELECT ko.objek_tipe, ko.objek_tabel, ko.objek_kolom, "
-    "       (ko.kategori_id IN (SELECT id FROM dipilih)) AS diizinkan "
+    "       (ko.kategori_id = ANY($2::int[])) AS diizinkan "
     "FROM kategori_objek ko "
-    "WHERE ko.db_connection_id = $4 "
-    "  AND (ko.kategori_id IN (SELECT id FROM dipilih) OR ko.objek_tipe = 'kolom')"
+    "WHERE ko.db_connection_id = $1 "
+    "  AND (ko.kategori_id = ANY($2::int[]) OR ko.objek_tipe = 'kolom')"
 )
+
+
+def _peta_anak(pohon: list[dict]) -> dict:
+    anak: dict = {}
+    for row in pohon:
+        anak.setdefault(row.get("parent_id"), []).append(row["id"])
+    return anak
+
+
+def _subtree(akar, anak: dict) -> set[int]:
+    """Diri sendiri + seluruh turunan."""
+    hasil: set[int] = set()
+    tumpuk = list(akar)
+    while tumpuk:
+        kini = tumpuk.pop()
+        if kini in hasil:
+            continue
+        hasil.add(kini)
+        tumpuk.extend(anak.get(kini, []))
+    return hasil
 
 
 async def perusahaan_dari_cabang(pool, branch_code: str | None) -> str | None:
@@ -753,17 +788,49 @@ async def izin_efektif_sumber(pool, *, role: str, db_connection_id: int | None,
     return gabung_izin_kategori(izin_kat, izin_lama, nama_tabel_skema)
 
 
+async def _efek_per_kategori(pool, *, role: str, company_code: str,
+                             branch_code: str | None) -> dict[int, str] | None:
+    """Efek per kategori untuk satu cabang: baris cabang menimpa perusahaan."""
+    baris = await pool.fetch(
+        "SELECT branch_code, kategori_id, efek FROM role_kategori "
+        "WHERE role = $1 AND company_code = $2 "
+        "  AND (branch_code IS NULL OR branch_code = $3)",
+        role, company_code, branch_code or "")
+    if not baris:
+        return None
+    efek: dict[int, str] = {}
+    khusus: dict[int, str] = {}
+    for row in baris:
+        wadah = efek if row["branch_code"] is None else khusus
+        wadah[row["kategori_id"]] = "tolak" if row["efek"] == "tolak" else "izin"
+    efek.update(khusus)
+    return efek
+
+
 async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
                               company_code: str,
                               branch_code: str | None) -> dict | None:
     """Izin efektif sisi kategori untuk satu (role, sumber, perusahaan, cabang).
 
     Bentuk hasil = bentuk `role_guard.ambil_izin_role` agar dapat langsung
-    dikomposisikan. `None` bila tidak ada satu pun pemberian kategori untuk
-    kombinasi ini (pemanggil memutuskan fail-closed di jalur data).
+    dikomposisikan. `None` bila tidak ada satu pun baris pemberian kategori
+    untuk kombinasi ini (pemanggil memutuskan fail-closed di jalur data).
+
+    Pencabutan per cabang (migrasi 035): baris cabang menimpa baris
+    perusahaan, lalu subtree kategori yang dicabut ditutup. Pencabutan selalu
+    menang (fail-closed), termasuk atas izin yang lebih spesifik.
     """
-    baris = await pool.fetch(_SQL_OBJEK_DENGAN_GRANT, role, company_code,
-                             branch_code or "", db_connection_id)
+    efek = await _efek_per_kategori(
+        pool, role=role, company_code=company_code, branch_code=branch_code)
+    if efek is None:
+        return None
+    pohon = await muat_pohon(pool, hanya_aktif=True)
+    anak = _peta_anak(pohon)
+    izin_ids = _subtree([k for k, v in efek.items() if v == "izin"], anak)
+    tolak_ids = _subtree([k for k, v in efek.items() if v == "tolak"], anak)
+    izin_ids -= tolak_ids
+    baris = await pool.fetch(_SQL_OBJEK_EFEKTIF, db_connection_id,
+                             sorted(izin_ids))
     allowed: set[str] = set()
     ditutup: set[str] = set()
     for row in baris:
@@ -775,18 +842,14 @@ async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
                 allowed.add(tabel)
         elif tipe == "kolom" and not row["diizinkan"]:
             ditutup.add(f"{tabel}.{kolom}")
-    ada_grant = await pool.fetchval(
-        "SELECT 1 FROM role_kategori WHERE role = $1 AND company_code = $2 "
-        "AND (branch_code IS NULL OR branch_code = $3) LIMIT 1",
-        role, company_code, branch_code or "")
-    if not ada_grant:
-        return None
     return {
         "permission_mode": "allow",
         "allowed_tables": sorted(allowed),
         "denied_tables": [],
         "denied_columns": sorted(ditutup),
         "allowed_branches_mode": "own",
+        "kategori_izin": sorted(k for k, v in efek.items() if v == "izin"),
+        "kategori_tolak": sorted(k for k, v in efek.items() if v == "tolak"),
     }
 
 
@@ -817,13 +880,18 @@ def gabung_izin_kategori(izin_kategori: dict, izin_lama: dict | None,
             allowed = [t for t in allowed if t not in potong
                        and t.lower() not in {p.lower() for p in potong}]
         denied_columns += list(izin_lama.get("denied_columns") or [])
-    return {
+    hasil = {
         "permission_mode": "allow",
         "allowed_tables": allowed,
         "denied_tables": [],
         "denied_columns": sorted(set(denied_columns)),
         "allowed_branches_mode": mode_cabang,
     }
+    # Jejak diagnostik: kategori yang memberi dan yang dicabut di cabang ini.
+    for kunci in ("kategori_izin", "kategori_tolak"):
+        if kunci in izin_kategori:
+            hasil[kunci] = izin_kategori[kunci]
+    return hasil
 
 
 async def pratinjau_aktivasi(pool, *, db_connection_id: int,

@@ -307,13 +307,13 @@ async def test_simpan_grant_role_mengganti_daftar():
 @pytest.mark.anyio
 async def test_muat_grant_role_memilah_semua_cabang_dan_per_cabang():
     pool = PoolPeta(fetch_map=[("FROM role_kategori", [
-        {"branch_code": None, "kategori_id": 1},
-        {"branch_code": "JKT_01", "kategori_id": 2},
-        {"branch_code": "JKT_01", "kategori_id": 3},
+        {"branch_code": None, "kategori_id": 1, "efek": "izin"},
+        {"branch_code": "JKT_01", "kategori_id": 2, "efek": "izin"},
+        {"branch_code": "JKT_01", "kategori_id": 3, "efek": "tolak"},
     ])])
     hasil = await muat_grant_role(pool, role="sales_manager", company_code="CMP_01")
-    assert hasil["semua_cabang"] == [1]
-    assert hasil["per_cabang"] == {"JKT_01": [2, 3]}
+    assert hasil["semua_cabang"] == {"izin": [1], "tolak": []}
+    assert hasil["per_cabang"] == {"JKT_01": {"izin": [2], "tolak": [3]}}
 
 
 @pytest.mark.anyio
@@ -372,6 +372,26 @@ async def test_ambil_izin_kategori_tanpa_grant_none():
         branch_code="JKT_01") is None
 
 
+def _pohon_izin():
+    return [
+        {"id": 1, "kode": "finance", "nama": "Keuangan", "deskripsi": "",
+         "parent_id": None, "urutan": 0, "is_active": True},
+        {"id": 2, "kode": "finance/jurnal", "nama": "Jurnal", "deskripsi": "",
+         "parent_id": 1, "urutan": 0, "is_active": True},
+        {"id": 3, "kode": "unit", "nama": "Unit", "deskripsi": "",
+         "parent_id": None, "urutan": 0, "is_active": True},
+    ]
+
+
+def _pool_izin(efek_rows, objek_rows):
+    return PoolPeta(
+        fetch_map=[
+            ("FROM kategori_objek", objek_rows),
+            ("FROM kategori ORDER BY urutan, kode", _pohon_izin()),
+            ("FROM role_kategori", efek_rows),
+        ])
+
+
 @pytest.mark.anyio
 async def test_ambil_izin_kategori_membentuk_allowed_dan_kolom_tertutup():
     baris = [
@@ -384,15 +404,71 @@ async def test_ambil_izin_kategori_membentuk_allowed_dan_kolom_tertutup():
         {"objek_tipe": "kolom", "objek_tabel": "UntT_Penjualan",
          "objek_kolom": "Diskon", "diizinkan": True},
         {"objek_tipe": "tabel", "objek_tabel": "SrvT_Faktur", "objek_kolom": None,
-         "diizinkan": False},  # kategori lain, tidak diberikan
+         "diizinkan": False},
     ]
-    pool = PoolPeta(fetch_map=[("WITH RECURSIVE dipilih", baris)],
-                    fetchval_map=[("SELECT 1 FROM role_kategori", 1)])
+    pool = _pool_izin([{"branch_code": None, "kategori_id": 3, "efek": "izin"}], baris)
     izin = await ambil_izin_kategori(pool, role="sales_manager", db_connection_id=9,
                                      company_code="CMP_01", branch_code="JKT_01")
     assert izin["permission_mode"] == "allow"
     assert izin["allowed_tables"] == ["UntT_Penjualan", "vw_Laporan"]
     assert izin["denied_columns"] == ["UntT_Penjualan.HJPokok"]
+    assert izin["kategori_izin"] == [3]
+
+
+@pytest.mark.anyio
+async def test_cabang_boleh_mencabut_kategori_perusahaan():
+    """Baris cabang `tolak` menutup kategori itu untuk cabang tersebut."""
+    baris = [
+        {"objek_tipe": "tabel", "objek_tabel": "acctt_jurnal",
+         "objek_kolom": None, "diizinkan": True},
+        {"objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
+         "objek_kolom": None, "diizinkan": True},
+    ]
+    efek = [
+        {"branch_code": None, "kategori_id": 1, "efek": "izin"},
+        {"branch_code": "JKT_01", "kategori_id": 2, "efek": "tolak"},
+    ]
+    pool = _pool_izin(efek, baris)
+    izin = await ambil_izin_kategori(pool, role="sales_manager", db_connection_id=9,
+                                     company_code="CMP_01", branch_code="JKT_01")
+    assert izin["kategori_izin"] == [1]
+    assert izin["kategori_tolak"] == [2]
+    # Id yang dikirim ke query objek sudah menutup subtree kategori yang
+    # dicabut: hanya finance (1), bukan finance/jurnal (2).
+    args_objek = [log[2] for log in pool.log
+                  if log[0] == "fetch" and "FROM kategori_objek" in log[1]]
+    assert args_objek and args_objek[-1][1] == [1]
+
+
+@pytest.mark.anyio
+async def test_cabang_izin_menimpa_perusahaan_dan_deny_selalu_menang():
+    efek = [
+        {"branch_code": None, "kategori_id": 3, "efek": "tolak"},
+        {"branch_code": "JKT_01", "kategori_id": 3, "efek": "izin"},
+    ]
+    pool = _pool_izin(efek, [])
+    izin = await ambil_izin_kategori(pool, role="sales_manager", db_connection_id=9,
+                                     company_code="CMP_01", branch_code="JKT_01")
+    assert izin["kategori_izin"] == [3]
+    lain = await ambil_izin_kategori(
+        _pool_izin([{"branch_code": None, "kategori_id": 3, "efek": "tolak"}], []),
+        role="sales_manager", db_connection_id=9, company_code="CMP_01",
+        branch_code="SBY_02")
+    assert lain["allowed_tables"] == [] and lain["kategori_tolak"] == [3]
+
+
+@pytest.mark.anyio
+async def test_tolak_hanya_boleh_per_cabang():
+    pool = PoolPeta(
+        fetchval_map=[("SELECT 1 FROM role_registry WHERE role", 1),
+                      ("SELECT 1 FROM companies", 1)],
+    )
+    with pytest.raises(KategoriTidakValid):
+        await simpan_grant_role(pool, role="sales_manager", company_code="CMP_01",
+                                branch_code=None, izin_ids=[1], tolak_ids=[2])
+    with pytest.raises(KategoriTidakValid):
+        await simpan_grant_role(pool, role="sales_manager", company_code="CMP_01",
+                                branch_code="JKT_01", izin_ids=[1], tolak_ids=[1])
 
 
 def test_gabung_izin_kategori_deny_lama_menang():
@@ -460,9 +536,9 @@ async def test_izin_efektif_sumber_mode_kategori_tanpa_grant_fail_closed():
         fetchval_map=[
             ("FROM sumber_kategori_aktif", "kategori"),
             ("FROM branches", "LCL"),
-            ("FROM role_kategori", None),
         ],
-        fetch_map=[("WITH RECURSIVE dipilih", [])],
+        fetch_map=[("FROM role_kategori", []),
+                   ("FROM kategori ORDER BY urutan, kode", _pohon_izin())],
     )
     with pytest.raises(RolePermissionUnavailable) as e:
         await izin_efektif_sumber(
@@ -477,14 +553,18 @@ async def test_izin_efektif_sumber_mode_kategori_menggabung_deny_lama():
         fetchval_map=[
             ("FROM sumber_kategori_aktif", "kategori"),
             ("FROM branches", "LCL"),
-            ("FROM role_kategori", 1),
         ],
-        fetch_map=[("WITH RECURSIVE dipilih", [
-            {"objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
-             "objek_kolom": None, "diizinkan": True},
-            {"objek_tipe": "kolom", "objek_tabel": "untt_penjualan",
-             "objek_kolom": "hjpokok", "diizinkan": False},
-        ])],
+        fetch_map=[
+            ("FROM kategori_objek", [
+                {"objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
+                 "objek_kolom": None, "diizinkan": True},
+                {"objek_tipe": "kolom", "objek_tabel": "untt_penjualan",
+                 "objek_kolom": "hjpokok", "diizinkan": False},
+            ]),
+            ("FROM kategori ORDER BY urutan, kode", _pohon_izin()),
+            ("FROM role_kategori", [{"branch_code": None, "kategori_id": 3,
+                                     "efek": "izin"}]),
+        ],
     )
     izin_lama = {"permission_mode": "deny", "allowed_tables": [],
                  "denied_tables": ["untt_rahasia"],

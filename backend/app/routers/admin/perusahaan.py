@@ -62,7 +62,10 @@ class RoleBuat(BaseModel):
 class GrantKategori(BaseModel):
     company_code: str = Field(min_length=1, max_length=32)
     branch_code: str | None = Field(default=None, max_length=32)
+    # kategori_ids = bentuk lama (dianggap izin) untuk kompatibilitas klien.
     kategori_ids: list[int] = Field(default_factory=list, max_length=2000)
+    izin_ids: list[int] | None = Field(default=None, max_length=2000)
+    tolak_ids: list[int] = Field(default_factory=list, max_length=2000)
 
 
 @router.get("/ringkasan")
@@ -187,13 +190,17 @@ async def atur_grant_role(role: str, payload: GrantKategori,
         hasil = await svc.simpan_grant_role(
             pool, role=role, company_code=payload.company_code,
             branch_code=payload.branch_code,
-            kategori_ids=payload.kategori_ids, user_id=user.get("user_id"))
+            kategori_ids=payload.kategori_ids,
+            izin_ids=payload.izin_ids, tolak_ids=payload.tolak_ids,
+            user_id=user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "role-kategori-set",
                      f"{payload.company_code}:{role}:" 
                      f"{payload.branch_code or '*'}", "error", str(e))
         raise _http(e)
     target = (f"{payload.company_code}:{role}:"
-              f"{payload.branch_code or '*'} n={len(payload.kategori_ids)}")
+              f"{payload.branch_code or '*'} "
+              f"izin={len(hasil.get('izin_ids') or [])} "
+              f"tolak={len(hasil.get('tolak_ids') or [])}")
     await _audit(pool, user, "role-kategori-set", target)
     return hasil
