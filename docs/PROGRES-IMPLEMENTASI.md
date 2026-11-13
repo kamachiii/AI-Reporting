@@ -8058,3 +8058,31 @@ dan subjek, contoh `view/cari/keuangan/piutang`.
 - **Batas penting:** impor ulang `backend/data/kategori/pemetaan-otobitz.json`
   mengembalikan pemetaan ke `view/*` lama. Setelah impor ulang, jalankan
   `scripts/pisah_kategori_view.py --terapkan` lagi.
+
+## 3ec. Grant pilot diperluas ke kategori view hasil pemecahan (2026-11-13)
+
+Setelah `view/*` dipecah, ketujuh role pilot diberi kategori layar/laporan yang
+sesuai fungsinya, sehingga hasil pemecahan benar-benar terpakai.
+
+| role | kategori | tabel efektif |
+| --- | --- | --- |
+| direksi | 11 | 100 |
+| admin_head | 6 | 76 |
+| service_manager | 11 | 355 |
+| sales_manager | 9 | 117 |
+| sales_supervisor | 4 | 91 |
+| finance_manager | 22 | 200 |
+| accounting_manager | 7 | 41 |
+
+Bukti yang sebelumnya gagal kini lolos:
+
+- `finance_manager` semula tidak bisa menyentuh `cari_tagihanleasing` karena
+  tabel itu terkunci di `view/cari` (259 tabel). Setelah pemecahan, tabel itu
+  ada di `view/cari/keuangan/piutang` (7 tabel) dan role mendapatkannya; hasil
+  resolusi memuat `cari_tagihanleasing` dan `vw_accountpenghapusanpiutang`.
+- Percobaan pertama "berapa total piutang pelanggan" ditolak
+  (`refusal_reason = outside_permissions`) karena tabel pembayaran/join belum
+  diberikan. Setelah `unit/bayar` ditambahkan, pertanyaan yang sama berlanjut:
+  model meminta penajaman ukuran, lalu "total nilai piutang yang tercatat"
+  menghasilkan 1 baris (3.099.201.880.791 dari 29.264 baris) dan lolos verifier
+  beserta pemeriksaan pendukung.
