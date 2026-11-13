@@ -3,7 +3,7 @@ import {
   AlertTriangle, Check, ChevronRight, ChevronLeft, Database, Layers, X,
   Loader2, TrendingUp, TrendingDown, Lightbulb, Compass, Award,
   Car, Wrench, Package, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown, Copy, Search,
-  SplitSquareVertical, Calendar, MessageSquarePlus, Table2, ShieldCheck, Code2,
+  Calendar, Table2, ShieldCheck, Code2,
   BarChart2, LineChart as LineChartIcon, Table as TableIcon, Info,
 } from 'lucide-react';
 const AnalyticsChart = lazy(() => import('./AnalyticsChart'));
@@ -16,7 +16,7 @@ import { partialAnswerPresentation } from '../../utils/partialPresentation';
 import PartialAnswerNotice from './PartialAnswerNotice';
 import { downloadExcel } from '../../utils/excelDownload';
 import { formatPeriodLabel, periodLabelForRow, periodHeader, isMonthColumn, isYearColumn, periodSortKey } from '../../utils/periodLabels';
-import { hitungSmartInsights, buatRekomendasiPertanyaan, isKolomUang, isPerbandinganTahunan } from '../../utils/smartInsights';
+import { hitungSmartInsights, isKolomUang, isPerbandinganTahunan } from '../../utils/smartInsights';
 import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
 import { barisTransparency } from '../../utils/konteksPresentasi';
 import toast from 'react-hot-toast';
@@ -860,7 +860,6 @@ export default function AssistantAnswerCard({
   answer,
   question,
   branchCode,
-  onAsk,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
   const [chartType, setChartType] = useState(null); // explicit choice; multi-series time defaults to line
@@ -926,51 +925,6 @@ export default function AssistantAnswerCard({
     () => isPerbandinganTahunan(question || answer.question || '', activeColumns, activeRows),
     [question, answer.question, activeColumns, activeRows]
   );
-
-  const smartSaran = useMemo(() => {
-    if (!onAsk || incompleteAnswer) return [];
-    const rawSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
-      ? answer.saran
-      : buatRekomendasiPertanyaan(
-          currentTab.query_context || answer.query_context || question || answer.question || '',
-          activeColumns,
-          activeRows,
-          activeSql,
-          { columnMetadata: currentTab.column_metadata || answer.column_metadata,
-            resultScope: (currentTab.result_metadata || answer.result_metadata)?.scope,
-            resultScopes: (currentTab.result_metadata || answer.result_metadata)?.scopes }
-        );
-    const curQ = (question || answer.question || '').toLowerCase().trim();
-    const seen = new Set();
-    const result = [];
-    for (const s of rawSaran || []) {
-      if (!s || typeof s !== 'string') continue;
-      const sClean = s.trim();
-      const sLower = sClean.toLowerCase();
-      if (!sLower || sLower === curQ || sLower.includes(curQ) || curQ.includes(sLower)) continue;
-      if (seen.has(sLower)) continue;
-      seen.add(sLower);
-      result.push(sClean);
-      if (result.length >= 3) break;
-    }
-    return result;
-  }, [onAsk, incompleteAnswer, answer.saran, answer.query_context, currentTab.query_context, currentTab.column_metadata,
-    currentTab.result_metadata, answer.column_metadata, answer.result_metadata, question, answer.question, activeColumns, activeRows, activeSql]);
-
-  const breakdownSaran = useMemo(() => {
-    if (!onAsk) return [];
-    if (!answer.is_comparison && !smartSaran.some((s) => s.toLowerCase().includes('terpisah'))) {
-      return [];
-    }
-    return smartSaran.filter((s) => s.toLowerCase().includes('terpisah') || s.toLowerCase().includes('detail') || s.toLowerCase().includes('rincian'));
-  }, [answer.is_comparison, smartSaran, onAsk]);
-
-  const regularSaran = useMemo(() => {
-    if (breakdownSaran.length > 0) {
-      return smartSaran.filter((s) => !breakdownSaran.includes(s));
-    }
-    return smartSaran;
-  }, [smartSaran, breakdownSaran]);
 
   const grafikConfig = useMemo(
     () => (incompleteAnswer || isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
@@ -1195,7 +1149,6 @@ export default function AssistantAnswerCard({
 
   if (isConversational) {
     const isResultExplanation = answer?.intent === 'result_explanation';
-    const isGuide = answer?.metode === 'conversational_guide' || isDummySqlResponse;
     const isVerification = answer?.source === 'audit_verification' || answer?.metode === 'meta_verification';
     let rawText = answer.ringkasan || '';
     const dummyMatch = rawText.match(/Ditemukan \d+ baris hasil \(pesan:\s*(.*?)\)\.?$/i);
@@ -1210,16 +1163,6 @@ export default function AssistantAnswerCard({
     // Bersihkan karakter emoji
     rawText = rawText.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim();
     const textContent = bersihkanRingkasan(rawText);
-
-    // Explanations retain the referenced result's domain/period. General chat
-    // can suggest exploration without inventing a year.
-    const conversationalSaran = (Array.isArray(answer.saran) && answer.saran.length > 0)
-      ? answer.saran
-      : buatRekomendasiPertanyaan(answer.query_context || question || answer.question || '',
-          activeColumns, activeRows, activeSql,
-          { columnMetadata: currentTab.column_metadata || answer.column_metadata,
-            resultScope: (currentTab.result_metadata || answer.result_metadata)?.scope,
-            resultScopes: (currentTab.result_metadata || answer.result_metadata)?.scopes });
 
     return (
       <div className="space-y-3.5 py-1">
@@ -1257,28 +1200,6 @@ export default function AssistantAnswerCard({
           </div>
         )}
 
-        {/* Suggestion Chips */}
-        {conversationalSaran.length > 0 && onAsk && (
-          <div className="pt-3 border-t border-hairline space-y-2">
-            <p className="text-[11px] text-muted flex items-center gap-1.5 font-medium">
-              <Compass size={12} className="text-primary" />
-              <span>{isGuide ? 'Rekomendasi pertanyaan siap klik:' : 'Pertanyaan eksplorasi lanjutan:'}</span>
-            </p>
-            <div className="flex items-center gap-2 flex-wrap">
-              {conversationalSaran.map((s, idx) => (
-                <button
-                  key={`${s}-${idx}`}
-                  type="button"
-                  onClick={() => onAsk(s)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-medium border border-hairline rounded-md bg-white/60 hover:bg-surface-soft hover:border-primary/40 hover:text-ink text-body transition-colors cursor-pointer text-left group"
-                >
-                  <MessageSquarePlus size={12} className="text-primary shrink-0" />
-                  <span>{s}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -1790,54 +1711,6 @@ export default function AssistantAnswerCard({
 
       </div>
 
-      {/* Tawaran Proaktif Rincian Terpisah (Gaya 1 -> Gaya 2) - 100% Icon Lucide, Zero Emoji */}
-      {breakdownSaran.length > 0 && onAsk && (
-        <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 sm:p-3.5 space-y-2.5 animate-fadeIn">
-          <div className="flex items-center gap-2 text-xs font-medium text-primary">
-            <SplitSquareVertical size={14} className="text-primary shrink-0" />
-            <span>Ingin melihat data transaksi masing-masing periode secara terpisah?</span>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {breakdownSaran.map((s, idx) => (
-              <button
-                key={`${s}-${idx}`}
-                type="button"
-                onClick={() => onAsk(s)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-primary/30 rounded-md bg-canvas text-ink hover:bg-primary/10 hover:border-primary text-left transition-all cursor-pointer shadow-2xs group"
-              >
-                {s.toLowerCase().includes('terpisah') ? (
-                  <SplitSquareVertical size={12} className="text-primary group-hover:scale-105 transition-transform shrink-0" />
-                ) : (
-                  <MessageSquarePlus size={12} className="text-primary shrink-0" />
-                )}
-                <span>{s}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Saran pertanyaan lanjutan kontekstual reguler (Zero Emoji) */}
-      {regularSaran.length > 0 && (
-        <div className="space-y-1.5 pt-1">
-          <p className="text-[11px] text-muted flex items-center gap-1.5 font-medium">
-            <Compass size={12} className="text-primary" />
-            <span>Rekomendasi eksplorasi data selanjutnya:</span>
-          </p>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {regularSaran.map((s, idx) => (
-              <button
-                key={`${s}-${idx}`}
-                type="button"
-                onClick={() => onAsk(s)}
-                className="px-2.5 py-1 text-xs border border-hairline rounded-md bg-canvas text-body hover:bg-surface-soft hover:border-primary/40 hover:text-ink transition-colors cursor-pointer text-left shadow-2xs"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </>
   );
 }
