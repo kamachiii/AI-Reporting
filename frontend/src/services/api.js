@@ -512,7 +512,10 @@ export const api = {
   getKategoriObjek: async (id, params, signal) => (await apiClient.get(`/admin/kategori/sumber/${id}/objek`, { params, signal })).data,
   petakanObjek: async (id, payload) => (await apiClient.post(`/admin/kategori/sumber/${id}/pemetaan`, payload)).data,
   lepasPemetaan: async (id, payload) => (await apiClient.delete(`/admin/kategori/sumber/${id}/pemetaan`, { data: payload })).data,
-  getPratinjauAktivasi: async (id, signal) => (await apiClient.get(`/admin/kategori/sumber/${id}/pratinjau-aktivasi`, { signal })).data,
+  getPratinjauAktivasi: async (id, branchCode, signal) => (await apiClient.get(
+    `/admin/kategori/sumber/${id}/pratinjau-aktivasi`,
+    { params: branchCode ? { branch_code: branchCode } : undefined, signal },
+  )).data,
   setModeSumber: async (id, mode) => (await apiClient.put(`/admin/kategori/sumber/${id}/mode`, { mode })).data,
   getPlatformAdmins: async (signal) => (await apiClient.get('/admin/platform-admins', { signal })).data,
   angkatPlatformAdmin: async (userId) => (await apiClient.post('/admin/platform-admins', { user_id: userId })).data,

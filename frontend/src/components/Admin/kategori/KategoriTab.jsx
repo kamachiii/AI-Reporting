@@ -100,6 +100,8 @@ export default function KategoriTab() {
   const [baru, setBaru] = useState({ nama: '', kode: '', parent: '' });
   const [ubah, setUbah] = useState(null);
   const [pratinjau, setPratinjau] = useState(null);
+  // Pratinjau per cabang: cabang yang mencabut kategori punya angka berbeda.
+  const [cabangPratinjau, setCabangPratinjau] = useState('');
   const [sumberAktivasi, setSumberAktivasi] = useState(null);
   // Aktivasi fail-closed: dua langkah (pratinjau -> centang pernyataan).
   const [setujuAktivasi, setSetujuAktivasi] = useState(false);
@@ -350,16 +352,30 @@ export default function KategoriTab() {
     }
   };
 
-  const mintaAktivasi = async (item) => {
+  const mintaAktivasi = async (item, cabang = '') => {
     setSibuk(true);
     setSumberAktivasi(item);
     setBukaSemuaPratinjau(false);
     try {
       setSetujuAktivasi(false);
-      setPratinjau(await api.getPratinjauAktivasi(item.id));
+      setCabangPratinjau(cabang);
+      setPratinjau(await api.getPratinjauAktivasi(item.id, cabang));
     } catch (error) {
       notify.error(pesanGalat(error, 'Pratinjau aktivasi gagal dimuat.'));
       setSumberAktivasi(null);
+    } finally {
+      setSibuk(false);
+    }
+  };
+
+  const gantiCabangPratinjau = async (kode) => {
+    if (!sumberAktivasi) return;
+    setSibuk(true);
+    try {
+      setCabangPratinjau(kode);
+      setPratinjau(await api.getPratinjauAktivasi(sumberAktivasi.id, kode));
+    } catch (error) {
+      notify.error(pesanGalat(error, 'Pratinjau cabang gagal dimuat.'));
     } finally {
       setSibuk(false);
     }
@@ -382,10 +398,15 @@ export default function KategoriTab() {
   };
 
   const unduhPratinjau = () => {
-    const baris = [['role', 'pengguna', 'izin_lama', 'izin_kategori', 'ditutup', 'contoh_ditutup']];
+    const baris = [['role', 'cabang', 'pengguna', 'izin_lama', 'izin_kategori', 'ditutup', 'contoh_ditutup']];
+    const cabangAktif = cabangPratinjau || 'semua';
     for (const item of pratinjau?.items || []) {
-      baris.push([item.role, item.pengguna, item.lama_jumlah, item.kategori_jumlah,
-        item.ditutup_total, (item.ditutup || []).join(' ')]);
+      baris.push([item.role, cabangAktif, item.pengguna, item.lama_jumlah,
+        item.kategori_jumlah, item.ditutup_total, (item.ditutup || []).join(' ')]);
+      for (const c of item.per_cabang || []) {
+        baris.push([item.role, c.branch_code, item.pengguna, item.lama_jumlah,
+          c.kategori_jumlah, c.ditutup_total, (c.ditutup || []).join(' ')]);
+      }
     }
     const csv = baris.map((row) => row.map((sel) => `"${String(sel ?? '').replaceAll('"', '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -532,8 +553,26 @@ export default function KategoriTab() {
             <div>
               <h3 className="text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
               <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Tanpa pemberian kategori, role kehilangan akses data (fail-closed).</p>
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                Cabang
+                <select
+                  value={cabangPratinjau}
+                  onChange={(event) => gantiCabangPratinjau(event.target.value)}
+                  disabled={sibuk}
+                  className="rounded-md border border-hairline bg-white px-2 py-1 text-xs text-ink"
+                  aria-label="Cabang untuk pratinjau"
+                >
+                  <option value="">Semua cabang (tingkat perusahaan)</option>
+                  {(pratinjau.cabang || []).map((c) => (
+                    <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
+                  ))}
+                </select>
+                {cabangPratinjau && (
+                  <span className="text-[11px] text-warning">Angka di bawah hanya untuk cabang ini.</span>
+                )}
+              </label>
             </div>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -575,6 +614,32 @@ export default function KategoriTab() {
             </table>
           </div>
 
+          {!cabangPratinjau && (pratinjau.items || []).some((i) => (i.per_cabang || []).length > 0) && (
+            <div className="mt-3 rounded-md border border-hairline bg-white">
+              <p className="border-b border-hairline px-3 py-2 text-xs font-semibold text-ink">
+                Cabang yang mencabut kategori (deny menang atas hak perusahaan)
+              </p>
+              <table className="w-full text-xs">
+                <thead className="bg-surface-soft text-left text-muted">
+                  <tr><th className="px-3 py-1.5">Role</th><th className="px-3 py-1.5">Cabang</th><th className="px-3 py-1.5 text-right">Izin kategori</th><th className="px-3 py-1.5 text-right">Ditutup</th></tr>
+                </thead>
+                <tbody>
+                  {(pratinjau.items || []).flatMap((row) => (row.per_cabang || []).map((c) => (
+                    <tr key={`${row.role}-${c.branch_code}`} className="border-t border-hairline">
+                      <td className="px-3 py-1.5 font-mono">{row.role}</td>
+                      <td className="px-3 py-1.5">{c.branch_code} · {c.branch_name || '-'}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{formatAngka(c.kategori_jumlah)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-warning">{formatAngka(c.ditutup_total)}</td>
+                    </tr>
+                  )))}
+                </tbody>
+              </table>
+              {(pratinjau.items || []).some((i) => i.per_cabang_lebih) && (
+                <p className="px-3 py-2 text-[11px] text-muted">Sebagian cabang tidak ditampilkan karena melebihi batas 30 baris per role.</p>
+              )}
+            </div>
+          )}
+
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <button type="button" onClick={() => setBukaSemuaPratinjau((v) => !v)} className="rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-white">
               {bukaSemuaPratinjau ? 'Sembunyikan' : 'Lihat'} daftar objek yang ditutup
@@ -615,7 +680,7 @@ export default function KategoriTab() {
             <span className="mr-auto text-[11px] text-muted">
               {setujuAktivasi ? 'Langkah 2 dari 2 siap.' : 'Langkah 1 dari 2: baca pratinjau, lalu centang pernyataan.'}
             </span>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-white">Batal</button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-white">Batal</button>
             <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-soft disabled:text-muted">Aktifkan sekarang</button>
           </div>
         </section>
