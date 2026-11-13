@@ -81,7 +81,7 @@ async def _konteks_tenant(branch_code: str, user: dict):
         RolePermissionUnavailable, catat_gagal_scope_role)
     from app.routers.chat import _user_for_branch
     from app.services.vanna_engine import _sc_berperan
-    scoped_user = _user_for_branch(user, branch_code)
+    scoped_user = await _user_for_branch(user, branch_code)
     try:
         schema, _, _, schema_penuh, _ = await _sc_berperan(
             core_pool, tenant, scoped_user)

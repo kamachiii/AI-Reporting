@@ -173,7 +173,29 @@ def _galat_verifier_422(exc: SqlGuardError, user=None) -> HTTPException:
 from app.services.export_snapshot import SQL_DISEMBUNYIKAN
 
 
-def _user_for_branch(user: dict, branch_code: str) -> dict:
+async def catat_penolakan_chat(user: dict, branch_code: str, alasan: str, kode: str) -> None:
+    """Catat percobaan akses yang ditolak agar bisa ditinjau admin.
+
+    Penolakan sebelumnya tidak meninggalkan jejak sama sekali: tidak ada baris
+    audit, tidak ada insiden, jadi admin tidak punya bahan untuk memperbaiki.
+    Penulisan bersifat best-effort — kegagalan mencatat tidak boleh mengubah
+    respons 403 yang diterima pengguna.
+    """
+    try:
+        from app.services.chat_pipeline import tulis_audit
+        pool = await get_core_pool()
+        await tulis_audit(
+            pool, user_id=(user or {}).get("user_id"), branch_code=branch_code or "",
+            prompt_text=f"[chat-akses-ditolak] {kode}",
+            ai_json_filter={"category": "role_scope_configuration", "reason_code": kode,
+                            "role": (user or {}).get("role"), "mode": "guard"},
+            generated_sql=None, execution_time_ms=None,
+            status="error", error_message=alasan)
+    except Exception:
+        logger.warning("Gagal mencatat penolakan akses chat (%s)", kode, exc_info=True)
+
+
+async def _user_for_branch(user: dict, branch_code: str) -> dict:
     """Role untuk cabang yang dipilih.
 
     Akun yang belum punya penugasan perusahaan (`branch_roles` kosong) tetap
@@ -185,6 +207,10 @@ def _user_for_branch(user: dict, branch_code: str) -> dict:
         return user
     role = branch_roles.get(branch_code)
     if not role:
+        await catat_penolakan_chat(
+            user, branch_code,
+            "Role akun belum ditetapkan untuk perusahaan cabang ini.",
+            "branch_role_missing")
         raise HTTPException(status_code=403, detail="Role akun belum ditetapkan untuk perusahaan cabang ini.")
     return {**user, "role": role}
 
@@ -344,6 +370,7 @@ async def _chat_query_impl(payload: ChatQueryRequest,
 
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
+        await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
@@ -458,8 +485,9 @@ async def chat_runtime_config(user: dict = Depends(require_user_role)):
 @router.post('/query')
 async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user_role),request: Request = None):
     if payload.branch_code not in (user.get('allowed_branches') or []):
+        await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
         raise HTTPException(403,detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
-    request_user = _user_for_branch(user, payload.branch_code)
+    request_user = await _user_for_branch(user, payload.branch_code)
     core_pool=await get_core_pool()
     try:
         await check_ai_entitlement(core_pool, payload.branch_code)
@@ -633,6 +661,7 @@ async def _chat_explain_impl(payload: ChatExplainRequest,
     cek_rate_limit(user["user_id"])
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
+        await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
@@ -663,13 +692,14 @@ async def _chat_explain_impl(payload: ChatExplainRequest,
 @router.post('/explain')
 async def chat_explain(payload: ChatExplainRequest, user: dict = Depends(require_user_role)):
     if payload.branch_code not in (user.get('allowed_branches') or []):
+        await catat_penolakan_chat(user, payload.branch_code, 'Cabang bukan penugasan Anda.', "branch_not_assigned")
         raise HTTPException(403, 'Cabang bukan penugasan Anda.')
     pool = await get_core_pool()
     try:
         await check_ai_entitlement(pool, payload.branch_code)
     except AIEntitlementError as error:
         return _failure_response(error, 403, str(error), user)
-    request_user = _user_for_branch(user, payload.branch_code)
+    request_user = await _user_for_branch(user, payload.branch_code)
     return await _with_chat_budget(_chat_explain_impl(payload,request_user),pool,payload,request_user)
 
 
@@ -684,7 +714,7 @@ async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
     from app.services.vanna_engine import _sc_berperan
 
     tenant = await resolve_tenant(core_pool, branch_code)
-    user = _user_for_branch(user, branch_code)
+    user = await _user_for_branch(user, branch_code)
     sc, kb_forbidden, _, _, _ = await _sc_berperan(core_pool, tenant, user)
     pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
     return pool_tenant, sc, kb_forbidden
@@ -801,6 +831,7 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
     cek_rate_limit(user["user_id"])
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
+        await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
@@ -876,10 +907,11 @@ async def chat_query_stream(payload: ChatQueryRequest,
 
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
+        await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
         raise HTTPException(
             status_code=403,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
-    user = _user_for_branch(user, payload.branch_code)
+    user = await _user_for_branch(user, payload.branch_code)
 
     core_pool = await get_core_pool()
     try:
