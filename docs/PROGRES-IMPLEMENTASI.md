@@ -8035,3 +8035,26 @@ Hasil pengamatan:
 
 Aktivasi ini hanya untuk tenant uji. Mengembalikan ke perilaku lama:
 `PUT /admin/kategori/sumber/17/mode` dengan `{"mode":"lama"}`.
+
+## 3eb. Pemecahan kategori view/* dan batas re-impor (2026-11-13)
+
+`view/cari` (259 tabel) dan `view/layar` (671) terlalu gemuk: satu layar yang
+dibutuhkan role ikut membawa ratusan tabel. Kategori view dipecah per domain
+dan subjek, contoh `view/cari/keuangan/piutang`.
+
+- Klasifikasi deterministik di `app/services/kategori_view_domain.py`: awalan
+  nama modul ERP (`srv*`, `untt*`, `acct*`, `stk*`, `sys*`), lalu kata kunci,
+  lalu subjek (`piutang`, `hutang`, `pajak`, `jurnal`, `pembayaran`, `kas-bank`,
+  `wo`, `part`, `bahan`, `booking`, ...). Sisanya masuk `umum`/`lain`.
+- `backend/scripts/pisah_kategori_view.py` membuat kategori baru dan memindahkan
+  objek; bawaan simulasi, `--terapkan` menulis, `--kembalikan` memulihkan dari
+  tabel cadangan `kategori_objek_bak_036`.
+- Hasil di sumber 17: 1.552 objek view dipindah ke 74 daun baru (92 kategori
+  baru, total 157 kategori). Jumlah objek per sumber tidak berubah
+  (3.643 / 2.091 / 1.646) dan `belum_dipetakan` tetap 0.
+- Izin yang sudah ada tidak berubah: ketujuh role pilot tetap 63/47/197/56/52/46/24
+  tabel dengan kolom tertutup yang sama. Item konteks AI bertambah karena kategori
+  baru menjadi topik tambahan.
+- **Batas penting:** impor ulang `backend/data/kategori/pemetaan-otobitz.json`
+  mengembalikan pemetaan ke `view/*` lama. Setelah impor ulang, jalankan
+  `scripts/pisah_kategori_view.py --terapkan` lagi.
