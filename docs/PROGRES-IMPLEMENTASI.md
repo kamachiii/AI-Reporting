@@ -7946,3 +7946,31 @@ tidak sama dengan routing runtime.
 - Nama kategori kini teks biasa: migrasi **034** membersihkan 11 nama sub-kategori kolom, `buat_kategori` membuang emoji, dan toast peringatan memakai ikon `lucide-react`.
 - Panel admin: filter objek per kategori (termasuk sub-kategori) dengan chip + hapus filter, pilihan pemetaan bertahan lintas halaman, tombol "pilih semua hasil filter", banner urungkan, tri-state role perusahaan, konfirmasi simpan berisi diff, dan aksi delegasi dibatasi admin utama. Daftar pengguna/perusahaan boleh dibaca admin platform agar panel delegasi bisa dipakai.
 - Batas: `role_kategori` masih kosong dan semua sumber masih mode `lama`; bantuan kategori tetap aktif karena hanya berupa konteks, sedangkan penegakan izin kategori baru berlaku setelah aktivasi per sumber.
+
+## 3dy. Keputusan model izin: cabut per cabang dan aktivasi dua langkah (2026-11-13)
+
+Keputusan pemilik atas tiga pertanyaan mockup: induk kategori memakai **tri-state**
+(sudah berlaku), hak cabang **boleh mencabut**, aktivasi memakai **dua langkah**;
+dialog konfirmasi simpan dipertahankan.
+
+- Migrasi **035**: `role_kategori.efek` (`izin`/`tolak`, bawaan `izin`) dan indeks unik
+  per `(role, company, cabang, kategori, efek)`. Baris lama otomatis dianggap izin.
+- `muat_grant_role` mengembalikan `{semua_cabang: {izin, tolak}, per_cabang: {cabang: {izin, tolak}}}`;
+  `simpan_grant_role` menerima `izin_ids` + `tolak_ids` (`kategori_ids` lama tetap
+  diperlakukan sebagai izin). Pencabutan hanya boleh per cabang; kategori yang sama
+  tidak boleh sekaligus izin dan tolak.
+- Resolver `ambil_izin_kategori`: baris cabang menimpa baris perusahaan per kategori,
+  lalu subtree kategori yang dicabut ditutup; **pencabutan selalu menang** (fail-closed).
+  Hasil membawa jejak `kategori_izin`/`kategori_tolak`.
+- Bukti pada data nyata (transaksi di-rollback): role `service_manager` diberi `service`
+  untuk semua cabang lalu `service/wo` dicabut di TST_01. TST_01 = 369 tabel,
+  `srvt_wo`/`srvt_wodetail` tertutup; TST_02 = 383 tabel, keduanya tetap terbuka.
+- UI Role Perusahaan: tombol cabut (ikon `Ban`) muncul hanya saat cabang dipilih, baris
+  yang dicabut ditandai, konfirmasi menampilkan daftar "Dicabut di cabang ini" beserta
+  peringatan bahwa pencabutan menang atas hak perusahaan. Helper `efektifDenganTolak`
+  diuji `node --test` (3 tes baru).
+- UI Kategori Akses: pratinjau aktivasi kini dua langkah — pernyataan "Saya paham …"
+  harus dicentang sebelum tombol "Aktifkan sekarang" aktif; status langkah terlihat dan
+  centang direset setiap pratinjau dibuka/ditutup.
+- Batas: `role_kategori` masih kosong di database kerja dan semua sumber masih mode
+  `lama`; keputusan ini baru mengubah cara grant disimpan dan dievaluasi.
