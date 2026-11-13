@@ -1,0 +1,109 @@
+// Helper murni untuk panel kategori/role. Dipakai KategoriTab & RolePerusahaanTab.
+// Semua fungsi tidak menyentuh React/DOM supaya bisa diuji dengan node --test.
+
+export function ratakanPohon(nodes, depth = 0) {
+  return (nodes || []).flatMap((node) => [
+    { ...node, depth },
+    ...ratakanPohon(node.children || [], depth + 1),
+  ]);
+}
+
+export function samaSet(a, b) {
+  if (a.size !== b.size) return false;
+  for (const item of a) if (!b.has(item)) return false;
+  return true;
+}
+
+export function bedaSet(sekarang, awal) {
+  const tambah = [];
+  const kurang = [];
+  for (const item of sekarang) if (!awal.has(item)) tambah.push(item);
+  for (const item of awal) if (!sekarang.has(item)) kurang.push(item);
+  return { tambah, kurang };
+}
+
+// Mengecilkan pohon ke cabang yang cocok, tetapi induk yang cocok tetap
+// ditampilkan bersama seluruh anaknya (agar konteks tidak hilang).
+export function saringPohon(nodes, kata) {
+  const pola = (kata || '').trim().toLowerCase();
+  if (!pola) return nodes || [];
+  const cocok = (node) => `${node.nama || ''} ${node.kode || ''}`.toLowerCase().includes(pola);
+  const jalan = (daftar) => (daftar || []).flatMap((node) => {
+    const anak = jalan(node.children || []);
+    if (cocok(node)) return [{ ...node, children: node.children || [] }];
+    if (anak.length) return [{ ...node, children: anak }];
+    return [];
+  });
+  return jalan(nodes || []);
+}
+
+// Backend menggabungkan (union) kategori yang dicentang dengan SELURUH
+// turunannya. Fungsi ini meniru efek itu untuk ditampilkan di UI.
+export function kategoriEfektif(nodes, tercentang) {
+  const hasil = new Set();
+  const jalan = (node) => {
+    if (tercentang.has(node.id)) {
+      const tambah = (n) => { hasil.add(n.id); (n.children || []).forEach(tambah); };
+      tambah(node);
+      return;
+    }
+    (node.children || []).forEach(jalan);
+  };
+  (nodes || []).forEach(jalan);
+  return hasil;
+}
+
+// Gabungan dua scope (semua cabang + cabang terpilih), seperti aturan backend.
+export function gabungScope(semuaCabang, khususCabang) {
+  const hasil = new Set(semuaCabang || []);
+  for (const id of khususCabang || []) hasil.add(id);
+  return hasil;
+}
+
+export function diffKategori(pohon, awal, sekarang) {
+  const peta = new Map(ratakanPohon(pohon).map((node) => [node.id, node]));
+  const { tambah, kurang } = bedaSet(sekarang, awal);
+  const nama = (id) => peta.get(id)?.nama || `#${id}`;
+  return {
+    tambah: tambah.map((id) => ({ id, nama: nama(id) })),
+    kurang: kurang.map((id) => ({ id, nama: nama(id) })),
+  };
+}
+
+// Tiruan `usulkan_kode` backend: "Keuangan Baru!" -> "kustom/keuangan-baru".
+export function usulkanKode(nama, prefiks = 'kustom') {
+  const dasar = (nama || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9/_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60) || 'kategori-baru';
+  return `${prefiks}/${dasar}`;
+}
+
+// Id subtree (diri sendiri + turunan) — dipakai untuk tri-state dan simpan.
+export function idSubtree(node) {
+  const hasil = [node.id];
+  for (const anak of node.children || []) hasil.push(...idSubtree(anak));
+  return hasil;
+}
+
+// Set paling ringkas yang perlu dikirim ke backend: kategori paling atas yang
+// dicentang PENUH. Induk yang hanya sebagian dicentang tidak dikirim, supaya
+// anak yang sengaja dilepas tidak diberikan kembali lewat warisan.
+export function idUntukSimpan(nodes, dipilih) {
+  const hasil = [];
+  const jalan = (node) => {
+    if (idSubtree(node).every((id) => dipilih.has(id))) {
+      hasil.push(node.id);
+      return;
+    }
+    (node.children || []).forEach(jalan);
+  };
+  (nodes || []).forEach(jalan);
+  return hasil.sort((a, b) => a - b);
+}
+
+export function formatAngka(nilai) {
+  return new Intl.NumberFormat('id-ID').format(Number(nilai) || 0);
+}

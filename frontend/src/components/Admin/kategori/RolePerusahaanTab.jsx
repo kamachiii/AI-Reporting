@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Loader2, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle, Building2, ChevronDown, ChevronRight, Loader2, Plus,
+  RefreshCw, Save, ShieldCheck,
+} from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
+import {
+  diffKategori, formatAngka, gabungScope, idUntukSimpan, kategoriEfektif,
+  ratakanPohon, samaSet,
+} from '../../../utils/kategoriIzin';
 import ResourceError from '../common/ResourceError';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
-
-function ratakan(nodes, depth = 0) {
-  return nodes.flatMap((node) => [
-    { ...node, depth },
-    ...ratakan(node.children || [], depth + 1),
-  ]);
-}
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -27,14 +27,54 @@ export default function RolePerusahaanTab() {
   const [cabang, setCabang] = useState([]);
   const [branch, setBranch] = useState('');
   const [grant, setGrant] = useState(null);
-  const [checked, setChecked] = useState(() => new Set());
+  const [dipilih, setDipilih] = useState(() => new Set());
+  const [awal, setAwal] = useState(() => new Set());
   const [memuat, setMemuat] = useState(true);
+  const [memuatGrant, setMemuatGrant] = useState(false);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState('');
+  const [galatGrant, setGalatGrant] = useState('');
+  const [konfirmasi, setKonfirmasi] = useState(null);
+  const [lipat, setLipat] = useState(() => new Set());
   const [form, setForm] = useState({ role: '', label: '', description: '' });
 
-  const datarKategori = useMemo(() => ratakan(kategori), [kategori]);
+  const datarKategori = useMemo(() => ratakanPohon(kategori), [kategori]);
   const roleAktif = roles.find((item) => item.role === role) || null;
+  const kotor = !samaSet(dipilih, awal);
+
+  // Peta id -> seluruh id subtree (diri sendiri + turunan) untuk tri-state.
+  const petaTurunan = useMemo(() => {
+    const peta = new Map();
+    const jalan = (node) => {
+      const ids = [node.id];
+      for (const anak of node.children || []) ids.push(...jalan(anak));
+      peta.set(node.id, ids);
+      return ids;
+    };
+    (kategori || []).forEach(jalan);
+    return peta;
+  }, [kategori]);
+
+  const jumlahTurunan = useCallback((node) => (
+    ((petaTurunan.get(node.id) || []).length - 1)
+  ), [petaTurunan]);
+
+  const statusNode = useCallback((node) => {
+    const ids = petaTurunan.get(node.id) || [node.id];
+    const terpilih = ids.filter((id) => dipilih.has(id)).length;
+    if (terpilih === ids.length) return 'penuh';
+    return terpilih > 0 ? 'sebagian' : 'kosong';
+  }, [dipilih, petaTurunan]);
+
+  const efektif = useMemo(() => kategoriEfektif(kategori, dipilih), [kategori, dipilih]);
+  const simpanIds = useMemo(() => idUntukSimpan(kategori, dipilih), [kategori, dipilih]);
+
+  // Efek gabungan untuk cabang terpilih: hak cabang DITAMBAHKAN di atas hak semua cabang.
+  const efektifCabang = useMemo(() => {
+    if (!branch) return efektif;
+    const khusus = new Set([...(grant?.per_cabang?.[branch] || [])]);
+    return gabungScope(efektif, kategoriEfektif(kategori, khusus));
+  }, [branch, efektif, grant, kategori]);
 
   const muatPerusahaan = useCallback(async () => {
     const data = await api.getPerusahaanRingkasan();
@@ -65,7 +105,15 @@ export default function RolePerusahaanTab() {
 
   const muatGrant = useCallback(async (kode, namaRole) => {
     if (!kode || !namaRole) return;
-    setGrant(await api.getRoleKategori(namaRole, kode));
+    setMemuatGrant(true);
+    setGalatGrant('');
+    try {
+      setGrant(await api.getRoleKategori(namaRole, kode));
+    } catch (error) {
+      setGalatGrant(pesanGalat(error, 'Pemberian kategori gagal dimuat.'));
+    } finally {
+      setMemuatGrant(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -86,31 +134,70 @@ export default function RolePerusahaanTab() {
 
   useEffect(() => {
     if (!company) return;
-    setGalat('');
     Promise.all([muatRoles(company), muatCabang(company)]).catch((error) => {
       setGalat(pesanGalat(error, 'Role perusahaan gagal dimuat.'));
     });
   }, [company, muatRoles, muatCabang]);
 
   useEffect(() => {
-    muatGrant(company, role).catch((error) => setGalat(pesanGalat(error, 'Pemberian kategori gagal dimuat.')));
+    muatGrant(company, role);
   }, [company, role, muatGrant]);
 
+  // Muat pilihan dari server lalu kembangkan warisan: menyimpan induk berarti
+  // seluruh turunannya efektif, jadi tampilan harus mencentang turunannya juga.
   useEffect(() => {
+    if (!grant || !kategori.length) return;
     const daftar = branch ? (grant?.per_cabang?.[branch] || []) : (grant?.semua_cabang || []);
-    setChecked(new Set(daftar));
-  }, [grant, branch]);
+    const set = kategoriEfektif(kategori, new Set(daftar));
+    setDipilih(set);
+    setAwal(new Set(set));
+  }, [grant, branch, kategori]);
+
+  const pindahScope = (aksi) => {
+    if (kotor && !window.confirm('Perubahan kategori belum disimpan. Buang perubahan dan pindah?')) return;
+    aksi();
+  };
+
+  const toggleNode = (node) => {
+    const ids = petaTurunan.get(node.id) || [node.id];
+    const penuh = ids.every((id) => dipilih.has(id));
+    setDipilih((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (penuh) next.delete(id); else next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleLipat = (node) => setLipat((prev) => {
+    const next = new Set(prev);
+    if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
+    return next;
+  });
+
+  const mintaSimpan = () => {
+    if (!company || !role || !kotor) return;
+    setKonfirmasi({
+      scope: branch ? `cabang ${branch}` : 'semua cabang',
+      diff: diffKategori(kategori, new Set(idUntukSimpan(kategori, awal)), new Set(simpanIds)),
+      efektifAwal: awal.size,
+      efektifBaru: efektif.size,
+      ids: simpanIds,
+    });
+  };
 
   const simpan = async () => {
-    if (!company || !role) return;
+    if (!konfirmasi) return;
     setSibuk(true);
     try {
       await api.setRoleKategori(role, {
         company_code: company,
         branch_code: branch || null,
-        kategori_ids: [...checked],
+        kategori_ids: konfirmasi.ids,
       });
-      await muatGrant(company, role);
+      setKonfirmasi(null);
+      await Promise.all([muatGrant(company, role), muatRoles(company)]);
       notify.success('Hak kategori role disimpan.');
     } catch (error) {
       notify.error(pesanGalat(error, 'Hak kategori gagal disimpan.'));
@@ -148,16 +235,18 @@ export default function RolePerusahaanTab() {
     return <p className="rounded-lg border border-hairline p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</p>;
   }
 
+  const cabangKhusus = Object.entries(grant?.per_cabang || {});
+
   return (
     <div className="space-y-6">
       <section className="flex flex-wrap items-center gap-3 rounded-lg border border-hairline p-4">
         <Building2 size={16} className="text-muted" aria-hidden="true" />
-        <label className="text-xs text-muted">Perusahaan</label>
-        <select value={company} onChange={(e) => setCompany(e.target.value)} className="rounded-md border border-hairline px-2.5 py-2 text-sm">
+        <label className="text-xs text-muted" htmlFor="pilih-perusahaan">Perusahaan</label>
+        <select id="pilih-perusahaan" value={company} onChange={(e) => pindahScope(() => setCompany(e.target.value))} className="rounded-md border border-hairline px-2.5 py-2 text-sm">
           {perusahaan.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
         </select>
         <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
-        <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); }} disabled={sibuk} className="ml-auto inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
+        <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} disabled={sibuk} className="ml-auto inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
           <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
         </button>
       </section>
@@ -174,7 +263,7 @@ export default function RolePerusahaanTab() {
               const perCabang = Object.keys(grants.per_cabang || {}).length;
               return (
                 <li key={item.role}>
-                  <button type="button" onClick={() => setRole(item.role)} className={`flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-soft ${role === item.role ? 'bg-primary/5' : ''}`}>
+                  <button type="button" onClick={() => pindahScope(() => setRole(item.role))} className={`flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-soft ${role === item.role ? 'bg-primary/5' : ''}`}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-ink">{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
@@ -204,39 +293,165 @@ export default function RolePerusahaanTab() {
           <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
-              <p className="text-xs text-muted">Pilih cabang untuk mengatur hak khusus cabang. Pemberian khusus cabang DITAMBAHKAN di atas pemberian “semua cabang”.</p>
+              <p className="text-xs text-muted">Centang kategori; induk yang dicentang memberi seluruh sub-kategorinya, anak yang dilepas tidak ikut diberikan.</p>
             </div>
-            <select value={branch} onChange={(e) => setBranch(e.target.value)} className="rounded-md border border-hairline px-2.5 py-2 text-xs">
+            <label className="text-xs text-muted" htmlFor="pilih-cabang">Cakupan</label>
+            <select id="pilih-cabang" value={branch} onChange={(e) => pindahScope(() => setBranch(e.target.value))} className="rounded-md border border-hairline px-2.5 py-2 text-xs">
               <option value="">Semua cabang</option>
               {cabang.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
             </select>
           </header>
-          <div className="max-h-80 overflow-y-auto px-4 py-2 [scrollbar-gutter:stable]">
-            {datarKategori.map((node) => (
-              <label key={node.id} className="flex items-center gap-2 py-1 text-sm" style={{ paddingLeft: node.depth * 18 }}>
-                <input
-                  type="checkbox"
-                  checked={checked.has(node.id)}
-                  onChange={(e) => setChecked((prev) => {
-                    const next = new Set(prev);
-                    if (e.target.checked) next.add(node.id); else next.delete(node.id);
-                    return next;
-                  })}
-                />
-                <span className="text-ink">{node.nama}</span>
-                <span className="font-mono text-[11px] text-muted">{node.kode}</span>
-              </label>
-            ))}
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface-soft/60 px-4 py-2 text-[11px] text-muted">
+            <ShieldCheck size={13} />
+            <span>
+              {branch
+                ? `Hak cabang ${branch} DITAMBAHKAN di atas hak semua cabang.`
+                : 'Hak “semua cabang” berlaku di semua cabang.'}
+            </span>
+            {branch && <span className={`${LABEL_BADGE} border-hairline bg-white text-muted`}>efektif di cabang ini {formatAngka(efektifCabang.size)} kategori</span>}
+            {!branch && cabangKhusus.length > 0 && (
+              <span className={`${LABEL_BADGE} border-warning/40 bg-white text-warning`} title="Cabang berikut tetap mendapat tambahan haknya sendiri">
+                {cabangKhusus.length} cabang punya tambahan
+              </span>
+            )}
+          </div>
+
+          {galatGrant && (
+            <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
+              <span>{galatGrant}</span>
+              <button type="button" onClick={() => muatGrant(company, role)} className="rounded border border-error/30 px-2 py-1 hover:bg-white">Coba lagi</button>
+            </div>
+          )}
+
+          <div className={`px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}>
+            {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
+            {datarKategori.map((node) => {
+              const turunan = jumlahTurunan(node);
+              const punyaAnak = (node.children || []).length > 0;
+              const status = statusNode(node);
+              const terbuka = !lipat.has(node.id);
+              return (
+                <div key={node.id}>
+                  <div className="flex items-center gap-2 py-1 text-sm" style={{ paddingLeft: node.depth * 18 }}>
+                    <button
+                      type="button"
+                      onClick={() => toggleLipat(node)}
+                      disabled={!punyaAnak}
+                      aria-label={punyaAnak ? (terbuka ? 'Tutup sub-kategori' : 'Buka sub-kategori') : 'Tanpa sub-kategori'}
+                      aria-expanded={punyaAnak ? terbuka : undefined}
+                      className="flex h-5 w-5 items-center justify-center rounded text-muted disabled:opacity-25 hover:bg-surface-soft"
+                    >
+                      {punyaAnak ? (terbuka ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="h-1 w-1 rounded-full bg-hairline" />}
+                    </button>
+                    <label className="flex min-w-0 flex-1 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={status === 'penuh'}
+                        ref={(el) => { if (el) el.indeterminate = status === 'sebagian'; }}
+                        onChange={() => toggleNode(node)}
+                        aria-label={`${node.nama}${status === 'sebagian' ? ' (sebagian)' : ''}`}
+                      />
+                      <span className={status === 'sebagian' ? 'text-ink/70' : 'text-ink'}>{node.nama}</span>
+                      <span className="font-mono text-[11px] text-muted">{node.kode}</span>
+                      {turunan > 0 && (
+                        <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
+                          {status === 'sebagian' ? `sebagian dari ${turunan + 1}` : `+${formatAngka(turunan)} sub`}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+                  {!terbuka && punyaAnak && (
+                    <p className="pb-1 text-[11px] italic text-muted" style={{ paddingLeft: node.depth * 18 + 44 }}>
+                      {status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
             {datarKategori.length === 0 && <p className="py-6 text-center text-sm text-muted">Katalog kategori masih kosong — hubungi admin sistem.</p>}
           </div>
+
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3">
-            <span className="inline-flex items-center gap-1 text-xs text-muted"><ShieldCheck size={13} /> {checked.size} kategori dipilih · {branch ? `cabang ${branch}` : 'semua cabang'}</span>
-            <button type="button" onClick={simpan} disabled={sibuk || !role} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-              <Save size={13} /> Simpan hak kategori
-            </button>
+            <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <ShieldCheck size={13} />
+              <span>{formatAngka(efektif.size)} kategori efektif · {branch ? `cabang ${branch}` : 'semua cabang'}</span>
+              {kotor && <span className={`${LABEL_BADGE} border-warning/40 bg-warning/5 text-warning`}>belum disimpan</span>}
+            </span>
+            <div className="flex items-center gap-2">
+              {kotor && (
+                <button type="button" onClick={() => setDipilih(new Set(awal))} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batalkan perubahan</button>
+              )}
+              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !role || !kotor ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-white hover:bg-primary/90'}`}>
+                <Save size={13} /> Simpan hak kategori
+              </button>
+            </div>
           </footer>
         </section>
       </div>
+
+      {konfirmasi && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="judul-simpan-hak">
+          <div className="w-full max-w-lg rounded-lg bg-white p-4 shadow-lg">
+            <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
+            <p className="mt-1 text-xs text-muted">
+              Role <span className="font-mono">{role}</span> · {company} · {konfirmasi.scope}.
+              {' '}Menyimpan akan MENGGANTI seluruh hak pada cakupan ini.
+            </p>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              {[
+                ['efektif awal', konfirmasi.efektifAwal, 'text-muted'],
+                ['efektif baru', konfirmasi.efektifBaru, 'text-ink'],
+                ['dikirim', konfirmasi.ids.length, 'text-muted'],
+              ].map(([label, nilai, warna]) => (
+                <div key={label} className="rounded-md border border-hairline px-2 py-2">
+                  <p className={`text-sm font-semibold tabular-nums ${warna}`}>{formatAngka(nilai)}</p>
+                  <p className="text-[11px] text-muted">{label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-md border border-success/30 bg-success/5 p-2">
+                <p className="text-[11px] font-semibold text-success">Ditambah ({konfirmasi.diff.tambah.length})</p>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
+                  {konfirmasi.diff.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {konfirmasi.diff.tambah.length > 8 && <li className="text-muted">…dan {konfirmasi.diff.tambah.length - 8} lainnya</li>}
+                  {!konfirmasi.diff.tambah.length && <li className="text-muted">—</li>}
+                </ul>
+              </div>
+              <div className="rounded-md border border-error/30 bg-error/5 p-2">
+                <p className="text-[11px] font-semibold text-error">Dicabut ({konfirmasi.diff.kurang.length})</p>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
+                  {konfirmasi.diff.kurang.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {konfirmasi.diff.kurang.length > 8 && <li className="text-muted">…dan {konfirmasi.diff.kurang.length - 8} lainnya</li>}
+                  {!konfirmasi.diff.kurang.length && <li className="text-muted">—</li>}
+                </ul>
+              </div>
+            </div>
+
+            {konfirmasi.efektifBaru === 0 && (
+              <p className="mt-2 flex items-start gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                Semua kategori dicabut. Bila sumber sudah memakai mode kategori, role ini kehilangan seluruh akses data.
+              </p>
+            )}
+            {!branch && cabangKhusus.length > 0 && konfirmasi.diff.kurang.length > 0 && (
+              <p className="mt-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning">
+                Pencabutan pada “semua cabang” tidak berlaku di {cabangKhusus.length} cabang yang punya hak khusus — cabang itu tetap mendapat tambahan haknya.
+              </p>
+            )}
+
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setKonfirmasi(null)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+              <button type="button" onClick={simpan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                {sibuk ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

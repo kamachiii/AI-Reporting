@@ -33,6 +33,7 @@ class LoginResponse(BaseModel):
     allowed_branches: list[str]
     branch_roles: dict[str, str] = Field(default_factory=dict)
     # Admin dua tingkat (migrasi 033): dipakai frontend untuk memilih panel.
+    is_root_admin: bool = False
     is_platform_admin: bool = False
     is_company_admin: bool = False
     companies: list[str] = Field(default_factory=list)
@@ -181,6 +182,7 @@ async def login(req: LoginRequest, request: Request):
         role=user["role"],
         allowed_branches=allowed_branches,
         branch_roles=branch_roles,
+        is_root_admin=(user["role"] == "admin"),
         is_platform_admin=is_platform,
         is_company_admin=bool(companies),
         companies=companies,

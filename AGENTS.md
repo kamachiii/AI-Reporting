@@ -153,3 +153,11 @@ dan migrasi hanya dipasang/dijalankan ketika diperlukan oleh perubahan fase.
   ini mengikuti arahan pengguna, bukan diasumsikan sudah mencakup branch Vanna.
 - UI memakai token tema existing, aksesibilitas/fokus jelas dan angka terbaca.
   Panduan .agents/skills adalah pedoman desain; instruksi pengguna didahulukan.
+- Prioritas panduan UI (kontrak 3 lapis, agar tidak duplikat/rebutan):
+  1. Estetika & standar visual repo ini: `.agents/skills/anti-ai-slop-design`
+     dan `.agents/skills/web-design-guidelines` (menang atas aturan generik).
+  2. API platform modern, fallback browser, performa: skill
+     `modern-web-guidance`.
+  3. Aturan generik `antislop` (global): jangan diduplikasi; dipakai hanya
+     untuk hal yang belum tercakup di atas. Jangan menambah lapisan
+     panduan anti-slop baru.

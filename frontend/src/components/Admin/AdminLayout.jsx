@@ -151,7 +151,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'audit': return <AuditLogTab />;
       case 'errors': return <ErrorCenterTab />;
       case 'kategori': return <KategoriTab />;
-      case 'delegasi': return <DelegasiTab />;
+      case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab />;
       default: return <div>Tab tidak dikenal</div>;
     }

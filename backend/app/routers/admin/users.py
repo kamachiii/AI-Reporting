@@ -4,7 +4,9 @@ import asyncpg
 import logging
 
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role, hash_password
+from app.core.security import (
+    require_admin_role, require_platform_admin, hash_password,
+)
 from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
@@ -81,7 +83,7 @@ async def _count_active_admins(pool) -> int:
 # ENDPOINTS
 # ==========================================
 @router.get("")
-async def get_users(user: dict = Depends(require_admin_role)):
+async def get_users(user: dict = Depends(require_platform_admin)):
     """Daftar semua user + cabang yang di-assign."""
     try:
         pool = await get_core_pool()

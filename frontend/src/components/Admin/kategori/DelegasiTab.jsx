@@ -11,7 +11,10 @@ function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
 }
 
-export default function DelegasiTab() {
+export default function DelegasiTab({ user }) {
+  // Pengangkatan/pencabutan admin platform hanya untuk akun admin utama.
+  // Sembunyikan aksinya, jangan biarkan pengguna menekan tombol lalu kena 403.
+  const root = user?.is_root_admin === true || user?.role === 'admin';
   const [platform, setPlatform] = useState([]);
   const [companyAdmins, setCompanyAdmins] = useState([]);
   const [users, setUsers] = useState([]);
@@ -145,7 +148,7 @@ export default function DelegasiTab() {
                   <td className="px-4 py-2 font-mono text-muted">{row.role}</td>
                   <td className="px-4 py-2"><span className={`${LABEL_BADGE} ${row.is_active ? 'border-success/30 text-success' : 'border-error/30 text-error'}`}>{row.is_active ? 'aktif' : 'nonaktif'}</span></td>
                   <td className="px-4 py-2 text-right">
-                    {row.is_active && (
+                    {row.is_active && root && (
                       <button type="button" onClick={() => cabutPlatform(row)} disabled={sibuk} className="inline-flex items-center gap-1 text-muted hover:text-error" aria-label={`Cabut ${row.username}`}>
                         <Trash2 size={13} /> Cabut
                       </button>
@@ -157,17 +160,23 @@ export default function DelegasiTab() {
             </tbody>
           </table>
         </div>
-        <div className="flex flex-wrap items-end gap-2 border-t border-hairline px-4 py-3">
-          <label className="text-xs text-muted">Pengguna
-            <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 block min-w-[200px] rounded-md border border-hairline px-2.5 py-2 text-sm">
-              <option value="">Pilih pengguna…</option>
-              {penggunaAktif.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}
-            </select>
-          </label>
-          <button type="button" onClick={angkatPlatform} disabled={sibuk || !userId} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-            <ShieldPlus size={13} /> Angkat admin platform
-          </button>
-        </div>
+        {root ? (
+          <div className="flex flex-wrap items-end gap-2 border-t border-hairline px-4 py-3">
+            <label className="text-xs text-muted">Pengguna
+              <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 block min-w-[200px] rounded-md border border-hairline px-2.5 py-2 text-sm">
+                <option value="">Pilih pengguna…</option>
+                {penggunaAktif.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={angkatPlatform} disabled={sibuk || !userId} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <ShieldPlus size={13} /> Angkat admin platform
+            </button>
+          </div>
+        ) : (
+          <p className="border-t border-hairline px-4 py-3 text-xs text-muted">
+            Hanya akun admin utama yang bisa mengangkat atau mencabut admin platform. Kamu tetap bisa mengelola admin perusahaan di bawah.
+          </p>
+        )}
       </section>
 
       <section className="rounded-lg border border-hairline">

@@ -5,7 +5,7 @@ import asyncpg
 import logging
 
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role
+from app.core.security import require_admin_role, require_platform_admin
 from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ class BranchStatusUpdate(BaseModel):
 
 
 @router.get("/companies")
-async def get_companies(user: dict = Depends(require_admin_role)):
+async def get_companies(user: dict = Depends(require_platform_admin)):
     try:
         pool = await get_core_pool()
         rows = await pool.fetch("SELECT code, name, address, is_active FROM companies")
