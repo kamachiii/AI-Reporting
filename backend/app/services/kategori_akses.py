@@ -80,7 +80,12 @@ def normalisasi_kode(kode: str) -> str:
 
 
 def _bersihkan_nama(nama: str) -> str:
-    bersih = (nama or "").strip()
+    """Nama kategori = teks biasa, tanpa emoji.
+
+    Emoji dibuang supaya label di panel admin dan konteks AI tetap teks biasa.
+    """
+    bersih = _POLA_EMOJI.sub("", nama or "")
+    bersih = re.sub(r"\s{2,}", " ", bersih).strip()
     if not bersih or len(bersih) > 160:
         raise KategoriTidakValid("Nama kategori wajib diisi (maks 160 huruf).")
     return bersih
@@ -112,6 +117,10 @@ def _normalisasi_objek(objek: dict) -> dict:
 _SQL_POHON = (
     "SELECT id, kode, nama, deskripsi, parent_id, urutan, is_active "
     "FROM kategori ORDER BY urutan, kode")
+
+# Nama kategori adalah teks biasa: emoji dibuang saat simpan.
+_POLA_EMOJI = re.compile(
+    "[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]")
 
 
 async def muat_pohon(pool, *, hanya_aktif: bool = False) -> list[dict]:
@@ -414,7 +423,9 @@ async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
         data = snapshot if isinstance(snapshot, dict) else None
         if data is None:
             if not isinstance(snapshot, (str, bytes, bytearray)):
-                return {"katalog": [], "dipetakan": jumlah, "belum": 0}
+                return {"katalog_tabel": 0, "dipetakan": jumlah, "tabel_dipetakan": 0,
+                        "belum_dipetakan": 0, "belum_dipetakan_contoh": [],
+                        "siap_aktivasi": False, "katalog_tersedia": False}
             try:
                 data = _json.loads(snapshot)
             except (TypeError, ValueError):
@@ -437,6 +448,8 @@ async def ringkasan_sumber(pool, db_connection_id: int) -> dict:
         "tabel_dipetakan": len(dipetakan),
         "belum_dipetakan": len(belum),
         "belum_dipetakan_contoh": belum[:50],
+        "katalog_tersedia": bool(katalog),
+        "siap_aktivasi": bool(katalog) and not belum,
     }
 
 
@@ -475,7 +488,9 @@ async def katalog_objek(pool, *, db_connection_id: int,
 
 
 async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,
-                     kategori_id: int | None = None, tipe: str | None = None,
+                     kategori_id: int | None = None,
+                     kategori_ids: list[int] | None = None,
+                     tipe: str | None = None,
                      limit: int = 200, offset: int = 0) -> dict:
     """Telusuri objek terpetakan pada satu sumber (untuk alat bantu admin)."""
     kondisi = ["ko.db_connection_id = $1"]
@@ -485,7 +500,10 @@ async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,
         kondisi.append(
             f"(lower(ko.objek_tabel) LIKE ${len(nilai)} "
             f"OR lower(coalesce(ko.objek_kolom, '')) LIKE ${len(nilai)})")
-    if kategori_id is not None:
+    if kategori_ids:
+        nilai.append(sorted({int(k) for k in kategori_ids}))
+        kondisi.append(f"ko.kategori_id = ANY(${len(nilai)}::int[])")
+    elif kategori_id is not None:
         nilai.append(kategori_id)
         kondisi.append(f"ko.kategori_id = ${len(nilai)}")
     if tipe:
@@ -653,6 +671,10 @@ async def set_mode_sumber(pool, *, db_connection_id: int, mode: str,
         raise KategoriTidakAda("Sumber database aktif tidak ditemukan.")
     if mode == "kategori":
         ringkas = await ringkasan_sumber(pool, db_connection_id)
+        if not ringkas.get("katalog_tersedia"):
+            raise KategoriBentrok(
+                "Katalog skema sumber belum tersedia. Panen skema dulu agar "
+                "mode kategori tidak mengunci seluruh akses tanpa dasar.")
         if ringkas["belum_dipetakan"] > 0:
             raise KategoriBentrok(
                 f"Masih ada {ringkas['belum_dipetakan']} objek belum dipetakan. "
@@ -814,7 +836,14 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
     from app.services.role_guard import ambil_izin_role, komposisikan_izin
     role_rows = await pool.fetch(
         "SELECT role FROM role_registry WHERE is_active = TRUE ORDER BY role")
+    pengguna_rows = await pool.fetch(
+        "SELECT DISTINCT ucr.role, ucr.user_id FROM user_company_roles ucr "
+        "JOIN users u ON u.id = ucr.user_id AND u.is_active = TRUE")
+    pengguna_per_role: dict[str, set[int]] = {}
+    for row in pengguna_rows:
+        pengguna_per_role.setdefault(row["role"], set()).add(row["user_id"])
     items = []
+    semua_pengguna: set[int] = set()
     for row in role_rows:
         role = row["role"]
         try:
@@ -845,14 +874,134 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
                 continue
             baru_set.update(izin_new["allowed_tables"])
         baru_aktual = {t for t in baru_set if t.lower() in {k.lower() for k in skema_tabel}}
+        ditutup = sorted(lama_set - baru_aktual)
+        dibuka = sorted(baru_aktual - lama_set)
+        pengguna = pengguna_per_role.get(role, set())
+        semua_pengguna |= pengguna
         items.append({
             "role": role,
+            "pengguna": len(pengguna),
             "lama_jumlah": len(lama_set),
             "kategori_jumlah": len(baru_aktual),
-            "baru_dibuka": sorted(baru_aktual - lama_set)[:10],
-            "ditutup": sorted(lama_set - baru_aktual)[:10],
+            "ditutup_total": len(ditutup),
+            "baru_dibuka_total": len(dibuka),
+            "baru_dibuka": dibuka[:50],
+            "baru_dibuka_lebih": max(0, len(dibuka) - 50),
+            "ditutup": ditutup[:200],
+            "ditutup_lebih": max(0, len(ditutup) - 200),
         })
     menyempit = [i for i in items if i["lama_jumlah"] > i["kategori_jumlah"]]
     meluas = [i for i in items if i["lama_jumlah"] < i["kategori_jumlah"]]
     return {"items": items, "ringkas": {
-        "role": len(items), "menyempit": len(menyempit), "meluas": len(meluas)}}
+        "role": len(items), "menyempit": len(menyempit), "meluas": len(meluas),
+        "pengguna": len(semua_pengguna),
+        "ditutup": sum(i["ditutup_total"] for i in items),
+        "dibuka": sum(i["baru_dibuka_total"] for i in items),
+        "objek_skema": len(skema_tabel),
+    }}
+
+
+# Batas nama tabel yang dicantumkan per kategori di konteks AI. Sisanya tetap
+# bisa ditemukan AI lewat tool KB dengan menyebut nama tabel.
+_MAKS_TABEL_PER_KATEGORI_AI = 40
+# Batas kolom per kategori kolom di konteks AI.
+_MAKS_KOLOM_PER_KATEGORI_AI = 40
+
+
+async def item_kategori_untuk_ai(pool, *, db_connection_id: int | None,
+                                 tabel_efektif,
+                                 kolom_efektif: dict | None = None) -> list[dict]:
+    """Item konteks KB runtime: peta 'topik bisnis -> tabel/kolom' kategori.
+
+    Nama tabel fisik (mis. untt_penjualan) tidak menjelaskan isinya. Kategori
+    memberi AI petunjuk letak data per topik, dan kategori kolom memberi arti
+    bisnis kolom (mis. "harga pokok" -> untt_pembelian.hpunit). Hanya objek
+    yang ADA di skema efektif (sudah lolos izin role) yang dicantumkan, jadi
+    daftar ini tidak bisa membocorkan tabel/kolom yang ditutup role.
+
+    `kolom_efektif` = {nama_tabel_lower: set(kolom_lower)}; bila tidak diberi,
+    hanya item tabel yang dibuat.
+
+    Gagal apa pun -> daftar kosong (konteks AI jalan seperti sebelumnya).
+    """
+    if not db_connection_id:
+        return []
+    try:
+        efektif = {str(n).lower(): str(n) for n in tabel_efektif}
+        if not efektif:
+            return []
+        kolom_peta = {str(t).lower(): {str(c).lower() for c in (cols or ())}
+                      for t, cols in (kolom_efektif or {}).items()}
+        pohon = await muat_pohon(pool, hanya_aktif=True)
+        induk = {r["id"]: r for r in pohon}
+        rows = await pool.fetch(
+            "SELECT kategori_id, objek_tipe, objek_tabel, objek_kolom "
+            "FROM kategori_objek WHERE db_connection_id = $1", db_connection_id)
+        per_kategori: dict[int, list[tuple[str, str]]] = {}
+        kolom_kategori: dict[int, list[tuple[str, str]]] = {}
+        for r in rows:
+            kid = r["kategori_id"]
+            if kid not in induk:
+                continue
+            tabel_lower = str(r["objek_tabel"]).lower()
+            if r["objek_tipe"] == "kolom":
+                if not r["objek_kolom"]:
+                    continue
+                fisik_tabel = efektif.get(tabel_lower)
+                if fisik_tabel is None:
+                    continue
+                if str(r["objek_kolom"]).lower() not in kolom_peta.get(tabel_lower, set()):
+                    continue
+                kolom_kategori.setdefault(kid, []).append(
+                    (fisik_tabel, str(r["objek_kolom"])))
+                continue
+            if r["objek_tipe"] not in ("tabel", "view"):
+                continue
+            fisik = efektif.get(tabel_lower)
+            if fisik is None:
+                continue
+            per_kategori.setdefault(kid, []).append((r["objek_tipe"], fisik))
+        hasil: list[dict] = []
+        for kid, daftar in per_kategori.items():
+            node = induk[kid]
+            # Hanya nama node sendiri: nama induk ikut ke semua anak dan
+            # membuat satu kata umum (mis. "servis") memilih semua anak.
+            nama_jalur = node["nama"]
+            unik = sorted(set(daftar), key=lambda x: (x[0] != "tabel", x[1].lower()))
+            tampil = [n for _, n in unik[:_MAKS_TABEL_PER_KATEGORI_AI]]
+            sisa = len(unik) - len(tampil)
+            isi = (f"Topik data '{nama_jalur}' (kode {node['kode']}) berisi "
+                   f"{len(unik)} tabel/view yang boleh dipakai pengguna ini: "
+                   + ", ".join(tampil)
+                   + (f", dan {sisa} lainnya" if sisa > 0 else "")
+                   + ". Daftar ini hanya petunjuk letak data. Ambil kolom dan "
+                   "relasi dari skema tabel lewat tool KB, jangan menebak kolom.")
+            hasil.append({
+                "id": f"kategori:{node['kode']}", "jenis": "glosarium",
+                "judul": f"Topik data: {nama_jalur}", "isi": isi, "tabel": [],
+                # Penanda: satu kata topik sudah cukup memilih item ini
+                # (nama tabel fisik tidak memuat kata bisnis).
+                "kategori_topik": True, "sumber": "katalog_kategori"})
+        for kid, daftar in kolom_kategori.items():
+            node = induk[kid]
+            unik = sorted(set(daftar), key=lambda x: (x[0].lower(), x[1].lower()))
+            tampil = [f"{t}.{k}" for t, k in unik[:_MAKS_KOLOM_PER_KATEGORI_AI]]
+            sisa = len(unik) - len(tampil)
+            isi = (f"Kolom bertopik '{node['nama']}' (kode {node['kode']}): "
+                   + ", ".join(tampil)
+                   + (f", dan {sisa} kolom lain" if sisa > 0 else "")
+                   + ". Pakai kolom di atas bila pertanyaan menyebut topik ini, "
+                   "tetapi tetap verifikasi tipe dan relasinya dari skema tabel "
+                   "lewat tool KB.")
+            hasil.append({
+                "id": f"kategori_kolom:{node['kode']}", "jenis": "glosarium",
+                "judul": f"Kolom bertopik: {node['nama']}", "isi": isi,
+                # Sengaja tanpa acuan tabel: acuan akan menarik item ini ke
+                # setiap pertanyaan yang menyebut salah satu tabel domain,
+                # sehingga semua topik kolom ikut masuk konteks.
+                "tabel": [], "kategori_topik": True,
+                "sumber": "katalog_kategori"})
+        hasil.sort(key=lambda i: i["id"])
+        return hasil
+    except Exception:
+        return []

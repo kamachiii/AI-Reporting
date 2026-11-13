@@ -485,6 +485,17 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
     if re.search(r"\b(?:salesman|wiraniaga)\b", question, re.I):
         domain_tables.add("untm_salesman")
     column_search = search_columns and bool(re.search(r"\b(?:kolom|column|field)\b", question, re.I))
+    # Frekuensi kata pada judul topik kategori: kata yang muncul di banyak
+    # topik terlalu umum untuk memilih topik (mis. "unit").
+    label_kategori: dict[str, set[str]] = {}
+    df_kategori: dict[str, int] = {}
+    for item in items:
+        if not item.get("kategori_topik"):
+            continue
+        judul_tokens = set(re.findall(r"[a-z_0-9]+", str(item.get("judul") or "").casefold()))
+        label_kategori[item["id"]] = judul_tokens
+        for t in judul_tokens:
+            df_kategori[t] = df_kategori.get(t, 0) + 1
     selected = []
     for item in items:
         label = set(re.findall(r"[a-z_0-9]+", (item["judul"] + " " + item["isi"]).casefold()))
@@ -509,6 +520,15 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
             if not column_search or not tokens & column_names:
                 continue
             score = 2
+        if item.get("kategori_topik"):
+            # Judul topik memakai bahasa bisnis, bukan nama tabel fisik. Kata
+            # yang cocok harus spesifik: kata umum seperti "unit" muncul di
+            # banyak topik sehingga tidak boleh menyeret semua topik masuk.
+            cocok = {t for t in tokens if t in label_kategori.get(item["id"], set())
+                     and df_kategori.get(t, 0) <= 2}
+            if cocok:
+                selected.append(item)
+            continue
         if item.get("selalu") or refs & (tokens | domain_tables) or score >= 2:
             selected.append(item)
     required = set().union(*({str(ref).casefold() for ref in (i.get("tabel") or [])} for i in selected)) if selected else set()

@@ -16,6 +16,7 @@ from app.services.kategori_akses import (
     ambil_izin_kategori,
     buat_kategori,
     buat_role_perusahaan,
+    cari_objek,
     gabung_izin_kategori,
     hapus_kategori,
     izin_efektif_sumber,
@@ -434,7 +435,10 @@ async def test_pratinjau_aktivasi_plumbing():
     pool = PoolPeta(fetch_map=[("FROM role_registry WHERE is_active", [])])
     hasil = await pratinjau_aktivasi(pool, db_connection_id=9, skema_tabel={"t1": []})
     assert hasil["items"] == []
-    assert hasil["ringkas"] == {"role": 0, "menyempit": 0, "meluas": 0}
+    ringkas = hasil["ringkas"]
+    assert ringkas["role"] == 0 and ringkas["menyempit"] == 0
+    assert ringkas["meluas"] == 0 and ringkas["pengguna"] == 0
+    assert ringkas["objek_skema"] == 1
 
 
 @pytest.mark.anyio
@@ -518,6 +522,119 @@ async def test_katalog_objek_memisahkan_belum_dan_sudah():
     assert nama == {"untt_baru", "v_laporan"}
     semua = await katalog_objek(pool, db_connection_id=9, tipe="view")
     assert semua["items"][0]["tabel"] == "v_laporan"
+
+
+@pytest.mark.anyio
+async def test_cari_objek_menyaring_beberapa_kategori_sekaligus():
+    pool = PoolPeta(
+        fetch_map=[("FROM kategori_objek ko JOIN kategori k",
+                    [{"objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
+                      "objek_kolom": None, "kategori_id": 3,
+                      "kategori_kode": "unit/jual",
+                      "kategori_nama": "Penjualan"}])],
+        fetchval_map=[("SELECT count(*) FROM kategori_objek", 1)],
+    )
+    hasil = await cari_objek(pool, db_connection_id=9, kategori_ids=[3, 4])
+    assert hasil["total"] == 1
+    sql, args = pool.log[0][1], pool.log[0][2]
+    assert "ko.kategori_id = ANY($2::int[])" in sql
+    assert args[1] == [3, 4]
+
+class _PoolAI:
+    """Pool palsu: baris objek + pohon kategori untuk item_kategori_untuk_ai."""
+    def __init__(self, objek, pohon, gagal=False):
+        self.objek, self.pohon, self.gagal = objek, pohon, gagal
+
+    async def fetch(self, sql, *args):
+        if self.gagal:
+            raise RuntimeError("db mati")
+        if "FROM kategori_objek" in sql:
+            return self.objek
+        return self.pohon
+
+
+_POHON_AI = [
+    {"id": 1, "kode": "service", "nama": "Servis", "deskripsi": "", "parent_id": None, "urutan": 0, "is_active": True},
+    {"id": 2, "kode": "service/wo", "nama": "Work Order (WO)", "deskripsi": "", "parent_id": 1, "urutan": 0, "is_active": True},
+    {"id": 3, "kode": "unit/jual", "nama": "Penjualan Unit", "deskripsi": "", "parent_id": None, "urutan": 0, "is_active": True},
+    {"id": 4, "kode": "kol/margin", "nama": "Margin", "deskripsi": "", "parent_id": None, "urutan": 0, "is_active": True},
+]
+_OBJEK_AI = [
+    {"kategori_id": 2, "objek_tipe": "tabel", "objek_tabel": "SRVT_WO", "objek_kolom": None},
+    {"kategori_id": 3, "objek_tipe": "tabel", "objek_tabel": "untt_penjualan",
+     "objek_kolom": None},
+    {"kategori_id": 4, "objek_tipe": "kolom", "objek_tabel": "untt_penjualan",
+     "objek_kolom": "harga_net"},
+]
+
+
+@pytest.mark.anyio
+async def test_item_kategori_ai_hanya_memuat_tabel_yang_lolos_izin():
+    from app.services.kategori_akses import item_kategori_untuk_ai
+    hasil = await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=17, tabel_efektif=["srvt_wo"])
+    assert [i["id"] for i in hasil] == ["kategori:service/wo"]
+    assert "srvt_wo" in hasil[0]["isi"]
+    assert "untt_penjualan" not in hasil[0]["isi"]
+    assert hasil[0]["judul"] == "Topik data: Work Order (WO)"
+    assert not [i for i in hasil if i["id"].startswith("kategori_kolom:")]
+
+
+@pytest.mark.anyio
+async def test_item_kategori_ai_kosong_bila_tak_ada_tabel_efektif_atau_db_gagal():
+    from app.services.kategori_akses import item_kategori_untuk_ai
+    assert await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=17, tabel_efektif=[]) == []
+    assert await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=None, tabel_efektif=["srvt_wo"]) == []
+    assert await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI, gagal=True), db_connection_id=17,
+        tabel_efektif=["srvt_wo"]) == []
+
+
+@pytest.mark.anyio
+async def test_item_kategori_ai_terpilih_oleh_pertanyaan_yang_relevan():
+    from app.services.kategori_akses import item_kategori_untuk_ai
+    from app.services.vanna_context import retrieve_runtime_items
+    items = await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=17,
+        tabel_efektif=["srvt_wo", "untt_penjualan"])
+    dipilih = {i["id"] for i in retrieve_runtime_items(items, "berapa jumlah work order bulan ini")}
+    assert dipilih == {"kategori:service/wo"}
+
+
+@pytest.mark.anyio
+async def test_item_kategori_ai_memuat_kolom_yang_terlihat_role():
+    from app.services.kategori_akses import item_kategori_untuk_ai
+    hasil = await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=17,
+        tabel_efektif=["srvt_wo", "untt_penjualan"],
+        kolom_efektif={"untt_penjualan": {"harga_net"}})
+    kolom = [i for i in hasil if i["id"] == "kategori_kolom:kol/margin"]
+    assert len(kolom) == 1
+    assert "untt_penjualan.harga_net" in kolom[0]["isi"]
+    # Sengaja tanpa acuan tabel: acuan akan menarik semua topik kolom ke
+    # setiap pertanyaan yang menyebut tabel domain.
+    assert kolom[0]["tabel"] == []
+    # Kolom yang tidak ada di skema efektif tidak boleh ikut.
+    hasil2 = await item_kategori_untuk_ai(
+        _PoolAI(_OBJEK_AI, _POHON_AI), db_connection_id=17,
+        tabel_efektif=["untt_penjualan"], kolom_efektif={"untt_penjualan": {"lain"}})
+    assert not [i for i in hasil2 if i["id"].startswith("kategori_kolom:")]
+
+
+def test_topik_kategori_kata_umum_tidak_menyeret_semua_topik():
+    """Kata yang muncul di banyak judul topik (mis. "unit") bukan pemilih."""
+    from app.services.vanna_context import retrieve_runtime_items
+    items = [{"id": f"kategori:unit/anak{i}", "jenis": "glosarium",
+              "judul": f"Topik data: Anak Unit {i}", "isi": "contoh", "tabel": [],
+              "kategori_topik": True, "sumber": "katalog_kategori"} for i in range(4)]
+    items.append({"id": "kategori:unit/jual", "jenis": "glosarium",
+                  "judul": "Topik data: Penjualan & Faktur", "isi": "contoh",
+                  "tabel": [], "kategori_topik": True, "sumber": "katalog_kategori"})
+    assert [i["id"] for i in retrieve_runtime_items(items, "data unit")] == []
+    assert [i["id"] for i in retrieve_runtime_items(items, "faktur penjualan unit")] == [
+        "kategori:unit/jual"]
 
 
 pytestmark = pytest.mark.contract

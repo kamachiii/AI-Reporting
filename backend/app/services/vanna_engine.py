@@ -7673,6 +7673,17 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                              tab_ids=[t['id'] for t in prior_result['tabs']])
         runtime_kb = runtime_kb_items(schema, merged_kb, full_schema=full_schema,
                                       forbidden=kb_forbidden)
+        # Peta topik bisnis -> tabel/kolom dari katalog kategori (hanya objek
+        # yang lolos izin role). Membantu AI memilih tabel dan kolom;
+        # gagal = tanpa tambahan.
+        from app.services.kategori_akses import item_kategori_untuk_ai
+        _skema_efektif = schema.get('tables') or {}
+        runtime_kb += await item_kategori_untuk_ai(
+            core_pool, db_connection_id=tenant.get('db_connection_id'),
+            tabel_efektif=_skema_efektif.keys(),
+            kolom_efektif={t: {c.get('name') for c in (info.get('columns') or [])
+                               if c.get('name')}
+                           for t, info in _skema_efektif.items()})
         from app.services.chat_deadline import track_request_context
         track_request_context(request_spec)
         rencana_fanout = _fanout_analitik_3s(intent_question)

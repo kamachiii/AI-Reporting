@@ -187,14 +187,29 @@ async def katalog_objek(db_connection_id: int, cari: str | None = None,
 
 @router.get("/sumber/{db_connection_id}/objek")
 async def cari_objek(db_connection_id: int, cari: str | None = None,
-                     kategori_id: int | None = None, tipe: str | None = None,
+                     kategori_id: int | None = None,
+                     kategori_ids: str | None = None,
+                     tipe: str | None = None,
                      limit: int = 200, offset: int = 0,
                      user=Depends(require_platform_admin)):
     pool = await get_core_pool()
+    # Daftar id dikirim sebagai "1,2,3" agar tidak bergantung pada gaya
+    # serialisasi array axios/fetch di sisi klien.
+    ids = None
+    if kategori_ids:
+        try:
+            ids = [int(bagian) for bagian in kategori_ids.split(",") if bagian.strip()]
+        except ValueError:
+            raise HTTPException(status_code=400,
+                                detail="kategori_ids harus berupa daftar angka dipisah koma.")
+        if len(ids) > 500:
+            raise HTTPException(status_code=400,
+                                detail="Maksimal 500 kategori per permintaan.")
     try:
         return await svc.cari_objek(
             pool, db_connection_id=db_connection_id, cari=cari,
-            kategori_id=kategori_id, tipe=tipe, limit=limit, offset=offset)
+            kategori_id=kategori_id, kategori_ids=ids,
+            tipe=tipe, limit=limit, offset=offset)
     except _GALAT as e:
         raise _http(e)
 
