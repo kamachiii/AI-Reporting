@@ -97,7 +97,8 @@ async def katalog_kategori(user=Depends(require_company_admin)):
     ringkas = [{"id": row["id"], "kode": row["kode"], "nama": row["nama"],
                 "deskripsi": row.get("deskripsi", ""),
                 "parent_id": row.get("parent_id"),
-                "urutan": row.get("urutan", 0)} for row in baris]
+                "urutan": row.get("urutan", 0),
+                "lapisan": svc.lapisan_kategori(row["kode"])} for row in baris]
     return {"items": svc.susun_pohon(ringkas), "total": len(ringkas)}
 
 

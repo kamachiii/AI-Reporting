@@ -41,6 +41,18 @@ export default function RolePerusahaanTab() {
   const [form, setForm] = useState({ role: '', label: '', description: '' });
 
   const datarKategori = useMemo(() => ratakanPohon(kategori), [kategori]);
+  // Kolom sensitif bukan topik: memberikannya hanya membuka kolom pada tabel
+  // yang topiknya sudah diberikan, jadi dipisah dari pohon topik.
+  const lapisanNode = (node) => node.lapisan
+    || (/^kol(\/|$)/.test(node.kode || '') ? 'kolom' : 'topik');
+  const datarTopik = useMemo(
+    () => datarKategori.filter((node) => lapisanNode(node) === 'topik'),
+    [datarKategori],
+  );
+  const datarKolom = useMemo(
+    () => datarKategori.filter((node) => lapisanNode(node) === 'kolom'),
+    [datarKategori],
+  );
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
 
@@ -229,7 +241,7 @@ export default function RolePerusahaanTab() {
     if (!konfirmasi) return;
     setSibuk(true);
     try {
-      await api.setRoleKategori(role, {
+      const hasil = await api.setRoleKategori(role, {
         company_code: company,
         branch_code: branch || null,
         izin_ids: konfirmasi.ids,
@@ -238,6 +250,7 @@ export default function RolePerusahaanTab() {
       setKonfirmasi(null);
       await Promise.all([muatGrant(company, role), muatRoles(company)]);
       notify.success('Hak kategori role disimpan.');
+      for (const pesan of hasil?.peringatan || []) notify.warning(pesan, { duration: 6000 });
     } catch (error) {
       notify.error(pesanGalat(error, 'Hak kategori gagal disimpan.'));
     } finally {
@@ -265,6 +278,69 @@ export default function RolePerusahaanTab() {
     } finally {
       setSibuk(false);
     }
+  };
+
+  const renderKategoriNode = (node) => {
+          const turunan = jumlahTurunan(node);
+          const punyaAnak = (node.children || []).length > 0;
+          const status = statusNode(node);
+          const terbuka = !lipat.has(node.id);
+          return (
+            <div key={node.id}>
+              <div className={`flex items-center gap-2 py-1 text-sm ${ditolak.has(node.id) ? 'rounded bg-error/5' : ''}`} style={{ paddingLeft: node.depth * 18 }}>
+                <button
+                  type="button"
+                  onClick={() => toggleLipat(node)}
+                  disabled={!punyaAnak}
+                  aria-label={punyaAnak ? (terbuka ? 'Tutup sub-kategori' : 'Buka sub-kategori') : 'Tanpa sub-kategori'}
+                  aria-expanded={punyaAnak ? terbuka : undefined}
+                  className="flex h-5 w-5 items-center justify-center rounded text-muted disabled:opacity-25 hover:bg-surface-soft"
+                >
+                  {punyaAnak ? (terbuka ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="h-1 w-1 rounded-full bg-hairline" />}
+                </button>
+                <label className="flex min-w-0 flex-1 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={status === 'penuh'}
+                    ref={(el) => { if (el) el.indeterminate = status === 'sebagian'; }}
+                    onChange={() => toggleNode(node)}
+                    aria-label={`${node.nama}${status === 'sebagian' ? ' (sebagian)' : ''}`}
+                  />
+                  <span className={status === 'sebagian' ? 'text-ink/70' : 'text-ink'}>{node.nama}</span>
+                  <span className="font-mono text-[11px] text-muted">{node.kode}</span>
+                  {ditolak.has(node.id) && (
+                    <span className="rounded-full border border-error/40 bg-error/5 px-2 py-0.5 text-[11px] font-medium text-error">dicabut</span>
+                  )}
+                  {turunan > 0 && (
+                    <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
+                      {status === 'sebagian' ? `sebagian dari ${turunan + 1}` : `+${formatAngka(turunan)} sub`}
+                    </span>
+                  )}
+                </label>
+                {branch && (
+                  <button
+                    type="button"
+                    onClick={() => toggleTolak(node)}
+                    aria-pressed={ditolak.has(node.id)}
+                    aria-label={`${ditolak.has(node.id) ? 'Batalkan pencabutan' : 'Cabut'} ${node.nama} di cabang ${branch}`}
+                    title={ditolak.has(node.id)
+                      ? 'Batalkan pencabutan kategori ini di cabang terpilih'
+                      : 'Cabut kategori ini (dan turunannya) di cabang terpilih'}
+                    className={`shrink-0 rounded p-1 ${ditolak.has(node.id) ? 'text-error hover:bg-error/10' : 'text-muted hover:bg-surface-soft hover:text-error'}`}
+                  >
+                    <Ban size={13} />
+                  </button>
+                )}
+              </div>
+              {!terbuka && punyaAnak && (
+                <p className="pb-1 text-[11px] italic text-muted" style={{ paddingLeft: node.depth * 18 + 44 }}>
+                  {ditolak.has(node.id)
+                    ? 'Dicabut di cabang ini beserta turunannya.'
+                    : status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
+                </p>
+              )}
+            </div>
+          );
   };
 
   if (memuat) return <div className="flex items-center gap-2 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Memuat data perusahaan…</div>;
@@ -356,6 +432,12 @@ export default function RolePerusahaanTab() {
             )}
           </div>
 
+          <div className="border-b border-hairline bg-white px-4 py-2 text-[11px] text-muted">
+            <span className="font-medium text-ink">Aturan izin:</span> tabel terbuka bila salah
+            satu kategori topiknya diberikan; kolom sensitif tertutup bila kategori kolomnya tidak
+            diberikan; pencabutan di cabang selalu menang atas hak perusahaan.
+          </div>
+
           {galatGrant && (
             <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
               <span>{galatGrant}</span>
@@ -365,68 +447,24 @@ export default function RolePerusahaanTab() {
 
           <div className={`px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}>
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
-            {datarKategori.map((node) => {
-              const turunan = jumlahTurunan(node);
-              const punyaAnak = (node.children || []).length > 0;
-              const status = statusNode(node);
-              const terbuka = !lipat.has(node.id);
-              return (
-                <div key={node.id}>
-                  <div className={`flex items-center gap-2 py-1 text-sm ${ditolak.has(node.id) ? 'rounded bg-error/5' : ''}`} style={{ paddingLeft: node.depth * 18 }}>
-                    <button
-                      type="button"
-                      onClick={() => toggleLipat(node)}
-                      disabled={!punyaAnak}
-                      aria-label={punyaAnak ? (terbuka ? 'Tutup sub-kategori' : 'Buka sub-kategori') : 'Tanpa sub-kategori'}
-                      aria-expanded={punyaAnak ? terbuka : undefined}
-                      className="flex h-5 w-5 items-center justify-center rounded text-muted disabled:opacity-25 hover:bg-surface-soft"
-                    >
-                      {punyaAnak ? (terbuka ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="h-1 w-1 rounded-full bg-hairline" />}
-                    </button>
-                    <label className="flex min-w-0 flex-1 items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={status === 'penuh'}
-                        ref={(el) => { if (el) el.indeterminate = status === 'sebagian'; }}
-                        onChange={() => toggleNode(node)}
-                        aria-label={`${node.nama}${status === 'sebagian' ? ' (sebagian)' : ''}`}
-                      />
-                      <span className={status === 'sebagian' ? 'text-ink/70' : 'text-ink'}>{node.nama}</span>
-                      <span className="font-mono text-[11px] text-muted">{node.kode}</span>
-                      {ditolak.has(node.id) && (
-                        <span className="rounded-full border border-error/40 bg-error/5 px-2 py-0.5 text-[11px] font-medium text-error">dicabut</span>
-                      )}
-                      {turunan > 0 && (
-                        <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
-                          {status === 'sebagian' ? `sebagian dari ${turunan + 1}` : `+${formatAngka(turunan)} sub`}
-                        </span>
-                      )}
-                    </label>
-                    {branch && (
-                      <button
-                        type="button"
-                        onClick={() => toggleTolak(node)}
-                        aria-pressed={ditolak.has(node.id)}
-                        aria-label={`${ditolak.has(node.id) ? 'Batalkan pencabutan' : 'Cabut'} ${node.nama} di cabang ${branch}`}
-                        title={ditolak.has(node.id)
-                          ? 'Batalkan pencabutan kategori ini di cabang terpilih'
-                          : 'Cabut kategori ini (dan turunannya) di cabang terpilih'}
-                        className={`shrink-0 rounded p-1 ${ditolak.has(node.id) ? 'text-error hover:bg-error/10' : 'text-muted hover:bg-surface-soft hover:text-error'}`}
-                      >
-                        <Ban size={13} />
-                      </button>
-                    )}
-                  </div>
-                  {!terbuka && punyaAnak && (
-                    <p className="pb-1 text-[11px] italic text-muted" style={{ paddingLeft: node.depth * 18 + 44 }}>
-                      {ditolak.has(node.id)
-                        ? 'Dicabut di cabang ini beserta turunannya.'
-                        : status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
-                    </p>
-                  )}
+            {datarTopik.map(renderKategoriNode)}
+            {datarTopik.length === 0 && (
+              <p className="py-4 text-xs text-muted">Belum ada kategori topik pada katalog.</p>
+            )}
+
+            {datarKolom.length > 0 && (
+              <div className="mt-4 rounded-md border border-hairline bg-surface-soft/50 p-3">
+                <p className="text-xs font-semibold text-ink">Kolom sensitif</p>
+                <p className="mt-1 text-[11px] text-muted">
+                  Kolom di bawah ini hanya membuka kolom pada tabel yang topiknya sudah
+                  diberikan. Memberi kategori kolom tanpa topik tabelnya tidak menambah
+                  akses data. Kolom yang kategorinya tidak diberikan tetap tertutup.
+                </p>
+                <div className="mt-2">
+                  {datarKolom.map(renderKategoriNode)}
                 </div>
-              );
-            })}
+              </div>
+            )}
             {datarKategori.length === 0 && <p className="py-6 text-center text-sm text-muted">Katalog kategori masih kosong — hubungi admin sistem.</p>}
           </div>
 

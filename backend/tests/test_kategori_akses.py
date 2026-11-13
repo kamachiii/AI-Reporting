@@ -718,3 +718,11 @@ def test_topik_kategori_kata_umum_tidak_menyeret_semua_topik():
 
 
 pytestmark = pytest.mark.contract
+
+
+def test_lapisan_kategori_memisahkan_kolom_dari_topik():
+    from app.services import kategori_akses as ka
+    assert ka.lapisan_kategori("kol") == "kolom"
+    assert ka.lapisan_kategori("kol/hpp") == "kolom"
+    assert ka.lapisan_kategori("unit/kredit") == "topik"
+    assert ka.lapisan_kategori(None) == "topik"
