@@ -24,6 +24,7 @@ def test_jalur_baru_menambahkan_domain_dan_subjek():
         "view/cari/unit/penjualan"
 
 
-def test_objek_tanpa_ciri_masuk_umum_tanpa_subjek():
-    assert jalur_baru("view/helper", "Buyer") == "view/helper/umum"
+def test_objek_tanpa_ciri_masuk_umum_lain():
+    # Subjek umum dipakai bila ada penanda; sisanya masuk "lain".
+    assert jalur_baru("view/helper", "Buyer") == "view/helper/umum/lain"
     assert jalur_baru("view/layar", "vw_errorloghpmdrive") == "view/layar/sistem"
