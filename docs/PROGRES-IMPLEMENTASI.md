@@ -7999,3 +7999,39 @@ perusahaan, dan pohon izin tidak lagi mencampur topik data dengan kolom sensitif
   tidak diberikan, dan pencabutan di cabang selalu menang.
 - Test: 2 test router pratinjau (cabang diteruskan, cabang asing 404), 1 test
   katalog berlapis, 1 test `lapisan_kategori`.
+
+## 3ea. Pilot aktivasi mode kategori di TST_01 (2026-11-13)
+
+Sumber `17` (DB Backup / TST) diaktifkan ke mode `kategori` setelah grant disusun
+dari kategori daun yang memuat tabel pada izin lama. Tujuh role bisnis di
+CMP_01 mendapat grant tingkat perusahaan (semua cabang):
+
+| role | kategori | tabel efektif | izin lama |
+| --- | --- | --- | --- |
+| direksi | unit/jual, service/wo, finance/jurnal, ref/org | 63 | 8 |
+| admin_head | unit/spk, service/wo, sys/pengguna | 47 | 8 |
+| service_manager | service/wo, service/master, service/gudang | 197 | 8 |
+| sales_manager | unit/jual, unit/kredit, unit/master | 56 | 8 |
+| sales_supervisor | unit/jual, unit/master | 52 | 5 |
+| finance_manager | finance/kas, finance/jurnal, unit/jual | 46 | 8 |
+| accounting_manager | finance/jurnal, finance/interface, finance/tutupbuku, kol/hpp | 24 | 8 |
+
+Hasil pengamatan:
+
+- Mekanisme berjalan: `user_service_mgr` (role service_manager) mendapat 38 baris
+  work order belum selesai; tabel finance (`acctt_*`, `cari_tagihanleasing`)
+  tertutup untuk role itu, dan `srvt_wo`/`srvt_wodetail` ada.
+- Lapisan kolom bekerja: `accounting_manager` dengan `kol/hpp` menutup 924 kolom
+  (sebelumnya 1.259), jadi 335 kolom HPP terbuka tanpa membuka tabel lain.
+- Cakupan katalog sumber 17 lengkap: 2.384 objek skema, semuanya punya kategori;
+  tidak ada tabel yang hilang karena tidak terpetakan.
+- Temuan granularitas: izin lama berupa daftar tabel pilihan (5-8 tabel), sedangkan
+  kategori bersifat topik. `view/cari` berisi 259 tabel, `view/layar` 671, sehingga
+  role yang butuh satu laporan ikut mendapat ratusan tabel. Grant topik membuat
+  keenam role lain melebar dari 8 tabel menjadi 24-197 tabel.
+- Akibatnya masih ada 28 tabel lama yang tidak tercakup kategori terpilih
+  (mis. `cari_tagihanleasing` khusus ada di `view/cari`). Model kategori belum
+  punya pengecualian per-tabel; ini keputusan desain berikutnya.
+
+Aktivasi ini hanya untuk tenant uji. Mengembalikan ke perilaku lama:
+`PUT /admin/kategori/sumber/17/mode` dengan `{"mode":"lama"}`.
