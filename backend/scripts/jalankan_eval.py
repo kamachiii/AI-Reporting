@@ -1,0 +1,87 @@
+"""Jalankan pertanyaan uji satu cabang lewat mesin chat yang sebenarnya.
+
+Menjalankan semua eval case aktif, menyimpan hasilnya ke eval_runs, lalu
+mencetak ringkasan: akurasi, waktu, jumlah panggilan AI, dan sebab gagal.
+Pakai ini sebelum dan sesudah perubahan supaya keputusan berbasis angka.
+
+Contoh:
+    .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01
+    .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01 --batas 3
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core.database import get_core_pool  # noqa: E402
+from app.services.eval_runner import (  # noqa: E402
+    ambil_pengguna_eval, jalankan_eval, simpan_metrik,
+)
+from app.services.tenant_pool import get_tenant_pool_manager  # noqa: E402
+
+
+async def jalankan(branch_code: str, batas: int | None, username: str) -> int:
+    pool = await get_core_pool()
+    user_id = await pool.fetchval("SELECT id FROM users WHERE username = $1", username)
+    if user_id is None:
+        print(f"akun '{username}' tidak ditemukan")
+        return 1
+    tester = await ambil_pengguna_eval(pool, user_id, branch_code)
+
+    hasil = await jalankan_eval(pool, branch_code, tester, batas=batas,
+                                tenant_pool_manager=get_tenant_pool_manager())
+    simpan = await simpan_metrik(pool, branch_code, hasil,
+                                 dijalankan_oleh=tester.get("username"))
+
+    print(f"\nrun #{simpan['run_id']}  cabang {branch_code}")
+    print(f"akurasi: {hasil['lulus']}/{hasil['total']}"
+          f"  ({round(hasil['pass_rate'] * 100)}%)")
+
+    sebab = Counter()
+    waktu = []
+    panggilan = []
+    for case in hasil["detail"]:
+        waktu.append(float(case.get("durasi_s") or 0))
+        panggilan.append(int(case.get("llm_calls") or 0))
+        if case["status"] not in {"persis", "semantik"}:
+            sebab[str(case.get("alasan") or case["status"]).split(":")[0][:70]] += 1
+    if waktu:
+        print(f"waktu per pertanyaan: rata-rata {sum(waktu) / len(waktu):.1f} detik,"
+              f" terlama {max(waktu):.1f} detik")
+    if any(panggilan):
+        print(f"panggilan AI per pertanyaan: rata-rata"
+              f" {sum(panggilan) / len(panggilan):.1f}, terbanyak {max(panggilan)}")
+
+    print("\nper pertanyaan:")
+    for case in hasil["detail"]:
+        tanda = "OK  " if case["status"] in {"persis", "semantik"} else "GAGAL"
+        print(f"  {tanda} [{case['status']}] {case['pertanyaan'][:62]}")
+        if case["status"] not in {"persis", "semantik"}:
+            print(f"        sebab: {str(case.get('alasan'))[:110]}")
+    if sebab:
+        print("\nsebab gagal terbanyak:")
+        for alasan, jumlah in sebab.most_common():
+            print(f"  {jumlah}x  {alasan}")
+
+    (Path(__file__).resolve().parents[1] / "poc_vanna" / "_artefak").mkdir(
+        parents=True, exist_ok=True)
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--cabang", default="TST_01")
+    p.add_argument("--batas", type=int, default=None)
+    p.add_argument("--akun", default="user_service_mgr")
+    a = p.parse_args()
+    return asyncio.run(jalankan(a.cabang, a.batas, a.akun))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

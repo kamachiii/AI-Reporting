@@ -31,6 +31,35 @@ _SEMANTIC_ALIAS_PAIRS = frozenset({
 })
 
 
+def baris_identik(actual_rows: list, expected_rows: list) -> bool:
+    """True bila tiap baris acuan punya padanan nilai di baris hasil AI."""
+    if len(actual_rows) != len(expected_rows):
+        return False
+    return all(baris_semantik_setara(baris_aktual, baris_acuan)
+               for baris_aktual, baris_acuan in zip(actual_rows, expected_rows))
+
+
+def baris_semantik_setara(actual: list, expected: list) -> bool:
+    """True bila setiap nilai acuan ada di baris hasil AI.
+
+    AI kadang menambah kolom berguna (mis. nama pelanggan, jumlah transaksi)
+    atau memakai alias lain untuk kolom tanggal. Yang menentukan benar atau
+    salah adalah nilai yang diminta, bukan jumlah kolom. Nilai dicocokkan
+    tanpa memakai posisi yang sama dua kali.
+    """
+    def sama(nilai_a, nilai_b):
+        return str(_konversi_nilai(nilai_a)) == str(_konversi_nilai(nilai_b))
+
+    dipakai = set()
+    for nilai_acuan in expected:
+        cocok = next((i for i in range(len(actual))
+                      if i not in dipakai and sama(actual[i], nilai_acuan)), None)
+        if cocok is None:
+            return False
+        dipakai.add(cocok)
+    return True
+
+
 def kolom_semantik_setara(actual: list[str], expected: list[str]) -> bool:
     """Allow only known aliases; result positions and values are checked separately."""
     if len(actual) != len(expected):
@@ -153,12 +182,16 @@ async def _eksekusi_bandingkan(conn, sql: str) -> tuple[list, list]:
 
 
 def _case(case, status, *, sql=None, reason=None, conversation_id=None,
-          query_id=None) -> dict:
+          query_id=None, durasi_s=None, llm_calls=None, llm_tokens=None) -> dict:
     return {
         "id": case["id"], "pertanyaan": case["pertanyaan"],
         "status": status, "jalur": "vanna", "sql_dihasilkan": sql,
         "alasan": reason, "conversation_id": conversation_id,
         "query_id": query_id,
+        # Angka pengukuran disimpan apa adanya; kosong berarti belum terukur.
+        **({"durasi_s": durasi_s} if durasi_s is not None else {}),
+        **({"llm_calls": llm_calls} if llm_calls is not None else {}),
+        **({"llm_tokens": llm_tokens} if llm_tokens is not None else {}),
     }
 
 
@@ -239,6 +272,18 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
 
     side_effects = await _tag_chat_side_effects(
         core_pool, branch_code, user, case, result=response)
+    # Waktu dan jumlah panggilan AI ikut dicatat: keputusan berikutnya
+    # (batas langkah, ukuran konteks) butuh angka, bukan kesan. Rincian tahap
+    # hanya tersimpan di audit, bukan di respons chat.
+    ukur = {"durasi_s": round(float(response.get("duration_ms") or 0) / 1000, 1)}
+    if type(side_effects.get("query_id")) is int:
+        tahap = await core_pool.fetchval(
+            "SELECT ai_json_filter->'stage_timing' FROM audit_logs WHERE id = $1",
+            side_effects["query_id"])
+        tahap = json.loads(tahap) if isinstance(tahap, str) else (tahap or {})
+        ukur["llm_calls"] = int(tahap.get("llm_calls") or 0)
+        ukur["llm_tokens"] = int(tahap.get("llm_total_tokens") or 0)
+    side_effects = {**side_effects, **ukur}
     sql = response.get("sql") or ""
     verifier = response.get("verifier") or {}
     if int(verifier.get("ditolak") or 0) > 0:
@@ -288,11 +333,17 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
     actual_rows = [list(row) for row in (response.get("rows") or [])]
     actual_rows = [[_konversi_nilai(value) for value in row]
                    for row in actual_rows[:_MAX_ROWS]]
-    if (kolom_semantik_setara(actual_columns, expected_columns)
-            and actual_rows == expected_rows):
+    if (len(expected_rows) == 1 and len(actual_rows) == 1
+            and baris_semantik_setara(actual_rows[0], expected_rows[0])):
+        # Satu baris: cukup nilai acuannya ada, kolom tambahan tidak menggugurkan.
         return _case(case, "semantik", sql=final_generated_sql,
-                     reason=("Hasil 20 baris pertama identik; alias metrik "
-                             "yang dikenal boleh berbeda."),
+                     reason=("Nilai jawaban sama dengan acuan; kolom tambahan "
+                             "atau alias berbeda diabaikan."),
+                     **side_effects)
+    if baris_identik(actual_rows, expected_rows):
+        return _case(case, "semantik", sql=final_generated_sql,
+                     reason=("Nilai tiap baris sama dengan acuan; kolom "
+                             "tambahan atau alias berbeda diabaikan."),
                      **side_effects)
     return _case(
         case, "gagal", sql=final_generated_sql,
