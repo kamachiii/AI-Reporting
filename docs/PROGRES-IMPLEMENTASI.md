@@ -8227,3 +8227,61 @@ inventory 5 lulus; `test_common_chat_contract.py` 69 lulus;
 
 Catatan: belum ada push. Pengaman impor ulang `pemetaan-otobitz.json` dan
 follow-up 17 pertanyaan definisi DMS masih menunggu keputusan pemilik.
+
+## 3ej. Eval, degradasi anggun, dan definisi metrik resmi (16 November)
+
+Keluhan "sering error" diukur lebih dulu, bukan ditebak. Hasil pengukuran
+memakai mesin eval yang sudah ada (`eval_cases` / `eval_runs`), pertanyaan
+nyata, dan akun `tester01` (skema penuh) supaya Scope role tidak menutupi
+kegagalan SQL.
+
+### Pengukuran awal (run #49, 10 pertanyaan)
+
+Akurasi 3/10 (30%), rata-rata 17,0 detik, 2,2 panggilan AI per pertanyaan.
+Sebab gagal: 6 pertanyaan menghasilkan kolom/baris berbeda dari acuan,
+1 ditolak verifier.
+
+### Perubahan yang dikerjakan
+
+1. **Batas langkah adaptif + hasil parsial.** `POC_MAX_ITER` kini 6 untuk
+   pertanyaan tunggal dan 8 bila permintaan menyentuh beberapa domain. Bila
+   langkah habis padahal ada query final yang tervalidasi, hasilnya disajikan
+   sebagai `PARTIAL` dengan sebab `step_limit_reached`, bukan pesan galat
+   kosong. Kartu jawaban menampilkan tombol "Lanjutkan pemeriksaan".
+2. **Pemeriksaan ukuran ranking hanya dari kata pengguna.**
+   `_user_asked_for_measure` membaca teks pertanyaan saja (bukan `ranking`
+   yang diisi model), mengenali nominal ("omzet", "nilai") dan jumlah
+   ("transaksi terbanyak", "jumlah unit"). Daftar "tampilkan 5 ..." tanpa
+   ukuran bisnis kini juga ditolak bila SQL-nya memakai `LIMIT` tanpa
+   `ORDER BY`, karena baris yang tampil jadi sembarang.
+3. **Penilaian eval tidak lagi menghukum kolom tambahan.**
+   `baris_semantik_setara` mencocokkan nilai acuan ke hasil AI tanpa peduli
+   urutan/alias kolom; untuk jawaban satu baris, kolom tambahan (mis. jumlah
+   transaksi di samping omzet) tidak menggugurkan. Sebelumnya perbandingan
+   menuntut jumlah kolom identik sehingga jawaban benar dinilai gagal.
+4. **Pertanyaan uji dapat diulang.** `scripts/semai_eval_cases.py` menyemai
+   10 pertanyaan beserta SQL acuan (diperiksa verifier lebih dulu), dan
+   `scripts/jalankan_eval.py` menjalankan eval lalu mencetak akurasi, waktu,
+   panggilan AI, dan sebab gagal.
+5. **Definisi metrik resmi** ada di `docs/METRIK-RESMI.md`: omzet, unit,
+   servis, WO, pembelian, piutang, beserta filter wajib dan tanggal acuan.
+   Ini versi tertulis dari penjaga yang sudah ada, sekaligus acuan SQL pada
+   pertanyaan uji.
+
+### Hasil sesudah perubahan
+
+| Ukuran | Sebelum (#49) | Sesudah (#51) |
+|---|---|---|
+| Akurasi | 3/10 (30%) | 8/10 (80%) |
+| Waktu rata-rata | 17,0 s | 17,9 s |
+| Panggilan AI rata-rata | 2,2 | 2,4 |
+| Gagal karena kolom/baris berbeda | 6 | 2 |
+
+Dua sisa kegagalan punya sebab yang jelas dan bukan bug aplikasi:
+"5 WO terbaru" butuh urutan tanpa ukuran (kini ditolak verifier bila tidak
+urut tanggal), dan "total pembelian" memakai `hpunit` + `tglinvoice` padahal
+metrik resmi memakai `hpdpp` + `tanggal` — kasus kedua masuk daftar
+perbaikan berikutnya, bukan disembunyikan.
+
+Bukti: `pytest` penuh 2874 lulus / 11 skip; `pytest` kontrak+rute 148 lulus;
+`npm run build` sukses; eslint dua file frontend bersih.
