@@ -605,3 +605,107 @@ def test_group_kosong_tidak_dianggap_rincian_per_mekanik():
 # Kontrak guard: jalankan cepat dengan `pytest -m contract` sebelum mengubah
 # validator/penjaga, tanpa menunggu seluruh suite.
 pytestmark = pytest.mark.contract
+
+
+# --- Kontrak ukuran ranking: pemeriksaan hanya bila pengguna menyebut ukuran ---
+# Bug yang dijaga: model mengisi ranking.basis sendiri untuk "5 work order
+# terbaru", lalu query yang benar ditolak berulang ("Ukuran ranking tidak
+# sesuai"). Pemeriksaan harus mengikuti kata pengguna, bukan isian model.
+
+SQL_URUT_UANG = ("SELECT c.nama,SUM(f.grandtotal) AS total FROM srvt_faktur f "
+                 "JOIN crm_pelanggan c ON c.id=f.pelanggan_id GROUP BY c.nama "
+                 "ORDER BY total DESC LIMIT 5")
+SQL_URUT_JUMLAH = ("SELECT c.nama,COUNT(*) AS n FROM srvt_faktur f "
+                   "JOIN crm_pelanggan c ON c.id=f.pelanggan_id GROUP BY c.nama "
+                   "ORDER BY n DESC LIMIT 5")
+
+
+def test_ukuran_tidak_diperiksa_bila_pengguna_tidak_menyebut_ukuran():
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "tampilkan 5 work order servis terbaru"
+    spec = request_context(q, q)
+    # Model boleh mengisi basis; kata pengguna yang menentukan.
+    spec["ranking"]["basis"] = "money"
+    assert structured_scope_error(SQL_URUT_JUMLAH, spec) is None
+
+
+def test_ukuran_nominal_ditolak_bila_pengguna_meminta_jumlah():
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "top 5 pelanggan servis berdasarkan jumlah faktur"
+    spec = request_context(q, q)
+    assert structured_scope_error(SQL_URUT_JUMLAH, spec) is None
+    assert structured_scope_error(SQL_URUT_UANG, spec)
+
+
+def test_ukuran_jumlah_ditolak_bila_pengguna_meminta_nominal():
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "top 5 pelanggan berdasarkan nilai faktur servis"
+    spec = request_context(q, q)
+    assert structured_scope_error(SQL_URUT_UANG, spec) is None
+    assert structured_scope_error(SQL_URUT_JUMLAH, spec)
+
+
+def test_ukuran_kata_benda_yang_bukan_kosakata_ukur_tetap_diperiksa():
+    """'berdasarkan piutang' adalah ukuran uang, bukan sekadar kata benda asing."""
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import _user_asked_for_measure
+    spec = request_context("tampilkan 5 pelanggan teratas berdasarkan piutang",
+                           "tampilkan 5 pelanggan teratas berdasarkan piutang")
+    assert _user_asked_for_measure(spec)
+
+
+def test_ukuran_tidak_diperiksa_bila_sumber_nominal_tidak_diketahui():
+    """Tanpa amount_source, menolak berarti mengulang bug lama: query benar ditolak."""
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "top 5 pelanggan berdasarkan nilai faktur servis"
+    spec = request_context(q, q)
+    for domain in (spec.get("domains") or {}).values():
+        domain.pop("amount_source", None)
+    assert structured_scope_error(SQL_URUT_JUMLAH, spec) is None
+
+
+@pytest.mark.parametrize("question", [
+    "tampilkan 5 work order servis terbaru",
+    "5 pelanggan terbaru berdasarkan tanggal",
+])
+def test_urutan_tanggal_bukan_ukuran_bisnis(question):
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import _user_asked_for_measure
+    spec = request_context(question, question)
+    assert not _user_asked_for_measure(spec)
+
+
+# --- Kontrak daftar N baris: LIMIT tanpa ORDER BY menampilkan baris sembarang ---
+
+def test_daftar_tanpa_urutan_ditolak():
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "tampilkan 5 work order servis terbaru"
+    spec = request_context(q, q)
+    sql = "SELECT nomor FROM srvt_order LIMIT 5"
+    assert structured_scope_error(sql, spec)
+
+
+def test_daftar_dengan_urutan_diterima():
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "tampilkan 5 work order servis terbaru"
+    spec = request_context(q, q)
+    sql = "SELECT nomor FROM srvt_order ORDER BY tanggal DESC LIMIT 5"
+    assert structured_scope_error(sql, spec) is None
+
+
+def test_ranking_penjualan_tetap_diterima():
+    """Peringkat memakai window function tanpa LIMIT luar: bukan daftar sembarang."""
+    from app.services.vanna_context import request_context
+    from app.services.result_shape_guard import structured_scope_error
+    q = "top 5 pelanggan servis berdasarkan jumlah faktur"
+    spec = request_context(q, q)
+    sql = ("WITH r AS (SELECT c.nama,COUNT(*) AS n FROM srvt_faktur f "
+           "JOIN crm_pelanggan c ON c.id=f.pelanggan_id GROUP BY c.nama) "
+           "SELECT * FROM (SELECT nama,n,ROW_NUMBER() OVER(ORDER BY n DESC) AS rn FROM r) t WHERE rn<=5")
+    assert structured_scope_error(sql, spec) is None

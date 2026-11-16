@@ -1504,6 +1504,16 @@ def _user_asked_for_measure(spec: dict) -> bool:
     from app.services.vanna_context import ranking_context
     if ranking_context(text).get('basis'):
         return True
+    # "berdasarkan piutang", "menurut sisa tagihan": apa pun yang dipakai
+    # sebagai dasar peringkat adalah ukuran, kecuali urutan tanggal/identitas.
+    # Daftar kata ukuran tidak bisa lengkap; yang menentukan adalah bentuk
+    # kalimatnya, bukan kosakata ukurannya.
+    for match in re.finditer(r'\b(?:berdasarkan|menurut)\s+([^,;.?!\n]{1,40})',text,re.I):
+        phrase=' '.join(match[1].split()[:3]).casefold()
+        if phrase and not re.match(
+                r'(?:tanggal|tgl|waktu|tahun|bulan|periode|abjad|nama|kode|nomor|urutan|kota|wilayah|cabang)\b',
+                phrase):
+            return True
     money=bool(re.search(r'\b(?:nilai|nominal|omzet|pendapatan|dpp|ppn|biaya|harga|rupiah)\b',text,re.I))
     counted=bool(re.search(
         r'\b(?:jumlah|transaksi|faktur|unit|kunjungan|wo|work\s*order|pelanggan|'
@@ -1578,10 +1588,13 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
             for window in select.find_all(exp.Window):
                 if _is_ranking_function(window.this) and window.args.get('order'):
                     orders.append((scope,window.args['order'].expressions[0].this))
-        if basis and orders and _user_asked_for_measure(spec):
+        expected={tuple(d['amount_source'].split('.')) for d in (spec.get('domains') or {}).values() if d.get('amount_source')}
+        # Tanpa amount_source yang diketahui, tidak ada dasar menilai apakah
+        # ukuran yang dipakai cocok. Menolak di sini akan mengulang bug lama:
+        # query benar ditolak berulang karena pemeriksaan tanpa pembanding.
+        if basis and orders and expected and _user_asked_for_measure(spec):
             from sqlglot.lineage import lineage
             sources={cte.alias:cte.this for cte in root.expression.find_all(exp.CTE)}
-            expected={tuple(d['amount_source'].split('.')) for d in (spec.get('domains') or {}).values() if d.get('amount_source')}
             def matches(scope,expression):
                 expressions=[expression]
                 lineage_refs=set()
