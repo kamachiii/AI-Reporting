@@ -1490,6 +1490,22 @@ def _ranking_cohort_error(root, spec, count):
     return None
 
 
+def _user_asked_for_measure(spec: dict) -> bool:
+    """True bila ukuran bisnis datang dari kata-kata pengguna.
+
+    Model kadang mengisi `ranking.basis` sendiri untuk permintaan yang tidak
+    meminta ukuran apa pun ("5 work order terbaru"). Memeriksa ukuran yang
+    tidak pernah diminta membuat query benar ditolak berulang kali, jadi
+    pemeriksaan hanya berlaku bila pengguna menyebut ukurannya.
+    """
+    text=spec.get('resolved_question') or ''
+    from app.services.vanna_context import ranking_context
+    if (ranking_context(text).get('basis')):
+        return True
+    from app.services.result_semantics import requested_metric_focus
+    return requested_metric_focus(spec,text) is not None
+
+
 def structured_scope_error(sql: str, spec: dict) -> str | None:
     """Enforce preserved modifiers using physical lineage, not output labels."""
     from sqlglot.optimizer.scope import build_scope
@@ -1538,7 +1554,7 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
             for window in select.find_all(exp.Window):
                 if _is_ranking_function(window.this) and window.args.get('order'):
                     orders.append((scope,window.args['order'].expressions[0].this))
-        if basis and orders:
+        if basis and orders and _user_asked_for_measure(spec):
             from sqlglot.lineage import lineage
             sources={cte.alias:cte.this for cte in root.expression.find_all(exp.CTE)}
             expected={tuple(d['amount_source'].split('.')) for d in (spec.get('domains') or {}).values() if d.get('amount_source')}
