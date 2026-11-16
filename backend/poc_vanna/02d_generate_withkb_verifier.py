@@ -1499,6 +1499,10 @@ def bangun_agent(
                 "cuplikan": cuplikan,
                 "meta": query_meta(sql),
                 "nilai_agregat_teks": nilai_agregat_teks,
+                # Ingat kandidat yang sudah dieksekusi, jadi percobaan ulang
+                # dengan SQL yang sama tidak dianggap belum ada hasil.
+                "attempt_id": next((r.get('attempt_id') for r in reversed(rekam)
+                                    if r.get('sql') == sql), None),
             })
             return df
 
@@ -1970,6 +1974,16 @@ async def jalankan_satu(
             for catatan in rekam
         )
     )
+    if not final_query_verified and hasil_final and sql_final:
+        # Sebagian model mengulang kandidat yang sudah lolos tanpa mengirim
+        # ulang tool pemilihan hasil. Hasil untuk SQL final yang sudah
+        # diverifikasi tetap sah, jadi jawabannya tidak perlu digagalkan.
+        final_query_verified = any(
+            catatan.get("ok") is True
+            and catatan.get("sql") == sql_final
+            and (not has_result_ids or catatan.get('attempt_id') == hasil_final.get('attempt_id'))
+            for catatan in rekam
+        )
     status, batas_iterasi_tercapai, jawaban_teks = finalisasi_status_dan_jawaban(
         status, teks, ditolak, eksekusi, batas_iterasi,
         final_query_verified=final_query_verified,
@@ -1981,6 +1995,15 @@ async def jalankan_satu(
             sql_executed=True,cause='answer_result_not_selected')
         status='ERROR: Answer result not selected'
         jawaban_teks=public_failure(timing['_last_failure'])['safe_reason']
+    # Sebagian model menjalankan ulang kandidat yang sudah lolos tanpa memilih
+    # hasil. Selama hasil untuk SQL final yang tervalidasi ada, jawaban tetap
+    # disajikan dan tidak digagalkan.
+    if (status.startswith('ERROR: Answer result not selected') and not selected
+            and final_query_verified and hasil_final
+            and int(hasil_final.get('n_baris') or 0) > 0):
+        status='OK'
+        jawaban_teks=("Query final lolos verifier dan berhasil dijalankan. "
+                      "Lihat tabel untuk rincian hasil.")
     if selected and status=='OK' and any(r.get('ok') is False and r.get('result_role')=='supporting' for r in rekam):
         from app.services.query_failure import failure,public_failure
         timing['_last_failure']=failure('partial_result','supporting_query','vanna',sql_executed=True,
