@@ -48,8 +48,8 @@ export default function PeriodSeriesChart({ config, type, formatAxis, formatValu
       <div className="h-72 min-w-0 sm:h-80" data-testid="period-chart-plot">
         <ResponsiveContainer width="100%" height="100%"><Chart data={shown.chartData} margin={{top:10,right:8,left:0,bottom:5}}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8"/>
-          <XAxis dataKey={shown.categoryCol} interval="preserveStartEnd" minTickGap={20} tick={{fontSize:10,fill:'#6c6a64'}} tickLine={false} tickFormatter={value=>String(value).replace(/^(\S+) (\d{4})$/,(_,month,year)=>`${month.slice(0,3)} ${year}`)}/>
-          <YAxis yAxisId="primary" width={48} tick={{fontSize:10,fill:'#6c6a64'}} tickFormatter={value=>formatAxis(value,shown.hasCurrencyCol&&!shown.mixedUnits)}/>
+          <XAxis dataKey={shown.categoryCol} interval="preserveStartEnd" minTickGap={20} tick={{fontSize:10,fill:'#636159'}} tickLine={false} tickFormatter={value=>String(value).replace(/^(\S+) (\d{4})$/,(_,month,year)=>`${month.slice(0,3)} ${year}`)}/>
+          <YAxis yAxisId="primary" width={48} tick={{fontSize:10,fill:'#636159'}} tickFormatter={value=>formatAxis(value,shown.hasCurrencyCol&&!shown.mixedUnits)}/>
           {shown.mixedUnits&&<YAxis yAxisId="money" orientation="right" width={62} tickFormatter={value=>formatAxis(value,true)}/>}
           <Tooltip filterNull={false} content={<PeriodTooltip config={shown} formatValue={formatValue}/>}/>
           {shown.series.map(series=>{

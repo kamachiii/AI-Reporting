@@ -29,8 +29,8 @@ export default function AgingBar({ baris, tinggi = 220 }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-            <XAxis dataKey="nama" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} interval={0} angle={-12} height={44} dy={6} />
-            <YAxis tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatSingkat(v)} width={72} />
+            <XAxis dataKey="nama" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} interval={0} angle={-12} height={44} dy={6} />
+            <YAxis tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} tickFormatter={(v) => formatSingkat(v)} width={72} />
             <Tooltip content={<ChartTooltip formatUang={['nilai']} />} cursor={{ fill: '#f5f0e8' }} />
             <Bar dataKey="nilai" name="Nominal" radius={[4, 4, 0, 0]}>
               {data.map((d) => (

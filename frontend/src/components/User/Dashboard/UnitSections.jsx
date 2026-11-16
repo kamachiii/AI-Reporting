@@ -85,8 +85,8 @@ export default function UnitSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={denganBulan(metrik(data, 'spk_bulanan')?.rows)} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="total" name="SPK" fill={WARNA_GRAFIK.utama} radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -104,9 +104,9 @@ export default function UnitSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={denganBulan(metrik(data, 'penjualan_bulanan')?.rows)} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
-                <YAxis yAxisId="kiri" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
-                <YAxis yAxisId="kanan" orientation="right" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => formatSingkat(v)} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
+                <YAxis yAxisId="kiri" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+                <YAxis yAxisId="kanan" orientation="right" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => formatSingkat(v)} />
                 <Tooltip content={<ChartTooltip formatUang={['omzet']} />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar yAxisId="kiri" dataKey="unit" name="Unit" fill={WARNA_GRAFIK.teal} radius={[4, 4, 0, 0]} />
                 <Line yAxisId="kanan" type="monotone" dataKey="omzet" name="Omzet" stroke={WARNA_GRAFIK.utama} strokeWidth={2} dot={false} />
@@ -125,7 +125,7 @@ export default function UnitSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={topTipe} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} allowDecimals={false} />
                 <YAxis type="category" dataKey="tipe" tick={{ fontSize: 11, fill: '#3d3d3a' }} tickLine={false} axisLine={false} width={150} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="unit" name="Unit" radius={[0, 4, 4, 0]}>
@@ -148,8 +148,8 @@ export default function UnitSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={topLeasing} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-                <XAxis dataKey="leasing" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+                <XAxis dataKey="leasing" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="total" name="SPK" radius={[4, 4, 0, 0]}>
                   {topLeasing.map((r) => (

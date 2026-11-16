@@ -77,8 +77,8 @@ export default function BengkelSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={denganBulan(metrik(data, 'wo_bulanan')?.rows)} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={44} allowDecimals={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={44} allowDecimals={false} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="unit_entry" name="Unit Entry" fill={WARNA_GRAFIK.teal} radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -96,8 +96,8 @@ export default function BengkelSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={denganBulan(metrik(data, 'faktur_bulanan')?.rows)} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => formatSingkat(v)} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={{ stroke: '#e6dfd8' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => formatSingkat(v)} />
                 <Tooltip content={<ChartTooltip formatUang={['revenue', 'jasa', 'parts']} />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="jasa" name="Jasa" stackId="a" fill={WARNA_GRAFIK.teal} />
                 <Bar dataKey="parts" name="Parts" stackId="a" fill={WARNA_GRAFIK.amber} radius={[4, 4, 0, 0]} />
@@ -117,7 +117,7 @@ export default function BengkelSections({ data, memuat, ulangi }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={woSa} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e6dfd8" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#636159' }} tickLine={false} axisLine={false} allowDecimals={false} />
                 <YAxis type="category" dataKey="sa" tick={{ fontSize: 11, fill: '#3d3d3a' }} tickLine={false} axisLine={false} width={110} />
                 <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f5f0e8' }} />
                 <Bar dataKey="unit_entry" name="Unit Entry" radius={[0, 4, 4, 0]}>

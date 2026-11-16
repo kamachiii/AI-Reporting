@@ -10,8 +10,8 @@ function AnalyticsChart({ config, type, columnMetadata, formatAxis, formatValue,
   return <ResponsiveContainer width="100%" height="100%">
     <Chart data={config.chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8" />
-      <XAxis dataKey={config.categoryCol} tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={{ stroke: '#e6dfd8' }} />
-      <YAxis yAxisId="primary" width={85} tickMargin={6} tick={{ fontSize: 11, fill: '#6c6a64' }} tickLine={{ stroke: '#e6dfd8' }} tickFormatter={value => formatAxis(value, config.hasCurrencyCol && !config.mixedUnits)} />
+      <XAxis dataKey={config.categoryCol} tick={{ fontSize: 11, fill: '#636159' }} tickLine={{ stroke: '#e6dfd8' }} />
+      <YAxis yAxisId="primary" width={85} tickMargin={6} tick={{ fontSize: 11, fill: '#636159' }} tickLine={{ stroke: '#e6dfd8' }} tickFormatter={value => formatAxis(value, config.hasCurrencyCol && !config.mixedUnits)} />
       {config.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={value => formatAxis(value, true)} />}
       <Tooltip content={tooltip} />
       <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />

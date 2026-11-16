@@ -1,5 +1,5 @@
 export const dashboardPeriods=[['today','Hari ini'],['month','Bulan ini'],['year','Tahun ini'],['all','Semua'],['custom','Rentang lain']];
-export const dashboardStates=[['success','Sukses','#477a6c'],['partial','Parsial','#b99349'],['error','Gagal','#b65747'],['rejected','Ditolak','#cc785c'],['other','Status lain','#9b9690']];
+export const dashboardStates=[['success','Sukses','#477a6c'],['partial','Parsial','#96702a'],['error','Gagal','#b65747'],['rejected','Ditolak','#9e4f35'],['other','Status lain','#7d7872']];
 export const dashboardNumber=value=>(value ?? 0).toLocaleString('id-ID');
 
 export function dashboardScope(params) {
