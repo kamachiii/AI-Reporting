@@ -1496,14 +1496,23 @@ def _user_asked_for_measure(spec: dict) -> bool:
     Model kadang mengisi `ranking.basis` sendiri untuk permintaan yang tidak
     meminta ukuran apa pun ("5 work order terbaru"). Memeriksa ukuran yang
     tidak pernah diminta membuat query benar ditolak berulang kali, jadi
-    pemeriksaan hanya berlaku bila pengguna menyebut ukurannya.
+    pemeriksaan hanya berlaku bila pengguna menyebut ukurannya. Yang dibaca
+    hanya teks pertanyaan, bukan `spec['ranking']` yang diisi model.
     """
-    text=spec.get('resolved_question') or ''
+    import re
+    text=spec.get('resolved_question') or spec.get('original_question') or ''
     from app.services.vanna_context import ranking_context
-    if (ranking_context(text).get('basis')):
+    if ranking_context(text).get('basis'):
         return True
-    from app.services.result_semantics import requested_metric_focus
-    return requested_metric_focus(spec,text) is not None
+    money=bool(re.search(r'\b(?:nilai|nominal|omzet|pendapatan|dpp|ppn|biaya|harga|rupiah)\b',text,re.I))
+    counted=bool(re.search(
+        r'\b(?:jumlah|transaksi|faktur|unit|kunjungan|wo|work\s*order|pelanggan|'
+        r'mekanik|salesman|sa)\b[^.?!]{0,24}?'
+        r'\b(?:terbanyak|tertinggi|teratas|terlaku|terlaris|paling\s+banyak)\b',text,re.I))
+    quantity=counted or bool(re.search(
+        r'\b(?:volume|kunjungan|unit\s+entry|jumlah\s+(?:unit|faktur|transaksi|pekerjaan|kunjungan))\b',
+        text,re.I))
+    return money or quantity
 
 
 def structured_scope_error(sql: str, spec: dict) -> str | None:
@@ -1518,6 +1527,21 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
     if count:
         cohort_reason=_ranking_cohort_error(root,spec,count)
         if cohort_reason:return cohort_reason
+        # "Tampilkan 5 ..." tanpa ukuran bisnis adalah daftar, bukan peringkat.
+        # Membatasi 5 baris tanpa urutan berarti baris yang tampil sembarang.
+        if not _user_asked_for_measure(spec):
+            for scope in root.traverse():
+                select=scope.expression
+                limit=select.args.get('limit')
+                if (limit and isinstance(limit.expression,exp.Literal)
+                        and str(limit.expression.this)==str(count)
+                        and not select.args.get('order')
+                        and not any(_is_ranking_function(w.this)
+                                    for w in select.find_all(exp.Window))):
+                    return (f'Daftar {count} baris membatasi hasil tanpa '
+                            'urutan. Urutkan berdasarkan kolom yang diminta '
+                            '(mis. tanggal terbaru), atau hentikan batas '
+                            'tampilan bila seluruh baris yang diminta.')
         direction=ranking.get('direction')
         if direction:
             choices=[]
