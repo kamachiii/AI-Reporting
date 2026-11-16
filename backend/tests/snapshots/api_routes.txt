@@ -110,6 +110,7 @@ POST /admin/vanna/sync-global
 POST /admin/vanna/sync-thesaurus
 POST /admin/vanna/train
 POST /auth/login
+GET /auth/me
 DELETE /chat/conversations
 GET /chat/conversations
 DELETE /chat/conversations/{conversation_id}

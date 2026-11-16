@@ -47,6 +47,7 @@ apiClient.interceptors.response.use(
 );
 
 export const api = {
+  getMe: async (signal) => (await apiClient.get('/auth/me',{signal})).data,
   getDbEngines: async (signal) => (await apiClient.get('/admin/db-engines',{signal})).data,
   getChatUsage: async (branchCode, options={}) => (await apiClient.get('/chat/usage', { params:{ branch_code:branchCode, ...options } })).data,
   listQuestionTemplates: async (params={},signal) => (await apiClient.get('/chat/templates',{params,signal})).data,

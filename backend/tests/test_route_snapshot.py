@@ -32,6 +32,9 @@ _INTERNAL = ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect",
 # Jalur inti yang tidak boleh hilang tanpa keputusan eksplisit.
 RUTE_WAJIB = {
     ("POST", "/auth/login"),
+    # Menu panel mengikuti hak hari ini; tanpa rute ini frontend hanya tahu
+    # keadaan saat login, sehingga akses yang dicabut tetap tampil di menu.
+    ("GET", "/auth/me"),
     ("POST", "/chat/query"),
     ("POST", "/chat/query-stream"),
     ("GET", "/chat/history"),
