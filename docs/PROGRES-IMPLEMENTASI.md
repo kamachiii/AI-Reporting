@@ -8283,5 +8283,18 @@ urut tanggal), dan "total pembelian" memakai `hpunit` + `tglinvoice` padahal
 metrik resmi memakai `hpdpp` + `tanggal` — kasus kedua masuk daftar
 perbaikan berikutnya, bukan disembunyikan.
 
+### Catatan lanjutan (run #52–#53)
+
+Run #52 dan #53 tidak dapat dipakai sebagai pembanding: kuota token tenant
+TST_01 habis di tengah run (3 pertanyaan terakhir gagal karena
+`token_quota_reservation_insufficient`, bukan karena mutu jawaban). Selain itu
+pembanding eval saat itu masih salah: baris hasil dibandingkan sebagai satu
+nilai utuh, sehingga `Decimal('6.9825E+10')` dianggap berbeda dari
+`69825000000`. Setelah `baris_identik` membandingkan per baris, empat SQL yang
+tercatat pada run #52 dinilai ulang: tiga lulus (omzet, nilai faktur servis,
+5 WO terbaru) dan satu tetap gagal (total pembelian, karena definisinya belum
+diputuskan). Jadi kegagalan yang terbukti tersisa adalah definisi pembelian,
+bukan lagi verifier atau pemilihan hasil.
+
 Bukti: `pytest` penuh 2874 lulus / 11 skip; `pytest` kontrak+rute 148 lulus;
 `npm run build` sukses; eslint dua file frontend bersih.
