@@ -7486,7 +7486,7 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
         if local_reply or pure_social_kind(question):
             from vanna.core.storage import Conversation,Message
             from vanna.core.user import User
-            principal=User(id=store.sdk_user_id,username=user['username'],group_memberships=['user'])
+            principal=User(id=store.sdk_user_id,username=user.get('username') or '',group_memberships=['user'])
             transcript=await store.get_conversation(store.sdk_id,principal) or Conversation(id=store.sdk_id,user=principal)
             transcript.add_message(Message(role='user',content=question))
             transcript.add_message(Message(role='assistant',content=response['ringkasan']))
@@ -7740,7 +7740,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     await lapor({"jenis": "selesai", "jawaban": response})
                 return response
         ai_config = await resolve_ai_config(
-            core_pool, user["username"], branch_code)
+            core_pool, user.get("username") or "", branch_code)
         # Check outside the Agent: its SDK catches LLM errors, which would
         # otherwise turn a quota error into a misleading generation failure.
         from app.services.ai_usage import usage_context
@@ -7756,7 +7756,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         cfg_pool = {"host": "tenant_pool", "port": 5432,
                     "database": branch_code, "user": "tenant_pool"}
         principal = {"user_id": user["user_id"],
-                     "username": user["username"]}
+                     "username": user.get("username") or ""}
         if lapor:
             pesan_status = (
                 "Menyiapkan tiga laporan analitik..." if jenis_fanout == "3s"

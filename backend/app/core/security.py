@@ -72,7 +72,7 @@ def require_roles(*roles):
         try:
             from app.core.database import get_core_pool
             pool = await get_core_pool()
-            row = await pool.fetchrow("SELECT role, is_active FROM users WHERE id = $1", user_id)
+            row = await pool.fetchrow("SELECT role, is_active, username FROM users WHERE id = $1", user_id)
         except Exception:
             raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
         role_allowed = bool(row and row["role"] in diizinkan)
@@ -165,6 +165,11 @@ def require_roles(*roles):
 
         segar = dict(payload)
         segar["role"] = row["role"]
+        # Username disegarkan dari DB: token lama bisa saja tidak memuatnya,
+        # dan chat membutuhkannya untuk memilih konfigurasi AI per cabang.
+        username = row.get("username") if hasattr(row, "get") else None
+        if username:
+            segar["username"] = username
         segar["allowed_branches"] = allowed_branches
         if company_scope is not None:
             segar["branch_roles"] = company_scope["branch_roles"]
