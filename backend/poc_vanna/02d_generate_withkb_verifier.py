@@ -353,8 +353,14 @@ async def panggil_llm_vanna_async_transport(service,request):
     # dan satu pertanyaan memakai beberapa panggilan berurutan. Batas 60 detik
     # bawaan SDK membuat satu koneksi lambat menggagalkan seluruh jawaban.
     # Timeout per panggilan bisa diatur; kegagalan koneksi dicoba ulang sekali.
-    batas=float(os.getenv('LLM_CALL_TIMEOUT_SECONDS','90'))
-    ulang=int(os.getenv('LLM_CALL_MAX_RETRIES','1'))
+    def _angka_lingkungan(nama, bawaan, minimum):
+        try:
+            nilai = float(os.getenv(nama, bawaan))
+        except (TypeError, ValueError):
+            return bawaan
+        return nilai if nilai >= minimum else bawaan
+    batas = _angka_lingkungan('LLM_CALL_TIMEOUT_SECONDS', 90.0, 1.0)
+    ulang = int(_angka_lingkungan('LLM_CALL_MAX_RETRIES', 1, 0))
     async with AsyncOpenAI(**{**service._async_client_config,'timeout':batas,'max_retries':ulang}) as client:
         response=await client.chat.completions.create(**service._build_payload(request),stream=False)
     from app.services.ai_usage import normalize_usage, normalize_cached_input

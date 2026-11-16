@@ -49,3 +49,57 @@ async def test_official_transport_preserves_cache_and_safe_audit(monkeypatch,raw
     timing={}
     module.catat_penggunaan_token_llm(timing,response)
     assert _waktu_tahap_audit_aman({'durasi_tahap':timing})['llm_per_call_usage'][0].get('cached_tokens')==expected
+
+
+# --- Kebijakan retry provider: paling banyak sekali, dan tidak tanpa batas waktu ---
+# Retry diulang untuk kegagalan sesaat, tetapi tidak boleh memperbanyak putaran
+# pada penolakan yang pasti dan tidak boleh menghilangkan batas waktu: tanpa
+# batas, satu koneksi lambat menggantungkan seluruh jawaban.
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("env,harapan_batas,harapan_ulang", [
+    ({}, 90.0, 1),
+    ({"LLM_CALL_TIMEOUT_SECONDS": "45"}, 45.0, 1),
+    ({"LLM_CALL_MAX_RETRIES": "0"}, 90.0, 0),
+])
+async def test_transport_membatasi_waktu_dan_jumlah_retry(monkeypatch, env, harapan_batas, harapan_ulang):
+    from app.services.vanna_engine import _muat_agent_vanna_sdk
+    module = _muat_agent_vanna_sdk()
+    tercatat = {}
+
+    def klien(**kwargs):
+        tercatat.update(kwargs)
+        tiruan = AsyncMock()
+        tiruan.__aenter__.return_value = tiruan
+        tiruan.chat.completions.create.return_value = SimpleNamespace(choices=[], usage=None)
+        return tiruan
+
+    for kunci, nilai in env.items():
+        monkeypatch.setenv(kunci, nilai)
+    monkeypatch.setattr("openai.AsyncOpenAI", klien)
+    service = SimpleNamespace(_async_client_config={}, _build_payload=lambda request: {})
+    await module.panggil_llm_vanna_async_transport(service, {})
+    assert tercatat["timeout"] == harapan_batas
+    assert tercatat["max_retries"] == harapan_ulang
+
+
+@pytest.mark.anyio
+async def test_transport_tidak_pernah_tanpa_batas_waktu(monkeypatch):
+    """Nilai batas yang tidak masuk akal tidak boleh mematikan batas waktu."""
+    from app.services.vanna_engine import _muat_agent_vanna_sdk
+    module = _muat_agent_vanna_sdk()
+    tercatat = {}
+
+    def klien(**kwargs):
+        tercatat.update(kwargs)
+        tiruan = AsyncMock()
+        tiruan.__aenter__.return_value = tiruan
+        tiruan.chat.completions.create.return_value = SimpleNamespace(choices=[], usage=None)
+        return tiruan
+
+    for nilai in ("0", "-5", "bukan angka"):
+        monkeypatch.setenv("LLM_CALL_TIMEOUT_SECONDS", nilai)
+        monkeypatch.setattr("openai.AsyncOpenAI", klien)
+        service = SimpleNamespace(_async_client_config={}, _build_payload=lambda request: {})
+        await module.panggil_llm_vanna_async_transport(service, {})
+        assert isinstance(tercatat["timeout"], float) and tercatat["timeout"] > 0
