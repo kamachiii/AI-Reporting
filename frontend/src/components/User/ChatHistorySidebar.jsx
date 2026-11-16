@@ -135,14 +135,14 @@ export default function ChatHistorySidebar({
             <MessageSquarePlus size={14} className="text-primary group-hover:scale-105 transition-transform" />
             <span>Percakapan Baru</span>
           </span>
-          <span className="text-[10px] font-mono text-muted-soft border border-hairline px-1.5 py-0.5 rounded bg-surface-card font-medium">
+          <span className="text-[10px] font-mono text-muted border border-hairline px-1.5 py-0.5 rounded bg-surface-card font-medium">
             +
           </span>
         </button>
 
         {conversations.length > 0 && (
           <div className="relative">
-            <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-soft" />
+            <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="text"
               id="search-chat-history"
@@ -151,13 +151,13 @@ export default function ChatHistorySidebar({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari topik percakapan…"
-              className="w-full h-8 pl-8 pr-7 text-xs bg-canvas/70 hover:bg-canvas focus:bg-canvas border border-hairline rounded-lg text-ink placeholder:text-muted-soft focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all font-sans font-normal"
+              className="w-full h-8 pl-8 pr-7 text-xs bg-canvas/70 hover:bg-canvas focus:bg-canvas border border-hairline rounded-lg text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all font-sans font-normal"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-soft hover:text-ink cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink cursor-pointer"
               >
                 <X size={12} />
               </button>
@@ -178,7 +178,7 @@ export default function ChatHistorySidebar({
               <p className="text-sm font-serif font-medium text-ink">
                 {searchQuery ? 'Topik Tidak Ditemukan' : 'Arsip Masih Kosong'}
               </p>
-              <p className="text-[11px] text-muted-soft leading-relaxed max-w-[200px] mx-auto font-sans">
+              <p className="text-[11px] text-muted leading-relaxed max-w-[200px] mx-auto font-sans">
                 {searchQuery
                   ? `Tidak ada percakapan yang cocok dengan "${searchQuery}".`
                   : 'Setiap analisis data yang Anda tanyakan akan tersimpan rapi di sini per sesi.'}
@@ -192,7 +192,7 @@ export default function ChatHistorySidebar({
               <div key={groupName} className="space-y-1">
                 <div className="px-2 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-muted font-semibold flex items-center justify-between">
                   <span>{groupName}</span>
-                  <span className="text-[9px] text-muted-soft font-normal">{items.length}</span>
+                  <span className="text-[9px] text-muted font-normal">{items.length}</span>
                 </div>
                 {items.map((conv) => {
                   const isActive = activeId === conv.id;
@@ -215,7 +215,7 @@ export default function ChatHistorySidebar({
                         {isActive ? (
                           <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                         ) : (
-                          <MessageSquare size={13} className="shrink-0 text-muted-soft group-hover:text-ink transition-colors" />
+                          <MessageSquare size={13} className="shrink-0 text-muted group-hover:text-ink transition-colors" />
                         )}
                         <span className="min-w-0 flex-1">
                           <span
@@ -256,7 +256,7 @@ export default function ChatHistorySidebar({
                         ) : (
                           <div className="flex items-center gap-1">
                             {waktuItem && (
-                              <span className="hidden text-[10px] font-mono text-muted-soft sm:inline group-hover:hidden group-focus-within:hidden tabular-nums">
+                              <span className="hidden text-[10px] font-mono text-muted sm:inline group-hover:hidden group-focus-within:hidden tabular-nums">
                                 {waktuItem}
                               </span>
                             )}
@@ -265,7 +265,7 @@ export default function ChatHistorySidebar({
                               title="Hapus Sesi"
                               aria-label={`Hapus percakapan ${judulTampil(conv)}`}
                               onClick={() => setDeleteConfirmId(conv.id)}
-                              className="flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted-soft transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
+                              className="flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
                             >
                               <Trash2 size={12} />
                             </button>
@@ -283,7 +283,7 @@ export default function ChatHistorySidebar({
 
       {/* Footer: Hapus Semua Riwayat & Info Sesi */}
       {conversations.length > 0 && (
-        <div className="p-3 border-t border-hairline/80 shrink-0 flex items-center justify-between text-[11px] text-muted-soft font-sans">
+        <div className="p-3 border-t border-hairline/80 shrink-0 flex items-center justify-between text-[11px] text-muted font-sans">
           <span className="font-mono text-[10px]">
             {conversations.length} sesi tersimpan
           </span>

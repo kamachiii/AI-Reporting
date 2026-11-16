@@ -206,7 +206,7 @@ export default function TableChipInput({ tables = [], onChange, label = 'Tabel D
                 ? 'Ketik nama tabel lalu tekan Enter…'
                 : '+ Tambah tabel (bisa dipisah koma)…'
             }
-            className="w-full py-1 px-1.5 text-xs text-ink placeholder:text-muted/60 bg-transparent focus:outline-none font-mono"
+            className="w-full py-1 px-1.5 text-xs text-ink placeholder:text-muted bg-transparent focus:outline-none font-mono"
             role="combobox"
             aria-expanded={showSuggestions && suggestions.length > 0}
             aria-autocomplete="list"

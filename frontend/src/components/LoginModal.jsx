@@ -58,7 +58,7 @@ export default function LoginModal({ onLoginSuccess }) {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
+              className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
               placeholder="Masukkan username Anda…"
               disabled={isLoading}
               required
@@ -72,7 +72,7 @@ export default function LoginModal({ onLoginSuccess }) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted/60 focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
+              className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
               placeholder="••••••••"
               disabled={isLoading}
               required

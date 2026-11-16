@@ -155,7 +155,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
                   {active && <Check size={10} strokeWidth={3} />}
                 </div>
                 <span>{preset.title}</span>
-                <span className={`font-mono tabular-nums text-[10px] font-normal ${active ? 'text-primary/70' : 'text-muted'}`}>
+                <span className={`font-mono tabular-nums text-[10px] font-normal ${active ? 'text-primary' : 'text-muted'}`}>
                   ({preset.columns.length})
                 </span>
               </button>
@@ -201,7 +201,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
                 ? 'Ketik tabel.kolom (cth: untt_penjualan.hjpokok) atau prefix_*…'
                 : '+ Tambah kolom (bisa dipisah koma)…'
             }
-            className="w-full py-1 px-1.5 text-xs text-ink placeholder:text-muted/60 bg-transparent focus:outline-none font-mono"
+            className="w-full py-1 px-1.5 text-xs text-ink placeholder:text-muted bg-transparent focus:outline-none font-mono"
           />
         </div>
 
