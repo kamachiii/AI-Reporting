@@ -1,4 +1,4 @@
-export default function PartialAnswerNotice({ notice }) {
+export default function PartialAnswerNotice({ notice, onContinue }) {
   if (!notice) return null;
   return (
     <div role="status" aria-label="Status hasil" className="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900 space-y-1.5">
@@ -7,6 +7,12 @@ export default function PartialAnswerNotice({ notice }) {
         <ul className="list-disc pl-4 space-y-1">
           {notice.parts.map((part, index) => <li key={`${part.title}-${index}`}><span className="font-medium">{part.title}:</span> {part.reason}</li>)}
         </ul>
+      )}
+      {onContinue && (
+        <button type="button" onClick={onContinue}
+          className="mt-1 rounded-md border border-amber-300 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-white">
+          Lanjutkan pemeriksaan
+        </button>
       )}
     </div>
   );

@@ -860,6 +860,7 @@ export default function AssistantAnswerCard({
   answer,
   question,
   branchCode,
+  onAsk,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
   const [chartType, setChartType] = useState(null); // explicit choice; multi-series time defaults to line
@@ -1207,7 +1208,10 @@ export default function AssistantAnswerCard({
   return (
     <>
       <div className="space-y-3.5 py-1">
-        <PartialAnswerNotice notice={partialView.notice} />
+        <PartialAnswerNotice notice={partialView.notice}
+          onContinue={onAsk && answer?.is_partial && /berhenti sebelum|belum selesai memeriksa/i.test(partialView.notice?.headline || '')
+            ? () => onAsk('Lanjutkan pemeriksaan pertanyaan sebelumnya. Tampilkan bagian yang belum selesai.')
+            : undefined} />
         {/* Executive Dossier Header */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
