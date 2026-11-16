@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase } from 'lucide-react';
 
@@ -14,10 +14,12 @@ import ErrorCenterTab from './ErrorCenterTab';
 import KategoriTab from './kategori/KategoriTab';
 import DelegasiTab from './kategori/DelegasiTab';
 import RolePerusahaanTab from './kategori/RolePerusahaanTab';
+import DashboardWilayah from './wilayah/DashboardWilayah';
+import PenggunaWilayahTab from './wilayah/PenggunaWilayahTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
-import { bolehTab } from '../../utils/aksesAdmin';
+import { bolehTab, labelTingkat } from '../../utils/aksesAdmin';
 import { TAB_ADMIN } from '../../utils/tabAdmin';
 
 // Tab resmi + ikon. Daftar dan aturan aksesnya ada di utils/tabAdmin.js supaya
@@ -26,14 +28,15 @@ const IKON = {
   dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
   ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
   delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert,
+  'cabang-dashboard': LayoutDashboard, 'cabang-pengguna': Users,
 };
 const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
 
 const NAV_GROUPS = [
-  { label: 'Ringkasan', items: ['dashboard'] },
+  { label: 'Ringkasan', items: ['dashboard', 'cabang-dashboard'] },
   { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
   { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
-  { label: 'Akses & kategori', items: ['users', 'kategori', 'delegasi', 'perusahaan'] },
+  { label: 'Akses & kategori', items: ['users', 'cabang-pengguna', 'kategori', 'delegasi', 'perusahaan'] },
   { label: 'Audit', items: ['audit', 'errors'] },
 ];
 
@@ -65,8 +68,11 @@ export default function AdminLayout({ user, onLogout }) {
     blocker.proceed();
   }, [blocker]);
   // URL: /admin/:tabSlug — fallback ke tab pertama yang boleh diakses akun ini
-  const bisaPlatform = bolehTab(user, 'platform');
-  const tabsTersedia = TABS.filter((tab) => bolehTab(user, tab.akses));
+  // Daftar tab stabil per akun; tanpa useMemo setiap render membuat array baru
+  // dan effect navigasi di bawah berlangganan ulang terus-menerus.
+  const tabsTersedia = useMemo(
+    () => TABS.filter((tab) => bolehTab(user, tab.akses)),
+    [user]);
   const activeTabObj = tabsTersedia.find(t => t.path === params.tabSlug) || tabsTersedia[0];
   const activeTab = activeTabObj?.id;
 
@@ -129,7 +135,7 @@ export default function AdminLayout({ user, onLogout }) {
     };
     window.addEventListener('dms-navigate', onNavigate);
     return () => window.removeEventListener('dms-navigate', onNavigate);
-  }, [setActiveTab]);
+  }, [setActiveTab, tabsTersedia]);
 
 
   const renderTabContent = () => {
@@ -146,6 +152,8 @@ export default function AdminLayout({ user, onLogout }) {
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab />;
+      case 'cabang-dashboard': return <DashboardWilayah user={user} />;
+      case 'cabang-pengguna': return <PenggunaWilayahTab user={user} />;
       default: return <div>Tab tidak dikenal</div>;
     }
   };
@@ -155,7 +163,7 @@ export default function AdminLayout({ user, onLogout }) {
       <aside className="w-64 bg-white border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
         <div className="p-6 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
-          <p className="text-xs text-muted">{bisaPlatform ? 'Panel Admin Sistem' : 'Panel Admin Perusahaan'}</p>
+          <p className="text-xs text-muted">{`Panel ${labelTingkat(user)}`}</p>
         </div>
         <nav aria-label="Navigasi admin" className="flex-1 space-y-3 overflow-y-auto p-4">
           {NAV_GROUPS.map(group => {
@@ -214,7 +222,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
             <div className="flex items-center gap-2">
               <span className="px-3 py-1 bg-primary/10 text-primary text-xs font-medium rounded-full">
-                {bisaPlatform ? 'Administrator' : 'Admin Perusahaan'}{user?.username ? ` · ${user.username}` : ''}
+                {labelTingkat(user)}{user?.username ? ` · ${user.username}` : ''}
               </span>
               <button
                 onClick={() => {

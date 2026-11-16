@@ -1,0 +1,217 @@
+import { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Loader2, X } from 'lucide-react';
+
+import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
+
+const KONTROL = 'w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
+const LABEL = 'block text-xs font-medium text-ink';
+
+// Modal buat/ubah pengguna. Sesuai aturan UI proyek: create & update selalu
+// lewat modal, tidak ada form sebaris di dalam tabel.
+//
+// Komponen ini di-mount ulang lewat `key` di pemanggil setiap kali target
+// berganti, jadi keadaan form cukup diinisialisasi sekali di sini — tidak ada
+// salinan state yang perlu disinkronkan dengan effect.
+export default function PenggunaModal({
+  isOpen, onClose, onSave, pengguna, company, cabang, roles, user, isSaving,
+}) {
+  // Daftar cabang yang boleh dipilih. Dihitung langsung (bukan useMemo) supaya
+  // inisialisasi state di bawah tidak bergantung pada nilai turunan.
+  const wilayah = cabangTerpilih(user, company, cabang);
+  // Pemilih cabang hanya disembunyikan bila admin memang terikat ke satu cabang;
+  // admin perusahaan dengan perusahaan bercabang tunggal tetap boleh memilih.
+  const satuCabang = wilayahAdmin(user, company) !== null && wilayah.length === 1;
+
+  const [form, setForm] = useState(() => ({
+    username: pengguna?.username || '',
+    password: '',
+    email: pengguna?.email || '',
+    role: pengguna?.role_bisnis || 'user',
+    // Admin cabang tidak memilih: akun baru otomatis di cabangnya.
+    branch_codes: pengguna?.branch_codes || (satuCabang ? [wilayah[0]?.code].filter(Boolean) : []),
+  }));
+  const [galat, setGalat] = useState('');
+
+
+  if (!isOpen) return null;
+
+  const ubah = (kunci, nilai) => setForm((kini) => ({ ...kini, [kunci]: nilai }));
+
+  const toggleCabang = (kode) => {
+    setForm((kini) => ({
+      ...kini,
+      branch_codes: kini.branch_codes.includes(kode)
+        ? kini.branch_codes.filter((k) => k !== kode)
+        : [...kini.branch_codes, kode],
+    }));
+  };
+
+  const kirim = async (event) => {
+    event.preventDefault();
+    setGalat('');
+    if (!pengguna && form.password.length < 6) {
+      setGalat('Sandi minimal 6 karakter.');
+      return;
+    }
+    if (!form.branch_codes.length) {
+      setGalat('Pilih minimal satu cabang.');
+      return;
+    }
+    const payload = {
+      company_code: company,
+      email: form.email || null,
+      role: form.role,
+      branch_codes: form.branch_codes,
+    };
+    if (form.password) payload.password = form.password;
+    if (!pengguna) payload.username = form.username;
+    try {
+      await onSave(payload, pengguna);
+    } catch (error) {
+      setGalat(error?.response?.data?.detail || 'Gagal menyimpan pengguna.');
+    }
+  };
+
+  // Tanpa AnimatePresence: overlay yang tertinggal saat animasi keluar menelan
+  // seluruh klik di halaman (lihat catatan di common/ConfirmationDialog.jsx).
+  return (
+          <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        onClick={(event) => { if (event.target === event.currentTarget && !isSaving) onClose(); }}
+      >
+        <motion.form
+          initial={{ scale: 0.96, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.96, opacity: 0 }}
+          onSubmit={kirim}
+          className="w-full max-w-lg rounded-xl border border-hairline bg-white p-6 shadow-mengambang"
+        >
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="font-serif text-base text-ink">
+                {pengguna ? `Ubah pengguna: ${pengguna.username}` : 'Pengguna baru'}
+              </h3>
+              <p className="mt-1 text-xs text-muted">
+                Akun hanya dapat ditempatkan di cabang dalam wilayah Anda.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              aria-label="Tutup"
+              className="rounded p-1 text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {!pengguna && (
+              <div>
+                <label className={LABEL} htmlFor="pengguna-username">Username</label>
+                <input
+                  id="pengguna-username"
+                  value={form.username}
+                  onChange={(event) => ubah('username', event.target.value)}
+                  required
+                  minLength={3}
+                  autoComplete="off"
+                  className={KONTROL}
+                />
+              </div>
+            )}
+            <div>
+              <label className={LABEL} htmlFor="pengguna-email">Email (opsional)</label>
+              <input
+                id="pengguna-email"
+                type="email"
+                value={form.email}
+                onChange={(event) => ubah('email', event.target.value)}
+                autoComplete="off"
+                className={KONTROL}
+              />
+            </div>
+            <div>
+              <label className={LABEL} htmlFor="pengguna-sandi">
+                {pengguna ? 'Sandi baru (kosongkan bila tidak diubah)' : 'Sandi'}
+              </label>
+              <input
+                id="pengguna-sandi"
+                type="password"
+                value={form.password}
+                onChange={(event) => ubah('password', event.target.value)}
+                required={!pengguna}
+                minLength={6}
+                autoComplete="new-password"
+                className={KONTROL}
+              />
+            </div>
+            <div>
+              <label className={LABEL} htmlFor="pengguna-role">Role</label>
+              <select
+                id="pengguna-role"
+                value={form.role}
+                onChange={(event) => ubah('role', event.target.value)}
+                className={KONTROL}
+              >
+                <option value="user">Pengguna</option>
+                {roles.map((r) => (
+                  <option key={r.role} value={r.role}>{r.label || r.role}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <p className={LABEL}>Cabang</p>
+              {satuCabang ? (
+                <p className="mt-1 text-sm text-muted">{wilayah[0].name}</p>
+              ) : (
+                <div className="mt-1 space-y-1.5">
+                  {wilayah.map((c) => (
+                    <label key={c.code} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.branch_codes.includes(c.code)}
+                        onChange={() => toggleCabang(c.code)}
+                      />
+                      <span>{c.name}</span>
+                      <span className="font-mono text-[11px] text-muted">{c.code}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {galat && (
+            <p className="mt-3 rounded-lg border border-error/40 bg-error/5 px-3 py-2 text-xs text-error" role="alert">
+              {galat}
+            </p>
+          )}
+
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="rounded-lg border border-hairline px-4 py-2 text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              {isSaving && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+              {pengguna ? 'Simpan perubahan' : 'Buat pengguna'}
+            </button>
+          </div>
+        </motion.form>
+      </motion.div>
+
+  );
+}

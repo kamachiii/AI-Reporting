@@ -7,21 +7,26 @@
 //
 // Tingkatan yang mengikat (keputusan pemilik):
 // - admin sistem      : `role === 'admin'` (root) atau delegasi platform_admins
-// - admin perusahaan  : penugasan company_admin_assignments
-// - admin cabang      : TIDAK punya panel admin. Cakupan cabang hanya membatasi
-//                       data yang boleh dilihat di chat, bukan memberi menu.
+// - admin perusahaan  : penugasan company_admin_assignments tanpa wilayah cabang
+// - admin cabang      : penugasan yang sama, dengan wilayah cabang tertentu
+//
+// Admin perusahaan dan admin cabang adalah peran yang SAMA; yang berbeda hanya
+// luas wilayahnya. Jangan memberi admin cabang menu yang lebih sedikit.
 //
 // Akun yang ditugaskan sebagai admin perusahaan diperlakukan sebagai admin
 // PERUSAHAAN saja walaupun juga terdaftar di platform_admins, supaya satu akun
 // tidak memegang dua tingkat sekaligus dan kehilangan batas perusahaannya.
 
-export const TINGKAT = { SISTEM: 'sistem', PERUSAHAAN: 'perusahaan' };
+export const TINGKAT = { SISTEM: 'sistem', PERUSAHAAN: 'perusahaan', CABANG: 'cabang' };
 
-// Cermin `_muat_akses_admin` di backend/app/routers/auth.py. Kalau aturan di
-// sana berubah, ubah di sini juga; tes menandai bila keduanya berbeda.
+// Cermin `muat_akses_admin` di backend/app/services/akses_admin.py. Kalau aturan
+// di sana berubah, ubah di sini juga; tes menandai bila keduanya berbeda.
 export function tingkatAdmin(user) {
   if (!user) return null;
-  if (user.is_company_admin === true) return TINGKAT.PERUSAHAAN;
+  if (user.is_company_admin === true) {
+    // Wilayah kosong berarti seluruh perusahaan; terisi berarti satu/lebih cabang.
+    return (user.admin_branches || []).length ? TINGKAT.CABANG : TINGKAT.PERUSAHAAN;
+  }
   if (user.role === 'admin' || user.is_platform_admin === true) return TINGKAT.SISTEM;
   return null;
 }
@@ -41,4 +46,31 @@ export function bolehTab(user, aksesTab) {
 // atau saat akun perusahaan membuka halaman yang bukan haknya.
 export function tabPertama(user, daftarTab) {
   return daftarTab.find((tab) => bolehTab(user, tab.akses)) || null;
+}
+
+// Label tingkat untuk sidebar dan lencana.
+export function labelTingkat(user) {
+  const tingkat = tingkatAdmin(user);
+  if (tingkat === TINGKAT.SISTEM) return 'Admin Sistem';
+  if (tingkat === TINGKAT.PERUSAHAAN) return 'Admin Perusahaan';
+  if (tingkat === TINGKAT.CABANG) return 'Admin Cabang';
+  return 'Pengguna';
+}
+
+// Wilayah yang boleh dipilih di UI. null berarti seluruh cabang perusahaan.
+// Ini hanya untuk tampilan: server tetap memakai wilayahnya sendiri.
+export function wilayahAdmin(user, companyCode) {
+  if (!user) return null;
+  if (tingkatAdmin(user) === TINGKAT.SISTEM) return null;
+  if (!(user.companies || []).includes(companyCode)) return [];
+  const cabang = user.admin_branches || [];
+  return cabang.length ? [...cabang].sort() : null;
+}
+
+// Cabang yang boleh muncul sebagai pilihan di dalam wilayah user.
+export function cabangTerpilih(user, companyCode, semuaCabang) {
+  const wilayah = wilayahAdmin(user, companyCode);
+  if (wilayah === null) return semuaCabang;
+  const izin = new Set(wilayah);
+  return semuaCabang.filter((c) => izin.has(c.code));
 }

@@ -15,6 +15,8 @@ export const TAB_ADMIN = [
   { id: 'users', path: 'pengguna', label: 'Pengguna & Izin', desc: 'Akun, role, dan akses cabang', akses: 'platform' },
   { id: 'kategori', path: 'kategori-akses', label: 'Kategori Akses', desc: 'Pohon kategori, pemetaan objek, dan mode izin per sumber', akses: 'platform' },
   { id: 'delegasi', path: 'delegasi-admin', label: 'Delegasi Admin', desc: 'Admin platform & admin perusahaan', akses: 'platform' },
+  { id: 'cabang-dashboard', path: 'ringkasan-cabang', label: 'Dashboard', desc: 'Aktivitas dan pemakaian AI di wilayah Anda', akses: 'perusahaan' },
+  { id: 'cabang-pengguna', path: 'pengguna-cabang', label: 'Pengguna', desc: 'Akun, role, dan cabang di wilayah Anda', akses: 'perusahaan' },
   { id: 'perusahaan', path: 'role-perusahaan', label: 'Role Perusahaan', desc: 'Susun role & pilih kategori untuk perusahaan Anda', akses: 'perusahaan' },
   { id: 'audit', path: 'audit-log', label: 'Log Aktivitas', desc: 'Riwayat permintaan dan tindakan admin', akses: 'platform' },
   { id: 'errors', path: 'error-alert', label: 'Error & Alert', desc: 'Kegagalan aplikasi yang perlu ditinjau admin', akses: 'platform' },
