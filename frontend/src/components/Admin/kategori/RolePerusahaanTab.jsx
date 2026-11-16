@@ -465,7 +465,7 @@ export default function RolePerusahaanTab() {
                 </div>
               </div>
             )}
-            {datarKategori.length === 0 && <p className="py-6 text-center text-sm text-muted">Katalog kategori masih kosong — hubungi admin sistem.</p>}
+            {datarKategori.length === 0 && <p className="py-6 text-center text-sm text-muted">Katalog kategori masih kosong. Hubungi admin sistem.</p>}
           </div>
 
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3">
@@ -546,7 +546,7 @@ export default function RolePerusahaanTab() {
             )}
             {!branch && cabangKhusus.length > 0 && konfirmasi.diff.kurang.length > 0 && (
               <p className="mt-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning">
-                Pencabutan pada “semua cabang” tidak berlaku di {cabangKhusus.length} cabang yang punya hak khusus — cabang itu tetap mendapat tambahan haknya.
+                Pencabutan pada “semua cabang” tidak berlaku di {cabangKhusus.length} cabang yang punya hak khusus; cabang itu tetap mendapat tambahan haknya.
               </p>
             )}
 

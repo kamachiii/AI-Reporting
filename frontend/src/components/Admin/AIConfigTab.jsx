@@ -283,7 +283,7 @@ export default function AIConfigTab() {
                       {(statusMap[c.id] === 'loading' || statusMap[c.id] === 'checking') ? (
                         <span className="text-muted text-xs animate-pulse">Menguji…</span>
                       ) : statusMap[c.id] === 'unknown' ? (
-                        <span className="text-muted text-xs" title="Tes massal gagal — klik ikon uji untuk mencoba lagi">
+                        <span className="text-muted text-xs" title="Tes massal gagal. Klik ikon uji untuk mencoba lagi">
                           Belum diuji
                         </span>
                       ) : statusMap[c.id] === 'connected' ? (

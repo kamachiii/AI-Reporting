@@ -100,7 +100,7 @@ function ConnectDbContent({
                 {isChange ? 'Ganti Database' : 'Hubungkan Database'}
               </h3>
               <p className="text-xs text-muted">
-                Cabang <strong className="text-body">{activeBranch || '— pilih cabang —'}</strong>
+                Cabang <strong className="text-body">{activeBranch || 'Pilih cabang'}</strong>
               </p>
             </div>
           </div>
@@ -114,10 +114,10 @@ function ConnectDbContent({
                 onChange={(e) => setSelectedBranch(e.target.value)}
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas text-sm focus:ring-2 focus:ring-primary/30"
               >
-                <option value="" disabled>— Pilih cabang —</option>
+                <option value="" disabled>Pilih cabang</option>
                 {branches.length === 0 && <option value="">Tidak ada cabang aktif yang belum terhubung</option>}
                 {branches.map((b) => (
-                  <option key={b.code} value={b.code}>{b.code} — {b.name}</option>
+                  <option key={b.code} value={b.code}>{b.code}: {b.name}</option>
                 ))}
               </select>
             </div>

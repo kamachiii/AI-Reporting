@@ -46,12 +46,12 @@ export default function MetricCard({ judul, sub, kanan, children, metrik, onUlan
         ) : gagal ? (
           <KartuKosong
             pesan={metrik.alasan === 'timeout_10_detik'
-              ? 'Query melebihi batas waktu — persempit rentang tanggal lalu coba lagi.'
+              ? 'Query melebihi batas waktu. Persempit rentang tanggal lalu coba lagi.'
               : 'Gagal memuat metrik ini.'}
             aksi={onUlangi}
           />
         ) : kosong ? (
-          <KartuKosong pesan="Tidak ada data pada periode ini — coba ubah rentang tanggal." />
+          <KartuKosong pesan="Tidak ada data pada periode ini. Coba ubah rentang tanggal." />
         ) : (
           children
         )}

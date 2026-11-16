@@ -165,7 +165,7 @@ export default function UnitSections({ data, memuat, ulangi }) {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <MetricCard
           judul="Komponen Nilai Unit"
-          sub="Rata-rata per unit — transparan, bukan laba final"
+          sub="Rata-rata per unit, transparan, bukan laba final"
           metrik={metrik(data, 'nilai_unit')}
           onUlangi={ulangi}
           kanan={(

@@ -59,7 +59,7 @@ export function pesanErrorChat(error) {
   if (status === 502) return 'AI belum berhasil menyelesaikan permintaan. Silakan coba lagi.';
   if (status === 503) {
     if (typeof detail === 'string' && detail.includes('Database tenant')) {
-      return 'Database cabang sedang tidak tersedia — coba lagi nanti.';
+      return 'Database cabang sedang tidak tersedia. Coba lagi nanti.';
     }
     if (typeof detail === 'string' && detail.includes('Akses provider AI ditolak')) {
       return 'Layanan AI menolak akses. Minta admin memeriksa izin akun API.';
@@ -67,7 +67,7 @@ export function pesanErrorChat(error) {
     if (typeof detail === 'string' && detail.includes('gangguan sementara')) {
       return detail;
     }
-    return 'AI belum dikonfigurasi — hubungi admin.';
+    return 'AI belum dikonfigurasi. Hubungi admin.';
   }
   if (status === 504) {
     if (typeof detail === 'string' && (detail.startsWith('Permintaan melebihi batas waktu keseluruhan')
@@ -81,7 +81,7 @@ export function pesanErrorChat(error) {
     return typeof detail === 'string' ? detail : 'Anda tidak punya akses ke cabang ini.';
   }
   if (status === 409) {
-    return typeof detail === 'string' ? detail : 'Cabang belum siap — hubungi administrator.';
+    return typeof detail === 'string' ? detail : 'Cabang belum siap. Hubungi administrator.';
   }
   return 'Maaf, terjadi kesalahan saat memproses pertanyaan. Silakan coba lagi.';
 }

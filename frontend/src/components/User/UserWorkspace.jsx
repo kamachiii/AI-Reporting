@@ -167,8 +167,8 @@ const MessageBubble = memo(function MessageBubble({
           <Bot size={13} />
         </div>
         <span className="font-medium text-ink">Intelijen Dealer AI</span>
-        <span className="text-hairline">•</span>
-        <span className="font-mono text-[10px] text-muted-soft">
+        <span className="text-muted-soft">•</span>
+        <span className="font-mono text-[10px] text-muted">
           {message.answer?.metode?.startsWith('vanna_sdk') || message.mode === 'vanna'
             ? 'AI' : 'Core Engine'}
         </span>

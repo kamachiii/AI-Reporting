@@ -242,7 +242,7 @@ function formatCompactAxis(val, isUang = false) {
   return `${currency}${prefix}${num.toLocaleString('id-ID')}`;
 }
 
-const BAR_COLORS = ['#cc785c', '#2e6f77', '#d97706', '#475569', '#059669', '#7c3aed'];
+const BAR_COLORS = ['#9e4f35', '#2e6f77', '#d97706', '#475569', '#059669', '#7c3aed'];
 
 /** Silent Error Boundary: Cegah error runtime chart agar tidak merusak UI user. */
 class SilentChartErrorBoundary extends Component {
@@ -612,7 +612,7 @@ function MarkdownNarrativeContent({ content }) {
             <ul key={idx} className="space-y-1.5 pl-1 text-body text-xs sm:text-[13.5px] my-2">
               {block.items.map((item, lIdx) => (
                 <li key={lIdx} className="flex items-start gap-2 leading-relaxed">
-                  <span className="text-primary/70 shrink-0 select-none mt-0.5 font-mono text-[11px]">
+                  <span className="text-primary shrink-0 select-none mt-0.5 font-mono text-[11px]">
                     {item.isNumbered ? `${lIdx + 1}.` : '•'}
                   </span>
                   <span className="text-body flex-1">
@@ -739,7 +739,7 @@ function KpiMetricBanner({ smartInsights }) {
           </div>
           <div className="text-[11px] text-muted truncate mt-1">
             {nonAdditive ? 'Kelompok pada hasil yang ditampilkan, bukan total populasi' : trenDariNol
-              ? 'Nilai periode awal 0 — Δ% tak berhingga'
+              ? 'Nilai periode awal 0, jadi Δ% tak berhingga'
               : hasTren ? `${trendFromLabel || 'Periode awal'} → ${trendToLabel || 'periode akhir'} · ${metricName}` : hasMultiple ? `Rata-rata per ${isTimeSeries ? 'periode' : categoryLabel || 'kelompok'}` : 'Nilai tercatat'}
           </div>
         </div>
@@ -1601,7 +1601,7 @@ export default function AssistantAnswerCard({
                                 <ArrowDown size={12} className="text-primary" />
                               )
                             ) : (
-                              <ArrowUpDown size={11} className="text-muted/40 hover:text-muted" />
+                              <ArrowUpDown size={11} className="text-muted" />
                             )}
                           </span>
                           </button>
@@ -1703,7 +1703,7 @@ export default function AssistantAnswerCard({
         {answer.truncated && (
           <p className="flex items-center gap-1.5 text-xs text-error">
             <AlertTriangle size={13} className="shrink-0" />
-            Hasil dipotong pada {answer.row_count} baris — persempit pertanyaan
+            Hasil dipotong pada {answer.row_count} baris. Persempit pertanyaan
             untuk melihat sisanya.
           </p>
         )}

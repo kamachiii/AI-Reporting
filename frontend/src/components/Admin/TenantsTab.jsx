@@ -232,7 +232,7 @@ export default function TenantsTab() {
   const handleDisconnect = (t) => {
     setConfirmState({
       title: 'Putuskan Koneksi?',
-      message: `Koneksi antara cabang ${t.branch_code} dan database "${t.db_name_label}" akan diputus. Data tidak hilang — bisa dihubungkan lagi kapan pun.`,
+      message: `Koneksi antara cabang ${t.branch_code} dan database "${t.db_name_label}" akan diputus. Data tidak hilang; bisa dihubungkan lagi kapan pun.`,
       confirmText: 'Putuskan',
       confirmVariant: 'danger',
       onConfirm: async () => {

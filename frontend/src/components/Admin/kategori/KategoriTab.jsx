@@ -487,7 +487,7 @@ export default function KategoriTab() {
             <p className="font-mono text-[11px] text-muted">Kode tersimpan: {baru.kode.trim() || usulkanKode(baru.nama)}</p>
             <label className="block text-[11px] text-muted">Induk
               <select value={baru.parent} onChange={(e) => setBaru({ ...baru, parent: e.target.value })} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm">
-                <option value="">— akar —</option>
+                <option value="">(akar)</option>
                 {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
               </select>
             </label>
@@ -533,7 +533,7 @@ export default function KategoriTab() {
                     <button
                       type="button"
                       disabled={sibuk || !bisaAktivasi}
-                      title={!adaKatalog ? 'Katalog skema belum tersedia — panen skema dulu' : belum ? 'Lengkapi pemetaan dulu' : 'Aktifkan mode kategori'}
+                      title={!adaKatalog ? 'Katalog skema belum tersedia. Panen skema dulu' : belum ? 'Lengkapi pemetaan dulu' : 'Aktifkan mode kategori'}
                       onClick={() => mintaAktivasi(item)}
                       className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${sibuk || !bisaAktivasi ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-white hover:bg-primary/90'}`}
                     >
