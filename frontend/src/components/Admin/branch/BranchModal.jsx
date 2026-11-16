@@ -1,11 +1,18 @@
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Loader2 } from 'lucide-react';
 
+import ModalFrame from '../common/ModalFrame';
+
+const KOSONG = { code: '', name: '', company_code: '', address: '', is_active: true };
+
 export default function BranchModal({ isOpen, onClose, onSave, branch, companies, isSaving }) {
-  const [form, setForm] = useState(
-    branch || { code: '', name: '', company_code: '', address: '', is_active: true }
-  );
+  const [form, setForm] = useState(branch || KOSONG);
+  // Lihat catatan di CompanyModal: modal selalu ter-mount demi animasi keluar.
+  const [sumber, setSumber] = useState(branch);
+  if (sumber !== branch) {
+    setSumber(branch);
+    setForm(branch || KOSONG);
+  }
 
   const companyOptions = companies.filter(c => c.is_active || c.code === form.company_code);
 
@@ -15,22 +22,14 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          onClick={(e) => { if (e.target === e.currentTarget && !isSaving) onClose(); }}
-        >
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.95, opacity: 0 }}
-            transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-            className="bg-white rounded-xl p-6 max-w-lg w-full shadow-xl border border-hairline relative"
-          >
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      sibuk={isSaving}
+      labelId="modal-form-judul"
+      panelClassName="max-w-lg"
+    >
+      <div className="relative rounded-xl border border-hairline bg-white p-6 shadow-xl">
             <button aria-label="Tutup"
               onClick={onClose}
               disabled={isSaving}
@@ -38,7 +37,7 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
             >
               <X size={20} />
             </button>
-            <h3 className="font-serif text-lg text-ink mb-4">
+            <h3 id="modal-form-judul" className="font-serif text-lg text-ink mb-4">
               {branch ? 'Edit Cabang' : 'Tambah Cabang Baru'}
             </h3>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -116,9 +115,7 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
                 </button>
               </div>
             </form>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </ModalFrame>
   );
 }

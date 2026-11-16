@@ -1,6 +1,5 @@
 import SortableHeader from '../common/SortableHeader';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Plus,
@@ -19,6 +18,9 @@ import {
 import { notify } from '../../../utils/notification';
 import { api } from '../../../services/api';
 import SortIcon from '../common/SortIcon';
+
+import ModalFrame from '../common/ModalFrame';
+import useTerakhir from '../../../hooks/useTerakhir';
 
 const PAGE_SIZE = 15;
 
@@ -48,6 +50,8 @@ export default function GlobalKbManager() {
 
   // State Delete Confirmation
   const [deletingId, setDeletingId] = useState(null);
+  // Judul dialog hapus menahan id terakhir selama panel memudar.
+  const idHapus = useTerakhir(deletingId);
 
   const [sortConfig, setSortConfig] = useState({ key: 'id', direction: 'desc' });
 
@@ -486,22 +490,17 @@ export default function GlobalKbManager() {
         </div>
 
         {/* ================= SUB-MODAL FORM (CREATE / EDIT) ================= */}
-        <AnimatePresence>
-          {showItemForm && (
-            <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-60 p-4"
-              onClick={(e) => {
-                if (e.target === e.currentTarget && !formSaving) setShowItemForm(false);
-              }}
-            >
-              <motion.div
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden border border-hairline flex flex-col"
-              >
+        <ModalFrame
+          open={showItemForm}
+          onClose={() => setShowItemForm(false)}
+          sibuk={formSaving}
+          labelId="kb-item-judul"
+          zClass="z-[60]"
+          panelClassName="max-w-lg"
+        >
+              <div className="flex w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl">
                 <div className="px-5 py-3.5 border-b border-hairline flex items-center justify-between bg-surface-soft/50">
-                  <h3 className="text-sm font-semibold text-ink">
+                  <h3 id="kb-item-judul" className="text-sm font-semibold text-ink">
                     {editingItem ? `Edit Item Global KB #${editingItem.id}` : 'Tambah Item Global KB Baru'}
                   </h3>
                   <button
@@ -622,27 +621,23 @@ export default function GlobalKbManager() {
                     </button>
                   </div>
                 </form>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
+              </div>
+        </ModalFrame>
 
         {/* ================= DELETE CONFIRMATION DIALOG ================= */}
-        <AnimatePresence>
-          {deletingId && (
-            <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-70 p-4"
-              onClick={() => setDeletingId(null)}
-            >
-              <motion.div
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-white rounded-xl p-5 shadow-xl max-w-sm w-full border border-hairline text-xs space-y-3"
-              >
+        <ModalFrame
+          open={Boolean(deletingId)}
+          onClose={() => setDeletingId(null)}
+          labelId="kb-hapus-judul"
+          zClass="z-[70]"
+          panelClassName="max-w-sm"
+        >
+              <div className="w-full space-y-3 rounded-xl border border-hairline bg-white p-5 text-xs shadow-xl">
                 <div className="flex items-center gap-2.5 text-red-600 font-semibold text-sm">
                   <Trash2 size={18} />
-                  <span>Hapus Item #{deletingId}?</span>
+                  {/* id terakhir ditahan: deletingId dikosongkan begitu dialog
+                      ditutup, dan tanpa ini judulnya berubah jadi "Hapus Item #?" */}
+                  <span id="kb-hapus-judul">Hapus Item #{idHapus}?</span>
                 </div>
                 <p className="text-muted leading-relaxed">
                   Item ini akan dihapus permanen dari Global Knowledge Base. Aksi ini tidak dapat dibatalkan.
@@ -661,10 +656,8 @@ export default function GlobalKbManager() {
                     Ya, Hapus
                   </button>
                 </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
+              </div>
+        </ModalFrame>
       </div>
     </div>
   );

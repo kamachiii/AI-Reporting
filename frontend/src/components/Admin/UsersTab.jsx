@@ -414,32 +414,27 @@ export default function UsersTab() {
       )}
 
       {/* Modal create/edit */}
-      {showUserModal && (
-        <UserModal
-          key={editingUser?.id || 'new'}
-          isOpen={showUserModal}
-          onClose={() => { setShowUserModal(false); setEditingUser(null); }}
-          onSave={handleSaveUser}
-          user={editingUser}
-          branches={branches}
-          roles={roles}
-          companies={companies}
-          isSaving={saving}
-        />
-      )}
+      {/* Selalu ter-mount supaya animasi keluar modal sempat berjalan. */}
+      <UserModal
+        isOpen={showUserModal}
+        onClose={() => { setShowUserModal(false); setEditingUser(null); }}
+        onSave={handleSaveUser}
+        user={editingUser}
+        branches={branches}
+        roles={roles}
+        companies={companies}
+        isSaving={saving}
+      />
 
-      {/* Confirm dialog */}
-      {confirmState && (
-        <ConfirmationDialog
-          key="userConfirm"
-          isOpen={!!confirmState}
-          onClose={() => setConfirmState(null)}
-          onConfirm={confirmState.onConfirm}
-          title={confirmState.title}
-          message={confirmState.message}
-          isLoading={!!processingId}
-        />
-      )}
+      {/* Confirm dialog — selalu ter-mount supaya animasi keluarnya berjalan. */}
+      <ConfirmationDialog
+        isOpen={!!confirmState}
+        onClose={() => setConfirmState(null)}
+        onConfirm={confirmState?.onConfirm}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        isLoading={!!processingId}
+      />
     </div>
   );
 }

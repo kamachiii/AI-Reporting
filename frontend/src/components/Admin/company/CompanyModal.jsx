@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Loader2 } from 'lucide-react';
 
+import ModalFrame from '../common/ModalFrame';
+
+const KOSONG = { code: '', name: '', address: '', is_active: true };
+
 export default function CompanyModal({ isOpen, onClose, onSave, company, isSaving }) {
-  const [form, setForm] = useState(
-    company || { code: '', name: '', address: '', is_active: true }
-  );
+  const [form, setForm] = useState(company || KOSONG);
+  // Modal kini selalu ter-mount agar animasi keluarnya sempat berjalan, jadi
+  // formulir harus disegarkan sendiri ketika target edit berganti.
+  const [sumber, setSumber] = useState(company);
+  if (sumber !== company) {
+    setSumber(company);
+    setForm(company || KOSONG);
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -13,22 +21,14 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          onClick={(e) => { if (e.target === e.currentTarget && !isSaving) onClose(); }}
-        >
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.95, opacity: 0 }}
-            transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-            className="bg-white rounded-xl p-6 max-w-lg w-full shadow-xl border border-hairline relative"
-          >
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      sibuk={isSaving}
+      labelId="modal-form-judul"
+      panelClassName="max-w-lg"
+    >
+      <div className="relative rounded-xl border border-hairline bg-white p-6 shadow-xl">
             <button aria-label="Tutup"
               onClick={onClose}
               disabled={isSaving}
@@ -36,7 +36,7 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
             >
               <X size={20} />
             </button>
-            <h3 className="font-serif text-lg text-ink mb-4">
+            <h3 id="modal-form-judul" className="font-serif text-lg text-ink mb-4">
               {company ? 'Edit Perusahaan' : 'Tambah Perusahaan Baru'}
             </h3>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -94,9 +94,7 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
                 </button>
               </div>
             </form>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </ModalFrame>
   );
 }

@@ -1,5 +1,7 @@
-import { motion } from 'framer-motion';
 import { X, CheckCircle, XCircle } from 'lucide-react';
+
+import ModalFrame from '../common/ModalFrame';
+import useTerakhir from '../../../hooks/useTerakhir';
 
 /** Baris label:nilai untuk modal detail (didefinisikan di luar render). */
 function DetailRow({ label, children }) {
@@ -16,41 +18,44 @@ function DetailRow({ label, children }) {
  * Data dari props (sudah tersedia di useCompanyBranchData).
  */
 export default function BranchDetailModal({ isOpen, onClose, branch, companyName, companyActive = true, tenantData, connectionStatus }) {
-  if (!isOpen || !branch) return null;
+  // Modal selalu ter-mount demi animasi keluar, jadi data terakhir ditahan
+  // sendiri: pemanggil mengosongkan `branch` begitu modal ditutup.
+  const data = useTerakhir(branch);
+  if (!data) return null;
 
-  const tenant = tenantData[branch.code];
-  const st = connectionStatus[branch.code];
+  const tenant = tenantData[data.code];
+  const st = connectionStatus[data.code];
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-        className="bg-white rounded-xl max-w-md w-full shadow-xl border border-hairline relative max-h-[85dvh] overflow-y-auto"
-      >
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      labelId="detail-cabang-judul"
+      panelClassName="max-w-md"
+    >
+      <div className="relative max-h-[85dvh] overflow-y-auto rounded-xl border border-hairline bg-white shadow-xl">
         <button type="button" onClick={onClose} aria-label="Tutup detail cabang" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
           <X size={20} aria-hidden="true" />
         </button>
 
         {/* Header */}
         <div className="min-w-0 p-6 pb-4 pr-14">
-          <h3 className="break-words font-serif text-lg text-ink leading-snug [overflow-wrap:anywhere]">{branch.name}</h3>
-          <span className="text-xs text-muted">Kode: {branch.code}</span>
+          <h3 id="detail-cabang-judul" className="break-words font-serif text-lg text-ink leading-snug [overflow-wrap:anywhere]">{data.name}</h3>
+          <span className="text-xs text-muted">Kode: {data.code}</span>
         </div>
 
         <div className="px-6 pb-6">
-          <DetailRow label="Perusahaan">{companyName || branch.company_code}</DetailRow>
+          <DetailRow label="Perusahaan">{companyName || data.company_code}</DetailRow>
           <DetailRow label="Akses Cabang">
             {!companyActive ? (
               <span className="text-muted">Dijeda oleh perusahaan induk</span>
-            ) : branch.is_active ? (
+            ) : data.is_active ? (
               <span className="inline-flex items-center gap-1.5 text-success font-medium"><span className="w-1.5 h-1.5 rounded-full bg-success" /> Aktif</span>
             ) : (
               <span className="inline-flex items-center gap-1.5 text-error font-medium"><span className="w-1.5 h-1.5 rounded-full bg-error" /> Nonaktif</span>
             )}
           </DetailRow>
-          <DetailRow label="Alamat">{branch.address || '-'}</DetailRow>
+          <DetailRow label="Alamat">{data.address || '-'}</DetailRow>
 
           <p className="text-xs font-medium text-muted uppercase tracking-wide mt-5 mb-1">Database (Tenant)</p>
 
@@ -76,7 +81,7 @@ export default function BranchDetailModal({ isOpen, onClose, branch, companyName
             </p>
           )}
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </ModalFrame>
   );
 }

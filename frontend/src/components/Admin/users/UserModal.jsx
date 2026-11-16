@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { X, Loader2, Eye, EyeOff } from 'lucide-react';
+
+import ModalFrame from '../common/ModalFrame';
+import useTerakhir from '../../../hooks/useTerakhir';
 
 export default function UserModal({ isOpen, onClose, onSave, user, branches, roles = [], companies = [], isSaving }) {
   const isEditMode = !!user;
@@ -78,7 +80,9 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
     setAllCompanyRole(user?.company_roles?.[0]?.role || 'user');
   }
 
-  if (!isOpen) return null;
+  // `user` dikosongkan pemanggil saat modal ditutup; simpan yang terakhir agar
+  // judul tidak berganti menjadi "Tambah User Baru" selagi memudar.
+  const tampil = useTerakhir(user);
 
   const activeCompanies = companies.filter(company => company.is_active);
   const selectableRoles = [
@@ -158,24 +162,23 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget && !isSaving) onClose(); }}
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      sibuk={isSaving}
+      labelId={`${idPrefix}-title`}
+      panelClassName="max-w-lg"
     >
-      <motion.div
+      <div
         ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${idPrefix}-title`}
         onKeyDown={trapDialogTab}
-        initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-        className="bg-white rounded-xl p-6 max-w-lg w-full shadow-xl border border-hairline relative max-h-[90vh] overflow-y-auto"
+        className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl"
       >
         <button ref={closeButtonRef} type="button" aria-label="Tutup" title="Tutup" onClick={onClose} disabled={isSaving} className="absolute right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
           <X size={20} aria-hidden="true" />
         </button>
         <h3 id={`${idPrefix}-title`} className="font-serif text-lg text-ink mb-4 pr-12">
-          {isEditMode ? `Edit User - ${user.username}` : 'Tambah User Baru'}
+          {isEditMode ? `Edit User - ${tampil?.username || ''}` : 'Tambah User Baru'}
         </h3>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -377,7 +380,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
             </button>
           </div>
         </form>
-      </motion.div>
-    </div>
+      </div>
+    </ModalFrame>
   );
 }

@@ -318,42 +318,36 @@ export default function AIConfigTab() {
         </div>
       )}
 
-      {/* Confirm delete */}
-      {configToDelete && (
-        <ConfirmationDialog
-          key="aiConfirm"
-          isOpen={!!configToDelete}
-          onClose={() => setConfigToDelete(null)}
-          onConfirm={confirmDelete}
-          title="Hapus Konfigurasi?"
-          message="Tindakan ini tidak dapat dibatalkan. Konfigurasi AI akan dihapus dari sistem."
-          isLoading={false}
-        />
-      )}
+      {/* Confirm delete — selalu ter-mount supaya animasi keluarnya berjalan. */}
+      <ConfirmationDialog
+        isOpen={!!configToDelete}
+        onClose={() => setConfigToDelete(null)}
+        onConfirm={confirmDelete}
+        title="Hapus Konfigurasi?"
+        message="Tindakan ini tidak dapat dibatalkan. Konfigurasi AI akan dihapus dari sistem."
+        isLoading={false}
+      />
 
       {/* Popup konflik scope Global (409) */}
-      {globalConflict && (
-        <ConfirmationDialog
-          key="globalConflict"
-          isOpen
-          onClose={() => setGlobalConflict(null)}
-          onConfirm={handleReplaceGlobal}
-          title="Ganti Konfigurasi Global?"
-          message={`Sudah ada konfigurasi scope Global (${globalConflict.existing.provider} · ${globalConflict.existing.model}). Ganti dengan config yang baru dibuat? Config lama akan ditimpa (update-in-place).`}
-          isLoading={saving}
-        />
-      )}
+      <ConfirmationDialog
+        isOpen={!!globalConflict}
+        onClose={() => setGlobalConflict(null)}
+        onConfirm={handleReplaceGlobal}
+        title="Ganti Konfigurasi Global?"
+        message={globalConflict
+          ? `Sudah ada konfigurasi scope Global (${globalConflict.existing.provider} · ${globalConflict.existing.model}). Ganti dengan config yang baru dibuat? Config lama akan ditimpa (update-in-place).`
+          : ''}
+        isLoading={saving}
+      />
 
       {/* Create/Edit */}
-      {showModal && (
-        <AIConfigModal
-          key={editing?.id || 'new'}
-          isOpen={showModal}
-          onClose={() => { setShowModal(false); setEditing(null); }}
-          onSave={handleSaveConfig}
-          editing={editing}
-        />
-      )}
+      {/* Selalu ter-mount supaya animasi keluar modal sempat berjalan. */}
+      <AIConfigModal
+        isOpen={showModal}
+        onClose={() => { setShowModal(false); setEditing(null); }}
+        onSave={handleSaveConfig}
+        editing={editing}
+      />
     </div>
   );
 }

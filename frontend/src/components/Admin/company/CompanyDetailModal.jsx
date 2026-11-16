@@ -1,5 +1,7 @@
-import { motion } from 'framer-motion';
 import { X, Building2, CheckCircle, XCircle, MinusCircle } from 'lucide-react';
+
+import ModalFrame from '../common/ModalFrame';
+import useTerakhir from '../../../hooks/useTerakhir';
 
 /** Baris label:nilai untuk modal detail (didefinisikan di luar render). */
 function DetailRow({ label, children }) {
@@ -17,21 +19,24 @@ function DetailRow({ label, children }) {
  * Semua data dari props (frontend sudah memilikinya via useCompanyBranchData).
  */
 export default function CompanyDetailModal({ isOpen, onClose, company, branches, connectionStatus }) {
-  if (!isOpen || !company) return null;
+  // Modal selalu ter-mount demi animasi keluar, jadi data terakhir ditahan
+  // sendiri: pemanggil mengosongkan `company` begitu modal ditutup.
+  const data = useTerakhir(company);
+  if (!data) return null;
 
-  const companyBranches = branches.filter(b => b.company_code === company.code);
+  const companyBranches = branches.filter(b => b.company_code === data.code);
   const activeCount = companyBranches.filter(b => b.is_active).length;
-  const availableCount = company.is_active ? activeCount : 0;
+  const availableCount = data.is_active ? activeCount : 0;
   const connectedCount = companyBranches.filter(b => connectionStatus[b.code] === 'connected').length;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-        className="bg-white rounded-xl max-w-md w-full shadow-xl border border-hairline relative max-h-[85dvh] overflow-y-auto"
-      >
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      labelId="detail-perusahaan-judul"
+      panelClassName="max-w-md"
+    >
+      <div className="relative max-h-[85dvh] overflow-y-auto rounded-xl border border-hairline bg-white shadow-xl">
         <button type="button" onClick={onClose} aria-label="Tutup detail perusahaan" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
           <X size={20} aria-hidden="true" />
         </button>
@@ -42,19 +47,19 @@ export default function CompanyDetailModal({ isOpen, onClose, company, branches,
             <Building2 size={20} />
           </span>
           <div className="min-w-0 flex-1 pr-8">
-            <h3 className="break-words font-serif text-lg text-ink leading-snug [overflow-wrap:anywhere]">{company.name}</h3>
-            <span className="text-xs text-muted">Kode: {company.code}</span>
+            <h3 className="break-words font-serif text-lg text-ink leading-snug [overflow-wrap:anywhere]">{data.name}</h3>
+            <span className="text-xs text-muted">Kode: {data.code}</span>
           </div>
         </div>
 
         {/* Identitas */}
         <div className="px-6">
           <DetailRow label="Status">
-            {company.is_active
+            {data.is_active
               ? <span className="inline-flex items-center gap-1.5 text-success font-medium"><span className="w-1.5 h-1.5 rounded-full bg-success" /> Aktif</span>
               : <span className="inline-flex items-center gap-1.5 text-error font-medium"><span className="w-1.5 h-1.5 rounded-full bg-error" /> Nonaktif</span>}
           </DetailRow>
-          <DetailRow label="Alamat">{company.address || '-'}</DetailRow>
+          <DetailRow label="Alamat">{data.address || '-'}</DetailRow>
           <DetailRow label="Cabang dapat diakses">{availableCount} dari {companyBranches.length}</DetailRow>
           <DetailRow label="Tes koneksi berhasil">{connectedCount} dari {companyBranches.length}</DetailRow>
         </div>
@@ -84,7 +89,7 @@ export default function CompanyDetailModal({ isOpen, onClose, company, branches,
             </ul>
           )}
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </ModalFrame>
   );
 }

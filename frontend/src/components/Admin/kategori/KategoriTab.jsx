@@ -12,6 +12,8 @@ import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import { formatAngka, saringPohon, usulkanKode } from '../../../utils/kategoriIzin';
 import ResourceError from '../common/ResourceError';
 
+import ModalFrame from '../common/ModalFrame';
+
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
 function ratakan(nodes, depth = 0) {
@@ -858,21 +860,25 @@ export default function KategoriTab() {
         </section>
       )}
 
-      {ubah && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="judul-ubah-kategori">
-          <div className="w-full max-w-sm rounded-lg bg-white p-4 shadow-lg">
-            <h3 id="judul-ubah-kategori" className="text-sm font-semibold text-ink">Ubah nama kategori</h3>
-            <label className="mt-3 block text-[11px] text-muted">Nama tampilan
-              <input autoFocus value={ubah.nama} onChange={(e) => setUbah({ ...ubah, nama: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') simpanUbah(); }} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm" />
-            </label>
-            <p className="mt-1 text-[11px] text-muted">Kode jalur tidak berubah agar izin yang sudah ada tetap valid.</p>
-            <div className="mt-3 flex justify-end gap-2">
-              <button type="button" onClick={() => setUbah(null)} className="rounded-md border border-hairline px-3 py-2 text-xs">Batal</button>
-              <button type="button" onClick={simpanUbah} disabled={sibuk || !ubah.nama.trim()} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Simpan</button>
-            </div>
+      <ModalFrame
+        open={Boolean(ubah)}
+        onClose={() => setUbah(null)}
+        sibuk={sibuk}
+        labelId="judul-ubah-kategori"
+        panelClassName="max-w-sm"
+      >
+        <div className="w-full rounded-lg bg-white p-4 shadow-lg">
+          <h3 id="judul-ubah-kategori" className="text-sm font-semibold text-ink">Ubah nama kategori</h3>
+          <label className="mt-3 block text-[11px] text-muted">Nama tampilan
+            <input autoFocus value={ubah?.nama || ''} onChange={(e) => setUbah({ ...ubah, nama: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') simpanUbah(); }} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm" />
+          </label>
+          <p className="mt-1 text-[11px] text-muted">Kode jalur tidak berubah agar izin yang sudah ada tetap valid.</p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button type="button" onClick={() => setUbah(null)} className="rounded-md border border-hairline px-3 py-2 text-xs">Batal</button>
+            <button type="button" onClick={simpanUbah} disabled={sibuk || !ubah?.nama.trim()} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Simpan</button>
           </div>
         </div>
-      )}
+      </ModalFrame>
       {dialog}
     </div>
   );

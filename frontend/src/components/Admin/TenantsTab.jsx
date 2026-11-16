@@ -359,15 +359,12 @@ export default function TenantsTab() {
       )}
 
       {/* ===== MODALS ===== */}
-      {showConnModal && (
-        <ConnectDbModal
-          key="connect-picker"
-          isOpen
-          onClose={() => setShowConnModal(false)}
-          onSaved={handleSaveConnect}
-          branches={branches.filter((b) => b.is_active && b.company_active && !tenants.some((t) => t.branch_code === b.code))}
-        />
-      )}
+      <ConnectDbModal
+        isOpen={showConnModal}
+        onClose={() => setShowConnModal(false)}
+        onSaved={handleSaveConnect}
+        branches={branches.filter((b) => b.is_active && b.company_active && !tenants.some((t) => t.branch_code === b.code))}
+      />
 
       {showDbModal && (
         <DbConnectionModal
@@ -381,19 +378,17 @@ export default function TenantsTab() {
         />
       )}
 
-      {confirmState && (
-        <ConfirmationDialog
-          isOpen
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmText={confirmState.confirmText || 'Hapus'}
-          confirmVariant={confirmState.confirmVariant || 'danger'}
-          isLoading={!!processingKey}
-          onConfirm={confirmState.onConfirm}
-          onClose={() => setConfirmState(null)}
-          onCancel={() => setConfirmState(null)}
-        />
-      )}
+      <ConfirmationDialog
+        isOpen={!!confirmState}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText || 'Hapus'}
+        confirmVariant={confirmState?.confirmVariant || 'danger'}
+        isLoading={!!processingKey}
+        onConfirm={confirmState?.onConfirm}
+        onClose={() => setConfirmState(null)}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

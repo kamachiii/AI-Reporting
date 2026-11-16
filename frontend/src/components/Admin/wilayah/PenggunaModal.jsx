@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
 import { Loader2, X } from 'lucide-react';
 
 import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
 import ConfirmationDialog from '../common/ConfirmationDialog';
+import ModalFrame from '../common/ModalFrame';
 
 const KONTROL = 'w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
 const LABEL = 'block text-xs font-medium text-ink';
@@ -47,8 +47,6 @@ export default function PenggunaModal({
     else onClose();
   };
 
-  if (!isOpen) return null;
-
   const ubah = (kunci, nilai) => setForm((kini) => ({ ...kini, [kunci]: nilai }));
 
   const toggleCabang = (kode) => {
@@ -86,26 +84,25 @@ export default function PenggunaModal({
     }
   };
 
-  // Tanpa AnimatePresence: overlay yang tertinggal saat animasi keluar menelan
-  // seluruh klik di halaman (lihat catatan di common/ConfirmationDialog.jsx).
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        onClick={(event) => { if (event.target === event.currentTarget) minta(); }}
+      {/* ModalFrame: animasi masuk & keluar yang dijamin selesai — AnimatePresence
+          di komponen ini pernah meninggalkan overlay tak terlihat yang menelan
+          seluruh klik halaman. */}
+      <ModalFrame
+        open={isOpen}
+        onClose={minta}
+        sibuk={isSaving}
+        labelId="pengguna-modal-judul"
+        panelClassName="max-w-lg"
       >
-        <motion.form
-          initial={{ scale: 0.96, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.96, opacity: 0 }}
+        <form
           onSubmit={kirim}
-          className="w-full max-w-lg rounded-xl border border-hairline bg-white p-6 shadow-mengambang"
+          className="w-full rounded-xl border border-hairline bg-white p-6 shadow-mengambang"
         >
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-serif text-base text-ink">
+              <h3 id="pengguna-modal-judul" className="font-serif text-base text-ink">
                 {pengguna ? `Ubah pengguna: ${pengguna.username}` : 'Pengguna baru'}
               </h3>
               <p className="mt-1 text-xs text-muted">
@@ -224,8 +221,8 @@ export default function PenggunaModal({
               {pengguna ? 'Simpan perubahan' : 'Buat pengguna'}
             </button>
           </div>
-        </motion.form>
-      </motion.div>
+        </form>
+      </ModalFrame>
 
       <ConfirmationDialog
         isOpen={tanyaTutup}

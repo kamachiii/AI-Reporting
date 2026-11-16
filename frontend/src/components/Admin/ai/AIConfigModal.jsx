@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { X, CheckCircle, XCircle, Eye, EyeOff, RefreshCw, Loader2, Info, Zap, Cpu, Wifi, ChevronDown } from 'lucide-react';
+import ModalFrame from '../common/ModalFrame';
 import ModelPickerModal from './ModelPickerModal';
 import TargetPicker from './TargetPicker';
 import { api } from '../../../services/api';
@@ -73,7 +73,6 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
     return () => { cancelled = true; };
   }, [isOpen, form.scope]);
 
-  if (!isOpen) return null;
 
   const handleTestDraft = async () => {
     if (!isEdit && !form.api_key) {
@@ -141,18 +140,17 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      labelId="ai-config-judul"
+      panelClassName="max-w-lg"
     >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-        className="bg-white rounded-xl p-6 max-w-lg w-full shadow-xl border border-hairline relative max-h-[90vh] overflow-y-auto"
-      >
+      <div className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
         <button onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
           <X size={20} />
         </button>
-        <h3 className="font-serif text-lg text-ink mb-4">
+        <h3 id="ai-config-judul" className="font-serif text-lg text-ink mb-4">
           {isEdit ? 'Edit Konfigurasi AI' : 'Tambah Konfigurasi AI'}
         </h3>
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -310,7 +308,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
             </button>
           </div>
         </form>
-      </motion.div>
-    </div>
+      </div>
+    </ModalFrame>
   );
 }

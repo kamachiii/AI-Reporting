@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Search, Check, Database, Layers } from 'lucide-react';
 import { STANDARD_MODULES } from './roleConstants';
+
+import ModalFrame from '../common/ModalFrame';
 
 export default function TableCatalogModal({ isOpen, onClose, selectedTables = [], onApply }) {
   const [activeModuleId, setActiveModuleId] = useState('all');
@@ -82,22 +83,13 @@ export default function TableCatalogModal({ isOpen, onClose, selectedTables = []
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
-          onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="catalog-modal-title"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.15 }}
-            className="bg-white border border-hairline rounded-xl shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
-          >
+    <ModalFrame
+      open={isOpen}
+      onClose={onClose}
+      labelId="catalog-modal-title"
+      panelClassName="max-w-3xl"
+    >
+      <div className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl">
             {/* Header */}
             <div className="px-6 py-4 border-b border-hairline flex items-center justify-between bg-canvas">
               <div className="flex items-center gap-2.5">
@@ -284,9 +276,7 @@ export default function TableCatalogModal({ isOpen, onClose, selectedTables = []
                 </button>
               </div>
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+      </div>
+    </ModalFrame>
   );
 }

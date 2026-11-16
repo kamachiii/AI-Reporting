@@ -1,5 +1,4 @@
 import { useState, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
 import {
   X, Loader2, Database, Check, Plus, Server, Unlink
 } from 'lucide-react';
@@ -7,8 +6,11 @@ import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import DbConnectionModal from './DbConnectionModal';
 import useResource from '../../../hooks/useResource';
+import useTerakhir from '../../../hooks/useTerakhir';
 import { requireList, selectedConnectionReady } from '../../../utils/resourceStore';
 import ResourceError from '../common/ResourceError';
+
+import ModalFrame from '../common/ModalFrame';
 
 const EMPTY = [];
 
@@ -22,8 +24,20 @@ const EMPTY = [];
  */
 const PAGE_SIZE = 6;
 
-export default function ConnectDbModal({ isOpen, ...props }) {
-  return isOpen ? <ConnectDbContent key={`${props.branchCode || 'picker'}:${props.currentConnId || ''}`} {...props} /> : null;
+export default function ConnectDbModal({ isOpen, onClose, branchCode, ...props }) {
+  // Isi dipisah per cabang (status koneksi dimuat per cabang), tetapi bingkai
+  // modalnya harus tetap ter-mount saat isOpen=false supaya animasi keluarnya
+  // sempat berjalan. Karena itu penutupnya digambar di sini, bukan di isi.
+  //
+  // Cabang terakhir ditahan: pemanggil mengosongkan `branchCode` begitu modal
+  // ditutup, dan tanpa itu isinya berganti ke mode pemilih selagi memudar.
+  const cabang = useTerakhir(branchCode);
+  const kunci = `${cabang || 'picker'}:${props.currentConnId || ''}`;
+  return (
+    <ModalFrame open={isOpen} onClose={onClose} labelId="pilih-database-judul" panelClassName="max-w-md">
+      <ConnectDbContent key={kunci} onClose={onClose} branchCode={cabang} {...props} />
+    </ModalFrame>
+  );
 }
 
 function ConnectDbContent({
@@ -81,12 +95,7 @@ function ConnectDbContent({
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-        onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <motion.div
-          initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-          className="relative max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-xl border border-hairline bg-white p-4 shadow-xl sm:p-6"
-        >
+      <div className="relative max-h-[85dvh] w-full overflow-y-auto rounded-xl border border-hairline bg-white p-4 shadow-xl sm:p-6">
           <button type="button" onClick={onClose} aria-label="Tutup pemilih database" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
             <X size={20} aria-hidden="true" />
           </button>
@@ -223,7 +232,6 @@ function ConnectDbContent({
               </button>
             </div>
           </div>
-        </motion.div>
       </div>
 
       {/* MODAL TAMBAH DATABASE (nested, di atas) */}

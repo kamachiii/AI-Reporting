@@ -404,76 +404,66 @@ export default function CompanyBranchesTab() {
       )}
 
       {/* ===== MODALS ===== */}
-      {showCompanyModal && (
-        <CompanyModal
-          key="companyModal"
-          isOpen={showCompanyModal}
-          onClose={() => setShowCompanyModal(false)}
-          onSave={handleSaveCompany}
-          company={editingCompany}
-          isSaving={saving}
-        />
-      )}
+      {/* Modal selalu ter-mount: kalau pemanggil memakai {kondisi && <Modal/>},
+          komponennya dilepas seketika saat ditutup dan animasi keluarnya tidak
+          pernah sempat berjalan. */}
+      <CompanyModal
+        isOpen={showCompanyModal}
+        onClose={() => setShowCompanyModal(false)}
+        onSave={handleSaveCompany}
+        company={editingCompany}
+        isSaving={saving}
+      />
 
-      {showBranchModal && (
-        <BranchModal
-          key={editingBranch?.code || 'new'}
-          isOpen={showBranchModal}
-          onClose={() => setShowBranchModal(false)}
-          onSave={handleSaveBranch}
-          branch={editingBranch}
-          companies={companies}
-          isSaving={saving}
-        />
-      )}
+      <BranchModal
+        isOpen={showBranchModal}
+        onClose={() => setShowBranchModal(false)}
+        onSave={handleSaveBranch}
+        branch={editingBranch}
+        companies={companies}
+        isSaving={saving}
+      />
 
-      {connectDbBranch && (
-        <ConnectDbModal
-          key={connectDbBranch}
-          isOpen={!!connectDbBranch}
-          onClose={() => setConnectDbBranch(null)}
-          branchCode={connectDbBranch}
-          currentConnId={tenantData[connectDbBranch]?.db_connection_id}
-          onSaved={handleSaveConnectDb}
-          onDisconnect={handleDisconnectTenant}
-        />
-      )}
+      {/* Selalu ter-mount (prop open yang mengatur): kalau pemanggil memakai
+          {kondisi && <Modal/>}, komponennya dilepas seketika saat ditutup dan
+          animasi keluarnya tidak pernah sempat berjalan. */}
+      <ConnectDbModal
+        isOpen={!!connectDbBranch}
+        onClose={() => setConnectDbBranch(null)}
+        branchCode={connectDbBranch}
+        currentConnId={tenantData[connectDbBranch]?.db_connection_id}
+        onSaved={handleSaveConnectDb}
+        onDisconnect={handleDisconnectTenant}
+      />
 
-      {detailCompany && (
-        <CompanyDetailModal
-          isOpen={!!detailCompany}
-          onClose={() => setDetailCompany(null)}
-          company={detailCompany}
-          branches={data.branches}
-          connectionStatus={connectionStatus}
-        />
-      )}
+      <CompanyDetailModal
+        isOpen={!!detailCompany}
+        onClose={() => setDetailCompany(null)}
+        company={detailCompany}
+        branches={data.branches}
+        connectionStatus={connectionStatus}
+      />
 
-      {detailBranch && (
-        <BranchDetailModal
-          isOpen={!!detailBranch}
-          onClose={() => setDetailBranch(null)}
-          branch={detailBranch}
-          companyName={companiesByCode[detailBranch.company_code]?.name}
-          companyActive={companiesByCode[detailBranch.company_code]?.is_active !== false}
-          tenantData={tenantData}
-          connectionStatus={connectionStatus}
-        />
-      )}
+      <BranchDetailModal
+        isOpen={!!detailBranch}
+        onClose={() => setDetailBranch(null)}
+        branch={detailBranch}
+        companyName={companiesByCode[detailBranch?.company_code]?.name}
+        companyActive={companiesByCode[detailBranch?.company_code]?.is_active !== false}
+        tenantData={tenantData}
+        connectionStatus={connectionStatus}
+      />
 
-      {confirmState && (
-        <ConfirmationDialog
-          key="cbConfirm"
-          isOpen={!!confirmState}
-          onClose={() => setConfirmState(null)}
-          onConfirm={confirmState.onConfirm}
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmText={confirmState.confirmText || 'Hapus'}
-          confirmVariant={confirmState.confirmVariant || 'danger'}
-          isLoading={!!processingCode}
-        />
-      )}
+      <ConfirmationDialog
+        isOpen={!!confirmState}
+        onClose={() => setConfirmState(null)}
+        onConfirm={confirmState?.onConfirm}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText || 'Hapus'}
+        confirmVariant={confirmState?.confirmVariant || 'danger'}
+        isLoading={!!processingCode}
+      />
     </div>
   );
 }

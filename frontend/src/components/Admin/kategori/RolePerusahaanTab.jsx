@@ -13,6 +13,8 @@ import {
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 
+import ModalFrame from '../common/ModalFrame';
+
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
 function pesanGalat(error, bawaan) {
@@ -496,10 +498,15 @@ export default function RolePerusahaanTab() {
         </section>
       </div>
 
-      {konfirmasi && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="judul-simpan-hak">
-          <div className="w-full max-w-lg rounded-lg bg-white p-4 shadow-lg">
-            <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
+      <ModalFrame
+        open={Boolean(konfirmasi)}
+        onClose={() => setKonfirmasi(null)}
+        sibuk={sibuk}
+        labelId="judul-simpan-hak"
+        panelClassName="max-w-lg"
+      >
+        <div className="w-full rounded-lg bg-white p-4 shadow-lg">
+          <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
             <p className="mt-1 text-xs text-muted">
               Role <span className="font-mono">{role}</span> · {company} · {konfirmasi.scope}.
               {' '}Menyimpan akan MENGGANTI seluruh hak pada cakupan ini.
@@ -566,9 +573,8 @@ export default function RolePerusahaanTab() {
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan sekarang
               </button>
             </div>
-          </div>
         </div>
-      )}
+      </ModalFrame>
       {dialog}
     </div>
   );
