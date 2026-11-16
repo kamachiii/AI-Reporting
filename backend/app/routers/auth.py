@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 import jwt
 from datetime import datetime, timedelta, timezone
@@ -7,7 +8,7 @@ import time
 import logging
 from app.core.config import settings
 from app.core.database import get_core_pool
-from app.core.security import verify_password
+from app.core.security import _klaim_token_terverifikasi, oauth2_scheme, verify_password
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -37,6 +38,60 @@ class LoginResponse(BaseModel):
     is_platform_admin: bool = False
     is_company_admin: bool = False
     companies: list[str] = Field(default_factory=list)
+
+
+class MeResponse(BaseModel):
+    """Keadaan akun yang dibaca ULANG dari DB, bukan dari token.
+
+    Frontend menyimpan `user_data` di localStorage dan memakainya untuk memilih
+    menu, jadi tanpa endpoint ini menu mengikuti keadaan saat login: setelah
+    akses admin dicabut, menu panel tetap tampil sampai pengguna logout.
+    Bentuknya sama dengan LoginResponse supaya frontend bisa menimpanya utuh.
+    """
+    user_id: int
+    username: str
+    role: str
+    allowed_branches: list[str]
+    branch_roles: dict[str, str] = Field(default_factory=dict)
+    is_root_admin: bool = False
+    is_platform_admin: bool = False
+    is_company_admin: bool = False
+    companies: list[str] = Field(default_factory=list)
+
+
+async def _muat_akses_admin(pool, user_row) -> dict:
+    """Hitung tingkat admin dari DB dengan satu aturan yang berlaku di semua jalur.
+
+    Tingkatan yang mengikat (keputusan pemilik):
+    - admin sistem: `users.role = 'admin'` atau baris aktif `platform_admins`
+    - admin perusahaan: baris aktif `company_admin_assignments`
+    - admin cabang: TIDAK punya panel sendiri. `user_company_roles.branch_codes`
+      adalah cakupan DATA untuk chat, bukan hak atas panel admin.
+
+    Akun yang ditugaskan sebagai admin perusahaan diperlakukan sebagai admin
+    PERUSAHAAN saja, bukan admin sistem. Tanpa aturan ini satu akun bisa memegang
+    dua tingkat sekaligus, dan tingkat tertinggi selalu menang — persis yang
+    membuat admin perusahaan melihat seluruh menu admin sistem.
+    Akun `role = 'admin'` tetap admin sistem meski juga ditugaskan di perusahaan,
+    karena dialah yang mengangkat admin perusahaan.
+    """
+    baris = await pool.fetchrow(
+        "SELECT (SELECT 1 FROM platform_admins "
+        "        WHERE user_id = $1 AND is_active) AS platform, "
+        "       (SELECT array_agg(company_code ORDER BY company_code) "
+        "        FROM company_admin_assignments "
+        "        WHERE user_id = $1 AND is_active) AS companies", user_row["id"])
+    is_root = user_row["role"] == "admin"
+    companies = list((baris or {}).get("companies") or [])
+    is_company = bool(companies)
+    is_platform = is_root or (bool((baris or {}).get("platform")) and not is_company)
+    return {
+        "is_root_admin": is_root,
+        "is_platform_admin": is_platform,
+        "is_company_admin": is_company,
+        # Admin sistem mengawasi semua perusahaan; admin perusahaan hanya miliknya.
+        "companies": companies if is_company else [],
+    }
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
@@ -166,14 +221,7 @@ async def login(req: LoginRequest, request: Request):
     }
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
-    delegasi = await pool.fetchrow(
-        "SELECT (SELECT 1 FROM platform_admins "
-        "        WHERE user_id = $1 AND is_active) AS platform, "
-        "       (SELECT array_agg(company_code ORDER BY company_code) "
-        "        FROM company_admin_assignments "
-        "        WHERE user_id = $1 AND is_active) AS companies", user["id"])
-    is_platform = role == "admin" or bool(delegasi and delegasi["platform"])
-    companies = list((delegasi or {}).get("companies") or [])
+    delegasi = await _muat_akses_admin(pool, user)
 
     return LoginResponse(
         access_token=token,
@@ -182,8 +230,33 @@ async def login(req: LoginRequest, request: Request):
         role=user["role"],
         allowed_branches=allowed_branches,
         branch_roles=branch_roles,
-        is_root_admin=(user["role"] == "admin"),
-        is_platform_admin=is_platform,
-        is_company_admin=bool(companies),
-        companies=companies,
+        is_root_admin=delegasi["is_root_admin"],
+        is_platform_admin=delegasi["is_platform_admin"],
+        is_company_admin=delegasi["is_company_admin"],
+        companies=delegasi["companies"],
+    )
+
+
+@router.get("/me", response_model=MeResponse)
+async def me(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
+    """Keadaan akun sekarang, dibaca ulang dari DB.
+
+    Dipakai frontend saat memuat panel supaya menu mengikuti hak yang berlaku
+    hari ini, bukan hak saat login. Menolak (401) bila akun sudah nonaktif,
+    sehingga sesi lama tidak terus menghidupkan panel admin.
+    """
+    payload, user_id = _klaim_token_terverifikasi(credentials)
+    pool = await get_core_pool()
+    user = await pool.fetchrow(
+        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+    if not user or not user["is_active"]:
+        raise HTTPException(status_code=401, detail="Akun tidak aktif atau tidak ditemukan.")
+    akses = await _muat_akses_admin(pool, user)
+    return MeResponse(
+        user_id=user["id"],
+        username=user["username"],
+        role=user["role"],
+        allowed_branches=list(payload.get("allowed_branches") or []),
+        branch_roles=payload.get("branch_roles") or {},
+        **akses,
     )

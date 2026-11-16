@@ -64,6 +64,18 @@ async def angkat_platform_admin(payload: PlatformAdminBuat,
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
     if not target["is_active"]:
         raise HTTPException(status_code=400, detail="Pengguna sedang nonaktif.")
+    # Dua tingkat admin tidak boleh dipegang satu akun: tingkat tertinggi selalu
+    # menang, jadi admin perusahaan yang juga admin platform kehilangan batas
+    # perusahaannya tanpa terlihat. Lepas dulu penugasan perusahaannya.
+    perusahaan = await pool.fetchval(
+        "SELECT count(*) FROM company_admin_assignments "
+        "WHERE user_id = $1 AND is_active", payload.user_id)
+    if perusahaan:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"{target['username']} masih admin perusahaan aktif. "
+                    "Cabut dulu penugasan perusahaannya sebelum diangkat "
+                    "sebagai admin platform."))
     await pool.execute(
         "INSERT INTO platform_admins (user_id, is_active, granted_by) "
         "VALUES ($1, TRUE, $2) "
