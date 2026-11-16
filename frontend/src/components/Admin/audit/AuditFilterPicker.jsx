@@ -19,7 +19,7 @@ export default function AuditFilterPicker({kind,label,values,value,onChange}) {
           <input ref={search} aria-label={`Cari ${label.toLowerCase()} log`} placeholder={`Cari ${label.toLowerCase()}…`} value={query}
             onChange={event=>setQuery(event.target.value)}
             onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();(choices.current?.querySelector('input:checked') || choices.current?.querySelector('input'))?.focus();}}}
-            className="min-w-0 flex-1 bg-transparent py-2.5 text-xs focus-visible:outline-none"/>
+            className="min-w-0 flex-1 bg-transparent py-2.5 text-xs focus-visible:outline-none focus-visible:ring-0"/>
           {query && <button type="button" aria-label={`Bersihkan pencarian ${label.toLowerCase()}`} title={`Bersihkan pencarian ${label.toLowerCase()}`} onClick={()=>{setQuery('');search.current?.focus();}} className="rounded p-1 text-muted focus-visible:ring-2 focus-visible:ring-primary/40"><X size={13} aria-hidden="true"/></button>}
         </label>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">

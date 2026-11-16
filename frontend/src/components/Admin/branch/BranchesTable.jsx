@@ -201,7 +201,7 @@ export default function BranchesTable({
                                 <button
                                   type="button"
                                   onClick={() => { setDropdownOpen(null); onViewDetail(b); }}
-                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 transition-colors text-left cursor-pointer"
                                 >
                                   <Eye size={14} /> Lihat Detail
                                 </button>
@@ -209,7 +209,7 @@ export default function BranchesTable({
                                 <button
                                   type="button"
                                   onClick={() => { setDropdownOpen(null); onEditBranch(b); }}
-                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 transition-colors text-left cursor-pointer"
                                 >
                                   <Pencil size={14} /> Edit Cabang
                                 </button>
@@ -217,7 +217,7 @@ export default function BranchesTable({
                                 <button
                                   type="button"
                                   onClick={() => { setDropdownOpen(null); onToggleStatusRequest(b); }}
-                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none transition-colors text-left cursor-pointer"
+                                  className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 transition-colors text-left cursor-pointer"
                                 >
                                   <Power size={14} className={b.is_active ? 'text-error' : 'text-success'} />
                                   {b.is_active
@@ -229,7 +229,7 @@ export default function BranchesTable({
                                   <button
                                     type="button"
                                     onClick={() => { setDropdownOpen(null); onDisconnectDb(b); }}
-                                    className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 focus-visible:bg-error/5 focus-visible:outline-none transition-colors text-left cursor-pointer"
+                                    className="flex min-h-11 items-center gap-2 w-full px-4 py-2 text-xs text-error hover:bg-error/5 focus-visible:bg-error/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-error/40 transition-colors text-left cursor-pointer"
                                   >
                                     <Unlink size={14} /> Putuskan Koneksi DB…
                                   </button>
