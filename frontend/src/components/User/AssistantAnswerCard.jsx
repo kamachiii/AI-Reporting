@@ -1209,7 +1209,7 @@ export default function AssistantAnswerCard({
     <>
       <div className="space-y-3.5 py-1">
         <PartialAnswerNotice notice={partialView.notice}
-          onContinue={onAsk && answer?.is_partial && /berhenti sebelum|belum selesai memeriksa/i.test(partialView.notice?.headline || '')
+          onContinue={onAsk && answer?.is_partial && answer?.failure?.cause === 'step_limit_reached'
             ? () => onAsk('Lanjutkan pemeriksaan pertanyaan sebelumnya. Tampilkan bagian yang belum selesai.')
             : undefined} />
         {/* Executive Dossier Header */}
