@@ -38,18 +38,36 @@ def _creds(token: str) -> HTTPAuthorizationCredentials:
 
 
 class PoolAkses:
-    """Pool tiruan: satu baris jawaban untuk query tingkat admin."""
+    """Pool tiruan untuk query tingkat admin.
 
-    def __init__(self, platform=False, companies=None, user=None):
+    Menirukan tiga bentuk query yang dipakai `_muat_akses_admin`: daftar
+    penugasan perusahaan (`fetch`), keberadaan baris platform_admin
+    (`fetchval`), dan baris akun saat `/auth/me` (`fetchrow`).
+    """
+
+    def __init__(self, platform=False, companies=None, user=None, branches=None):
         self.platform = platform
         self.companies = companies or []
+        # branches: {company_code: [kode cabang]}; kosong = seluruh perusahaan.
+        self.branches = branches or {}
         self.user = user
+
+    async def fetch(self, query, *args):
+        if "company_admin_assignments" in query:
+            return [{"company_code": kode,
+                     "branch_codes": list(self.branches.get(kode) or [])}
+                    for kode in self.companies]
+        return []
+
+    async def fetchval(self, query, *args):
+        if "platform_admins" in query:
+            return 1 if self.platform else None
+        return None
 
     async def fetchrow(self, query, *args):
         if "FROM users" in query:
             return self.user
-        return {"platform": 1 if self.platform else None,
-                "companies": self.companies or None}
+        return None
 
 
 @pytest.fixture
@@ -98,7 +116,8 @@ def test_root_admin_tetap_admin_sistem_meski_punya_perusahaan(pool):
 def test_user_biasa_tanpa_penugasan_bukan_admin(pool):
     hasil = _akses(pool(platform=False, companies=[]))
     assert hasil == {"is_root_admin": False, "is_platform_admin": False,
-                     "is_company_admin": False, "companies": []}
+                     "is_company_admin": False, "companies": [],
+                     "admin_branches": []}
 
 
 def test_admin_perusahaan_tidak_mendapat_daftar_perusahaan_lain(pool):

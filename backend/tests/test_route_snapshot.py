@@ -41,6 +41,12 @@ RUTE_WAJIB = {
     ("POST", "/chat/explain"),
     ("GET", "/admin/ai-metrics/overview"),
     ("GET", "/admin/tenants"),
+    # Panel admin perusahaan/cabang bergantung pada rute ini: dashboard
+    # ber-scope wilayah, dan kelola pengguna di dalam wilayahnya.
+    ("GET", "/admin/perusahaan/dashboard"),
+    ("POST", "/admin/perusahaan/pengguna"),
+    ("PUT", "/admin/perusahaan/pengguna/{user_id}"),
+    ("PUT", "/admin/perusahaan/pengguna/{user_id}/status"),
 }
 
 # Dihapus bersama mesin memori lama (migrasi 032). Prefix dicek agar nama

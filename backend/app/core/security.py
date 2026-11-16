@@ -263,49 +263,88 @@ async def _muat_delegasi_admin(user_id: int) -> dict | None:
 
 
 async def require_platform_admin(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
-    """Admin sistem/platform: role 'admin' (root) ATAU delegasi platform_admins.
+    """Admin sistem: role 'admin' (root) ATAU delegasi platform_admins.
 
     Mengembalikan payload JWT yang disegarkan dari DB: role segar,
-    `is_root_admin` (khusus akun admin), `is_platform_admin`, dan `companies`.
+    `is_root_admin` (khusus akun admin), `is_platform_admin`, `companies`,
+    dan `admin_branches`.
+
+    Akun yang juga ditugaskan sebagai admin perusahaan TIDAK lolos di sini:
+    satu akun hanya memegang satu tingkat (keputusan pemilik 2026-11-16).
     """
+    from app.services.akses_admin import muat_akses_admin  # noqa: PLC0415
+
     payload, user_id = _klaim_token_terverifikasi(credentials)
-    row = await _muat_delegasi_admin(user_id)
-    is_root = bool(row and row["role"] == "admin")
-    if not row or not row["is_active"] or not (is_root or row["platform_admin"]):
+    from app.core.database import get_core_pool  # noqa: PLC0415
+    try:
+        pool = await get_core_pool()
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Layanan verifikasi sedang tidak tersedia.")
+    row = await pool.fetchrow(
+        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+    if not row or not row["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak aktif atau tidak ditemukan.")
+    akses = await muat_akses_admin(pool, row)
+    if not akses["is_platform_admin"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akses ditolak: memerlukan admin sistem (platform).")
     segar = dict(payload)
     segar.update({
         "role": row["role"],
-        "is_root_admin": is_root,
+        "is_root_admin": akses["is_root_admin"],
         "is_platform_admin": True,
-        "companies": list(row["companies"] or []),
+        "is_company_admin": akses["is_company_admin"],
+        "companies": akses["companies"],
+        "admin_branches": akses["admin_branches"],
     })
     return segar
 
 
 async def require_company_admin(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
-    """Admin perusahaan: delegasi `company_admin_assignments` aktif.
+    """Admin perusahaan / admin cabang: delegasi `company_admin_assignments` aktif.
 
     Platform admin (root/delegasi) juga lolos untuk pengawasan; bagi mereka
     `companies` bernilai None yang berarti "semua perusahaan aktif".
+
+    Wilayah dibaca lewat `muat_akses_admin` — fungsi yang sama dengan
+    `/auth/login` dan `/auth/me`. Kalau guard ini punya salinannya sendiri,
+    salinan itulah yang akan menyimpang dan membocorkan wewenang.
     """
+    from app.services.akses_admin import muat_akses_admin  # noqa: PLC0415
+
     payload, user_id = _klaim_token_terverifikasi(credentials)
-    row = await _muat_delegasi_admin(user_id)
-    is_root = bool(row and row["role"] == "admin")
-    platform = is_root or bool(row and row["platform_admin"])
-    companies = list(row["companies"] or []) if row else []
-    if not row or not row["is_active"] or not (platform or companies):
+    from app.core.database import get_core_pool  # noqa: PLC0415
+    try:
+        pool = await get_core_pool()
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Layanan verifikasi sedang tidak tersedia.")
+    row = await pool.fetchrow(
+        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+    if not row or not row["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akun tidak aktif atau tidak ditemukan.")
+    akses = await muat_akses_admin(pool, row)
+    if not (akses["is_platform_admin"] or akses["is_company_admin"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akses ditolak: memerlukan admin perusahaan.")
     segar = dict(payload)
     segar.update({
         "role": row["role"],
-        "is_root_admin": is_root,
-        "is_platform_admin": platform,
-        "companies": None if platform else companies,
+        "is_root_admin": akses["is_root_admin"],
+        "is_platform_admin": akses["is_platform_admin"],
+        "is_company_admin": akses["is_company_admin"],
+        # None = semua perusahaan (admin sistem); daftar = milik admin ini.
+        "companies": None if akses["is_platform_admin"] else akses["companies"],
+        "admin_branches": akses["admin_branches"],
     })
     return segar
 

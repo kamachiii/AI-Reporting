@@ -29,11 +29,31 @@ def _creds(token: str) -> HTTPAuthorizationCredentials:
 
 
 class PoolGuard:
+    """Pool tiruan untuk guard admin.
+
+    Sejak aturan tingkat disatukan di `app/services/akses_admin.py`, guard
+    membaca tiga hal: baris akun (`fetchrow`), daftar penugasan perusahaan
+    (`fetch`), dan keberadaan baris platform admin (`fetchval`).
+    """
+
     def __init__(self, row):
         self.row = row
 
     async def fetchrow(self, query, *args):
+        if "FROM users" in query:
+            # Baris akun: guard butuh id/role/is_active.
+            return {"id": 9, "role": (self.row or {}).get("role", "user"),
+                    "is_active": True, "username": "uji"}
         return self.row
+
+    async def fetch(self, query, *args):
+        companies = (self.row or {}).get("companies") or []
+        return [{"company_code": kode, "branch_codes": []} for kode in companies]
+
+    async def fetchval(self, query, *args):
+        if "platform_admins" in query:
+            return 1 if (self.row or {}).get("platform_admin") else None
+        return None
 
 
 @pytest.fixture
@@ -76,6 +96,10 @@ def test_guard_perusahaan_membatasi_daftar(pool_guard):
                 "companies": ["LCL"]})
     hasil = asyncio.run(require_company_admin(_creds(_token(9))))
     assert hasil["companies"] == ["LCL"]
+    assert hasil["is_company_admin"] is True
+    assert hasil["is_platform_admin"] is False
+    # Wilayah kosong = seluruh cabang perusahaan itu, bukan tanpa cabang.
+    assert hasil["admin_branches"] == []
 
 
 def test_guard_perusahaan_tolak_tanpa_penugasan(pool_guard):

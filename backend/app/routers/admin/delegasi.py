@@ -38,6 +38,10 @@ class PlatformAdminBuat(BaseModel):
 class CompanyAdminBuat(BaseModel):
     user_id: int
     company_code: str = Field(min_length=1, max_length=32)
+    # Wilayah admin. Kosong = admin perusahaan (seluruh cabang perusahaannya);
+    # terisi = admin cabang (tepat cabang-cabang itu). Keputusan pemilik
+    # 2026-11-16: keduanya peran yang sama, hanya wilayahnya berbeda.
+    branch_codes: list[str] = Field(default_factory=list)
 
 
 @router.get("/platform-admins")
@@ -118,7 +122,7 @@ async def daftar_company_admin(company_code: str | None = None,
         kondisi = "WHERE ca.company_code = $1 "
     baris = await pool.fetch(
         "SELECT ca.user_id, u.username, ca.company_code, c.name AS company_name, "
-        "       ca.is_active, ca.created_at "
+        "       ca.is_active, ca.created_at, ca.branch_codes "
         "FROM company_admin_assignments ca "
         "JOIN users u ON u.id = ca.user_id "
         "LEFT JOIN companies c ON c.code = ca.company_code "
@@ -142,18 +146,27 @@ async def angkat_company_admin(payload: CompanyAdminBuat,
     if not perusahaan:
         raise HTTPException(status_code=404,
                             detail=f"Perusahaan '{payload.company_code}' tidak aktif.")
+    # Setiap cabang yang menjadi wilayah admin harus benar-benar milik perusahaan
+    # itu; tanpa pemeriksaan ini admin sistem bisa menulis kode cabang perusahaan
+    # lain dan wilayahnya menjadi tidak bermakna.
+    from app.services.wilayah_admin import validasi_cabang_perusahaan  # noqa: PLC0415
+    wilayah = await validasi_cabang_perusahaan(
+        pool, payload.company_code, payload.branch_codes)
     await pool.execute(
         "INSERT INTO company_admin_assignments "
-        "  (user_id, company_code, is_active, granted_by_user_id) "
-        "VALUES ($1, $2, TRUE, $3) "
+        "  (user_id, company_code, is_active, granted_by_user_id, branch_codes) "
+        "VALUES ($1, $2, TRUE, $3, $4) "
         "ON CONFLICT (user_id, company_code) DO UPDATE SET is_active = TRUE, "
-        "granted_by_user_id = EXCLUDED.granted_by_user_id, updated_at = now()",
-        payload.user_id, payload.company_code, user.get("user_id"))
+        "granted_by_user_id = EXCLUDED.granted_by_user_id, "
+        "branch_codes = EXCLUDED.branch_codes, updated_at = now()",
+        payload.user_id, payload.company_code, user.get("user_id"), wilayah)
     await _audit(pool, user, "company-admin-granted",
                  f"target_user_id={payload.user_id} username={target['username']} "
-                 f"company_code={payload.company_code}")
+                 f"company_code={payload.company_code} "
+                 f"wilayah={','.join(wilayah) or 'seluruh perusahaan'}")
     return {"user_id": payload.user_id, "username": target["username"],
-            "company_code": payload.company_code, "is_active": True}
+            "company_code": payload.company_code, "is_active": True,
+            "branch_codes": wilayah}
 
 
 @router.delete("/company-admins/{user_id}/{company_code}")

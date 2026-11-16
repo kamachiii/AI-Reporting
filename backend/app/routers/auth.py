@@ -38,6 +38,9 @@ class LoginResponse(BaseModel):
     is_platform_admin: bool = False
     is_company_admin: bool = False
     companies: list[str] = Field(default_factory=list)
+    # Wilayah admin perusahaan/cabang. Kosong = seluruh cabang `companies`.
+    # Dipakai panel untuk membatasi pilihan cabang; server tetap memutuskan.
+    admin_branches: list[str] = Field(default_factory=list)
 
 
 class MeResponse(BaseModel):
@@ -57,41 +60,15 @@ class MeResponse(BaseModel):
     is_platform_admin: bool = False
     is_company_admin: bool = False
     companies: list[str] = Field(default_factory=list)
+    # Wilayah admin perusahaan/cabang. Kosong = seluruh cabang `companies`.
+    # Dipakai panel untuk membatasi pilihan cabang; server tetap memutuskan.
+    admin_branches: list[str] = Field(default_factory=list)
 
 
-async def _muat_akses_admin(pool, user_row) -> dict:
-    """Hitung tingkat admin dari DB dengan satu aturan yang berlaku di semua jalur.
+# Aturan tingkat admin hidup di app/services/akses_admin.py supaya guard
+# (require_company_admin) dan login membaca aturan yang sama.
+from app.services.akses_admin import muat_akses_admin as _muat_akses_admin  # noqa: E402,F401
 
-    Tingkatan yang mengikat (keputusan pemilik):
-    - admin sistem: `users.role = 'admin'` atau baris aktif `platform_admins`
-    - admin perusahaan: baris aktif `company_admin_assignments`
-    - admin cabang: TIDAK punya panel sendiri. `user_company_roles.branch_codes`
-      adalah cakupan DATA untuk chat, bukan hak atas panel admin.
-
-    Akun yang ditugaskan sebagai admin perusahaan diperlakukan sebagai admin
-    PERUSAHAAN saja, bukan admin sistem. Tanpa aturan ini satu akun bisa memegang
-    dua tingkat sekaligus, dan tingkat tertinggi selalu menang — persis yang
-    membuat admin perusahaan melihat seluruh menu admin sistem.
-    Akun `role = 'admin'` tetap admin sistem meski juga ditugaskan di perusahaan,
-    karena dialah yang mengangkat admin perusahaan.
-    """
-    baris = await pool.fetchrow(
-        "SELECT (SELECT 1 FROM platform_admins "
-        "        WHERE user_id = $1 AND is_active) AS platform, "
-        "       (SELECT array_agg(company_code ORDER BY company_code) "
-        "        FROM company_admin_assignments "
-        "        WHERE user_id = $1 AND is_active) AS companies", user_row["id"])
-    is_root = user_row["role"] == "admin"
-    companies = list((baris or {}).get("companies") or [])
-    is_company = bool(companies)
-    is_platform = is_root or (bool((baris or {}).get("platform")) and not is_company)
-    return {
-        "is_root_admin": is_root,
-        "is_platform_admin": is_platform,
-        "is_company_admin": is_company,
-        # Admin sistem mengawasi semua perusahaan; admin perusahaan hanya miliknya.
-        "companies": companies if is_company else [],
-    }
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
@@ -234,6 +211,7 @@ async def login(req: LoginRequest, request: Request):
         is_platform_admin=delegasi["is_platform_admin"],
         is_company_admin=delegasi["is_company_admin"],
         companies=delegasi["companies"],
+        admin_branches=delegasi["admin_branches"],
     )
 
 
