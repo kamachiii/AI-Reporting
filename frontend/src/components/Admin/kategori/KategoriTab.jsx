@@ -8,6 +8,7 @@ import {
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import useDebounce from '../../../hooks/useDebounce';
+import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import { formatAngka, saringPohon, usulkanKode } from '../../../utils/kategoriIzin';
 import ResourceError from '../common/ResourceError';
 
@@ -73,6 +74,7 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, onUbah, onHapus, onTambah
 }
 
 export default function KategoriTab() {
+  const { tanya, dialog } = useKonfirmasi();
   const [searchParams, setSearchParams] = useSearchParams();
   const [pohon, setPohon] = useState([]);
   const [sumber, setSumber] = useState([]);
@@ -240,7 +242,13 @@ export default function KategoriTab() {
   };
 
   const hapusKategori = async (node) => {
-    if (!window.confirm(`Hapus kategori "${node.nama}"? Kategori hanya bisa dihapus bila tidak punya sub-kategori, pemetaan objek, atau pemberian role.`)) return;
+    const ya = await tanya({
+      judul: 'Hapus kategori',
+      pesan: `"${node.nama}" hanya bisa dihapus bila tidak punya sub-kategori,`
+        + ' pemetaan objek, atau pemberian role. Tindakan ini permanen.',
+      teksYa: 'Hapus kategori',
+    });
+    if (!ya) return;
     setSibuk(true);
     try {
       await api.deleteKategori(node.id);
@@ -311,7 +319,14 @@ export default function KategoriTab() {
 
   const lepas = async (objek) => {
     if (!objek.length) return;
-    if (!window.confirm(`Lepas pemetaan ${objek.length} objek? Role yang mengandalkan kategori ini bisa kehilangan akses.`)) return;
+    const ya = await tanya({
+      judul: 'Lepas pemetaan',
+      pesan: `${objek.length} objek akan dilepas dari kategori ini.`
+        + ' Role yang mengandalkan kategori ini bisa kehilangan akses.'
+        + ' Pemetaan bisa dikembalikan lewat tombol Urungkan sesudahnya.',
+      teksYa: 'Lepas pemetaan',
+    });
+    if (!ya) return;
     setSibuk(true);
     try {
       const hasil = await api.lepasPemetaan(sumberId, { objek });
@@ -858,6 +873,7 @@ export default function KategoriTab() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   diffKategori, efektifDenganTolak, formatAngka, gabungScope, idUntukSimpan,
   kategoriEfektif, ratakanPohon, samaSet,
 } from '../../../utils/kategoriIzin';
+import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
@@ -19,6 +20,7 @@ function pesanGalat(error, bawaan) {
 }
 
 export default function RolePerusahaanTab() {
+  const { tanya, dialog } = useKonfirmasi();
   const [perusahaan, setPerusahaan] = useState([]);
   const [company, setCompany] = useState('');
   const [roles, setRoles] = useState([]);
@@ -177,8 +179,16 @@ export default function RolePerusahaanTab() {
     setAwalTolak(new Set(setTolak));
   }, [grant, branch, kategori]);
 
-  const pindahScope = (aksi) => {
-    if (kotor && !window.confirm('Perubahan kategori belum disimpan. Buang perubahan dan pindah?')) return;
+  const pindahScope = async (aksi) => {
+    if (kotor) {
+      const ya = await tanya({
+        judul: 'Perubahan belum disimpan',
+        pesan: 'Perubahan kategori pada role ini belum disimpan.'
+          + ' Pindah ke tampilan lain dan buang perubahan tersebut?',
+        teksYa: 'Buang perubahan',
+      });
+      if (!ya) return;
+    }
     aksi();
   };
 
@@ -559,6 +569,7 @@ export default function RolePerusahaanTab() {
           </div>
         </div>
       )}
+      {dialog}
     </div>
   );
 }

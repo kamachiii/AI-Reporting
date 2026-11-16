@@ -39,6 +39,6 @@ export default function TenantKbSourcePicker({tenants,value,disabled,onChange}) 
     <button type="button" disabled={disabled || !tenants.length} onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-label="Pilih cabang" className="kb-source-trigger">
       <Database size={17} aria-hidden="true" /><span className="min-w-0"><span className="kb-source-trigger-caption">Cabang aktif</span><span className="kb-source-trigger-name">{value || 'Pilih cabang'}<span className="hidden sm:inline"> · {selected?.db_name_label || 'Database'}</span></span></span><ChevronDown size={16} aria-hidden="true" />
     </button>
-    {open && <PickerDialog tenants={tenants} selected={value} onClose={()=>setOpen(false)} onSelect={code=>{if(code===value || onChange(code)!==false)setOpen(false);}} />}
+    {open && <PickerDialog tenants={tenants} selected={value} onClose={()=>setOpen(false)} onSelect={async code=>{if(code===value)return setOpen(false);const hasil=await onChange(code);if(hasil!==false)setOpen(false);return undefined;}} />}
   </>;
 }

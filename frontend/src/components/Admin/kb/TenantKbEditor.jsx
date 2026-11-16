@@ -42,16 +42,26 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
   useEffect(()=>{onStateChange?.({dirty,busy:Boolean(busy),editing:Boolean(editing)});},[dirty,busy,editing,onStateChange]);
   useEffect(()=>{
     const handler=e=>{if(dirty || editing || busy){e.preventDefault();e.returnValue='';}};
-    const navigate=e=>{if(busy || ((dirty || editing) && !window.confirm('Ada perubahan KB yang belum disimpan. Tinggalkan rancangan ini?')))e.preventDefault();};
+    // `beforeunload` tetap diperlukan: menutup tab tidak bisa ditahan modal.
+    // Navigasi di dalam aplikasi (pindah tab, ganti cabang, logout) ditanyakan
+    // lewat modal oleh pemanggil, yang memang bisa membatalkannya.
     window.addEventListener('beforeunload',handler);
-    window.addEventListener('dms-before-admin-navigation',navigate);
-    return ()=>{window.removeEventListener('beforeunload',handler);window.removeEventListener('dms-before-admin-navigation',navigate);};
+    return ()=>window.removeEventListener('beforeunload',handler);
   },[dirty,editing,busy]);
   const replace=next=>{setKb(next);setValid(false);setErrors([]);};
-  const navigate=key=>{
-    if(rawDirty && !window.confirm('Perubahan JSON belum diterapkan. Buang perubahan JSON tersebut?'))return;
+  const pindahBagian=key=>{
     setRawDirty(false);setActive(key);setPage(1);setSearch('');
     if(key==='json')setJsonText(JSON.stringify(kb,null,2));
+  };
+  const navigate=key=>{
+    if(!rawDirty)return pindahBagian(key);
+    setConfirmation({
+      title:'Perubahan JSON belum diterapkan',
+      message:'Teks JSON yang Anda sunting belum diterapkan ke rancangan. Pindah bagian dan buang perubahan JSON tersebut?',
+      confirmLabel:'Buang perubahan JSON',
+      onConfirm:()=>pindahBagian(key),
+    });
+    return undefined;
   };
   const validate=async(save=false)=>{
     setBusy(save ? 'save' : 'validate');setErrors([]);setValid(false);

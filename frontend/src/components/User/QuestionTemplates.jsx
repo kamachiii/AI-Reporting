@@ -7,12 +7,14 @@ import TemplateLibrary from './TemplateLibrary';
 import TemplateRunHistory from './TemplateRunHistory';
 import TemplateResults from './TemplateResults';
 import WorkspaceModal from './WorkspaceModal';
+import useKonfirmasi from '../../hooks/useKonfirmasi';
 import { defaultTemplateSettings, templateError, createSubmissionGuard } from '../../utils/templateOptions';
 
 const primaryAction = 'inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:bg-primary-active transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
 const quietAction = 'inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary/40';
 
 export default function QuestionTemplates({ open, onClose, branchCode, busy, onBusy, onOpenConversation, onRefreshHistory }) {
+  const { tanya, dialog } = useKonfirmasi();
   const [catalogVersion,setCatalogVersion] = useState(0);
   const [runs,setRuns] = useState([]);
   const [view,setView] = useState('list');
@@ -106,7 +108,7 @@ export default function QuestionTemplates({ open, onClose, branchCode, busy, onB
     <p className="hidden sm:block text-[11px] text-muted">{draft.questions.filter(q=>q.trim()).length}/{draft.questions.length} pertanyaan terisi</p>
     {view==='edit' ? <button type="button" className={primaryAction} disabled={actionBusy || !draft.name.trim() || draft.questions.some(q=>!q.trim())} onClick={()=>withError(save)}>{saving ? 'Menyimpan…' : 'Simpan template'}</button> : <button type="button" className={primaryAction} disabled={busy || actionBusy} onClick={()=>withError(preview ? start : preparePreview)}>{starting ? 'Menyiapkan…' : previewing ? 'Memeriksa…' : preview ? `Jalankan ${draft.questions.length} pertanyaan` : 'Pratinjau cakupan'}<ArrowRight size={14} aria-hidden="true" /></button>}
   </div> : view==='results' ? <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" className={quietAction} onClick={onClose}>Tutup</button>{!working && run?.items.some(item=>item.status==='pending') && <button type="button" className={primaryAction} disabled={busy} onClick={()=>withError(()=>execute(run))}>Lanjutkan yang belum dijalankan</button>}</div> : null;
-  return <WorkspaceModal open={open} onClose={onClose} footer={footer} compact={view==='edit' || view==='run'} fullHeight={view==='edit' || view==='run'} contentKey={`${view}:${editorEpoch}:${location}`} title="Template pertanyaan" eyebrow="Ruang laporan" subtitle="Susun pertanyaan, tentukan periode, dan buka kembali hasil eksekusinya.">
+  return <><WorkspaceModal open={open} onClose={onClose} footer={footer} compact={view==='edit' || view==='run'} fullHeight={view==='edit' || view==='run'} contentKey={`${view}:${editorEpoch}:${location}`} title="Template pertanyaan" eyebrow="Ruang laporan" subtitle="Susun pertanyaan, tentukan periode, dan buka kembali hasil eksekusinya.">
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <nav aria-label="Bagian template" className="inline-flex gap-1 rounded-lg border border-hairline bg-surface-soft p-1">
         <button type="button" aria-current={view==='list' ? 'page' : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${view==='list' ? 'bg-white text-ink shadow-kartu' : 'text-muted hover:text-ink'}`} disabled={actionBusy} onClick={() => { setView('list'); setError(''); }}><LayoutTemplate size={14} aria-hidden="true" />Daftar template</button>
@@ -116,9 +118,9 @@ export default function QuestionTemplates({ open, onClose, branchCode, busy, onB
     </div>
     {working && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3"><span className="text-xs" aria-live="polite">Sedang menjalankan template. Modal boleh ditutup.</span><button type="button" className={quietAction} onClick={() => { stopped.current=true; }}>Hentikan setelah pertanyaan ini</button></div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    {view==='list' && <TemplateLibrary onLocationChange={setLocation} open={open} version={catalogVersion} busy={busy} actionBusy={actionBusy} onCreate={()=>choose(null,'edit')} onRun={template=>choose(template,'run')} onEdit={template=>choose(template,'edit')} onDelete={template=>withError(async()=>{if (window.confirm(`Hapus template “${template.name}”? Hasil eksekusi tetap tersimpan.`)) {await api.deleteQuestionTemplate(template.id);await refresh();}})} />}
+    {view==='list' && <TemplateLibrary onLocationChange={setLocation} open={open} version={catalogVersion} busy={busy} actionBusy={actionBusy} onCreate={()=>choose(null,'edit')} onRun={template=>choose(template,'run')} onEdit={template=>choose(template,'edit')} onDelete={template=>withError(async()=>{const ya=await tanya({judul:'Hapus template',pesan:`“${template.name}” akan dihapus dari daftar template cabang ini. Hasil eksekusi yang sudah tersimpan tidak ikut terhapus.`,teksYa:'Hapus template'});if(ya){await api.deleteQuestionTemplate(template.id);await refresh();}})} />}
     {(view==='edit' || view==='run') && <TemplateEditor key={editorEpoch} mode={view} draft={draft} onChange={change} conflicts={conflicts} preview={preview} variables={variables} onVariablesChange={next=>{setVariables(next);setPreview(null);}} disabled={actionBusy} onLocationChange={setLocation} />}
     {view==='history' && <TemplateRunHistory runs={runs} onOpen={id=>withError(async()=>{setRun(await api.getTemplateRun(id));setView('results');setLocation('initial');})} />}
     {view==='results' && run && <TemplateResults key={run.id} run={run} branchCode={branchCode} busy={working || busy} onLocationChange={setLocation} onConversation={id=>{onClose();onOpenConversation(id);}} />}
-  </WorkspaceModal>;
+  </WorkspaceModal>{dialog}</>;
 }

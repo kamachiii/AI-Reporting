@@ -20,6 +20,8 @@ import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
 import { bolehTab, labelTingkat } from '../../utils/aksesAdmin';
+import useKonfirmasi from '../../hooks/useKonfirmasi';
+import ConfirmationDialog from './common/ConfirmationDialog';
 import { TAB_ADMIN } from '../../utils/tabAdmin';
 
 // Tab resmi + ikon. Daftar dan aturan aksesnya ada di utils/tabAdmin.js supaya
@@ -54,6 +56,12 @@ export default function AdminLayout({ user, onLogout }) {
   }), []);
   const blocker = useBlocker(shouldBlockNavigation);
 
+  // Perubahan KB yang belum disimpan ditanyakan lewat modal, bukan dialog
+  // bawaan browser: dialog bawaan memblokir seluruh halaman dan tidak bisa
+  // ditata, sementara `useBlocker` sudah menahan navigasinya untuk kita.
+  const [tanyaTinggal, setTanyaTinggal] = useState(false);
+  const { tanya, dialog } = useKonfirmasi();
+
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
     const { dirty, busy, editing } = kbEditorState.current;
@@ -61,12 +69,36 @@ export default function AdminLayout({ user, onLogout }) {
       blocker.reset();
       return;
     }
-    if ((dirty || editing) && !window.confirm('Ada perubahan KB yang belum disimpan. Tinggalkan rancangan ini?')) {
-      blocker.reset();
+    if (!(dirty || editing)) {
+      blocker.proceed();
       return;
     }
-    blocker.proceed();
+    setTanyaTinggal(true);
   }, [blocker]);
+
+  const keluar = async () => {
+    const { dirty, busy, editing } = kbEditorState.current;
+    if (busy) return;
+    if (dirty || editing) {
+      const ya = await tanya({
+        judul: 'Keluar dengan rancangan tersimpan?',
+        pesan: 'Rancangan basis pengetahuan yang belum disimpan akan hilang'
+          + ' setelah Anda keluar.',
+        teksYa: 'Keluar',
+      });
+      if (!ya) return;
+    }
+    onLogout();
+  };
+
+  const lanjutTinggal = () => {
+    setTanyaTinggal(false);
+    blocker.proceed?.();
+  };
+  const batalTinggal = () => {
+    setTanyaTinggal(false);
+    blocker.reset?.();
+  };
   // URL: /admin/:tabSlug — fallback ke tab pertama yang boleh diakses akun ini
   // Daftar tab stabil per akun; tanpa useMemo setiap render membuat array baru
   // dan effect navigasi di bawah berlangganan ulang terus-menerus.
@@ -114,10 +146,25 @@ export default function AdminLayout({ user, onLogout }) {
     };
   }, []);
 
-  const setActiveTab = useCallback((id) => {
+  // Pindah tab tidak selalu melewati `useBlocker` (mis. dari pemilih di layar
+  // kecil), jadi perubahan KB yang belum disimpan ditanyakan di sini juga.
+  const setActiveTab = useCallback(async (id) => {
     const tab = tabsTersedia.find(t => t.id === id);
-    if (tab) navigate(`/admin/${tab.path}`);
-  },[navigate, tabsTersedia]);
+    if (!tab) return;
+    if (tab.path === params.tabSlug) return;
+    const { dirty, busy, editing } = kbEditorState.current;
+    if (busy) return;
+    if (dirty || editing) {
+      const ya = await tanya({
+        judul: 'Rancangan KB belum disimpan',
+        pesan: 'Perubahan pada basis pengetahuan cabang ini belum disimpan.'
+          + ' Pindah halaman dan buang rancangan tersebut?',
+        teksYa: 'Tinggalkan rancangan',
+      });
+      if (!ya) return;
+    }
+    navigate(`/admin/${tab.path}`);
+  },[navigate, tabsTersedia, params.tabSlug, tanya]);
 
   // Slug tidak dikenal / tidak berhak -> alihkan ke tab pertama yang boleh
   useEffect(() => {
@@ -200,9 +247,7 @@ export default function AdminLayout({ user, onLogout }) {
         </nav>
         <div className="p-4 border-t border-hairline">
           <button
-            onClick={() => {
-              if(window.dispatchEvent(new Event('dms-before-admin-navigation',{cancelable:true})))onLogout();
-            }}
+            onClick={() => keluar()}
             className="flex items-center gap-3 rounded text-sm text-muted hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <LogOut size={18} />
@@ -225,9 +270,7 @@ export default function AdminLayout({ user, onLogout }) {
                 {labelTingkat(user)}{user?.username ? ` · ${user.username}` : ''}
               </span>
               <button
-                onClick={() => {
-                  if(window.dispatchEvent(new Event('dms-before-admin-navigation',{cancelable:true})))onLogout();
-                }}
+                onClick={() => keluar()}
                 title="Keluar"
                 aria-label="Keluar"
                 className="md:hidden p-2 border border-hairline rounded-md text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
@@ -242,6 +285,17 @@ export default function AdminLayout({ user, onLogout }) {
           </div>
         </div>
       </main>
+
+      <ConfirmationDialog
+        isOpen={tanyaTinggal}
+        onClose={batalTinggal}
+        onConfirm={lanjutTinggal}
+        title="Tinggalkan halaman ini?"
+        message="Rancangan basis pengetahuan yang belum disimpan akan hilang."
+        confirmText="Tinggalkan"
+        confirmVariant="danger"
+      />
+      {dialog}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import TenantKbEditor from './kb/TenantKbEditor';
 import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
 import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
+import useKonfirmasi from '../../hooks/useKonfirmasi';
 
 /**
  * Halaman "Pengetahuan" — KB per tenant & KB global.
@@ -20,6 +21,7 @@ const SUB_TABS = [
 ];
 
 export default function KnowledgeBaseTab({ onNavigationStateChange }) {
+  const { tanya, dialog } = useKonfirmasi();
   const [subTab, setSubTab] = useState('tenant'); // tenant|global
   const [tenants, setTenants] = useState([]);
   const [cabang, setCabang] = useState('');
@@ -38,7 +40,17 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
     setEditorBusy(state.busy);
     onNavigationStateChange?.(state);
   },[onNavigationStateChange]);
-  const allowLeave=()=>!editorState.current.busy && (!(editorState.current.dirty || editorState.current.editing) || window.confirm('Ada perubahan KB yang belum disimpan. Tinggalkan rancangan ini?'));
+  // Menunggu jawaban modal, bukan dialog bawaan browser. `busy` selalu menolak:
+  // membuang rancangan saat penyimpanan berjalan bisa menghapus hasil simpan.
+  const allowLeave=async()=>{
+    if(editorState.current.busy)return false;
+    if(!(editorState.current.dirty || editorState.current.editing))return true;
+    return tanya({
+      judul:'Rancangan KB belum disimpan',
+      pesan:'Perubahan pada basis pengetahuan cabang ini belum disimpan. Tinggalkan rancangan tersebut?',
+      teksYa:'Tinggalkan rancangan',
+    });
+  };
   useEffect(()=>()=>clearEditorState(),[clearEditorState]);
   const selectedTenant=tenants.find(t=>t.branch_code===cabang);
 
@@ -81,7 +93,11 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => {if(subTab!=='tenant' || allowLeave()){clearEditorState();setSubTab(t.id);}}}
+                onClick={async () => {
+                  if (subTab === 'tenant' && !(await allowLeave())) return;
+                  clearEditorState();
+                  setSubTab(t.id);
+                }}
                 disabled={editorBusy}
                 aria-current={aktif ? 'page' : undefined}
                 className="kb-topbar-tab"
@@ -92,7 +108,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
             );
           })}
         </div>
-        {subTab==='tenant' && <TenantKbSourcePicker tenants={tenants} value={cabang} disabled={memuat || editorBusy} onChange={code=>{if(!allowLeave())return false;clearEditorState();setCabang(code);return true;}} />}
+        {subTab==='tenant' && <TenantKbSourcePicker tenants={tenants} value={cabang} disabled={memuat || editorBusy} onChange={async code=>{if(!(await allowLeave()))return false;clearEditorState();setCabang(code);return true;}} />}
       </div>
 
       {subTab === 'tenant' && (
@@ -130,6 +146,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
           <ArrowUp size={17} />
         </button>
       )}
+      {dialog}
     </div>
   );
 }

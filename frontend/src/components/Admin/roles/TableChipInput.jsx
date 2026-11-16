@@ -1,11 +1,13 @@
 import { useState, useRef } from 'react';
 import { X, Plus, Database, AlertCircle, Trash2 } from 'lucide-react';
 import { TABLE_LABEL_MAP, validateTableName, STANDARD_MODULES } from './roleConstants';
+import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import TableCatalogModal from './TableCatalogModal';
 
 const ALL_KNOWN_TABLES = STANDARD_MODULES.flatMap((mod) => mod.tables);
 
 export default function TableChipInput({ tables = [], onChange, label = 'Tabel Diizinkan' }) {
+  const { tanya, dialog } = useKonfirmasi();
   const [inputValue, setInputValue] = useState('');
   const [inputError, setInputError] = useState(null);
   const [showCatalog, setShowCatalog] = useState(false);
@@ -75,10 +77,13 @@ export default function TableChipInput({ tables = [], onChange, label = 'Tabel D
     onChange(tables.filter((t) => t !== tableName));
   };
 
-  const clearAllTables = () => {
-    if (window.confirm(`Kosongkan daftar ${label.toLowerCase()} untuk role ini?`)) {
-      onChange([]);
-    }
+  const clearAllTables = async () => {
+    const ya = await tanya({
+      judul: 'Kosongkan daftar',
+      pesan: `Seluruh isi daftar ${label.toLowerCase()} untuk role ini akan dihapus.`,
+      teksYa: 'Kosongkan',
+    });
+    if (ya) onChange([]);
   };
 
   const handleKeyDown = (e) => {
@@ -284,6 +289,7 @@ export default function TableChipInput({ tables = [], onChange, label = 'Tabel D
         selectedTables={tables}
         onApply={(newTables) => onChange(newTables)}
       />
+      {dialog}
     </div>
   );
 }

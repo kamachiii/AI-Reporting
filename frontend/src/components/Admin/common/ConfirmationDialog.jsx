@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
 /**
@@ -24,13 +24,14 @@ export default function ConfirmationDialog({
 }) {
   const handleClose = onClose || onCancel;
 
+  // Tidak memakai AnimatePresence: animasi keluarnya bisa tidak pernah selesai
+  // dan meninggalkan lapisan tak terlihat yang menelan seluruh klik di halaman.
+  if (!isOpen) return null;
+
   return (
-    <AnimatePresence>
-      {isOpen && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !isLoading && handleClose) handleClose();
@@ -77,7 +78,5 @@ export default function ConfirmationDialog({
             </div>
           </motion.div>
         </motion.div>
-      )}
-    </AnimatePresence>
   );
 }

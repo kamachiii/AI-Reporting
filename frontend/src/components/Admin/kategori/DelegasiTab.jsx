@@ -3,6 +3,7 @@ import { Loader2, RefreshCw, ShieldPlus, Trash2, UserCog } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
+import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
@@ -15,6 +16,7 @@ export default function DelegasiTab({ user }) {
   // Pengangkatan/pencabutan admin platform hanya untuk akun admin utama.
   // Sembunyikan aksinya, jangan biarkan pengguna menekan tombol lalu kena 403.
   const root = user?.is_root_admin === true || user?.role === 'admin';
+  const { tanya, dialog } = useKonfirmasi();
   const [platform, setPlatform] = useState([]);
   const [companyAdmins, setCompanyAdmins] = useState([]);
   const [users, setUsers] = useState([]);
@@ -79,7 +81,13 @@ export default function DelegasiTab({ user }) {
   };
 
   const cabutPlatform = async (row) => {
-    if (!window.confirm(`Cabut akses admin platform dari "${row.username}"?`)) return;
+    const ya = await tanya({
+      judul: 'Cabut admin platform',
+      pesan: `"${row.username}" tidak akan bisa lagi membuka menu admin sistem.`
+        + ' Penugasan perusahaannya, bila ada, tetap berlaku.',
+      teksYa: 'Cabut akses',
+    });
+    if (!ya) return;
     setSibuk(true);
     try {
       await api.cabutPlatformAdmin(row.user_id);
@@ -107,7 +115,13 @@ export default function DelegasiTab({ user }) {
   };
 
   const cabutCompany = async (row) => {
-    if (!window.confirm(`Cabut wewenang admin perusahaan ${row.company_code} dari "${row.username}"?`)) return;
+    const ya = await tanya({
+      judul: 'Cabut admin perusahaan',
+      pesan: `"${row.username}" tidak akan bisa lagi mengelola ${row.company_code}.`
+        + ' Akun dan riwayat chat-nya tidak terhapus.',
+      teksYa: 'Cabut wewenang',
+    });
+    if (!ya) return;
     setSibuk(true);
     try {
       await api.cabutCompanyAdmin(row.user_id, row.company_code);
@@ -224,6 +238,7 @@ export default function DelegasiTab({ user }) {
           </button>
         </div>
       </section>
+      {dialog}
     </div>
   );
 }

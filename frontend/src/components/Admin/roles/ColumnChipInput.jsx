@@ -1,8 +1,10 @@
 import { useState, useRef } from 'react';
 import { X, Plus, ShieldAlert, Check, AlertCircle, Trash2, Lock } from 'lucide-react';
+import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import { SECURITY_PRESETS, validateColumnPattern } from './roleConstants';
 
 export default function ColumnChipInput({ deniedColumns = [], onChange }) {
+  const { tanya, dialog } = useKonfirmasi();
   const [inputValue, setInputValue] = useState('');
   const [inputError, setInputError] = useState(null);
   const inputRef = useRef(null);
@@ -57,10 +59,14 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
     onChange(deniedColumns.filter((c) => c !== col));
   };
 
-  const clearAllColumns = () => {
-    if (window.confirm('Hapus semua batasan kolom sensitif untuk role ini?')) {
-      onChange([]);
-    }
+  const clearAllColumns = async () => {
+    const ya = await tanya({
+      judul: 'Hapus batasan kolom',
+      pesan: 'Semua batasan kolom sensitif untuk role ini akan dihapus,'
+        + ' sehingga kolom tersebut kembali terlihat oleh role ini.',
+      teksYa: 'Hapus batasan',
+    });
+    if (ya) onChange([]);
   };
 
   const handleKeyDown = (e) => {
@@ -230,6 +236,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
           Tidak ada batasan kolom aktif (seluruh kolom pada tabel diizinkan dapat diakses oleh role ini).
         </p>
       )}
+      {dialog}
     </div>
   );
 }

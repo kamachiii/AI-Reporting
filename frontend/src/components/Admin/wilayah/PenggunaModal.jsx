@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Loader2, X } from 'lucide-react';
 
 import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
+import ConfirmationDialog from '../common/ConfirmationDialog';
 
 const KONTROL = 'w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
 const LABEL = 'block text-xs font-medium text-ink';
@@ -32,7 +33,19 @@ export default function PenggunaModal({
     branch_codes: pengguna?.branch_codes || (satuCabang ? [wilayah[0]?.code].filter(Boolean) : []),
   }));
   const [galat, setGalat] = useState('');
+  const [tanyaTutup, setTanyaTutup] = useState(false);
 
+  const kotor = form.password
+    || (!pengguna && (form.username || form.email || form.branch_codes.length))
+    || (pengguna && (form.email !== (pengguna.email || '')
+      || form.role !== (pengguna.role_bisnis || 'user')
+      || form.branch_codes.join() !== (pengguna.branch_codes || []).join()));
+
+  const minta = () => {
+    if (isSaving) return;
+    if (kotor) setTanyaTutup(true);
+    else onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -76,11 +89,12 @@ export default function PenggunaModal({
   // Tanpa AnimatePresence: overlay yang tertinggal saat animasi keluar menelan
   // seluruh klik di halaman (lihat catatan di common/ConfirmationDialog.jsx).
   return (
-          <motion.div
+    <>
+      <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        onClick={(event) => { if (event.target === event.currentTarget && !isSaving) onClose(); }}
+        onClick={(event) => { if (event.target === event.currentTarget) minta(); }}
       >
         <motion.form
           initial={{ scale: 0.96, opacity: 0 }}
@@ -100,7 +114,7 @@ export default function PenggunaModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={minta}
               disabled={isSaving}
               aria-label="Tutup"
               className="rounded p-1 text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -195,7 +209,7 @@ export default function PenggunaModal({
           <div className="mt-5 flex justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={minta}
               disabled={isSaving}
               className="rounded-lg border border-hairline px-4 py-2 text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
             >
@@ -213,5 +227,15 @@ export default function PenggunaModal({
         </motion.form>
       </motion.div>
 
+      <ConfirmationDialog
+        isOpen={tanyaTutup}
+        onClose={() => setTanyaTutup(false)}
+        onConfirm={() => { setTanyaTutup(false); onClose(); }}
+        title="Tutup tanpa menyimpan"
+        message="Perubahan pada formulir ini belum disimpan. Tutup dan buang perubahan tersebut?"
+        confirmText="Buang perubahan"
+        confirmVariant="danger"
+      />
+    </>
   );
 }
