@@ -383,8 +383,8 @@ export default function RolePerusahaanTab() {
                       <span className="block truncate font-medium text-ink">{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span className={`${LABEL_BADGE} border-hairline text-muted`}>{((grants.semua_cabang || {}).izin || []).length} semua</span>
-                    {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang</span>}
+                    <span className={`${LABEL_BADGE} border-hairline text-muted`}>{((grants.semua_cabang || {}).izin || []).length} kategori</span>
+                    {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang khusus</span>}
                   </button>
                 </li>
               );
