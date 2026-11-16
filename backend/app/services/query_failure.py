@@ -62,6 +62,10 @@ CAUSE_MESSAGES = {
     ('partial_result', 'narrative_incomplete'):
         'Data berhasil diambil, tetapi AI gagal menyelesaikan jawaban. '
         'Hasil utama dari permintaan ini ditampilkan; jawaban belum selesai.',
+    ('partial_result', 'step_limit_reached'):
+        'Hasil yang tervalidasi sudah ditampilkan, tetapi AI berhenti sebelum '
+        'menyelesaikan seluruh pemeriksaan. Jawaban ini belum lengkap; '
+        'sempitkan pertanyaannya atau minta rincian satu bagian saja.',
     ('sql_invalid', 'invalid_value_conversion'):
         'Query gagal karena nilai pada data tidak dapat dikonversi ke tipe yang diminta. '
         'Periksa konversi tipe pada query; hasil kegagalan ini bukan bukti data kosong atau nilai nol.',

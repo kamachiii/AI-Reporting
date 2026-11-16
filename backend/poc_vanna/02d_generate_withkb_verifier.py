@@ -1777,7 +1777,11 @@ ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
         llm_context_enhancer=enhancer,
         config=AgentConfig(
             stream_responses=False,
-            max_tool_iterations=int(os.getenv("POC_MAX_ITER", "6")),
+            # Batas langkah menyesuaikan kerumitan: 6 untuk pertanyaan
+            # tunggal (angka yang sudah terbukti cukup pada log nyata), 8 bila
+            # permintaan menyentuh beberapa domain sekaligus.
+            max_tool_iterations=int(os.getenv(
+                "POC_MAX_ITER", "8" if len((request_spec or {}).get('domains') or {}) > 1 else "6")),
             temperature=float(config_ai.get("temperature") if config_ai.get("temperature") is not None
                               else temperatur_demo()),
         ),
@@ -1832,7 +1836,8 @@ async def jalankan_satu(
                                         allow_implicit_report_monthly), request_spec=request_spec,
                                     answer_checks_enabled=answer_checks_enabled,
                                     role_scope_schema=role_scope_schema)
-    batas_iterasi = int(os.getenv("POC_MAX_ITER", "6"))
+    batas_iterasi = int(os.getenv(
+        "POC_MAX_ITER", "8" if len((request_spec or {}).get('domains') or {}) > 1 else "6"))
     timing = {
         "llm_ms": 0.0, "llm_calls": 0,
         "llm_per_call_ms": [],
@@ -2004,6 +2009,16 @@ async def jalankan_satu(
         status='OK'
         jawaban_teks=("Query final lolos verifier dan berhasil dijalankan. "
                       "Lihat tabel untuk rincian hasil.")
+    # Kehabisan langkah bukan alasan membuang hasil yang sudah tervalidasi.
+    # Sebagian pertanyaan butuh satu-dua langkah lebih; lebih jujur menyajikan
+    # tabel yang ada dengan tanda "belum lengkap" daripada pesan galat kosong.
+    if (batas_iterasi_tercapai and final_query_verified and hasil_final
+            and status not in {'OK','PARTIAL'}):
+        from app.services.query_failure import failure,public_failure
+        timing['_last_failure']=failure('partial_result','agent_steps','vanna',
+            sql_executed=True,cause='step_limit_reached')
+        status='PARTIAL'
+        jawaban_teks=public_failure(timing['_last_failure'])['safe_reason']
     if selected and status=='OK' and any(r.get('ok') is False and r.get('result_role')=='supporting' for r in rekam):
         from app.services.query_failure import failure,public_failure
         timing['_last_failure']=failure('partial_result','supporting_query','vanna',sql_executed=True,
