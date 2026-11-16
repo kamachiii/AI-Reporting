@@ -2,6 +2,9 @@ import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
+import { api } from './services/api';
+import { bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
+import { TAB_ADMIN } from './utils/tabAdmin';
 const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
 const UserWorkspace=lazy(()=>import('./components/User/UserWorkspace'));
 import ErrorBoundary from './components/ErrorBoundary';
@@ -21,9 +24,30 @@ function App() {
     if(sessionStorage.getItem('session_expired')) {sessionStorage.removeItem('session_expired');toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');}
   },[]);
 
+  // Segarkan hak admin dari DB setiap kali aplikasi dimuat. `user_data` di
+  // localStorage adalah keadaan saat login, jadi tanpa ini menu panel tetap
+  // mengikuti hak lama setelah akses dicabut. Bila token sudah tidak sah atau
+  // akun nonaktif, interceptor 401 menangani logout.
+  useEffect(()=>{
+    if(!localStorage.getItem('access_token'))return;
+    let batal=false;
+    api.getMe()
+      .then((segar)=>{
+        if(batal||!segar)return;
+        setUser(segar);
+        localStorage.setItem('user_data',JSON.stringify(segar));
+      })
+      .catch(()=>{/* biarkan sesi berjalan; guard server tetap menolak bila hak sudah hilang */});
+    return ()=>{batal=true;};
+  },[]);
+
   const handleLogin = (userData) => {
     setUser(userData);
   };
+
+  // Tab pertama yang boleh dibuka akun ini. Admin perusahaan tidak boleh masuk
+  // dashboard admin sistem, jadi "/admin" harus mengarah ke tab miliknya.
+  const beranda = tabPertama(user, TAB_ADMIN)?.path || 'dashboard';
 
   const handleLogout = () => {
     localStorage.removeItem('access_token');
@@ -50,16 +74,16 @@ function App() {
             </ErrorBoundary>
           } />
         </Routes>
-      ) : (user.role === 'admin' || user.is_platform_admin || user.is_company_admin) ? (
+      ) : bolehPanelAdmin(user) ? (
         <Routes>
-          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="/" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="/admin" element={<Navigate to={`/admin/${beranda}`} replace />} />
+          <Route path="/" element={<Navigate to={`/admin/${beranda}`} replace />} />
           <Route path="/admin/:tabSlug" element={
             <ErrorBoundary>
               <Suspense fallback={<WorkspaceLoading />}><AdminLayout user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>
           } />
-          <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="*" element={<Navigate to={`/admin/${beranda}`} replace />} />
         </Routes>
       ) : (
         <Routes>

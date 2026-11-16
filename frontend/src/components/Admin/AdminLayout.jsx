@@ -17,23 +17,17 @@ import RolePerusahaanTab from './kategori/RolePerusahaanTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
+import { bolehTab } from '../../utils/aksesAdmin';
+import { TAB_ADMIN } from '../../utils/tabAdmin';
 
-// Tab resmi + slug URL-nya (+ deskripsi singkat untuk header & title dokumen)
-// akses: 'platform' (admin sistem) atau 'perusahaan' (admin perusahaan).
-const TABS = [
-  { id: 'dashboard', path: 'dashboard', label: 'Dashboard', desc: 'Aktivitas, pemakaian AI, biaya, dan kuota cabang', icon: LayoutDashboard, akses: 'platform' },
-  { id: 'company', path: 'perusahaan-cabang', label: 'Perusahaan & Cabang', desc: 'Kelola perusahaan dan cabang/dealer', icon: Building2, akses: 'platform' },
-  { id: 'tenants', path: 'database-tenant', label: 'Database & Tenant', desc: 'Registry database & relasi cabang', icon: Database, akses: 'platform' },
-  { id: 'kb', path: 'basis-pengetahuan', label: 'Knowledge Base', desc: 'Glosarium & contoh SQL per cabang dan global', icon: BookOpen, akses: 'platform' },
-  { id: 'ai', path: 'ai-config', label: 'Penyedia & Model AI', desc: 'Koneksi provider & pemilihan model AI', icon: Bot, akses: 'platform' },
-  { id: 'ai-quotas', path: 'kuota-ai', label: 'Kuota & Langganan AI', desc: 'Pemakaian, batas kuota, dan masa langganan AI per cabang', icon: Gauge, akses: 'platform' },
-  { id: 'users', path: 'pengguna', label: 'Pengguna & Izin', desc: 'Akun, role, dan akses cabang', icon: Users, akses: 'platform' },
-  { id: 'kategori', path: 'kategori-akses', label: 'Kategori Akses', desc: 'Pohon kategori, pemetaan objek, dan mode izin per sumber', icon: ShieldCheck, akses: 'platform' },
-  { id: 'delegasi', path: 'delegasi-admin', label: 'Delegasi Admin', desc: 'Admin platform & admin perusahaan', icon: UserCog, akses: 'platform' },
-  { id: 'perusahaan', path: 'role-perusahaan', label: 'Role Perusahaan', desc: 'Susun role & pilih kategori untuk perusahaan Anda', icon: Briefcase, akses: 'perusahaan' },
-  { id: 'audit', path: 'audit-log', label: 'Log Aktivitas', desc: 'Riwayat permintaan dan tindakan admin', icon: FileText, akses: 'platform' },
-  { id: 'errors', path: 'error-alert', label: 'Error & Alert', desc: 'Kegagalan aplikasi yang perlu ditinjau admin', icon: CircleAlert, akses: 'platform' },
-];
+// Tab resmi + ikon. Daftar dan aturan aksesnya ada di utils/tabAdmin.js supaya
+// rute (App.jsx) dan menu memakai sumber yang sama; ikon hanya dipetakan di sini.
+const IKON = {
+  dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
+  ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
+  delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert,
+};
+const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
 
 const NAV_GROUPS = [
   { label: 'Ringkasan', items: ['dashboard'] },
@@ -71,16 +65,15 @@ export default function AdminLayout({ user, onLogout }) {
     blocker.proceed();
   }, [blocker]);
   // URL: /admin/:tabSlug — fallback ke tab pertama yang boleh diakses akun ini
-  const bisaPlatform = user?.role === 'admin' || user?.is_platform_admin === true;
-  const bisaPerusahaan = user?.is_company_admin === true || bisaPlatform;
-  const tabsTersedia = TABS.filter((tab) => (tab.akses === 'perusahaan' ? bisaPerusahaan : bisaPlatform));
+  const bisaPlatform = bolehTab(user, 'platform');
+  const tabsTersedia = TABS.filter((tab) => bolehTab(user, tab.akses));
   const activeTabObj = tabsTersedia.find(t => t.path === params.tabSlug) || tabsTersedia[0];
-  const activeTab = activeTabObj.id;
+  const activeTab = activeTabObj?.id;
 
   // Judul dokumen mengikuti tab aktif (riwayat tab browser tetap informatif)
   useEffect(() => {
-    document.title = `${activeTabObj.label} · DMS AI Platform`;
-  }, [activeTabObj.label]);
+    document.title = `${activeTabObj?.label || 'Panel'} · DMS AI Platform`;
+  }, [activeTabObj?.label]);
 
   useEffect(() => {
     let disposed = false;
