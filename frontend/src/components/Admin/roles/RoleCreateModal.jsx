@@ -10,6 +10,9 @@ export default function RoleCreateModal({ onClose, onCreate }) {
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // Dialog bawaan browser hilang seketika saat close(); kelas ini menahan
+  // panelnya 180 ms lebih lama supaya animasinya sempat berjalan.
+  const [menutup, setMenutup] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -25,7 +28,9 @@ export default function RoleCreateModal({ onClose, onCreate }) {
   }, []);
 
   const close = () => {
-    if (!saving) onClose();
+    if (saving || menutup) return;
+    setMenutup(true);
+    window.setTimeout(onClose, 180);
   };
 
   const submit = async (event) => {
@@ -54,7 +59,7 @@ export default function RoleCreateModal({ onClose, onCreate }) {
       aria-busy={saving}
       onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.target === dialogRef.current) close(); }}
-      className="m-auto max-h-[min(90vh,48rem)] w-[min(92vw,36rem)] overflow-y-auto rounded-lg border border-hairline bg-white p-0 text-ink shadow-xl backdrop:bg-ink/45"
+      className={`dialog-animasi${menutup ? ' dialog-keluar' : ''} m-auto max-h-[min(90vh,48rem)] w-[min(92vw,36rem)] overflow-y-auto rounded-lg border border-hairline bg-white p-0 text-ink shadow-xl backdrop:bg-ink/45`}
     >
       <header className="flex items-start justify-between gap-5 border-b border-hairline px-5 py-5 sm:px-7">
         <div className="min-w-0">

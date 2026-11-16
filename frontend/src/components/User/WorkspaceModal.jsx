@@ -6,10 +6,25 @@ export default function WorkspaceModal({ open, onClose, title, subtitle, eyebrow
   const content = useRef(null);
   const titleId = useId();
   // Open the native dialog before resumed chart effects measure their parent.
+  //
+  // Menutupnya ditunda: dialog bawaan browser hilang seketika saat close(),
+  // sehingga animasi keluarnya tidak akan terlihat. Kelas .dialog-keluar
+  // dipasang lebih dulu, penutupan sebenarnya menyusul setelah durasinya.
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (open && !element.open) element.showModal();
-    if (!open && element.open) element.close();
+    if (!element) return undefined;
+    if (open) {
+      element.classList.remove('dialog-keluar');
+      if (!element.open) element.showModal();
+      return undefined;
+    }
+    if (!element.open) return undefined;
+    element.classList.add('dialog-keluar');
+    const jeda = window.setTimeout(() => {
+      element.classList.remove('dialog-keluar');
+      if (element.open) element.close();
+    }, 180);
+    return () => window.clearTimeout(jeda);
   }, [open]);
   useEffect(() => {
     if (open && content.current) content.current.scrollTop = 0;
@@ -19,7 +34,7 @@ export default function WorkspaceModal({ open, onClose, title, subtitle, eyebrow
       if (event.target !== dialog.current) return;
       const rect = dialog.current.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
-    }} className={`m-auto ${narrow ? 'w-[min(34rem,calc(100%-1.5rem))]' : 'w-[min(66rem,calc(100%-1.5rem))]'} ${fullHeight ? 'h-[90dvh]' : ''} max-h-[90dvh] open:flex open:flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas p-0 text-ink shadow-[0_12px_48px_rgba(20,20,19,0.16)] backdrop:bg-ink/35`}>
+    }} className={`dialog-animasi m-auto ${narrow ? 'w-[min(34rem,calc(100%-1.5rem))]' : 'w-[min(66rem,calc(100%-1.5rem))]'} ${fullHeight ? 'h-[90dvh]' : ''} max-h-[90dvh] open:flex open:flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas p-0 text-ink shadow-[0_12px_48px_rgba(20,20,19,0.16)] backdrop:bg-ink/35`}>
     <header className={`flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 sm:px-8 ${compact ? 'py-3 sm:py-4' : 'py-5 sm:py-6'}`}>
       <div className="min-w-0">
         {eyebrow && !compact && <p className="mb-2 text-[10px] font-medium uppercase tracking-[0.18em] text-primary">{eyebrow}</p>}

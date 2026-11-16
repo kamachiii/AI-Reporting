@@ -145,3 +145,73 @@
   background-color: rgba(204, 120, 92, 0.2);
   color: #141413;
 }
+
+/* Dialog bawaan browser (elemen <dialog> dengan showModal) tidak beranimasi:
+   ia muncul dan hilang seketika. Dua dialog di panel admin memakai elemen ini
+   karena butuh fokus terkunci bawaan browser, jadi animasinya ditambahkan di
+   sini. Nama animasi dipasang lewat kelas .dialog-animasi. */
+@keyframes dialog-masuk {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dialog-keluar {
+  from { opacity: 1; transform: scale(1); }
+  to   { opacity: 0; transform: scale(0.96); }
+}
+
+dialog.dialog-animasi[open] {
+  animation: dialog-masuk 180ms ease;
+}
+
+dialog.dialog-animasi[open]::backdrop {
+  animation: latar-masuk 180ms ease;
+}
+
+@keyframes latar-masuk {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* Keadaan menutup: kelas dipasang lebih dulu, dialog baru benar-benar ditutup
+   setelah durasi ini lewat (lihat pemakaiannya di RoleCreateModal). */
+dialog.dialog-animasi.dialog-keluar {
+  animation: dialog-keluar 180ms ease forwards;
+}
+
+dialog.dialog-animasi.dialog-keluar::backdrop {
+  animation: latar-keluar 180ms ease forwards;
+}
+
+@keyframes latar-keluar {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* Panel samping (laci) tidak mengecil seperti dialog tengah, cukup menggeser
+   sedikit sambil memudar. */
+@keyframes laci-masuk {
+  from { opacity: 0; transform: translateX(-12px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes laci-keluar {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(-12px); }
+}
+
+dialog.dialog-laci[open] {
+  animation: laci-masuk 180ms ease;
+}
+
+dialog.dialog-laci[open]::backdrop {
+  animation: latar-masuk 180ms ease;
+}
+
+dialog.dialog-laci.dialog-keluar {
+  animation: laci-keluar 180ms ease forwards;
+}
+
+dialog.dialog-laci.dialog-keluar::backdrop {
+  animation: latar-keluar 180ms ease forwards;
+}

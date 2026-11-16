@@ -221,13 +221,24 @@ export default function AIQuotasPage() {
     return () => window.removeEventListener('resize', revealSelectedBranch);
   }, [selectedBranch, search, tenants.length, mobilePickerOpen]);
 
+  // Dialog bawaan browser hilang seketika saat close(). Saat ditutup, kelas
+  // .dialog-keluar dipasang lebih dulu dan penutupan sebenarnya ditunda selama
+  // durasi animasinya, supaya panelnya sempat memudar.
   useEffect(() => {
-    if (!confirmReset || !dialogRef.current) return;
     const dialog = dialogRef.current;
-    if (!dialog.open) dialog.showModal();
-    return () => {
+    if (!dialog) return undefined;
+    if (confirmReset) {
+      dialog.classList.remove('dialog-keluar');
+      if (!dialog.open) dialog.showModal();
+      return undefined;
+    }
+    if (!dialog.open) return undefined;
+    dialog.classList.add('dialog-keluar');
+    const jeda = window.setTimeout(() => {
+      dialog.classList.remove('dialog-keluar');
       if (dialog.open) dialog.close();
-    };
+    }, 180);
+    return () => window.clearTimeout(jeda);
   }, [confirmReset]);
 
   const selectTenant = branchCode => {
@@ -507,7 +518,9 @@ export default function AIQuotasPage() {
         <p className="mt-2 text-sm text-muted">Cari nama cabang, perusahaan, atau kode di daftar cabang.</p>
       </section>}
 
-      {confirmReset && <dialog ref={dialogRef} onClose={() => setConfirmReset(false)} aria-labelledby="quota-reset-title" aria-describedby="quota-reset-description" className="m-auto w-[min(92vw,30rem)] rounded-lg border border-hairline bg-white p-0 text-ink backdrop:bg-ink/40">
+      {/* Dialognya selalu ter-mount: kalau dilepas kondisional, animasi keluarnya
+          tidak pernah sempat berjalan. */}
+      <dialog ref={dialogRef} onClose={() => setConfirmReset(false)} aria-labelledby="quota-reset-title" aria-describedby="quota-reset-description" className="dialog-animasi m-auto w-[min(92vw,30rem)] rounded-lg border border-hairline bg-white p-0 text-ink backdrop:bg-ink/40">
         <div className="space-y-4 p-5 sm:p-6">
           <div>
             <h2 id="quota-reset-title" className="font-serif text-xl">Mulai jendela kuota baru?</h2>
@@ -519,7 +532,7 @@ export default function AIQuotasPage() {
             <button type="button" onClick={handleReset} disabled={resetting} className="min-h-11 rounded-md bg-primary-active px-4 py-2 text-sm font-semibold text-on-primary hover:brightness-95 focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">{resetting ? 'Memulai…' : 'Mulai jendela baru'}</button>
           </div>
         </div>
-      </dialog>}
+      </dialog>
     </div>
   );
 }

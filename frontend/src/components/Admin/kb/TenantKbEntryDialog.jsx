@@ -36,14 +36,22 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
     element.querySelector('input:not([type="radio"]),textarea')?.focus();
     return ()=>{element.close();if(opener?.isConnected)opener.focus({preventScroll:true});};
   },[]);
-  const close=()=>{if(dirty)setDiscard(true);else onClose();};
+  // Dialog bawaan browser hilang seketika saat close(); saat menutup, kelas
+  // .dialog-keluar dipasang lebih dulu dan onClose ditunda selama animasinya.
+  const [menutup,setMenutup]=useState(false);
+  const tutupDialog=()=>{
+    if(menutup)return;
+    setMenutup(true);
+    window.setTimeout(onClose,180);
+  };
+  const close=()=>{if(dirty)setDiscard(true);else tutupDialog();};
   const submit=e=>{
     e.preventDefault();
-    try{onApply(values);onClose();}catch(problem){setError(problem.message);}
+    try{onApply(values);tutupDialog();}catch(problem){setError(problem.message);}
   };
   const field=props=><Field {...props} values={values} setValues={setValues} />;
   return <dialog ref={dialog} aria-labelledby="kb-entry-title" onCancel={e=>{e.preventDefault();e.stopPropagation();close();}}
-    className="kb-entry-dialog">
+    className={`kb-entry-dialog dialog-animasi${menutup ? ' dialog-keluar' : ''}`}>
     <header className="kb-dialog-head">
       <div><p className="kb-eyebrow">{branch} <span aria-hidden="true">/</span> {section.label}</p>
         <h3 id="kb-entry-title">{record ? 'Edit' : 'Tambah'} {content.title}</h3></div>

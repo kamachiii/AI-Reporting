@@ -22,5 +22,7 @@ test('modal content pauses hidden subscriptions while the batch controller stays
 test('native dialog opens in layout before visible chart effects measure it', () => {
   const source = readFileSync(new URL('../src/components/User/WorkspaceModal.jsx', import.meta.url), 'utf8');
   assert.match(source, /useLayoutEffect\(\(\) => \{\s*const element = dialog\.current;/);
-  assert.match(source, /if \(open && !element\.open\) element\.showModal\(\)/);
+  // Pembukaan tetap di layout effect (grafik mengukur induknya saat efek), tetapi
+  // bentuknya kini bertingkat karena penutupan ditunda untuk animasi keluar.
+  assert.match(source, /if \(open\) \{[\s\S]{0,160}?if \(!element\.open\) element\.showModal\(\);/);
 });

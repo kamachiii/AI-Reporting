@@ -75,20 +75,32 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
     },error=>setState({key,data:null,error:error?.response?.status===404 ? 'Log tidak ditemukan.' : 'Detail belum berhasil dimuat. Coba lagi.'}));
     return request.cancel;
   },[id,cached,key]);
+  // Panel samping ini memakai <dialog> bawaan browser, dan dialog itu hilang
+  // seketika saat close(). Saat `id` dikosongkan, kelas .dialog-keluar dipasang
+  // lebih dulu dan penutupan sebenarnya ditunda selama durasi animasinya.
   useEffect(()=>{
     const element=dialog.current;
-    if(!element) return;
-    if(id && !element.open) element.showModal();
-    if(!id && element.open) element.close();
-    if(content.current) content.current.scrollTop=0;
+    if(!element) return undefined;
+    if(id){
+      element.classList.remove('dialog-keluar');
+      if(!element.open) element.showModal();
+      if(content.current) content.current.scrollTop=0;
+      return undefined;
+    }
+    if(!element.open) return undefined;
+    element.classList.add('dialog-keluar');
+    const jeda=window.setTimeout(()=>{
+      element.classList.remove('dialog-keluar');
+      if(element.open) element.close();
+    },180);
+    return ()=>window.clearTimeout(jeda);
   },[id]);
   const index=rows.findIndex(item=>String(item.id)===id);
   const selectTab=value=>{setChoice(previous=>({id,tab:value,visited:[...new Set([...(previous.id===id ? previous.visited || [previous.tab] : ['summary']),value])]}));if(content.current)content.current.scrollTop=0;};
-  if(!id) return null;
   return <dialog ref={dialog} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{
     if(event.target!==dialog.current)return;
     const rect=dialog.current.getBoundingClientRect();if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)onClose();
-  }} className={`fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 border-l border-hairline bg-canvas p-0 text-ink shadow-xl open:flex open:flex-col backdrop:bg-ink/15 ${expanded ? '' : 'lg:w-[min(560px,45vw)]'}`}>
+  }} className={`dialog-animasi fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 border-l border-hairline bg-canvas p-0 text-ink shadow-xl open:flex open:flex-col backdrop:bg-ink/15 ${expanded ? '' : 'lg:w-[min(560px,45vw)]'}`}>
     <header className="shrink-0 border-b border-hairline bg-white px-5 py-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] uppercase tracking-widest text-primary">Jejak aktivitas</p><h2 id={titleId} className="mt-1 font-serif text-2xl">Log #{id}</h2><div className="mt-2 flex flex-wrap items-center gap-2">{log && <AuditStatus log={log}/>}<time className="font-mono text-[10px] text-muted tabular-nums" dateTime={log?.created_at}>{log ? auditDate(log.created_at) : loading ? 'Memuat detail…' : 'Waktu belum tercatat'}</time></div>{log && <p className="mt-2 break-words text-[11px] text-muted">{log.user_name || (log.user_id ? `#${log.user_id}` : 'Pengguna belum tercatat')} · {log.branch_code || 'Cabang belum tercatat'}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={expanded ? 'Kecilkan detail log' : 'Perluas detail log'} title={expanded ? 'Kecilkan' : 'Perluas'} className={`${control} hidden px-2.5 lg:inline-flex`} onClick={()=>setExpanded(value=>!value)}>{expanded ? <Minimize2 size={15} aria-hidden="true"/> : <Maximize2 size={15} aria-hidden="true"/>}</button><button type="button" aria-label="Tutup detail log" title="Tutup detail log" className={`${control} px-2.5`} onClick={onClose}><X size={16} aria-hidden="true"/></button></div></div>
     <div className="mt-4 flex items-center justify-between gap-2"><button type="button" className={control} onClick={()=>copy(window.location.href,'Tautan log')}><Link2 size={13} aria-hidden="true"/>Salin tautan</button><div className="flex gap-1"><button type="button" aria-label="Log sebelumnya" title="Log sebelumnya pada halaman ini" disabled={index<=0} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index-1].id)}><ChevronLeft size={14} aria-hidden="true"/></button><button type="button" aria-label="Log berikutnya" title="Log berikutnya pada halaman ini" disabled={index<0 || index>=rows.length-1} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index+1].id)}><ChevronRight size={14} aria-hidden="true"/></button></div></div>
     </header>
