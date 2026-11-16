@@ -5,10 +5,10 @@ import ChartTooltip from './ChartTooltip';
 import { keAngka, formatSingkat } from './formatka';
 
 const BAKET = [
-  { kunci: 'belum_jt', label: 'Belum JT', warna: '#5db872' },
-  { kunci: 'jt30', label: '≤ 30 hr', warna: '#5db8a6' },
+  { kunci: 'belum_jt', label: 'Belum JT', warna: '#35704a' },
+  { kunci: 'jt30', label: '≤ 30 hr', warna: '#2a6f66' },
   { kunci: 'jt60', label: '31–60 hr', warna: '#e8a55a' },
-  { kunci: 'jt90', label: '61–90 hr', warna: '#cc785c' },
+  { kunci: 'jt90', label: '61–90 hr', warna: '#9e4f35' },
   { kunci: 'jt_lebih90', label: '> 90 hr', warna: '#c64545' },
 ];
 

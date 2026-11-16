@@ -2,12 +2,13 @@ const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
   'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 export const WARNA_GRAFIK = {
-  utama: '#cc785c',
-  teal: '#5db8a6',
+  // Selaras dengan --color-primary di index.css; ubah keduanya bersamaan.
+  utama: '#9e4f35',
+  teal: '#2a6f66',
   amber: '#e8a55a',
-  hijau: '#5db872',
+  hijau: '#35704a',
   merah: '#c64545',
-  abu: '#8e8b82',
+  abu: '#6b6860',
 };
 
 export function keAngka(nilai) {
@@ -84,10 +85,10 @@ export function pesanErrorDashboard(error) {  const status = error?.response?.st
     return typeof detail === 'string' ? detail : 'Anda tidak punya akses ke cabang ini.';
   }
   if (status === 409) {
-    return typeof detail === 'string' ? detail : 'Cabang belum siap — hubungi administrator.';
+    return typeof detail === 'string' ? detail : 'Cabang belum siap. Hubungi administrator.';
   }
   if (status === 503) {
-    return 'Database cabang sedang tidak tersedia — coba lagi nanti.';
+    return 'Database cabang sedang tidak tersedia. Coba lagi nanti.';
   }
   if (status === 400) {
     return typeof detail === 'string' ? detail : 'Rentang tanggal tidak valid.';
