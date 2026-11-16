@@ -129,7 +129,7 @@ export default function ChatHistorySidebar({
         <button
           type="button"
           onClick={onNewChat}
-          className="w-full flex items-center justify-between h-9 px-3 rounded-lg bg-canvas hover:bg-surface-cream-strong border border-hairline text-xs font-medium text-ink transition-all shadow-2xs group cursor-pointer hover:border-primary/40"
+          className="w-full flex items-center justify-between h-9 px-3 rounded-lg bg-canvas hover:bg-surface-cream-strong border border-hairline text-xs font-medium text-ink transition-all shadow-kartu group cursor-pointer hover:border-primary/40"
         >
           <span className="flex items-center gap-2">
             <MessageSquarePlus size={14} className="text-primary group-hover:scale-105 transition-transform" />
@@ -171,7 +171,7 @@ export default function ChatHistorySidebar({
         {error && <div role="alert" className="rounded-lg border border-error/20 bg-error/5 p-3 text-xs leading-relaxed"><p>Daftar percakapan belum berhasil dimuat.{conversations.length > 0 ? ' Daftar terakhir tetap ditampilkan.' : ''}</p><button type="button" onClick={onRetry} disabled={loading} className="mt-2 rounded-md border border-hairline bg-white px-3 py-1.5 font-medium text-primary hover:bg-canvas">Muat ulang daftar</button></div>}
         {loading && conversations.length === 0 ? <p role="status" className="px-3 py-5 text-muted">Memuat daftar percakapan…</p> : error && conversations.length === 0 ? null : filtered.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-canvas border border-hairline flex items-center justify-center mx-auto text-primary shadow-2xs">
+            <div className="w-10 h-10 rounded-xl bg-canvas border border-hairline flex items-center justify-center mx-auto text-primary shadow-kartu">
               <Bot size={20} />
             </div>
             <div className="space-y-1">
@@ -204,7 +204,7 @@ export default function ChatHistorySidebar({
                       key={conv.id}
                       className={`group relative flex items-center justify-between rounded-lg px-2.5 py-2 transition-all cursor-pointer ${
                         isActive
-                          ? 'bg-surface-cream-strong text-ink font-medium border border-hairline/80 shadow-2xs'
+                          ? 'bg-surface-cream-strong text-ink font-medium border border-hairline/80 shadow-kartu'
                           : 'text-body hover:text-ink hover:bg-surface-cream-strong/60 border border-transparent font-normal'
                       }`}
                       onClick={event => {if (!event.target.closest('button') && !isConfirmingDelete) onSelectConversation(conv.id);}}
@@ -232,7 +232,7 @@ export default function ChatHistorySidebar({
                       {/* Right side: Time tag or Delete button */}
                       <div className="shrink-0 flex items-center" onClick={(e) => e.stopPropagation()}>
                         {isConfirmingDelete ? (
-                          <div className="flex items-center gap-1 bg-canvas border border-hairline p-0.5 rounded-md shadow-xs animate-fadeIn">
+                          <div className="flex items-center gap-1 bg-canvas border border-hairline p-0.5 rounded-md shadow-kartu animate-fadeIn">
                             <button
                               type="button"
                               title="Hapus percakapan"

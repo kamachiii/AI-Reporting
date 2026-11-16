@@ -221,7 +221,7 @@ export default function GlobalKbManager() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="bg-white rounded-xl border border-hairline shadow-xs overflow-hidden">
+    <div className="bg-white rounded-xl border border-hairline shadow-kartu overflow-hidden">
       <div>
 
         {/* ================= HEADER ================= */}
@@ -246,7 +246,7 @@ export default function GlobalKbManager() {
           <div className="flex items-center gap-2">
             <button
               onClick={handleOpenCreate}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-md hover:bg-primary-active transition-colors shadow-xs cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-md hover:bg-primary-active transition-colors shadow-kartu cursor-pointer"
             >
               <Plus size={14} /> Tambah Item
             </button>
@@ -282,7 +282,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === '' ? 'bg-white text-primary shadow-xs' : 'text-muted hover:text-ink'
+                  kindFilter === '' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Semua
@@ -293,7 +293,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === 'text' ? 'bg-white text-primary shadow-xs' : 'text-muted hover:text-ink'
+                  kindFilter === 'text' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Teks
@@ -304,7 +304,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === 'example' ? 'bg-white text-primary shadow-xs' : 'text-muted hover:text-ink'
+                  kindFilter === 'example' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Contoh SQL
@@ -355,10 +355,10 @@ export default function GlobalKbManager() {
               </p>
             </div>
           ) : (
-            <div className="border border-hairline rounded-lg overflow-hidden bg-white shadow-xs">
+            <div className="border border-hairline rounded-lg overflow-hidden bg-white shadow-kartu">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                    <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-xs">
+                    <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-kartu">
                     <SortableHeader className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')} columnKey="id" sortConfig={sortConfig}>
                       ID <SortIcon columnKey="id" sortConfig={sortConfig} />
                     </SortableHeader>
@@ -498,7 +498,7 @@ export default function GlobalKbManager() {
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border border-hairline flex flex-col"
+                className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden border border-hairline flex flex-col"
               >
                 <div className="px-5 py-3.5 border-b border-hairline flex items-center justify-between bg-surface-soft/50">
                   <h3 className="text-sm font-semibold text-ink">
@@ -638,7 +638,7 @@ export default function GlobalKbManager() {
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-white rounded-xl p-5 shadow-2xl max-w-sm w-full border border-hairline text-xs space-y-3"
+                className="bg-white rounded-xl p-5 shadow-xl max-w-sm w-full border border-hairline text-xs space-y-3"
               >
                 <div className="flex items-center gap-2.5 text-red-600 font-semibold text-sm">
                   <Trash2 size={18} />

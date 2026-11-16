@@ -1,6 +1,6 @@
 export default function KpiCard({ label, nilai, sub, icon: Icon, aksen = 'text-primary bg-primary/10 border-primary/20' }) {
   return (
-    <div className="bg-surface-card border border-hairline rounded-lg p-4 shadow-2xs flex items-start gap-3">
+    <div className="bg-surface-card border border-hairline rounded-lg p-4 shadow-kartu flex items-start gap-3">
       {Icon && (
         <div className={`w-9 h-9 rounded-lg flex items-center justify-center border shrink-0 ${aksen}`}>
           <Icon size={17} />

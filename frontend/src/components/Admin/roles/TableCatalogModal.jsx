@@ -228,7 +228,7 @@ export default function TableCatalogModal({ isOpen, onClose, selectedTables = []
                         tabIndex={0}
                         className={`p-3 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 select-none focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                           checked
-                            ? 'border-primary/50 bg-primary/5 shadow-xs'
+                            ? 'border-primary/50 bg-primary/5 shadow-kartu'
                             : 'border-hairline bg-white hover:border-hairline-soft hover:bg-canvas'
                         }`}
                       >
@@ -278,7 +278,7 @@ export default function TableCatalogModal({ isOpen, onClose, selectedTables = []
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-white bg-primary hover:bg-primary-active transition-colors shadow-xs cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-white bg-primary hover:bg-primary-active transition-colors shadow-kartu cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
                 >
                   Terapkan Pilihan
                 </button>

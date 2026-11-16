@@ -17,7 +17,7 @@ export default function ClarificationCard({ answer, onAsk }) {
   const message = answer?.clarification_message || answer?.ringkasan || 'Silakan sebutkan parameter data yang ingin Anda periksa:';
 
   return (
-    <div className="bg-surface-card border border-hairline rounded-lg p-5 shadow-2xs space-y-4 max-w-2xl">
+    <div className="bg-surface-card border border-hairline rounded-lg p-5 shadow-kartu space-y-4 max-w-2xl">
       {/* Header Status */}
       <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3">
         <div className="flex items-center gap-2">
@@ -55,7 +55,7 @@ export default function ClarificationCard({ answer, onAsk }) {
                   key={opt.id}
                   type="button"
                   onClick={() => onAsk && onAsk(promptVal)}
-                  className="group inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-hairline bg-canvas hover:bg-surface-cream-strong hover:border-primary/50 text-ink hover:text-primary transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+                  className="group inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-hairline bg-canvas hover:bg-surface-cream-strong hover:border-primary/50 text-ink hover:text-primary transition-all cursor-pointer shadow-kartu hover:shadow-kartu"
                 >
                   <IconComp size={13} className="text-muted group-hover:text-primary transition-colors shrink-0" />
                   <span>{displayLabel}</span>

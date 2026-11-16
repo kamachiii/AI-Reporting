@@ -229,7 +229,7 @@ export default function UsersTab() {
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   isActive
-                    ? 'bg-primary text-on-primary shadow-xs'
+                    ? 'bg-primary text-on-primary shadow-kartu'
                     : 'text-muted hover:text-ink'
                 }`}
               >

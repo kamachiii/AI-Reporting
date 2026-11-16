@@ -160,7 +160,7 @@ export default function TableChipInput({ tables = [], onChange, label = 'Tabel D
             <span
               key={tbl}
               title={label ? `${tbl} (${label})` : tbl}
-              className="inline-flex max-w-full min-w-0 items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-hairline text-ink font-mono text-xs shadow-xs group hover:border-hairline-soft transition-colors"
+              className="inline-flex max-w-full min-w-0 items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-hairline text-ink font-mono text-xs shadow-kartu group hover:border-hairline-soft transition-colors"
             >
               <span className="min-w-0 break-all">{tbl}</span>
               {label && (

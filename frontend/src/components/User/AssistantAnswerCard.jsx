@@ -270,7 +270,7 @@ class SilentChartErrorBoundary extends Component {
 function CustomChartTooltip({ active, payload, label, columnMetadata = {} }) {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-canvas border border-hairline rounded-md p-2.5 shadow-sm text-xs space-y-1 z-50">
+      <div className="bg-canvas border border-hairline rounded-md p-2.5 shadow-mengambang text-xs space-y-1 z-50">
         <p className="font-semibold text-ink border-b border-hairline pb-1 mb-1.5">{label}</p>
         {payload.map((entry, index) => (
           <div key={index} className="flex items-center justify-between gap-4">
@@ -531,7 +531,7 @@ function MarkdownNarrativeContent({ content }) {
 
         if (block.type === 'table') {
           return (
-            <div key={idx} className="overflow-x-auto rounded-lg border border-hairline my-3.5 bg-canvas shadow-2xs">
+            <div key={idx} className="overflow-x-auto rounded-lg border border-hairline my-3.5 bg-canvas shadow-kartu">
               <table className="w-full text-left text-xs sm:text-[13px] border-collapse">
                 <thead className="bg-surface-card border-b border-hairline text-ink font-semibold">
                   <tr>
@@ -689,7 +689,7 @@ function KpiMetricBanner({ smartInsights }) {
   const adaDinamika = hasTren || trenDariNol === true;
 
   return (
-    <div className="bg-surface-card/60 border border-hairline rounded-lg p-3.5 space-y-2.5 shadow-2xs">
+    <div className="bg-surface-card/60 border border-hairline rounded-lg p-3.5 space-y-2.5 shadow-kartu">
       <div className="flex items-center justify-between text-muted text-[11px] border-b border-hairline/60 pb-2">
         <span className="inline-flex items-center gap-1.5 font-medium text-ink tracking-wide">
           <Award size={13} className="text-primary" />
@@ -792,7 +792,7 @@ function KonteksPresentasi({ konteks }) {
   const transparency = barisTransparency(konteks);
   if (!konteks.gema_filter && rumus.length === 0 && transparency.length === 0) return null;
   return (
-    <div className="px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-[11px] font-sans text-body space-y-1 shadow-2xs">
+    <div className="px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-[11px] font-sans text-body space-y-1 shadow-kartu">
       {konteks.gema_filter && (
         <p className="flex items-center gap-1.5">
           <Compass size={12} className="text-primary shrink-0" />
@@ -1251,7 +1251,7 @@ export default function AssistantAnswerCard({
               type="button"
               onClick={handleExplain}
               disabled={loadingExplain}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-hairline rounded-md text-ink bg-canvas hover:bg-surface-soft transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-hairline rounded-md text-ink bg-canvas hover:bg-surface-soft transition-colors disabled:opacity-50 cursor-pointer shadow-kartu"
             >
               {loadingExplain ? <Loader2 size={12} className="animate-spin text-primary" /> : <Lightbulb size={12} className="text-primary" />}
               <span>{loadingExplain ? 'Menyusun analisis mendalam…' : 'Analisis Naratif Eksekutif'}</span>
@@ -1285,7 +1285,7 @@ export default function AssistantAnswerCard({
                     }}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                       isActive
-                        ? 'bg-canvas shadow-xs text-primary font-medium border border-hairline'
+                        ? 'bg-canvas shadow-kartu text-primary font-medium border border-hairline'
                         : 'text-muted hover:text-ink hover:bg-surface-soft/60'
                     }`}
                   >
@@ -1318,7 +1318,7 @@ export default function AssistantAnswerCard({
 
         {/* Transaction Ledger Header — Untuk tabel rincian transaksi mentah */}
         {isRincianTransaksi && currentTab.total_full_count && (
-          <div className="flex items-center justify-between text-xs px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-muted shadow-2xs">
+          <div className="flex items-center justify-between text-xs px-3 py-2 bg-surface-card/60 border border-hairline rounded-md text-muted shadow-kartu">
             <span className="flex items-center gap-1.5 font-medium text-ink">
               <Table2 size={13} className="text-primary" />
               <span>Buku Transaksi ({currentTab.title || 'Rincian Transaksi'})</span>
@@ -1343,7 +1343,7 @@ export default function AssistantAnswerCard({
                     onClick={() => setUserTabPreference('hybrid')}
                     title="Tampilkan grafik visual dan tabel data secara bertingkat"
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      activeTab === 'hybrid' ? 'bg-canvas shadow-xs text-primary font-medium border border-hairline' : 'text-muted hover:text-ink'
+                      activeTab === 'hybrid' ? 'bg-canvas shadow-kartu text-primary font-medium border border-hairline' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <Layers size={12} />
@@ -1357,7 +1357,7 @@ export default function AssistantAnswerCard({
                     onClick={() => setUserTabPreference('chart')}
                     title="Hanya tampilkan grafik visual"
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      activeTab === 'chart' ? 'bg-canvas shadow-xs text-primary font-medium border border-hairline' : 'text-muted hover:text-ink'
+                      activeTab === 'chart' ? 'bg-canvas shadow-kartu text-primary font-medium border border-hairline' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <BarChart2 size={12} />
@@ -1368,7 +1368,7 @@ export default function AssistantAnswerCard({
                     onClick={() => setUserTabPreference('table')}
                     title="Hanya tampilkan tabel data"
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                      activeTab === 'table' ? 'bg-canvas shadow-xs text-ink font-medium border border-hairline' : 'text-muted hover:text-ink'
+                      activeTab === 'table' ? 'bg-canvas shadow-kartu text-ink font-medium border border-hairline' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <TableIcon size={12} />
@@ -1385,7 +1385,7 @@ export default function AssistantAnswerCard({
                     title="Grafik Batang (Bar)"
                     onClick={() => setChartType('bar')}
                     className={`p-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      effectiveChartType === 'bar' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
+                      effectiveChartType === 'bar' ? 'bg-canvas shadow-kartu text-primary font-medium' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <BarChart2 size={13} />
@@ -1395,7 +1395,7 @@ export default function AssistantAnswerCard({
                     title="Grafik Garis Tren (Line)"
                     onClick={() => setChartType('line')}
                     className={`p-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      effectiveChartType === 'line' ? 'bg-canvas shadow-xs text-primary font-medium' : 'text-muted hover:text-ink'
+                      effectiveChartType === 'line' ? 'bg-canvas shadow-kartu text-primary font-medium' : 'text-muted hover:text-ink'
                     }`}
                   >
                     <LineChartIcon size={13} />
@@ -1410,7 +1410,7 @@ export default function AssistantAnswerCard({
                   onClick={handleExportExcel}
                   disabled={isExporting}
                   title="Unduh Spreadsheet Excel (.xlsx) Lengkap dengan Format Akuntansi & Grafik Asli"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-2xs hover:shadow-xs cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-kartu hover:shadow-kartu cursor-pointer disabled:opacity-50"
                 >
                   {isExporting ? (
                     <Loader2 size={12} className="animate-spin text-primary" />
@@ -1426,7 +1426,7 @@ export default function AssistantAnswerCard({
                 type="button"
                 onClick={handleCopyTable}
                 title="Salin seluruh data tabel ke clipboard (format TSV/Excel)"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-2xs hover:shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-kartu hover:shadow-kartu cursor-pointer"
               >
                 {isCopied ? (
                   <Check size={13} className="text-emerald-700" />
@@ -1466,7 +1466,7 @@ export default function AssistantAnswerCard({
                   </p>
                 )}
               >
-                <div className="border border-hairline rounded-lg p-3.5 bg-surface-card/30 shadow-2xs space-y-2">
+                <div className="border border-hairline rounded-lg p-3.5 bg-surface-card/30 shadow-kartu space-y-2">
                   <div className="flex items-center justify-between text-xs pb-1 border-b border-hairline">
                     <span className="font-medium text-ink flex items-center gap-1.5 font-sans">
                       <TrendingUp size={13} className="text-primary" />

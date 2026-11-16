@@ -41,7 +41,7 @@ export default function TemplatePeriodControls({ label, period, grain, onPeriod,
       <legend className="text-xs font-medium text-body">Pengelompokan hasil</legend>
       <div className="mt-2 flex flex-wrap gap-1 rounded-lg bg-surface-soft p-1 w-fit">{grainChoices.map(([value,text]) => <label key={value} className="relative cursor-pointer">
         <input type="radio" name={`${id}-grain`} aria-label={`Rincian ${label}: ${text}`} className="peer sr-only" value={value} checked={grainValue===value} disabled={disabled} onChange={() => onGrain(value==='inherit' ? null : value)} />
-        <span className="block rounded-md px-3 py-2 text-[11px] text-muted transition-colors hover:text-ink peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-xs peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40">{text}</span>
+        <span className="block rounded-md px-3 py-2 text-[11px] text-muted transition-colors hover:text-ink peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-kartu peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40">{text}</span>
       </label>)}</div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted">Harian mengelompokkan berdasarkan tanggal, bulanan berdasarkan bulan, tahunan berdasarkan tahun. Rentang data, metrik, dan dimensi lain seperti model tetap dipertahankan.</p>
     </fieldset>

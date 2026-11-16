@@ -147,7 +147,7 @@ const MessageBubble = memo(function MessageBubble({
               </span>
             )}
           </div>
-          <div className="px-4 py-3 bg-surface-cream-strong text-ink rounded-lg text-sm leading-relaxed shadow-2xs border border-hairline font-sans">
+          <div className="px-4 py-3 bg-surface-cream-strong text-ink rounded-lg text-sm leading-relaxed shadow-kartu border border-hairline font-sans">
             {message.text}
           </div>
         </div>
@@ -180,11 +180,11 @@ const MessageBubble = memo(function MessageBubble({
       </div>
 
       {message.status === 'processing' ? (
-        <div className="bg-canvas border border-hairline rounded-lg p-3 shadow-2xs max-w-sm">
+        <div className="bg-canvas border border-hairline rounded-lg p-3 shadow-kartu max-w-sm">
           <ThinkingIndicator teks={message.tahap} />
         </div>
       ) : message.status === 'error' ? (
-        <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-2xs text-xs text-rose-900 leading-relaxed space-y-2">
+        <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-kartu text-xs text-rose-900 leading-relaxed space-y-2">
           <div className="font-semibold flex items-center justify-between gap-1.5 text-red-800">
             <span>{failureHeading(message.failure)}</span>
             {message.question && onAsk && (
@@ -513,7 +513,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
         <div className="h-full flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <button type="button" onClick={()=>setSidebarOpen(true)} aria-label="Buka riwayat percakapan" title="Riwayat percakapan" aria-expanded={sidebarOpen} className="md:hidden h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-md border border-hairline text-primary hover:bg-surface-soft"><PanelLeftOpen size={18}/></button>
-            <div className="hidden sm:flex w-8 h-8 rounded-lg bg-primary/10 text-primary items-center justify-center border border-primary/20 shrink-0 shadow-2xs">
+            <div className="hidden sm:flex w-8 h-8 rounded-lg bg-primary/10 text-primary items-center justify-center border border-primary/20 shrink-0 shadow-kartu">
               <Bot size={18} />
             </div>
             <div className="min-w-0">
@@ -628,7 +628,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                 onClick={() => setSidebarOpen(true)}
                 title="Buka Riwayat Percakapan (Ctrl+B)"
                 aria-label="Buka Riwayat Percakapan"
-                className="absolute left-0 top-3 z-30 group hidden md:flex items-center gap-2 pl-2.5 pr-3 py-1.5 bg-surface-card hover:bg-surface-cream-strong border-y border-r border-hairline rounded-r-lg shadow-xs hover:shadow-sm text-body hover:text-ink transition-colors cursor-pointer select-none"
+                className="absolute left-0 top-3 z-30 group hidden md:flex items-center gap-2 pl-2.5 pr-3 py-1.5 bg-surface-card hover:bg-surface-cream-strong border-y border-r border-hairline rounded-r-lg shadow-kartu hover:shadow-kartu text-body hover:text-ink transition-colors cursor-pointer select-none"
               >
                 <PanelLeftOpen size={14} className="text-primary group-hover:scale-105 transition-transform" />
                 <span className="text-xs font-sans font-normal text-body group-hover:text-ink tracking-tight">
@@ -671,7 +671,7 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
                         type="button"
                         onClick={() => handleSend(item.query)}
                         disabled={isProcessing || !branchCode}
-                        className="group text-left p-5 rounded-lg bg-surface-card border border-hairline hover:border-primary/50 transition-all cursor-pointer flex flex-col justify-between shadow-2xs"
+                        className="group text-left p-5 rounded-lg bg-surface-card border border-hairline hover:border-primary/50 transition-all cursor-pointer flex flex-col justify-between shadow-kartu"
                       >
                         <div className="flex items-center justify-between mb-1.5">
                           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink group-hover:text-primary transition-colors">

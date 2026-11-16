@@ -140,7 +140,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
                 title={`${preset.desc}\n\nKolom: ${preset.columns.join(', ')}`}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   active
-                    ? 'bg-primary/10 border-primary/30 text-primary shadow-xs'
+                    ? 'bg-primary/10 border-primary/30 text-primary shadow-kartu'
                     : 'bg-white border-hairline text-body hover:border-hairline-soft hover:bg-surface-soft'
                 }`}
               >
@@ -169,7 +169,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
         {deniedColumns.map((col) => (
           <span
             key={col}
-            className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink font-mono text-xs shadow-xs group"
+            className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-card border border-hairline text-ink font-mono text-xs shadow-kartu group"
           >
             <Lock size={10} className="text-muted-soft shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-all">{col}</span>

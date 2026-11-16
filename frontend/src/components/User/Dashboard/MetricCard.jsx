@@ -32,7 +32,7 @@ export default function MetricCard({ judul, sub, kanan, children, metrik, onUlan
       : 'Metrik ini tidak tersedia di database cabang ini.';
 
   return (
-    <section className="bg-surface-card border border-hairline rounded-lg shadow-2xs">
+    <section className="bg-surface-card border border-hairline rounded-lg shadow-kartu">
       <header className="flex items-start justify-between gap-2 px-4 pt-3.5 pb-2">
         <div className="min-w-0">
           <h3 className="font-serif text-base text-ink font-medium tracking-tight">{judul}</h3>

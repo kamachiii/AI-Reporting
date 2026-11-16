@@ -30,9 +30,9 @@ export default function LoginModal({ onLoginSuccess }) {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-md bg-surface-card rounded-xl border border-hairline p-8 shadow-xs space-y-6">
+      <div className="w-full max-w-md bg-surface-card rounded-xl border border-hairline p-8 shadow-mengambang space-y-6">
         <div className="text-center">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-4 border border-primary/20 shadow-2xs">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-4 border border-primary/20 shadow-kartu">
             <Bot className="w-6 h-6 text-primary" />
           </div>
           <h1 className="font-serif text-3xl text-ink font-normal tracking-tight">
@@ -82,7 +82,7 @@ export default function LoginModal({ onLoginSuccess }) {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full h-10 px-5 bg-primary hover:bg-primary-active text-on-primary rounded-md text-sm font-medium transition-colors shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+            className="w-full h-10 px-5 bg-primary hover:bg-primary-active text-on-primary rounded-md text-sm font-medium transition-colors shadow-kartu cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
           >
             {isLoading ? 'Memvalidasi Kredensial…' : 'Masuk ke Platform'}
           </button>

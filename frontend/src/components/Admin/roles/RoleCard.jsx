@@ -102,7 +102,7 @@ export default function RoleCard({
 
   return (
     <div
-      className={`bg-white border rounded-xl shadow-xs transition-colors overflow-hidden ${
+      className={`bg-white border rounded-xl shadow-kartu transition-colors overflow-hidden ${
         isDirty ? 'border-primary/60 ring-1 ring-primary/20' : 'border-hairline'
       }`}
     >
@@ -237,7 +237,7 @@ export default function RoleCard({
                 tabIndex={0}
                 className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 select-none focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   currentDraft.allowed_branches_mode === 'own'
-                    ? 'border-primary bg-primary/5 shadow-xs'
+                    ? 'border-primary bg-primary/5 shadow-kartu'
                     : 'border-hairline bg-white hover:border-hairline-soft hover:bg-canvas'
                 }`}
               >
@@ -280,7 +280,7 @@ export default function RoleCard({
                 tabIndex={0}
                 className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 select-none focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   currentDraft.allowed_branches_mode === 'all'
-                    ? 'border-primary bg-primary/5 shadow-xs'
+                    ? 'border-primary bg-primary/5 shadow-kartu'
                     : 'border-hairline bg-white hover:border-hairline-soft hover:bg-canvas'
                 }`}
               >
@@ -372,7 +372,7 @@ export default function RoleCard({
                 disabled={!isDirty || isSaving || (
                   (currentDraft.permission_mode || 'allow') === 'allow'
                   && currentDraft.allowed_tables.length === 0)}
-                className={`px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
+                className={`px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-kartu focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   isDirty && ((currentDraft.permission_mode || 'allow') !== 'allow'
                     || currentDraft.allowed_tables.length > 0)
                     ? 'bg-primary text-white hover:bg-primary-active'

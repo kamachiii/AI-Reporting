@@ -31,7 +31,7 @@ export default function FilterBar({
   const rentangValid = dari && sampai && dari < sampai;
 
   return (
-    <div className="bg-surface-card border border-hairline rounded-lg p-3 sm:p-4 shadow-2xs space-y-3">
+    <div className="bg-surface-card border border-hairline rounded-lg p-3 sm:p-4 shadow-kartu space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] font-mono text-muted uppercase tracking-wider mr-1 flex items-center gap-1">
           <Layers size={12} className="text-primary" />
@@ -98,7 +98,7 @@ export default function FilterBar({
           type="button"
           onClick={onTerapkan}
           disabled={memuat || !rentangValid}
-          className="h-9 px-4 rounded-md bg-primary hover:bg-primary-active text-on-primary text-sm font-medium transition-colors disabled:bg-primary-disabled disabled:text-muted disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+          className="h-9 px-4 rounded-md bg-primary hover:bg-primary-active text-on-primary text-sm font-medium transition-colors disabled:bg-primary-disabled disabled:text-muted disabled:cursor-not-allowed cursor-pointer shadow-kartu"
         >
           {memuat ? 'Memuat…' : 'Terapkan'}
         </button>
