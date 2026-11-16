@@ -8196,3 +8196,34 @@ Catatan: teks penolakan ringkasan tetap memuat frasa "belum ditampilkan" dan
   percakapan, tawaran rincian terpisah, dan daftar saran reguler beserta
   perhitungannya. Alasannya, saran dibuat dari pola sehingga berulang dan
   tidak menambah informasi. Kartu saran di layar kosong tetap ada.
+
+## 3ei. Pekerjaan 13 November malam di-commit (2026-11-16)
+
+Empat file sudah matang sejak 13 November 23:42 tetapi tertinggal di working
+tree. Isinya diperiksa ulang, dijalankan gate-nya, lalu dipisah menjadi tiga
+commit kode:
+
+1. Username disegarkan dari DB ke token. `require_roles` ikut membaca kolom
+   `username` dan menyalinnya ke payload segar; tiga titik di `vanna_engine`
+   (principal SDK, `resolve_ai_config`, principal percakapan) memakai
+   `user.get('username')` agar payload lama tidak melempar KeyError. Sebelum
+   ini chat tanpa klaim username tidak bisa memilih konfigurasi AI per cabang.
+2. Pemeriksaan ukuran ranking hanya berlaku bila pengguna memintanya.
+   `_user_asked_for_measure` membaca kata-kata pengguna lewat
+   `ranking_context` dan `requested_metric_focus`, sehingga model yang mengisi
+   `ranking.basis` sendiri untuk permintaan seperti "5 work order terbaru"
+   tidak lagi membuat query benar ditolak berulang.
+3. PoC verifier: `attempt_id` kandidat yang sudah dieksekusi ikut direkam,
+   `final_query_verified` dihitung ulang dari rekaman bila model mengulang
+   kandidat yang sudah tervalidasi, dan status "ERROR: Answer result not
+   selected" dengan hasil final tervalidasi (`n_baris > 0`) disajikan sebagai
+   OK.
+
+Bukti: `pytest -m contract` 500 lulus / 10 skip; snapshot rute + contract
+inventory 5 lulus; `test_common_chat_contract.py` 69 lulus;
+`test_agent_result_selection.py` + `test_supporting_narrative_evidence.py`
+9 lulus / 1 skip; `test_role_wiring.py` + `test_chat_api.py` +
+`test_cross_tenant_isolation.py` 34 lulus; `git diff --check` bersih.
+
+Catatan: belum ada push. Pengaman impor ulang `pemetaan-otobitz.json` dan
+follow-up 17 pertanyaan definisi DMS masih menunggu keputusan pemilik.
