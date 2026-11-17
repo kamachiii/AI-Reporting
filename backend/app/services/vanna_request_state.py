@@ -198,8 +198,13 @@ def unresolved_choice(spec,question,*,schema=None,runtime_kb=None):
     """Missing user choices, independent of SQL/result meaning checks."""
     from app.services.conversation_intent import unresolved_ranking_metric
     ranking=(spec or {}).get('ranking') or {}
-    if unresolved_ranking_metric(question) and not ranking.get('basis') and not (spec or {}).get('metrics'):
-        return "Ukuran 'terbaik' belum ditentukan. Gunakan respond_to_conversation kind clarification, tanyakan ukuran bisnis yang dimaksud, dengan clarification_slot ranking.basis. Jangan menebak ukuran."
+    if (unresolved_ranking_metric(question) and not ranking.get('basis')
+            and not (spec or {}).get('metrics')):
+        # Definisi admin yang menyebut ukuran konkret menutup pertanyaan ini:
+        # menanyakannya lagi berarti mengabaikan definisi yang sudah berlaku.
+        from app.services.vanna_context import ukuran_didefinisikan
+        if not ukuran_didefinisikan(runtime_kb, question):
+            return "Ukuran 'terbaik' belum ditentukan. Gunakan respond_to_conversation kind clarification, tanyakan ukuran bisnis yang dimaksud, dengan clarification_slot ranking.basis. Jangan menebak ukuran."
     if ranking.get('count') and len((spec or {}).get('comparison_periods') or [])>1 and not ranking.get('cohort'):
         return 'Pemilihan kelompok ranking lintas periode belum ditentukan pengguna. Gunakan respond_to_conversation kind clarification dengan clarification_slot ranking.cohort: apakah top N dipilih dari gabungan periode atau terpisah di setiap periode? Pilihan yang sudah ada di riwayat tidak ditanyakan ulang.'
     from app.services.model_source_choice import model_source_choice_error

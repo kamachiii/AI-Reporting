@@ -172,13 +172,41 @@ def pure_social_kind(question: str) -> ConversationKind | None:
     return None
 
 
+def instruksi_definisi(definisi: str) -> str:
+    """Aturan prioritas definisi admin untuk prompt pengambil keputusan.
+
+    Tanpa blok ini, glosarium hanya sampai ke penyusun SQL. Tahap yang memutuskan
+    "jawab atau tanya" tetap bertanya tentang istilah yang sudah didefinisikan,
+    sehingga jawaban yang sudah ada di sistem tidak pernah dipakai.
+    """
+    teks = (definisi or "").strip()
+    if not teks:
+        return ""
+    return (
+        "\nDEFINISI MENGIKAT DARI ADMIN (berlaku untuk cabang ini):\n"
+        + teks
+        + "\nIstilah yang sudah tercakup definisi di atas BUKAN ambiguitas. Jangan "
+        "menggunakan respond_to_conversation kind clarification untuk menanyakan "
+        "ulang arti, sumber, atau ukuran istilah tersebut; langsung gunakan "
+        "definisinya pada run_sql. Bila jawaban bergantung pada definisi itu, "
+        "sebutkan dasarnya secara singkat, misalnya 'menurut definisi admin, nilai "
+        "pembelian memakai harga total termasuk pajak'. Klarifikasi tetap tepat "
+        "hanya bila permintaan pengguna menyebut pilihan yang tidak dicakup "
+        "definisi tersebut, misalnya perlakuan periode retur, atau bila dua istilah "
+        "yang berbeda sama-sama tercantum dan pengguna tidak menyebut yang mana."
+    )
+
+
 def build_conversation_tool(records: list[dict], sql_attempts: list,
                             sql_executions: list, *, previous_result: dict | None = None,
                             question: str = '', failure_context: dict | None = None,
                             request_spec: dict | None = None, conversation_store=None,
-                            effective_schema: dict | None = None,kb_forbidden=None,select_result=None,selection_only=False):
+                            effective_schema: dict | None = None,kb_forbidden=None,select_result=None,selection_only=False,
+                            definisi: str = ''):
     """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua."""
     from vanna.core.tool import Tool, ToolResult
+    aturan_definisi = instruksi_definisi(definisi)
+
     class SelectionArgs(BaseModel):
         model_config=ConfigDict(extra='forbid')
         kind:Literal['data_answer']='data_answer'
@@ -196,7 +224,7 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
             if selection_only:
                 from app.services.agent_results import RESULT_SELECTION_INSTRUCTION
                 return RESULT_SELECTION_INSTRUCTION
-            return CONVERSATION_ROUTING_INSTRUCTION + (
+            return CONVERSATION_ROUTING_INSTRUCTION + aturan_definisi + (
                 '\nBukti kegagalan terakhir tersedia: gunakan kind failure_explanation untuk pertanyaan tentang kegagalan. '
                 'Tool memberikan alasan tercatat, tanpa menjalankan SQL dan tanpa menebak penyebab bisnis.'
                 if failure_context else '')

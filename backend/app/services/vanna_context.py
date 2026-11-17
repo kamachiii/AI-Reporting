@@ -544,3 +544,61 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
     selected = list({i["id"]: i for i in selected}.values())
     return selected + [i for i in items if i["jenis"] == "skema"
                        and {str(ref).casefold() for ref in i['tabel']} & required and i["id"] not in ids]
+
+
+def ukuran_didefinisikan(items: list[dict] | None, question: str) -> bool:
+    """True bila TEPAT SATU definisi tersahkan menentukan ukuran untuk pertanyaan ini.
+
+    Dipakai gate klarifikasi `ranking.basis`: pertanyaan "mekanik terbaik" ditolak
+    server karena ukurannya belum jelas. Bila admin sudah menuliskan ukurannya
+    (misalnya "mekanik terbaik = SUM(srvt_wodetail.jasa)"), penolakan itu justru
+    mengabaikan definisi yang berlaku.
+
+    Aturannya sengaja konservatif: bila beberapa definisi sama-sama relevan dan
+    masing-masing menyebut ukuran berbeda — misalnya "pendapatan jasa per mekanik"
+    dan "kunjungan servis" — pilihannya memang masih terbuka bagi pengguna.
+    Menutup gate di situ menghasilkan peringkat yang percaya diri tapi salah,
+    sedangkan membiarkannya terbuka paling buruk hanya menambah satu pertanyaan.
+    """
+    if not isinstance(items, list):
+        return False
+    glosarium = [i for i in retrieve_runtime_items(items, question)
+                 if i.get("jenis") == "glosarium"
+                 and (i.get("kb_review") or {}).get("business_authority_approved") is not False]
+    penyebut_ukuran = [i for i in glosarium
+                       if re.search(r"\b(?:count|sum|avg)\s*\(|\b\w+\.\w+\b",
+                                    str(i.get("isi") or ""), re.I)]
+    return len(penyebut_ukuran) == 1
+
+
+def definisi_untuk_klarifikasi(items: list[dict], question: str, *,
+                               maks_item: int = 12,
+                               maks_karakter: int = 3000) -> str:
+    """Definisi yang sudah disahkan, untuk tahap pemutus "jawab atau tanya".
+
+    Sumbernya `runtime_kb_items` yang sama dengan penyusun SQL, sehingga satu
+    definisi tidak bisa berlaku di satu tahap saja. Hanya entri yang sudah
+    disahkan yang dianggap mengikat: entri dengan `kb_review
+    business_authority_approved = False` adalah kandidat pemetaan fisik, dan
+    justru harus tetap boleh ditanyakan — memasukkannya di sini akan mematikan
+    klarifikasi yang sah.
+    """
+    if not items:
+        return ""
+    terpilih = [i for i in retrieve_runtime_items(items, question)
+                if i.get("jenis") == "glosarium"]
+    baris, total = [], 0
+    for item in terpilih[:maks_item]:
+        review = item.get("kb_review") or {}
+        if review.get("business_authority_approved") is False:
+            continue
+        isi = " ".join(str(item.get("isi") or "").split())
+        if not isi:
+            continue
+        judul = str(item.get("judul") or "").strip()
+        teks = f"- {judul}: {isi}" if judul else f"- {isi}"
+        if total + len(teks) > maks_karakter:
+            break
+        baris.append(teks)
+        total += len(teks)
+    return "\n".join(baris)

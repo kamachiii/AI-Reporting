@@ -1089,6 +1089,7 @@ def bangun_agent(
     from app.services.previous_result_context import (
         build_previous_result_tools, diagnostic_scope_error, asks_to_explain_result, can_explain_previous, can_explain_verified_diagnosis, has_known_zero_reference,
     )
+    from app.services.vanna_context import definisi_untuk_klarifikasi
     conversation_records = conversation_records if conversation_records is not None else []
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
@@ -1553,6 +1554,8 @@ def bangun_agent(
                                     conversation_store=conversation_store,
                                     effective_schema=penghubung.schema_config,
                                     kb_forbidden=penghubung.kb_forbidden,select_result=select_answer_result,
+                                    definisi=(definisi_untuk_klarifikasi(runtime_kb, current_question or intent_question or '')
+                                              if isinstance(runtime_kb,list) else ''),
                                     selection_only=not allow_conversation), ["user"])
     class RunnerPoolAman(PostgresRunner):
         """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""
