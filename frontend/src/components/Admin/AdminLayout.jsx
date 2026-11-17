@@ -14,7 +14,6 @@ import ErrorCenterTab from './ErrorCenterTab';
 import KategoriTab from './kategori/KategoriTab';
 import DelegasiTab from './kategori/DelegasiTab';
 import RolePerusahaanTab from './kategori/RolePerusahaanTab';
-import DashboardWilayah from './wilayah/DashboardWilayah';
 import PenggunaWilayahTab from './wilayah/PenggunaWilayahTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
@@ -30,12 +29,12 @@ const IKON = {
   dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
   ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
   delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert,
-  'cabang-dashboard': LayoutDashboard, 'cabang-pengguna': Users,
+  'cabang-pengguna': Users,
 };
 const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
 
 const NAV_GROUPS = [
-  { label: 'Ringkasan', items: ['dashboard', 'cabang-dashboard'] },
+  { label: 'Ringkasan', items: ['dashboard'] },
   { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
   { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
   { label: 'Akses & kategori', items: ['users', 'cabang-pengguna', 'kategori', 'delegasi', 'perusahaan'] },
@@ -187,7 +186,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <AdminDashboard />;
+      case 'dashboard': return <AdminDashboard user={user} />;
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
       case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberKbEditorState} />;
@@ -199,7 +198,6 @@ export default function AdminLayout({ user, onLogout }) {
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab />;
-      case 'cabang-dashboard': return <DashboardWilayah user={user} />;
       case 'cabang-pengguna': return <PenggunaWilayahTab user={user} />;
       default: return <div>Tab tidak dikenal</div>;
     }

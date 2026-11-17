@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock,MagicMock,patch
 from fastapi.testclient import TestClient
 import pytest
 from app.main import app
-from app.core.security import require_admin_role
+from app.core.security import require_admin_role, require_company_admin
 from app.services.admin_dashboard import dashboard_report,chart_grain,bucket_expression
 
 @pytest.fixture
@@ -49,23 +49,27 @@ async def test_dashboard_missing_ledger_is_unknown_not_zero_and_quota_always_tod
     report.assert_awaited_once_with(conn,'TST_01',None,'all',offset=30,limit=30,now=now)
     assert all(call.args[1]=='TST_01' for call in conn.fetch.call_args_list[:-2])
 
-def test_dashboard_admin_only_validation_and_readonly():
+def test_dashboard_validation_and_readonly():
     conn=MagicMock(fetchval=AsyncMock(return_value=1))
     conn.transaction.return_value.__aenter__=AsyncMock()
     conn.transaction.return_value.__aexit__=AsyncMock(return_value=False)
     pool=MagicMock()
     pool.acquire.return_value.__aenter__=AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__=AsyncMock(return_value=False)
-    app.dependency_overrides[require_admin_role]=lambda:{'role':'admin','user_id':1}
+    # Admin sistem: perusahaan bebas dipilih, termasuk tidak memilih sama sekali.
+    app.dependency_overrides[require_company_admin]=lambda:{
+        'role':'admin','user_id':1,'is_platform_admin':True,'companies':[]}
     try:
         with patch('app.routers.admin.ai_metrics.get_core_pool',AsyncMock(return_value=pool)),patch('app.services.admin_dashboard.dashboard_report',AsyncMock(return_value={'scope':{}})) as report:
             client=TestClient(app)
             assert client.get('/admin/ai-metrics/dashboard?period=all&branch_code=TST_01&offset=30').status_code==200
-            report.assert_awaited_once_with(conn,'all','TST_01',offset=30)
+            # Admin sistem tanpa perusahaan: cakupannya seluruh cabang, jadi
+            # `branch_codes=None` tetap dikirim eksplisit.
+            report.assert_awaited_once_with(conn,'all','TST_01',offset=30,branch_codes=None)
             conn.transaction.assert_called_once_with(isolation='repeatable_read',readonly=True)
             for query in ('period=other','offset=-1'):
                 assert client.get('/admin/ai-metrics/dashboard?'+query).status_code==422
             conn.fetchval.return_value=None
             assert client.get('/admin/ai-metrics/dashboard?branch_code=missing').status_code==404
-    finally: app.dependency_overrides.pop(require_admin_role,None)
+    finally: app.dependency_overrides.pop(require_company_admin,None)
     assert TestClient(app).get('/admin/ai-metrics/dashboard').status_code in (401,403)

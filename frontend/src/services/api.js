@@ -51,7 +51,6 @@ export const api = {
   getDbEngines: async (signal) => (await apiClient.get('/admin/db-engines',{signal})).data,
   getChatUsage: async (branchCode, options={}) => (await apiClient.get('/chat/usage', { params:{ branch_code:branchCode, ...options } })).data,
   listQuestionTemplates: async (params={},signal) => (await apiClient.get('/chat/templates',{params,signal})).data,
-  getAdminUsage: async (params={},signal) => (await apiClient.get('/admin/ai-metrics/usage',{params,signal})).data,
   getAdminDashboard: async (params={},signal) => (await apiClient.get('/admin/ai-metrics/dashboard',{params,signal})).data,
   createQuestionTemplate: async (data) => (await apiClient.post('/chat/templates',data)).data,
   updateQuestionTemplate: async (id,data) => (await apiClient.put(`/chat/templates/${id}`,data)).data,
@@ -227,25 +226,6 @@ export const api = {
   getErrorIncidentSummary: async (signal) => (await apiClient.get('/admin/errors/summary',{signal})).data,
   getErrorIncidents: async (params={},signal) => (await apiClient.get('/admin/errors',{params,signal})).data,
   updateErrorIncidentStatus: async (id,status) => (await apiClient.patch(`/admin/errors/${encodeURIComponent(id)}/status`,{status})).data,
-  getAIMetricsOverview: async () => {
-    const response = await apiClient.get('/admin/ai-metrics/overview');
-    return response.data;
-  },
-  getAIMetricsTimeline: async (days = 7) => {
-    const response = await apiClient.get('/admin/ai-metrics/timeline', { params: { days } });
-    return response.data;
-  },
-  getAIMetricsBranchUsage: async () => {
-    const response = await apiClient.get('/admin/ai-metrics/branch-usage');
-    return response.data;
-  },
-  updateBranchQuota: async (branchCode, quotas) => {
-    const payload = typeof quotas === 'object' && quotas !== null
-      ? quotas
-      : { daily_token_quota: quotas };
-    const response = await apiClient.patch(`/admin/ai-metrics/branch-quota/${branchCode}`, payload);
-    return response.data;
-  },
   getAIQuotas: async (signal) => (await apiClient.get('/admin/ai-quotas', { signal })).data,
   updateAIQuota: async (branchCode, settings) => (await apiClient.patch(`/admin/ai-quotas/${encodeURIComponent(branchCode)}`, settings)).data,
   resetAIQuota: async (branchCode) => (await apiClient.post(`/admin/ai-quotas/${encodeURIComponent(branchCode)}/reset`)).data,
@@ -379,11 +359,6 @@ export const api = {
     return response.data;
   },
   // Riwayat percakapan lama / default:
-  fetchChatHistory: async (branchCode) => {
-    const response = await apiClient.get('/chat/history',
-      { params: { branch_code: branchCode } });
-    return response.data;
-  },
   // Feedback jawaban (SQL memory) dihapus — migrasi 032. Tidak ada lagi
   // memori pending yang bisa dikonfirmasi/ditolak dari UI chat.
   explainChat: async ({ branchCode, question, sql, rows }) => {
@@ -392,14 +367,6 @@ export const api = {
       question,
       sql,
       rows,
-    });
-    return response.data;
-  },
-  trainVanna: async ({ branchCode, question, sql }) => {
-    const response = await apiClient.post('/chat/train', {
-      branch_code: branchCode,
-      question,
-      sql,
     });
     return response.data;
   },
@@ -425,10 +392,6 @@ export const api = {
     const response = await apiClient.get('/admin/global-kb/items', { params });
     return response.data;
   },
-  getGlobalKBItem: async (id) => {
-    const response = await apiClient.get(`/admin/global-kb/items/${id}`);
-    return response.data;
-  },
   createGlobalKBItem: async (data) => {
     const response = await apiClient.post('/admin/global-kb/items', data);
     return response.data;
@@ -439,10 +402,6 @@ export const api = {
   },
   deleteGlobalKBItem: async (id) => {
     const response = await apiClient.delete(`/admin/global-kb/items/${id}`);
-    return response.data;
-  },
-  syncGlobalKB: async () => {
-    const response = await apiClient.post('/admin/global-kb/sync');
     return response.data;
   },
 
@@ -518,7 +477,6 @@ export const api = {
   updateKategori: async (id, payload) => (await apiClient.put(`/admin/kategori/${id}`, payload)).data,
   deleteKategori: async (id) => (await apiClient.delete(`/admin/kategori/${id}`)).data,
   getKategoriSumber: async (signal) => (await apiClient.get('/admin/kategori/sumber', { signal })).data,
-  getKategoriRingkasan: async (id, signal) => (await apiClient.get(`/admin/kategori/sumber/${id}/ringkasan`, { signal })).data,
   getKategoriKatalog: async (id, params, signal) => (await apiClient.get(`/admin/kategori/sumber/${id}/katalog`, { params, signal })).data,
   getKategoriObjek: async (id, params, signal) => (await apiClient.get(`/admin/kategori/sumber/${id}/objek`, { params, signal })).data,
   petakanObjek: async (id, payload) => (await apiClient.post(`/admin/kategori/sumber/${id}/pemetaan`, payload)).data,
@@ -542,8 +500,8 @@ export const api = {
   buatRolePerusahaan: async (payload) => (await apiClient.post('/admin/perusahaan/roles', payload)).data,
   getRoleKategori: async (role, company, signal) => (await apiClient.get(`/admin/perusahaan/roles/${encodeURIComponent(role)}/kategori`, { params: { company_code: company }, signal })).data,
   setRoleKategori: async (role, payload) => (await apiClient.put(`/admin/perusahaan/roles/${encodeURIComponent(role)}/kategori`, payload)).data,
-  // Dashboard & kelola pengguna di wilayah admin (perusahaan / cabang).
-  getDashboardWilayah: async (params, signal) => (await apiClient.get('/admin/perusahaan/dashboard', { params, signal })).data,
+  // Kelola pengguna di wilayah admin (perusahaan / cabang). Dashboard
+  // memakai getAdminDashboard di atas — satu laporan untuk semua tingkat.
   buatPenggunaWilayah: async (payload) => (await apiClient.post('/admin/perusahaan/pengguna', payload)).data,
   ubahPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}`, payload)).data,
   setStatusPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}/status`, payload)).data,

@@ -11,6 +11,12 @@ mencatat satu keputusan pemilik yang mengubah perilaku akun demo.
 | Admin perusahaan | Baris aktif `company_admin_assignments` dengan `branch_codes` kosong | Dashboard, Pengguna, Role Perusahaan |
 | Admin cabang | Baris aktif `company_admin_assignments` dengan `branch_codes` **terisi** | Sama dengan admin perusahaan, wilayahnya menyusut |
 
+Ketiganya memakai **satu** dashboard: `GET /admin/ai-metrics/dashboard`. Dulu ada
+dua rute dashboard terpisah — satu untuk admin sistem dan satu untuk admin
+perusahaan — dan admin sistem melihat dua entri menu berlabel sama. Sekarang
+tab `dashboard` berakses `semua`, dan `ai_metrics.py` yang mempersempit cakupan
+lewat `_perusahaan_mengikat` dan `_iris_wilayah`.
+
 Admin perusahaan dan admin cabang adalah **peran yang sama**; yang berbeda hanya
 luas wilayahnya. Admin cabang mengatur tepat satu cabang (atau beberapa bila
 ditugaskan begitu), admin perusahaan mengatur seluruh cabang perusahaannya.
@@ -126,6 +132,20 @@ dan tes memeriksa keduanya.
   `/admin/company-admins` menjawab 403, `/admin/perusahaan/ringkasan` 200.
   `admin` tetap 200 di ketiganya.
 - Suite penuh backend: 2911 passed, 11 skipped. Frontend: 285 pass.
+
+### Satu dashboard (2026-11-17)
+
+- `tests/test_dashboard_wilayah_scope.py` — 13 tes: admin cabang yang meminta
+  cabang lain ditolak 403, admin cabang yang meminta seluruh perusahaan tetap
+  mendapat wilayahnya, daftar perusahaan/cabang/kuota disaring ke wilayahnya,
+  dan `/admin/perusahaan/dashboard` sudah tidak ada (404).
+- Diukur lewat API dengan `adminOp` (admin perusahaan LCL):
+  `company_options` hanya `['LCL']`, `branch_options` dan `quotas` hanya
+  `LCL_01/LCL_CH_01/LCL_CH_02`, `scope.company_code='LCL'`.
+- Diukur di browser: admin sistem melihat satu menu Dashboard, 6 kartu, dan 4
+  grafik; `adminOp` melihat satu menu Dashboard, 4 kartu (tanpa biaya/hemat),
+  dan 3 grafik. Tidak ada lagi "Buka Log"/"Lihat Log" untuk akun perusahaan
+  karena tab Log Aktivitas memang milik admin sistem.
 
 ## Data yang diubah
 

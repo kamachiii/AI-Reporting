@@ -11,10 +11,9 @@ Aturan pemakaian (wajib):
   (dienkripsi saat onboarding tenant oleh router admin) — didekripsi di sini
   SEBELUM dibuatkan pool, tidak pernah di-log.
 - Pool dibuat dengan min_size=0 agar tidak menahan koneksi idle ke DB tenant
-  yang mungkin hanya sesekali dipakai; max_size=10 agar 8 metrik dashboard
-  paralel (routers/dashboard.py) tidak antre — chat hanya memakai 1 koneksi
-  dalam satu waktu sehingga batas ini aman baginya (min_size=0: koneksi
-  hanya dibuka saat dibutuhkan).
+  yang mungkin hanya sesekali dipakai; max_size=10 cukup untuk beberapa
+  kueri paralel — chat hanya memakai 1 koneksi dalam satu waktu sehingga
+  batas ini aman baginya (min_size=0: koneksi hanya dibuka saat dibutuhkan).
 - Siklus hidup: LRU evict saat jumlah pool > `max_pools`; pool yang idle
   melebihi `idle_timeout_seconds` ditutup lazily saat get_pool berikutnya
   (tanpa background task — cukup untuk single-instance dev/PKL).

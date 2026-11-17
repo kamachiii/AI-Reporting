@@ -39,11 +39,13 @@ RUTE_WAJIB = {
     ("POST", "/chat/query-stream"),
     ("GET", "/chat/history"),
     ("POST", "/chat/explain"),
-    ("GET", "/admin/ai-metrics/overview"),
+    # Satu laporan dashboard untuk semua tingkat admin. Pemakaian langsung
+    # adalah dashboard panel; angka kuota per cabang juga dilayani di sini.
+    ("GET", "/admin/ai-metrics/dashboard"),
     ("GET", "/admin/tenants"),
-    # Panel admin perusahaan/cabang bergantung pada rute ini: dashboard
-    # ber-scope wilayah, dan kelola pengguna di dalam wilayahnya.
-    ("GET", "/admin/perusahaan/dashboard"),
+    # Panel admin perusahaan/cabang: kelola pengguna di dalam wilayahnya.
+    # Dashboard-nya memakai /admin/ai-metrics/dashboard di atas, jadi tidak ada
+    # lagi rute dashboard kedua yang terpisah.
     ("POST", "/admin/perusahaan/pengguna"),
     ("PUT", "/admin/perusahaan/pengguna/{user_id}"),
     ("PUT", "/admin/perusahaan/pengguna/{user_id}/status"),

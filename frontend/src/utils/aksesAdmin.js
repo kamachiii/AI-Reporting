@@ -39,7 +39,9 @@ export function bolehTab(user, aksesTab) {
   const tingkat = tingkatAdmin(user);
   if (!tingkat) return false;
   if (tingkat === TINGKAT.SISTEM) return true;
-  return aksesTab === 'perusahaan';
+  // Tab 'semua' menyesuaikan cakupan akun, bukan menampilkan isi admin sistem
+  // (dashboard mengiris wilayahnya sendiri di server).
+  return aksesTab === 'perusahaan' || aksesTab === 'semua';
 }
 
 // Tab pertama yang boleh dibuka, dipakai sebagai tujuan saat slug tidak dikenal

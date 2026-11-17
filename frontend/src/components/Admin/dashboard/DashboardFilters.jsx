@@ -7,12 +7,15 @@ import DashboardDateRangeModal from './DashboardDateRangeModal';
 
 const control='inline-flex h-9 min-w-0 items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 text-xs transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40';
 
-export default function DashboardFilters({scope,options,companies,onApply,logUrl,loading,onRefresh,updatedAt}) {
+export default function DashboardFilters({scope,options,companies,onApply,logUrl,loading,onRefresh,updatedAt,cakupan}) {
   const [modal,setModal]=useState(null);
   const branchOpener=useRef(null),dateOpener=useRef(null);
   const companyName=companies.find(row=>row.code===scope.company_code)?.name || scope.company_code;
   const count=scope.branch_codes.length || (scope.branch_code ? 1 : 0);
   const period=scope.period==='custom' ? dashboardRangeLabel(scope.date_from,scope.date_to) : dashboardPeriods.find(([key])=>key===scope.period)?.[1];
+  // Admin perusahaan/cabang tidak bisa membuka Log Aktivitas (tab itu khusus
+  // admin sistem), jadi tautannya tidak ditampilkan untuk mereka.
+  const bolehLog=!cakupan;
   const closeModal=()=>{const opener=modal==='branches' ? branchOpener : dateOpener;setModal(null);requestAnimationFrame(()=>opener.current?.focus());};
   return <section className="rounded-xl border border-hairline bg-white" aria-label="Filter dashboard">
     <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
@@ -21,7 +24,7 @@ export default function DashboardFilters({scope,options,companies,onApply,logUrl
         <button key={value} type="button" aria-pressed={scope.period===value} disabled={loading} onClick={()=>{if(scope.period!==value)onApply({period:value});}} className={`${control} ${scope.period===value ? 'border-primary/30 bg-primary/5 text-primary-active' : 'border-transparent text-muted'}`}>{label}</button>)}</nav>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button ref={branchOpener} type="button" aria-label="Pilih perusahaan dan cabang" aria-haspopup="dialog" disabled={loading} onClick={()=>setModal('branches')} title={`${companyName || 'Semua perusahaan'} · ${count ? `${count} cabang dipilih` : 'Seluruh cabang'}`} className={`${control} max-w-[11rem] sm:max-w-64`}><Building2 size={14} className="shrink-0 text-primary" aria-hidden="true" /><span className="truncate"><span className="sm:hidden">Cabang</span><span className="hidden sm:inline">{companyName || 'Perusahaan & cabang'}</span></span>{count>0 && <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary-active tabular-nums">{count}</span>}<ChevronDown size={12} className="shrink-0 text-muted" aria-hidden="true" /></button>
-        {loading ? <button type="button" disabled className={control}>Buka Log<ArrowUpRight size={13} aria-hidden="true" /></button> : <Link to={logUrl} className={control}>Buka Log<ArrowUpRight size={13} aria-hidden="true" /></Link>}
+        {bolehLog && (loading ? <button type="button" disabled className={control}>Buka Log<ArrowUpRight size={13} aria-hidden="true" /></button> : <Link to={logUrl} className={control}>Buka Log<ArrowUpRight size={13} aria-hidden="true" /></Link>)}
         <button type="button" aria-label="Muat ulang dashboard" title="Muat ulang dashboard" disabled={loading} className={`${control} w-9 shrink-0 px-0`} onClick={onRefresh}><RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin motion-reduce:animate-none' : ''} /></button>
       </div>
     </div>

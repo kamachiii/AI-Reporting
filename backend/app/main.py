@@ -10,7 +10,7 @@ from redis.exceptions import RedisError
 from app.core.config import settings
 from app.core.database import close_core_pool, get_core_pool, get_redis
 from app.core.security_headers import SecurityHeadersMiddleware
-from app.routers import admin, auth, chat, chat_templates, dashboard
+from app.routers import admin, auth, chat, chat_templates
 from app.services.tenant_pool import get_tenant_pool_manager
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,6 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(chat.router)
 app.include_router(chat_templates.router)
-app.include_router(dashboard.router)
 
 @app.get("/redoc", include_in_schema=False)
 async def redoc_html(request: Request) -> HTMLResponse:

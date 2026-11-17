@@ -38,9 +38,20 @@ test('admin perusahaan tidak boleh membuka tab admin sistem', () => {
   assert.equal(bolehTab(adminPerusahaan, 'perusahaan'), true);
 });
 
-test('admin perusahaan mendapat tab wilayah, bukan hanya Role Perusahaan', () => {
+test('admin perusahaan mendapat dashboard, pengguna, dan role perusahaan', () => {
   const tersedia = TAB_ADMIN.filter((tab) => bolehTab(adminPerusahaan, tab.akses)).map((t) => t.id);
-  assert.deepEqual(tersedia, ['cabang-dashboard', 'cabang-pengguna', 'perusahaan']);
+  assert.deepEqual(tersedia, ['dashboard', 'cabang-pengguna', 'perusahaan']);
+});
+
+// Dua entri berlabel "Dashboard" pernah hidup berdampingan: satu untuk admin
+// sistem, satu untuk admin perusahaan. Admin sistem melihat keduanya sekaligus.
+test('hanya ada satu tab Dashboard untuk semua tingkat', () => {
+  const dasbor = TAB_ADMIN.filter((tab) => tab.label === 'Dashboard');
+  assert.equal(dasbor.length, 1);
+  assert.equal(dasbor[0].akses, 'semua');
+  for (const user of [adminSistem, adminPerusahaan, adminCabang]) {
+    assert.equal(bolehTab(user, 'semua'), true);
+  }
 });
 
 // Admin cabang harus punya menu dan kemampuan yang sama persis; yang berbeda
@@ -80,8 +91,8 @@ test('akun yang memegang dua tingkat diperlakukan sebagai admin perusahaan', () 
 });
 
 test('tabPertama mengarah ke tab yang boleh, bukan selalu dashboard sistem', () => {
-  assert.equal(tabPertama(adminPerusahaan, TAB_ADMIN)?.id, 'cabang-dashboard');
-  assert.equal(tabPertama(adminCabang, TAB_ADMIN)?.id, 'cabang-dashboard');
+  assert.equal(tabPertama(adminPerusahaan, TAB_ADMIN)?.id, 'dashboard');
+  assert.equal(tabPertama(adminCabang, TAB_ADMIN)?.id, 'dashboard');
   assert.equal(tabPertama(adminSistem, TAB_ADMIN)?.id, 'dashboard');
   assert.equal(tabPertama(bukanAdmin, TAB_ADMIN), null);
 });
