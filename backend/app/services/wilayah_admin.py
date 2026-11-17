@@ -97,3 +97,45 @@ async def validasi_cabang_perusahaan(pool, company_code: str,
             status_code=400,
             detail=("Cabang bukan bagian perusahaan ini: " + ", ".join(hilang)))
     return diminta
+
+
+async def pastikan_cabang_tidak_dipakai(pool, branch_code: str,
+                                        aksi: str = "dinonaktifkan") -> None:
+    """Tolak menonaktifkan/menghapus cabang yang masih dirujuk.
+
+    Dua rujukan yang tidak punya penjaga:
+
+    - `company_admin_assignments.branch_codes` (text[]). Penugasan admin yang
+      menyebut cabang mati membuat admin itu kehilangan wewenangnya tanpa
+      penjelasan: `wilayah_admin` mengembalikan kode yang tidak akan pernah
+      cocok dengan cabang mana pun, jadi seluruh tabnya 403.
+    - `role_kategori.branch_code`. Barisnya `ON DELETE CASCADE`, sehingga
+      menghapus cabang menghapus pemberian dan pencabutan kategori cabang itu
+      tanpa jejak. Menonaktifkannya meninggalkan baris yang tidak lagi bisa
+      dipakai siapa pun.
+
+    Keduanya harus dibereskan lebih dulu, bukan dibiarkan jadi data yatim.
+    """
+    admin = await pool.fetch(
+        "SELECT u.username FROM company_admin_assignments ca "
+        "JOIN users u ON u.id = ca.user_id "
+        "WHERE ca.is_active AND $1 = ANY(ca.branch_codes) "
+        "ORDER BY u.username", branch_code)
+    pengguna = [row["username"] for row in admin]
+    kategori = await pool.fetchval(
+        "SELECT count(*) FROM role_kategori WHERE branch_code = $1", branch_code) or 0
+    if not pengguna and not kategori:
+        return
+    bagian: list[str] = []
+    if pengguna:
+        sisa = len(pengguna) - 5
+        bagian.append(
+            "penugasan admin " + ", ".join(pengguna[:5])
+            + (f" dan {sisa} akun lain" if sisa > 0 else ""))
+    if kategori:
+        bagian.append(f"{kategori} pemberian kategori per cabang")
+    raise HTTPException(
+        status_code=400,
+        detail=(f"Cabang '{branch_code}' masih dipakai oleh " + "; ".join(bagian)
+                + f". Lepaskan rujukan itu sebelum cabang {aksi}."))
+

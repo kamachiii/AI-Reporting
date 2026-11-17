@@ -179,6 +179,9 @@ async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(r
         exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
         if not exists:
             raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
+        if not payload.is_active:
+            from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+            await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
         await pool.execute("UPDATE branches SET name=$1, address=$2, is_active=$3 WHERE code=$4", payload.name, payload.address, payload.is_active, code)
         return {"message": "Cabang berhasil diperbarui"}
     except HTTPException:
@@ -196,6 +199,9 @@ async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict =
         exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
         if not exists:
             raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
+        if not payload.is_active:
+            from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+            await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
         await pool.execute(
             "UPDATE branches SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE code = $2",
             payload.is_active, code)
@@ -217,6 +223,10 @@ async def delete_branch(code: str, user: dict = Depends(require_admin_role)):
                 status_code=400,
                 detail="Tidak dapat menghapus: cabang ini masih memiliki konfigurasi database (tenant). Hapus tenant terlebih dahulu."
             )
+        # role_kategori.branch_code memakai ON DELETE CASCADE: tanpa penjaga ini
+        # pemberian dan pencabutan kategori cabang itu terhapus tanpa jejak.
+        from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+        await pastikan_cabang_tidak_dipakai(pool, code, "dihapus")
         await pool.execute("DELETE FROM branches WHERE code=$1", code)
         return {"message": "Cabang berhasil dihapus"}
     except HTTPException:
