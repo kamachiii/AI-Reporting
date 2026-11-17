@@ -405,34 +405,6 @@ export const api = {
     return response.data;
   },
 
-  // ==========================================
-  // 7. DASHBOARD USER (F5) — ringkasan Unit & Bengkel
-  // ==========================================
-  // Response: {branch_code, dari, sampai, cabang, kemampuan, metrik}
-  // Tiap metrik: {ok, available, rows, alasan?, sql?}
-  getDashboardCabang: async (branchCode) => {
-    const response = await apiClient.get('/dashboard/cabang', {
-      params: { branch_code: branchCode },
-    });
-    return response.data; // { cabang: [{kode, nama}] }
-  },
-  getDashboardUnit: async ({ branchCode, dari, sampai, cabang = [] }) => {
-    const params = { branch_code: branchCode, dari, sampai };
-    if (cabang.length > 0) params.cabang = cabang.join(',');
-    const response = await apiClient.get('/dashboard/unit', {
-      params, timeout: 60000,
-    });
-    return response.data;
-  },
-  getDashboardBengkel: async ({ branchCode, dari, sampai, cabang = [] }) => {
-    const params = { branch_code: branchCode, dari, sampai };
-    if (cabang.length > 0) params.cabang = cabang.join(',');
-    const response = await apiClient.get('/dashboard/bengkel', {
-      params, timeout: 60000,
-    });
-    return response.data;
-  },
-
   // ------------------------------------------
   // 8b. ADMIN: IZIN ROLE (Fase C RBAC)
   // ------------------------------------------
@@ -500,8 +472,7 @@ export const api = {
   buatRolePerusahaan: async (payload) => (await apiClient.post('/admin/perusahaan/roles', payload)).data,
   getRoleKategori: async (role, company, signal) => (await apiClient.get(`/admin/perusahaan/roles/${encodeURIComponent(role)}/kategori`, { params: { company_code: company }, signal })).data,
   setRoleKategori: async (role, payload) => (await apiClient.put(`/admin/perusahaan/roles/${encodeURIComponent(role)}/kategori`, payload)).data,
-  // Kelola pengguna di wilayah admin (perusahaan / cabang). Dashboard
-  // memakai getAdminDashboard di atas — satu laporan untuk semua tingkat.
+  // Dashboard & kelola pengguna di wilayah admin (perusahaan / cabang).
   buatPenggunaWilayah: async (payload) => (await apiClient.post('/admin/perusahaan/pengguna', payload)).data,
   ubahPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}`, payload)).data,
   setStatusPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}/status`, payload)).data,

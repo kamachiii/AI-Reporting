@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, useCallback, memo, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   LogOut, Bot, RotateCcw,
-  PanelLeftOpen, MessageSquareText,
-  Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
+  PanelLeftOpen,   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
   LayoutTemplate, Gauge,
 } from 'lucide-react';
 
@@ -18,7 +16,6 @@ import UsageSummary from './UsageSummary';
 import { readActiveConversation, saveActiveConversation } from '../../utils/activeConversation';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import HistoryDrawer from './HistoryDrawer';
-const DashboardTab = lazy(() => import('./Dashboard/DashboardTab'));
 import { api } from '../../services/api';
 import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
@@ -33,14 +30,10 @@ const EMPTY_CONVERSATIONS = [];
 // list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
 const cabangPertama = (u) => (u?.allowed_branches || [])[0] || null;
 
-// Tampilan utama workspace via URL (/chat, /dashboard): filter divisi
-// Semua/Unit/Bengkel ada di dalam halaman dashboard, seperti sheet Excel.
-// Dashboard DISEMBUNYIKAN sementara (owner minta fokus perbaiki chat dulu) —
-// kodenya utuh di ./Dashboard/, aktifkan lagi dengan odkomen baris dashboard.
-const VIEWS = [
-  { id: 'chat', label: 'Chat Analitik', path: '/chat', icon: MessageSquareText },
-  // { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-];
+// Workspace pengguna hanya punya satu tampilan: chat. Dashboard penjualan
+// pernah hidup di sini dan sudah dihapus seluruhnya — komponen, rute, dan
+// endpoint `/dashboard/*`. Laporan penjualan kini dijawab lewat chat; dashboard
+// yang tersisa adalah milik panel admin.
 
 // Rekomendasi kueri analitik awal (Executive Command Deck)
 const PROMPT_SUGGESTIONS = [
@@ -246,10 +239,8 @@ const MessageBubble = memo(function MessageBubble({
  */
 const reportToolButton = 'flex h-10 sm:h-9 min-w-10 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-2 sm:px-3 text-xs font-medium text-ink hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40';
 
-export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
+export default function UserWorkspace({ user, onLogout }) {
   const branchCode = cabangPertama(user);
-  const navigate = useNavigate();
-  const tampilan = view === 'dashboard' ? 'dashboard' : 'chat';
   const userKey=String(user.user_id || user.id || user.username);
   const loadCatalog = useCallback(async signal => {
     if (!branchCode || !userKey) return [];
@@ -296,9 +287,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
   }, []);
 
   useEffect(() => {
-    const label = VIEWS.find((v) => v.id === tampilan)?.label || 'Chat';
-    document.title = `${label} · DMS AI Platform`;
-  }, [tampilan]);
+    document.title = 'Chat Analitik · DMS AI Platform';
+  }, []);
 
   const loadConversations = useCallback(async (bCode) => {
     if (!bCode || bCode !== branchCode) return null;
@@ -549,52 +539,8 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
         </div>
       </header>
 
-      {/* Navigasi tampilan: tab garis-bawah editorial.
-          Disembunyikan otomatis bila cuma 1 tampilan (dashboard off) —
-          muncul lagi sendiri saat dashboard diaktifkan. */}
-      {VIEWS.length > 1 && (
-      <nav className="shrink-0 border-b border-hairline bg-canvas" aria-label="Navigasi workspace">
-        <div className="max-w-5xl mx-auto px-4 flex items-center gap-1">
-          {VIEWS.map((v) => {
-            const Icon = v.icon;
-            const aktif = tampilan === v.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => navigate(v.path)}
-                aria-current={aktif ? 'page' : undefined}
-                className={`relative flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
-                  aktif ? 'text-ink' : 'text-muted hover:text-ink'
-                }`}
-              >
-                <Icon size={15} className={aktif ? 'text-primary' : 'text-muted-soft'} />
-                {v.label}
-                {aktif && (
-                  <motion.span
-                    layoutId="workspace-nav-underline"
-                    className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary"
-                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-      )}
-
-      {/* Main Container: Sidebar Riwayat (Kiri) + Area Chat (Kanan) / Dashboard */}
+      {/* Sidebar riwayat (kiri) + area chat (kanan). */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {tampilan !== 'chat' && (
-          <div className="flex-1 overflow-y-auto">
-            <div className="max-w-5xl mx-auto px-4 py-6">
-              <Suspense fallback={<p role="status" className="text-sm text-muted">Memuat dashboard…</p>}><DashboardTab branchCode={branchCode} /></Suspense>
-            </div>
-          </div>
-        )}
-        {tampilan === 'chat' && (
-          <>
         <AnimatePresence initial={false}>
           {sidebarOpen && (
             <HistoryDrawer compact={compact} onClose={()=>setSidebarOpen(false)}>
@@ -731,8 +677,6 @@ export default function UserWorkspace({ user, onLogout, view = 'chat' }) {
             </div>
           </footer>
         </div>
-          </>
-        )}
       </div>
     </div>
   );

@@ -90,11 +90,9 @@ function App() {
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={
             <ErrorBoundary>
-              <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} view="chat" /></Suspense>
+              <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>
           } />
-          {/* Dashboard disembunyikan sementara -> alihkan ke /chat */}
-          <Route path="/dashboard" element={<Navigate to="/chat" replace />} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
       )}
