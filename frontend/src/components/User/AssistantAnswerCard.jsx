@@ -531,7 +531,7 @@ function MarkdownNarrativeContent({ content }) {
 
         if (block.type === 'table') {
           return (
-            <div key={idx} className="overflow-x-auto rounded-lg border border-hairline my-3.5 bg-canvas shadow-kartu">
+            <div key={idx} className="relative overflow-x-auto rounded-lg border border-hairline my-3.5 bg-canvas shadow-kartu">
               <table className="w-full text-left text-xs sm:text-[13px] border-collapse">
                 <thead className="bg-surface-card border-b border-hairline text-ink font-semibold">
                   <tr>
@@ -1571,7 +1571,7 @@ export default function AssistantAnswerCard({
               </div>
             )}
 
-            <div className="border border-hairline rounded-lg overflow-x-auto" tabIndex={0} aria-label="Tabel hasil analitik, dapat digeser mendatar">
+            <div className="relative border border-hairline rounded-lg overflow-x-auto" tabIndex={0} aria-label="Tabel hasil analitik, dapat digeser mendatar">
               <table className="w-full text-left text-xs">
                 <thead className="bg-surface-card text-[11px] text-muted font-medium border-b border-hairline">
                   <tr>

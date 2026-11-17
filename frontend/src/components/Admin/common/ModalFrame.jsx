@@ -82,7 +82,7 @@ export default function ModalFrame({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelId}
-        className={`w-full ${panelClassName}`}
+        className={`w-full min-w-0 max-w-full ${panelClassName}`}
         style={{
           opacity: aktif ? 1 : 0,
           transform: aktif ? 'scale(1)' : 'scale(0.96)',

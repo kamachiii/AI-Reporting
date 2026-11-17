@@ -139,7 +139,7 @@ export default function BengkelSections({ data, memuat, ulangi }) {
           {stock.length === 0 ? (
             <KartuKosong pesan="Tidak ada data pada periode ini." />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm font-sans">
                 <thead>
                   <tr className="text-left text-[11px] uppercase tracking-wide text-muted border-b border-hairline">

@@ -5,7 +5,7 @@ import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
 import ConfirmationDialog from '../common/ConfirmationDialog';
 import ModalFrame from '../common/ModalFrame';
 
-const KONTROL = 'w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
+const KONTROL = 'min-h-11 w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
 const LABEL = 'block text-xs font-medium text-ink';
 
 // Modal buat/ubah pengguna. Sesuai aturan UI proyek: create & update selalu
@@ -98,8 +98,9 @@ export default function PenggunaModal({
       >
         <form
           onSubmit={kirim}
-          className="w-full rounded-xl border border-hairline bg-white p-6 shadow-mengambang"
+          className="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-mengambang"
         >
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
               <h3 id="pengguna-modal-judul" className="font-serif text-base text-ink">
@@ -114,7 +115,7 @@ export default function PenggunaModal({
               onClick={minta}
               disabled={isSaving}
               aria-label="Tutup"
-              className="rounded p-1 text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <X size={16} aria-hidden="true" />
             </button>
@@ -182,7 +183,7 @@ export default function PenggunaModal({
               ) : (
                 <div className="mt-1 space-y-1.5">
                   {wilayah.map((c) => (
-                    <label key={c.code} className="flex items-center gap-2 text-sm">
+                    <label key={c.code} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
                       <input
                         type="checkbox"
                         checked={form.branch_codes.includes(c.code)}
@@ -202,20 +203,23 @@ export default function PenggunaModal({
               {galat}
             </p>
           )}
+          </div>
 
-          <div className="mt-5 flex justify-end gap-2">
+          {/* Tombol aksi di luar area gulir: tetap terlihat walau isian panjang
+              atau layar pendek. Tinggi minimum 44 px agar nyaman disentuh. */}
+          <div className="flex shrink-0 justify-end gap-2 border-t border-hairline bg-white px-6 py-3">
             <button
               type="button"
               onClick={minta}
               disabled={isSaving}
-              className="rounded-lg border border-hairline px-4 py-2 text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="min-h-11 rounded-lg border border-hairline px-4 text-sm hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               {isSaving && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {pengguna ? 'Simpan perubahan' : 'Buat pengguna'}

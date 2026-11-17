@@ -170,7 +170,7 @@ export default function DashboardWilayah({ user }) {
 
           <section className={KARTU}>
             <h3 className="text-sm font-semibold text-ink">Pemakaian per cabang</h3>
-            <div className="mt-3 overflow-x-auto">
+            <div className="relative mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-muted">
                   <tr>

@@ -755,7 +755,7 @@ export default function KategoriTab() {
           )}
 
           {subTab === 'katalog' ? (
-            <div className={`overflow-x-auto transition-opacity ${memuatPanel ? 'opacity-60' : ''}`}>
+            <div className={`relative overflow-x-auto transition-opacity ${memuatPanel ? 'opacity-60' : ''}`}>
               <table className="w-full text-xs">
                 <thead className="bg-surface-soft text-left text-muted">
                   <tr>
@@ -798,7 +798,7 @@ export default function KategoriTab() {
               </table>
             </div>
           ) : (
-            <div className={`overflow-x-auto transition-opacity ${memuatPanel ? 'opacity-60' : ''}`}>
+            <div className={`relative overflow-x-auto transition-opacity ${memuatPanel ? 'opacity-60' : ''}`}>
               <table className="w-full text-xs">
                 <thead className="bg-surface-soft text-left text-muted"><tr><th className="px-3 py-2">Tipe</th><th className="px-3 py-2">Tabel</th><th className="px-3 py-2">Kolom</th><th className="px-3 py-2">Kategori</th><th className="px-3 py-2" /></tr></thead>
                 <tbody>

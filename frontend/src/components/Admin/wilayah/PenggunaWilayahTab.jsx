@@ -155,7 +155,7 @@ export default function PenggunaWilayahTab({ user }) {
         </button>
       </div>
 
-      <div className={`${KARTU} overflow-x-auto`}>
+      <div className={`${KARTU} relative overflow-x-auto`}>
         <table className="w-full text-sm">
           <thead>
             <tr>

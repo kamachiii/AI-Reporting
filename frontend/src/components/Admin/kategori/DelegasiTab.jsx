@@ -152,7 +152,7 @@ export default function DelegasiTab({ user }) {
             <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
           </button>
         </header>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-surface-soft text-left text-muted"><tr><th className="px-4 py-2">Pengguna</th><th className="px-4 py-2">Role akun</th><th className="px-4 py-2">Status</th><th className="px-4 py-2" /></tr></thead>
             <tbody>
@@ -198,7 +198,7 @@ export default function DelegasiTab({ user }) {
           <h3 className="text-sm font-semibold text-ink">Admin perusahaan</h3>
           <p className="text-xs text-muted">Admin perusahaan mengelola role & pemilihan kategori untuk perusahaannya; tidak melihat daftar objek.</p>
         </header>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-surface-soft text-left text-muted"><tr><th className="px-4 py-2">Pengguna</th><th className="px-4 py-2">Perusahaan</th><th className="px-4 py-2">Status</th><th className="px-4 py-2" /></tr></thead>
             <tbody>

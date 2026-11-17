@@ -297,7 +297,7 @@ export default function UsersTab() {
         />
       ) : (
         <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-225 text-left">
               <thead className="bg-surface-soft text-sm text-muted sticky top-0 z-10">
                 <tr>
