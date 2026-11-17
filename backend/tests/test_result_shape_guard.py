@@ -88,6 +88,52 @@ def test_mengambil_dimensi_kategoris_dan_waktu_dari_bentuk_bahasa_umum():
     assert requested_group_dimensions("daftar pelanggan terbanyak") == ["customer"]
 
 
+def test_ukuran_peringkat_bukan_dimensi_walau_tidak_ada_di_katalog():
+    """Pengukur peringkat yang tidak dikenal tetap harus diperlakukan ukuran.
+
+    "3 pelanggan teratas berdasarkan piutang" dulu menghasilkan dimensi
+    'piutang', lalu query yang benar (GROUP BY pelanggan, SUM piutang) ditolak
+    karena tidak mengelompokkan per piutang — dimensi yang tidak ada di skema.
+    Daftar kata ukuran yang ditulis tangan tidak akan pernah lengkap, jadi yang
+    dipakai bentuk kalimatnya: pada kalimat peringkat, frasa setelah
+    "berdasarkan/menurut" adalah ukuran, kecuali dimensi yang dikenal katalog
+    atau frasa struktural (tanggal, periode, nama, kode, wilayah).
+    """
+    for kalimat in (
+        "tampilkan 3 pelanggan teratas berdasarkan piutang",
+        "tampilkan 3 pelanggan teratas berdasarkan sisa piutang",
+        "5 pelanggan teratas berdasarkan tunggakan",
+    ):
+        assert requested_group_dimensions(kalimat) == ["customer"], kalimat
+        assert "piutang" not in requested_group_dimensions(kalimat), kalimat
+
+
+def test_query_benar_peringkat_piutang_tidak_lagi_ditolak():
+    """Bug produksi: query yang benar ditolak karena 'piutang' dianggap dimensi.
+
+    Diukur dari hasil sebenarnya, bukan dari daftar dimensi: query yang
+    mengelompokkan per pelanggan dan mengurutkan SUM piutang harus lolos,
+    sedangkan query yang mengabaikan nama pelanggan tetap ditolak.
+    """
+    pertanyaan = "tampilkan 3 pelanggan teratas berdasarkan piutang"
+    # Bentuk SQL yang benar-benar ditolak produksi: pelanggan dikelompokkan,
+    # piutang dijumlahkan, lalu diperingkat. Nama tabel mengikuti skema nyata
+    # (glbm_customer.nomor -> untt_piutang.nomor_customer).
+    benar = ("SELECT c.nomor AS kode_customer, c.nama AS nama_customer, "
+             "SUM(p.nilaipiutang) AS total_piutang "
+             "FROM untt_piutang p JOIN glbm_customer c ON c.nomor = p.nomor_customer "
+             "GROUP BY c.nomor, c.nama ORDER BY total_piutang DESC LIMIT 3")
+    salah = ("SELECT SUM(p.nilaipiutang) AS total_piutang FROM untt_piutang p")
+    assert validate_vanna_result_shape(benar, pertanyaan) is None
+    assert validate_vanna_result_shape(salah, pertanyaan) is not None
+
+
+def test_dimensi_kenal_katalog_tetap_dimensi_pada_kalimat_peringkat():
+    assert requested_group_dimensions("top 5 model berdasarkan omzet") == ["model"]
+    assert requested_group_dimensions("3 salesman teratas berdasarkan jumlah transaksi") == ["salesman"]
+    assert requested_group_dimensions("5 cabang teratas berdasarkan piutang") == ["dealer"]
+
+
 def test_laporan_tahun_dengan_dimensi_tidak_diubah_menjadi_rincian_bulanan():
     assert requested_annual_monthly_contract(
         "hasil analitik penjualan 2024 per model") is None

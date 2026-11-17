@@ -208,11 +208,22 @@ def requested_group_dimensions(question: str) -> list[str]:
     schema dimension does not need a code change when the user names it using
     the actual field's business label. Common indirect automotive terms are
     normalized through the small, reviewable synonym catalog above.
+
+    On a ranking sentence, a phrase after "berdasarkan/menurut" is the METRIC
+    being ranked, not a dimension to group by ("3 pelanggan teratas berdasarkan
+    piutang"). Only a phrase made ENTIRELY of catalogued dimension words is kept
+    there ("berdasarkan model", "per cabang"); anything else is a measure. A
+    hand-written list of measure nouns cannot be complete — it silently missed
+    "piutang" and made the guard reject the very queries it exists to check.
+    Matching whole words (not a prefix) matters: "nilai dpp faktur servis tahun
+    2024" contains "tahun" but is a measure, not a year dimension.
     """
     from app.services.request_semantics import DATE_BASIS_CUE
     q = DATE_BASIS_CUE.sub('', normalize_requested_grain(question)).lower()
     if not q:
         return []
+
+    peringkat = _RANKING_CUE.search(q) is not None
 
     dimensions: list[str] = []
     for cue in _GROUP_CUE.finditer(q):
@@ -222,9 +233,18 @@ def requested_group_dimensions(question: str) -> list[str]:
         tail = q[cue.end():]
         end = _CLAUSE_END.search(tail)
         segment = tail[:end.start()] if end else tail
-        if (_RANKING_CUE.search(q) and cue.group(0).strip().lower() in {"berdasarkan", "menurut", "by"}
-                and re.match(r"(?:jumlah|total|omzet|omset|pendapatan|nilai|volume|rata-rata)\b", segment)):
-            continue  # Ranking criterion is a metric, not a GROUP BY dimension.
+        if peringkat and cue.group(0).strip().lower() in {"berdasarkan", "menurut", "by"}:
+            # Dimensi yang dikenal skema tetap dimensi; sisanya ukuran peringkat.
+            # Dicocokkan sebagai frasa utuh: "nilai dpp faktur servis tahun 2024"
+            # memuat kata "tahun", tetapi bukan dimensi tahun — ia ukuran.
+            frasa = _clean_dimension_phrase(segment)
+            kata = set(_tokens(frasa))
+            alias_kata: set[str] = set()
+            for aliases in _DIMENSION_GROUPS.values():
+                for alias in aliases:
+                    alias_kata.update(_tokens(alias))
+            if not kata or not kata <= alias_kata:
+                continue
         for part in re.split(r"\s*(?:,|\band\b|\bdan\b|&|/)\s*", segment):
             phrase = _clean_dimension_phrase(part)
             if not phrase:
