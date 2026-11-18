@@ -14,6 +14,27 @@ export function samaSet(a, b) {
   return true;
 }
 
+// Apakah baris ini berada di bawah induk yang sedang tertutup?
+//
+// `ratakanPohon` menghasilkan daftar datar, jadi tanpa pemeriksaan ini
+// melipat sebuah induk hanya mengubah arah chevron: anak-anaknya tetap
+// dirender dan pengguna tetap harus menggulir sejauh sebelum melipat.
+// Urutan `datar` mengikuti kedalaman (induk selalu sebelum anak), sehingga
+// induk bisa dicari dengan menelusuri mundur sampai node berkedalaman lebih
+// kecil.
+export function punyaIndukTertutup(node, datar, tertutup) {
+  if (!tertutup || !tertutup.size) return false;
+  const indeks = datar.indexOf(node);
+  if (indeks <= 0) return false;
+  let kedalaman = node.depth;
+  for (let i = indeks - 1; i >= 0 && kedalaman > 0; i -= 1) {
+    const kandidat = datar[i];
+    if (kandidat.depth >= kedalaman) continue;
+    if (tertutup.has(kandidat.id)) return true;
+    kedalaman = kandidat.depth;
+  }
+  return false;
+}
 export function bedaSet(sekarang, awal) {
   const tambah = [];
   const kurang = [];

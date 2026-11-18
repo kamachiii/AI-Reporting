@@ -8,10 +8,11 @@ import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
   diffKategori, efektifDenganTolak, formatAngka, gabungScope, idUntukSimpan,
-  kategoriEfektif, ratakanPohon, samaSet,
+  kategoriEfektif, punyaIndukTertutup, ratakanPohon, samaSet,
 } from '../../../utils/kategoriIzin';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import useTerakhir from '../../../hooks/useTerakhir';
+import useTinggiLayar from '../../../hooks/useTinggiLayar';
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
@@ -24,6 +25,9 @@ function pesanGalat(error, bawaan) {
 
 export default function RolePerusahaanTab() {
   const { tanya, dialog } = useKonfirmasi();
+  // Tinggi layar dipakai untuk membatasi wadah pohon kategori; lihat catatan
+  // di wadah itu. Katalognya ratusan baris dan sebelumnya memanjang bebas.
+  const tinggiLayar = useTinggiLayar();
   const [perusahaan, setPerusahaan] = useState([]);
   const [company, setCompany] = useState('');
   const [roles, setRoles] = useState([]);
@@ -54,13 +58,24 @@ export default function RolePerusahaanTab() {
   // yang topiknya sudah diberikan, jadi dipisah dari pohon topik.
   const lapisanNode = (node) => node.lapisan
     || (/^kol(\/|$)/.test(node.kode || '') ? 'kolom' : 'topik');
-  const datarTopik = useMemo(
+  // `ratakanPohon` meratakan SELURUH pohon, jadi tanpa saringan di bawah ini
+  // lipat/buka tidak berpengaruh apa pun: chevron berubah arah, isinya tidak
+  // pernah hilang. Daftar "tampil" menyaring baris yang induknya tertutup.
+  const topikSemua = useMemo(
     () => datarKategori.filter((node) => lapisanNode(node) === 'topik'),
     [datarKategori],
   );
-  const datarKolom = useMemo(
+  const kolomSemua = useMemo(
     () => datarKategori.filter((node) => lapisanNode(node) === 'kolom'),
     [datarKategori],
+  );
+  const tampilTopik = useMemo(
+    () => topikSemua.filter((node) => !punyaIndukTertutup(node, topikSemua, lipat)),
+    [topikSemua, lipat],
+  );
+  const tampilKolom = useMemo(
+    () => kolomSemua.filter((node) => !punyaIndukTertutup(node, kolomSemua, lipat)),
+    [kolomSemua, lipat],
   );
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
@@ -81,6 +96,11 @@ export default function RolePerusahaanTab() {
   const jumlahTurunan = useCallback((node) => (
     ((petaTurunan.get(node.id) || []).length - 1)
   ), [petaTurunan]);
+
+  const jumlahTerpilih = useCallback((node) => {
+    const ids = petaTurunan.get(node.id) || [node.id];
+    return ids.filter((id) => dipilih.has(id)).length;
+  }, [dipilih, petaTurunan]);
 
   const statusNode = useCallback((node) => {
     const ids = petaTurunan.get(node.id) || [node.id];
@@ -184,7 +204,20 @@ export default function RolePerusahaanTab() {
     setAwal(new Set(setIzin));
     setDitolak(setTolak);
     setAwalTolak(new Set(setTolak));
-  }, [grant, branch, kategori]);
+    // Lipatan awal: kategori tingkat atas yang belum seluruh turunannya
+    // terpilih dimulai tertutup. Katalognya ratusan baris — membuka semuanya
+    // membuat panel setinggi ribuan piksel, dan yang perlu diperiksa admin
+    // justru yang belum lengkap.
+    setLipat(() => {
+      const tutup = new Set();
+      for (const node of kategori || []) {
+        if (!(node.children || []).length) continue;
+        const ids = petaTurunan.get(node.id) || [node.id];
+        if (!ids.every((id) => setIzin.has(id))) tutup.add(node.id);
+      }
+      return tutup;
+    });
+  }, [grant, branch, kategori, petaTurunan]);
 
   const pindahScope = async (aksi) => {
     if (kotor) {
@@ -330,7 +363,9 @@ export default function RolePerusahaanTab() {
                   )}
                   {turunan > 0 && (
                     <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
-                      {status === 'sebagian' ? `sebagian dari ${turunan + 1}` : `+${formatAngka(turunan)} sub`}
+                      {status === 'sebagian'
+                        ? `${formatAngka(jumlahTerpilih(node))} dari ${formatAngka(turunan + 1)}`
+                        : `+${formatAngka(turunan)} sub`}
                     </span>
                   )}
                 </label>
@@ -462,14 +497,17 @@ export default function RolePerusahaanTab() {
             </div>
           )}
 
-          <div className={`px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}>
+          <div
+            className={`overflow-y-auto overscroll-contain px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
+            style={{ maxHeight: Math.max(260, tinggiLayar - 260) }}
+          >
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
-            {datarTopik.map(renderKategoriNode)}
-            {datarTopik.length === 0 && (
+            {tampilTopik.map(renderKategoriNode)}
+            {topikSemua.length === 0 && (
               <p className="py-4 text-xs text-muted">Belum ada kategori topik pada katalog.</p>
             )}
 
-            {datarKolom.length > 0 && (
+            {kolomSemua.length > 0 && (
               <div className="mt-4 rounded-md border border-hairline bg-surface-soft/50 p-3">
                 <p className="text-xs font-semibold text-ink">Kolom sensitif</p>
                 <p className="mt-1 text-[11px] text-muted">
@@ -478,7 +516,7 @@ export default function RolePerusahaanTab() {
                   akses data. Kolom yang kategorinya tidak diberikan tetap tertutup.
                 </p>
                 <div className="mt-2">
-                  {datarKolom.map(renderKategoriNode)}
+                  {tampilKolom.map(renderKategoriNode)}
                 </div>
               </div>
             )}
