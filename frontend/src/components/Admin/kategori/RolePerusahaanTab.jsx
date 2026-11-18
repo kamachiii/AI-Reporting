@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, Plus,
   RefreshCw, Save, ShieldCheck,
@@ -36,6 +36,9 @@ export default function RolePerusahaanTab() {
   const [cabang, setCabang] = useState([]);
   const [branch, setBranch] = useState('');
   const [grant, setGrant] = useState(null);
+  // Nomor urut permintaan grant: jawaban lama yang datang terlambat tidak
+  // boleh menimpa role yang sedang dipilih.
+  const nomorGrant = useRef(0);
   const [dipilih, setDipilih] = useState(() => new Set());
   const [ditolak, setDitolak] = useState(() => new Set());
   const [awal, setAwal] = useState(() => new Set());
@@ -150,14 +153,23 @@ export default function RolePerusahaanTab() {
 
   const muatGrant = useCallback(async (kode, namaRole) => {
     if (!kode || !namaRole) return;
+    // Grant milik role sebelumnya tidak boleh dipakai untuk role baru: angka
+    // "efektif" akan menampilkan milik role lama selama permintaan berjalan.
+    // Permintaan yang datang belakangan juga harus menang, supaya klik cepat
+    // antar-role tidak ditimpa jawaban yang lebih lambat.
+    const urut = (nomorGrant.current += 1);
+    setGrant(null);
     setMemuatGrant(true);
     setGalatGrant('');
     try {
-      setGrant(await api.getRoleKategori(namaRole, kode));
+      const hasil = await api.getRoleKategori(namaRole, kode);
+      if (nomorGrant.current === urut) setGrant(hasil);
     } catch (error) {
-      setGalatGrant(pesanGalat(error, 'Pemberian kategori gagal dimuat.'));
+      if (nomorGrant.current === urut) {
+        setGalatGrant(pesanGalat(error, 'Pemberian kategori gagal dimuat.'));
+      }
     } finally {
-      setMemuatGrant(false);
+      if (nomorGrant.current === urut) setMemuatGrant(false);
     }
   }, []);
 
@@ -428,6 +440,13 @@ export default function RolePerusahaanTab() {
             {roles.map((item) => {
               const grants = item.kategori || {};
               const perCabang = Object.keys(grants.per_cabang || {}).length;
+              // Dua angka berbeda di layar ini dulu membingungkan: badge
+              // menghitung baris mentah, footer menghitung kategori efektif
+              // (induk menarik turunannya). Untuk role ini keduanya kebetulan
+              // sama, jadi yang tampil cukup satu angka; bila berbeda, sebut
+              // dua-duanya dengan jelas mana yang mana.
+              const izinMentah = ((grants.semua_cabang || {}).izin || []).length;
+              const izinEfektif = kategoriEfektif(kategori, new Set((grants.semua_cabang || {}).izin || [])).size;
               return (
                 <li key={item.role}>
                   <button type="button" onClick={() => pindahScope(() => setRole(item.role))} className={`flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-soft ${role === item.role ? 'bg-primary/5' : ''}`}>
@@ -435,7 +454,13 @@ export default function RolePerusahaanTab() {
                       <span className="block truncate font-medium text-ink">{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span className={`${LABEL_BADGE} border-hairline text-muted`}>{((grants.semua_cabang || {}).izin || []).length} kategori</span>
+                    <span className={`${LABEL_BADGE} border-hairline text-muted`} title={izinEfektif === izinMentah
+                      ? `${izinEfektif} kategori diberikan`
+                      : `${izinEfektif} kategori berlaku, berasal dari ${izinMentah} pilihan (induk mencakup turunannya)`}>
+                      {izinEfektif === izinMentah
+                        ? `${formatAngka(izinEfektif)} kategori`
+                        : `${formatAngka(izinEfektif)} efektif`}
+                    </span>
                     {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang khusus</span>}
                   </button>
                 </li>
@@ -526,7 +551,10 @@ export default function RolePerusahaanTab() {
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3">
             <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <ShieldCheck size={13} />
-              <span>{formatAngka(branch ? efektifCabang.size : efektif.size)} kategori efektif · {branch ? `cabang ${branch}` : 'semua cabang'}</span>
+              <span>{memuatGrant
+                ? 'memuat hak kategori…'
+                : `${formatAngka(branch ? efektifCabang.size : efektif.size)} kategori efektif`}
+                {!memuatGrant && ` · ${branch ? `cabang ${branch}` : 'semua cabang'}`}</span>
               {kotor && <span className={`${LABEL_BADGE} border-warning/40 bg-warning/5 text-warning`}>belum disimpan</span>}
             </span>
             <div className="flex items-center gap-2">
