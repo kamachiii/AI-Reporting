@@ -175,6 +175,13 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
     cabang: hitungEfektifPerLapisan(datarKategori, efektifCabang),
   }), [datarKategori, efektif, efektifCabang]);
   const angkaLapisan = branch ? lapisanEfektif.cabang : lapisanEfektif.dasar;
+  // Angka di layar untuk role yang sedang dibuka. Badge daftar memakainya
+  // supaya tidak ada dua angka berbeda untuk hal yang sama: badge menghitung
+  // yang tersimpan, footer menghitung yang di layar.
+  const lapisanDipilih = useMemo(
+    () => hitungEfektifPerLapisan(datarKategori, dipilih),
+    [datarKategori, dipilih],
+  );
 
   const muatPerusahaan = useCallback(async () => {
     const data = await api.getPerusahaanRingkasan();
@@ -538,16 +545,35 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
               const izinMentah = ((grants.semua_cabang || {}).izin || []).length;
               const izinEfektifSet = kategoriEfektif(kategori, new Set((grants.semua_cabang || {}).izin || []));
               const lapisanRole = hitungEfektifPerLapisan(datarKategori, izinEfektifSet);
+              const aktif = role === item.role;
+              // Role yang sedang dibuka dan punya perubahan belum disimpan
+              // menampilkan dua angka: tersimpan -> di layar. Tanpa itu badge
+              // tetap "23" sementara footer sudah "25", dan itu terlihat
+              // seperti salah hitung padahal bedanya adalah belum disimpan.
+              const belumDisimpan = aktif && kotor && !branch;
+              const topikBadge = belumDisimpan ? lapisanDipilih.topik : lapisanRole.topik;
+              const kolomBadge = belumDisimpan ? lapisanDipilih.kolom : lapisanRole.kolom;
               return (
                 <li key={item.role}>
-                  <button type="button" onClick={() => pindahScope(() => setRole(item.role))} className={`flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-soft ${role === item.role ? 'bg-primary/5' : ''}`}>
+                  <button
+                    type="button"
+                    onClick={() => pindahScope(() => setRole(item.role))}
+                    aria-current={aktif ? 'true' : undefined}
+                    className={`flex w-full flex-wrap items-center gap-2 border-l-2 py-2.5 pl-3.5 pr-4 text-left text-sm hover:bg-surface-soft ${aktif ? 'border-primary bg-primary/10' : 'border-transparent'}`}
+                  >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-ink">{item.label}</span>
+                      <span className={`block truncate text-ink ${aktif ? 'font-semibold' : 'font-medium'}`}>{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span className={`${LABEL_BADGE} border-hairline text-muted`} title={`${formatAngka(lapisanRole.topik)} kategori topik dan ${formatAngka(lapisanRole.kolom)} kolom sensitif berlaku di semua cabang, berasal dari ${formatAngka(izinMentah)} pilihan tersimpan (induk mencakup turunannya)`}>
-                      {formatAngka(lapisanRole.topik)} kategori
-                      {lapisanRole.kolom > 0 && ` · ${formatAngka(lapisanRole.kolom)} kolom`}
+                    <span
+                      className={`${LABEL_BADGE} ${belumDisimpan ? 'border-warning/40 bg-warning/5 text-warning' : 'border-hairline text-muted'}`}
+                      title={belumDisimpan
+                        ? `${formatAngka(lapisanRole.topik)} kategori dan ${formatAngka(lapisanRole.kolom)} kolom tersimpan; di layar ${formatAngka(lapisanDipilih.topik)} kategori dan ${formatAngka(lapisanDipilih.kolom)} kolom — belum disimpan`
+                        : `${formatAngka(lapisanRole.topik)} kategori topik dan ${formatAngka(lapisanRole.kolom)} kolom sensitif berlaku di semua cabang, berasal dari ${formatAngka(izinMentah)} pilihan tersimpan (induk mencakup turunannya)`}
+                    >
+                      {belumDisimpan && `${formatAngka(lapisanRole.topik)} → `}
+                      {formatAngka(topikBadge)} kategori
+                      {kolomBadge > 0 && ` · ${formatAngka(kolomBadge)} kolom`}
                     </span>
                     {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang khusus</span>}
                   </button>
