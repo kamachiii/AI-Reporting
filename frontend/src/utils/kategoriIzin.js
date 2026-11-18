@@ -133,6 +133,57 @@ export function idUntukSimpan(nodes, dipilih) {
   return hasil.sort((a, b) => a - b);
 }
 
+// Lapisan kategori: `topik` membuka tabel, `kolom` membuka kolom sensitif pada
+// tabel yang topiknya sudah diberikan. Keduanya punya cara kerja berbeda, jadi
+// menjumlahkannya menjadi satu angka menyesatkan admin tentang apa yang sedang
+// ia setujui.
+export function lapisanKategori(node) {
+  return node?.lapisan || (/^kol(\/|$)/.test(node?.kode || '') ? 'kolom' : 'topik');
+}
+
+// Jumlah efektif dipisah per lapisan. `datar` adalah hasil `ratakanPohon`.
+export function hitungEfektifPerLapisan(datar, efektif) {
+  const hasil = { topik: 0, kolom: 0 };
+  for (const node of datar || []) {
+    if (!efektif || !efektif.has(node.id)) continue;
+    hasil[lapisanKategori(node) === 'kolom' ? 'kolom' : 'topik'] += 1;
+  }
+  return hasil;
+}
+
+// Menyaring daftar datar kategori untuk kotak cari dan saringan "hanya yang
+// diberikan". Aturannya berbeda dari melipat:
+// - ada kata kunci  -> baris yang cocok DITAMBAH leluhurnya, dan lipatan
+//   diabaikan; baris yang cocok tidak boleh tersembunyi di balik induk
+//   tertutup atau tampil tanpa konteks hierarki.
+// - hanya-diberikan -> datar dan lipatan diabaikan, karena induk yang tidak
+//   diberikan justru akan menyembunyikan anak yang diberikan.
+// - tanpa keduanya  -> lipatan dihormati seperti biasa.
+export function saringDatar(datar, { kata = '', hanyaDiberikan = false, diberikan = null, tertutup = null } = {}) {
+  const pola = (kata || '').trim().toLowerCase();
+  const cocokPola = (node) => !pola
+    || `${node?.nama || ''} ${node?.kode || ''}`.toLowerCase().includes(pola);
+  if (hanyaDiberikan) {
+    return (datar || []).filter((node) => diberikan?.has(node.id) && cocokPola(node));
+  }
+  if (!pola) {
+    return (datar || []).filter((node) => !punyaIndukTertutup(node, datar, tertutup));
+  }
+  const tampil = new Set();
+  (datar || []).forEach((node, i) => {
+    if (!cocokPola(node)) return;
+    tampil.add(node.id);
+    let kedalaman = node.depth;
+    for (let j = i - 1; j >= 0 && kedalaman > 0; j -= 1) {
+      const calon = datar[j];
+      if (calon.depth >= kedalaman) continue;
+      tampil.add(calon.id);
+      kedalaman = calon.depth;
+    }
+  });
+  return (datar || []).filter((node) => tampil.has(node.id));
+}
+
 export function formatAngka(nilai) {
   return new Intl.NumberFormat('id-ID').format(Number(nilai) || 0);
 }

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, Plus,
-  RefreshCw, Save, ShieldCheck,
+  RefreshCw, Save, Search, ShieldCheck, X,
 } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
-  diffKategori, efektifDenganTolak, formatAngka, gabungScope, idUntukSimpan,
-  kategoriEfektif, punyaIndukTertutup, ratakanPohon, samaSet,
+  diffKategori, efektifDenganTolak, formatAngka, gabungScope, hitungEfektifPerLapisan,
+  idUntukSimpan, kategoriEfektif, lapisanKategori, ratakanPohon,
+  samaSet, saringDatar,
 } from '../../../utils/kategoriIzin';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import useTerakhir from '../../../hooks/useTerakhir';
@@ -56,31 +57,31 @@ export default function RolePerusahaanTab() {
   const [lipat, setLipat] = useState(() => new Set());
   const [form, setForm] = useState({ role: '', label: '', description: '' });
   const [buatTerbuka, setBuatTerbuka] = useState(false);
+  // Saringan tampilan pohon. Katalognya ratusan baris dan satu kategori saja
+  // bisa berisi 110 sub, jadi mencari dan menyaring "hanya yang diberikan"
+  // adalah cara memeriksa satu role tanpa menggulir seluruh katalog.
+  const [cari, setCari] = useState('');
+  const [hanyaDiberikan, setHanyaDiberikan] = useState(false);
 
   const datarKategori = useMemo(() => ratakanPohon(kategori), [kategori]);
   // Kolom sensitif bukan topik: memberikannya hanya membuka kolom pada tabel
   // yang topiknya sudah diberikan, jadi dipisah dari pohon topik.
-  const lapisanNode = (node) => node.lapisan
-    || (/^kol(\/|$)/.test(node.kode || '') ? 'kolom' : 'topik');
-  // `ratakanPohon` meratakan SELURUH pohon, jadi tanpa saringan di bawah ini
-  // lipat/buka tidak berpengaruh apa pun: chevron berubah arah, isinya tidak
-  // pernah hilang. Daftar "tampil" menyaring baris yang induknya tertutup.
   const topikSemua = useMemo(
-    () => datarKategori.filter((node) => lapisanNode(node) === 'topik'),
+    () => datarKategori.filter((node) => lapisanKategori(node) === 'topik'),
     [datarKategori],
   );
   const kolomSemua = useMemo(
-    () => datarKategori.filter((node) => lapisanNode(node) === 'kolom'),
+    () => datarKategori.filter((node) => lapisanKategori(node) === 'kolom'),
     [datarKategori],
   );
-  const tampilTopik = useMemo(
-    () => topikSemua.filter((node) => !punyaIndukTertutup(node, topikSemua, lipat)),
-    [topikSemua, lipat],
+  // Saringan tampilan. Kondisinya berbeda dari melipat — lihat `saringDatar`:
+  // saat mencari, baris yang cocok tetap tampil beserta leluhurnya.
+  const saringan = useMemo(
+    () => ({ kata: cari, hanyaDiberikan, diberikan: dipilih, tertutup: lipat }),
+    [cari, hanyaDiberikan, dipilih, lipat],
   );
-  const tampilKolom = useMemo(
-    () => kolomSemua.filter((node) => !punyaIndukTertutup(node, kolomSemua, lipat)),
-    [kolomSemua, lipat],
-  );
+  const tampilTopik = useMemo(() => saringDatar(topikSemua, saringan), [topikSemua, saringan]);
+  const tampilKolom = useMemo(() => saringDatar(kolomSemua, saringan), [kolomSemua, saringan]);
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
 
@@ -124,6 +125,16 @@ export default function RolePerusahaanTab() {
     const khusus = new Set([...((grant?.per_cabang?.[branch] || {}).izin || [])]);
     return efektifDenganTolak(kategori, gabungScope(efektif, kategoriEfektif(kategori, khusus)), tolak);
   }, [branch, ditolak, efektif, grant, kategori]);
+
+  // Angka footer dipisah per lapisan: "21 kategori · 3 kolom sensitif", bukan
+  // satu angka 24. Topik membuka tabel, kolom hanya membuka kolom pada tabel
+  // yang topiknya sudah diberikan — mencampurnya membuat admin mengira sedang
+  // menyetujui satu daftar hak yang seragam.
+  const lapisanEfektif = useMemo(() => ({
+    dasar: hitungEfektifPerLapisan(datarKategori, efektif),
+    cabang: hitungEfektifPerLapisan(datarKategori, efektifCabang),
+  }), [datarKategori, efektif, efektifCabang]);
+  const angkaLapisan = branch ? lapisanEfektif.cabang : lapisanEfektif.dasar;
 
   const muatPerusahaan = useCallback(async () => {
     const data = await api.getPerusahaanRingkasan();
@@ -450,13 +461,12 @@ export default function RolePerusahaanTab() {
             {roles.map((item) => {
               const grants = item.kategori || {};
               const perCabang = Object.keys(grants.per_cabang || {}).length;
-              // Dua angka berbeda di layar ini dulu membingungkan: badge
-              // menghitung baris mentah, footer menghitung kategori efektif
-              // (induk menarik turunannya). Untuk role ini keduanya kebetulan
-              // sama, jadi yang tampil cukup satu angka; bila berbeda, sebut
-              // dua-duanya dengan jelas mana yang mana.
+              // Angka badge memakai aturan yang sama dengan footer: dipisah per
+              // lapisan, dan dihitung dari himpunan EFEKTIF (induk mencakup
+              // turunannya) supaya badge dan footer tidak pernah berbeda jenis.
               const izinMentah = ((grants.semua_cabang || {}).izin || []).length;
-              const izinEfektif = kategoriEfektif(kategori, new Set((grants.semua_cabang || {}).izin || [])).size;
+              const izinEfektifSet = kategoriEfektif(kategori, new Set((grants.semua_cabang || {}).izin || []));
+              const lapisanRole = hitungEfektifPerLapisan(datarKategori, izinEfektifSet);
               return (
                 <li key={item.role}>
                   <button type="button" onClick={() => pindahScope(() => setRole(item.role))} className={`flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-soft ${role === item.role ? 'bg-primary/5' : ''}`}>
@@ -464,12 +474,9 @@ export default function RolePerusahaanTab() {
                       <span className="block truncate font-medium text-ink">{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span className={`${LABEL_BADGE} border-hairline text-muted`} title={izinEfektif === izinMentah
-                      ? `${izinEfektif} kategori diberikan`
-                      : `${izinEfektif} kategori berlaku, berasal dari ${izinMentah} pilihan (induk mencakup turunannya)`}>
-                      {izinEfektif === izinMentah
-                        ? `${formatAngka(izinEfektif)} kategori`
-                        : `${formatAngka(izinEfektif)} efektif`}
+                    <span className={`${LABEL_BADGE} border-hairline text-muted`} title={`${formatAngka(lapisanRole.topik)} kategori topik dan ${formatAngka(lapisanRole.kolom)} kolom sensitif berlaku di semua cabang, berasal dari ${formatAngka(izinMentah)} pilihan tersimpan (induk mencakup turunannya)`}>
+                      {formatAngka(lapisanRole.topik)} kategori
+                      {lapisanRole.kolom > 0 && ` · ${formatAngka(lapisanRole.kolom)} kolom`}
                     </span>
                     {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang khusus</span>}
                   </button>
@@ -500,7 +507,7 @@ export default function RolePerusahaanTab() {
                 ? `Hak cabang ${branch} menimpa hak semua cabang. Tombol cabut menutup kategori di cabang ini.`
                 : 'Hak “semua cabang” berlaku di semua cabang; pencabutan dilakukan per cabang.'}
             </span>
-            {branch && <span className={`${LABEL_BADGE} border-hairline bg-white text-muted`}>efektif di cabang ini {formatAngka(efektifCabang.size)} kategori</span>}
+            {branch && <span className={`${LABEL_BADGE} border-hairline bg-white text-muted`}>efektif di cabang ini {formatAngka(lapisanEfektif.cabang.topik)} kategori{lapisanEfektif.cabang.kolom > 0 ? ` · ${formatAngka(lapisanEfektif.cabang.kolom)} kolom` : ''}</span>}
             {!branch && cabangKhusus.length > 0 && (
               <span className={`${LABEL_BADGE} border-warning/40 bg-white text-warning`} title="Cabang berikut tetap mendapat tambahan haknya sendiri">
                 {cabangKhusus.length} cabang punya tambahan
@@ -512,6 +519,48 @@ export default function RolePerusahaanTab() {
             <span className="font-medium text-ink">Aturan izin:</span> tabel terbuka bila salah
             satu kategori topiknya diberikan; kolom sensitif tertutup bila kategori kolomnya tidak
             diberikan; pencabutan di cabang selalu menang atas hak perusahaan.
+          </div>
+
+          {/* Penyaring tampilan. Katalognya ratusan baris dan satu kategori
+              bisa berisi 110 sub, jadi memeriksa satu role tidak lagi berarti
+              menggulir seluruh katalog. */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-white px-4 py-2">
+            <div className="relative min-w-[12rem] flex-1">
+              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+              <input
+                type="search"
+                value={cari}
+                onChange={(e) => setCari(e.target.value)}
+                placeholder="Cari nama atau kode kategori"
+                aria-label="Cari kategori"
+                className="w-full rounded-md border border-hairline py-1.5 pl-8 pr-8 text-xs text-ink"
+              />
+              {cari && (
+                <button
+                  type="button"
+                  onClick={() => setCari('')}
+                  aria-label="Kosongkan pencarian"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:bg-surface-soft"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setHanyaDiberikan((sekarang) => !sekarang)}
+              aria-pressed={hanyaDiberikan}
+              title="Tampilkan hanya baris yang berlaku untuk role ini"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs ${hanyaDiberikan ? 'border-primary/40 bg-primary/5 text-primary' : 'border-hairline text-muted hover:bg-surface-soft'}`}
+            >
+              Hanya yang diberikan
+              <span className="tabular-nums">{formatAngka(dipilih.size)}</span>
+            </button>
+            {(cari || hanyaDiberikan) && (
+              <span className="text-[11px] text-muted">
+                {formatAngka(tampilTopik.length + tampilKolom.length)} dari {formatAngka(topikSemua.length + kolomSemua.length)} baris
+              </span>
+            )}
           </div>
 
           {galatGrant && (
@@ -527,6 +576,12 @@ export default function RolePerusahaanTab() {
           >
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
             {tampilTopik.map(renderKategoriNode)}
+            {tampilTopik.length === 0 && topikSemua.length > 0 && (
+              <p className="py-4 text-xs text-muted">
+                Tidak ada baris yang cocok dengan saringan. Kosongkan pencarian atau matikan
+                “Hanya yang diberikan”.
+              </p>
+            )}
             {topikSemua.length === 0 && (
               <p className="py-4 text-xs text-muted">Belum ada kategori topik pada katalog.</p>
             )}
@@ -552,7 +607,8 @@ export default function RolePerusahaanTab() {
               <ShieldCheck size={13} />
               <span>{memuatGrant
                 ? 'memuat hak kategori…'
-                : `${formatAngka(branch ? efektifCabang.size : efektif.size)} kategori efektif`}
+                : `${formatAngka(angkaLapisan.topik)} kategori`}
+                {!memuatGrant && angkaLapisan.kolom > 0 && ` · ${formatAngka(angkaLapisan.kolom)} kolom sensitif`}
                 {!memuatGrant && ` · ${branch ? `cabang ${branch}` : 'semua cabang'}`}</span>
               {kotor && <span className={`${LABEL_BADGE} border-warning/40 bg-warning/5 text-warning`}>belum disimpan</span>}
             </span>
