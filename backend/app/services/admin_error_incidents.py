@@ -15,6 +15,7 @@ _CATEGORY_LABELS = {
     "sql_error": "Eksekusi kueri data gagal.",
     "generation_error": "Jawaban tidak berhasil dibuat.",
     "request_timeout": "Permintaan melewati batas waktu.",
+    "missing_definition": "Istilah dipakai tanpa definisi resmi.",
 }
 _VALID_CATEGORIES = frozenset(_CATEGORY_LABELS)
 _TOKEN = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -72,6 +73,55 @@ def incident_fields(*, status, ai_json_filter, branch_code):
         "role": role if role != "unknown" else None,
         "summary": summary,
     }
+
+
+async def record_missing_definition(pool, *, istilah, dasar, branch_code,
+                                    role=None):
+    """Catat istilah yang dasarnya dipilih sistem karena belum didefinisikan.
+
+    Berbeda dari `record_admin_error_incident`: jawabannya BERHASIL. Yang dicatat
+    bukan kegagalan, melainkan celah definisi — supaya admin tahu istilah mana
+    yang perlu dituliskan, lengkap dengan dasar yang sedang dipakai otomatis.
+    Dedup memakai fingerprint per (istilah, branch) agar satu istilah yang sering
+    ditanyakan menjadi satu baris dengan penghitung, bukan ratusan baris.
+
+    Best-effort: kegagalan mencatat tidak boleh mengubah jawaban pengguna.
+    """
+    try:
+        istilah_aman = " ".join(str(istilah or "").split())[:80]
+        if not istilah_aman:
+            return False
+        branch = (branch_code.strip()
+                  if isinstance(branch_code, str) and _BRANCH.fullmatch(branch_code.strip())
+                  else "")
+        dasar_aman = _token(dasar, "default")
+        fingerprint = hashlib.sha256(
+            "\x1f".join(["missing_definition", istilah_aman.casefold(), branch]).encode("utf-8")
+        ).hexdigest()
+        summary = f'Belum ada definisi untuk "{istilah_aman}".'
+        label = {"quantity": "jumlah terbanyak", "money": "nilai tertinggi"}.get(dasar_aman)
+        if label:
+            summary += f" Sistem memakai dasar {label} secara otomatis."
+        await pool.execute(
+            """INSERT INTO admin_error_incidents (
+                   fingerprint, category, code, cause_type, reason_code,
+                   branch_code, role, summary, last_audit_id)
+               VALUES ($1, 'missing_definition', 'definition_absent', 'configuration',
+                       $2, $3, $4, $5, NULL)
+               ON CONFLICT (fingerprint) DO UPDATE SET
+                   last_seen_at = CURRENT_TIMESTAMP,
+                   occurrence_count = admin_error_incidents.occurrence_count + 1,
+                   summary = EXCLUDED.summary,
+                   status = CASE WHEN admin_error_incidents.status = 'resolved'
+                                 THEN 'open' ELSE admin_error_incidents.status END""",
+            fingerprint, dasar_aman, branch or None,
+            role if isinstance(role, str) and _TOKEN.fullmatch(role) else None,
+            summary,
+        )
+        return True
+    except Exception as error:
+        logger.warning("Gagal mencatat definisi yang belum ada (%s)", type(error).__name__)
+        return False
 
 
 async def record_admin_error_incident(pool, *, status, ai_json_filter,

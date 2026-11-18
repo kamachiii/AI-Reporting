@@ -569,43 +569,44 @@ def subjek_terbaik(question: str) -> set[str]:
             if len(k) >= 4 and k.casefold() not in _KATA_UMUM}
 
 
-def ukuran_didefinisikan(items: list[dict] | None, question: str) -> bool:
-    """True bila TEPAT SATU definisi tersahkan menentukan dasar peringkat 'terbaik'.
+def asumsi_peringkat(question: str, spec: dict | None = None) -> dict | None:
+    """Peringkat yang dasarnya dipilih sistem, bukan pengguna.
 
-    Dipakai gate klarifikasi `ranking.basis`: pertanyaan "mekanik terbaik" ditolak
-    server karena ukurannya belum jelas. Definisi yang benar-benar menuliskan
-    dasarnya (misalnya istilah "mekanik terbaik" = SUM(jasa)) harus mematikan
-    penolakan itu.
+    Mengembalikan {'istilah', 'dasar'} bila pertanyaan memuat "terbaik" tanpa
+    menyebut dasarnya. Pertanyaan seperti itu tetap dijawab, jadi dasarnya pasti
+    dipilih salah satu pihak: pengguna (bila disebut) atau sistem. Yang kedua
+    itulah yang perlu dicatat, baik untuk catatan di jawaban maupun untuk
+    memberi tahu admin bahwa definisinya belum ada.
 
-    Batasnya: definisi tentang UKURAN milik subjek bukan definisi tentang
-    PERINGKAT. KB khas memuat "pendapatan jasa per mekanik"; itu menjelaskan cara
-    menghitung pendapatan seorang mekanik, bukan bahwa "terbaik" berarti pendapatan
-    tertinggi. Menyimpulkan yang kedua dari yang pertama menghasilkan peringkat
-    yang percaya diri tapi tidak berdasar, jadi gate tetap terbuka sampai admin
-    menulis definisi peringkatnya sendiri.
-
-    Karena itu sebuah entri hanya dihitung bila judulnya menyebut subjek DAN
-    isinya menyatakan dasar peringkat (terbaik/tertinggi/peringkat/ranking).
-    Beberapa entri seperti itu berarti pilihan masih milik pengguna: menutup gate
-    di situ sama saja menebak di antara dua definisi yang sama-sama sah.
+    Deteksinya tidak bergantung pada pengakuan model: dasarnya tidak disebut
+    pengguna sementara jawaban peringkat tetap dihasilkan, jadi asumsi pasti
+    terjadi. `dasar` hanya terisi bila agent mencatatnya di request_spec.
     """
-    if not isinstance(items, list):
-        return False
+    from app.services.conversation_intent import unresolved_ranking_metric
+    if not unresolved_ranking_metric(question or ""):
+        return None
     subjek = subjek_terbaik(question)
     if not subjek:
-        return False
-    glosarium = [i for i in retrieve_runtime_items(items, question)
-                 if i.get("jenis") == "glosarium"
-                 and (i.get("kb_review") or {}).get("business_authority_approved") is not False]
-    penentu = [
-        i for i in glosarium
-        if subjek & {k.casefold() for k in re.findall(r"[\w-]+", str(i.get("judul") or ""))}
-        and re.search(r"\b(?:terbaik|tertinggi|terbagus|peringkat|ranking|rangking)\b",
-                      str(i.get("isi") or ""), re.I)
-        and re.search(r"\b(?:count|sum|avg)\s*\(|\b\w+\.\w+\b",
-                      str(i.get("isi") or ""), re.I)
-    ]
-    return len(penentu) == 1
+        return None
+    dasar = ((spec or {}).get("ranking") or {}).get("basis")
+    return {"istilah": " ".join(sorted(subjek, key=len, reverse=True)), "dasar": dasar}
+
+
+def catatan_asumsi(question: str, spec: dict | None = None, ringkasan: str = "") -> str:
+    """Satu kalimat asumsi untuk jawaban, kosong bila tidak ada asumsi.
+
+    Tidak menambah apa pun bila jawaban sudah menyebutnya, supaya kalimat model
+    yang wajar tidak diikuti kalimat sistem yang mengulang hal yang sama.
+    """
+    info = asumsi_peringkat(question, spec)
+    if not info:
+        return ""
+    if re.search(r"\basumsi\b", ringkasan or "", re.I):
+        return ""
+    dasar = {"quantity": "jumlah terbanyak", "money": "nilai tertinggi"}.get(info["dasar"])
+    if not dasar:
+        return f"Dihitung dengan asumsi dasar peringkat yang paling wajar untuk {info['istilah']}."
+    return f"Dihitung dengan asumsi {dasar} untuk {info['istilah']}."
 
 
 def definisi_untuk_klarifikasi(items: list[dict], question: str, *,

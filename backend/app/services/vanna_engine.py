@@ -8257,6 +8257,25 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             diagnostics=summary_diagnostics))
         if role_scope_omitted:
             ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+        # Peringkat tanpa dasar dari pengguna: dasarnya dipilih sistem, jadi
+        # jawaban menyebutkannya sekali dan admin diberi tahu istilahnya belum
+        # didefinisikan. Best-effort: kegagalan mencatat tidak menyentuh jawaban.
+        try:
+            from app.services.vanna_context import asumsi_peringkat, catatan_asumsi
+            asumsi = asumsi_peringkat(intent_question, request_spec)
+            if asumsi:
+                catatan = catatan_asumsi(intent_question, request_spec, ringkasan)
+                if catatan:
+                    # Baris asumsi memimpin; peringatan teknis tetap ada di bawahnya
+                    # supaya pengguna melihat angkanya dulu, bukan pesan kegagalan.
+                    sisa = "" if ringkasan.strip().startswith(catatan) else ringkasan.strip()
+                    ringkasan = f"{catatan}\n\n{sisa}" if sisa else catatan
+                from app.services.admin_error_incidents import record_missing_definition
+                await record_missing_definition(
+                    core_pool, istilah=asumsi["istilah"], dasar=asumsi["dasar"],
+                    branch_code=branch_code, role=user.get("role"))
+        except Exception as error:
+            logger.warning("Catatan asumsi peringkat gagal (%s)", type(error).__name__)
         durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
         response = {
             "source": "vanna",

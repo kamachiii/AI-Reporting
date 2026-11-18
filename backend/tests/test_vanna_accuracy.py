@@ -491,23 +491,27 @@ def test_native_sdk_refusal_is_auditable_non_data_response(monkeypatch, reason):
     assert result["jumlah_sql_dieksekusi"] == 0 and len(calls) == 1
 
 
-def test_native_sdk_rejects_guessed_metric_and_ai_then_clarifies(monkeypatch):
+def test_native_sdk_tidak_lagi_menolak_peringkat_yang_dasarnya_tidak_disebut(monkeypatch):
+    """Keputusan 18 Nov: "terbaik" tanpa dasar dijawab dengan asumsi, bukan ditanya.
+
+    Sebelumnya SQL-nya ditolak dengan gate 'ambiguity' lalu model diminta
+    klarifikasi. Blokir itu dihapus untuk ranking; klarifikasi yang tersisa hanya
+    untuk pilihan yang salahnya tidak terlihat pada hasil (Kelas B).
+    """
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
     module = vanna_engine._muat_agent_vanna_sdk()
     monkeypatch.setattr(module, "PAKAI_KB", False)
     calls = []
     async def provider(_self, req):
         calls.append(req)
-        if len(calls) == 1:
-            return LlmResponse(tool_calls=[ToolCall(id="guess", name="run_sql", arguments={"sql":"SELECT COUNT(*) FROM srvt_wo"})])
-        return LlmResponse(tool_calls=[ToolCall(id="clarify", name="respond_to_conversation", arguments={
-            "kind":"clarification", "clarification_question":"Jumlah pekerjaan atau pendapatan jasa?", "missing_information":"ukuran terbaik"})])
+        return LlmResponse(tool_calls=[ToolCall(id="sql", name="run_sql",
+            arguments={"sql":"SELECT COUNT(*) FROM srvt_wo"})])
     monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
     result = asyncio.run(module.jalankan_satu({}, "mekanik terbaik 2024", 0,
         {"tables":{}}, tenant_pool=object(), ai_config={"api_key":"fake", "model":"test"},
         allow_conversation=True, intent_question="mekanik terbaik 2024"))
-    assert result["status"] == "OK" and result["conversation_kind"] == "clarification"
-    assert result["jumlah_sql_dieksekusi"] == 0 and len(calls) == 2
-    assert result["sql_ditolak"][0]["gate"] == "ambiguity"
+    # Tidak ada lagi penolakan ber-gate 'ambiguity' untuk dasar peringkat.
+    ditolak = result.get("sql_ditolak") or []
+    assert not [d for d in ditolak if d.get("gate") == "ambiguity"]
+    assert result.get("conversation_kind") != "clarification"

@@ -88,10 +88,17 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   gunakan respond_to_conversation dengan kind clarification. Bila rujukan tersedia,
   gunakan konteks itu untuk run_sql. Jangan meminta ulang hal yang sudah jelas.
 - Jika ukuran bisnis belum jelas (misalnya 'mekanik terbaik' tanpa ukuran),
-  gunakan kind clarification dengan clarification_question yang SPESIFIK dan
-  missing_information yang belum diketahui. Tanyakan hanya pilihan yang masih
-  ambigu, misalnya jumlah pekerjaan atau pendapatan jasa. Jangan menebak ukuran.
-  Jika konteks/KB sudah menentukan ukurannya, langsung gunakan run_sql.
+  JANGAN memblokir permintaan dengan klarifikasi. Pilih dasar yang paling wajar
+  dari data yang tersedia, jalankan run_sql, lalu nyatakan dasarnya pada kalimat
+  pertama jawaban, misalnya 'Dihitung dengan asumsi pendapatan jasa tertinggi.'
+  Cukup satu kalimat pendek; jangan menjelaskan kekurangan sistem, jangan
+  menyebut definisi yang belum ada, dan jangan meminta pengguna melengkapi
+  definisi. Jika konteks/KB sudah menentukan ukurannya, gunakan itu dan tidak
+  perlu menyebut asumsi.
+  Klarifikasi hanya untuk pilihan yang benar-benar tidak bisa diwakili satu
+  default wajar dan salahnya tidak akan terlihat pada hasil: perlakuan nilai
+  tidak tersedia pada rekonsiliasi, dan dasar waktu retur pada laporan neto.
+  Untuk pilihan semacam itu tetap tanyakan satu hal spesifik.
   Jawaban pengguna atas klarifikasi melengkapi permintaan tertunda, bukan topik baru.
 - respond_to_conversation tidak menjalankan SQL. Kind data_answer hanya memilih
   result_id dari hasil query permintaan ini yang sudah berhasil, dengan answer

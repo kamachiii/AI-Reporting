@@ -85,64 +85,109 @@ def test_kandidat_pemetaan_yang_belum_disahkan_tetap_boleh_ditanyakan():
     assert "untm_model.nama" not in teks
 
 
-def test_gate_ranking_basis_tertutup_oleh_definisi_yang_menyebut_ukuran():
-    """Gate keras server tidak boleh menolak ukuran yang sudah didefinisikan admin."""
-    from app.services.vanna_request_state import unresolved_choice
-
-    def item(isi, judul="mekanik terbaik", nomor=0):
-        return {"id": f"glossary:{nomor}", "jenis": "glosarium", "judul": judul,
-                "tabel": ["srvt_wodetail"], "sumber": "merged_tenant_global_kb",
-                "isi": isi}
-
-    tanya = "mekanik terbaik siapa di cabang ini?"
-    satu = [item("Mekanik terbaik ditentukan oleh SUM(srvt_wodetail.jasa) "
-                 "pada faktur non-batal.")]
-    # Tepat satu definisi menyebut ukuran -> gate ranking.basis tidak menyala.
-    assert unresolved_choice({}, tanya, schema={"tables": {}},
-                             runtime_kb=satu) is None
-
-    naratif = [item("Mekanik terbaik adalah mekanik yang paling diandalkan "
-                    "menurut penilaian kepala bengkel.")]
-    assert "terbaik" in unresolved_choice({}, tanya, schema={"tables": {}},
-                                          runtime_kb=naratif).lower()
-
-    # Tanpa KB sama sekali, perilaku lama harus utuh.
-    assert "terbaik" in unresolved_choice({}, tanya, schema={"tables": {}},
-                                          runtime_kb=None).lower()
+def _item(isi, judul, nomor=0, jenis="glosarium", review=None):
+    return {"id": f"glossary:{nomor}", "jenis": jenis, "judul": judul,
+            "tabel": ["srvt_wodetail"], "sumber": "merged_tenant_global_kb",
+            "isi": isi, **({"kb_review": review} if review else {})}
 
 
-def test_dua_dasar_peringkat_sah_tetap_ditanyakan():
-    """Dua definisi sama-sama menyebut dasar peringkat -> pilihan milik pengguna."""
-    from app.services.vanna_request_state import unresolved_choice
-    items = [
-        {"id": "glossary:0", "jenis": "glosarium", "judul": "mekanik terbaik",
-         "tabel": ["srvt_wodetail"], "sumber": "merged_tenant_global_kb",
-         "isi": "Mekanik terbaik = pendapatan jasa tertinggi, "
-                "SUM(srvt_fakturdetail.subtotal) dengan jenis=3."},
-        {"id": "glossary:1", "jenis": "glosarium", "judul": "mekanik terbaik",
-         "tabel": ["srvt_wo"], "sumber": "merged_tenant_global_kb",
-         "isi": "Mekanik terbaik = jumlah pekerjaan terbanyak, "
-                "COUNT(DISTINCT srvt_wo.nomor)."},
-    ]
-    assert "terbaik" in unresolved_choice(
-        {}, "mekanik terbaik siapa tahun 2024?", schema={"tables": {}},
-        runtime_kb=items).lower()
+def test_peringkat_tanpa_dasar_tidak_lagi_memblokir_permintaan():
+    """Keputusan 18 Nov: "terbaik" tanpa dasar dijawab dengan asumsi, bukan ditanya.
 
-
-def test_ukuran_subjek_bukan_dasar_peringkat_tidak_menutup_gate():
-    """KB nyata memuat 'pendapatan jasa per mekanik', bukan definisi 'mekanik terbaik'.
-
-    Menyimpulkan 'terbaik = pendapatan jasa tertinggi' dari definisi ukuran adalah
-    tebakan, bukan definisi admin, jadi gate harus tetap terbuka.
+    Memblokir permintaan memaksa pengguna memilih sesuatu yang bukan wewenangnya,
+    sementara admin bisa memperbaikinya permanen.
     """
     from app.services.vanna_request_state import unresolved_choice
-    items = [
-        {"id": "glossary:0", "jenis": "glosarium",
-         "judul": "Pendapatan jasa per mekanik pada faktur",
-         "tabel": ["srvt_fakturdetail"], "sumber": "verified_reporting_view_mapping",
-         "isi": "Untuk pendapatan jasa per mekanik gunakan "
-                "SUM(srvt_fakturdetail.subtotal) dengan jenis=3, kode mekanik detail."},
-    ]
-    assert "terbaik" in unresolved_choice(
-        {}, "mekanik terbaik siapa tahun 2024?", schema={"tables": {}},
-        runtime_kb=items).lower()
+    for tanya in ("mekanik terbaik tahun 2024?", "mekanik terbaik siapa di cabang ini?",
+                  "salesman terbaik tahun 2024?"):
+        assert unresolved_choice({}, tanya, schema={"tables": {}},
+                                 runtime_kb=[]) is None
+    # Kelas B tetap ditanya: salahnya tidak terlihat pada hasil.
+    from app.services.vanna_context import request_context
+    kelas_b = ('Bandingkan nilai jasa header dengan jumlah subtotal rincian jasa '
+               'untuk seluruh faktur servis non-batal tahun 2024, termasuk faktur '
+               'tanpa rincian.')
+    assert unresolved_choice(request_context(kelas_b, kelas_b), kelas_b) is not None
+
+
+def test_asumsi_peringkat_mendeteksi_dasar_yang_dipilih_sistem():
+    from app.services.vanna_context import asumsi_peringkat, catatan_asumsi, subjek_terbaik
+
+    assert subjek_terbaik("mekanik terbaik tahun 2024?") == {"mekanik"}
+    info = asumsi_peringkat("mekanik terbaik tahun 2024?", {"ranking": {"basis": "money"}})
+    assert info == {"istilah": "mekanik", "dasar": "money"}
+    assert catatan_asumsi("mekanik terbaik tahun 2024?",
+                          {"ranking": {"basis": "money"}}) == (
+        "Dihitung dengan asumsi nilai tertinggi untuk mekanik.")
+
+    # Pengguna sudah menyebut dasarnya -> bukan asumsi.
+    assert asumsi_peringkat("mekanik terbaik berdasarkan pendapatan jasa", {}) is None
+    # Bukan pertanyaan peringkat.
+    assert asumsi_peringkat("berapa total penjualan 2024?", {}) is None
+    # Jawaban sudah menyebut asumsi -> jangan diulang sistem.
+    assert catatan_asumsi("mekanik terbaik 2024?", {"ranking": {"basis": "quantity"}},
+                          "Dihitung dengan asumsi jumlah terbanyak.") == ""
+
+
+def test_catatan_asumsi_tetap_ada_walau_agent_tidak_mencatat_dasar():
+    """Ketergantungan pada pengakuan model akan rapuh; catatan harus tetap muncul."""
+    from app.services.vanna_context import catatan_asumsi
+    catatan = catatan_asumsi("mekanik terbaik tahun 2024?", None)
+    assert catatan.startswith("Dihitung dengan asumsi")
+    assert "mekanik" in catatan
+
+
+def test_definisi_yang_belum_ada_dicatat_untuk_admin():
+    """Jawabannya berhasil, tapi celah definisinya harus sampai ke admin."""
+    import asyncio
+
+    from app.services.admin_error_incidents import record_missing_definition
+
+    class Pool:
+        def __init__(self):
+            self.panggilan = []
+
+        async def execute(self, sql, *args):
+            self.panggilan.append((sql, args))
+
+    pool = Pool()
+    assert asyncio.run(record_missing_definition(
+        pool, istilah="mekanik terbaik", dasar="money",
+        branch_code="TST_01", role="user")) is True
+    assert len(pool.panggilan) == 1
+    sql, args = pool.panggilan[0]
+    assert "admin_error_incidents" in sql
+    assert "missing_definition" in sql
+    # Argumen: fingerprint, dasar, branch, role, summary
+    assert args[1] == "money" and args[2] == "TST_01" and args[3] == "user"
+    assert "mekanik terbaik" in args[4]
+    assert "nilai tertinggi" in args[4]
+    assert "money" not in args[4]  # ringkasan admin memakai bahasa manusia
+
+    # Istilah yang sama, dasar berbeda -> fingerprint hanya bergantung istilah+cabang,
+    # sehingga muncul sebagai satu baris dengan penghitung, bukan baris baru.
+    pool2 = Pool()
+    asyncio.run(record_missing_definition(
+        pool2, istilah="Mekanik Terbaik", dasar="quantity", branch_code="TST_01"))
+    assert pool2.panggilan[0][1][0] == args[0]
+
+    # Tanpa istilah -> tidak mencatat sampah.
+    pool3 = Pool()
+    assert asyncio.run(record_missing_definition(
+        pool3, istilah="  ", dasar="money", branch_code="TST_01")) is False
+    assert pool3.panggilan == []
+
+
+def test_pencatatan_definisi_gagal_tidak_menyentuh_jawaban():
+    """Best-effort: kegagalan mencatat tidak boleh menjatuhkan respons."""
+    import asyncio
+
+    from app.services.admin_error_incidents import record_missing_definition
+
+    class PoolRusak:
+        async def execute(self, *a, **k):
+            raise RuntimeError("database mati")
+
+    assert asyncio.run(record_missing_definition(
+        PoolRusak(), istilah="mekanik terbaik", dasar="money",
+        branch_code="TST_01")) is False
