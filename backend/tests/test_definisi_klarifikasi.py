@@ -111,20 +111,37 @@ def test_gate_ranking_basis_tertutup_oleh_definisi_yang_menyebut_ukuran():
                                           runtime_kb=None).lower()
 
 
-def test_dua_ukuran_sah_tetap_ditanyakan():
-    """KB nyata punya ukuran jasa DAN jumlah pekerjaan; pilihan itu milik pengguna.
-
-    Menutup gate di situ menghasilkan peringkat yang percaya diri tapi salah.
-    """
+def test_dua_dasar_peringkat_sah_tetap_ditanyakan():
+    """Dua definisi sama-sama menyebut dasar peringkat -> pilihan milik pengguna."""
     from app.services.vanna_request_state import unresolved_choice
     items = [
         {"id": "glossary:0", "jenis": "glosarium", "judul": "mekanik terbaik",
          "tabel": ["srvt_wodetail"], "sumber": "merged_tenant_global_kb",
-         "isi": "Pendapatan jasa per mekanik memakai SUM(srvt_fakturdetail.subtotal) "
-                "dengan jenis=3."},
-        {"id": "glossary:1", "jenis": "glosarium", "judul": "kunjungan servis mekanik",
-         "tabel": ["srvt_wo"], "sumber": "application_metric_definition",
-         "isi": "Jumlah pekerjaan mekanik = COUNT(DISTINCT srvt_wo.nomor)."},
+         "isi": "Mekanik terbaik = pendapatan jasa tertinggi, "
+                "SUM(srvt_fakturdetail.subtotal) dengan jenis=3."},
+        {"id": "glossary:1", "jenis": "glosarium", "judul": "mekanik terbaik",
+         "tabel": ["srvt_wo"], "sumber": "merged_tenant_global_kb",
+         "isi": "Mekanik terbaik = jumlah pekerjaan terbanyak, "
+                "COUNT(DISTINCT srvt_wo.nomor)."},
+    ]
+    assert "terbaik" in unresolved_choice(
+        {}, "mekanik terbaik siapa tahun 2024?", schema={"tables": {}},
+        runtime_kb=items).lower()
+
+
+def test_ukuran_subjek_bukan_dasar_peringkat_tidak_menutup_gate():
+    """KB nyata memuat 'pendapatan jasa per mekanik', bukan definisi 'mekanik terbaik'.
+
+    Menyimpulkan 'terbaik = pendapatan jasa tertinggi' dari definisi ukuran adalah
+    tebakan, bukan definisi admin, jadi gate harus tetap terbuka.
+    """
+    from app.services.vanna_request_state import unresolved_choice
+    items = [
+        {"id": "glossary:0", "jenis": "glosarium",
+         "judul": "Pendapatan jasa per mekanik pada faktur",
+         "tabel": ["srvt_fakturdetail"], "sumber": "verified_reporting_view_mapping",
+         "isi": "Untuk pendapatan jasa per mekanik gunakan "
+                "SUM(srvt_fakturdetail.subtotal) dengan jenis=3, kode mekanik detail."},
     ]
     assert "terbaik" in unresolved_choice(
         {}, "mekanik terbaik siapa tahun 2024?", schema={"tables": {}},

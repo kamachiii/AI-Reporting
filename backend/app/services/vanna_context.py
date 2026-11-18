@@ -546,29 +546,66 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
                        and {str(ref).casefold() for ref in i['tabel']} & required and i["id"] not in ids]
 
 
+_KATA_UMUM = {
+    "yang", "paling", "para", "dan", "atau", "di", "dari", "untuk", "pada", "dalam",
+    "tahun", "bulan", "ini", "itu", "cabang", "data", "total", "semua", "seluruh",
+    "per", "bagi", "dengan", "secara", "mana", "siapa", "apa",
+}
+
+
+def subjek_terbaik(question: str) -> set[str]:
+    """Kata benda yang dinilai oleh 'terbaik', misalnya 'mekanik' pada
+    'mekanik terbaik siapa tahun 2024'.
+
+    Ambil sampai tiga kata tepat sebelum 'terbaik'/'terbagus'/'tertinggi', buang
+    kata fungsi dan satuan waktu. Kata benda inilah yang harus muncul di judul
+    definisi agar definisi itu dianggap membicarakan subjek yang sama.
+    """
+    cocok = re.search(r"([\w-]+(?:\s+[\w-]+){0,2})\s+(?:terbaik|terbagus|tertinggi)\b",
+                      question or "", re.I)
+    if not cocok:
+        return set()
+    return {k.casefold() for k in re.findall(r"[\w-]+", cocok.group(1))
+            if len(k) >= 4 and k.casefold() not in _KATA_UMUM}
+
+
 def ukuran_didefinisikan(items: list[dict] | None, question: str) -> bool:
-    """True bila TEPAT SATU definisi tersahkan menentukan ukuran untuk pertanyaan ini.
+    """True bila TEPAT SATU definisi tersahkan menentukan dasar peringkat 'terbaik'.
 
     Dipakai gate klarifikasi `ranking.basis`: pertanyaan "mekanik terbaik" ditolak
-    server karena ukurannya belum jelas. Bila admin sudah menuliskan ukurannya
-    (misalnya "mekanik terbaik = SUM(srvt_wodetail.jasa)"), penolakan itu justru
-    mengabaikan definisi yang berlaku.
+    server karena ukurannya belum jelas. Definisi yang benar-benar menuliskan
+    dasarnya (misalnya istilah "mekanik terbaik" = SUM(jasa)) harus mematikan
+    penolakan itu.
 
-    Aturannya sengaja konservatif: bila beberapa definisi sama-sama relevan dan
-    masing-masing menyebut ukuran berbeda — misalnya "pendapatan jasa per mekanik"
-    dan "kunjungan servis" — pilihannya memang masih terbuka bagi pengguna.
-    Menutup gate di situ menghasilkan peringkat yang percaya diri tapi salah,
-    sedangkan membiarkannya terbuka paling buruk hanya menambah satu pertanyaan.
+    Batasnya: definisi tentang UKURAN milik subjek bukan definisi tentang
+    PERINGKAT. KB khas memuat "pendapatan jasa per mekanik"; itu menjelaskan cara
+    menghitung pendapatan seorang mekanik, bukan bahwa "terbaik" berarti pendapatan
+    tertinggi. Menyimpulkan yang kedua dari yang pertama menghasilkan peringkat
+    yang percaya diri tapi tidak berdasar, jadi gate tetap terbuka sampai admin
+    menulis definisi peringkatnya sendiri.
+
+    Karena itu sebuah entri hanya dihitung bila judulnya menyebut subjek DAN
+    isinya menyatakan dasar peringkat (terbaik/tertinggi/peringkat/ranking).
+    Beberapa entri seperti itu berarti pilihan masih milik pengguna: menutup gate
+    di situ sama saja menebak di antara dua definisi yang sama-sama sah.
     """
     if not isinstance(items, list):
+        return False
+    subjek = subjek_terbaik(question)
+    if not subjek:
         return False
     glosarium = [i for i in retrieve_runtime_items(items, question)
                  if i.get("jenis") == "glosarium"
                  and (i.get("kb_review") or {}).get("business_authority_approved") is not False]
-    penyebut_ukuran = [i for i in glosarium
-                       if re.search(r"\b(?:count|sum|avg)\s*\(|\b\w+\.\w+\b",
-                                    str(i.get("isi") or ""), re.I)]
-    return len(penyebut_ukuran) == 1
+    penentu = [
+        i for i in glosarium
+        if subjek & {k.casefold() for k in re.findall(r"[\w-]+", str(i.get("judul") or ""))}
+        and re.search(r"\b(?:terbaik|tertinggi|terbagus|peringkat|ranking|rangking)\b",
+                      str(i.get("isi") or ""), re.I)
+        and re.search(r"\b(?:count|sum|avg)\s*\(|\b\w+\.\w+\b",
+                      str(i.get("isi") or ""), re.I)
+    ]
+    return len(penentu) == 1
 
 
 def definisi_untuk_klarifikasi(items: list[dict], question: str, *,
