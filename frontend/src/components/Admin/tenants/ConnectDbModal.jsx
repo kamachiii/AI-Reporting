@@ -41,7 +41,8 @@ export default function ConnectDbModal({ isOpen, onClose, branchCode, ...props }
 }
 
 function ConnectDbContent({
-  onClose, branchCode, branches = null, currentConnId, onSaved, onDisconnect
+  onClose, branchCode, branches = null, currentConnId, onSaved, onDisconnect,
+  bolehTambahDatabase = true,
 }) {
   const pickBranch = !branchCode && Array.isArray(branches);
   const [selectedBranch, setSelectedBranch] = useState('');
@@ -205,10 +206,16 @@ function ConnectDbContent({
           {/* FOOTER: tambah / putuskan + batal + hubungkan */}
           <div className="flex items-center justify-between mt-5 pt-4 border-t border-hairline gap-2 flex-wrap">
             <div className="flex items-center gap-3">
-              <button type="button" onClick={event => { addModalOpener.current = event.currentTarget; setShowAddModal(true); }}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary transition-colors hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
-                <Plus size={14} /> Tambah Database
-              </button>
+              {/* Mendaftarkan database baru adalah pekerjaan tab Database &
+                  Tenant. Layar ini hanya menautkan database yang sudah
+                  terdaftar ke sebuah cabang, supaya tidak ada dua tempat yang
+                  bisa membuat catatan database dengan verifikasi berbeda. */}
+              {bolehTambahDatabase && (
+                <button type="button" onClick={event => { addModalOpener.current = event.currentTarget; setShowAddModal(true); }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary transition-colors hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+                  <Plus size={14} /> Tambah Database
+                </button>
+              )}
               {isChange && onDisconnect && (
                 <button
                   type="button"

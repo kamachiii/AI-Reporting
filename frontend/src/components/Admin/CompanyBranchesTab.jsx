@@ -434,6 +434,7 @@ export default function CompanyBranchesTab() {
         currentConnId={tenantData[connectDbBranch]?.db_connection_id}
         onSaved={handleSaveConnectDb}
         onDisconnect={handleDisconnectTenant}
+        bolehTambahDatabase={false}
       />
 
       <CompanyDetailModal

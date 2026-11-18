@@ -96,6 +96,31 @@ test('alasan yang tertulis hanya untuk endpoint yang benar-benar dipakai bersama
   }
 });
 
+// ---------------------------------------------------------------- penjaga 3
+
+// Mendaftarkan database baru hanya boleh dari satu layar. Modal
+// "Hubungkan Database" dipakai dua tab, jadi tanpa penjaga ini tombolnya
+// muncul lagi di layar lain dan verifikasi koneksi punya dua jalur.
+test('hanya tab Database & Tenant yang boleh mendaftarkan database baru', () => {
+  const pemanggil = [
+    ['tenants', 'TenantsTab.jsx', true],
+    ['company', 'CompanyBranchesTab.jsx', false],
+  ];
+  for (const [id, berkas, boleh] of pemanggil) {
+    const teks = readFileSync(join(AKAR_ADMIN, berkas), 'utf8');
+    const memakai = /<ConnectDbModal[\s\S]*?\/>/.exec(teks);
+    assert.ok(memakai, `${berkas} tidak lagi memakai ConnectDbModal`);
+    const dimatikan = /bolehTambahDatabase=\{false\}/.test(memakai[0]);
+    assert.equal(
+      dimatikan, !boleh,
+      boleh
+        ? `${berkas} harus membiarkan tombol Tambah Database (default aktif)`
+        : `${berkas} harus mematikan pendaftaran database baru — daftarkan lewat tab Database & Tenant`,
+    );
+    assert.ok(id);
+  }
+});
+
 // ---------------------------------------------------------------- bantu
 
 // Peta komponen per tab. Sub-tab yang dirender sendiri oleh sebuah tab ikut
