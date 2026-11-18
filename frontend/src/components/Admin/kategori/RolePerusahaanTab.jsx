@@ -24,7 +24,7 @@ function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
 }
 
-export default function RolePerusahaanTab() {
+export default function RolePerusahaanTab({ onNavigationStateChange }) {
   const { tanya, dialog } = useKonfirmasi();
   // Tinggi layar dipakai untuk membatasi wadah pohon kategori; lihat catatan
   // di wadah itu. Katalognya ratusan baris dan sebelumnya memanjang bebas.
@@ -84,6 +84,13 @@ export default function RolePerusahaanTab() {
   const tampilKolom = useMemo(() => saringDatar(kolomSemua, saringan), [kolomSemua, saringan]);
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
+
+  // Lapor ke penjaga navigasi panel. Penjaga di dalam layar ini hanya menahan
+  // ganti role/cakupan; klik menu samping melepas komponennya tanpa bertanya.
+  useEffect(() => {
+    if (!onNavigationStateChange) return;
+    onNavigationStateChange({ dirty: kotor, busy: sibuk });
+  }, [kotor, sibuk, onNavigationStateChange]);
 
   // Peta id -> seluruh id subtree (diri sendiri + turunan) untuk tri-state.
   const petaTurunan = useMemo(() => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useNavigate, useParams } from 'react-router-dom';
+import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
@@ -16,7 +16,7 @@ import PenggunaTab from './PenggunaTab';
 import RolePerusahaanTab from './kategori/RolePerusahaanTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
-import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
+import { shouldBlockNavigation, adaYangBelumDisimpan, ingatKeadaanNavigasi, keadaanNavigasi, lupakanKeadaanNavigasi } from '../../utils/adminNavigationGuard';
 import { bolehTab, labelTingkat } from '../../utils/aksesAdmin';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import ConfirmationDialog from './common/ConfirmationDialog';
@@ -47,43 +47,56 @@ export default function AdminLayout({ user, onLogout }) {
   const [openIncidentCount, setOpenIncidentCount] = useState(null);
   const navigate = useNavigate();
   const params = useParams();
-  const kbEditorState = useRef({ dirty: false, busy: false, editing: false });
-  const rememberKbEditorState = useCallback((state) => {
-    kbEditorState.current = state;
-  }, []);
-  const shouldBlockNavigation = useCallback((transition) => shouldBlockKbNavigation({
-    ...transition,
-    editorState: kbEditorState.current,
-  }), []);
+  const location = useLocation();
+  // Tab yang punya perubahan belum disimpan melapor lewat prop ini; kantongnya
+  // disimpan per pathname sehingga penjaga tidak perlu tahu tab mana yang
+  // sedang ia jaga. Tab yang melapor wajib membersihkan kantongnya saat
+  // unmount — lihat `RolePerusahaanTab`.
+  const rememberTabState = useCallback((state) => {
+    ingatKeadaanNavigasi(location.pathname, state);
+  }, [location.pathname]);
   const blocker = useBlocker(shouldBlockNavigation);
 
-  // Perubahan KB yang belum disimpan ditanyakan lewat modal, bukan dialog
-  // bawaan browser: dialog bawaan memblokir seluruh halaman dan tidak bisa
-  // ditata, sementara `useBlocker` sudah menahan navigasinya untuk kita.
+  // Perubahan yang belum disimpan ditanyakan lewat modal, bukan dialog bawaan
+  // browser: dialog bawaan memblokir seluruh halaman dan tidak bisa ditata,
+  // sementara `useBlocker` sudah menahan navigasinya untuk kita.
   const [tanyaTinggal, setTanyaTinggal] = useState(false);
   const { tanya, dialog } = useKonfirmasi();
 
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
-    const { dirty, busy, editing } = kbEditorState.current;
-    if (busy) {
+    // Dibaca dari kantong, bukan dari closure: penjaga dievaluasi saat navigasi
+    // diminta, jadi nilai terbaru ada di kantong.
+    const state = keadaanNavigasi(location.pathname) || {};
+    if (state.busy) {
       blocker.reset();
       return;
     }
-    if (!(dirty || editing)) {
+    if (!(state.dirty || state.editing)) {
       blocker.proceed();
       return;
     }
     setTanyaTinggal(true);
-  }, [blocker]);
+  }, [blocker, location.pathname]);
+
+  // Menutup tab tidak bisa ditahan modal, jadi tetap pakai dialog bawaan.
+  useEffect(() => {
+    const tahan = (event) => {
+      if (!adaYangBelumDisimpan(location.pathname)) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', tahan);
+    return () => window.removeEventListener('beforeunload', tahan);
+  }, [location.pathname]);
 
   const keluar = async () => {
-    const { dirty, busy, editing } = kbEditorState.current;
-    if (busy) return;
-    if (dirty || editing) {
+    const state = keadaanNavigasi(location.pathname) || {};
+    if (state.busy) return;
+    if (state.dirty || state.editing) {
       const ya = await tanya({
-        judul: 'Keluar dengan rancangan tersimpan?',
-        pesan: 'Rancangan basis pengetahuan yang belum disimpan akan hilang'
+        judul: 'Keluar dengan perubahan belum disimpan?',
+        pesan: 'Perubahan pada halaman ini belum disimpan dan akan hilang'
           + ' setelah Anda keluar.',
         teksYa: 'Keluar',
       });
@@ -148,24 +161,40 @@ export default function AdminLayout({ user, onLogout }) {
   }, []);
 
   // Pindah tab tidak selalu melewati `useBlocker` (mis. dari pemilih di layar
-  // kecil), jadi perubahan KB yang belum disimpan ditanyakan di sini juga.
+  // kecil), jadi perubahan yang belum disimpan ditanyakan di sini juga.
   const setActiveTab = useCallback(async (id) => {
     const tab = tabsTersedia.find(t => t.id === id);
     if (!tab) return;
     if (tab.path === params.tabSlug) return;
-    const { dirty, busy, editing } = kbEditorState.current;
-    if (busy) return;
-    if (dirty || editing) {
+    const state = keadaanNavigasi(location.pathname) || {};
+    if (state.busy) return;
+    if (state.dirty || state.editing) {
       const ya = await tanya({
-        judul: 'Rancangan KB belum disimpan',
-        pesan: 'Perubahan pada basis pengetahuan cabang ini belum disimpan.'
-          + ' Pindah halaman dan buang rancangan tersebut?',
-        teksYa: 'Tinggalkan rancangan',
+        judul: 'Perubahan belum disimpan',
+        pesan: 'Perubahan pada halaman ini belum disimpan.'
+          + ' Pindah halaman dan buang perubahan tersebut?',
+        teksYa: 'Tinggalkan halaman',
       });
       if (!ya) return;
+      // Pertanyaannya sudah dijawab di sini. Tanpa membersihkan penandanya,
+      // `navigate()` di bawah akan ditahan penjaga dan pengguna ditanya hal
+      // yang sama untuk kedua kalinya — dan karena jawabannya tidak pernah
+      // diterapkan, halamannya pun tidak berpindah.
+      ingatKeadaanNavigasi(location.pathname, { ...state, dirty: false, editing: false });
     }
     navigate(`/admin/${tab.path}`);
-  },[navigate, tabsTersedia, params.tabSlug, tanya]);
+  },[navigate, tabsTersedia, params.tabSlug, tanya, location.pathname]);
+
+  // Kantong milik halaman yang ditinggalkan dibuang: tabnya sudah unmount, dan
+  // menyisakan entri `dirty` membuat kunjungan berikutnya ke halaman itu
+  // bertanya padahal tidak ada perubahan apa pun.
+  const pathSebelumnya = useRef(location.pathname);
+  useEffect(() => {
+    const lama = pathSebelumnya.current;
+    if (lama === location.pathname) return;
+    lupakanKeadaanNavigasi(lama);
+    pathSebelumnya.current = location.pathname;
+  }, [location.pathname]);
 
   // Slug tidak dikenal / tidak berhak -> alihkan ke tab pertama yang boleh.
   // Slug lama yang sudah digabung tetap hidup sebagai alias: "pengguna-cabang"
@@ -194,7 +223,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'dashboard': return <AdminDashboard user={user} />;
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
-      case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberKbEditorState} />;
+      case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberTabState} />;
       case 'ai': return <AIConfigTab />;
       case 'ai-quotas': return <AIQuotasPage />;
       case 'users': return <PenggunaTab user={user} />;
@@ -202,7 +231,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'errors': return <ErrorCenterTab />;
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
-      case 'perusahaan': return <RolePerusahaanTab />;
+      case 'perusahaan': return <RolePerusahaanTab onNavigationStateChange={rememberTabState} />;
       default: return <div>Tab tidak dikenal</div>;
     }
   };
@@ -293,7 +322,7 @@ export default function AdminLayout({ user, onLogout }) {
         onClose={batalTinggal}
         onConfirm={lanjutTinggal}
         title="Tinggalkan halaman ini?"
-        message="Rancangan basis pengetahuan yang belum disimpan akan hilang."
+        message="Perubahan pada halaman ini belum disimpan dan akan hilang."
         confirmText="Tinggalkan"
         confirmVariant="danger"
       />
