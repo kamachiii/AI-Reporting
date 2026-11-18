@@ -85,6 +85,29 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
 
+  // Tinggi kartu dibatasi dari posisi kartu itu sendiri di layar, bukan dari
+  // angka tetap. Sebelumnya wadah daftar memakai `tinggiLayar - 260`; dengan
+  // header, dua baris keterangan, baris saringan, dan footer di atas+bawahnya,
+  // tombol "Simpan hak kategori" mendarat di y=1021 pada jendela 900 px —
+  // aksi utama tidak terlihat tanpa menggulir halaman. Sekarang kartunya
+  // kolom flex: daftar yang menggulir, footer menetap di dasar kartu.
+  const kartuRef = useRef(null);
+  const [batasKartu, setBatasKartu] = useState(null);
+  useEffect(() => {
+    const hitung = () => {
+      const el = kartuRef.current;
+      if (!el) return;
+      const atas = el.getBoundingClientRect().top + window.scrollY;
+      setBatasKartu(Math.max(380, Math.round(tinggiLayar - atas - 24)));
+    };
+    hitung();
+    window.addEventListener('resize', hitung);
+    return () => window.removeEventListener('resize', hitung);
+    // `memuat` ikut jadi dependensi: saat komponen pertama kali dirender ia
+    // masih menampilkan keadaan "memuat", jadi kartunya belum ada di DOM dan
+    // pengukuran pertama tidak mengenai apa pun.
+  }, [tinggiLayar, memuat, perusahaan.length]);
+
   // Lapor ke penjaga navigasi panel. Penjaga di dalam layar ini hanya menahan
   // ganti role/cakupan; klik menu samping melepas komponennya tanpa bertanya.
   useEffect(() => {
@@ -459,12 +482,12 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
-        <section className="rounded-lg border border-hairline">
+        <section className="flex min-h-0 flex-col rounded-lg border border-hairline" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
           <header className="border-b border-hairline px-4 py-3">
             <h3 className="text-sm font-semibold text-ink">Role perusahaan</h3>
             <p className="text-xs text-muted">Role platform bisa dipakai bersama; role lokal hanya milik perusahaan ini.</p>
           </header>
-          <ul className="divide-y divide-hairline">
+          <ul className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto overscroll-contain">
             {roles.map((item) => {
               const grants = item.kategori || {};
               const perCabang = Object.keys(grants.per_cabang || {}).length;
@@ -494,7 +517,7 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
           </ul>
         </section>
 
-        <section className="rounded-lg border border-hairline">
+        <section ref={kartuRef} className="flex min-h-0 flex-col rounded-lg border border-hairline" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
           <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
@@ -578,8 +601,7 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
           )}
 
           <div
-            className={`overflow-y-auto overscroll-contain px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
-            style={{ maxHeight: Math.max(260, tinggiLayar - 260) }}
+            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
           >
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
             {tampilTopik.map(renderKategoriNode)}
