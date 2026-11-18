@@ -7,6 +7,7 @@ from app.core.database import get_core_pool
 from app.core.security import (
     require_admin_role, require_platform_admin, hash_password,
 )
+from app.services import pengguna_admin as svc
 from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,8 @@ router = APIRouter(prefix="/admin/users", tags=["Admin - Users"])
 
 from app.services.role_guard import CHAT_ROLES
 
-VALID_ROLES = ("admin",) + CHAT_ROLES
+VALID_ROLES = svc.VALID_ROLES
+SANDI_MINIMAL = svc.SANDI_MINIMAL
 
 
 # ==========================================
@@ -28,7 +30,7 @@ class CompanyRoleAssignment(BaseModel):
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=100)
     email: EmailStr | None = None
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=svc.SANDI_MINIMAL)
     role: str = "user"
     branch_codes: list[str] = []
     company_roles: list[CompanyRoleAssignment] | None = None
@@ -37,7 +39,7 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = None
     role: str | None = None
     # Password opsional saat update (kosong = tidak diubah)
-    password: str | None = Field(default=None, min_length=8)
+    password: str | None = Field(default=None, min_length=svc.SANDI_MINIMAL)
     branch_codes: list[str] | None = None
     company_roles: list[CompanyRoleAssignment] | None = None
 
@@ -49,34 +51,16 @@ class UserStatusUpdate(BaseModel):
 # HELPERS
 # ==========================================
 async def _validate_role_and_branches(pool, role: str, branch_codes: list[str]):
-    if role not in VALID_ROLES:
-        registered = await pool.fetchval(
-            "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
-        if not registered:
-            raise HTTPException(status_code=400, detail="Role tidak terdaftar atau dinonaktifkan.")
-    # Keputusan domain (2026-08-31): admin = pengatur sistem (orang FBS) —
-    # TIDAK punya penugasan cabang dan tidak punya akses chat AI.
-    if role == "admin" and branch_codes:
-        raise HTTPException(
-            status_code=400,
-            detail="Admin tidak memerlukan penugasan cabang — admin mengelola seluruh sistem.")
-    if branch_codes:
-        rows = await pool.fetch("SELECT code FROM branches WHERE code = ANY($1)", branch_codes)
-        found = {r["code"] for r in rows}
-        unknown = [c for c in branch_codes if c not in found]
-        if unknown:
-            raise HTTPException(status_code=400, detail=f"Cabang tidak ditemukan: {', '.join(unknown)}")
+    """Nama lama, aturannya sekarang satu di app.services.pengguna_admin."""
+    await svc.validasi_role(pool, role)
+    await svc.pastikan_admin_tidak_bercabang(role, branch_codes)
+    await svc.validasi_cabang(pool, branch_codes)
 
 async def _replace_user_branches(conn, user_id: int, branch_codes: list[str]):
-    await conn.execute("DELETE FROM user_branches WHERE user_id = $1", user_id)
-    for code in dict.fromkeys(branch_codes):  # dedupe, jaga urutan
-        await conn.execute(
-            "INSERT INTO user_branches (user_id, branches_code) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            user_id, code
-        )
+    await svc.ganti_cabang_pengguna(conn, user_id, branch_codes)
 
 async def _count_active_admins(pool) -> int:
-    return int(await pool.fetchval("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = TRUE"))
+    return await svc.hitung_admin_aktif(pool)
 
 
 # ==========================================
@@ -134,21 +118,16 @@ async def get_users(user: dict = Depends(require_platform_admin)):
 @audit_admin("user-create", target="payload.username")
 async def create_user(payload: UserCreate, user: dict = Depends(require_admin_role)):
     try:
+        svc.periksa_sandi(payload.password, wajib=True)
         pool = await get_core_pool()
         await _validate_role_and_branches(pool, payload.role, payload.branch_codes)
 
         async with pool.acquire() as conn:
             async with conn.transaction():
-                existing = await conn.fetchval("SELECT 1 FROM users WHERE username = $1", payload.username)
-                if existing:
-                    raise HTTPException(status_code=400, detail="Username sudah digunakan")
-                pw_hash = hash_password(payload.password)
-                new_id = await conn.fetchval("""
-                    INSERT INTO users (username, password_hash, email, role)
-                    VALUES ($1, $2, $3, $4)
-                    RETURNING id
-                """, payload.username, pw_hash, payload.email, payload.role)
-                await _replace_user_branches(conn, new_id, payload.branch_codes)
+                new_id = await svc.sisipkan_pengguna(
+                    conn, username=payload.username, password=payload.password,
+                    email=payload.email, role=payload.role,
+                    branch_codes=payload.branch_codes)
                 if payload.company_roles is not None:
                     from app.services.user_company_scope import replace_company_role_assignments
                     await replace_company_role_assignments(
@@ -166,18 +145,16 @@ async def create_user(payload: UserCreate, user: dict = Depends(require_admin_ro
 @audit_admin("user-update", target="user_id")
 async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(require_admin_role)):
     try:
+        svc.periksa_sandi(payload.password, wajib=False)
         pool = await get_core_pool()
-        target = await pool.fetchrow("SELECT id, username FROM users WHERE id = $1", user_id)
+        target = await svc.ambil_pengguna(pool, user_id)
         if not target:
             raise HTTPException(status_code=404, detail="User tidak ditemukan")
 
         # Validasi input yang dikirim
         new_role = payload.role
-        if new_role is not None and new_role not in VALID_ROLES:
-            registered = await pool.fetchval(
-                "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", new_role)
-            if not registered:
-                raise HTTPException(status_code=400, detail="Role tidak terdaftar atau dinonaktifkan.")
+        if new_role is not None:
+            await svc.validasi_role(pool, new_role)
 
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -187,26 +164,11 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
                 # Demote admin terakhir (ke role APAPUN non-admin)? Tolak.
                 if new_role is not None and new_role != "admin":
                     if current_role == "admin":
-                        active_admins = await _count_active_admins(pool)
-                        if active_admins <= 1:
-                            raise HTTPException(status_code=400, detail="Tidak dapat mengubah role: ini satu-satunya admin aktif.")
+                        await svc.pastikan_bukan_admin_terakhir(pool, user_id, "mengubah role")
 
-                sets, args = [], []
-                n = 0
-                if payload.email is not None:
-                    n += 1; sets.append(f"email = ${n}"); args.append(payload.email)
-                if new_role is not None:
-                    n += 1; sets.append(f"role = ${n}"); args.append(new_role)
-                if payload.password:
-                    n += 1; sets.append(f"password_hash = ${n}"); args.append(hash_password(payload.password))
-
-                if sets:
-                    n += 1
-                    args.append(user_id)
-                    await conn.execute(
-                        f"UPDATE users SET {', '.join(sets)}, updated_at = CURRENT_TIMESTAMP WHERE id = ${n}",
-                        *args
-                    )
+                await svc.perbarui_pengguna(
+                    conn, user_id, email=payload.email, role=new_role,
+                    password=payload.password)
 
                 if payload.company_roles is not None:
                     from app.services.user_company_scope import replace_company_role_assignments
@@ -220,7 +182,7 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
                         await conn.execute("DELETE FROM user_branches WHERE user_id = $1", user_id)
                     else:
                         await _validate_role_and_branches(pool, new_role or "user", payload.branch_codes)
-                        await _replace_user_branches(conn, user_id, payload.branch_codes)
+                        await svc.ganti_cabang_pengguna(conn, user_id, payload.branch_codes)
 
         return {"message": f"User '{target['username']}' berhasil diperbarui"}
     except HTTPException:
@@ -238,19 +200,14 @@ async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = 
     """Aktifkan/nonaktifkan user (lebih aman daripada hapus permanen)."""
     try:
         pool = await get_core_pool()
-        target = await pool.fetchrow("SELECT username, role, is_active FROM users WHERE id = $1", user_id)
+        target = await svc.ambil_pengguna(pool, user_id)
         if not target:
             raise HTTPException(status_code=404, detail="User tidak ditemukan")
 
-        if not payload.is_active and target["role"] == "admin" and target["is_active"]:
-            active_admins = await _count_active_admins(pool)
-            if active_admins <= 1:
-                raise HTTPException(status_code=400, detail="Tidak dapat menonaktifkan: ini satu-satunya admin aktif.")
+        if not payload.is_active:
+            await svc.pastikan_bukan_admin_terakhir(pool, user_id, "menonaktifkan")
 
-        await pool.execute(
-            "UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-            payload.is_active, user_id
-        )
+        await svc.set_status_pengguna(pool, user_id, payload.is_active)
         state = "diaktifkan" if payload.is_active else "dinonaktifkan"
         return {"message": f"User '{target['username']}' berhasil {state}"}
     except HTTPException:
@@ -273,17 +230,15 @@ async def delete_user(user_id: int, user: dict = Depends(require_admin_role)):
         if user_id == current_id:
             raise HTTPException(status_code=400, detail="Tidak dapat menghapus akun Anda sendiri.")
 
-        target = await pool.fetchrow("SELECT username, role, is_active FROM users WHERE id = $1", user_id)
+        target = await svc.ambil_pengguna(pool, user_id)
         if not target:
             raise HTTPException(status_code=404, detail="User tidak ditemukan")
 
-        if target["role"] == "admin" and target["is_active"] and await _count_active_admins(pool) <= 1:
-            raise HTTPException(status_code=400, detail="Tidak dapat menghapus: ini satu-satunya admin aktif.")
+        await svc.pastikan_bukan_admin_terakhir(pool, user_id, "menghapus")
 
         async with pool.acquire() as conn:
             async with conn.transaction():
-                await conn.execute("DELETE FROM user_branches WHERE user_id = $1", user_id)
-                await conn.execute("DELETE FROM users WHERE id = $1", user_id)
+                await svc.hapus_pengguna(conn, user_id)
         return {"message": f"User '{target['username']}' berhasil dihapus"}
     except HTTPException:
         raise

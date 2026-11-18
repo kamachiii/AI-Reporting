@@ -15,6 +15,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.core.database import get_core_pool
 from app.core.security import require_company_admin
 from app.services import kategori_akses as svc
+from app.services import pengguna_admin as psvc
 from app.services.chat_pipeline import tulis_audit
 from app.services.wilayah_admin import (
     pastikan_cabang_tertulis, pastikan_wilayah, sempitkan,
@@ -72,7 +73,7 @@ class GrantKategori(BaseModel):
 class PenggunaBuat(BaseModel):
     """Akun baru di dalam wilayah admin perusahaan/cabang."""
     username: str = Field(min_length=3, max_length=100)
-    password: str = Field(min_length=6, max_length=200)
+    password: str = Field(min_length=psvc.SANDI_MINIMAL, max_length=200)
     email: EmailStr | None = None
     company_code: str = Field(min_length=1, max_length=32)
     role: str = Field(default="user", min_length=2, max_length=64)
@@ -83,7 +84,8 @@ class PenggunaUbah(BaseModel):
     """Ubah akun. Field None berarti tidak diubah."""
     company_code: str = Field(min_length=1, max_length=32)
     email: EmailStr | None = None
-    password: str | None = Field(default=None, min_length=6, max_length=200)
+    password: str | None = Field(default=None, min_length=psvc.SANDI_MINIMAL,
+                                 max_length=200)
     role: str | None = Field(default=None, min_length=2, max_length=64)
     branch_codes: list[str] | None = None
 
@@ -316,21 +318,18 @@ async def buat_pengguna(payload: PenggunaBuat,
                 detail=("Akun baru harus ditempatkan di cabang yang Anda kelola: "
                         + ", ".join(wilayah)))
     await _role_boleh(pool, payload.company_code, payload.role)
+    psvc.periksa_sandi(payload.password, wajib=True)
 
-    from app.core.security import hash_password  # noqa: PLC0415
     from app.services.user_company_scope import (  # noqa: PLC0415
         replace_company_role_assignments,
     )
     async with pool.acquire() as conn:
         async with conn.transaction():
-            if await conn.fetchval("SELECT 1 FROM users WHERE username = $1",
-                                   payload.username):
-                raise HTTPException(status_code=400,
-                                    detail="Username sudah digunakan")
-            user_id = await conn.fetchval(
-                "INSERT INTO users (username, password_hash, email, role) "
-                "VALUES ($1, $2, $3, 'user') RETURNING id",
-                payload.username, hash_password(payload.password), payload.email)
+            # Akun di pintu perusahaan selalu bertipe `user`; role bisnisnya
+            # hidup di user_company_roles, bukan di users.role.
+            user_id = await psvc.sisipkan_pengguna(
+                conn, username=payload.username, password=payload.password,
+                email=payload.email, role="user", branch_codes=[])
             await replace_company_role_assignments(conn, pool, user_id, [{
                 "company_code": payload.company_code,
                 "role": payload.role,
@@ -367,25 +366,12 @@ async def ubah_pengguna(user_id: int, payload: PenggunaUbah,
                             + ", ".join(wilayah)))
     if payload.role is not None:
         await _role_boleh(pool, payload.company_code, payload.role)
+    psvc.periksa_sandi(payload.password, wajib=False)
 
-    from app.core.security import hash_password  # noqa: PLC0415
     async with pool.acquire() as conn:
         async with conn.transaction():
-            set_, args, n = [], [], 0
-            if payload.email is not None:
-                n += 1
-                set_.append(f"email = ${n}")
-                args.append(payload.email)
-            if payload.password:
-                n += 1
-                set_.append(f"password_hash = ${n}")
-                args.append(hash_password(payload.password))
-            if set_:
-                n += 1
-                args.append(user_id)
-                await conn.execute(
-                    f"UPDATE users SET {', '.join(set_)}, "
-                    f"updated_at = CURRENT_TIMESTAMP WHERE id = ${n}", *args)
+            await psvc.perbarui_pengguna(
+                conn, user_id, email=payload.email, password=payload.password)
             if payload.role is not None or cabang is not None:
                 await conn.execute(
                     "UPDATE user_company_roles SET "
@@ -422,9 +408,7 @@ async def status_pengguna(user_id: int, payload: PenggunaStatus,
                 status_code=400,
                 detail="Tidak dapat menonaktifkan: ini admin aktif terakhir "
                        "di perusahaan ini.")
-    await pool.execute(
-        "UPDATE users SET is_active = $2, updated_at = CURRENT_TIMESTAMP "
-        "WHERE id = $1", user_id, payload.is_active)
+    await psvc.set_status_pengguna(pool, user_id, payload.is_active)
     await _audit(pool, user,
                  "pengguna-aktif" if payload.is_active else "pengguna-nonaktif",
                  f"{payload.company_code}:{target['username']}")
