@@ -82,6 +82,16 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
   );
   const tampilTopik = useMemo(() => saringDatar(topikSemua, saringan), [topikSemua, saringan]);
   const tampilKolom = useMemo(() => saringDatar(kolomSemua, saringan), [kolomSemua, saringan]);
+  // Baris yang benar-benar cocok dengan kata kunci (tanpa leluhur yang hanya
+  // ikut tampil sebagai konteks). Inilah sasaran aksi massal: mencari "piutang"
+  // lalu memberi atau melepas seluruh hasilnya tanpa 110 klik.
+  const hasilCari = useMemo(() => {
+    const pola = cari.trim().toLowerCase();
+    if (!pola) return [];
+    return datarKategori.filter(
+      (node) => `${node.nama || ''} ${node.kode || ''}`.toLowerCase().includes(pola),
+    );
+  }, [cari, datarKategori]);
   const roleAktif = roles.find((item) => item.role === role) || null;
   const kotor = !samaSet(dipilih, awal) || !samaSet(ditolak, awalTolak);
 
@@ -324,6 +334,37 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
     if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
     return next;
   });
+
+  // Aksi massal atas hasil pencarian. Klik checkbox induk sudah memberi seluruh
+  // subtree-nya, tetapi tidak menolong saat yang dicari justru baris yang
+  // tersebar di banyak induk (mis. semua view "piutang" di 110 baris `view`):
+  // tanpa ini, memberi enam baris berarti enam klik dan mencari posisinya.
+  const idsSubtree = (node) => petaTurunan.get(node.id) || [node.id];
+
+  const pilihSemuaHasil = () => {
+    if (!hasilCari.length) return;
+    setDipilih((prev) => {
+      const next = new Set(prev);
+      for (const node of hasilCari) for (const id of idsSubtree(node)) next.add(id);
+      return next;
+    });
+  };
+
+  const kosongkanHasil = async () => {
+    if (!hasilCari.length) return;
+    const ya = await tanya({
+      judul: 'Kosongkan hasil pencarian?',
+      pesan: `${formatAngka(hasilCari.length)} kategori yang cocok akan dilepas beserta`
+        + ' turunannya. Perubahan baru berlaku setelah Anda menekan Simpan hak kategori.',
+      teksYa: 'Kosongkan',
+    });
+    if (!ya) return;
+    setDipilih((prev) => {
+      const next = new Set(prev);
+      for (const node of hasilCari) for (const id of idsSubtree(node)) next.delete(id);
+      return next;
+    });
+  };
 
   const mintaSimpan = () => {
     if (!company || !role || !kotor) return;
@@ -590,6 +631,26 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
               <span className="text-[11px] text-muted">
                 {formatAngka(tampilTopik.length + tampilKolom.length)} dari {formatAngka(topikSemua.length + kolomSemua.length)} baris
               </span>
+            )}
+            {hasilCari.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={pilihSemuaHasil}
+                  title={`Beri ${formatAngka(hasilCari.length)} kategori yang cocok beserta turunannya`}
+                  className="rounded-md border border-primary/40 bg-primary/5 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
+                >
+                  Pilih semua hasil
+                </button>
+                <button
+                  type="button"
+                  onClick={kosongkanHasil}
+                  title={`Lepas ${formatAngka(hasilCari.length)} kategori yang cocok beserta turunannya`}
+                  className="rounded-md border border-hairline px-2.5 py-1.5 text-xs text-muted hover:bg-surface-soft"
+                >
+                  Kosongkan hasil
+                </button>
+              </div>
             )}
           </div>
 
