@@ -11,6 +11,7 @@ import {
   kategoriEfektif, ratakanPohon, samaSet,
 } from '../../../utils/kategoriIzin';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
+import useTerakhir from '../../../hooks/useTerakhir';
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
@@ -41,6 +42,10 @@ export default function RolePerusahaanTab() {
   const [galat, setGalat] = useState('');
   const [galatGrant, setGalatGrant] = useState('');
   const [konfirmasi, setKonfirmasi] = useState(null);
+  // ModalFrame menahan elemennya selama animasi keluar, jadi isinya dirender
+  // sekali lagi SESUDAH `setKonfirmasi(null)`. Nilai terakhir ditahan di sini
+  // supaya panel memudar dengan isi yang utuh, bukan melempar karena null.
+  const tampil = useTerakhir(konfirmasi);
   const [lipat, setLipat] = useState(() => new Set());
   const [form, setForm] = useState({ role: '', label: '', description: '' });
 
@@ -505,18 +510,24 @@ export default function RolePerusahaanTab() {
         labelId="judul-simpan-hak"
         panelClassName="max-w-lg"
       >
+        {/* Isi modal dirender sebagai prop, jadi React mengevaluasinya LEBIH
+            DULU daripada ModalFrame sempat mengembalikan null. Tanpa penjaga
+            ini, `tampil.scope` melempar begitu state konfirmasi kosong dan
+            seluruh tab jatuh ke layar galat. `tampil` sendiri menahan nilai
+            terakhir supaya panel memudar dengan isi yang utuh. */}
+        {tampil && (
         <div className="w-full rounded-lg bg-white p-4 shadow-lg">
           <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
             <p className="mt-1 text-xs text-muted">
-              Role <span className="font-mono">{role}</span> · {company} · {konfirmasi.scope}.
+              Role <span className="font-mono">{role}</span> · {company} · {tampil.scope}.
               {' '}Menyimpan akan MENGGANTI seluruh hak pada cakupan ini.
             </p>
 
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
               {[
-                ['efektif awal', konfirmasi.efektifAwal, 'text-muted'],
-                ['efektif baru', konfirmasi.efektifBaru, 'text-ink'],
-                ['dikirim', konfirmasi.ids.length, 'text-muted'],
+                ['efektif awal', tampil.efektifAwal, 'text-muted'],
+                ['efektif baru', tampil.efektifBaru, 'text-ink'],
+                ['dikirim', tampil.ids.length, 'text-muted'],
               ].map(([label, nilai, warna]) => (
                 <div key={label} className="rounded-md border border-hairline px-2 py-2">
                   <p className={`text-sm font-semibold tabular-nums ${warna}`}>{formatAngka(nilai)}</p>
@@ -527,41 +538,41 @@ export default function RolePerusahaanTab() {
 
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <div className="rounded-md border border-success/30 bg-success/5 p-2">
-                <p className="text-[11px] font-semibold text-success">Ditambah ({konfirmasi.diff.tambah.length})</p>
+                <p className="text-[11px] font-semibold text-success">Ditambah ({tampil.diff.tambah.length})</p>
                 <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
-                  {konfirmasi.diff.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
-                  {konfirmasi.diff.tambah.length > 8 && <li className="text-muted">…dan {konfirmasi.diff.tambah.length - 8} lainnya</li>}
-                  {!konfirmasi.diff.tambah.length && <li className="text-muted">—</li>}
+                  {tampil.diff.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {tampil.diff.tambah.length > 8 && <li className="text-muted">…dan {tampil.diff.tambah.length - 8} lainnya</li>}
+                  {!tampil.diff.tambah.length && <li className="text-muted">—</li>}
                 </ul>
               </div>
               <div className="rounded-md border border-error/30 bg-error/5 p-2">
-                <p className="text-[11px] font-semibold text-error">Dicabut ({konfirmasi.diff.kurang.length})</p>
+                <p className="text-[11px] font-semibold text-error">Dicabut ({tampil.diff.kurang.length})</p>
                 <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
-                  {konfirmasi.diff.kurang.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
-                  {konfirmasi.diff.kurang.length > 8 && <li className="text-muted">…dan {konfirmasi.diff.kurang.length - 8} lainnya</li>}
-                  {!konfirmasi.diff.kurang.length && <li className="text-muted">—</li>}
+                  {tampil.diff.kurang.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {tampil.diff.kurang.length > 8 && <li className="text-muted">…dan {tampil.diff.kurang.length - 8} lainnya</li>}
+                  {!tampil.diff.kurang.length && <li className="text-muted">—</li>}
                 </ul>
               </div>
             </div>
 
-            {konfirmasi.tolakIds?.length > 0 && (
+            {tampil.tolakIds?.length > 0 && (
               <div className="mt-2 rounded-md border border-error/30 bg-error/5 p-2">
-                <p className="text-[11px] font-semibold text-error">Dicabut di cabang ini ({konfirmasi.tolakIds.length})</p>
+                <p className="text-[11px] font-semibold text-error">Dicabut di cabang ini ({tampil.tolakIds.length})</p>
                 <ul className="mt-1 space-y-0.5 text-[11px] text-ink">
-                  {konfirmasi.diffTolak.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
-                  {konfirmasi.diffTolak.tambah.length > 8 && <li className="text-muted">...dan {konfirmasi.diffTolak.tambah.length - 8} lainnya</li>}
+                  {tampil.diffTolak.tambah.slice(0, 8).map((item) => <li key={item.id}>{item.nama}</li>)}
+                  {tampil.diffTolak.tambah.length > 8 && <li className="text-muted">...dan {tampil.diffTolak.tambah.length - 8} lainnya</li>}
                 </ul>
                 <p className="mt-1 text-[11px] text-muted">Pencabutan menang atas hak perusahaan: kategori ini tertutup untuk cabang {branch}, cabang lain tidak berubah.</p>
               </div>
             )}
 
-            {konfirmasi.efektifBaru === 0 && (
+            {tampil.efektifBaru === 0 && (
               <p className="mt-2 flex items-start gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                 Semua kategori dicabut. Bila sumber sudah memakai mode kategori, role ini kehilangan seluruh akses data.
               </p>
             )}
-            {!branch && cabangKhusus.length > 0 && konfirmasi.diff.kurang.length > 0 && (
+            {!branch && cabangKhusus.length > 0 && tampil.diff.kurang.length > 0 && (
               <p className="mt-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning">
                 Pencabutan pada “semua cabang” tidak berlaku di {cabangKhusus.length} cabang yang punya hak khusus; cabang itu tetap mendapat tambahan haknya.
               </p>
@@ -574,6 +585,7 @@ export default function RolePerusahaanTab() {
               </button>
             </div>
         </div>
+      )}
       </ModalFrame>
       {dialog}
     </div>
