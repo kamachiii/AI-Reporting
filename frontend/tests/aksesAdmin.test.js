@@ -40,7 +40,7 @@ test('admin perusahaan tidak boleh membuka tab admin sistem', () => {
 
 test('admin perusahaan mendapat dashboard, pengguna, dan role perusahaan', () => {
   const tersedia = TAB_ADMIN.filter((tab) => bolehTab(adminPerusahaan, tab.akses)).map((t) => t.id);
-  assert.deepEqual(tersedia, ['dashboard', 'cabang-pengguna', 'perusahaan']);
+  assert.deepEqual(tersedia, ['dashboard', 'users', 'perusahaan']);
 });
 
 // Dua entri berlabel "Dashboard" pernah hidup berdampingan: satu untuk admin

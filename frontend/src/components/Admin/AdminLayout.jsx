@@ -6,15 +6,14 @@ import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
 import KnowledgeBaseTab from './KnowledgeBaseTab';
 import AIConfigTab from './AIConfigTab';
-import UsersTab from './UsersTab';
 import AuditLogTab from './AuditLogTab';
 import AdminDashboard from './AdminDashboard';
 import AIQuotasPage from './AIQuotasPage';
 import ErrorCenterTab from './ErrorCenterTab';
 import KategoriTab from './kategori/KategoriTab';
 import DelegasiTab from './kategori/DelegasiTab';
+import PenggunaTab from './PenggunaTab';
 import RolePerusahaanTab from './kategori/RolePerusahaanTab';
-import PenggunaWilayahTab from './wilayah/PenggunaWilayahTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockKbNavigation } from '../../utils/adminNavigationGuard';
@@ -29,15 +28,18 @@ const IKON = {
   dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
   ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
   delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert,
-  'cabang-pengguna': Users,
 };
 const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
+
+// Slug lama yang tab-nya sudah digabung ke tab lain. Dipakai supaya tautan dan
+// bookmark yang tersimpan tidak mendarat di Dashboard tanpa penjelasan.
+const SLUG_ALIAS = { 'pengguna-cabang': 'pengguna' };
 
 const NAV_GROUPS = [
   { label: 'Ringkasan', items: ['dashboard'] },
   { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
   { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
-  { label: 'Akses & kategori', items: ['users', 'cabang-pengguna', 'kategori', 'delegasi', 'perusahaan'] },
+  { label: 'Akses & kategori', items: ['users', 'kategori', 'delegasi', 'perusahaan'] },
   { label: 'Audit', items: ['audit', 'errors'] },
 ];
 
@@ -165,10 +167,13 @@ export default function AdminLayout({ user, onLogout }) {
     navigate(`/admin/${tab.path}`);
   },[navigate, tabsTersedia, params.tabSlug, tanya]);
 
-  // Slug tidak dikenal / tidak berhak -> alihkan ke tab pertama yang boleh
+  // Slug tidak dikenal / tidak berhak -> alihkan ke tab pertama yang boleh.
+  // Slug lama yang sudah digabung tetap hidup sebagai alias: "pengguna-cabang"
+  // dulunya tab terpisah, sekarang satu tab "Pengguna" untuk semua tingkat.
   useEffect(() => {
     if (!tabsTersedia.some(t => t.path === params.tabSlug)) {
-      const tujuan = tabsTersedia[0]?.path || 'dashboard';
+      const tujuan = SLUG_ALIAS[params.tabSlug]
+        || tabsTersedia[0]?.path || 'dashboard';
       navigate(`/admin/${tujuan}`, { replace: true });
     }
   }, [params.tabSlug, navigate, tabsTersedia]);
@@ -192,13 +197,12 @@ export default function AdminLayout({ user, onLogout }) {
       case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberKbEditorState} />;
       case 'ai': return <AIConfigTab />;
       case 'ai-quotas': return <AIQuotasPage />;
-      case 'users': return <UsersTab />;
+      case 'users': return <PenggunaTab user={user} />;
       case 'audit': return <AuditLogTab />;
       case 'errors': return <ErrorCenterTab />;
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab />;
-      case 'cabang-pengguna': return <PenggunaWilayahTab user={user} />;
       default: return <div>Tab tidak dikenal</div>;
     }
   };
