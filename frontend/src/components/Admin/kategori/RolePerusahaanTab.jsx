@@ -427,9 +427,17 @@ export default function RolePerusahaanTab() {
           {perusahaan.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
         </select>
         <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
-        <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} disabled={sibuk} className="ml-auto inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
-          <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
-        </button>
+        {/* Aksi halaman dikumpulkan di kanan header ini: Segarkan dan Buat role.
+            Sebelumnya "Buat role lokal" menempel di bawah daftar role, jauh dari
+            aksi lain, dan terlihat sebagai bagian dari daftar. */}
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={() => setBuatTerbuka(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white">
+            <Plus size={13} /> Buat role
+          </button>
+          <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
+            <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
+          </button>
+        </div>
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
@@ -470,11 +478,6 @@ export default function RolePerusahaanTab() {
             })}
             {roles.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">Belum ada role.</li>}
           </ul>
-          <div className="border-t border-hairline p-4">
-            <button type="button" onClick={() => setBuatTerbuka(true)} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white">
-              <Plus size={13} /> Buat role lokal
-            </button>
-          </div>
         </section>
 
         <section className="rounded-lg border border-hairline">
