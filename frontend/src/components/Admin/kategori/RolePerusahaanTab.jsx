@@ -102,13 +102,25 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
   // aksi utama tidak terlihat tanpa menggulir halaman. Sekarang kartunya
   // kolom flex: daftar yang menggulir, footer menetap di dasar kartu.
   const kartuRef = useRef(null);
-  const [batasKartu, setBatasKartu] = useState(null);
+  const daftarRef = useRef(null);
+  const [batasKartu, setBatasKartu] = useState(
+    () => Math.max(420, (typeof window === 'undefined' ? 900 : window.innerHeight) - 420));
   useEffect(() => {
     const hitung = () => {
       const el = kartuRef.current;
       if (!el) return;
       const atas = el.getBoundingClientRect().top + window.scrollY;
-      setBatasKartu(Math.max(380, Math.round(tinggiLayar - atas - 24)));
+      const ruang = Math.round(tinggiLayar - atas - 24);
+      // Tinggi bagian tetap kartu (judul, keterangan, saringan, footer) diukur,
+      // bukan ditebak. Kalau ruang layar lebih kecil daripada kebutuhan itu,
+      // daftar dulu yang dikorbankan sampai tingginya 0 dan kategorinya hilang
+      // sama sekali (terjadi pada jendela 1209x645: daftar tinggal 16 px).
+      // Karena itu batas kartu tidak boleh lebih pendek dari bagian tetap + 240.
+      const daftar = daftarRef.current;
+      const tetap = daftar
+        ? Math.round(el.getBoundingClientRect().height - daftar.getBoundingClientRect().height)
+        : 0;
+      setBatasKartu(Math.max(380, ruang, tetap + 240));
     };
     hitung();
     window.addEventListener('resize', hitung);
@@ -116,7 +128,7 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
     // `memuat` ikut jadi dependensi: saat komponen pertama kali dirender ia
     // masih menampilkan keadaan "memuat", jadi kartunya belum ada di DOM dan
     // pengukuran pertama tidak mengenai apa pun.
-  }, [tinggiLayar, memuat, perusahaan.length]);
+  }, [tinggiLayar, memuat, memuatGrant, perusahaan.length, branch]);
 
   // Lapor ke penjaga navigasi panel. Penjaga di dalam layar ini hanya menahan
   // ganti role/cakupan; klik menu samping melepas komponennya tanpa bertanya.
@@ -688,6 +700,7 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
           )}
 
           <div
+            ref={daftarRef}
             className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
           >
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
