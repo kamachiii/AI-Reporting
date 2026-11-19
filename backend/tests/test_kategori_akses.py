@@ -548,6 +548,17 @@ async def test_izin_efektif_sumber_mode_kategori_tanpa_grant_fail_closed():
 
 
 @pytest.mark.anyio
+async def test_izin_efektif_sumber_mode_kategori_role_dasar_tetap_lolos():
+    """Role 'user'/'admin' tidak dibatasi di mode lama; mode kategori tidak
+    boleh mengubahnya menjadi terkunci saat sumber belum punya grant."""
+    pool = PoolPeta(fetchval_map=[("FROM sumber_kategori_aktif", "kategori")])
+    hasil = await izin_efektif_sumber(
+        pool, role="user", db_connection_id=9, branch_code="LCL_CH_02",
+        izin_lama=None, nama_tabel_skema={"t1"})
+    assert hasil is None
+
+
+@pytest.mark.anyio
 async def test_izin_efektif_sumber_mode_kategori_menggabung_deny_lama():
     pool = PoolPeta(
         fetchval_map=[

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
 from app.services.chat_pipeline import tulis_audit
+from app.services.kategori_pohon import mode_sumber
 
 
 logger = logging.getLogger(__name__)
@@ -175,13 +176,17 @@ async def list_role_sources(user: dict = Depends(require_admin_role)):
     """List active data sources with the saved schema catalog, never credentials."""
     pool = await get_core_pool()
     rows = await pool.fetch(
-        "SELECT id FROM db_connections WHERE is_active = TRUE ORDER BY name")
+        "SELECT dc.id, COALESCE(ska.mode, 'lama') AS mode "
+        "FROM db_connections dc LEFT JOIN sumber_kategori_aktif ska "
+        "ON ska.db_connection_id = dc.id "
+        "WHERE dc.is_active = TRUE ORDER BY dc.name")
     items = []
     for row in rows:
         source = await _source_catalog(pool, row["id"])
         if source:
             items.append({key: value for key, value in source.items()
-                          if key != "tables"} | {"table_count": len(source["tables"])})
+                          if key != "tables"} | {"table_count": len(source["tables"]),
+                                                 "mode": row["mode"]})
     return {"items": items}
 
 
@@ -195,9 +200,12 @@ async def list_role_source_mappings(role: str,
         raise HTTPException(status_code=404, detail="Role tidak ditemukan.")
     rows = await pool.fetch(
         "SELECT dc.id, dc.name, dc.db_name, "
-        "(rp.db_connection_id IS NOT NULL) AS is_mapped "
-        "FROM db_connections dc LEFT JOIN role_source_permissions rp "
+        "(rp.db_connection_id IS NOT NULL) AS is_mapped, "
+        "COALESCE(ska.mode, 'lama') AS mode "
+        "FROM db_connections dc "
+        "LEFT JOIN role_source_permissions rp "
         "ON rp.db_connection_id = dc.id AND rp.role = $1 "
+        "LEFT JOIN sumber_kategori_aktif ska ON ska.db_connection_id = dc.id "
         "WHERE dc.is_active = TRUE ORDER BY dc.name", role)
     return {"items": [dict(row) for row in rows]}
 
@@ -217,6 +225,7 @@ async def get_role_source(role: str, db_connection_id: int,
         role, db_connection_id)
     return {
         "role": role, "source": source,
+        "mode": await mode_sumber(pool, db_connection_id),
         "permission_mode": mapping["permission_mode"] if mapping else "unrestricted",
         "allowed_tables": list(mapping["allowed_tables"] or []) if mapping else [],
         "denied_tables": list(mapping["denied_tables"] or []) if mapping else [],
@@ -230,36 +239,53 @@ async def get_role_source(role: str, db_connection_id: int,
 async def update_role_source(role: str, db_connection_id: int,
                              payload: RoleSourceUpdate,
                              user: dict = Depends(require_admin_role)):
-    if payload.permission_mode not in {"unrestricted", "allow", "deny"}:
-        raise HTTPException(status_code=400, detail="Mode izin tidak valid.")
-    if payload.permission_mode == "allow" and not payload.allowed_tables:
-        raise HTTPException(status_code=400, detail="Mode allow memerlukan minimal satu tabel.")
     pool = await get_core_pool()
+    mode = await mode_sumber(pool, db_connection_id)
+    if mode != "kategori":
+        if payload.permission_mode not in {"unrestricted", "allow", "deny"}:
+            raise HTTPException(status_code=400, detail="Mode izin tidak valid.")
+        if payload.permission_mode == "allow" and not payload.allowed_tables:
+            raise HTTPException(status_code=400, detail="Mode allow memerlukan minimal satu tabel.")
     catalog_source = await _source_catalog(pool, db_connection_id)
     if not catalog_source or not catalog_source["schema_available"]:
         raise HTTPException(status_code=409, detail="Snapshot skema sumber belum tersedia; izin belum disimpan.")
     catalog = {table["name"]: set(table["columns"])
                for table in catalog_source["tables"]}
-    allowed = list(dict.fromkeys(table.strip() for table in payload.allowed_tables))
-    denied_tables = list(dict.fromkeys(table.strip() for table in payload.denied_tables))
-    unknown_tables = [table for table in allowed + denied_tables if table not in catalog]
-    if unknown_tables:
-        raise HTTPException(status_code=400,
-                            detail="Tabel tidak ditemukan pada skema database terpilih.")
     denied = list(dict.fromkeys(column.strip() for column in payload.denied_columns))
-    if payload.permission_mode == "unrestricted" and denied_tables:
-        raise HTTPException(status_code=400,
-                            detail="Mode semua tabel tidak menerima daftar tabel dilarang; pilih mode deny.")
-    if payload.permission_mode == "allow" and denied_tables:
-        raise HTTPException(status_code=400,
-                            detail="Daftar tabel dilarang hanya berlaku pada mode deny.")
-    if payload.permission_mode == "deny" and allowed:
-        raise HTTPException(status_code=400,
-                            detail="Daftar tabel diizinkan hanya berlaku pada mode allow.")
-    for table in allowed + denied_tables:
-        if table not in catalog:
+    if mode == "kategori":
+        # Tabel untuk sumber ini diatur lewat kategori (Role Perusahaan).
+        # Yang masih disimpan di sini hanya kolom yang selalu ditutup; nilai
+        # tabel lama dipertahankan apa adanya supaya tidak ada perubahan izin
+        # yang tidak diminta.
+        lama = await pool.fetchrow(
+            "SELECT permission_mode, allowed_tables, denied_tables "
+            "FROM role_source_permissions WHERE role = $1 AND db_connection_id = $2",
+            role, db_connection_id)
+        permission_mode = lama["permission_mode"] if lama else "unrestricted"
+        allowed = list(lama["allowed_tables"] or []) if lama else []
+        denied_tables = list(lama["denied_tables"] or []) if lama else []
+    else:
+        allowed = list(dict.fromkeys(table.strip() for table in payload.allowed_tables))
+        denied_tables = list(dict.fromkeys(table.strip() for table in payload.denied_tables))
+        unknown_tables = [table for table in allowed + denied_tables if table not in catalog]
+        if unknown_tables:
             raise HTTPException(status_code=400,
                                 detail="Tabel tidak ditemukan pada skema database terpilih.")
+        if payload.permission_mode == "unrestricted" and denied_tables:
+            raise HTTPException(status_code=400,
+                                detail="Mode semua tabel tidak menerima daftar tabel dilarang; pilih mode deny.")
+        if payload.permission_mode == "allow" and denied_tables:
+            raise HTTPException(status_code=400,
+                                detail="Daftar tabel dilarang hanya berlaku pada mode deny.")
+        if payload.permission_mode == "deny" and allowed:
+            raise HTTPException(status_code=400,
+                                detail="Daftar tabel diizinkan hanya berlaku pada mode allow.")
+        permission_mode = payload.permission_mode
+    if mode != "kategori":
+        for table in allowed + denied_tables:
+            if table not in catalog:
+                raise HTTPException(status_code=400,
+                                    detail="Tabel tidak ditemukan pada skema database terpilih.")
     for column in denied:
         if column.endswith("_*") and column.count("*") == 1:
             prefix = column[:-1]
@@ -286,11 +312,11 @@ async def update_role_source(role: str, db_connection_id: int,
         "DO UPDATE SET permission_mode = EXCLUDED.permission_mode, "
         "allowed_tables = EXCLUDED.allowed_tables, denied_tables = EXCLUDED.denied_tables, "
         "denied_columns = EXCLUDED.denied_columns, updated_at = CURRENT_TIMESTAMP",
-        role, db_connection_id, payload.permission_mode, allowed,
+        role, db_connection_id, permission_mode, allowed,
         denied_tables, denied)
     await _audit(pool, user, "role-source-update", f"{role}:{db_connection_id}", "success")
-    return {"role": role, "db_connection_id": db_connection_id,
-            "permission_mode": payload.permission_mode,
+    return {"role": role, "db_connection_id": db_connection_id, "mode": mode,
+            "permission_mode": permission_mode,
             "allowed_tables": allowed, "denied_tables": denied_tables,
             "denied_columns": denied}
 

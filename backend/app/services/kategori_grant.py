@@ -204,6 +204,11 @@ async def izin_efektif_sumber(pool, *, role: str, db_connection_id: int | None,
         return izin_lama
     if await mode_sumber(pool, db_connection_id) != "kategori":
         return izin_lama
+    # Role dasar yang sejak awal tidak dibatasi (admin, user) tetap tanpa batas
+    # tabel di mode kategori. Tanpa ini, mengaktifkan mode kategori mengunci
+    # mereka dari sumber yang tidak punya baris role_kategori sama sekali.
+    if izin_lama is None and role in ("admin", "user"):
+        return None
     perusahaan = await perusahaan_dari_cabang(pool, branch_code)
     izin_kat = await ambil_izin_kategori(
         pool, role=role, db_connection_id=db_connection_id,

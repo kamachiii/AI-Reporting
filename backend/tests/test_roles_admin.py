@@ -210,3 +210,57 @@ def test_update_role_validasi_400(client_admin):
     })
     assert deny_response.status_code == 200
     assert deny_response.json()["denied_tables"] == ["untt_penjualan"]
+
+
+@pytest.mark.anyio
+async def test_sumber_mode_kategori_hanya_menyimpan_kolom_terlarang(monkeypatch):
+    """Untuk sumber mode kategori, aturan tabel tidak boleh berubah dari sini.
+
+    Nilai permission_mode/allowed_tables/denied_tables yang tersimpan
+    dipertahankan; payload tabel dari UI diabaikan supaya tidak ada dua
+    sumber kebenaran untuk akses tabel.
+    """
+    class SourcePool:
+        def __init__(self):
+            self.writes = []
+
+        async def fetchval(self, query, *args):
+            if "sumber_kategori_aktif" in query:
+                return "kategori"
+            if "schema_config_json" in query:
+                return {"tables": {"sales_header": {"columns": [
+                    {"name": "id"}, {"name": "cost"}]}}}
+            if "role_registry" in query or "FROM db_connections" in query:
+                return 1
+            return None
+
+        async def fetchrow(self, query, *args):
+            if "FROM db_connections" in query:
+                return {"id": 8, "name": "Dealer Demo", "db_name": "dealer_demo"}
+            if "FROM role_source_permissions" in query:
+                return {"permission_mode": "allow",
+                        "allowed_tables": ["sales_header"], "denied_tables": []}
+            return None
+
+        async def execute(self, query, *args):
+            self.writes.append((query, args))
+            return "INSERT 1"
+
+    pool = SourcePool()
+
+    async def _pool():
+        return pool
+
+    monkeypatch.setattr(roles_router, "get_core_pool", _pool)
+    result = await roles_router.update_role_source(
+        "branch_analyst", 8,
+        roles_router.RoleSourceUpdate(
+            permission_mode="deny",
+            allowed_tables=[], denied_tables=["tabel_lain"],
+            denied_columns=["sales_header.cost"]),
+        {"user_id": 7},
+    )
+    tulis = next(w for w in pool.writes if "role_source_permissions" in w[0])
+    assert tulis[1][2:] == ("allow", ["sales_header"], [], ["sales_header.cost"])
+    assert result["mode"] == "kategori"
+    assert result["allowed_tables"] == ["sales_header"]
