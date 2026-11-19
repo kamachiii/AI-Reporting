@@ -43,7 +43,7 @@ test('router generik memakai id model untuk menebak vendor', () => {
 
 test('vendor tak dikenal atau kosong tidak memaksakan logo', () => {
   assert.equal(cariLogo('Custom', 'my-model-1'), null);
-  assert.equal(cariLogo('9router', 'model-lokal'), null);
+  assert.equal(cariLogo('router-lokal', 'model-lokal'), null);
   assert.equal(cariLogo(), null);
   assert.equal(cariLogo('', '   '), null);
 });

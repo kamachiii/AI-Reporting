@@ -53,7 +53,7 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
               />
             </div>
 
-            <button onClick={onClose} aria-label="Tutup" className="text-muted hover:text-ink transition-colors min-w-[30px] flex justify-end">
+            <button type="button" onClick={onClose} aria-label="Tutup" className="text-muted hover:text-ink transition-colors min-w-[30px] flex justify-end">
               <X size={24} />
             </button>
           </div>
@@ -92,13 +92,14 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
                 filteredModels.map((model) => (
                   <button
                     key={model.id}
+                    type="button"
                     onClick={() => handleSelect(model.id)}
                     className="w-full min-w-0 max-w-full h-[120px] overflow-hidden bg-white rounded-xl border border-hairline p-4 flex flex-col items-center justify-center text-center hover:shadow-md hover:border-primary transition-all cursor-pointer"
                   >
                     {/* Logo vendor dari SVG yang dibundel; vendor tak dikenal
-                        atau gambar gagal dimuat jatuh ke dua huruf awal provider. */}
+                        atau gambar gagal dimuat jatuh ke ikon AI umum. */}
                     <div className="w-12 h-12 mb-3 rounded-full bg-surface-soft flex items-center justify-center text-muted overflow-hidden flex-shrink-0">
-                      <LogoAi provider={model.provider} model={model.id} nama={model.provider} size={28} />
+                      <LogoAi provider={model.provider} model={model.id} size={28} />
                     </div>
                     <p className="text-sm font-medium text-ink break-words text-balance leading-snug w-full">
                       {model.label}

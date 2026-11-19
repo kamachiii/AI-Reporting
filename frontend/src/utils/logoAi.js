@@ -5,9 +5,9 @@
 // tidak mengimpor aset apa pun supaya aturan pencocokan bisa diuji tanpa Vite;
 // komponen `LogoAi` yang memasangkan slug ke berkasnya.
 //
-// Pencocokan memakai label provider DAN id model: router seperti "9router" atau
-// "bynara" tidak punya logo, tetapi modelnya ("deepseek-v4.1-flash",
-// "claude-sonnet", "gpt-4o") menunjukkan vendornya.
+// Pencocokan memakai label provider DAN id model: router seperti "bynara"
+// tidak punya logo, tetapi modelnya ("deepseek-v4.1-flash", "claude-sonnet",
+// "gpt-4o") menunjukkan vendornya.
 
 export const LABEL_LOGO = {
   openai: 'OpenAI',

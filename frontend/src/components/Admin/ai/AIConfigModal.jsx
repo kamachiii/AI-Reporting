@@ -147,7 +147,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       panelClassName="max-w-lg"
     >
       <div className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
-        <button onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
+        <button type="button" onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
           <X size={20} />
         </button>
         <h3 id="ai-config-judul" className="font-serif text-lg text-ink mb-4">
