@@ -12,6 +12,37 @@ import { useEffect, useRef, useState } from 'react';
 // setState sinkron di dalam effect memicu render berantai.
 const DURASI = 180;
 
+// Kunci gulir halaman selama ada modal terbuka.
+//
+// Tanpa ini roda tetikus di atas latar modal tetap menggulir halaman di
+// belakangnya, sehingga isi modal bergeser dari konteksnya. Dihitung, bukan
+// boolean: pemilih data bisa dibuka di atas modal lain, dan menutup yang atas
+// tidak boleh membuka kunci selagi yang bawah masih terbuka.
+let kunciTerbuka = 0;
+let gayaSemula = null;
+
+function kunciGulir() {
+  if (kunciTerbuka === 0) {
+    const gaya = document.body.style;
+    gayaSemula = { overflow: gaya.overflow, paddingRight: gaya.paddingRight };
+    // Lebar bilah gulir dikompensasi supaya halaman tidak melompat saat
+    // gulirnya hilang.
+    const lebarBilah = window.innerWidth - document.documentElement.clientWidth;
+    gaya.overflow = 'hidden';
+    if (lebarBilah > 0) gaya.paddingRight = `${lebarBilah}px`;
+  }
+  kunciTerbuka += 1;
+}
+
+function lepasGulir() {
+  kunciTerbuka = Math.max(0, kunciTerbuka - 1);
+  if (kunciTerbuka === 0 && gayaSemula) {
+    document.body.style.overflow = gayaSemula.overflow;
+    document.body.style.paddingRight = gayaSemula.paddingRight;
+    gayaSemula = null;
+  }
+}
+
 export default function ModalFrame({
   open,
   onClose,
@@ -45,6 +76,12 @@ export default function ModalFrame({
     frames.current = [requestAnimationFrame(() => setAktif(false))];
     timer.current = window.setTimeout(() => setTampil(false), DURASI);
     return batal;
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    kunciGulir();
+    return lepasGulir;
   }, [open]);
 
   useEffect(() => () => {
