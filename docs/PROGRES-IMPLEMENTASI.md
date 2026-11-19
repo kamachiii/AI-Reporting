@@ -8329,3 +8329,30 @@ Bukti: test_glosarium_perusahaan.py 5 lulus; potongan tes kb/knowledge 173
 lulus; potongan tes ranking/context 251 lulus; 313 tes frontend lulus; eslint 0
 masalah; alur layar diuji di aplikasi berjalan (simpan, muat ulang, hapus,
 penjaga navigasi).
+
+## 3dz+. Kolom sensitif menyatu ke kategori tabelnya (2026-11-19)
+
+Pemisahan pada 3dz membuat 12 kategori `kol*` berisi 3.497 objek kolom yang harus
+diberikan terpisah dari kategori tabelnya. Satu baris hak bahkan menyasar
+kategori kolom saja, sehingga tidak membuka data apa pun. Atas keputusan
+pemilik, kolom kini ikut kategori tabelnya: mencentang kategori berarti membuka
+tabel beserta kolomnya.
+
+`backend/scripts/satukan_kolom_sensitif.py --terapkan` memindahkan 3.497 objek
+kolom ke 34 kategori tabel. Pemetaannya tunggal karena setiap tabel hanya
+berada di satu kategori topik; 0 kolom tanpa tujuan. Skrip juga menghapus 12
+kategori `kol*` dan 1 baris hak yang menyasar kategori kolom. Hak akses tabel
+tidak berubah: sidik izin 42 kombinasi role×perusahaan×sumber identik sebelum
+dan sesudah. Kolom tertutup kini hanya milik tabel yang memang tidak diberikan;
+pada role yang diperiksa (accounting_manager) tidak ada satu pun kolom tertutup
+di tabel yang diizinkan. Rollback lewat `--kembalikan`, memakai cadangan
+`kategori_objek_bak_038`, `kategori_bak_038`, dan `role_kategori_bak_038`.
+
+UI: satu pohon tanpa baris "Kolom sensitif" terpisah; penjelas dipangkas jadi
+satu baris dengan tombol "?" berisi aturan lengkap (induk mencakup turunan,
+kolom ikut tabel, cabang menimpa semua-cabang). `lapisan_kategori` dan
+`hitungEfektifPerLapisan` dihapus karena tidak ada lagi dua lapisan.
+
+Bukti: 311 tes frontend lulus; 50 tes backend (kategori akses + admin dua
+tingkat) lulus; 9 tes katalog view/glosarium lulus; layar diperiksa pada
+1440×900 dan 1209×806 (popover di dalam layar, tombol Simpan di y=704 dari 806).
