@@ -33,6 +33,16 @@ class RoleUpdate(BaseModel):
     allowed_branches_mode: str = "own"
 
 
+class RoleCakupanUpdate(BaseModel):
+    """Setelan role yang berlaku lintas perusahaan.
+
+    Akses tabel tidak ada di sini: itu milik kategori di Role Perusahaan.
+    """
+
+    allowed_branches_mode: str = "own"
+    denied_columns: list[str] = Field(default_factory=list)
+
+
 class RoleCreate(BaseModel):
     role: str = Field(min_length=2, max_length=30, pattern=r"^[a-z][a-z0-9_]*$")
     label: str = Field(min_length=2, max_length=80)
@@ -381,3 +391,59 @@ async def update_role(role: str, payload: RoleUpdate,
         logger.error("Error updating role %s: %s", role, e)
         raise HTTPException(status_code=500, detail="Internal server error")
     return _baris(row)
+
+def _validasi_kolom_terlarang(denied: list[str]) -> list[str]:
+    bersih = [kolom.strip() for kolom in denied if kolom.strip()]
+    for kolom in bersih:
+        if kolom.endswith("_*") and kolom.count("*") == 1:
+            if not _NAMA_TABEL_RE.match(kolom[:-1]):
+                raise HTTPException(status_code=400,
+                                    detail=f"Pola prefix tidak valid: '{kolom}'.")
+        elif not _NAMA_KOLOM_RE.match(kolom):
+            raise HTTPException(status_code=400,
+                                detail=f"Kolom tidak valid: '{kolom}' "
+                                       f"(format 'tabel.kolom' atau 'prefix_*').")
+    return bersih
+
+
+@router.get("/{role}/cakupan")
+async def get_role_cakupan(role: str,
+                           user: dict = Depends(require_admin_role)):
+    """Cakupan cabang dan kolom yang selalu ditutup untuk satu role."""
+    pool = await get_core_pool()
+    row = await pool.fetchrow(
+        "SELECT role, denied_columns, allowed_branches_mode, updated_at "
+        "FROM role_permissions WHERE role = $1", role)
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Role '{role}' tidak ditemukan.")
+    return {"role": row["role"],
+            "denied_columns": list(row["denied_columns"] or []),
+            "allowed_branches_mode": row["allowed_branches_mode"] or "own",
+            "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None}
+
+
+@router.put("/{role}/cakupan")
+async def update_role_cakupan(role: str, payload: RoleCakupanUpdate,
+                              user: dict = Depends(require_admin_role)):
+    """Ubah cakupan cabang dan kolom terlarang tanpa menyentuh akses tabel."""
+    if payload.allowed_branches_mode not in ("own", "all"):
+        raise HTTPException(status_code=400,
+                            detail="allowed_branches_mode harus 'own'/'all'.")
+    denied = _validasi_kolom_terlarang(payload.denied_columns)
+    pool = await get_core_pool()
+    hasil = await pool.execute(
+        "UPDATE role_permissions SET denied_columns = $1, "
+        "allowed_branches_mode = $2, updated_at = CURRENT_TIMESTAMP "
+        "WHERE role = $3", denied, payload.allowed_branches_mode, role)
+    if hasil.endswith(" 0"):
+        await _audit(pool, user, "role-cakupan-update", role, "error",
+                     "Role tidak ditemukan")
+        raise HTTPException(status_code=404, detail=f"Role '{role}' tidak ditemukan.")
+    await _audit(pool, user, "role-cakupan-update", role, "success")
+    row = await pool.fetchrow(
+        "SELECT role, denied_columns, allowed_branches_mode, updated_at "
+        "FROM role_permissions WHERE role = $1", role)
+    return {"role": row["role"],
+            "denied_columns": list(row["denied_columns"] or []),
+            "allowed_branches_mode": row["allowed_branches_mode"],
+            "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None}

@@ -38,6 +38,13 @@ class FakeRolePool:
         return 0
 
     async def execute(self, query, *args):
+        if query.strip().startswith("UPDATE role_permissions SET denied_columns"):
+            r = self.rows.get(args[2])
+            if r:
+                r["denied_columns"] = args[0]
+                r["allowed_branches_mode"] = args[1]
+                return "UPDATE 1"
+            return "UPDATE 0"
         if query.strip().startswith("UPDATE role_permissions"):
             r = self.rows.get(args[5])
             if r:
@@ -264,3 +271,41 @@ async def test_sumber_mode_kategori_hanya_menyimpan_kolom_terlarang(monkeypatch)
     assert tulis[1][2:] == ("allow", ["sales_header"], [], ["sales_header.cost"])
     assert result["mode"] == "kategori"
     assert result["allowed_tables"] == ["sales_header"]
+
+def test_cakupan_role_baca_dan_simpan(client_admin):
+    client, pool = client_admin
+    awal = client.get("/admin/roles/sales_manager/cakupan")
+    assert awal.status_code == 200
+    assert awal.json()["denied_columns"] == ["untt_penjualan.hjpokok"]
+    assert awal.json()["allowed_branches_mode"] == "own"
+
+    resp = client.put("/admin/roles/sales_manager/cakupan", json={
+        "allowed_branches_mode": "all",
+        "denied_columns": ["untt_penjualan.hjpokok", "pelanggan.telepon"],
+    })
+    assert resp.status_code == 200
+    assert resp.json()["allowed_branches_mode"] == "all"
+    assert resp.json()["denied_columns"] == ["untt_penjualan.hjpokok", "pelanggan.telepon"]
+    assert pool.rows["sales_manager"]["allowed_branches_mode"] == "all"
+    assert pool.audits == 1
+
+
+def test_cakupan_role_tolak_mode_dan_kolom_tidak_valid(client_admin):
+    client, _ = client_admin
+    assert client.put("/admin/roles/sales_manager/cakupan", json={
+        "allowed_branches_mode": "semua", "denied_columns": [],
+    }).status_code == 400
+    assert client.put("/admin/roles/sales_manager/cakupan", json={
+        "allowed_branches_mode": "own", "denied_columns": ["bukan format"],
+    }).status_code == 400
+    assert client.put("/admin/roles/sales_manager/cakupan", json={
+        "allowed_branches_mode": "own", "denied_columns": ["a.b.c"],
+    }).status_code == 400
+
+
+def test_cakupan_role_tidak_dikenal_404(client_admin):
+    client, _ = client_admin
+    assert client.get("/admin/roles/superhero/cakupan").status_code == 404
+    assert client.put("/admin/roles/superhero/cakupan", json={
+        "allowed_branches_mode": "own", "denied_columns": [],
+    }).status_code == 404
