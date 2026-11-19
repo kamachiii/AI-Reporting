@@ -4,7 +4,6 @@ import {
   CheckCircle2, ChevronDown, ChevronUp, Clock, Copy
 } from 'lucide-react';
 import { ROLE_METADATA } from './roleConstants';
-import TableChipInput from './TableChipInput';
 import ColumnChipInput from './ColumnChipInput';
 
 export default function RoleCard({
@@ -83,15 +82,12 @@ export default function RoleCard({
     }
   };
 
-  // Salin izin dari role lain
+  // Salin cakupan cabang dan kolom dari role lain
   const handleCopyFromRole = (sourceRoleKey) => {
     if (!sourceRoleKey) return;
     const sourceRole = allRoles.find((r) => r.role === sourceRoleKey);
     if (!sourceRole) return;
 
-    onDraftChange(roleData.role, 'permission_mode', sourceRole.permission_mode || 'allow');
-    onDraftChange(roleData.role, 'allowed_tables', [...(sourceRole.allowed_tables || [])]);
-    onDraftChange(roleData.role, 'denied_tables', [...(sourceRole.denied_tables || [])]);
     onDraftChange(roleData.role, 'denied_columns', [...(sourceRole.denied_columns || [])]);
     onDraftChange(roleData.role, 'allowed_branches_mode', sourceRole.allowed_branches_mode || 'own');
   };
@@ -146,12 +142,8 @@ export default function RoleCard({
         <div className="flex items-center gap-3 shrink-0 self-end xl:self-auto">
           {/* Quick Summary Chips when collapsed or at-a-glance */}
           <div className="hidden xl:flex items-center gap-2 text-xs">
-            <span className="px-2.5 py-0.5 rounded-md bg-surface-soft border border-hairline font-mono tabular-nums text-muted">
-              {(currentDraft.permission_mode || 'allow') === 'unrestricted'
-                ? 'Semua tabel'
-                : (currentDraft.permission_mode === 'deny'
-                  ? `${currentDraft.denied_tables.length} tabel dilarang`
-                  : `${currentDraft.allowed_tables.length} tabel`)}
+            <span className="px-2.5 py-0.5 rounded-md bg-surface-soft border border-hairline text-muted">
+              Akses kategori
             </span>
             {currentDraft.denied_columns.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-md bg-surface-card border border-hairline font-mono tabular-nums text-body-strong">
@@ -208,7 +200,7 @@ export default function RoleCard({
                     const otherMeta = ROLE_METADATA[other.role];
                     return (
                       <option key={other.role} value={other.role}>
-                        {otherMeta?.title || other.role} ({other.allowed_tables?.length || 0} tabel)
+                        {otherMeta?.title || other.role}
                       </option>
                     );
                   })}
@@ -311,32 +303,12 @@ export default function RoleCard({
             </div>
           </div>
 
-          <fieldset className="pt-2 border-t border-hairline/60">
-            <legend className="mb-2 text-xs font-medium text-ink">Batas akses tabel</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {[
-                ['unrestricted', 'Semua tabel'],
-                ['allow', 'Hanya tabel terpilih'],
-                ['deny', 'Semua kecuali pilihan'],
-              ].map(([value, label]) => (
-                <label key={value} className="flex min-h-11 items-center gap-2 rounded-md border border-hairline px-3 text-xs text-body">
-                  <input type="radio" name={`role-mode-${roleData.role}`} checked={(currentDraft.permission_mode || 'allow') === value}
-                    onChange={() => onDraftChange(roleData.role, 'permission_mode', value)} className="accent-primary" />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {(currentDraft.permission_mode || 'allow') !== 'unrestricted' && (
-            <div className="pt-2 border-t border-hairline/60">
-              <TableChipInput
-                label={currentDraft.permission_mode === 'deny' ? 'Tabel Dilarang' : 'Tabel Diizinkan'}
-                tables={currentDraft.permission_mode === 'deny' ? currentDraft.denied_tables : currentDraft.allowed_tables}
-                onChange={(newTables) => onDraftChange(roleData.role,
-                  currentDraft.permission_mode === 'deny' ? 'denied_tables' : 'allowed_tables', newTables)}
-              />
-            </div>
-          )}
+          <div className="pt-2 border-t border-hairline/60">
+            <p className="text-xs text-muted text-pretty">
+              Akses tabel diatur lewat kategori di tab Role Perusahaan. Daftar tabel per
+              role sudah tidak dipakai, jadi tidak bisa diubah dari sini.
+            </p>
+          </div>
 
           {/* 3. Denied Columns with Presets */}
           <div className="pt-2 border-t border-hairline/60">

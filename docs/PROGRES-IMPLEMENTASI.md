@@ -8388,10 +8388,17 @@ Perubahan kode:
 Data: `scripts/pemetaan_turunan.py` memetakan tabel/kolom sumber 20, 23, 24
 dengan mencocokkan nama ke peta sumber acuan (17/43/44); 145.483 objek masuk,
 0 tersisa belum dipetakan (tabel asing → `sys/teknis`, kategori yang tidak
-diberikan ke role mana pun). Sumber 20 dan 23 diaktifkan ke mode kategori.
-Sumber 24, 43, 44 tetap mode lama karena perusahaan LCL belum punya satu pun
-baris `role_kategori`; mengaktifkannya akan mengunci role bisnis di sana
-(role `user` LCL tetap lolos lewat aturan role dasar di atas).
+diberikan ke role mana pun). Keenam sumber aktif kini bermode kategori:
+17, 20, 23, 24, 43, 44. Perusahaan LCL hanya memakai role dasar `user` untuk
+tiga akunnya, sehingga tetap lolos penuh; role bisnis CMP_01 tidak punya
+pemberian untuk LCL dan karena itu ditolak (fail-closed) — batas perusahaan,
+bukan regresi.
+
+Dengan semua sumber bermode kategori, pengatur daftar tabel dihapus dari
+kartu role. Yang tersisa di layar Izin Role: cakupan cabang dan kolom yang
+selalu disembunyikan; "Salin dari role lain" hanya menyalin dua hal itu.
+Nilai permission_mode/allowed_tables/denied_tables lama tetap tersimpan di
+database sebagai jaring rollback, tetapi tidak lagi bisa diubah dari layar.
 
 Bukti: 80 tes backend (roles admin, kategori akses, role guard, admin dua
 tingkat) lulus; 320 tes frontend lulus; eslint 0 masalah. Sidik izin efektif
