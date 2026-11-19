@@ -17,6 +17,8 @@ from app.core.security import require_company_admin
 from app.services import kategori_akses as svc
 from app.services import pengguna_admin as psvc
 from app.services.chat_pipeline import tulis_audit
+from app.services.glosarium_perusahaan import muat_glosarium, simpan_glosarium
+from app.services.knowledge_base import validasi_glosarium
 from app.services.wilayah_admin import (
     pastikan_cabang_tertulis, pastikan_wilayah, sempitkan,
     validasi_cabang_perusahaan, wilayah_admin,
@@ -413,3 +415,50 @@ async def status_pengguna(user_id: int, payload: PenggunaStatus,
                  "pengguna-aktif" if payload.is_active else "pengguna-nonaktif",
                  f"{payload.company_code}:{target['username']}")
     return {"user_id": user_id, "is_active": payload.is_active}
+
+class GlosariumKirim(BaseModel):
+    items: list[dict] = Field(default_factory=list)
+
+
+async def _pastikan_perusahaan_ada(pool, company_code: str) -> None:
+    """404 bila kodenya tidak dikenal; tanpa ini salah ketik tampak seperti kosong."""
+    ada = await pool.fetchval(
+        "SELECT 1 FROM companies WHERE code = $1 AND is_active", company_code)
+    if not ada:
+        raise HTTPException(status_code=404,
+                            detail=f"Perusahaan '{company_code}' tidak ditemukan.")
+
+
+@router.get("/glosarium")
+async def lihat_glosarium(company_code: str,
+                          user=Depends(require_company_admin)):
+    """Glosarium yang berlaku untuk semua cabang perusahaan ini.
+
+    Dibaca terpisah dari glosarium cabang supaya admin melihat lapisan mana yang
+    ia ubah; urutan menang tetap global < perusahaan < cabang.
+    """
+    pastikan_wilayah(user, company_code)
+    pool = await get_core_pool()
+    await _pastikan_perusahaan_ada(pool, company_code)
+    data = await muat_glosarium(pool, company_code)
+    items = [{"istilah": istilah, "arti": arti} for istilah, arti in data.items()]
+    return {"company_code": company_code, "items": items, "jumlah": len(items)}
+
+
+@router.put("/glosarium")
+async def simpan_glosarium_perusahaan(payload: GlosariumKirim,
+                                      company_code: str,
+                                      user=Depends(require_company_admin)):
+    """Ganti seluruh glosarium perusahaan; validasinya sama dengan KB cabang."""
+    pastikan_wilayah(user, company_code)
+    bersih, errors = validasi_glosarium(payload.items)
+    if errors:
+        raise HTTPException(status_code=422, detail={
+            "message": "Glosarium perusahaan tidak valid", "errors": errors})
+    pool = await get_core_pool()
+    await _pastikan_perusahaan_ada(pool, company_code)
+    jumlah = await simpan_glosarium(pool, company_code, bersih,
+                                    user.get("user_id"))
+    await _audit(pool, user, "glosarium-perusahaan-save",
+                 f"{company_code}:{jumlah} istilah")
+    return {"company_code": company_code, "jumlah": jumlah, "items": bersih}

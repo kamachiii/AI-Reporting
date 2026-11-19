@@ -151,6 +151,17 @@ def _validate_glossary(glossary, errors: list[str]) -> list | None:
     return [{"istilah": e["istilah"].strip(), "arti": e["arti"].strip()} for e in glossary]
 
 
+def validasi_glosarium(glossary) -> tuple[list | None, list[str]]:
+    """Validator glosarium untuk pemakai lain (mis. lapisan perusahaan).
+
+    Satu validator untuk semua lapisan: kalau lapisan perusahaan punya aturan
+    sendiri, istilah yang sah di satu layar akan ditolak di layar lain.
+    """
+    errors: list[str] = []
+    bersih = _validate_glossary(glossary, errors)
+    return bersih, errors
+
+
 def _validate_catatan_kolom(catatan, errors: list[str]) -> dict | None:
     """Validasi bagian catatan_kolom ({\"tabel.kolom\": \"catatan\"})."""
     if not isinstance(catatan, dict):
@@ -414,11 +425,12 @@ def validate_kb(payload) -> tuple[dict, list[str]]:
 
 
 async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
-                          branch_code: str | None = None, *, source_identity: dict | None = None) -> dict:
+                          branch_code: str | None = None, *, source_identity: dict | None = None,
+                          company_code: str | None = None) -> dict:
     """Gabungkan KB global + KB per-tenant (F3).
 
-    Aturan merge (tenant menang jika konflik):
-    - glossary: global + tenant (tenant menang jika 'istilah' sama)
+    Aturan merge (yang lebih sempit menang jika konflik):
+    - glossary: global + perusahaan + tenant (tenant menang, lalu perusahaan)
     - catatan_kolom: global + tenant (tenant menang jika key sama)
     - nilai_map: global + tenant (tenant menang jika key sama)
     - contoh_tanya: tenant di depan + global di belakang (semua digabung)
@@ -562,9 +574,20 @@ async def muat_kb_gabungan(core_pool, tenant_kb_raw, schema_tables: set,
         "knowledge_items": owned,
     }
 
-    # Merge glossary
+    # Merge glossary: global < perusahaan < cabang.
     merged_glossary = {k: {"istilah": k, "arti": v, **global_provenance.get(k, {})}
                        for k, v in global_glossary.items()}
+    if company_code is None and branch_code:
+        try:
+            company_code = await core_pool.fetchval(
+                "SELECT company_code FROM branches WHERE code = $1", branch_code)
+        except Exception as error:
+            logger.warning("Perusahaan cabang gagal dibaca (%s)", type(error).__name__)
+    from app.services.glosarium_perusahaan import muat_glosarium
+    for istilah, arti in (await muat_glosarium(core_pool, company_code)).items():
+        merged_glossary[istilah] = {
+            "istilah": istilah, "arti": arti,
+            "sumber": f"glosarium_perusahaan:{company_code}"}
     for entry in tenant_kb.get("glossary", []):
         if not isinstance(entry, dict):continue
         istilah = entry.get("istilah")
