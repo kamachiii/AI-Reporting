@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { labelTerpilih, saringPilihan } from '../src/utils/pemilihData.js';
+import { inisial, labelTerpilih, saringPilihan } from '../src/utils/pemilihData.js';
 
 const PILIHAN = [
   { value: 'CMP_01', label: 'AutoDealer Corp', hint: 'CMP_01' },
@@ -30,4 +30,15 @@ test('label tombol memakai cadangan saat nilai kosong atau tidak dikenal', () =>
   assert.equal(labelTerpilih(PILIHAN, '', 'Semua cabang'), 'Semua cabang');
   assert.equal(labelTerpilih(PILIHAN, null, 'Pilih…'), 'Pilih…');
   assert.equal(labelTerpilih(PILIHAN, 'TIDAK_ADA', 'Pilih…'), 'Pilih…');
+});
+
+test('monogram kartu memakai huruf awal kata pertama dan terakhir', () => {
+  assert.equal(inisial({ label: 'AutoDealer Corp' }), 'AC');
+  assert.equal(inisial({ label: 'Localhost' }), 'LO');
+  assert.equal(inisial({ label: 'TST - Tenant Test' }), 'TT');
+  assert.equal(inisial({ label: 'Semua cabang' }), 'SC');
+  assert.equal(inisial({ label: 'user_jkt' }), 'UJ');
+  assert.equal(inisial({ label: 'user_sales_mgr' }), 'UM');
+  assert.equal(inisial({ label: '' , value: 'CMP_01' }), 'C1');
+  assert.equal(inisial({ label: '   ' }), '?');
 });

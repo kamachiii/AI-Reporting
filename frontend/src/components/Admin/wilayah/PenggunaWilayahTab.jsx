@@ -125,7 +125,6 @@ export default function PenggunaWilayahTab({ user }) {
               cariPlaceholder="Cari nama atau kode perusahaan"
               cadangan="Pilih perusahaan…"
               kelasTombol="rounded-lg px-3 shadow-kartu"
-              lebarDaftar="max-w-lg"
             />
           </div>
         )}
@@ -143,7 +142,6 @@ export default function PenggunaWilayahTab({ user }) {
               onPilih={setBranch}
               cariPlaceholder="Cari nama atau kode cabang"
               kelasTombol="rounded-lg px-3 shadow-kartu"
-              lebarDaftar="max-w-md"
             />
           </div>
         )}

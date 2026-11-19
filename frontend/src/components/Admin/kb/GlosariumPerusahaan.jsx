@@ -141,7 +141,6 @@ export default function GlosariumPerusahaan({ onStateChange }) {
             disabled={memuat || sibuk || kotor || Boolean(form)}
             title={kotor ? 'Simpan atau batalkan perubahan sebelum berpindah perusahaan' : undefined}
             kelasTombol="min-w-[220px]"
-            lebarDaftar="max-w-lg"
           />
           {kotor && (
             <span className="mt-1 block text-[11px] text-muted">

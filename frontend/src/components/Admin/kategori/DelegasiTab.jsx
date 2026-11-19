@@ -188,7 +188,6 @@ export default function DelegasiTab({ user }) {
                 cariPlaceholder="Cari username atau role"
                 cadangan="Pilih pengguna…"
                 kelasTombol="min-w-[200px]"
-                lebarDaftar="max-w-lg"
               />
             </div>
             <button type="button" onClick={angkatPlatform} disabled={sibuk || !userId} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
@@ -241,7 +240,6 @@ export default function DelegasiTab({ user }) {
               cariPlaceholder="Cari username atau role"
               cadangan="Pilih pengguna…"
               kelasTombol="min-w-[200px]"
-              lebarDaftar="max-w-lg"
             />
           </div>
           <div className="text-xs text-muted">
@@ -256,7 +254,6 @@ export default function DelegasiTab({ user }) {
               cariPlaceholder="Cari nama atau kode perusahaan"
               cadangan="Pilih perusahaan…"
               kelasTombol="min-w-[200px]"
-              lebarDaftar="max-w-lg"
             />
           </div>
           <button type="button" onClick={angkatCompany} disabled={sibuk || !userId || !companyCode} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">

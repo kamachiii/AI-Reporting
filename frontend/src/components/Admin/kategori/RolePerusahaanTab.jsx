@@ -520,7 +520,6 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
           cariPlaceholder="Cari nama atau kode perusahaan"
           ikon={Building2}
           cadangan="Pilih perusahaan…"
-          lebarDaftar="max-w-lg"
         />
         <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
         {/* Aksi halaman dikumpulkan di kanan header ini: Segarkan dan Buat role.
@@ -623,7 +622,6 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
               onPilih={(nilai) => pindahScope(() => setBranch(nilai))}
               cariPlaceholder="Cari nama atau kode cabang"
               kelasTombol="text-xs"
-              lebarDaftar="max-w-md"
             />
           </header>
 
