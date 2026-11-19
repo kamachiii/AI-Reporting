@@ -133,24 +133,6 @@ export function idUntukSimpan(nodes, dipilih) {
   return hasil.sort((a, b) => a - b);
 }
 
-// Lapisan kategori: `topik` membuka tabel, `kolom` membuka kolom sensitif pada
-// tabel yang topiknya sudah diberikan. Keduanya punya cara kerja berbeda, jadi
-// menjumlahkannya menjadi satu angka menyesatkan admin tentang apa yang sedang
-// ia setujui.
-export function lapisanKategori(node) {
-  return node?.lapisan || (/^kol(\/|$)/.test(node?.kode || '') ? 'kolom' : 'topik');
-}
-
-// Jumlah efektif dipisah per lapisan. `datar` adalah hasil `ratakanPohon`.
-export function hitungEfektifPerLapisan(datar, efektif) {
-  const hasil = { topik: 0, kolom: 0 };
-  for (const node of datar || []) {
-    if (!efektif || !efektif.has(node.id)) continue;
-    hasil[lapisanKategori(node) === 'kolom' ? 'kolom' : 'topik'] += 1;
-  }
-  return hasil;
-}
-
 // Menyaring daftar datar kategori untuk kotak cari dan saringan "hanya yang
 // diberikan". Aturannya berbeda dari melipat:
 // - ada kata kunci  -> baris yang cocok DITAMBAH leluhurnya, dan lipatan

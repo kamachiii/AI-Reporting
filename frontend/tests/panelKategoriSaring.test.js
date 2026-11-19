@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  hitungEfektifPerLapisan, lapisanKategori, ratakanPohon, saringDatar,
+  ratakanPohon, saringDatar,
 } from '../src/utils/kategoriIzin.js';
 
-// Pohon kecil yang meniru katalog: satu topik bercabang dua tingkat, satu topik
-// datar, dan satu kategori kolom.
+// Pohon kecil yang meniru katalog: satu topik bercabang dua tingkat dan dua
+// topik datar.
 const POHON = [
   {
     id: 1,
@@ -20,26 +20,11 @@ const POHON = [
     ],
   },
   { id: 5, nama: 'Pelanggan & Vendor', kode: 'ref', children: [] },
-  { id: 6, nama: 'Kolom Pajak', kode: 'kol/pajak', children: [] },
+  { id: 6, nama: 'Pajak', kode: 'finance/pajak', children: [] },
 ];
 
 const DATAR = ratakanPohon(POHON);
 const id = (baris) => baris.map((node) => node.id);
-
-test('lapisan kategori: kolom dikenali dari kode maupun properti lapisan', () => {
-  assert.equal(lapisanKategori({ kode: 'kol/pajak' }), 'kolom');
-  assert.equal(lapisanKategori({ kode: 'kol' }), 'kolom');
-  assert.equal(lapisanKategori({ kode: 'kolektif' }), 'topik', 'awalan kol tanpa pemisah bukan kolom');
-  assert.equal(lapisanKategori({ kode: 'finance/kas' }), 'topik');
-  assert.equal(lapisanKategori({ kode: 'apa', lapisan: 'kolom' }), 'kolom', 'properti lapisan menang');
-});
-
-test('angka efektif dipisah per lapisan, bukan satu total', () => {
-  const efektif = new Set([1, 2, 3, 6]);
-  assert.deepEqual(hitungEfektifPerLapisan(DATAR, efektif), { topik: 3, kolom: 1 });
-  assert.deepEqual(hitungEfektifPerLapisan(DATAR, new Set([5])), { topik: 1, kolom: 0 });
-  assert.deepEqual(hitungEfektifPerLapisan(DATAR, new Set()), { topik: 0, kolom: 0 });
-});
 
 test('tanpa saringan, lipatan tetap dihormati', () => {
   assert.deepEqual(id(saringDatar(DATAR, { tertutup: new Set() })), [1, 2, 3, 4, 5, 6]);
@@ -60,7 +45,7 @@ test('pencarian tidak menemukan apa pun mengembalikan daftar kosong', () => {
 
 test('mencari lewat kode juga, tanpa peduli huruf besar-kecil', () => {
   assert.deepEqual(id(saringDatar(DATAR, { kata: 'FINANCE/ASET' })), [1, 2, 3]);
-  assert.deepEqual(id(saringDatar(DATAR, { kata: 'kol/' })), [6]);
+  assert.deepEqual(id(saringDatar(DATAR, { kata: 'pajak' })), [6]);
 });
 
 test('"hanya yang diberikan" tampil datar: induk yang tidak diberikan tidak menyembunyikan anak', () => {
