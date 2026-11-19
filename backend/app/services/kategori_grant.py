@@ -9,8 +9,7 @@ from app.services.kategori_pohon import (
     KategoriTidakAda,
     KategoriTidakValid,
     _bersihkan_nama,
-    lapisan_kategori,
-    mode_sumber,
+        mode_sumber,
     muat_pohon,
     normalisasi_kode,
 )
@@ -104,19 +103,14 @@ async def simpan_grant_role(pool, *, role: str, company_code: str,
                     "(role, company_code, branch_code, kategori_id, efek, created_by) "
                     "VALUES ($1, $2, $3, $4, $5, $6)",
                     role, company_code, branch_code, kategori_id, efek, user_id)
-    peringatan: list[str] = []
-    if izin:
-        kode_izin = await pool.fetch(
-            "SELECT kode FROM kategori WHERE id = ANY($1::int[])", izin)
-        if kode_izin and all(lapisan_kategori(r["kode"]) == "kolom"
-                             for r in kode_izin):
-            peringatan.append(
-                "Semua kategori yang diberikan adalah kolom sensitif. Itu tidak "
-                "memberi akses tabel; pasangkan dengan kategori topik tabelnya.")
     return {"role": role, "company_code": company_code,
-            "branch_code": branch_code, "izin_ids": izin,
-            "tolak_ids": tolak, "kategori_ids": izin,
-            "peringatan": peringatan}
+                "branch_code": branch_code, "izin_ids": izin,
+                "tolak_ids": tolak, "kategori_ids": izin,
+                # Dulu berisi peringatan "semua yang diberikan adalah kolom
+                # sensitif". Sejak kolom ikut kategori tabelnya, keadaan itu tidak
+                # bisa terjadi lagi; kuncinya dipertahankan agar bentuk balasan
+                # tidak berubah.
+                "peringatan": []}
 
 async def role_untuk_perusahaan(pool, company_code: str) -> list[dict]:
     """Role yang boleh dikelola admin perusahaan: role platform + miliknya."""

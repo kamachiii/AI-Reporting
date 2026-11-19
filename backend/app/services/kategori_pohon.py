@@ -465,15 +465,6 @@ async def cari_objek(pool, *, db_connection_id: int, cari: str | None = None,
         f"WHERE {' AND '.join(kondisi)}", *nilai[:-2])
     return {"items": [dict(row) for row in baris], "total": int(total or 0)}
 
-def lapisan_kategori(kode: str | None) -> str:
-    """Lapisan kategori: 'topik' (data bisnis) atau 'kolom' (kolom sensitif).
-
-    Kolom sensitif bukan topik: memberikannya hanya membuka kolom pada tabel
-    yang sudah diizinkan topiknya, jadi di UI dipisahkan dari pohon topik.
-    """
-    kode = (kode or "").strip().lower()
-    return "kolom" if kode == "kol" or kode.startswith("kol/") else "topik"
-
 async def mode_sumber(pool, db_connection_id: int) -> str:
     """'kategori' bila sumber sudah diaktifkan; selain itu 'lama' (default)."""
     return await pool.fetchval(

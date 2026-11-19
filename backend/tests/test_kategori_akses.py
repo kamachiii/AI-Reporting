@@ -720,9 +720,11 @@ def test_topik_kategori_kata_umum_tidak_menyeret_semua_topik():
 pytestmark = pytest.mark.contract
 
 
-def test_lapisan_kategori_memisahkan_kolom_dari_topik():
+def test_kategori_tidak_lagi_memisahkan_kolom():
+    """Kolom sensitif bukan lapisan tersendiri lagi: tidak ada penanda lapisan.
+
+    Kategori kolom sudah dipindah ke kategori tabelnya (skrip 038), jadi service
+    tidak perlu — dan tidak boleh — punya pembeda topik/kolom.
+    """
     from app.services import kategori_akses as ka
-    assert ka.lapisan_kategori("kol") == "kolom"
-    assert ka.lapisan_kategori("kol/hpp") == "kolom"
-    assert ka.lapisan_kategori("unit/kredit") == "topik"
-    assert ka.lapisan_kategori(None) == "topik"
+    assert not hasattr(ka, "lapisan_kategori")

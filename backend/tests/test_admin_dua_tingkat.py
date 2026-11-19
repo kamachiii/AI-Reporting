@@ -314,8 +314,12 @@ def test_pratinjau_aktivasi_cabang_tidak_dikenal_404(client_kategori):
     assert resp.status_code == 404
 
 
-def test_katalog_kategori_menandai_lapisan(client_kategori, monkeypatch):
-    """Katalog untuk admin perusahaan menandai topik vs kolom sensitif."""
+def test_katalog_kategori_satu_pohon_tanpa_lapisan(client_kategori, monkeypatch):
+    """Katalog admin perusahaan tidak lagi menandai kolom sensitif sebagai lapisan.
+
+    Kolom kini ikut kategori tabelnya, jadi tidak ada penanda "topik vs kolom"
+    yang perlu dibaca UI.
+    """
     pool = PoolRouter()
 
     async def _pool():
@@ -328,13 +332,12 @@ def test_katalog_kategori_menandai_lapisan(client_kategori, monkeypatch):
     pool.on_fetch("FROM kategori", [
         {"id": 1, "kode": "unit", "nama": "Unit", "deskripsi": "",
          "parent_id": None, "urutan": 0, "is_active": True},
-        {"id": 2, "kode": "kol/hpp", "nama": "Harga Pokok", "deskripsi": "",
-         "parent_id": None, "urutan": 1, "is_active": True},
+        {"id": 2, "kode": "unit/kredit", "nama": "Kredit", "deskripsi": "",
+         "parent_id": 1, "urutan": 1, "is_active": True},
     ])
     try:
         resp = TestClient(app).get("/admin/perusahaan/katalog-kategori")
     finally:
         app.dependency_overrides.clear()
     assert resp.status_code == 200
-    lapisan = {n["kode"]: n["lapisan"] for n in resp.json()["items"]}
-    assert lapisan == {"unit": "topik", "kol/hpp": "kolom"}
+    assert all("lapisan" not in n for n in resp.json()["items"])
