@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw, ShieldPlus, Trash2, UserCog } from 'lucide-react';
+import { Building2, Loader2, RefreshCw, ShieldPlus, Trash2, User, UserCog } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
@@ -182,6 +182,7 @@ export default function DelegasiTab({ user }) {
               <PemilihData
                 label="Pengguna"
                 judul="Pilih pengguna"
+                ikon={User}
                 nilai={userId}
                 pilihan={penggunaAktif.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
                 onPilih={setUserId}
@@ -234,6 +235,7 @@ export default function DelegasiTab({ user }) {
             <PemilihData
               label="Pengguna"
               judul="Pilih pengguna"
+              ikon={User}
               nilai={userId}
               pilihan={penggunaAktif.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
               onPilih={setUserId}
@@ -247,6 +249,7 @@ export default function DelegasiTab({ user }) {
             <PemilihData
               label="Perusahaan"
               judul="Pilih perusahaan"
+              ikon={Building2}
               nilai={companyCode}
               pilihan={companies.filter((k) => k.is_active !== false)
                 .map((k) => ({ value: k.code, label: k.name, hint: k.code }))}

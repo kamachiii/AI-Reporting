@@ -134,6 +134,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
           <PemilihData
             label="Perusahaan"
             judul="Pilih perusahaan"
+            ikon={Building2}
             nilai={company}
             pilihan={perusahaan.map((p) => ({ value: p.code, label: p.name || p.code, hint: p.code }))}
             onPilih={setCompany}

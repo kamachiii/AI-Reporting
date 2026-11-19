@@ -122,8 +122,10 @@ export default function PemilihData({
                           <Check size={12} aria-hidden="true" />
                         </span>
                       )}
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-xs font-bold text-muted" aria-hidden="true">
-                        {inisial(item)}
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-muted" aria-hidden="true">
+                        {Ikon ? <Ikon size={20} /> : (
+                          <span className="text-xs font-bold">{inisial(item)}</span>
+                        )}
                       </span>
                       <span className="line-clamp-2 w-full break-words text-sm font-medium leading-snug text-ink">
                         {item.label}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, Plus,
+  AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, MapPin, Plus,
   RefreshCw, Save, Search, ShieldCheck, X,
 } from 'lucide-react';
 
@@ -615,6 +615,7 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
               judul="Pilih cakupan hak kategori"
               nilai={branch}
               cadangan="Semua cabang"
+              ikon={MapPin}
               pilihan={[
                 { value: '', label: 'Semua cabang', keterangan: 'berlaku di semua cabang' },
                 ...cabang.map((item) => ({ value: item.code, label: item.name, hint: item.code })),

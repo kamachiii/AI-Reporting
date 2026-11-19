@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Building2, Pencil, Plus, Search, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Building2, MapPin, Pencil, Plus, Search, ToggleLeft, ToggleRight } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
@@ -115,10 +115,10 @@ export default function PenggunaWilayahTab({ user }) {
       <div className="flex flex-wrap items-center gap-2">
         {perusahaan.length > 1 && (
           <div className="flex items-center gap-2 text-sm">
-            <Building2 size={14} className="text-muted" aria-hidden="true" />
             <PemilihData
               label="Perusahaan"
               judul="Pilih perusahaan"
+              ikon={Building2}
               nilai={company}
               pilihan={perusahaan.map((p) => ({ value: p.code, label: p.name, hint: p.code }))}
               onPilih={(nilai) => { setPerusahaanPilih(nilai); setBranch(''); }}
@@ -133,6 +133,7 @@ export default function PenggunaWilayahTab({ user }) {
             <PemilihData
               label="Cabang"
               judul="Pilih cabang"
+              ikon={MapPin}
               nilai={branch}
               cadangan="Semua cabang"
               pilihan={[
