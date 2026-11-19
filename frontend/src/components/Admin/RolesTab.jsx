@@ -209,7 +209,7 @@ export default function RolesTab() {
           <p className="mb-2 text-xs font-medium text-primary-active">AKSES DATA</p>
           <h2 className="font-serif text-2xl leading-tight text-ink">Role dan cakupan data</h2>
           <p className="mt-2 text-sm leading-relaxed text-body">
-            Pilih role untuk mengatur cakupan cabang dan kolom sensitif. Akses tabel per database diatur di Role Perusahaan untuk sumber yang sudah memakai kategori; sumber bermode lama masih memakai daftar tabel di sini.
+            Di sini kamu mengatur dua hal per role: cakupan cabang (cabang sendiri atau semua cabang) dan kolom yang selalu disembunyikan. Akses tabel tidak diatur di sini — itu ada di Role Perusahaan, lewat kategori data.
           </p>
         </div>
         <div className="flex gap-2">
@@ -295,12 +295,12 @@ export default function RolesTab() {
                 </div>
                 {adaSumberKategori && (
                   <div className="rounded-md border border-hairline bg-surface-soft p-3 text-xs leading-relaxed text-body">
-                    Sebagian database sudah memakai mode kategori. Daftar tabel di bawah hanya berlaku untuk database bermode lama;
-                    untuk database bermode kategori, akses tabel diatur di {' '}
+                    Akses tabel diatur lewat kategori data di {' '}
                     <button type="button" onClick={() => navigate('/admin/role-perusahaan')}
                       className="text-primary-active underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
                       Role Perusahaan
-                    </button>.
+                    </button>. Di halaman ini hanya cakupan cabang dan kolom sensitif, dan keduanya berlaku
+                    untuk semua database role ini.
                   </div>
                 )}
                 <RoleCard roleData={selected} draft={roleDrafts[selected.role] || selected} allRoles={roles}

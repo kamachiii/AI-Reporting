@@ -42,7 +42,7 @@ const PAGE_SIZE = 10;
 
 const SUB_TABS = [
   { id: 'users', label: 'Akun Pengguna', icon: Users },
-  { id: 'roles', label: 'Izin Role', icon: ShieldCheck },
+  { id: 'roles', label: 'Cakupan Role', icon: ShieldCheck },
 ];
 
 export default function UsersTab() {
