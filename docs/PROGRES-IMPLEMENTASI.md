@@ -8356,3 +8356,43 @@ kolom ikut tabel, cabang menimpa semua-cabang). `lapisan_kategori` dan
 Bukti: 311 tes frontend lulus; 50 tes backend (kategori akses + admin dua
 tingkat) lulus; 9 tes katalog view/glosarium lulus; layar diperiksa pada
 1440×900 dan 1209×806 (popover di dalam layar, tombol Simpan di y=704 dari 806).
+
+## 3ea. Satu pintu untuk izin tabel (2026-11-19)
+
+Masalahnya: layar Izin Role masih bisa menyimpan daftar tabel, padahal untuk
+sumber bermode kategori daftar itu diabaikan `izin_efektif_sumber` — aturan
+tersimpan tapi tidak berlaku. Sekarang pembagiannya tegas:
+
+- Akses tabel: hanya lewat kategori di Role Perusahaan (untuk sumber mode
+  kategori).
+- Layar Izin Role: cakupan cabang dan kolom yang selalu disembunyikan
+  (`role_source_permissions.denied_columns`), yang tetap digabung ke izin
+  kategori dan menang.
+
+Perubahan kode:
+
+- `izin_efektif_sumber` meneruskan `izin_lama` untuk role `admin`/`user`.
+  Sebelumnya mode kategori membuat role dasar fail-closed hanya karena tidak
+  ada baris `role_kategori` — perilaku yang tidak diminta dan akan mengunci
+  akun uji LCL.
+- `GET /admin/roles/sources` dan `GET /admin/roles/{role}/sources/{id}`
+  menyertakan `mode`; `PUT` untuk sumber mode kategori mempertahankan
+  permission_mode/allowed_tables/denied_tables yang tersimpan dan hanya
+  menulis `denied_columns`.
+- `RolesTab`: pada sumber mode kategori, pilihan semua/hanya/kecuali dan
+  centang tabel disembunyikan, diganti penjelasan + tautan ke Role
+  Perusahaan; daftar tabel tetap dipakai untuk memilih kolom sensitif.
+  Role bawaan mendapat catatan bahwa daftar tabelnya hanya berlaku untuk
+  sumber mode lama.
+
+Data: `scripts/pemetaan_turunan.py` memetakan tabel/kolom sumber 20, 23, 24
+dengan mencocokkan nama ke peta sumber acuan (17/43/44); 145.483 objek masuk,
+0 tersisa belum dipetakan (tabel asing → `sys/teknis`, kategori yang tidak
+diberikan ke role mana pun). Sumber 20 dan 23 diaktifkan ke mode kategori.
+Sumber 24, 43, 44 tetap mode lama karena perusahaan LCL belum punya satu pun
+baris `role_kategori`; mengaktifkannya akan mengunci role bisnis di sana
+(role `user` LCL tetap lolos lewat aturan role dasar di atas).
+
+Bukti: 80 tes backend (roles admin, kategori akses, role guard, admin dua
+tingkat) lulus; 320 tes frontend lulus; eslint 0 masalah. Sidik izin efektif
+sebelum/sesudah disimpan di scratch sesi, bukan di repo.
