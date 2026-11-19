@@ -87,6 +87,30 @@ async def test_tulis_audit_stores_failure_and_incident_with_atomic_audit_id():
 
 
 @pytest.mark.anyio
+async def test_tulis_audit_atomic_path_still_records_incident():
+    """Kegagalan pipeline Vanna menulis audit dengan atomic_id=True.
+
+    Tanpa ini, error "Jawaban belum terbentuk" hanya muncul di riwayat
+    pertanyaan dan tidak pernah sampai ke Error & Alert.
+    """
+    pool = IncidentPool()
+    result = await tulis_audit(
+        pool, user_id=16, branch_code="TST_01", prompt_text="tampilkan piutang",
+        ai_json_filter={"mode": "vanna_sdk", "category": "generation_error",
+                        "exception_type": "VannaOutputError",
+                        "failure": {"code": "generation_failure"}},
+        generated_sql=None, execution_time_ms=153592, status="error",
+        error_message="VannaOutputError: AI belum mengirim argumen tool yang valid.",
+        atomic_id=True)
+    assert result == 73
+    pool.fetchval.assert_awaited_once()
+    pool.execute.assert_awaited_once()
+    query, *values = pool.execute.await_args.args
+    assert "INSERT INTO admin_error_incidents" in query
+    assert values[1] == "generation_error"
+
+
+@pytest.mark.anyio
 async def test_incident_storage_failure_does_not_fail_chat_audit(caplog):
     pool = IncidentPool()
     pool.execute.side_effect = RuntimeError("table unavailable")

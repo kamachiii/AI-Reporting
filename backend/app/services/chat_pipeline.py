@@ -269,8 +269,8 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
         json_filter,
         generated_sql, execution_time_ms, status, error_message)
     if atomic_id:
-        return await core_pool.fetchval(insert_sql + " RETURNING id", *values)
-    if status in ("error", "failed") and hasattr(core_pool, "fetchval"):
+        audit_id = await core_pool.fetchval(insert_sql + " RETURNING id", *values)
+    elif status in ("error", "failed") and hasattr(core_pool, "fetchval"):
         try:
             audit_id = await core_pool.fetchval(insert_sql + " RETURNING id", *values)
             if audit_id == 0:
