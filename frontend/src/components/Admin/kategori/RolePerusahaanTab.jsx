@@ -17,6 +17,7 @@ import useTinggiLayar from '../../../hooks/useTinggiLayar';
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
@@ -509,11 +510,18 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
   return (
     <div className="space-y-6">
       <section className="flex flex-wrap items-center gap-3 rounded-lg border border-hairline p-4">
-        <Building2 size={16} className="text-muted" aria-hidden="true" />
-        <label className="text-xs text-muted" htmlFor="pilih-perusahaan">Perusahaan</label>
-        <select id="pilih-perusahaan" value={company} onChange={(e) => pindahScope(() => setCompany(e.target.value))} className="rounded-md border border-hairline px-2.5 py-2 text-sm">
-          {perusahaan.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
-        </select>
+        <span className="text-xs text-muted">Perusahaan</span>
+        <PemilihData
+          label="Perusahaan"
+          judul="Pilih perusahaan"
+          nilai={company}
+          pilihan={perusahaan.map((item) => ({ value: item.code, label: item.name, hint: item.code }))}
+          onPilih={(nilai) => pindahScope(() => setCompany(nilai))}
+          cariPlaceholder="Cari nama atau kode perusahaan"
+          ikon={Building2}
+          cadangan="Pilih perusahaan…"
+          lebarDaftar="max-w-lg"
+        />
         <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
         {/* Aksi halaman dikumpulkan di kanan header ini: Segarkan dan Buat role.
             Sebelumnya "Buat role lokal" menempel di bawah daftar role, jauh dari
@@ -602,11 +610,21 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
                 </details>
               </p>
             </div>
-            <label className="text-xs text-muted" htmlFor="pilih-cabang">Cakupan</label>
-            <select id="pilih-cabang" value={branch} onChange={(e) => pindahScope(() => setBranch(e.target.value))} className="rounded-md border border-hairline px-2.5 py-2 text-xs">
-              <option value="">Semua cabang</option>
-              {cabang.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
-            </select>
+            <span className="text-xs text-muted">Cakupan</span>
+            <PemilihData
+              label="Cakupan"
+              judul="Pilih cakupan hak kategori"
+              nilai={branch}
+              cadangan="Semua cabang"
+              pilihan={[
+                { value: '', label: 'Semua cabang', keterangan: 'berlaku di semua cabang' },
+                ...cabang.map((item) => ({ value: item.code, label: item.name, hint: item.code })),
+              ]}
+              onPilih={(nilai) => pindahScope(() => setBranch(nilai))}
+              cariPlaceholder="Cari nama atau kode cabang"
+              kelasTombol="text-xs"
+              lebarDaftar="max-w-md"
+            />
           </header>
 
           {(branch || cabangKhusus.length > 0) && (

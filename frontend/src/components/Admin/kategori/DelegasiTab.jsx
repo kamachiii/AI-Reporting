@@ -5,6 +5,7 @@ import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
+import PemilihData from '../common/PemilihData';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
@@ -176,12 +177,20 @@ export default function DelegasiTab({ user }) {
         </div>
         {root ? (
           <div className="flex flex-wrap items-end gap-2 border-t border-hairline px-4 py-3">
-            <label className="text-xs text-muted">Pengguna
-              <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 block min-w-[200px] rounded-md border border-hairline px-2.5 py-2 text-sm">
-                <option value="">Pilih pengguna…</option>
-                {penggunaAktif.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}
-              </select>
-            </label>
+            <div className="text-xs text-muted">
+              <span className="mb-1 block">Pengguna</span>
+              <PemilihData
+                label="Pengguna"
+                judul="Pilih pengguna"
+                nilai={userId}
+                pilihan={penggunaAktif.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
+                onPilih={setUserId}
+                cariPlaceholder="Cari username atau role"
+                cadangan="Pilih pengguna…"
+                kelasTombol="min-w-[200px]"
+                lebarDaftar="max-w-lg"
+              />
+            </div>
             <button type="button" onClick={angkatPlatform} disabled={sibuk || !userId} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
               <ShieldPlus size={13} /> Angkat admin platform
             </button>
@@ -221,18 +230,35 @@ export default function DelegasiTab({ user }) {
           </table>
         </div>
         <div className="flex flex-wrap items-end gap-2 border-t border-hairline px-4 py-3">
-          <label className="text-xs text-muted">Pengguna
-            <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 block min-w-[200px] rounded-md border border-hairline px-2.5 py-2 text-sm">
-              <option value="">Pilih pengguna…</option>
-              {penggunaAktif.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}
-            </select>
-          </label>
-          <label className="text-xs text-muted">Perusahaan
-            <select value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} className="mt-1 block min-w-[200px] rounded-md border border-hairline px-2.5 py-2 text-sm">
-              <option value="">Pilih perusahaan…</option>
-              {companies.filter((k) => k.is_active !== false).map((k) => <option key={k.code} value={k.code}>{k.name} ({k.code})</option>)}
-            </select>
-          </label>
+          <div className="text-xs text-muted">
+            <span className="mb-1 block">Pengguna</span>
+            <PemilihData
+              label="Pengguna"
+              judul="Pilih pengguna"
+              nilai={userId}
+              pilihan={penggunaAktif.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
+              onPilih={setUserId}
+              cariPlaceholder="Cari username atau role"
+              cadangan="Pilih pengguna…"
+              kelasTombol="min-w-[200px]"
+              lebarDaftar="max-w-lg"
+            />
+          </div>
+          <div className="text-xs text-muted">
+            <span className="mb-1 block">Perusahaan</span>
+            <PemilihData
+              label="Perusahaan"
+              judul="Pilih perusahaan"
+              nilai={companyCode}
+              pilihan={companies.filter((k) => k.is_active !== false)
+                .map((k) => ({ value: k.code, label: k.name, hint: k.code }))}
+              onPilih={setCompanyCode}
+              cariPlaceholder="Cari nama atau kode perusahaan"
+              cadangan="Pilih perusahaan…"
+              kelasTombol="min-w-[200px]"
+              lebarDaftar="max-w-lg"
+            />
+          </div>
           <button type="button" onClick={angkatCompany} disabled={sibuk || !userId || !companyCode} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
             <ShieldPlus size={13} /> Angkat admin perusahaan
           </button>

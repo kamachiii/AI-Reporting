@@ -7,6 +7,7 @@ import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
 import { requireList } from '../../../utils/resourceStore';
 import useResource from '../../../hooks/useResource';
 import ConfirmationDialog from '../common/ConfirmationDialog';
+import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
 
@@ -113,26 +114,38 @@ export default function PenggunaWilayahTab({ user }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {perusahaan.length > 1 && (
-          <label className="flex items-center gap-2 text-sm">
+          <div className="flex items-center gap-2 text-sm">
             <Building2 size={14} className="text-muted" aria-hidden="true" />
-            <span className="sr-only">Perusahaan</span>
-            <select
-              value={company}
-              onChange={(event) => { setPerusahaanPilih(event.target.value); setBranch(''); }}
-              className={KONTROL}
-            >
-              {perusahaan.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
-            </select>
-          </label>
+            <PemilihData
+              label="Perusahaan"
+              judul="Pilih perusahaan"
+              nilai={company}
+              pilihan={perusahaan.map((p) => ({ value: p.code, label: p.name, hint: p.code }))}
+              onPilih={(nilai) => { setPerusahaanPilih(nilai); setBranch(''); }}
+              cariPlaceholder="Cari nama atau kode perusahaan"
+              cadangan="Pilih perusahaan…"
+              kelasTombol="rounded-lg px-3 shadow-kartu"
+              lebarDaftar="max-w-lg"
+            />
+          </div>
         )}
         {wilayah === null && cabang.length > 1 && (
-          <label className="flex items-center gap-2 text-sm">
-            <span className="sr-only">Cabang</span>
-            <select value={branch} onChange={(event) => setBranch(event.target.value)} className={KONTROL}>
-              <option value="">Semua cabang</option>
-              {cabang.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center gap-2 text-sm">
+            <PemilihData
+              label="Cabang"
+              judul="Pilih cabang"
+              nilai={branch}
+              cadangan="Semua cabang"
+              pilihan={[
+                { value: '', label: 'Semua cabang' },
+                ...cabang.map((c) => ({ value: c.code, label: c.name, hint: c.code })),
+              ]}
+              onPilih={setBranch}
+              cariPlaceholder="Cari nama atau kode cabang"
+              kelasTombol="rounded-lg px-3 shadow-kartu"
+              lebarDaftar="max-w-md"
+            />
+          </div>
         )}
         <label className="relative flex min-w-[200px] flex-1 items-center sm:max-w-xs">
           <Search size={14} className="pointer-events-none absolute left-3 text-muted" aria-hidden="true" />

@@ -4,6 +4,7 @@ import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 
 /**
  * Glosarium tingkat perusahaan: satu definisi untuk semua cabangnya.
@@ -128,25 +129,26 @@ export default function GlosariumPerusahaan({ onStateChange }) {
             tetap menang bila istilahnya sama.
           </p>
         </div>
-        <label className="text-xs text-muted">
-          Perusahaan
-          <select
-            value={company}
-            onChange={(event) => setCompany(event.target.value)}
+        <div className="text-xs text-muted">
+          <span className="mb-1 block">Perusahaan</span>
+          <PemilihData
+            label="Perusahaan"
+            judul="Pilih perusahaan"
+            nilai={company}
+            pilihan={perusahaan.map((p) => ({ value: p.code, label: p.name || p.code, hint: p.code }))}
+            onPilih={setCompany}
+            cariPlaceholder="Cari nama atau kode perusahaan"
             disabled={memuat || sibuk || kotor || Boolean(form)}
             title={kotor ? 'Simpan atau batalkan perubahan sebelum berpindah perusahaan' : undefined}
-            className="mt-1 block min-w-[220px] rounded-md border border-hairline bg-white px-2 py-1.5 text-sm text-ink"
-          >
-            {perusahaan.map((p) => (
-              <option key={p.code} value={p.code}>{p.name || p.code} ({p.code})</option>
-            ))}
-          </select>
+            kelasTombol="min-w-[220px]"
+            lebarDaftar="max-w-lg"
+          />
           {kotor && (
             <span className="mt-1 block text-[11px] text-muted">
               Simpan dulu sebelum berpindah perusahaan.
             </span>
           )}
-        </label>
+        </div>
       </div>
 
       <div className="rounded-xl border border-hairline bg-white">
