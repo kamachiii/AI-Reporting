@@ -8394,12 +8394,19 @@ tiga akunnya, sehingga tetap lolos penuh; role bisnis CMP_01 tidak punya
 pemberian untuk LCL dan karena itu ditolak (fail-closed) — batas perusahaan,
 bukan regresi.
 
-Dengan semua sumber bermode kategori, pengatur daftar tabel dihapus dari
-kartu role. Yang tersisa di layar Izin Role: cakupan cabang dan kolom yang
-selalu disembunyikan; "Salin dari role lain" hanya menyalin dua hal itu.
-Nilai permission_mode/allowed_tables/denied_tables lama tetap tersimpan di
-database sebagai jaring rollback, tetapi tidak lagi bisa diubah dari layar.
+Tab Cakupan Role di halaman Pengguna dipensiunkan. Role kini punya satu
+layar: Role Perusahaan. Setelan yang dulu tersisa di tab itu — cakupan cabang
+pengguna (own/all) dan kolom yang selalu ditutup — pindah ke modal "Setelan
+role" di layar yang sama, hanya untuk admin sistem. Endpoint-nya sendiri
+(GET/PUT /admin/roles/{role}/cakupan) supaya tidak perlu mengirim ulang daftar
+tabel yang sudah tidak dipakai. RolesTab, RoleCard, TableChipInput,
+TableCatalogModal, dan RoleCreateModal dihapus; pembuatan role tetap ada di
+Role Perusahaan. Nilai permission_mode/allowed_tables/denied_tables lama tetap
+tersimpan di database sebagai jaring rollback, tetapi tidak bisa diubah dari
+layar.
 
-Bukti: 80 tes backend (roles admin, kategori akses, role guard, admin dua
-tingkat) lulus; 320 tes frontend lulus; eslint 0 masalah. Sidik izin efektif
-sebelum/sesudah disimpan di scratch sesi, bukan di repo.
+Bukti: 45 tes backend (roles admin, kategori akses) dan 320 tes frontend
+lulus; eslint 0 masalah. Modal Setelan role diuji di aplikasi berjalan:
+terbuka, memuat dua kolom terlarang accounting_manager, simpan tanpa ubah
+nilai berhasil. Sidik izin efektif sebelum/sesudah ada di scratch sesi,
+bukan di repo.
