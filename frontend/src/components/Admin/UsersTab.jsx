@@ -1,12 +1,11 @@
 import SortableHeader from './common/SortableHeader';
 import { useState, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import {
   Plus, Search, Loader2, Trash2, Pencil,
-  ToggleRight, ToggleLeft, X, Users, ShieldCheck
+  ToggleRight, ToggleLeft, X
 } from 'lucide-react';
 import PaginationBar from './common/PaginationBar';
 import EmptyState from './common/EmptyState';
@@ -14,7 +13,6 @@ import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
 import SortIcon from './common/SortIcon';
 import UserModal from './users/UserModal';
-import RolesTab from './RolesTab';
 import { ROLE_METADATA } from './roles/roleConstants';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
@@ -40,28 +38,7 @@ async function loadUsers(signal) {
 
 const PAGE_SIZE = 10;
 
-const SUB_TABS = [
-  { id: 'users', label: 'Akun Pengguna', icon: Users },
-  { id: 'roles', label: 'Cakupan Role', icon: ShieldCheck },
-];
-
 export default function UsersTab() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeSubTab = searchParams.get('subtab') === 'roles' ? 'roles' : 'users';
-
-  const handleSubTabChange = (tab) => {
-    setSearchTerm('');
-    setPage(1);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (tab === 'roles') {
-        next.set('subtab', 'roles');
-      } else {
-        next.delete('subtab');
-      }
-      return next;
-    }, { replace: true });
-  };
   const { data, error, loading, reload: fetchData } = useResource(loadUsers);
   const users = data?.users || EMPTY;
   const branches = data?.branches || EMPTY;
@@ -90,7 +67,7 @@ export default function UsersTab() {
       else if (showUserModal) setShowUserModal(false);
     },
     isBusy: !!processingId || saving,
-    searchInputId: activeSubTab === 'users' ? 'user-search' : 'role-search',
+    searchInputId: 'user-search',
   });
 
   const filteredUsers = useMemo(() => {
@@ -215,35 +192,7 @@ export default function UsersTab() {
   return (
     <div className="space-y-6">
       {error && <ResourceError title="Gagal memuat pengguna" stale={!!data} onRetry={fetchData} busy={loading} />}
-      {/* Sub-tab Navigasi Standar Admin (Seragam dengan KnowledgeBaseTab & AuditLogTab) */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center bg-surface-soft p-0.5 rounded-lg border border-hairline overflow-x-auto max-w-full">
-          {SUB_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleSubTabChange(tab.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
-                  isActive
-                    ? 'bg-primary text-on-primary shadow-kartu'
-                    : 'text-muted hover:text-ink'
-                }`}
-              >
-                <Icon size={14} aria-hidden="true" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {activeSubTab === 'roles' ? (
-        <RolesTab />
-      ) : loading && !data ? (
+      {loading && !data ? (
         <SkeletonTable rows={4} columns={4} />
       ) : !data ? null : (
         <>

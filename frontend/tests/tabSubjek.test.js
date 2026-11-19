@@ -133,7 +133,7 @@ const KOMPONEN = {
   kb: ['KnowledgeBaseTab.jsx', 'kb'],
   ai: ['AIConfigTab.jsx', 'ai'],
   'ai-quotas': ['AIQuotasPage.jsx'],
-  users: ['PenggunaTab.jsx', 'UsersTab.jsx', 'users', 'RolesTab.jsx', 'roles', 'wilayah'],
+  users: ['PenggunaTab.jsx', 'UsersTab.jsx', 'users', 'wilayah'],
   kategori: ['kategori/KategoriTab.jsx'],
   delegasi: ['kategori/DelegasiTab.jsx'],
   perusahaan: ['kategori/RolePerusahaanTab.jsx'],

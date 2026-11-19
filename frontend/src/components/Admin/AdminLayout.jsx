@@ -231,7 +231,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'errors': return <ErrorCenterTab />;
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
-      case 'perusahaan': return <RolePerusahaanTab onNavigationStateChange={rememberTabState} />;
+      case 'perusahaan': return <RolePerusahaanTab user={user} onNavigationStateChange={rememberTabState} />;
       default: return <div>Tab tidak dikenal</div>;
     }
   };

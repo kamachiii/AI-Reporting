@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Ban, Building2, ChevronDown, ChevronRight, Loader2, MapPin, Plus,
-  RefreshCw, Save, Search, ShieldCheck, X,
+  RefreshCw, Save, Search, Settings2, ShieldCheck, X,
 } from 'lucide-react';
 
 import { api } from '../../../services/api';
@@ -18,6 +18,8 @@ import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
+import ColumnChipInput from '../roles/ColumnChipInput';
+import { TINGKAT, tingkatAdmin } from '../../../utils/aksesAdmin';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
@@ -25,7 +27,10 @@ function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
 }
 
-export default function RolePerusahaanTab({ onNavigationStateChange }) {
+export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
+  // Setelan role (cakupan cabang pengguna dan kolom yang selalu ditutup)
+  // berlaku lintas perusahaan dan hanya admin sistem yang boleh mengubahnya.
+  const adminSistem = tingkatAdmin(user) === TINGKAT.SISTEM;
   const { tanya, dialog } = useKonfirmasi();
   // Tinggi layar dipakai untuk membatasi wadah pohon kategori; lihat catatan
   // di wadah itu. Katalognya ratusan baris dan sebelumnya memanjang bebas.
@@ -58,6 +63,12 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
   const [lipat, setLipat] = useState(() => new Set());
   const [form, setForm] = useState({ role: '', label: '', description: '' });
   const [buatTerbuka, setBuatTerbuka] = useState(false);
+  const [setelanTerbuka, setSetelanTerbuka] = useState(false);
+  const [cakupan, setCakupan] = useState({ allowed_branches_mode: 'own', denied_columns: [] });
+  const [cakupanAwal, setCakupanAwal] = useState(null);
+  const [memuatSetelan, setMemuatSetelan] = useState(false);
+  const [sibukSetelan, setSibukSetelan] = useState(false);
+  const [galatSetelan, setGalatSetelan] = useState('');
   // Saringan tampilan pohon. Katalognya ratusan baris dan satu kategori saja
   // bisa berisi 110 sub, jadi mencari dan menyaring "hanya yang diberikan"
   // adalah cara memeriksa satu role tanpa menggulir seluruh katalog.
@@ -373,6 +384,41 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
     });
   };
 
+  const bukaSetelan = async () => {
+    if (!role) return;
+    setSetelanTerbuka(true);
+    setMemuatSetelan(true);
+    setGalatSetelan('');
+    try {
+      const data = await api.getRoleCakupan(role);
+      const isi = {
+        allowed_branches_mode: data?.allowed_branches_mode === 'all' ? 'all' : 'own',
+        denied_columns: Array.isArray(data?.denied_columns) ? data.denied_columns : [],
+      };
+      setCakupan(isi);
+      setCakupanAwal(isi);
+    } catch (error) {
+      setGalatSetelan(pesanGalat(error, 'Setelan role gagal dimuat.'));
+    } finally {
+      setMemuatSetelan(false);
+    }
+  };
+
+  const simpanSetelan = async () => {
+    if (!role) return;
+    setSibukSetelan(true);
+    try {
+      await api.updateRoleCakupan(role, cakupan);
+      setCakupanAwal(cakupan);
+      notify.success('Setelan role tersimpan.');
+      setSetelanTerbuka(false);
+    } catch (error) {
+      notify.error(pesanGalat(error, 'Setelan role gagal disimpan.'));
+    } finally {
+      setSibukSetelan(false);
+    }
+  };
+
   const mintaSimpan = () => {
     if (!company || !role || !kotor) return;
     const tolakIds = branch ? idUntukSimpan(kategori, ditolak) : [];
@@ -609,6 +655,16 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
                 </details>
               </p>
             </div>
+            {adminSistem && role && (
+              <button
+                type="button"
+                onClick={bukaSetelan}
+                title="Cakupan cabang pengguna dan kolom yang selalu ditutup"
+                className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-xs text-body hover:bg-surface-soft"
+              >
+                <Settings2 size={13} aria-hidden="true" /> Setelan role
+              </button>
+            )}
             <span className="text-xs text-muted">Cakupan</span>
             <PemilihData
               label="Cakupan"
@@ -882,6 +938,88 @@ export default function RolePerusahaanTab({ onNavigationStateChange }) {
               </button>
             </div>
           </form>
+        )}
+      </ModalFrame>
+
+      <ModalFrame
+        open={setelanTerbuka}
+        onClose={() => setSetelanTerbuka(false)}
+        sibuk={sibukSetelan}
+        labelId="judul-setelan-role"
+        panelClassName="max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto"
+      >
+        {setelanTerbuka && (
+          <div className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+            <div>
+              <h3 id="judul-setelan-role" className="text-sm font-semibold text-ink">
+                Setelan role · {roleAktif?.label || role}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Berlaku untuk role ini di semua perusahaan. Akses tabel tetap diatur
+                lewat kategori di halaman ini, bukan di sini.
+              </p>
+            </div>
+
+            {galatSetelan && (
+              <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
+                {galatSetelan}
+              </p>
+            )}
+
+            {memuatSetelan ? (
+              <p className="flex items-center gap-2 text-xs text-muted">
+                <Loader2 size={14} className="animate-spin" /> Memuat setelan...
+              </p>
+            ) : (
+              <>
+                <fieldset>
+                  <legend className="mb-2 text-xs font-medium text-ink">Cabang yang bisa dibuka pengguna role ini</legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {[
+                      ['own', 'Cabang sendiri', 'Hanya cabang tempat pengguna ditugaskan.'],
+                      ['all', 'Semua cabang', 'Konsolidasi lintas cabang; biasanya untuk direksi.'],
+                    ].map(([nilai, judul, keterangan]) => {
+                      const aktif = cakupan.allowed_branches_mode === nilai;
+                      return (
+                        <label key={nilai} className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2.5 text-xs ${aktif ? 'border-primary/50 bg-primary/5' : 'border-hairline hover:bg-surface-soft'}`}>
+                          <input
+                            type="radio"
+                            name="cakupan-cabang"
+                            checked={aktif}
+                            onChange={() => setCakupan((sekarang) => ({ ...sekarang, allowed_branches_mode: nilai }))}
+                            className="mt-0.5 accent-primary"
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">{judul}</span>
+                            <span className="mt-0.5 block text-muted">{keterangan}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <div className="border-t border-hairline pt-3">
+                  <ColumnChipInput
+                    deniedColumns={cakupan.denied_columns}
+                    onChange={(kolom) => setCakupan((sekarang) => ({ ...sekarang, denied_columns: kolom }))}
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+              <button type="button" onClick={() => setSetelanTerbuka(false)}
+                className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">
+                Batal
+              </button>
+              <button type="button" onClick={simpanSetelan}
+                disabled={sibukSetelan || memuatSetelan || !cakupanAwal}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                {sibukSetelan ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan setelan
+              </button>
+            </div>
+          </div>
         )}
       </ModalFrame>
       {dialog}

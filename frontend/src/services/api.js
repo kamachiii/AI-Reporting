@@ -428,6 +428,14 @@ export const api = {
     const response = await apiClient.put('/admin/roles/' + role, payload);
     return response.data;
   },
+  getRoleCakupan: async (role, signal) => {
+    const response = await apiClient.get(`/admin/roles/${encodeURIComponent(role)}/cakupan`, { signal });
+    return response.data;
+  },
+  updateRoleCakupan: async (role, payload) => {
+    const response = await apiClient.put(`/admin/roles/${encodeURIComponent(role)}/cakupan`, payload);
+    return response.data;
+  },
   createRole: async (payload) => {
     const response = await apiClient.post('/admin/roles', payload);
     return response.data;

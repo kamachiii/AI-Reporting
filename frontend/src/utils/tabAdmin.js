@@ -25,7 +25,7 @@ export const TAB_ADMIN = [
   { id: 'kb', path: 'basis-pengetahuan', label: 'Knowledge Base', desc: 'Glosarium & contoh SQL per cabang dan global', akses: 'platform', subjek: 'knowledge-base' },
   { id: 'ai', path: 'ai-config', label: 'Penyedia & Model AI', desc: 'Koneksi provider & pemilihan model AI', akses: 'platform', subjek: 'penyedia-ai' },
   { id: 'ai-quotas', path: 'kuota-ai', label: 'Kuota & Langganan AI', desc: 'Pemakaian, batas kuota, dan masa langganan AI per cabang', akses: 'platform', subjek: 'kuota-ai' },
-  { id: 'users', path: 'pengguna', label: 'Pengguna', desc: 'Akun, role, dan akses cabang sesuai cakupan Anda', akses: 'semua', subjek: 'pengguna' },
+  { id: 'users', path: 'pengguna', label: 'Pengguna', desc: 'Akun dan akses cabang sesuai cakupan Anda', akses: 'semua', subjek: 'pengguna' },
   { id: 'kategori', path: 'kategori-akses', label: 'Kategori Akses', desc: 'Pohon kategori, pemetaan objek, dan mode izin per sumber', akses: 'platform', subjek: 'kategori-akses' },
   { id: 'delegasi', path: 'delegasi-admin', label: 'Delegasi Admin', desc: 'Admin platform & admin perusahaan', akses: 'platform', subjek: 'delegasi-admin' },
   { id: 'perusahaan', path: 'role-perusahaan', label: 'Role Perusahaan', desc: 'Susun role & pilih kategori untuk perusahaan Anda', akses: 'perusahaan', subjek: 'role-perusahaan' },
