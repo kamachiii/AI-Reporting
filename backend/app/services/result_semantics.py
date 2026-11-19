@@ -78,14 +78,40 @@ def _measure_component(node):
     return conditional or kinds(source.args.get('where')) or set()
 
 
+_DASAR_MONEY = r'\b(?:nilai|nominal|omzet|pendapatan|dpp|ppn|biaya|harga|rupiah)\b'
+_DASAR_QUANTITY = r'\b(?:volume|kunjungan|unit\s+entry|jumlah\s+(?:unit|faktur|transaksi|pekerjaan|kunjungan))\b'
+
+
+def _basis_dari_teks(text):
+    """Keluarga ukuran yang disebut kata-kata, None bila tidak tunggal."""
+    money = bool(re.search(_DASAR_MONEY, text or '', re.I))
+    quantity = bool(re.search(_DASAR_QUANTITY, text or '', re.I))
+    return 'money' if money and not quantity else 'quantity' if quantity and not money else None
+
+
+def dasar_peringkat(spec=None, question=''):
+    """Dasar peringkat yang benar-benar dipakai, beserta asal keputusannya.
+
+    Satu tempat menentukan dasar supaya penyusun SQL, catatan di jawaban, dan
+    pemberitahuan ke admin tidak memilih sendiri-sendiri. Asalnya 'diminta'
+    (tertulis di request_spec), 'disebut' (kata di pertanyaan), atau 'sistem'
+    (tidak disebut siapa pun; bawaannya money, sama dengan `_requested_primary`).
+    """
+    spec = spec or {}
+    basis = (spec.get('ranking') or {}).get('basis')
+    if basis in {'quantity', 'money'}:
+        return basis, 'diminta'
+    basis = _basis_dari_teks(spec.get('resolved_question') or question)
+    if basis:
+        return basis, 'disebut'
+    return 'money', 'sistem'
+
+
 def requested_metric_focus(spec=None,question=''):
     """Requested measure family; generic reports retain multiple families."""
     spec=spec or {};ranking=spec.get('ranking') or {}
     if ranking.get('basis') in {'quantity','money'}:return ranking['basis']
-    text=spec.get('resolved_question') or question
-    money=bool(re.search(r'\b(?:nilai|nominal|omzet|pendapatan|dpp|ppn|biaya|harga|rupiah)\b',text,re.I))
-    quantity=bool(re.search(r'\b(?:volume|kunjungan|unit\s+entry|jumlah\s+(?:unit|faktur|transaksi|pekerjaan|kunjungan))\b',text,re.I))
-    return 'money' if money and not quantity else 'quantity' if quantity and not money else None
+    return _basis_dari_teks(spec.get('resolved_question') or question)
 
 
 def _requested_primary(metadata,field_sources,spec,question):

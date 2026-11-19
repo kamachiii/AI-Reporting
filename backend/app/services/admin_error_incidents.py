@@ -76,7 +76,7 @@ def incident_fields(*, status, ai_json_filter, branch_code):
 
 
 async def record_missing_definition(pool, *, istilah, dasar, branch_code,
-                                    role=None):
+                                    role=None, dasar_sumber=None):
     """Catat istilah yang dasarnya dipilih sistem karena belum didefinisikan.
 
     Berbeda dari `record_admin_error_incident`: jawabannya BERHASIL. Yang dicatat
@@ -101,7 +101,10 @@ async def record_missing_definition(pool, *, istilah, dasar, branch_code,
         summary = f'Belum ada definisi untuk "{istilah_aman}".'
         label = {"quantity": "jumlah terbanyak", "money": "nilai tertinggi"}.get(dasar_aman)
         if label:
-            summary += f" Sistem memakai dasar {label} secara otomatis."
+            if dasar_sumber == "disebut":
+                summary += f" Dasar {label} diambil dari kata di pertanyaan."
+            else:
+                summary += f" Sistem memakai dasar {label} secara otomatis."
         await pool.execute(
             """INSERT INTO admin_error_incidents (
                    fingerprint, category, code, cause_type, reason_code,

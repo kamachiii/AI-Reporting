@@ -580,7 +580,10 @@ def asumsi_peringkat(question: str, spec: dict | None = None) -> dict | None:
 
     Deteksinya tidak bergantung pada pengakuan model: dasarnya tidak disebut
     pengguna sementara jawaban peringkat tetap dihasilkan, jadi asumsi pasti
-    terjadi. `dasar` hanya terisi bila agent mencatatnya di request_spec.
+    terjadi. Dasarnya diambil dari `dasar_peringkat`, fungsi yang sama dengan
+    penyusun SQL, sehingga catatan tidak pernah menyebut dasar yang berbeda dari
+    yang dipakai query. `dasar_sumber` menandai siapa yang memilih: 'diminta',
+    'disebut', atau 'sistem'.
     """
     from app.services.conversation_intent import unresolved_ranking_metric
     if not unresolved_ranking_metric(question or ""):
@@ -588,8 +591,10 @@ def asumsi_peringkat(question: str, spec: dict | None = None) -> dict | None:
     subjek = subjek_terbaik(question)
     if not subjek:
         return None
-    dasar = ((spec or {}).get("ranking") or {}).get("basis")
-    return {"istilah": " ".join(sorted(subjek, key=len, reverse=True)), "dasar": dasar}
+    from app.services.result_semantics import dasar_peringkat
+    dasar, sumber = dasar_peringkat(spec, question)
+    return {"istilah": " ".join(sorted(subjek, key=len, reverse=True)),
+            "dasar": dasar, "dasar_sumber": sumber}
 
 
 def catatan_asumsi(question: str, spec: dict | None = None, ringkasan: str = "") -> str:
@@ -606,6 +611,9 @@ def catatan_asumsi(question: str, spec: dict | None = None, ringkasan: str = "")
     dasar = {"quantity": "jumlah terbanyak", "money": "nilai tertinggi"}.get(info["dasar"])
     if not dasar:
         return f"Dihitung dengan asumsi dasar peringkat yang paling wajar untuk {info['istilah']}."
+    if info.get("dasar_sumber") == "sistem":
+        return (f"Dihitung dengan asumsi {dasar} untuk {info['istilah']} "
+                f"karena dasar peringkat tidak disebut.")
     return f"Dihitung dengan asumsi {dasar} untuk {info['istilah']}."
 
 

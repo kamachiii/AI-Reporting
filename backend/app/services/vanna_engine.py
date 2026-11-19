@@ -8273,6 +8273,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 from app.services.admin_error_incidents import record_missing_definition
                 await record_missing_definition(
                     core_pool, istilah=asumsi["istilah"], dasar=asumsi["dasar"],
+                    dasar_sumber=asumsi.get("dasar_sumber"),
                     branch_code=branch_code, role=user.get("role"))
         except Exception as error:
             logger.warning("Catatan asumsi peringkat gagal (%s)", type(error).__name__)

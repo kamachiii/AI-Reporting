@@ -115,7 +115,7 @@ def test_asumsi_peringkat_mendeteksi_dasar_yang_dipilih_sistem():
 
     assert subjek_terbaik("mekanik terbaik tahun 2024?") == {"mekanik"}
     info = asumsi_peringkat("mekanik terbaik tahun 2024?", {"ranking": {"basis": "money"}})
-    assert info == {"istilah": "mekanik", "dasar": "money"}
+    assert info == {"istilah": "mekanik", "dasar": "money", "dasar_sumber": "diminta"}
     assert catatan_asumsi("mekanik terbaik tahun 2024?",
                           {"ranking": {"basis": "money"}}) == (
         "Dihitung dengan asumsi nilai tertinggi untuk mekanik.")
@@ -133,8 +133,28 @@ def test_catatan_asumsi_tetap_ada_walau_agent_tidak_mencatat_dasar():
     """Ketergantungan pada pengakuan model akan rapuh; catatan harus tetap muncul."""
     from app.services.vanna_context import catatan_asumsi
     catatan = catatan_asumsi("mekanik terbaik tahun 2024?", None)
-    assert catatan.startswith("Dihitung dengan asumsi")
-    assert "mekanik" in catatan
+    assert catatan == ("Dihitung dengan asumsi nilai tertinggi untuk mekanik "
+                       "karena dasar peringkat tidak disebut.")
+
+
+def test_catatan_asumsi_menyebut_dasar_yang_sama_dengan_penyusun_sql():
+    """Catatan, SQL, dan pemberitahuan admin memakai satu penentu dasar."""
+    from app.services.result_semantics import dasar_peringkat, requested_metric_focus
+    from app.services.vanna_context import catatan_asumsi
+
+    kasus = [
+        ("salesman terbaik 2024", {}, "Dihitung dengan asumsi nilai tertinggi untuk salesman "
+                                       "karena dasar peringkat tidak disebut."),
+        ("salesman terbaik 2024", {"ranking": {"basis": "quantity"}},
+         "Dihitung dengan asumsi jumlah terbanyak untuk salesman."),
+        ("mekanik terbaik 2024", {"ranking": {"basis": "money"}},
+         "Dihitung dengan asumsi nilai tertinggi untuk mekanik."),
+    ]
+    for question, spec, harapan in kasus:
+        dasar, sumber = dasar_peringkat(spec, question)
+        assert dasar == (requested_metric_focus(spec, question) or "money")
+        assert sumber in {"diminta", "disebut", "sistem"}
+        assert catatan_asumsi(question, spec) == harapan
 
 
 def test_definisi_yang_belum_ada_dicatat_untuk_admin():
@@ -160,6 +180,14 @@ def test_definisi_yang_belum_ada_dicatat_untuk_admin():
     assert "missing_definition" in sql
     # Argumen: fingerprint, dasar, branch, role, summary
     assert args[1] == "money" and args[2] == "TST_01" and args[3] == "user"
+    # Pemberitahuan admin menyebut dasar yang dipakai, bukan hanya istilahnya.
+    assert "nilai tertinggi" in args[4] and "otomatis" in args[4]
+
+    pool_kata = Pool()
+    asyncio.run(record_missing_definition(
+        pool_kata, istilah="mekanik terbaik", dasar="quantity",
+        dasar_sumber="disebut", branch_code="TST_01"))
+    assert "diambil dari kata di pertanyaan" in pool_kata.panggilan[0][1][4]
     assert "mekanik terbaik" in args[4]
     assert "nilai tertinggi" in args[4]
     assert "money" not in args[4]  # ringkasan admin memakai bahasa manusia
