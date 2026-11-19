@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus, Search, ShieldCheck, Database, Loader2, RefreshCw, Save, Check, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
@@ -9,6 +10,7 @@ import ResourceError from './common/ResourceError';
 const EMPTY = [];
 
 export default function RolesTab() {
+  const navigate = useNavigate();
   const [roles, setRoles] = useState(EMPTY);
   const [sources, setSources] = useState(EMPTY);
   const [selectedRole, setSelectedRole] = useState('');
@@ -132,17 +134,20 @@ export default function RolesTab() {
     notify.success('Role dibuat dengan akses semua tabel. Tambahkan batasan jika diperlukan.');
   };
 
+  const adaSumberKategori = sources.some((source) => source.mode === 'kategori');
+  const sourceKey = `${selectedRole}:${selectedSource}`;
+  const sumberKategori = sourceData?.requestKey === sourceKey && sourceData?.mode === 'kategori';
   const canSaveMapping = Boolean(selected && selectedSource)
-    && (permissionMode !== 'allow' || allowedTables.length > 0);
+    && (sumberKategori || permissionMode !== 'allow' || allowedTables.length > 0);
 
   const handleSaveMapping = async () => {
     if (!canSaveMapping) return;
     setSaving(true);
     try {
       await api.updateRoleSource(selected.role, selectedSource, {
-        permission_mode: permissionMode,
-        allowed_tables: permissionMode === 'allow' ? allowedTables : [],
-        denied_tables: permissionMode === 'deny' ? deniedTables : [],
+        permission_mode: sumberKategori ? 'unrestricted' : permissionMode,
+        allowed_tables: sumberKategori ? [] : (permissionMode === 'allow' ? allowedTables : []),
+        denied_tables: sumberKategori ? [] : (permissionMode === 'deny' ? deniedTables : []),
         denied_columns: deniedColumns,
       });
       const [mappingResponse, detailResponse] = await Promise.all([
@@ -157,7 +162,7 @@ export default function RolesTab() {
       setDeniedTables(detailResponse.denied_tables || EMPTY);
       setDeniedColumns(detailResponse.denied_columns || EMPTY);
       setReviewMapping(false);
-      notify.success('Izin database tersimpan.');
+      notify.success(sumberKategori ? 'Kolom terlarang tersimpan.' : 'Izin database tersimpan.');
     } catch (error) {
       notify.error(error?.response?.data?.detail || 'Izin database gagal disimpan.');
     } finally {
@@ -204,7 +209,7 @@ export default function RolesTab() {
           <p className="mb-2 text-xs font-medium text-primary-active">AKSES DATA</p>
           <h2 className="font-serif text-2xl leading-tight text-ink">Role dan cakupan data</h2>
           <p className="mt-2 text-sm leading-relaxed text-body">
-            Pilih role dan atur batas tabel per database. Tanpa aturan tabel, semua tabel pada sumber tersedia kecuali kolom atau sumber yang dibatasi terpisah.
+            Pilih role untuk mengatur cakupan cabang dan kolom sensitif. Akses tabel per database diatur di Role Perusahaan untuk sumber yang sudah memakai kategori; sumber bermode lama masih memakai daftar tabel di sini.
           </p>
         </div>
         <div className="flex gap-2">
@@ -288,6 +293,16 @@ export default function RolesTab() {
                   <h3 className="font-serif text-xl text-ink">{selected.label || selected.role}</h3>
                   <p className="mt-1 text-sm text-body">Role ini memakai konfigurasi bawaan yang sudah tersedia.</p>
                 </div>
+                {adaSumberKategori && (
+                  <div className="rounded-md border border-hairline bg-surface-soft p-3 text-xs leading-relaxed text-body">
+                    Sebagian database sudah memakai mode kategori. Daftar tabel di bawah hanya berlaku untuk database bermode lama;
+                    untuk database bermode kategori, akses tabel diatur di {' '}
+                    <button type="button" onClick={() => navigate('/admin/role-perusahaan')}
+                      className="text-primary-active underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
+                      Role Perusahaan
+                    </button>.
+                  </div>
+                )}
                 <RoleCard roleData={selected} draft={roleDrafts[selected.role] || selected} allRoles={roles}
                   onDraftChange={(role, key, value) => setRoleDrafts((current) => ({
                     ...current, [role]: { ...current[role], [key]: value },
@@ -319,7 +334,9 @@ export default function RolesTab() {
                   <p className="text-xs font-medium text-primary-active">PEMETAAN PER SUMBER</p>
                   <h3 className="mt-1 font-serif text-xl text-ink">{selected.label || selected.role}</h3>
                   {selected.description && <p className="mt-1 text-sm text-body">{selected.description}</p>}
-                  <p className="mt-1 text-sm leading-relaxed text-body">Aturan tabel disimpan per database. Jika belum ada aturan, role dapat mengakses semua tabel pada database itu.</p>
+                  <p className="mt-1 text-sm leading-relaxed text-body">{sumberKategori
+                    ? 'Tabel untuk sumber ini diatur lewat kategori di Role Perusahaan. Di layar ini hanya kolom yang selalu disembunyikan.'
+                    : 'Aturan tabel disimpan per database. Jika belum ada aturan, role dapat mengakses semua tabel pada database itu.'}</p>
                 </div>
 
                 {sources.length === 0 ? (
@@ -357,6 +374,16 @@ export default function RolesTab() {
                       </div>
                     ) : (
                       <>
+                        {sumberKategori ? (
+                          <div className="rounded-md border border-hairline bg-surface-soft p-4 text-sm leading-relaxed text-body">
+                            <p className="font-medium text-ink">Izin tabel diatur lewat kategori</p>
+                            <p className="mt-1">Role ini membaca tabel sesuai kategori yang dicentang untuk perusahaannya. Yang masih bisa diubah di sini hanya kolom yang selalu disembunyikan.</p>
+                            <button type="button" onClick={() => navigate('/admin/role-perusahaan')}
+                              className="mt-2 inline-flex min-h-10 items-center text-primary-active underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
+                              Buka Role Perusahaan
+                            </button>
+                          </div>
+                        ) : (
                         <fieldset className="grid gap-2 sm:grid-cols-3">
                           <legend className="mb-2 text-sm font-semibold text-ink">Batas akses data</legend>
                           {[
@@ -372,10 +399,11 @@ export default function RolesTab() {
                             </label>
                           ))}
                         </fieldset>
+                        )}
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                           <div>
-                            <h4 className="text-sm font-semibold text-ink">{permissionMode === 'deny' ? 'Tabel yang dilarang' : 'Daftar tabel'}</h4>
-                            <p className="mt-1 text-xs text-body">{permissionMode === 'allow' ? 'Pilih minimal satu tabel yang boleh dipakai.' : permissionMode === 'deny' ? 'Tabel yang dipilih tidak akan tersedia untuk role ini.' : 'Pilihan tabel tidak diterapkan pada mode ini.'}</p>
+                            <h4 className="text-sm font-semibold text-ink">{sumberKategori ? 'Kolom sensitif per tabel' : permissionMode === 'deny' ? 'Tabel yang dilarang' : 'Daftar tabel'}</h4>
+                            <p className="mt-1 text-xs text-body">{sumberKategori ? 'Tabel di bawah ini hanya untuk memilih kolom yang disembunyikan; akses tabelnya mengikuti kategori.' : permissionMode === 'allow' ? 'Pilih minimal satu tabel yang boleh dipakai.' : permissionMode === 'deny' ? 'Tabel yang dipilih tidak akan tersedia untuk role ini.' : 'Pilihan tabel tidak diterapkan pada mode ini.'}</p>
                           </div>
                           <label className="block text-sm text-body">Cari tabel
                             <input type="search" value={tableSearch} onChange={(event) => { setTableSearch(event.target.value); setTablePage(0); }}
@@ -398,17 +426,18 @@ export default function RolesTab() {
                             return (
                               <li key={table.name} className="px-3 py-3 sm:px-4">
                                 <label className="flex min-h-11 items-center gap-3">
-                                  <input type="checkbox" checked={checked} disabled={permissionMode === 'unrestricted'} onChange={() => {
+                                  {!sumberKategori && <input type="checkbox" checked={checked} disabled={permissionMode === 'unrestricted'} onChange={() => {
                                     if (permissionMode === 'deny') setDeniedTables((current) => checked ? current.filter((name) => name !== table.name) : [...current, table.name]);
                                     else if (permissionMode === 'allow') toggleTable(table.name);
                                   }}
-                                    className="h-4 w-4 shrink-0 accent-primary" />
+                                    className="h-4 w-4 shrink-0 accent-primary" />}
                                   <span className="min-w-0 flex-1">
                                     <span className="block break-all font-mono text-sm text-ink">{table.name}</span>
                                     <span className="mt-0.5 block text-xs text-muted">{table.columns.length} kolom</span>
                                   </span>
                                 </label>
-                                {(permissionMode === 'unrestricted'
+                                {(sumberKategori
+                                  || permissionMode === 'unrestricted'
                                   || (permissionMode === 'allow' && checked)
                                   || (permissionMode === 'deny' && !checked))
                                   && table.columns.length > 0 && (
@@ -438,29 +467,33 @@ export default function RolesTab() {
                         <footer className="sticky bottom-2 flex flex-col gap-3 rounded-md border border-hairline bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                           <p className="text-xs leading-relaxed text-body">
                             <Database size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />
-                            {sourceData.source.name}: aturan ini berlaku hanya untuk database terpilih.
+                            {sumberKategori
+                              ? `${sourceData.source.name}: daftar kolom yang selalu disembunyikan untuk sumber ini.`
+                              : `${sourceData.source.name}: aturan ini berlaku hanya untuk database terpilih.`}
                           </p>
                           <button type="button" onClick={() => setReviewMapping(true)}
                             disabled={saving || detailLoading || !canSaveMapping}
                             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50">
-                            <Save size={15} aria-hidden="true" /> Tinjau izin
+                            <Save size={15} aria-hidden="true" /> {sumberKategori ? 'Tinjau kolom' : 'Tinjau izin'}
                           </button>
                         </footer>
                         {reviewMapping && (
                           <section className="space-y-3 rounded-md border border-primary/30 bg-surface-soft p-4" aria-labelledby="mapping-review-title">
                             <div>
-                              <h4 id="mapping-review-title" className="text-sm font-semibold text-ink">Tinjau izin sebelum disimpan</h4>
+                              <h4 id="mapping-review-title" className="text-sm font-semibold text-ink">{sumberKategori ? 'Tinjau kolom sebelum disimpan' : 'Tinjau izin sebelum disimpan'}</h4>
                               <p className="mt-1 text-xs leading-relaxed text-body">
-                                {sourceMappings.find((source) => String(source.id) === String(selectedSource))?.is_mapped
-                                  ? 'Pemetaan tersimpan untuk sumber ini akan diganti.'
-                                  : 'Ini akan menjadi pemetaan pertama untuk sumber ini.'}
-                                {permissionMode === 'unrestricted' ? 'Semua tabel dapat dibaca.' : permissionMode === 'allow' ? `Role dapat membaca ${allowedTables.length} tabel.` : `Role dapat membaca semua kecuali ${deniedTables.length} tabel.`}
-                                {' '}Sebanyak {deniedColumns.length} kolom sensitif dibatasi.
+                                {sumberKategori
+                                  ? `Akses tabel mengikuti kategori; ${deniedColumns.length} kolom akan selalu disembunyikan.`
+                                  : <>{sourceMappings.find((source) => String(source.id) === String(selectedSource))?.is_mapped
+                                    ? 'Pemetaan tersimpan untuk sumber ini akan diganti.'
+                                    : 'Ini akan menjadi pemetaan pertama untuk sumber ini.'}
+                                  {permissionMode === 'unrestricted' ? 'Semua tabel dapat dibaca.' : permissionMode === 'allow' ? `Role dapat membaca ${allowedTables.length} tabel.` : `Role dapat membaca semua kecuali ${deniedTables.length} tabel.`}
+                                  {' '}Sebanyak {deniedColumns.length} kolom sensitif dibatasi.</>}
                               </p>
                             </div>
-                            <ul className="flex flex-wrap gap-2" aria-label={permissionMode === 'deny' ? 'Tabel yang dilarang' : 'Tabel yang dipilih'}>
+                            {!sumberKategori && <ul className="flex flex-wrap gap-2" aria-label={permissionMode === 'deny' ? 'Tabel yang dilarang' : 'Tabel yang dipilih'}>
                               {(permissionMode === 'deny' ? deniedTables : allowedTables).map((table) => <li key={table} className="rounded border border-hairline bg-white px-2 py-1 font-mono text-xs">{table}</li>)}
-                            </ul>
+                            </ul>}
                             <div className="flex flex-wrap justify-end gap-2">
                               <button type="button" onClick={() => setReviewMapping(false)} className="min-h-11 rounded-md border border-hairline bg-white px-3 text-sm">Kembali mengubah</button>
                               <button type="button" onClick={handleSaveMapping} disabled={saving}
@@ -482,7 +515,9 @@ export default function RolesTab() {
                     {sourceMappings.map((source) => (
                       <li key={source.id} className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
                         <span className="min-w-0 truncate text-body">{source.name} · {source.db_name}</span>
-                        <span className="shrink-0 text-xs text-body">{source.is_mapped ? <><Check size={13} className="mr-1 inline text-success" aria-hidden="true" />Aturan khusus</> : 'Semua tabel secara default'}</span>
+                        <span className="shrink-0 text-xs text-body">{source.mode === 'kategori'
+                          ? <><Check size={13} className="mr-1 inline text-success" aria-hidden="true" />Diatur kategori</>
+                          : source.is_mapped ? <><Check size={13} className="mr-1 inline text-success" aria-hidden="true" />Aturan khusus</> : 'Semua tabel (mode lama)'}</span>
                       </li>
                     ))}
                   </ul>
