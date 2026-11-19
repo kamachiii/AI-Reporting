@@ -385,6 +385,18 @@ export const api = {
     const response = await apiClient.get('/admin/global-kb/stats');
     return response.data;
   },
+  getGlosariumPerusahaan: async (companyCode, signal) => {
+    const response = await apiClient.get('/admin/perusahaan/glosarium', {
+      params: { company_code: companyCode }, signal,
+    });
+    return response.data;
+  },
+  saveGlosariumPerusahaan: async (companyCode, items) => {
+    const response = await apiClient.put('/admin/perusahaan/glosarium', { items }, {
+      params: { company_code: companyCode },
+    });
+    return response.data;
+  },
   getGlobalKBItems: async ({ kind, q, limit = 25, offset = 0 } = {}) => {
     const params = { limit, offset };
     if (kind) params.kind = kind;

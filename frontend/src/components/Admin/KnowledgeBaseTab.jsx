@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, ArrowUp } from 'lucide-react';
+import { BookOpen, Globe, ArrowUp, Building2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import TenantKbEditor from './kb/TenantKbEditor';
 import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
 import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
+import GlosariumPerusahaan from './kb/GlosariumPerusahaan';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 
 /**
@@ -17,6 +18,7 @@ import useKonfirmasi from '../../hooks/useKonfirmasi';
  */
 const SUB_TABS = [
   { id: 'tenant', label: 'KB per Tenant', icon: BookOpen },
+  { id: 'perusahaan', label: 'Glosarium Perusahaan', icon: Building2 },
   { id: 'global', label: 'KB Global', icon: Globe },
 ];
 
@@ -47,7 +49,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
     if(!(editorState.current.dirty || editorState.current.editing))return true;
     return tanya({
       judul:'Rancangan KB belum disimpan',
-      pesan:'Perubahan pada basis pengetahuan cabang ini belum disimpan. Tinggalkan rancangan tersebut?',
+      pesan:'Perubahan pada basis pengetahuan ini belum disimpan. Tinggalkan rancangan tersebut?',
       teksYa:'Tinggalkan rancangan',
     });
   };
@@ -126,6 +128,10 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
             </div>
           )}
         </section>
+      )}
+
+      {subTab === 'perusahaan' && (
+        <GlosariumPerusahaan onStateChange={stateChanged} />
       )}
 
       {subTab === 'global' && (
