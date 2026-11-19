@@ -8298,3 +8298,34 @@ bukan lagi verifier atau pemilihan hasil.
 
 Bukti: `pytest` penuh 2874 lulus / 11 skip; `pytest` kontrak+rute 148 lulus;
 `npm run build` sukses; eslint dua file frontend bersih.
+
+### Jalur definisi & katalog (2026-11-19)
+
+Tiga celah ditutup, satu disiapkan untuk keputusan isi data.
+
+Peringkat tanpa dasar: "salesman terbaik 2024" dijawab dengan SQL yang memakai
+money sebagai bawaan, tetapi catatannya berbunyi "dasar peringkat yang paling
+wajar" — tidak menyebut dasar apa pun. Kini satu fungsi `dasar_peringkat`
+menentukan (basis, sumber) dan dipakai bersama oleh penyusun SQL, catatan
+jawaban, dan insiden admin, jadi ketiganya tidak bisa memilih dasar
+sendiri-sendiri. Catatan berbunyi "…nilai tertinggi… karena dasar peringkat
+tidak disebut", dan insidennya menyebut "Sistem memakai dasar nilai tertinggi
+secara otomatis".
+
+Katalog `view`: kategori `view` memiliki 110 anak langsung. Skrip
+`pisah_kategori_view.py --terapkan` memindahkan 1.552 objek ke 98 daun baru;
+`view` kini 5 anak, tidak ada node dengan lebih dari 8 anak. Hak akses tidak
+berubah: sidik izin 42 kombinasi role×perusahaan×sumber identik sebelum dan
+sesudah (pemberian induk tetap berlaku ke subtree). Rollback tersedia lewat
+`kategori_objek_bak_036`.
+
+Glosarium tiga lapisan: migrasi 037 menambah `glosarium_perusahaan`, dan
+`muat_kb_gabungan` menggabung global < perusahaan < cabang. Admin perusahaan
+menyuntingnya di tab "Glosarium Perusahaan" (Knowledge Base) dengan tambah/ubah
+lewat modal dan hapus lewat konfirmasi; pemilih perusahaan dikunci selama ada
+perubahan yang belum disimpan.
+
+Bukti: test_glosarium_perusahaan.py 5 lulus; potongan tes kb/knowledge 173
+lulus; potongan tes ranking/context 251 lulus; 313 tes frontend lulus; eslint 0
+masalah; alur layar diuji di aplikasi berjalan (simpan, muat ulang, hapus,
+penjaga navigasi).
