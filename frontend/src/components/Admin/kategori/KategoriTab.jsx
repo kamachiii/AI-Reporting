@@ -506,7 +506,7 @@ export default function KategoriTab() {
           </label>
           {/* Wadah bergulir sendiri: pohon bisa ratusan baris dan melebar ke
               kanan karena kedalaman; halaman tidak ikut memanjang. */}
-          <div className="max-h-[min(72vh,680px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-white p-1">
+          <div className="max-h-[min(52vh,560px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-white p-1">
             <ul className="w-max min-w-full space-y-0.5">
               {pohonTampil.length === 0 && <li className="whitespace-nowrap px-2 py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}
               {pohonTampil.map((node) => (
