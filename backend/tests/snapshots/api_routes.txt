@@ -61,6 +61,8 @@ GET /admin/kategori/sumber/{db_connection_id}/ringkasan
 DELETE /admin/kategori/{kategori_id}
 PUT /admin/kategori/{kategori_id}
 GET /admin/perusahaan/cabang
+GET /admin/perusahaan/glosarium
+PUT /admin/perusahaan/glosarium
 GET /admin/perusahaan/katalog-kategori
 GET /admin/perusahaan/pengguna
 POST /admin/perusahaan/pengguna
@@ -78,6 +80,8 @@ GET /admin/roles
 POST /admin/roles
 GET /admin/roles/sources
 PUT /admin/roles/{role}
+GET /admin/roles/{role}/cakupan
+PUT /admin/roles/{role}/cakupan
 GET /admin/roles/{role}/sources
 GET /admin/roles/{role}/sources/{db_connection_id}
 PUT /admin/roles/{role}/sources/{db_connection_id}

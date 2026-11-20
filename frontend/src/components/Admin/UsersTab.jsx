@@ -34,7 +34,7 @@ async function loadUsers(signal) {
   };
 }
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 8;
 const FILTER = [
   { id: 'semua', label: 'Semua' },
   { id: 'aktif', label: 'Aktif' },

@@ -49,7 +49,7 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, onUbah, onHapus, onTambah
         <span className="font-mono text-xs text-muted">{node.kode}</span>
         <span
           title={`${node.objek_jumlah || 0} objek langsung di kategori ini`}
-          className={`${LABEL_BADGE} ml-auto min-w-[72px] justify-center tabular-nums ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
+          className={`${LABEL_BADGE} ml-auto min-w-18 justify-center tabular-nums ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
         >
           {formatAngka(node.objek_subtree || 0)} objek
         </span>
@@ -163,20 +163,27 @@ export default function KategoriTab() {
     return () => { batal = true; };
   }, [muatKategori, muatSumber, versi]);
 
-  useEffect(() => {
+  // Ganti filter -> kembali ke halaman pertama dan kosongkan pilihan. Dilakukan
+  // saat render (bukan di effect) supaya daftar hanya dimuat sekali per filter.
+  const kunciFilter = JSON.stringify([
+    sumberId, hanyaBelum, tipe, cariDebounce, subTab, kategoriFilter?.ids?.join(',') ?? '',
+  ]);
+  const [kunciFilterLama, setKunciFilterLama] = useState(kunciFilter);
+  if (kunciFilterLama !== kunciFilter) {
+    setKunciFilterLama(kunciFilter);
     setOffset(0);
     setDipilih(new Map());
     setUndoLepas(null);
-  }, [sumberId, hanyaBelum, tipe, cariDebounce, subTab, kategoriFilter]);
+  }
 
   // Daftar objek dimuat per panel; kegagalan di sini TIDAK boleh menghapus
   // pohon kategori & daftar sumber (dulu satu error -> seluruh tab blank).
   useEffect(() => {
     if (!sumberId) return undefined;
     let batal = false;
-    setMemuatPanel(true);
-    setGalatPanel('');
     (async () => {
+      setMemuatPanel(true);
+      setGalatPanel('');
       try {
         if (subTab === 'katalog') {
           const params = { limit: 100, offset, hanya_belum: hanyaBelum };
@@ -650,7 +657,7 @@ export default function KategoriTab() {
               <p className="border-b border-hairline px-3 py-2 text-xs font-semibold text-ink">
                 Cabang yang mencabut kategori (deny menang atas hak perusahaan)
               </p>
-              <table className="w-full min-w-[560px] text-xs">
+              <table className="w-full min-w-140 text-xs">
                 <thead className="bg-surface-soft text-left text-muted">
                   <tr><th className="px-3 py-1.5">Role</th><th className="px-3 py-1.5">Cabang</th><th className="px-3 py-1.5 text-right">Izin kategori</th><th className="px-3 py-1.5 text-right">Ditutup</th></tr>
                 </thead>
@@ -685,7 +692,7 @@ export default function KategoriTab() {
               {(pratinjau.items || []).map((row) => (
                 <details key={`rinci-${row.role}`}>
                   <summary className="cursor-pointer font-medium">{row.role} · {formatAngka(row.ditutup_total)} objek ditutup</summary>
-                  <p className="mt-1 break-words font-mono text-[11px] text-muted">
+                  <p className="mt-1 wrap-break-word font-mono text-[11px] text-muted">
                     {(row.ditutup || []).join(', ') || '—'}
                     {row.ditutup_lebih ? ` … dan ${formatAngka(row.ditutup_lebih)} lainnya` : ''}
                   </p>
@@ -740,7 +747,7 @@ export default function KategoriTab() {
           )}
 
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
-            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-hairline px-2.5 py-2">
+            <label className="flex min-w-55 flex-1 items-center gap-2 rounded-md border border-hairline px-2.5 py-2">
               <Search size={14} className="text-muted" aria-hidden="true" />
               <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari nama tabel/kolom" aria-label="Cari objek" className="w-full bg-transparent text-sm outline-none" />
               {cari && <button type="button" onClick={() => setCari('')} aria-label="Bersihkan pencarian objek" className="text-muted hover:text-ink"><X size={14} /></button>}
@@ -846,7 +853,7 @@ export default function KategoriTab() {
           {subTab === 'katalog' && dipilih.size > 0 && (
             <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-hairline bg-white/95 px-4 py-3 backdrop-blur">
               <span className="text-xs font-medium text-ink">{formatAngka(dipilih.size)} objek dipilih</span>
-              <select value={tujuan} onChange={(e) => setTujuan(e.target.value)} aria-label="Kategori tujuan" className="max-w-[260px] rounded-md border border-hairline px-2.5 py-2 text-xs">
+              <select value={tujuan} onChange={(e) => setTujuan(e.target.value)} aria-label="Kategori tujuan" className="max-w-65 rounded-md border border-hairline px-2.5 py-2 text-xs">
                 <option value="">Kategori tujuan…</option>
                 {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
               </select>
