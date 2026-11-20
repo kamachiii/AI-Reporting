@@ -17,7 +17,7 @@ function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
 }
 
-function BarisAdmin({ username, meta, badge, onCabut, sibuk, labelCabut }) {
+function BarisAdmin({ username, meta, badge, saya, onCabut, sibuk, labelCabut }) {
   const awal = inisial(username);
   return (
     <li className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-canvas/50">
@@ -31,6 +31,9 @@ function BarisAdmin({ username, meta, badge, onCabut, sibuk, labelCabut }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-sm font-medium text-ink">{username}</p>
+          {saya && (
+            <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>Anda</span>
+          )}
           {badge && (
             <span className={`${LABEL_BADGE} border-hairline bg-surface-soft text-muted`}>{badge}</span>
           )}
@@ -44,9 +47,10 @@ function BarisAdmin({ username, meta, badge, onCabut, sibuk, labelCabut }) {
           disabled={sibuk}
           aria-label={labelCabut}
           title={labelCabut}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error disabled:opacity-50"
+          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-hairline px-2 text-xs text-muted transition-colors hover:border-error/40 hover:bg-error/5 hover:text-error disabled:opacity-50 sm:px-2.5"
         >
-          <Trash2 size={15} aria-hidden="true" />
+          <Trash2 size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">Cabut</span>
         </button>
       )}
     </li>
@@ -129,6 +133,17 @@ export default function DelegasiTab({ user }) {
   );
   const kandidatPerusahaan = penggunaAktif.filter((u) => !idPlatform.has(u.id));
   const perusahaanAktif = companies.filter((k) => k.is_active !== false);
+  const idSaya = user?.id ?? user?.user_id ?? null;
+  const perPerusahaan = useMemo(() => {
+    const peta = new Map();
+    for (const row of companyAdmins) {
+      if (!peta.has(row.company_code)) {
+        peta.set(row.company_code, { kode: row.company_code, nama: row.company_name || row.company_code, baris: [] });
+      }
+      peta.get(row.company_code).baris.push(row);
+    }
+    return [...peta.values()];
+  }, [companyAdmins]);
 
   const angkatPlatform = async () => {
     if (!calonPlatform) return;
@@ -217,15 +232,19 @@ export default function DelegasiTab({ user }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch sm:justify-between">
-        <p className="min-w-0 flex-1 rounded-md border border-hairline bg-surface-soft px-3 py-2 text-xs leading-relaxed text-muted">
-          Satu akun hanya memegang satu tingkat. Perangkapan ditolak: admin perusahaan
-          yang juga diangkat sebagai admin sistem kehilangan batas perusahaannya.
-        </p>
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md border border-hairline bg-surface-soft px-3 py-2.5 text-xs leading-relaxed text-muted">
+          <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <p>
+            <span className="font-medium text-ink">Satu akun, satu tingkat.</span>{' '}
+            Admin perusahaan yang juga diangkat sebagai admin sistem kehilangan batas
+            perusahaannya, jadi pengangkatan rangkap ditolak. Cabut dulu tingkat lama.
+          </p>
+        </div>
         <button
           type="button"
           onClick={segarkan}
           disabled={sibuk}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-hairline px-3 text-xs text-body hover:bg-surface-soft disabled:opacity-50"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs text-body hover:bg-surface-soft disabled:opacity-50"
         >
           <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} aria-hidden="true" /> Segarkan
         </button>
@@ -233,12 +252,12 @@ export default function DelegasiTab({ user }) {
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-white">
-          <header className="flex items-start gap-3 border-b border-hairline px-4 py-4">
+          <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
               <ShieldCheck size={16} aria-hidden="true" />
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+            <div className="min-w-[12rem] flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-ink">Admin sistem</h3>
                 <span className={`${LABEL_BADGE} border-hairline text-muted`}>{platform.length} akun</span>
               </div>
@@ -254,7 +273,7 @@ export default function DelegasiTab({ user }) {
                 title={kandidatPlatform.length ? 'Angkat admin sistem' : 'Semua akun aktif sudah menjadi admin'}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
               >
-                <ShieldPlus size={13} aria-hidden="true" /> Angkat
+                <ShieldPlus size={13} aria-hidden="true" /> Angkat admin sistem
               </button>
             )}
           </header>
@@ -264,7 +283,7 @@ export default function DelegasiTab({ user }) {
                 <BarisAdmin
                   key={row.user_id}
                   username={row.username}
-                  badge="Admin sistem"
+                  saya={row.user_id === idSaya}
                   meta="Akses penuh ke semua perusahaan"
                   labelCabut={`Cabut ${row.username} dari admin sistem`}
                   sibuk={sibuk}
@@ -287,12 +306,12 @@ export default function DelegasiTab({ user }) {
         </section>
 
         <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-white">
-          <header className="flex items-start gap-3 border-b border-hairline px-4 py-4">
+          <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
               <Building2 size={16} aria-hidden="true" />
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+            <div className="min-w-[12rem] flex-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-ink">Admin perusahaan</h3>
                 <span className={`${LABEL_BADGE} border-hairline text-muted`}>{companyAdmins.length} penugasan</span>
               </div>
@@ -307,27 +326,37 @@ export default function DelegasiTab({ user }) {
               title={kandidatPerusahaan.length ? 'Angkat admin perusahaan' : 'Semua akun aktif sudah menjadi admin sistem'}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
             >
-              <ShieldPlus size={13} aria-hidden="true" /> Angkat
+              <ShieldPlus size={13} aria-hidden="true" /> Angkat admin perusahaan
             </button>
           </header>
           {companyAdmins.length ? (
-            <ul className="divide-y divide-hairline">
-              {companyAdmins.map((row) => (
-                <BarisAdmin
-                  key={`${row.user_id}-${row.company_code}`}
-                  username={row.username}
-                  badge="Admin perusahaan"
-                  meta={`${row.company_name || row.company_code} (${row.company_code}) · ${
-                    (row.branch_codes || []).length
-                      ? `cabang ${row.branch_codes.join(', ')}`
-                      : 'seluruh perusahaan'
-                  }`}
-                  labelCabut={`Cabut ${row.username} dari ${row.company_code}`}
-                  sibuk={sibuk}
-                  onCabut={() => cabutCompany(row)}
-                />
+            <div>
+              {perPerusahaan.map((grup) => (
+                <div key={grup.kode} className="border-b border-hairline last:border-b-0">
+                  <div className="flex items-center justify-between gap-2 bg-surface-soft/60 px-4 py-1.5 text-[11px] font-medium text-muted">
+                    <span className="truncate">{grup.nama} <span className="font-mono font-normal">({grup.kode})</span></span>
+                    <span className="shrink-0 tabular-nums">{grup.baris.length} admin</span>
+                  </div>
+                  <ul className="divide-y divide-hairline">
+                    {grup.baris.map((row) => {
+                      const cabangRow = row.branch_codes || [];
+                      return (
+                        <BarisAdmin
+                          key={`${row.user_id}-${row.company_code}`}
+                          username={row.username}
+                          saya={row.user_id === idSaya}
+                          badge={cabangRow.length ? `Cabang ${cabangRow.join(', ')}` : 'Seluruh perusahaan'}
+                          meta={cabangRow.length ? 'Hanya mengelola cabang tersebut' : 'Mengelola semua cabang perusahaan'}
+                          labelCabut={`Cabut ${row.username} dari ${row.company_code}`}
+                          sibuk={sibuk}
+                          onCabut={() => cabutCompany(row)}
+                        />
+                      );
+                    })}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           ) : (
             <div className="px-4 py-10 text-center">
               <Building2 size={20} className="mx-auto text-muted" aria-hidden="true" />

@@ -635,11 +635,11 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
         </section>
 
         <section ref={kartuRef} className="flex min-h-0 flex-col rounded-lg border border-hairline" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
-          <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
-              <p className="flex items-center gap-1.5 text-xs text-muted">
-                Centang kategori untuk membuka datanya.
+          <header className="flex flex-col gap-3 border-b border-hairline px-4 py-3">
+            <div className="min-w-0">
+              <h3 className="wrap-break-word text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                <span>Centang kategori untuk membuka datanya.</span>
                 <details className="relative">
                   <summary
                     aria-label="Aturan hak kategori"
@@ -653,8 +653,9 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                     <p>Hak &quot;semua cabang&quot; berlaku di semua cabang; pencabutan per cabang selalu menang.</p>
                   </div>
                 </details>
-              </p>
+              </div>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
             {adminSistem && role && (
               <button
                 type="button"
@@ -665,6 +666,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                 <Settings2 size={13} aria-hidden="true" /> Setelan role
               </button>
             )}
+            <div className="flex items-center gap-2">
             <span className="text-xs text-muted">Cakupan</span>
             <PemilihData
               label="Cakupan"
@@ -680,6 +682,8 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
               cariPlaceholder="Cari nama atau kode cabang"
               kelasTombol="text-xs"
             />
+            </div>
+            </div>
           </header>
 
           {(branch || cabangKhusus.length > 0) && (
