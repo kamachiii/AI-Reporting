@@ -9,6 +9,7 @@ import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
+import { inisial, warnaAvatar } from '../../../utils/inisial';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
@@ -17,10 +18,14 @@ function pesanGalat(error, bawaan) {
 }
 
 function BarisAdmin({ username, meta, badge, onCabut, sibuk, labelCabut }) {
-  const awal = (username || '?').slice(0, 2).toUpperCase();
+  const awal = inisial(username);
   return (
     <li className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-canvas/50">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-soft font-mono text-[11px] font-semibold text-body">
+      <span
+        aria-hidden="true"
+        style={warnaAvatar(username)}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold"
+      >
         {awal}
       </span>
       <div className="min-w-0 flex-1">
@@ -211,7 +216,7 @@ export default function DelegasiTab({ user }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch sm:justify-between">
         <p className="min-w-0 flex-1 rounded-md border border-hairline bg-surface-soft px-3 py-2 text-xs leading-relaxed text-muted">
           Satu akun hanya memegang satu tingkat. Perangkapan ditolak: admin perusahaan
           yang juga diangkat sebagai admin sistem kehilangan batas perusahaannya.
@@ -220,7 +225,7 @@ export default function DelegasiTab({ user }) {
           type="button"
           onClick={segarkan}
           disabled={sibuk}
-          className="inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md border border-hairline px-3 text-xs text-body hover:bg-surface-soft disabled:opacity-50"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-hairline px-3 text-xs text-body hover:bg-surface-soft disabled:opacity-50"
         >
           <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} aria-hidden="true" /> Segarkan
         </button>
