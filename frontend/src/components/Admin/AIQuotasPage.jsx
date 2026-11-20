@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, RotateCcw, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Building2, MapPin, RotateCcw } from 'lucide-react';
 import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
+import PemilihBanyak from './common/PemilihBanyak';
+import RingkasanKuota from './kuota/RingkasanKuota';
+import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../utils/aiQuotaOverview';
 import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
 
@@ -76,41 +79,6 @@ function stateTone(state) {
   return 'neutral';
 }
 
-function TenantChoices({ tenants, selectedBranch, filteredTenants, search, onSearch, onSelect, id }) {
-  return (
-    <>
-      <label className="block min-w-0" htmlFor={id}>
-        <span className="mb-1.5 block text-sm font-medium text-body">Cari cabang</span>
-        <span className="relative block">
-          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input id={id} type="search" value={search} onChange={event => onSearch(event.target.value)} placeholder="Nama cabang, perusahaan, atau kode" className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-3 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
-        </span>
-      </label>
-      <ul aria-label="Daftar cabang" className="mt-3 max-h-[58vh] space-y-1 overflow-y-auto pr-1 xl:max-h-[calc(100vh-19rem)]">
-        {filteredTenants.map(tenant => {
-          const selected = tenant.branch_code === selectedBranch;
-          const state = tenant.subscription_state || 'active';
-          return (
-            <li key={tenant.branch_code}>
-              <button type="button" aria-pressed={selected} onClick={() => onSelect(tenant.branch_code)} className={`w-full rounded-md border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${selected ? 'border-primary/40 bg-primary/5' : 'border-transparent hover:border-hairline hover:bg-surface-soft'}`}>
-                <span className="block wrap-break-word text-sm font-medium leading-snug text-ink">{tenant.branch_name || tenant.branch_code}</span>
-                <span className="mt-1 block wrap-break-word text-xs leading-snug text-muted">{tenant.company_name || 'Perusahaan tidak diketahui'}</span>
-                <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-muted">{tenant.branch_code}</span>
-                <span className={`mt-1.5 inline-flex items-center gap-1.5 text-xs ${state === 'active' ? 'text-success' : state === 'grace' || state === 'scheduled' ? 'text-warning' : 'text-error'}`}>
-                  <span aria-hidden="true" className={`size-1.5 rounded-full ${state === 'active' ? 'bg-success' : state === 'grace' || state === 'scheduled' ? 'bg-warning' : 'bg-error'}`} />
-                  {STATE_LABELS[state] || state}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-        {filteredTenants.length === 0 && <li className="px-3 py-4 text-sm text-muted">Tidak ada cabang yang cocok.</li>}
-        {tenants.length === 0 && <li className="px-3 py-4 text-sm text-muted">Belum ada cabang.</li>}
-      </ul>
-    </>
-  );
-}
-
 function UsageFigure({ label, used, remaining, limit, currency = false, unlimited = false }) {
   const format = currency ? formatQuotaUSD : numberText;
   const remainingText = unlimited ? 'Tanpa batas' : format(remaining);
@@ -141,10 +109,10 @@ function UsageFigure({ label, used, remaining, limit, currency = false, unlimite
 export default function AIQuotasPage() {
   const [tenants, setTenants] = useState(EMPTY);
   const [selectedBranch, setSelectedBranch] = useState('');
-  const [search, setSearch] = useState('');
+  const [filterPerusahaan, setFilterPerusahaan] = useState(EMPTY);
+  const [filterCabang, setFilterCabang] = useState(EMPTY);
   const [draftState, setDraftState] = useState({ branchCode: '', values: createQuotaDraft() });
   const [section, setSection] = useState('overview');
-  const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -159,12 +127,12 @@ export default function AIQuotasPage() {
   const draft = selectedTenant && draftState.branchCode === selectedTenant.branch_code
     ? draftState.values
     : createQuotaDraft(selectedTenant || {});
-  const filteredTenants = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('id-ID');
-    if (!query) return tenants;
-    return tenants.filter(tenant => [tenant.branch_name, tenant.company_name, tenant.branch_code]
-      .some(value => String(value || '').toLocaleLowerCase('id-ID').includes(query)));
-  }, [search, tenants]);
+  const dalamCakupan = useMemo(
+    () => saringTenant(tenants, { perusahaan: filterPerusahaan, cabang: filterCabang }),
+    [tenants, filterPerusahaan, filterCabang],
+  );
+  const pilihanPerusahaan = useMemo(() => opsiPerusahaan(tenants), [tenants]);
+  const pilihanCabang = useMemo(() => opsiCabang(tenants, filterPerusahaan), [tenants, filterPerusahaan]);
   const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'zona waktu perangkat';
 
   useEffect(() => {
@@ -178,9 +146,9 @@ export default function AIQuotasPage() {
         const records = response.tenants;
         if (controller.signal.aborted) return;
         setTenants(records);
-        setSelectedBranch(current => records.some(tenant => tenant.branch_code === current)
-          ? current
-          : records[0]?.branch_code || '');
+        // Tanpa cabang terpilih = ringkasan semua cabang; detail hanya dibuka
+        // lewat tombol Kelola dan tetap bertahan selama cabangnya masih ada.
+        setSelectedBranch(current => records.some(tenant => tenant.branch_code === current) ? current : '');
         setLoadError('');
       } catch (error) {
         if (controller.signal.aborted || error.name === 'AbortError' || error.code === 'ERR_CANCELED') return;
@@ -198,28 +166,6 @@ export default function AIQuotasPage() {
     setLoadError('');
     setReloadKey(current => current + 1);
   };
-
-  useEffect(() => {
-    if (!selectedBranch) return;
-    const revealSelectedBranch = () => {
-      document.querySelectorAll('[aria-label="Daftar cabang"]').forEach(list => {
-        if (!list.clientHeight) return;
-        const selected = list.querySelector('button[aria-pressed="true"]');
-        if (!selected) return;
-        const listBounds = list.getBoundingClientRect();
-        const selectedBounds = selected.getBoundingClientRect();
-        const adjustment = selectedBounds.top < listBounds.top
-          ? selectedBounds.top - listBounds.top
-          : selectedBounds.bottom > listBounds.bottom
-            ? selectedBounds.bottom - listBounds.bottom
-            : 0;
-        if (adjustment) list.scrollTop += adjustment;
-      });
-    };
-    revealSelectedBranch();
-    window.addEventListener('resize', revealSelectedBranch);
-    return () => window.removeEventListener('resize', revealSelectedBranch);
-  }, [selectedBranch, search, tenants.length, mobilePickerOpen]);
 
   // Dialog bawaan browser hilang seketika saat close(). Saat ditutup, kelas
   // .dialog-keluar dipasang lebih dulu dan penutupan sebenarnya ditunda selama
@@ -241,12 +187,23 @@ export default function AIQuotasPage() {
     return () => window.clearTimeout(jeda);
   }, [confirmReset]);
 
+  const kembaliKeRingkasan = () => {
+    setSelectedBranch('');
+    setSection('overview');
+    setFormError('');
+    setMessage(null);
+  };
+
+  const ubahPerusahaan = nilai => {
+    setFilterPerusahaan(nilai);
+    setFilterCabang(current => rapikanCabang(current, tenants, nilai));
+  };
+
   const selectTenant = branchCode => {
     const tenant = tenants.find(item => item.branch_code === branchCode);
     setSelectedBranch(branchCode);
     setDraftState({ branchCode, values: createQuotaDraft(tenant || {}) });
     setSection('overview');
-    setMobilePickerOpen(false);
     setFormError('');
     setMessage(null);
   };
@@ -333,44 +290,53 @@ export default function AIQuotasPage() {
   const tabPanelId = `ai-quota-panel-${section}`;
   const tabId = `ai-quota-tab-${section}`;
 
-  const tenantPicker = (id) => (
-    <TenantChoices
-      id={id}
-      tenants={tenants}
-      selectedBranch={selectedBranch}
-      filteredTenants={filteredTenants}
-      search={search}
-      onSearch={setSearch}
-      onSelect={selectTenant}
-    />
-  );
+  const filterAktif = filterPerusahaan.length > 0 || filterCabang.length > 0;
 
   return (
-    <div className="space-y-5 xl:grid xl:grid-cols-[17rem_minmax(0,1fr)] xl:items-start xl:gap-5 xl:space-y-0">
-      <section aria-label="Pilih cabang" className="hidden rounded-lg border border-hairline bg-white p-4 xl:sticky xl:top-6 xl:block">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="font-serif text-lg text-ink">Cabang</h3>
-          <span className="text-xs tabular-nums text-muted">{tenants.length}</span>
-        </div>
-        {tenantPicker('tenant-search-desktop')}
-      </section>
-
-      <details className="rounded-lg border border-hairline bg-white xl:hidden" open={mobilePickerOpen} onToggle={event => setMobilePickerOpen(event.currentTarget.open)}>
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:ring-2 focus-visible:ring-primary/40 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0">
-            <span className="block text-xs text-muted">Cabang yang dipilih</span>
-            <span className="block truncate text-sm font-medium text-ink">{selectedTenant?.branch_name || 'Pilih cabang'}</span>
-          </span>
-          <span className="shrink-0 text-xs font-medium text-primary">{mobilePickerOpen ? 'Tutup' : 'Ganti'}</span>
-        </summary>
-        <div className="border-t border-hairline p-4">
-          {tenantPicker('tenant-search-mobile')}
-        </div>
-      </details>
+    <div className="space-y-5">
+      {!selectedTenant && <div className="flex flex-wrap items-end gap-3 rounded-xl border border-hairline bg-white p-3 sm:p-4">
+        <PemilihBanyak
+          label="Perusahaan"
+          judul="Pilih perusahaan"
+          satuan="perusahaan"
+          cadangan="Semua perusahaan"
+          cariPlaceholder="Cari nama perusahaan"
+          ikon={Building2}
+          nilai={filterPerusahaan}
+          pilihan={pilihanPerusahaan}
+          onTerapkan={ubahPerusahaan}
+          kelasTombol="w-full sm:w-60"
+        />
+        <PemilihBanyak
+          label="Cabang"
+          judul="Pilih cabang"
+          satuan="cabang"
+          cadangan="Semua cabang"
+          cariPlaceholder="Cari nama cabang atau kode"
+          ikon={MapPin}
+          nilai={filterCabang}
+          pilihan={pilihanCabang}
+          onTerapkan={setFilterCabang}
+          kelasTombol="w-full sm:w-60"
+        />
+        <p className="min-w-0 flex-1 text-xs text-muted" aria-live="polite">
+          Menampilkan <span className="font-medium tabular-nums text-ink">{dalamCakupan.length}</span> dari {tenants.length} cabang
+        </p>
+        {filterAktif && (
+          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className="min-h-10 rounded-md border border-hairline px-3 text-xs text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
+            Atur ulang filter
+          </button>
+        )}
+      </div>}
 
       {loadError && <ResourceError title="Data pemakaian belum berhasil diperbarui" stale description={loadError} onRetry={reloadTenants} busy={loading} />}
 
-      {selectedTenant ? <div className="min-w-0 space-y-5">
+      {!selectedTenant && <RingkasanKuota tenants={dalamCakupan} onKelola={selectTenant} />}
+
+      {selectedTenant && <div className="min-w-0 space-y-5">
+        <button type="button" onClick={kembaliKeRingkasan} className="inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
+          <ArrowLeft size={15} aria-hidden="true" />Semua cabang
+        </button>
         <section aria-labelledby="selected-branch-title" className="rounded-lg border border-hairline bg-white p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -513,10 +479,7 @@ export default function AIQuotasPage() {
             </div>
           </form>}
         </section>
-      </div> : <section className="rounded-lg border border-dashed border-hairline bg-white px-5 py-10 text-center">
-        <h3 className="font-serif text-xl text-ink">Pilih cabang untuk mulai</h3>
-        <p className="mt-2 text-sm text-muted">Cari nama cabang, perusahaan, atau kode di daftar cabang.</p>
-      </section>}
+      </div>}
 
       {/* Dialognya selalu ter-mount: kalau dilepas kondisional, animasi keluarnya
           tidak pernah sempat berjalan. */}
