@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import PemilihBanyak from './common/PemilihBanyak';
 import RingkasanKuota from './kuota/RingkasanKuota';
+import RiwayatPemakaian from './kuota/RiwayatPemakaian';
 import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../utils/aiQuotaOverview';
 import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
@@ -130,6 +131,12 @@ export default function AIQuotasPage() {
   const dalamCakupan = useMemo(
     () => saringTenant(tenants, { perusahaan: filterPerusahaan, cabang: filterCabang }),
     [tenants, filterPerusahaan, filterCabang],
+  );
+  // Tanpa filter, riwayat mencakup seluruh cabang tanpa menyebut kodenya satu
+  // per satu. Referensinya distabilkan supaya perubahan lain tidak memicu muat ulang.
+  const kodeCabangRiwayat = useMemo(
+    () => (filterPerusahaan.length || filterCabang.length ? dalamCakupan.map(tenant => tenant.branch_code) : EMPTY),
+    [dalamCakupan, filterPerusahaan, filterCabang],
   );
   const pilihanPerusahaan = useMemo(() => opsiPerusahaan(tenants), [tenants]);
   const pilihanCabang = useMemo(() => opsiCabang(tenants, filterPerusahaan), [tenants, filterPerusahaan]);
@@ -332,6 +339,7 @@ export default function AIQuotasPage() {
       {loadError && <ResourceError title="Data pemakaian belum berhasil diperbarui" stale description={loadError} onRetry={reloadTenants} busy={loading} />}
 
       {!selectedTenant && <RingkasanKuota tenants={dalamCakupan} onKelola={selectTenant} />}
+      {!selectedTenant && dalamCakupan.length > 0 && <RiwayatPemakaian kodeCabang={kodeCabangRiwayat} />}
 
       {selectedTenant && <div className="min-w-0 space-y-5">
         <button type="button" onClick={kembaliKeRingkasan} className="inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
