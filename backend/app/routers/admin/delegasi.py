@@ -47,9 +47,16 @@ class CompanyAdminBuat(BaseModel):
 @router.get("/platform-admins")
 async def daftar_platform_admin(user=Depends(require_platform_admin)):
     pool = await get_core_pool()
+    # Hanya baris yang benar-benar berlaku. Baris nonaktif cuma riwayat, dan
+    # akun yang punya penugasan perusahaan aktif tidak boleh tampil sebagai
+    # admin platform: resolver memperlakukannya sebagai admin perusahaan, jadi
+    # menampilkannya di sini membuat layar berbohong soal tingkatnya.
     baris = await pool.fetch(
         "SELECT pa.user_id, u.username, u.role, pa.is_active, pa.created_at "
         "FROM platform_admins pa JOIN users u ON u.id = pa.user_id "
+        "WHERE pa.is_active AND u.is_active "
+        "AND NOT EXISTS (SELECT 1 FROM company_admin_assignments ca "
+        "                WHERE ca.user_id = pa.user_id AND ca.is_active) "
         "ORDER BY u.username")
     return {"items": [dict(row) for row in baris]}
 
@@ -115,18 +122,19 @@ async def cabut_platform_admin(user_id: int, user=Depends(require_platform_admin
 async def daftar_company_admin(company_code: str | None = None,
                                user=Depends(require_platform_admin)):
     pool = await get_core_pool()
-    kondisi = ""
+    syarat = ["ca.is_active", "u.is_active"]
     nilai: list = []
     if company_code:
         nilai.append(company_code)
-        kondisi = "WHERE ca.company_code = $1 "
+        syarat.append(f"ca.company_code = ${len(nilai)}")
     baris = await pool.fetch(
         "SELECT ca.user_id, u.username, ca.company_code, c.name AS company_name, "
         "       ca.is_active, ca.created_at, ca.branch_codes "
         "FROM company_admin_assignments ca "
         "JOIN users u ON u.id = ca.user_id "
         "LEFT JOIN companies c ON c.code = ca.company_code "
-        f"{kondisi}ORDER BY c.name, u.username", *nilai)
+        f"WHERE {' AND '.join(syarat)} "
+        "ORDER BY c.name, u.username", *nilai)
     return {"items": [dict(row) for row in baris]}
 
 

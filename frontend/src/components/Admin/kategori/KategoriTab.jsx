@@ -13,6 +13,7 @@ import { formatAngka, saringPohon, usulkanKode } from '../../../utils/kategoriIz
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 
 const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
 
@@ -33,7 +34,7 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, onUbah, onHapus, onTambah
   const terbuka = paksaBuka || buka;
   return (
     <li>
-      <div className="flex flex-wrap items-center gap-2 py-1.5" style={{ paddingLeft: depth * 18 }}>
+      <div className="flex items-center gap-2 whitespace-nowrap py-1.5" style={{ paddingLeft: depth * 18 }}>
         <button
           type="button"
           onClick={() => setBuka((v) => !v)}
@@ -102,6 +103,7 @@ export default function KategoriTab() {
   const [galatPanel, setGalatPanel] = useState('');
   const [versi, setVersi] = useState(0);
   const [baru, setBaru] = useState({ nama: '', kode: '', parent: '' });
+  const [tambahTerbuka, setTambahTerbuka] = useState(false);
   const [ubah, setUbah] = useState(null);
   const [pratinjau, setPratinjau] = useState(null);
   // Pratinjau per cabang: cabang yang mencabut kategori punya angka berbeda.
@@ -110,7 +112,9 @@ export default function KategoriTab() {
   // Aktivasi fail-closed: dua langkah (pratinjau -> centang pernyataan).
   const [setujuAktivasi, setSetujuAktivasi] = useState(false);
   const [bukaSemuaPratinjau, setBukaSemuaPratinjau] = useState(false);
-  const namaRef = useRef(null);
+  // Bagian status sumber dilipat secara bawaan supaya halaman tidak memanjang;
+  // isinya tetap satu klik.
+  const [bukaSumber, setBukaSumber] = useState(false);
   const panelRef = useRef(null);
 
   const datar = useMemo(() => ratakan(pohon), [pohon]);
@@ -219,6 +223,7 @@ export default function KategoriTab() {
         parent_id: baru.parent ? Number(baru.parent) : null,
       });
       setBaru({ nama: '', kode: '', parent: '' });
+      setTambahTerbuka(false);
       await muatKategori();
       notify.success('Kategori ditambahkan.');
     } catch (error) {
@@ -264,9 +269,18 @@ export default function KategoriTab() {
   };
 
   const tambahSub = (node) => {
-    setBaru((sebelum) => ({ ...sebelum, parent: String(node.id) }));
-    namaRef.current?.focus();
-    namaRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setBaru({ nama: '', kode: '', parent: String(node.id) });
+    setTambahTerbuka(true);
+  };
+
+  const bukaTambah = () => {
+    setBaru({ nama: '', kode: '', parent: '' });
+    setTambahTerbuka(true);
+  };
+
+  const tutupTambah = () => {
+    setTambahTerbuka(false);
+    setBaru({ nama: '', kode: '', parent: '' });
   };
 
   const kunciObjek = (item) => `${item.tipe}|${item.tabel.toLowerCase()}`;
@@ -475,55 +489,54 @@ export default function KategoriTab() {
             <h3 className="text-sm font-semibold text-ink">Katalog kategori</h3>
             <p className="text-xs text-muted">Pohon kategori sedalam apa pun. Hanya admin sistem yang boleh menambah/mengubah/menghapus.</p>
           </div>
-          <button type="button" onClick={segarkan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
-            <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={bukaTambah} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90">
+              <Plus size={13} aria-hidden="true" /> Tambah kategori
+            </button>
+            <button type="button" onClick={segarkan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
+              <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
+            </button>
+          </div>
         </header>
-        <div className="grid gap-4 p-4 lg:grid-cols-[1.4fr_1fr]">
-          <div>
-            <label className="mb-2 flex items-center gap-2 rounded-md border border-hairline px-2.5 py-2">
-              <Search size={14} className="text-muted" aria-hidden="true" />
-              <input value={cariPohon} onChange={(e) => setCariPohon(e.target.value)} placeholder="Cari nama atau kode kategori" aria-label="Cari kategori" className="w-full bg-transparent text-sm outline-none" />
-              {cariPohon && <button type="button" onClick={() => setCariPohon('')} aria-label="Bersihkan pencarian" className="text-muted hover:text-ink"><X size={14} /></button>}
-            </label>
-            <ul className="space-y-0.5 pr-1">
-              {pohonTampil.length === 0 && <li className="py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}
+        <div className="p-4">
+          <label className="mb-2 flex items-center gap-2 rounded-md border border-hairline px-2.5 py-2">
+            <Search size={14} className="text-muted" aria-hidden="true" />
+            <input value={cariPohon} onChange={(e) => setCariPohon(e.target.value)} placeholder="Cari nama atau kode kategori" aria-label="Cari kategori" className="w-full bg-transparent text-sm outline-none" />
+            {cariPohon && <button type="button" onClick={() => setCariPohon('')} aria-label="Bersihkan pencarian" className="text-muted hover:text-ink"><X size={14} /></button>}
+          </label>
+          {/* Wadah bergulir sendiri: pohon bisa ratusan baris dan melebar ke
+              kanan karena kedalaman; halaman tidak ikut memanjang. */}
+          <div className="max-h-[min(72vh,680px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-white p-1">
+            <ul className="w-max min-w-full space-y-0.5">
+              {pohonTampil.length === 0 && <li className="whitespace-nowrap px-2 py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}
               {pohonTampil.map((node) => (
                 <NodePohon key={node.id} node={node} depth={0} bisaUbah paksaBuka={Boolean(cariPohon)} onUbah={(n) => setUbah({ id: n.id, nama: n.nama })} onHapus={hapusKategori} onTambahSub={tambahSub} onLihatObjek={sumberId ? lihatObjekKategori : undefined} />
               ))}
             </ul>
           </div>
-          <form onSubmit={tambahKategori} className="space-y-2 self-start rounded-md border border-hairline p-3">
-            <p className="text-xs font-semibold text-ink">Tambah kategori</p>
-            <label className="block text-[11px] text-muted">Nama tampilan
-              <input ref={namaRef} value={baru.nama} onChange={(e) => setBaru({ ...baru, nama: e.target.value })} placeholder="mis. SPK & Pesanan Unit" className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm" />
-            </label>
-            <label className="block text-[11px] text-muted">Kode jalur (opsional)
-              <input value={baru.kode} onChange={(e) => setBaru({ ...baru, kode: e.target.value })} placeholder="unit/spk-unit" className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 font-mono text-xs" />
-            </label>
-            <p className="font-mono text-[11px] text-muted">Kode tersimpan: {baru.kode.trim() || usulkanKode(baru.nama)}</p>
-            <label className="block text-[11px] text-muted">Induk
-              <select value={baru.parent} onChange={(e) => setBaru({ ...baru, parent: e.target.value })} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm">
-                <option value="">(akar)</option>
-                {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
-              </select>
-            </label>
-            <div className="flex gap-2">
-              <button type="submit" disabled={sibuk || !baru.nama.trim()} className={`inline-flex flex-1 items-center justify-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold ${sibuk || !baru.nama.trim() ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-white hover:bg-primary/90'}`}>
-                <Plus size={13} /> Tambah
-              </button>
-              <button type="button" onClick={() => setBaru({ nama: '', kode: '', parent: '' })} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Reset</button>
-            </div>
-          </form>
+          <p className="mt-2 text-[11px] text-muted">
+            Gulir ke bawah untuk kategori lain, dan ke samping bila pohon melebar.
+          </p>
         </div>
       </section>
 
       <section className="rounded-lg border border-hairline">
-        <header className="border-b border-hairline px-4 py-3">
-          <h3 className="text-sm font-semibold text-ink">Sumber data & status pemetaan</h3>
-          <p className="text-xs text-muted">Migrasi bertahap per sumber: mode “lama” memakai izin role lama; mode “kategori” menutup objek yang belum dipetakan.</p>
+        <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-ink">Sumber data & status pemetaan</h3>
+            <p className="text-xs text-muted">Migrasi bertahap per sumber: mode “lama” memakai izin role lama; mode “kategori” menutup objek yang belum dipetakan.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBukaSumber((sekarang) => !sekarang)}
+            aria-expanded={bukaSumber}
+            className="rounded-md border border-hairline px-3 py-1.5 text-xs text-body hover:bg-surface-soft"
+          >
+            {bukaSumber ? 'Sembunyikan' : `Tampilkan ${sumber.length} sumber`}
+          </button>
         </header>
-        <div className="divide-y divide-hairline">
+        {bukaSumber && (
+        <div className="divide-y divide-hairline border-t border-hairline">
           {sumber.map((item) => {
             const ringkas = item.ringkasan || {};
             const belum = ringkas.belum_dipetakan ?? 0;
@@ -562,6 +575,7 @@ export default function KategoriTab() {
             );
           })}
         </div>
+        )}
       </section>
 
       {sumberAktivasi && pratinjau && (
@@ -612,7 +626,7 @@ export default function KategoriTab() {
             </p>
           )}
 
-          <div className="mt-3 max-h-64 overflow-y-auto rounded-md border border-hairline bg-white">
+          <div className="mt-3 max-h-64 overflow-auto rounded-md border border-hairline bg-white">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-surface-soft text-left text-muted">
                 <tr><th className="px-3 py-2">Role</th><th className="px-3 py-2 text-right">Pengguna</th><th className="px-3 py-2 text-right">Izin lama</th><th className="px-3 py-2 text-right">Izin kategori</th><th className="px-3 py-2 text-right">Ditutup</th></tr>
@@ -632,11 +646,11 @@ export default function KategoriTab() {
           </div>
 
           {!cabangPratinjau && (pratinjau.items || []).some((i) => (i.per_cabang || []).length > 0) && (
-            <div className="mt-3 rounded-md border border-hairline bg-white">
+            <div className="mt-3 overflow-x-auto rounded-md border border-hairline bg-white">
               <p className="border-b border-hairline px-3 py-2 text-xs font-semibold text-ink">
                 Cabang yang mencabut kategori (deny menang atas hak perusahaan)
               </p>
-              <table className="w-full text-xs">
+              <table className="w-full min-w-[560px] text-xs">
                 <thead className="bg-surface-soft text-left text-muted">
                   <tr><th className="px-3 py-1.5">Role</th><th className="px-3 py-1.5">Cabang</th><th className="px-3 py-1.5 text-right">Izin kategori</th><th className="px-3 py-1.5 text-right">Ditutup</th></tr>
                 </thead>
@@ -860,6 +874,73 @@ export default function KategoriTab() {
         </section>
       )}
 
+      <ModalFrame
+        open={tambahTerbuka}
+        onClose={tutupTambah}
+        sibuk={sibuk}
+        labelId="judul-tambah-kategori"
+        panelClassName="max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto"
+      >
+        {tambahTerbuka && (
+          <form onSubmit={tambahKategori} className="w-full space-y-3 rounded-lg bg-white p-5 shadow-lg">
+            <div>
+              <h3 id="judul-tambah-kategori" className="text-sm font-semibold text-ink">Tambah kategori</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Kategori baru langsung muncul di pohon. Kode jalur dipakai untuk izin,
+                jadi biarkan kosong bila tidak yakin.
+              </p>
+            </div>
+            <label className="block text-[11px] text-muted">Nama tampilan
+              <input
+                autoFocus
+                value={baru.nama}
+                onChange={(e) => setBaru({ ...baru, nama: e.target.value })}
+                placeholder="mis. SPK & Pesanan Unit"
+                className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-[11px] text-muted">Kode jalur (opsional)
+              <input
+                value={baru.kode}
+                onChange={(e) => setBaru({ ...baru, kode: e.target.value })}
+                placeholder="unit/spk-unit"
+                className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 font-mono text-xs"
+              />
+            </label>
+            <p className="font-mono text-[11px] text-muted">Kode tersimpan: {baru.kode.trim() || usulkanKode(baru.nama)}</p>
+            <div className="text-[11px] text-muted">
+              <span className="mb-1 block">Induk</span>
+              <PemilihData
+                label="Induk"
+                judul="Pilih kategori induk"
+                nilai={baru.parent || '__akar__'}
+                cadangan="(akar)"
+                pilihan={[
+                  { value: '__akar__', label: '(akar)', keterangan: 'kategori tingkat teratas' },
+                  ...datar.map((node) => ({
+                    value: String(node.id),
+                    label: `${'· '.repeat(node.depth)}${node.nama}`,
+                    hint: node.kode,
+                  })),
+                ]}
+                onPilih={(nilai) => setBaru((sebelum) => ({ ...sebelum, parent: nilai === '__akar__' ? '' : nilai }))}
+                cariPlaceholder="Cari nama atau kode kategori"
+                kelasTombol="w-full"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+              <button type="button" onClick={tutupTambah} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+              <button
+                type="submit"
+                disabled={sibuk || !baru.nama.trim()}
+                className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !baru.nama.trim() ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-white hover:bg-primary/90'}`}
+              >
+                <Plus size={13} aria-hidden="true" /> Tambah
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalFrame>
       <ModalFrame
         open={Boolean(ubah)}
         onClose={() => setUbah(null)}
