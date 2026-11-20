@@ -27,6 +27,10 @@ const SUBSCRIPTION_FIELDS = [
   'subscription_starts_at', 'subscription_ends_at',
   'subscription_grace_days', 'subscription_suspended',
 ];
+const HALAMAN = [
+  { id: 'saat-ini', label: 'Kuota saat ini', deskripsi: 'Jendela berjalan, sisa kuota, dan masa langganan' },
+  { id: 'riwayat', label: 'Riwayat pemakaian', deskripsi: 'Pemakaian pada rentang waktu yang dipilih' },
+];
 const SECTIONS = [
   { id: 'overview', label: 'Ringkasan' },
   { id: 'quota', label: 'Kuota & reset' },
@@ -114,6 +118,7 @@ export default function AIQuotasPage() {
   const [filterCabang, setFilterCabang] = useState(EMPTY);
   const [draftState, setDraftState] = useState({ branchCode: '', values: createQuotaDraft() });
   const [section, setSection] = useState('overview');
+  const [halaman, setHalaman] = useState('saat-ini');
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -301,6 +306,26 @@ export default function AIQuotasPage() {
 
   return (
     <div className="space-y-5">
+      {!selectedTenant && <div role="tablist" aria-label="Jenis tampilan kuota" className="flex gap-1 overflow-x-auto border-b border-hairline">
+        {HALAMAN.map((item, indeks) => {
+          const aktif = item.id === halaman;
+          const pindah = (tujuan) => {
+            const berikut = HALAMAN[(tujuan + HALAMAN.length) % HALAMAN.length];
+            setHalaman(berikut.id);
+            document.getElementById(`tab-kuota-${berikut.id}`)?.focus();
+          };
+          return <button key={item.id} id={`tab-kuota-${item.id}`} type="button" role="tab" tabIndex={aktif ? 0 : -1} aria-selected={aktif} aria-controls="panel-kuota" title={item.deskripsi}
+            onClick={() => setHalaman(item.id)}
+            onKeyDown={event => {
+              if (event.key === 'ArrowRight') { event.preventDefault(); pindah(indeks + 1); }
+              else if (event.key === 'ArrowLeft') { event.preventDefault(); pindah(indeks - 1); }
+            }}
+            className={`min-h-11 shrink-0 border-b-2 px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${aktif ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+            {item.label}
+          </button>;
+        })}
+      </div>}
+
       {!selectedTenant && <div className="flex flex-wrap items-end gap-3 rounded-xl border border-hairline bg-white p-3 sm:p-4">
         <PemilihBanyak
           label="Perusahaan"
@@ -338,8 +363,12 @@ export default function AIQuotasPage() {
 
       {loadError && <ResourceError title="Data pemakaian belum berhasil diperbarui" stale description={loadError} onRetry={reloadTenants} busy={loading} />}
 
-      {!selectedTenant && <RingkasanKuota tenants={dalamCakupan} onKelola={selectTenant} />}
-      {!selectedTenant && dalamCakupan.length > 0 && <RiwayatPemakaian kodeCabang={kodeCabangRiwayat} />}
+      {!selectedTenant && <div id="panel-kuota" role="tabpanel" aria-labelledby={`tab-kuota-${halaman}`} className="min-w-0">
+        {halaman === 'saat-ini' && <RingkasanKuota tenants={dalamCakupan} onKelola={selectTenant} />}
+        {halaman === 'riwayat' && (dalamCakupan.length > 0
+          ? <RiwayatPemakaian kodeCabang={kodeCabangRiwayat} />
+          : <p className="rounded-xl border border-dashed border-hairline bg-white px-5 py-10 text-center text-sm text-muted">Tidak ada cabang dalam cakupan ini. Ubah pilihan perusahaan atau cabang.</p>)}
+      </div>}
 
       {selectedTenant && <div className="min-w-0 space-y-5">
         <button type="button" onClick={kembaliKeRingkasan} className="inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
