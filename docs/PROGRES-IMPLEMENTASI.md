@@ -8858,3 +8858,72 @@ diselidiki; bukan perubahan kecil karena berkaitan dengan akurasi KB).
 
 Tes: compileall OK; pytest -m contract 522 passed; route snapshot + inventaris
 5 passed; pytest tests/ -q 2996 passed, 11 skipped.
+
+## 3ey. KB berawalan stabil: cache Claude terbaca lintas-pertanyaan (2026-11-23)
+
+Audit (run #73/#74, TST_01, baca-saja): blok KB ~74 ribu karakter = 81% system
+prompt (90,9 ribu), ukurannya hampir sama di semua pertanyaan (73-75 ribu). Dari
+91 item KB yang pernah dikirim, 78 muncul di SEMUA pertanyaan dan isinya identik
+(hash sama). Yang berbeda hanya urutan dan header ("## Judul (N item)"): awalan
+teks identik antar-pertanyaan hanya 2-27 item. Simulasi atas daftar item nyata:
+awalan identik rata-rata 29% item (sekarang), 38% (urut baku saja), 94% (inti
+dulu, khas pertanyaan di akhir). Sebab pertama dugaan 3ew terbukti: cache hanya
+mencakup tool + system stabil (16 ribu token).
+
+Perubahan (isi dan jumlah item KB tidak berubah, hanya urutan/hitungan header):
+- vanna_context.retrieve_runtime_items: parameter opsional khas_ids (diisi
+  in-place). Item `selalu` dan item pada tabel domain terdeteksi = inti; item yang
+  terpilih hanya karena kata pertanyaan (serta relasi/skema turunannya) = khas.
+  Hasil pemilihan dan urutannya identik (tes: objek yang sama).
+- kb_context.susun_teks_kb_stabil: inti dulu per jenis, urut menurut posisi di
+  daftar sumber (bukan urutan pemilihan), header tanpa hitungan, lalu
+  PENANDA_KB_KHAS dan item khas. susun_teks_kb lama tidak berubah (dipakai tool
+  KB); penulisan satu item dipakai bersama (_baris_item).
+- KBInjectorEnhancer memakai penyusun baru bila runtime_items ada.
+- anthropic_llm._build_payload: system dipecah di PENANDA_KB_KHAS menjadi tiga
+  blok ber-cache_control (stabil, KB inti, KB khas+sisa). Cache hanya terbaca pada
+  batas blok, karena itu bagian inti harus blok sendiri. Total titik = tool
+  terakhir + 3 = 4 (batas API), jadi cache otomatis tingkat atas dilepas bila
+  pemecahan terjadi.
+- Tes: tests/test_kb_awalan_stabil.py (9) dan 2 tes anthropic baru. Tes lama
+  tetap hijau. compileall OK; pytest -m contract 522 passed; route snapshot +
+  inventaris 5 passed; pytest tests/ -q 3007 passed, 11 skipped.
+
+Bukti Claude nyata (run #75, TST_01, tester01, Opus 4.8; perekam sementara di
+luar repo mencatat hash blok dan usage tiap panggilan):
+- Tools, blok stabil (7.620 karakter) dan blok KB inti (68.238) identik pada
+  kelima panggilan. P1 dingin: tulis 56.324, baca 0, US$0,365. P2 dan P3
+  (pertanyaan sama): baca 56.324, US$0,044 dan 0,054. P4 dan P5 (PERTANYAAN
+  BARU, ~2 menit kemudian): baca 48.928 (sebelumnya 16.454), tulis ~7,3 ribu
+  (blok khas), US$0,078 dan 0,075. Biaya per panggilan hangat ~US$0,05-0,08,
+  sebelumnya ~US$0,27-0,29 (-72% sampai -80%). Token tulis-cache ikut terlihat
+  untuk pertama kalinya (tabel ai_usage_calls belum menyimpannya).
+- Run TIDAK SAH sebagian: anggaran harian USD 5 habis (terpakai 4,36); kasus 2
+  terhenti sebelum panggilan ketiga dan kasus 3 tidak jalan karena cadangan
+  anggaran per panggilan (estimasi konservatif) melebihi sisa US$0,64. Hanya
+  kasus 1 yang menilai ketepatan: lulus. Ketepatan di golden set penuh BELUM
+  terbukti; urutan penyajian KB berubah, jadi perlu eval penuh saat anggaran ada.
+- Biaya satu pertanyaan penuh belum dapat dibandingkan apel-ke-apel: kasus 1
+  dingin US$0,46 (3 panggilan), kasus 2 tidak selesai.
+- Tidak dijelaskan: ada jeda ~100 dtk sebelum panggilan ke-4 (kasus 2 tercatat
+  115 dtk). Penyebab belum diketahui (API lambat, retry SDK, atau lainnya).
+- Blok khas+sisa berubah isi antar-panggilan pada kasus 2 (15.767 -> 15.565
+  karakter; konteks state percakapan), sehingga tulis cache ~7,3 ribu token
+  terulang pada panggilan kedua. Selisih sekitar US$0,04 per panggilan; belum
+  diperbaiki (butuh titik cache tambahan; tidak mendesak).
+
+Jurnal yang dibaca (agen; angka dari ringkasan WebFetch, belum dicek ulang ke PDF):
+- Dipakai: arXiv 2601.06007 (Don't Break the Cache; konten berubah di depan
+  memutus cache, taruh di akhir) dan dokumen caching Anthropic; arXiv 2505.15561
+  (urutan ulang dokumen tidak lebih baik dari acak, jadi perubahan urutan ini
+  tidak mungkin banyak memengaruhi ketepatan; belum diuji di sini).
+- Tidak dipakai: kompresi token (LLMLingua dan sejenis, Selective Context):
+  merusak nama, tanggal, angka pada contoh penulisnya, tidak diuji untuk teks
+  skema/aturan, hanya model 2022-2024. Teknik server (Prompt Cache, CacheBlend,
+  RAGCache, SGLang, speculative decoding) tidak dapat dipakai lewat API.
+- Calon berikutnya (belum dikerjakan, perlu eval): filter skema/definisi per
+  pertanyaan dengan recall tinggi dan cadangan skema penuh (arXiv 2406-2512:
+  GRAST-SQL token -50% EX sama pada BIRD; Death of Schema Linking 2408.07702:
+  pemangkasan merugikan model kuat bila recall rendah); ambil definisi top-K
+  alih-alih semuanya (arXiv 2510.02394). Semua diuji di BIRD/Spider dengan model
+  lama, bukan skema pelaporan bisnis; wajib divalidasi di golden set kita.

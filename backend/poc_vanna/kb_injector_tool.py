@@ -196,9 +196,10 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
                       **page_metadata},
         )
 
-    def _runtime_retrieve(self, question, *, search_columns=True):
+    def _runtime_retrieve(self, question, *, search_columns=True, khas_ids=None):
         from app.services.vanna_context import retrieve_runtime_items
-        return retrieve_runtime_items(self.runtime_items, question, search_columns=search_columns)
+        return retrieve_runtime_items(self.runtime_items, question, search_columns=search_columns,
+                                      khas_ids=khas_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -232,10 +233,20 @@ class KBInjectorEnhancer(LlmContextEnhancer):
         if not self.aktif or not (user_message or "").strip():
             return system_prompt
 
-        items = kb_context.ambil_kb_relevan(
-            user_message, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
-        ) if self.runtime_items is None else KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(user_message, search_columns=False)
-        blok = kb_context.susun_teks_kb(items)
+        if self.runtime_items is None:
+            items = kb_context.ambil_kb_relevan(
+                user_message, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis)
+            blok = kb_context.susun_teks_kb(items)
+        else:
+            # Susunan berawalan stabil: item inti dulu (urutan baku), item khas
+            # pertanyaan setelah penanda, agar provider dapat men-cache awalan
+            # yang sama antar-pertanyaan. Item yang dikirim tidak berubah.
+            from app.services.conversation_intent import PENANDA_KB_KHAS
+            khas: set = set()
+            items = KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(
+                user_message, search_columns=False, khas_ids=khas)
+            indeks = {it["id"]: n for n, it in enumerate(self.runtime_items)}
+            blok = kb_context.susun_teks_kb_stabil(items, khas, indeks, PENANDA_KB_KHAS)
         ids = [it["id"] for it in items]
         delivery = None
         if self.runtime_items is not None:

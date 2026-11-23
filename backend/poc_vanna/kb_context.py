@@ -2166,19 +2166,73 @@ def susun_teks_kb(items: Iterable[dict[str, Any]], maks_char: int | None = None)
         baris.append("")
         baris.append(f"## {JUDUL_JENIS[jenis]} ({len(grup)} item)")
         for it in grup:
-            baris.append(f"- [{it['id']}] {it['judul']}")
-            if it.get('sumber'):
-                baris.append(f"    Sumber: {it['sumber']}")
-            if it.get('kb_review'):
-                baris.append('    Status dan cakupan bukti: '+repr(it['kb_review']))
-            if it.get('catatan_kardinalitas'):
-                baris.append('    Kardinalitas: '+it['catatan_kardinalitas'])
-            for ln in str(it["isi"]).splitlines():
-                baris.append(f"    {ln}")
+            baris.extend(_baris_item(it))
     teks = "\n".join(baris)
 
     if maks_char and len(teks) > maks_char:
         teks = teks[:maks_char].rsplit("\n", 1)[0] + "\n    ... (KB dipotong karena batas panjang)"
+    return teks
+
+
+def _baris_item(it: dict[str, Any]) -> list[str]:
+    """Baris teks satu item KB; dipakai bersama oleh kedua penyusun."""
+    baris = [f"- [{it['id']}] {it['judul']}"]
+    if it.get('sumber'):
+        baris.append(f"    Sumber: {it['sumber']}")
+    if it.get('kb_review'):
+        baris.append('    Status dan cakupan bukti: '+repr(it['kb_review']))
+    if it.get('catatan_kardinalitas'):
+        baris.append('    Kardinalitas: '+it['catatan_kardinalitas'])
+    for ln in str(it["isi"]).splitlines():
+        baris.append(f"    {ln}")
+    return baris
+
+
+def susun_teks_kb_stabil(items: Iterable[dict[str, Any]], khas_ids: Iterable[str],
+                         indeks: dict[str, int], penanda: str) -> str:
+    """Seperti susun_teks_kb, tetapi awal teksnya sama antar-pertanyaan.
+
+    Provider men-cache awalan prompt yang identik. Susunan lama mengurutkan item
+    menurut urutan pemilihan dan menulis jumlah item di header, sehingga satu
+    item yang berbeda memutus awalan di dekat permulaan. Di sini:
+      - item inti (bukan khas pertanyaan) lebih dulu, per jenis, diurutkan menurut
+        posisinya di daftar sumber (`indeks`), bukan menurut urutan pemilihan;
+      - header jenis tanpa hitungan item;
+      - item khas pertanyaan menyusul setelah `penanda`, dengan aturan yang sama.
+    Isi setiap item dan item yang dikirim tidak berubah; hanya urutan dan hitungan.
+    """
+    khas = set(khas_ids or ())
+    semua = list(items)
+    akhir = len(indeks)
+
+    def posisi(it: dict[str, Any]) -> tuple[int, str]:
+        return (indeks.get(it["id"], akhir), str(it["id"]))
+
+    def bagian(kelompok: list[dict[str, Any]]) -> list[str]:
+        per_jenis: dict[str, list[dict[str, Any]]] = {}
+        for it in sorted(kelompok, key=posisi):
+            per_jenis.setdefault(it["jenis"], []).append(it)
+        baris: list[str] = []
+        for jenis in URUTAN_JENIS:
+            grup = per_jenis.get(jenis) or []
+            if not grup:
+                continue
+            baris.append("")
+            baris.append(f"## {JUDUL_JENIS[jenis]}")
+            for it in grup:
+                baris.extend(_baris_item(it))
+        return baris
+
+    kepala = [
+        "=== KNOWLEDGE BASE DOMAIN (DMS OTOMOTIF - DATABASE OPERASIONAL) ===",
+        "Konteks berisi skema, definisi dan kebijakan dengan sumber/status pembuktiannya.",
+        "Gunakan skema efektif. Mapping/ukuran yang belum terverifikasi memerlukan bukti atau klarifikasi, bukan tebakan. Observasi historis bukan hasil query saat ini.",
+    ]
+    inti = [it for it in semua if it["id"] not in khas]
+    khusus = [it for it in semua if it["id"] in khas]
+    teks = "\n".join(kepala + bagian(inti))
+    if khusus:
+        teks += penanda + "\n".join(bagian(khusus)).lstrip("\n")
     return teks
 
 

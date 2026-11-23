@@ -165,24 +165,38 @@ def buat_layanan_anthropic_vanna(*, model: str, api_key: str, base_url: str | No
             # Titik 1: tool terakhir (definisi tool sama antar-pertanyaan).
             # Titik 2: bagian STABIL system prompt (sebelum penanda konteks
             #   dinamis), sehingga pertanyaan berikutnya ikut memakai cache.
-            # Titik 3: akhir blok system DINAMIS (konteks per pertanyaan). Isinya
-            #   sama pada setiap panggilan dalam satu pertanyaan, jadi panggilan
-            #   kedua (setelah hasil tool) membacanya dari cache. Run #73
-            #   (PROGRES 3ew): tanpa titik ini ~40 ribu token dibayar penuh di
-            #   kedua panggilan karena cache otomatis di bawah tidak terbaca.
-            # Titik 4: cache otomatis di ujung percakapan (riwayat tool).
-            # Maksimal 4 titik per permintaan; di sini tepat 4.
+            # Titik 3: bagian per-pertanyaan system. Cache hanya terbaca pada batas
+            #   blok ber-cache_control, jadi bagian KB yang sama antar-pertanyaan
+            #   (inti, di depan) dan bagian khas pertanyaan (setelah PENANDA_KB_KHAS)
+            #   dijadikan dua blok dan masing-masing diberi titik. Tanpa penanda itu,
+            #   seluruh bagian per-pertanyaan menjadi satu blok. Isinya sama pada
+            #   semua panggilan dalam satu pertanyaan, jadi panggilan kedua membacanya
+            #   dari cache (PROGRES 3ew/3ex: tanpa titik ini ~40 ribu token dibayar
+            #   penuh di kedua panggilan).
+            # Titik cadangan: cache otomatis di ujung percakapan, hanya bila total
+            #   titik eksplisit masih di bawah batas API (maksimal 4 per permintaan).
             if payload.get("tools"):
                 payload["tools"][-1] = {**payload["tools"][-1], "cache_control": {"type": "ephemeral"}}
             if payload.get("system"):
-                from app.services.conversation_intent import PENANDA_KONTEKS_DINAMIS
+                from app.services.conversation_intent import PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS
                 stabil, penanda, dinamis = payload["system"].partition(PENANDA_KONTEKS_DINAMIS)
-                blok = [{"type": "text", "text": stabil, "cache_control": {"type": "ephemeral"}}]
+                ephemeral = {"type": "ephemeral"}
+                blok = [{"type": "text", "text": stabil, "cache_control": ephemeral}]
                 if penanda and dinamis.strip():
-                    blok.append({"type": "text", "text": penanda.lstrip("\n") + dinamis,
-                                 "cache_control": {"type": "ephemeral"}})
+                    inti, pemisah, khusus = dinamis.partition(PENANDA_KB_KHAS)
+                    if pemisah and inti.strip() and khusus.strip():
+                        blok.append({"type": "text", "text": penanda.lstrip("\n") + inti,
+                                     "cache_control": ephemeral})
+                        blok.append({"type": "text", "text": pemisah.lstrip("\n") + khusus,
+                                     "cache_control": ephemeral})
+                    else:
+                        blok.append({"type": "text", "text": penanda.lstrip("\n") + dinamis,
+                                     "cache_control": ephemeral})
                 payload["system"] = blok
-            payload["cache_control"] = {"type": "ephemeral"}
+            titik_eksplisit = (1 if payload.get("tools") else 0) + sum(
+                "cache_control" in b for b in (payload.get("system") or []) if isinstance(b, dict))
+            if titik_eksplisit < 4:
+                payload["cache_control"] = {"type": "ephemeral"}
             if payload.get("tools"):
                 # Sama dengan jalur OpenAI ('required'): sebelum ada hasil data
                 # terverifikasi, jawaban wajib lewat tool.

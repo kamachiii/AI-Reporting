@@ -198,6 +198,12 @@ class ConversationResponseArgs(BaseModel):
 # layanan Claude (anthropic_llm) memotong system prompt di sini.
 PENANDA_KONTEKS_DINAMIS = "\n\n=== KONTEKS KHUSUS PERMINTAAN INI ===\n"
 
+# Di dalam bagian per-pertanyaan, KB dibagi dua: item yang sama untuk hampir
+# semua pertanyaan pada domain yang sama (di depan, urutan baku) dan item yang
+# dipilih karena kata pertanyaan (setelah penanda ini). Layanan Claude memberi
+# titik cache pada tiap bagian, sebab cache hanya terbaca pada batas blok.
+PENANDA_KB_KHAS = "\n\n=== KB TAMBAHAN KHAS PERTANYAAN INI ===\n"
+
 CONVERSATION_TOOL_SHORT_DESCRIPTION = (
     "Balasan non-data: sapaan, terima kasih, bantuan, klarifikasi spesifik, "
     "penolakan, penjelasan kegagalan, atau memilih hasil data utama "

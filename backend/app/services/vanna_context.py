@@ -461,8 +461,15 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
     return items
 
 
-def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: bool = False) -> list[dict]:
-    """Select relevant definitions and their entire schemas, never column slices."""
+def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: bool = False,
+                           khas_ids: set | None = None) -> list[dict]:
+    """Select relevant definitions and their entire schemas, never column slices.
+
+    khas_ids (opsional, diisi in-place): ID item yang terpilih hanya karena kata
+    pertanyaan. Item `selalu` dan item pada tabel domain yang terdeteksi bukan
+    khas. Dipakai penyusun prompt agar bagian yang sama antar-pertanyaan berada
+    di depan; hasil pemilihan dan urutannya tidak berubah.
+    """
     from app.services.automotive_thesaurus import deteksi_konteks_domain
     tokens = set(re.findall(r"[a-z_0-9]+", question.casefold())) - {
         "select","from","where","join","group","order","count","sum","distinct",
@@ -497,6 +504,7 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
         for t in judul_tokens:
             df_kategori[t] = df_kategori.get(t, 0) + 1
     selected = []
+    khas: set[str] = set()
     for item in items:
         label = set(re.findall(r"[a-z_0-9]+", (item["judul"] + " " + item["isi"]).casefold()))
         score = len({t for t in tokens & label if len(t) >= 3})
@@ -528,22 +536,38 @@ def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: 
                      and df_kategori.get(t, 0) <= 2}
             if cocok:
                 selected.append(item)
+                khas.add(item["id"])
             continue
         if item.get("selalu") or refs & (tokens | domain_tables) or score >= 2:
             selected.append(item)
+            if not (item.get("selalu") or refs & domain_tables):
+                khas.add(item["id"])
     required = set().union(*({str(ref).casefold() for ref in (i.get("tabel") or [])} for i in selected)) if selected else set()
     seeds = set(required)
+    # Tabel yang dibutuhkan item inti saja; relasi/skema turunan dari item khas
+    # ikut khas supaya tidak memutus bagian inti yang dibagi antar-pertanyaan.
+    required_inti = {str(ref).casefold() for i in selected if i["id"] not in khas
+                     for ref in (i.get("tabel") or [])}
+    sudah_dipilih = {i["id"] for i in selected}
     # One adjacency step from requested sources. A customer FK does not make
     # every operational domain relevant. The tool can look up further tables.
     for item in items:
         if item["jenis"] == "relasi" and {str(ref).casefold() for ref in item['tabel']} & seeds:
             selected.append(item)
             required.update(str(ref).casefold() for ref in item['tabel'])
+            if (item["id"] not in sudah_dipilih
+                    and not {str(ref).casefold() for ref in item['tabel']} & required_inti):
+                khas.add(item["id"])
     ids = {i["id"] for i in selected}
     # Relations can match the relevance query and the closure; retain once.
     selected = list({i["id"]: i for i in selected}.values())
-    return selected + [i for i in items if i["jenis"] == "skema"
-                       and {str(ref).casefold() for ref in i['tabel']} & required and i["id"] not in ids]
+    tambahan = [i for i in items if i["jenis"] == "skema"
+                and {str(ref).casefold() for ref in i['tabel']} & required and i["id"] not in ids]
+    if khas_ids is not None:
+        khas_ids.update(khas)
+        khas_ids.update(i["id"] for i in tambahan
+                        if not {str(ref).casefold() for ref in i['tabel']} & required_inti)
+    return selected + tambahan
 
 
 _KATA_UMUM = {

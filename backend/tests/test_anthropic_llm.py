@@ -236,3 +236,46 @@ def test_titik_cache_tidak_melebihi_empat_per_permintaan(monkeypatch):
              + sum("cache_control" in b for m in payload["messages"] if isinstance(m["content"], list)
                    for b in m["content"]))
     assert titik == 4  # batas API Anthropic: maksimal 4
+
+
+def test_kb_inti_dan_khas_menjadi_dua_blok_ber_cache_tanpa_cache_otomatis(monkeypatch):
+    from vanna.core.llm.models import LlmMessage
+    from vanna.core.tool import ToolSchema
+    from app.services.conversation_intent import PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS
+    resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    client = _ClientPalsu([resp])
+    monkeypatch.setattr(anthropic_llm, "_client", lambda *a, **k: client)
+    layanan = anthropic_llm.buat_layanan_anthropic_vanna(model="m", api_key="k", base_url=None)
+    tools = [ToolSchema(name="respond", description="d", parameters={"type": "object"})]
+    req = _request([LlmMessage(role="user", content="x")], tools).model_copy(update={
+        "system_prompt": "STABIL" + PENANDA_KONTEKS_DINAMIS + "KB inti"
+                         + PENANDA_KB_KHAS + "KB khas" + "sisa"})
+    asyncio.run(layanan.send_request(req))
+    payload = client.payloads[0]
+    system = payload["system"]
+    assert [b["text"] for b in system][0] == "STABIL"
+    assert system[1]["text"].startswith("=== KONTEKS KHUSUS PERMINTAAN INI ===")
+    assert system[1]["text"].endswith("KB inti")
+    assert system[2]["text"].startswith("=== KB TAMBAHAN KHAS PERTANYAAN INI ===")
+    assert system[2]["text"].endswith("KB khassisa")
+    assert all(b["cache_control"] == {"type": "ephemeral"} for b in system)
+    # tool terakhir + tiga blok system = 4 titik; cache otomatis dilepas agar
+    # tidak melewati batas API.
+    assert payload["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in payload
+
+
+def test_kb_khas_tanpa_isi_atau_tanpa_inti_tetap_satu_blok(monkeypatch):
+    from vanna.core.llm.models import LlmMessage
+    from app.services.conversation_intent import PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS
+    resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    client = _ClientPalsu([resp, resp])
+    monkeypatch.setattr(anthropic_llm, "_client", lambda *a, **k: client)
+    layanan = anthropic_llm.buat_layanan_anthropic_vanna(model="m", api_key="k", base_url=None)
+    for dinamis in ("KB inti saja", "KB inti" + PENANDA_KB_KHAS):
+        req = _request([LlmMessage(role="user", content="x")]).model_copy(update={
+            "system_prompt": "STABIL" + PENANDA_KONTEKS_DINAMIS + dinamis})
+        asyncio.run(layanan.send_request(req))
+    for payload in client.payloads:
+        assert len(payload["system"]) == 2
+        assert payload["cache_control"] == {"type": "ephemeral"}
