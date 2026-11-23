@@ -209,6 +209,30 @@ def test_system_dipotong_di_penanda_bagian_stabil_saja_yang_dicache(monkeypatch)
     asyncio.run(layanan.send_request(req))
     system = client.payloads[0]["system"]
     assert system[0] == {"type": "text", "text": "ATURAN STABIL", "cache_control": {"type": "ephemeral"}}
-    assert "cache_control" not in system[1]
+    # Blok dinamis punya titik cache sendiri agar panggilan kedua dalam satu
+    # pertanyaan membacanya dari cache (PROGRES 3ew), tetapi tetap blok terpisah
+    # sehingga prefix stabil di depannya cocok antar-pertanyaan.
+    assert system[1]["cache_control"] == {"type": "ephemeral"}
     assert system[1]["text"].startswith("=== KONTEKS KHUSUS PERMINTAAN INI ===")
     assert system[1]["text"].endswith("skema tabel per pertanyaan")
+
+
+def test_titik_cache_tidak_melebihi_empat_per_permintaan(monkeypatch):
+    from vanna.core.llm.models import LlmMessage
+    from vanna.core.tool import ToolSchema
+    from app.services.conversation_intent import PENANDA_KONTEKS_DINAMIS
+    resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    client = _ClientPalsu([resp])
+    monkeypatch.setattr(anthropic_llm, "_client", lambda *a, **k: client)
+    layanan = anthropic_llm.buat_layanan_anthropic_vanna(model="m", api_key="k", base_url=None)
+    tools = [ToolSchema(name="respond", description="d", parameters={"type": "object"})]
+    req = _request([LlmMessage(role="user", content="x")], tools).model_copy(
+        update={"system_prompt": "STABIL" + PENANDA_KONTEKS_DINAMIS + "dinamis"})
+    asyncio.run(layanan.send_request(req))
+    payload = client.payloads[0]
+    titik = (sum("cache_control" in t for t in payload["tools"])
+             + sum("cache_control" in b for b in payload["system"])
+             + ("cache_control" in payload)
+             + sum("cache_control" in b for m in payload["messages"] if isinstance(m["content"], list)
+                   for b in m["content"]))
+    assert titik == 4  # batas API Anthropic: maksimal 4

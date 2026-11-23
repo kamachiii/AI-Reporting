@@ -8829,3 +8829,32 @@ pembacaan; kode di anthropic_llm.py _build_payload. Perkiraan hitung (bukan
 ukuran): bila blok dinamis diberi titik cache sendiri, panggilan kedua membaca
 ~56 ribu token dari cache dan biaya per pertanyaan turun sekitar 40% (~US$0,34).
 Membuktikannya butuh panggilan API berbiaya; belum dijalankan.
+
+## 3ex. Cache blok system dinamis Claude: biaya turun ~39% (2026-11-23)
+
+Perubahan: anthropic_llm._build_payload memberi blok system DINAMIS (konteks per
+pertanyaan, setelah PENANDA_KONTEKS_DINAMIS) titik cache sendiri. Titik cache
+kini 4 (tool terakhir, system stabil, system dinamis, otomatis tingkat atas),
+tepat di batas API. Tes lama yang menegaskan blok dinamis tanpa cache_control
+dibalik karena bertentangan dengan bukti 3ew; tes baru menjaga jumlah titik = 4.
+
+Ukuran nyata (run #74 vs #73, dua kasus pertama yang sama, Claude Opus 4.8,
+ai_usage_calls):
+- Panggilan kedua dalam satu pertanyaan: cache_read 56.279 dan 56.342 token
+  (sebelumnya 16.454); biaya US$0,054 dan US$0,057 (sebelumnya US$0,281 dan
+  US$0,287).
+- Dua pertanyaan: US$0,73 vs US$1,19 (-39%), sesuai perkiraan 3ew (~40%).
+- Hasil tetap benar: 2/2 lulus semantik.
+- Latensi: kasus 2 10,4 vs 11,3 dtk; kasus 1 18,9 vs 12,6 dtk, selisih ada pada
+  panggilan pertama yang dingin (12,6 vs 8,0 dtk), bagian yang tidak diubah.
+  Dua sampel; tidak ada bukti penurunan atau perbaikan latensi.
+
+Yang belum teratasi: panggilan PERTAMA tiap pertanyaan tetap membayar penuh
+~40 ribu token bagian dinamis (US$0,27-0,36), karena KB per pertanyaan berbeda.
+Rata-rata sekarang sekitar US$0,37 per pertanyaan; 31 kasus ~US$11, masih di
+atas batas harian TST_01 US$5 (terpakai ~3,74 sesudah run #74).
+Penghematan berikutnya hanya dari memperkecil konteks dinamis itu (belum
+diselidiki; bukan perubahan kecil karena berkaitan dengan akurasi KB).
+
+Tes: compileall OK; pytest -m contract 522 passed; route snapshot + inventaris
+5 passed; pytest tests/ -q 2996 passed, 11 skipped.

@@ -165,10 +165,13 @@ def buat_layanan_anthropic_vanna(*, model: str, api_key: str, base_url: str | No
             # Titik 1: tool terakhir (definisi tool sama antar-pertanyaan).
             # Titik 2: bagian STABIL system prompt (sebelum penanda konteks
             #   dinamis), sehingga pertanyaan berikutnya ikut memakai cache.
-            #   Bagian per pertanyaan menyusul sebagai blok tanpa titik cache.
-            # Titik 3: cache otomatis di ujung percakapan, sehingga panggilan
-            # berikutnya dalam loop tool membaca seluruh riwayat dari cache.
-            # Maksimal 4 titik per permintaan; di sini 3.
+            # Titik 3: akhir blok system DINAMIS (konteks per pertanyaan). Isinya
+            #   sama pada setiap panggilan dalam satu pertanyaan, jadi panggilan
+            #   kedua (setelah hasil tool) membacanya dari cache. Run #73
+            #   (PROGRES 3ew): tanpa titik ini ~40 ribu token dibayar penuh di
+            #   kedua panggilan karena cache otomatis di bawah tidak terbaca.
+            # Titik 4: cache otomatis di ujung percakapan (riwayat tool).
+            # Maksimal 4 titik per permintaan; di sini tepat 4.
             if payload.get("tools"):
                 payload["tools"][-1] = {**payload["tools"][-1], "cache_control": {"type": "ephemeral"}}
             if payload.get("system"):
@@ -176,7 +179,8 @@ def buat_layanan_anthropic_vanna(*, model: str, api_key: str, base_url: str | No
                 stabil, penanda, dinamis = payload["system"].partition(PENANDA_KONTEKS_DINAMIS)
                 blok = [{"type": "text", "text": stabil, "cache_control": {"type": "ephemeral"}}]
                 if penanda and dinamis.strip():
-                    blok.append({"type": "text", "text": penanda.lstrip("\n") + dinamis})
+                    blok.append({"type": "text", "text": penanda.lstrip("\n") + dinamis,
+                                 "cache_control": {"type": "ephemeral"}})
                 payload["system"] = blok
             payload["cache_control"] = {"type": "ephemeral"}
             if payload.get("tools"):
