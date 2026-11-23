@@ -8798,3 +8798,34 @@ eval_runs tetap mencampurnya; run #58-#61, #70, #71, #72 harus dibaca tidak sah.
 Tes: compileall OK; pytest -m contract = 522 passed; route snapshot +
 inventaris = 5 passed; pytest tests/ -q = 2995 passed, 11 skipped.
 Berikutnya: ulangi 31 kasus dengan --jeda setelah provider pulih.
+
+## 3ew. Eval pertama lewat Claude: 4/4 benar, tetapi biaya per pertanyaan tinggi (2026-11-23)
+
+Konfigurasi AI sekarang hanya satu: global, Claude claude-opus-4-8 (id 24;
+konfigurasi Bynara/DeepSeek yang dipakai run #54-#72 sudah tidak ada). Run
+#73 (TST_01, tester01, --batas 4 --jeda 2) = jalur Claude end-to-end pertama.
+
+Hasil (sah): 4/4 lulus (semantik), 2,0 panggilan AI per pertanyaan, rata-rata
+9,9 dtk (terlama 12,6). Hanya 4 kasus pertama, bukan 31; akurasi 19 kasus baru
+lainnya belum terukur.
+
+Biaya (ai_usage_calls, tarif USD 5/25/0,5 per juta): 4 pertanyaan = US$2,35,
+sekitar US$0,59 per pertanyaan (kuota biaya harian TST_01 US$5: terpakai 0,66
+sebelum, 3,01 sesudah; sisa ~1,99). Satu run 31 kasus ~US$18 sehingga tidak
+dijalankan: akan menembus batas harian di tengah run.
+
+Rincian per panggilan (8 panggilan):
+- input 55.485-59.749 token per panggilan (system 90.917 karakter, tool 27.655
+  karakter, pesan 120-6.263 karakter; ukuran sama pada panggilan 1 dan 2).
+- cache_read hanya 16.454 token (sekitar 28%) pada 6 dari 8 panggilan, 0 pada
+  2 panggilan (panggilan pertama run dan pertanyaan ke-4; yang ke-4 kemudian
+  membaca 16.320, jadi bagian "stabil" sedikit berbeda per pertanyaan).
+- Yang ter-cache hanya tool + bagian system sebelum PENANDA_KONTEKS_DINAMIS.
+  Bagian dinamis (~40 ribu token, KB per pertanyaan) dibayar penuh pada KEDUA
+  panggilan, termasuk panggilan kedua dalam pertanyaan yang sama.
+Dugaan (BELUM terbukti): blok system dinamis tidak punya titik cache sendiri
+dan cache otomatis tingkat atas (payload["cache_control"]) tidak menghasilkan
+pembacaan; kode di anthropic_llm.py _build_payload. Perkiraan hitung (bukan
+ukuran): bila blok dinamis diberi titik cache sendiri, panggilan kedua membaca
+~56 ribu token dari cache dan biaya per pertanyaan turun sekitar 40% (~US$0,34).
+Membuktikannya butuh panggilan API berbiaya; belum dijalankan.
