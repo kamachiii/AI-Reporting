@@ -441,6 +441,14 @@ def inherit_request(spec,previous,question):
         for key in ('cohort','period_unit'):
             if (previous.get('ranking') or {}).get(key):ranking[key]=previous['ranking'][key]
     result['ranking']=ranking
+    # Asal batas ranking: diwarisi (pertanyaan ini tidak menyebut ranking/jumlah)
+    # atau dari pertanyaan ini. Verifier memakainya untuk memberi tahu model
+    # bahwa batas itu warisan dan dapat dilepas dengan action new_topic bila
+    # pertanyaan bukan lanjutan ranking tersebut (audit 15121).
+    own_count=(spec.get('ranking') or {}).get('count') or spec.get('requested_count')
+    inherited_count=ranking.get('count') or (None if spec.get('requested_count') else previous.get('requested_count'))
+    if inherited_count and not own_count:result['ranking_origin']='inherited'
+    else:result.pop('ranking_origin',None)
     if not result.get('requested_count'):result['requested_count']=previous.get('requested_count')
     if not result.get('dimensions'):result['dimensions']=deepcopy(previous.get('dimensions') or [])
     if not result.get('result_selection'):result['result_selection']=deepcopy(previous.get('result_selection'))

@@ -434,3 +434,27 @@ async def test_native_wrapper_explicitly_enabled_rejects_foreign_chat_before_sto
     core=SimpleNamespace(fetchval=AsyncMock(return_value=None))
     with pytest.raises(PermissionError):await engine.jalankan_mode_vanna_sdk(core,None,{'user_id':7,'username':'tester01'},'perbulan','TST_01',42)
     constructor.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_giliran_lama_diringkas_tanpa_hasil_tool_giliran_berjalan_utuh():
+    """Hasil query lama tidak dikirim ulang; konteks native sudah mewakilinya."""
+    from vanna.core.tool import ToolCall
+    hasil_besar='{"rows": ['+','.join(['[1,2,3]']*500)+']}'
+    messages=[
+        Message(role='user',content='penjualan 2024 per bulan'),
+        Message(role='assistant',content='',tool_calls=[ToolCall(id='a',name='run_sql',arguments={'sql':'SELECT 1'})]),
+        Message(role='tool',content=hasil_besar,tool_call_id='a'),
+        Message(role='assistant',content='Total 2024 adalah 120 unit.'),
+        Message(role='user',content='per tipe'),
+        Message(role='assistant',content='',tool_calls=[ToolCall(id='b',name='run_sql',arguments={'sql':'SELECT 2'})]),
+        Message(role='tool',content='{"rows": [[5]]}',tool_call_id='b'),
+    ]
+    actual=await BudgetedConversationFilter().filter_messages(messages)
+    assert [m.role for m in actual]==['user','assistant','user','assistant','tool']
+    assert actual[1].content=='Total 2024 adalah 120 unit.'
+    assert all(m.content!=hasil_besar for m in actual)
+    assert actual[-1].tool_call_id=='b' and actual[-2].tool_calls[0].id=='b'
+    # Perilaku lama tetap tersedia bila dimatikan.
+    lama=await BudgetedConversationFilter(compact_earlier_tools=False).filter_messages(messages)
+    assert lama==messages

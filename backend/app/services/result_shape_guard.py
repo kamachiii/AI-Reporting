@@ -1591,7 +1591,15 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
             for node in select.find_all(exp.LTE):
                 if isinstance(node.expression,exp.Literal):bounds.append(str(node.expression.this))
         if str(count) not in bounds:
-            return f'Ranking {count} yang diminta belum diterapkan. Gunakan batas ranking yang sesuai, bukan cap tampilan 500.'
+            pesan=f'Ranking {count} yang diminta belum diterapkan. Gunakan batas ranking yang sesuai, bukan cap tampilan 500.'
+            if spec.get('ranking_origin')=='inherited':
+                # Penolakan tetap berlaku (default-deny), tetapi model diberi
+                # jalan resmi bila batas warisan tidak relevan untuk topik baru.
+                pesan+=(f' Batas {count} ini diwarisi dari permintaan sebelumnya, bukan disebut pada '
+                        'pertanyaan saat ini. Bila pertanyaan saat ini bukan lanjutan ranking tersebut, '
+                        'kirim ulang run_sql dengan request_interpretation action new_topic dan SQL '
+                        'sesuai pertanyaan saat ini.')
+            return pesan
         if ranking.get('include_other') and not any(
                 isinstance(node,exp.Literal) and node.is_string and str(node.this).casefold()=='other'
                 for node in root.expression.find_all(exp.Literal)):

@@ -1,4 +1,5 @@
 """Bounded Agent evidence: never persist provider bodies, prompts or URLs."""
+import json
 import re
 
 from app.services.query_failure import MESSAGES, failure
@@ -28,9 +29,24 @@ def response_shape(response):
     content = getattr(response, 'content', None)
     tools = getattr(response, 'tool_calls', None)
     finish = getattr(response, 'finish_reason', None)
-    return {'has_content': bool(isinstance(content, str) and content.strip()),
+    shape = {'has_content': bool(isinstance(content, str) and content.strip()),
             'tool_call_count': len(tools or []),
             'finish_reason': finish if finish in {'stop', 'length', 'tool_calls', 'content_filter', 'function_call'} else 'unknown'}
+    # Ukuran keluaran (panjang saja, tanpa isi) dan token output/reasoning:
+    # membedakan panggilan lambat karena jawaban panjang/berpikir lama dari
+    # panggilan lambat karena antrean provider.
+    shape['content_chars'] = len(content) if isinstance(content, str) else 0
+    try:
+        shape['tool_args_chars'] = sum(len(json.dumps(getattr(t, 'arguments', None), ensure_ascii=False, default=str))
+                                       for t in tools or [])
+    except Exception:
+        pass
+    usage = getattr(response, 'usage', None)
+    if isinstance(usage, dict):
+        for key, name in (('completion_tokens', 'output_tokens'), ('reasoning_tokens', 'reasoning_tokens')):
+            if type(usage.get(key)) is int:
+                shape[name] = usage[key]
+    return shape
 
 
 def safe_call_evidence(item):
@@ -46,10 +62,18 @@ def safe_call_evidence(item):
     for key in ('exception_type', 'usage_recording_exception_type'):
         if key in item:
             result[key] = exception_name(item[key])
-    for key, low, high in [('http_status',100,599), ('tool_call_count',0,10000)]:
+    for key, low, high in [('http_status',100,599), ('tool_call_count',0,10000),
+                           ('content_chars',0,10**8), ('tool_args_chars',0,10**8),
+                           ('output_tokens',0,10**8), ('reasoning_tokens',0,10**8)]:
         value = item.get(key)
         if type(value) is int and low <= value <= high:
             result[key] = value
+    chars = item.get('prompt_chars')
+    if isinstance(chars, dict):
+        kept = {k: chars[k] for k in ('system', 'tools', 'tool_count', 'messages', 'message_count')
+                if type(chars.get(k)) is int and 0 <= chars[k] <= 10**8}
+        if kept:
+            result['prompt_chars'] = kept
     if type(item.get('has_content')) is bool:
         result['has_content'] = item['has_content']
     return result

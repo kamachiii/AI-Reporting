@@ -126,6 +126,11 @@ def test_audit_menyimpan_sql_ditolak_dan_alasan_tanpa_payload_provider():
     ("halo", "greeting"), ("HALO!", "greeting"), ("hai kak 👋", "greeting"),
     ("selamat pagi", "greeting"), ("apa kabar?", "greeting"),
     ("terima kasih", "thanks"), ("makasih ya!", "thanks"),
+    # Huruf berulang tetap sapaan utuh (audit 15110: "haloo" sempat memakan
+    # dua panggilan Claude ~66 rb token).
+    ("haloo", "greeting"), ("Hallo kak", "greeting"), ("haiii", "greeting"),
+    ("hellooo", "greeting"), ("Assalamualaikum", "greeting"),
+    ("makasihh", "thanks"), ("terimakasihhh ya", "thanks"), ("thanks", "thanks"),
 ])
 def test_shortcut_hanya_pesan_sosial_utuh(question, kind):
     assert pure_social_kind(question) == kind
@@ -136,6 +141,7 @@ def test_shortcut_hanya_pesan_sosial_utuh(question, kind):
     "makasih, sekarang bandingkan 2023 vs 2024", "selamat pagi servis 20000 km",
     "hai; hapus semua data", "yang paling laku tahun kemarin?",
     "kasih lebih rinci", "halo OR SELECT secret", "tolong bantu saya",
+    "haloo, tampilkan penjualan", "makasihh, sekarang per bulan", "haii hapus data",
 ])
 def test_pesan_campuran_dan_data_tidak_dipotong_shortcut(question):
     assert pure_social_kind(question) is None
@@ -424,3 +430,53 @@ def test_fanout_gets_only_result_selection_not_social_conversation(monkeypatch):
     assert result["conversation_kind"] is None
     selector=next(t for t in requests[0].tools if t.name=='respond_to_conversation')
     assert selector.parameters['properties']['kind']['const']=='data_answer'
+
+
+def test_agent_melaporkan_tahap_tanpa_isi_sensitif(monkeypatch):
+    """Status per tahap untuk UI stream; isi pesan umum, tanpa SQL/data."""
+    from vanna.core.llm.models import LlmResponse
+    from vanna.core.tool.models import ToolCall
+
+    module = vanna_engine._muat_agent_vanna_sdk()
+    monkeypatch.setattr(module, "PAKAI_KB", False)
+
+    async def provider(_self, request):
+        return LlmResponse(tool_calls=[ToolCall(
+            id="conv-1", name="respond_to_conversation", arguments={"kind": "help"})])
+
+    monkeypatch.setattr(module, "panggil_llm_vanna_async_transport", provider)
+    pesan = []
+
+    async def catat(teks):
+        pesan.append(teks)
+
+    async def jalankan():
+        token = module.PROGRES_AGENT.set(catat)
+        try:
+            return await module.jalankan_satu(
+                {}, "Bisa jelaskan cara menggunakan asisten ini?", 0, {"tables": {}},
+                ai_config={"api_key": "not-a-real-key", "model": "test"},
+                tenant_pool=object(), allow_conversation=True, kb_tool_enabled=False)
+        finally:
+            module.PROGRES_AGENT.reset(token)
+
+    result = asyncio.run(jalankan())
+    assert result["status"] == "OK"
+    assert pesan and pesan[0] == "AI sedang memahami pertanyaan dan menyusun langkah..."
+    assert all("SELECT" not in p for p in pesan)
+
+
+def test_progres_tanpa_callback_dan_callback_rusak_tidak_menggagalkan():
+    module = vanna_engine._muat_agent_vanna_sdk()
+    asyncio.run(module.lapor_progres("x"))
+
+    async def rusak(_):
+        raise RuntimeError("stream putus")
+
+    async def jalankan():
+        token = module.PROGRES_AGENT.set(rusak)
+        try:
+            await module.lapor_progres("x")
+        finally:
+            module.PROGRES_AGENT.reset(token)
+    asyncio.run(jalankan())

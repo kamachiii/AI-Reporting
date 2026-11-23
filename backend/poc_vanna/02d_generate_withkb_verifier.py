@@ -368,6 +368,11 @@ async def panggil_llm_vanna_async_transport(service,request):
     usage={'prompt_tokens':measured['input'],'completion_tokens':measured['output'],'total_tokens':measured['total']} if measured is not None else None
     cached=normalize_cached_input(getattr(response,'usage',None),measured['input']) if measured else None
     if usage is not None and cached is not None: usage['cached_tokens']=cached
+    # Token "berpikir" tersembunyi (mis. DeepSeek/o-series) bila provider
+    # melaporkannya; dipakai menjelaskan panggilan lambat dengan output pendek.
+    details=getattr(getattr(response,'usage',None),'completion_tokens_details',None)
+    reasoning=getattr(details,'reasoning_tokens',None) if details is not None else None
+    if usage is not None and type(reasoning) is int and reasoning>=0: usage['reasoning_tokens']=reasoning
     if not response.choices:return LlmResponse(content=None,tool_calls=None,finish_reason=None,usage=usage)
     choice=response.choices[0]
     return LlmResponse(content=getattr(choice.message,'content',None),
@@ -492,8 +497,21 @@ def koreksi_argumen_tool_vanna(name,error,previous_result):
                 'informasi yang sedang diperiksa. Jangan kirim {}. Tool ini mencari definisi, '
                 'skema dan relasi cabang aktif; bukan menjalankan SQL.')
     if name=='respond_to_conversation':
-        return ('Kirim argumen sesuai kind. Untuk data_answer cukup kind, result_id, dan answer opsional; '
-                'request_interpretation hanya untuk clarification. Jangan menyalin konteks ke pemilihan hasil.')
+        # Sebutkan aturan yang dilanggar. Pesan umum saja membuat model
+        # mengulang kesalahan yang sama (audit 15114-15117: 8 penolakan).
+        from app.services.tool_arguments import validation_summary
+        aturan={
+            'answer_only_for_data_answer':'Field answer hanya untuk kind data_answer; untuk kind lain hapus answer (teks balasan disusun aplikasi).',
+            'data_answer_requires_result_id':'Kind data_answer wajib result_id dari hasil run_sql; kind lain tidak boleh mengirim result_id.',
+            'supporting_only_for_data_answer':'supporting_answers hanya untuk kind data_answer; hapus field itu.',
+            'clarification_fields_only_for_clarification':'clarification_question dan missing_information hanya untuk kind clarification; hapus untuk kind lain.',
+            'interpretation_only_for_clarification':'request_interpretation hanya untuk kind clarification; hapus untuk kind lain.',
+            'clarification_requires_missing_information':'Kind clarification wajib mengisi clarification_question dan missing_information bersamaan.',
+            'refusal_requires_reason':'Kind refusal wajib refusal_reason (credentials, write_operation, atau outside_permissions); kind lain tidak boleh mengisinya.',
+        }
+        spesifik=[aturan[r] for r in validation_summary(error,None).get('rules',[]) if r in aturan]
+        return ' '.join(spesifik+['Kirim ulang argumen sesuai kind. Untuk data_answer cukup kind, result_id, dan answer opsional; '
+                'request_interpretation hanya untuk clarification. Jangan menyalin konteks ke pemilihan hasil.'])
     if not previous_result:
         return error
     tabs={t['id']:t['title'] for t in previous_result['tabs']}
@@ -856,6 +874,8 @@ def cek_ground_truth(idx: int, cuplikan: list[dict], jawaban_teks: str) -> dict:
 # ---------------------------------------------------------------------------
 # Verifier (gerbang #1-#5) - dipanggil SEBELUM eksekusi
 # ---------------------------------------------------------------------------
+from app.services.conversation_intent import PENANDA_KONTEKS_DINAMIS  # noqa: E402
+
 ROLE_SCOPE_SYSTEM_INSTRUCTION = """
 Batas izin role data (instruksi server, wajib ditaati):
 - Skema yang diberikan Agent adalah satu-satunya skema yang boleh dipakai. Jangan
@@ -1024,6 +1044,41 @@ async def panggil_llm_vanna_nonblocking(layanan, request):
     if getattr(layanan,'_native_async',False):return await layanan.send_request(request)
     return await asyncio.to_thread(
         asyncio.run, layanan.send_request(request))
+
+
+# Callback progres opsional (diisi engine untuk jalur stream pertanyaan
+# tunggal). ContextVar dipakai agar tidak perlu dioper lewat setiap lapisan
+# Agent Vanna. Pesan bersifat umum: tanpa SQL, nama tabel, atau angka.
+import contextvars  # noqa: E402
+PROGRES_AGENT: contextvars.ContextVar = contextvars.ContextVar('progres_agent', default=None)
+
+
+async def lapor_progres(pesan: str) -> None:
+    """Kirim status tahap ke UI; gangguan pelaporan tidak boleh menggagalkan chat."""
+    lapor = PROGRES_AGENT.get()
+    if lapor is None:
+        return
+    try:
+        await lapor(pesan)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).debug("Status progres agent gagal dikirim", exc_info=True)
+
+
+def ukuran_bagian_prompt(request) -> dict:
+    """Jumlah karakter system/tools/messages; gagal ukur tidak menghentikan chat."""
+    try:
+        tools = getattr(request, 'tools', None) or []
+        messages = getattr(request, 'messages', None) or []
+        return {
+            'system': len(getattr(request, 'system_prompt', None) or ''),
+            'tools': len(json.dumps([t.model_dump() for t in tools], ensure_ascii=False, default=str)),
+            'tool_count': len(tools),
+            'messages': len(json.dumps([m.model_dump() for m in messages], ensure_ascii=False, default=str)),
+            'message_count': len(messages),
+        }
+    except Exception:
+        return {}
 
 
 def catat_penggunaan_token_llm(timing: dict, response) -> None:
@@ -1207,7 +1262,15 @@ def bangun_agent(
                                          if rekam and not rekam[-1].get("ok") else None),
                 'temperature':request.temperature,
                 'max_tokens':request.max_tokens,
+                # Ukuran (karakter) tiap bagian prompt, tanpa isinya, untuk
+                # menemukan bagian yang paling mahal dalam token/latensi.
+                'prompt_chars':ukuran_bagian_prompt(request),
             }
+            await lapor_progres({
+                'initial': 'AI sedang memahami pertanyaan dan menyusun langkah...',
+                'sql_repair': 'AI sedang memperbaiki query yang belum lolos pemeriksaan...',
+                'after_tool': 'AI sedang membaca hasil dan menyusun jawaban...',
+            }[call_trace['phase']])
             failure_stage = 'usage_reservation'
             try:
                 from app.services.ai_usage import cap_output_tokens, usage_context
@@ -1316,6 +1379,12 @@ def bangun_agent(
                     'reason':reason[:600],'kind':'arguments','argument_error':issue})
                 return ToolResult(success=False,error=reason,result_for_llm=reason,
                     metadata={'argument_error':issue,'sql_executed':False})
+            if tool_call.name=='respond_to_conversation':
+                from app.services.conversation_intent import conversation_fields_to_ignore
+                diabaikan=conversation_fields_to_ignore(tool_call.arguments)
+                if diabaikan:
+                    timing.setdefault('ignored_arguments',[]).append({
+                        'tool':tool_call.name,'fields':diabaikan,'kind':tool_call.arguments.get('kind')})
             executed_before=len(eksekusi)
             result=await super().execute(tool_call,context)
             for executed in eksekusi[executed_before:]:
@@ -1324,16 +1393,23 @@ def bangun_agent(
                 invalid_arguments=str(result.error or '').startswith('Invalid arguments')
                 reason=koreksi_argumen_tool_vanna(tool_call.name,result.error,previous_result)
                 result=result.model_copy(update={'error':reason,'result_for_llm':reason})
-                timing.setdefault('tool_rejections',[]).append({
+                rejection={
                     'tool':tool_call.name,'reason':str(reason or '')[:600],
                     'kind':'arguments' if invalid_arguments else 'tool',
-                })
+                }
+                if invalid_arguments:
+                    # Field/aturan yang dilanggar, tanpa nilai argumen: dasar
+                    # untuk mengurangi putaran ulang akibat argumen ditolak.
+                    from app.services.tool_arguments import validation_summary
+                    rejection['validation']=validation_summary(result.error,tool_call.arguments)
+                timing.setdefault('tool_rejections',[]).append(rejection)
             return result
 
         async def transform_args(self, tool, args, user, context):
             sql = getattr(args, "sql", None)
             if not isinstance(sql, str) or not sql.strip():
                 return args
+            await lapor_progres('Memeriksa keamanan dan ketepatan query...')
 
             catatan = {
                 'attempt_id':'a_'+uuid.uuid4().hex,
@@ -1552,9 +1628,9 @@ def bangun_agent(
 
     DIR_HASIL.mkdir(parents=True, exist_ok=True)
     registry = VerifierRegistry()
+    conv_tool = None
     if allow_conversation or tenant_pool is not None:
-        registry.register_local_tool(
-            build_conversation_tool(conversation_records, rekam, eksekusi,
+        conv_tool = build_conversation_tool(conversation_records, rekam, eksekusi,
                                     previous_result=previous_result, question=current_question,
                                     failure_context=(runtime_kb or {}).get('failure_context') if isinstance(runtime_kb,dict) else getattr(conversation_store,'failure_context',None),
                                     request_spec=penghubung.request_spec,
@@ -1563,7 +1639,14 @@ def bangun_agent(
                                     kb_forbidden=penghubung.kb_forbidden,select_result=select_answer_result,
                                     definisi=(definisi_untuk_klarifikasi(runtime_kb, current_question or intent_question or '')
                                               if isinstance(runtime_kb,list) else ''),
-                                    selection_only=not allow_conversation), ["user"])
+                                    selection_only=not allow_conversation,
+                                    # Deskripsi ringkas (routing_in_system=True) DIMATIKAN:
+                                    # audit 15112 (Bynara/DeepSeek) — model berhenti memakai
+                                    # respond_to_conversation dan berputar di kb_domain_rules
+                                    # sampai batas langkah. Hemat ~1,7 rb token tidak sepadan;
+                                    # bagian ini toh ikut ter-cache. Kemampuan tetap ada.
+                                    routing_in_system=False)
+        registry.register_local_tool(conv_tool, ["user"])
     class RunnerPoolAman(PostgresRunner):
         """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""
 
@@ -1574,6 +1657,7 @@ def bangun_agent(
             sql = getattr(args, "sql", "") or ""
             if not RE_READ.match(sql):
                 raise RuntimeError("POC safety: hanya pernyataan baca (SELECT) yang diizinkan.")
+            await lapor_progres('Menjalankan query di database cabang...')
             mulai_sql = time.perf_counter()
             import pandas as pd
             sql_started=False
@@ -1743,9 +1827,21 @@ ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
 
         class ConversationEnhancer(LlmContextEnhancer):
             async def enhance_system_prompt(self, system_prompt, user_message, user):
+                # Susunan stabil-dulu: bagian yang sama antar-pertanyaan di depan,
+                # bagian per pertanyaan setelah PENANDA_KONTEKS_DINAMIS, agar
+                # prefix dapat di-cache provider (Anthropic eksplisit, sebagian
+                # provider OpenAI-compatible otomatis). Isinya tidak berubah.
+                dasar = system_prompt
+                kb_part = ''
                 if kb_enhancer is not None:
-                    system_prompt = await kb_enhancer.enhance_system_prompt(
+                    diperkaya = await kb_enhancer.enhance_system_prompt(
                         system_prompt, user_message, user)
+                    if diperkaya.startswith(dasar):
+                        kb_part = diperkaya[len(dasar):]
+                    else:
+                        dasar = diperkaya
+                # Mulai dari kosong: sisa fungsi menambah bagian per pertanyaan.
+                system_prompt = ''
                 native_context=''
                 if conversation_store is not None:
                     state=getattr(conversation_store,'prompt_state',{})
@@ -1769,9 +1865,18 @@ ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
                 for name,domain in ((penghubung.request_spec or {}).get('domains') or {}).items():
                     instruction=scope_range_instruction(domain)
                     if instruction:system_prompt+='\nCakupan domain '+name+': '+instruction
+                stabil = dasar
                 if role_scope_schema is not None:
-                    system_prompt += "\n\n" + ROLE_SCOPE_SYSTEM_INSTRUCTION
-                return system_prompt + ("\n\n"+CONVERSATION_ROUTING_INSTRUCTION if allow_conversation else '') + native_context + ("\n\n"+NARRATIVE_EVIDENCE_INSTRUCTION if native_context else '')
+                    stabil += "\n\n" + ROLE_SCOPE_SYSTEM_INSTRUCTION
+                if allow_conversation:
+                    stabil += "\n\n" + CONVERSATION_ROUTING_INSTRUCTION
+                dinamis = (kb_part + system_prompt
+                           + (getattr(conv_tool, 'dynamic_instruction', '') or '')
+                           + native_context
+                           + ("\n\n"+NARRATIVE_EVIDENCE_INSTRUCTION if native_context else ''))
+                if not dinamis.strip():
+                    return stabil
+                return stabil + PENANDA_KONTEKS_DINAMIS + dinamis.lstrip('\n')
 
             async def enhance_user_messages(self, messages, user):
                 if kb_enhancer is not None:

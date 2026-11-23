@@ -7162,12 +7162,21 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
         } for item in durations["llm_call_trace"] if isinstance(item, dict)
            and isinstance(item.get("index"), int) and isinstance(item.get("duration_ms"), (int,float))]
     if isinstance(durations.get('tool_rejections'),list):
-        from app.services.tool_arguments import argument_audit
+        from app.services.tool_arguments import argument_audit, validation_audit
         timing['tool_rejections']=[{'tool':str(r.get('tool',''))[:80],
             'kind':r.get('kind') if r.get('kind') in {'arguments','tool'} else 'tool',
             'reason':str(r.get('reason',''))[:600],
-            **({'argument_error':argument_audit(r['argument_error'])} if isinstance(r.get('argument_error'),dict) else {})}
+            **({'argument_error':argument_audit(r['argument_error'])} if isinstance(r.get('argument_error'),dict) else {}),
+            **({'validation':validation_audit(r['validation'])} if isinstance(r.get('validation'),dict) else {})}
             for r in durations['tool_rejections'][:32] if isinstance(r,dict)]
+    if isinstance(durations.get('ignored_arguments'), list):
+        # Field tak terpakai yang dibuang (bukan ditolak); nama saja, tanpa isi.
+        timing['ignored_arguments'] = [
+            {'tool': str(r.get('tool', ''))[:80],
+             'fields': [f for f in r.get('fields') or [] if f in {'answer', 'request_interpretation'}],
+             **({'kind': r['kind']} if r.get('kind') in {'greeting', 'thanks', 'help', 'refusal',
+                                                          'failure_explanation', 'clarification'} else {})}
+            for r in durations['ignored_arguments'][:32] if isinstance(r, dict)]
     if isinstance(durations.get('result_contexts'), list):
         timing['result_contexts'] = [
             {k: r[k] for k in ('row_count', 'rows_in_context', 'characters', 'context_complete')
@@ -8139,7 +8148,22 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
                     return keluaran
 
-            hasil = await _panggil_satu()
+            # Status per tahap (memahami, memeriksa, menjalankan, membaca)
+            # hanya untuk jalur tunggal; fanout punya status sendiri per tab.
+            token_progres = None
+            if lapor:
+                terakhir = {"pesan": None}
+
+                async def _progres(pesan):
+                    if pesan != terakhir["pesan"]:
+                        terakhir["pesan"] = pesan
+                        await lapor({"jenis": "status", "pesan": pesan})
+                token_progres = agent_module.PROGRES_AGENT.set(_progres)
+            try:
+                hasil = await _panggil_satu()
+            finally:
+                if token_progres is not None:
+                    agent_module.PROGRES_AGENT.reset(token_progres)
             # Argumen tool yang terpotong atau gangguan provider sebelum SQL
             # dieksekusi dapat berhasil pada percobaan baru. Satu ulangan saja dan
             # sisakan waktu request agar tidak menabrak batas waktu keseluruhan.

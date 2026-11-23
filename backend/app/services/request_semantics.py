@@ -233,7 +233,10 @@ def domain_specs(question: str) -> dict:
     signal=domain_signal_text(question)
     domains = {}
     patterns = {'penjualan':r'\bpenjualan\b', 'pembelian':r'\bpembelian\b',
-                'servis':r'\b(?:servis|service|bengkel|mekanik|teknisi)\b', 'part':r'\b(?:sparepart|suku\s+cadang)\b'}
+                # "WO"/"work order" adalah istilah servis paling umum di DMS ini
+                # (srvt_wo). Tanpa ini, pertanyaan WO tidak punya domain dan
+                # inherit_request tidak bisa mengenali pergantian topik (audit 15121).
+                'servis':r'\b(?:servis|service|bengkel|mekanik|teknisi|wo|work\s*orders?)\b', 'part':r'\b(?:sparepart|suku\s+cadang)\b'}
     if invoice_parts_request(q):patterns['part']=r'\b(?:sparepart|suku\s+cadang|parts?)\b'
     years = list(dict.fromkeys(re.findall(r'\b20\d{2}\b', q)))
     named_domains=[name for name,pattern in patterns.items() if re.search(pattern,signal)]

@@ -219,3 +219,25 @@ def test_pencatatan_definisi_gagal_tidak_menyentuh_jawaban():
     assert asyncio.run(record_missing_definition(
         PoolRusak(), istilah="mekanik terbaik", dasar="money",
         branch_code="TST_01")) is False
+
+
+def test_deskripsi_stabil_bila_routing_di_system_definisi_pindah_ke_bagian_dinamis():
+    """Agent platform: instruksi routing di system prompt, deskripsi tool stabil.
+
+    Definisi admin tetap sampai ke tahap pengambil keputusan, lewat bagian
+    dinamis system prompt (dynamic_instruction), bukan lewat deskripsi tool.
+    """
+    from app.services.conversation_intent import CONVERSATION_ROUTING_INSTRUCTION
+    a = build_conversation_tool([], [], [], question="halo", routing_in_system=True)
+    b = build_conversation_tool(
+        [], [], [], question="berapa total pembelian 2024?", routing_in_system=True,
+        failure_context={"safe_reason": "x"},
+        definisi="- harga total pembelian: Nilai untt_pembelian.hpunit, termasuk PPN.")
+    assert a.description == b.description
+    # Instruksi routing lengkap tidak disalin ke deskripsi (hanya dirujuk).
+    assert len(a.description) < len(CONVERSATION_ROUTING_INSTRUCTION) / 4
+    assert "respond_to_conversation" not in a.dynamic_instruction
+    assert "DEFINISI MENGIKAT DARI ADMIN" in b.dynamic_instruction
+    assert "untt_pembelian.hpunit" in b.dynamic_instruction
+    assert "failure_explanation" in b.dynamic_instruction
+    assert a.dynamic_instruction == ""

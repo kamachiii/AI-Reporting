@@ -28,7 +28,10 @@ def test_domain_discovery_finds_native_case_names_without_renaming_them():
     assert not any(i['id'].startswith('schema:Noise_') for i in items)
 
 
-def test_tool_pages_broad_column_discovery_without_truncating_schemas():
+def test_tool_pages_broad_column_discovery_without_truncating_schemas(monkeypatch):
+    # Mekanisme halaman diuji tanpa batas panggilan per permintaan
+    # (batas itu diuji terpisah di test_batas_panggilan_kb_*).
+    monkeypatch.setenv('VANNA_KB_TOOL_MAX_CALLS', '100')
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poc_vanna'))
     from kb_injector_tool import KBInjectorArgs, KBInjectorTool
     async def run():
@@ -118,3 +121,27 @@ def test_native_case_model_identity_hint_names_the_master_label():
     with source_scope({'db_engine':'sqlserver'}):restricted=runtime_kb_items(schema,{},forbidden=['untt_penjualan','untt_datakendaraan'])
     hint=next(i for i in restricted if i['id']=='definition:vehicle_model')
     assert 'UntT_Penjualan' not in hint['isi'] and 'UntT_DataKendaraan' not in hint['isi']
+
+
+def test_batas_panggilan_kb_menghentikan_halaman_dan_meminta_keputusan(monkeypatch):
+    """Audit 15112/15113: model membuka halaman skema terus sampai batas langkah."""
+    monkeypatch.delenv('VANNA_KB_TOOL_MAX_CALLS', raising=False)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poc_vanna'))
+    from kb_injector_tool import KBInjectorArgs, KBInjectorTool, INSTRUKSI_BATAS_KB
+    async def run():
+        catatan = []
+        tool = KBInjectorTool(runtime_items=corpus(), catatan=catatan)
+        args = KBInjectorArgs(pertanyaan='cari kolom PrivateColumn', schema_limit=8)
+        pertama = await tool.execute(None, args)
+        assert pertama.success and 'schema_offset' in pertama.result_for_llm
+        kedua = await tool.execute(None, args.model_copy(update={'schema_offset': 8}))
+        # Panggilan terakhir yang diizinkan: tetap memberi isi, tanpa ajakan
+        # membuka halaman berikutnya, dan dengan instruksi memutuskan.
+        assert kedua.success and 'PrivateColumn:' in kedua.result_for_llm
+        assert 'panggil tool dengan pertanyaan yang sama' not in kedua.result_for_llm
+        assert INSTRUKSI_BATAS_KB in kedua.result_for_llm
+        ketiga = await tool.execute(None, args.model_copy(update={'schema_offset': 16}))
+        assert ketiga.success is False and ketiga.metadata['error_code'] == 'kb_tool_limit'
+        assert 'outside_permissions' in ketiga.result_for_llm
+        assert catatan[-1]['sumber'] == 'tool_limit'
+    asyncio.run(run())

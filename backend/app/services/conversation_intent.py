@@ -128,6 +128,22 @@ def unresolved_ranking_metric(question: str) -> bool:
         question, re.I))
 
 
+_KIND_SOSIAL = {"greeting", "thanks", "help", "refusal", "failure_explanation"}
+
+
+def conversation_fields_to_ignore(arguments) -> list[str]:
+    """Field respond_to_conversation yang diabaikan untuk kind yang dikirim."""
+    if not isinstance(arguments, dict):
+        return []
+    kind = arguments.get("kind")
+    buang = []
+    if kind in _KIND_SOSIAL | {"clarification"} and "answer" in arguments:
+        buang.append("answer")
+    if kind in _KIND_SOSIAL and "request_interpretation" in arguments:
+        buang.append("request_interpretation")
+    return buang
+
+
 class ConversationResponseArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: ConversationKind
@@ -141,6 +157,22 @@ class ConversationResponseArgs(BaseModel):
     result_id: str | None = Field(default=None,min_length=3,max_length=100)
     answer: str | None = Field(default=None,min_length=1,max_length=2400)
     supporting_answers: list[SupportingAnswer] = Field(default_factory=list,max_length=8)
+
+    @model_validator(mode="before")
+    @classmethod
+    def abaikan_field_tak_terpakai(cls, data):
+        """Buang field yang tidak pernah dipakai untuk kind ini, alih-alih menolak.
+
+        Balasan non-data selalu memakai template aplikasi, jadi teks `answer`
+        buatan model tidak ditampilkan; `request_interpretation` hanya berlaku
+        pada clarification. Menolaknya memaksa satu putaran provider tambahan
+        tanpa mengubah hasil (audit 15119/15120). Aturan lain tetap ditolak.
+        """
+        if isinstance(data, dict):
+            buang = conversation_fields_to_ignore(data)
+            if buang:
+                data = {k: v for k, v in data.items() if k not in buang}
+        return data
 
     @model_validator(mode="after")
     def clarification_only(self):
@@ -161,13 +193,34 @@ class ConversationResponseArgs(BaseModel):
         return self
 
 
+# Batas bagian stabil vs per-pertanyaan pada system prompt Agent. Bagian
+# sebelum penanda sama antar-pertanyaan sehingga dapat di-cache provider;
+# layanan Claude (anthropic_llm) memotong system prompt di sini.
+PENANDA_KONTEKS_DINAMIS = "\n\n=== KONTEKS KHUSUS PERMINTAAN INI ===\n"
+
+CONVERSATION_TOOL_SHORT_DESCRIPTION = (
+    "Balasan non-data: sapaan, terima kasih, bantuan, klarifikasi spesifik, "
+    "penolakan, penjelasan kegagalan, atau memilih hasil data utama "
+    "(kind data_answer + result_id). Ikuti aturan 'Pilih tool berdasarkan MAKSUD "
+    "SELURUH PESAN BARU' serta bagian definisi dan konteks pada system prompt. "
+    "Kirim hanya argumen yang sesuai kind: greeting/thanks/help cukup kind; "
+    "clarification wajib clarification_question dan missing_information; "
+    "refusal wajib refusal_reason; data_answer wajib result_id.")
+
+
 def pure_social_kind(question: str) -> ConversationKind | None:
-    """Shortcut hanya bila SELURUH pesan berupa ungkapan sosial yang dikenal."""
+    """Shortcut hanya bila SELURUH pesan berupa ungkapan sosial yang dikenal.
+
+    Huruf yang diulang ("haloo", "haiii", "makasihh") dirapatkan dulu, supaya
+    sapaan yang diketik santai tidak jatuh ke panggilan AI penuh. Pola di bawah
+    ditulis dalam bentuk yang sudah dirapatkan (mis. "hallo" -> "halo").
+    """
     normalized = re.sub(r"[^\w\s]", " ", question.casefold())
     normalized = " ".join(normalized.split())
+    normalized = re.sub(r"(\w)\1+", r"\1", normalized)
     if re.fullmatch(
-        r"(?:halo|hallo|hai|hi|hello|hey|helo|hei|apa kabar|selamat pagi|"
-        r"selamat siang|selamat sore|selamat malam|assalamualaikum|assalamu alaikum)"
+        r"(?:halo|hai|hi|helo|hey|hei|apa kabar|selamat pagi|"
+        r"selamat siang|selamat sore|selamat malam|asalamualaikum|asalamu alaikum)"
         r"(?: (?:kak|pak|bu|mas|mbak|bro|sis|min|admin|gan|semua))?", normalized,
     ):
         return "greeting"
@@ -209,10 +262,23 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                             question: str = '', failure_context: dict | None = None,
                             request_spec: dict | None = None, conversation_store=None,
                             effective_schema: dict | None = None,kb_forbidden=None,select_result=None,selection_only=False,
-                            definisi: str = ''):
-    """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua."""
+                            definisi: str = '', routing_in_system: bool = False):
+    """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua.
+
+    routing_in_system=True dipakai Agent platform yang sudah menaruh
+    CONVERSATION_ROUTING_INSTRUCTION di system prompt. Deskripsi tool lalu
+    dibuat ringkas dan STABIL antar-pertanyaan (tanpa definisi/bukti kegagalan
+    yang berubah per pertanyaan), supaya instruksi ~2 rb token tidak terkirim
+    dua kali dan prefix prompt dapat di-cache. Bagian yang berubah per
+    pertanyaan tersedia di `dynamic_instruction` untuk bagian dinamis system
+    prompt. Default False mempertahankan perilaku lama.
+    """
     from vanna.core.tool import Tool, ToolResult
     aturan_definisi = instruksi_definisi(definisi)
+    catatan_kegagalan = (
+        '\nBukti kegagalan terakhir tersedia: gunakan kind failure_explanation untuk pertanyaan tentang kegagalan. '
+        'Tool memberikan alasan tercatat, tanpa menjalankan SQL dan tanpa menebak penyebab bisnis.'
+        if failure_context else '')
 
     class SelectionArgs(BaseModel):
         model_config=ConfigDict(extra='forbid')
@@ -231,10 +297,16 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
             if selection_only:
                 from app.services.agent_results import RESULT_SELECTION_INSTRUCTION
                 return RESULT_SELECTION_INSTRUCTION
-            return CONVERSATION_ROUTING_INSTRUCTION + aturan_definisi + (
-                '\nBukti kegagalan terakhir tersedia: gunakan kind failure_explanation untuk pertanyaan tentang kegagalan. '
-                'Tool memberikan alasan tercatat, tanpa menjalankan SQL dan tanpa menebak penyebab bisnis.'
-                if failure_context else '')
+            if routing_in_system:
+                return CONVERSATION_TOOL_SHORT_DESCRIPTION
+            return CONVERSATION_ROUTING_INSTRUCTION + aturan_definisi + catatan_kegagalan
+
+        @property
+        def dynamic_instruction(self):
+            """Bagian per pertanyaan bila deskripsi dibuat stabil."""
+            if selection_only or not routing_in_system:
+                return ''
+            return aturan_definisi + catatan_kegagalan
 
         def get_args_schema(self):
             return SelectionArgs if selection_only else ConversationResponseArgs

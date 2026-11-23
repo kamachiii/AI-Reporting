@@ -144,14 +144,35 @@ class CoreConversationStore(ConversationStore):
 
 
 class BudgetedConversationFilter:
-    """Keep whole user turns and tool-call/result pairs within the prompt budget."""
-    def __init__(self,max_chars=48000):self.max_chars=max_chars
+    """Keep whole user turns and tool-call/result pairs within the prompt budget.
+
+    compact_earlier_tools: giliran SEBELUMNYA diringkas menjadi pesan pengguna
+    dan teks jawaban asisten; pasangan tool-call/tool-result lama dibuang.
+    Hasil query lama bisa sampai ~24 rb karakter per panggilan dan sudah
+    diwakili konteks native (active_request + successful_result) di system
+    prompt, jadi mengirimnya lagi hanya menambah token dan latensi. Giliran
+    yang sedang berjalan selalu utuh agar loop tool tetap sah.
+    """
+    def __init__(self,max_chars=48000,compact_earlier_tools=True):
+        self.max_chars=max_chars;self.compact_earlier_tools=compact_earlier_tools
+
+    @staticmethod
+    def _compact(turn):
+        kept=[]
+        for message in turn:
+            if message.role=='user':kept.append(message)
+            elif message.role=='assistant' and (message.content or '').strip():
+                kept.append(message.model_copy(update={'tool_calls':None}) if message.tool_calls else message)
+        return kept
 
     async def filter_messages(self,messages):
         turns=[]
         for message in messages:
             if message.role=='user' or not turns:turns.append([])
             turns[-1].append(message)
+        if self.compact_earlier_tools and len(turns)>1:
+            turns=[self._compact(turn) for turn in turns[:-1]]+[turns[-1]]
+            turns=[turn for turn in turns if turn]
         selected=[];size=0
         for turn in reversed(turns):
             length=sum(len(m.model_dump_json()) for m in turn)

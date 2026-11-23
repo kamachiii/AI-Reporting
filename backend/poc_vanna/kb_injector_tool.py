@@ -69,6 +69,31 @@ class KBInjectorArgs(BaseModel):
         description='Jumlah skema lengkap per halaman. Kolom setiap skema tidak dipotong.')
 
 
+# Audit 30 hari (2026-11-20): semua 262 permintaan sukses memanggil tool KB
+# paling banyak 1x; semua 11 permintaan dengan >=2 panggilan gagal karena
+# model terus membuka halaman skema berikutnya sampai batas langkah habis.
+MAKS_PANGGILAN_KB_DEFAULT = 2
+
+INSTRUKSI_BATAS_KB = (
+    "Batas pencarian KB untuk permintaan ini sudah tercapai; jangan memanggil "
+    "kb_domain_rules lagi. Putuskan sekarang dengan konteks yang sudah ada: "
+    "(1) run_sql bila tabel/kolom yang diizinkan dan sesuai sudah terlihat; "
+    "(2) respond_to_conversation kind clarification dengan pertanyaan spesifik "
+    "bila arti atau sumber data masih ambigu; atau (3) respond_to_conversation "
+    "kind refusal dengan refusal_reason outside_permissions bila data yang "
+    "diminta hanya tersedia di tabel di luar skema yang diizinkan.")
+
+
+def maks_panggilan_kb() -> int:
+    """Batas panggilan tool KB per permintaan (env VANNA_KB_TOOL_MAX_CALLS)."""
+    import os
+    try:
+        nilai = int(os.getenv("VANNA_KB_TOOL_MAX_CALLS", MAKS_PANGGILAN_KB_DEFAULT))
+    except (TypeError, ValueError):
+        return MAKS_PANGGILAN_KB_DEFAULT
+    return nilai if nilai >= 1 else MAKS_PANGGILAN_KB_DEFAULT
+
+
 class KBInjectorTool(Tool[KBInjectorArgs]):
     """Mengembalikan potongan knowledge base domain yang relevan dengan pertanyaan.
 
@@ -87,6 +112,9 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         self.catatan = catatan
         self.kecuali_jenis = kecuali_jenis
         self.runtime_items = runtime_items
+        # Tool dibuat per permintaan (bangun_agent), jadi hitungan ini per
+        # permintaan. Lihat MAKS_PANGGILAN_KB_DEFAULT.
+        self.jumlah_panggilan = 0
 
     @property
     def name(self) -> str:
@@ -108,6 +136,16 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         return KBInjectorArgs
 
     async def execute(self, context: ToolContext, args: KBInjectorArgs) -> ToolResult:
+        self.jumlah_panggilan += 1
+        batas = maks_panggilan_kb()
+        if self.jumlah_panggilan > batas:
+            if self.catatan is not None:
+                self.catatan.append({"sumber": "tool_limit", "pertanyaan": args.pertanyaan,
+                                     "jumlah_item": 0, "ids": [], "panjang_teks": 0})
+            return ToolResult(success=False, result_for_llm=INSTRUKSI_BATAS_KB,
+                              error=INSTRUKSI_BATAS_KB,
+                              metadata={"error_code": "kb_tool_limit", "batas": batas})
+        terakhir = self.jumlah_panggilan == batas
         items = kb_context.ambil_kb_relevan(
             args.pertanyaan, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
         ) if self.runtime_items is None else self._runtime_retrieve(args.pertanyaan)
@@ -127,10 +165,12 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
                      f"dari {page_metadata['schema_total']} hasil pencarian. "
                      "Nama fisik dan seluruh kolom skema yang ditampilkan dipertahankan. "
                      "Metadata ini disediakan tool KB; jangan menjalankan query katalog lewat run_sql.")
-            if page_metadata['next_schema_offset'] is not None:
+            if page_metadata['next_schema_offset'] is not None and not terakhir:
                 teks += (f" Untuk halaman berikutnya, panggil tool dengan pertanyaan yang sama dan "
                          f"schema_offset={page_metadata['next_schema_offset']}. "
                          "Halaman ini bukan seluruh hasil pencarian.")
+        if terakhir:
+            teks += "\n\n" + INSTRUKSI_BATAS_KB
         ids = [it["id"] for it in items]
         delivery = None
         if self.runtime_items is not None:
