@@ -179,9 +179,7 @@ export default function AIQuotasPage() {
     setReloadKey(current => current + 1);
   };
 
-  // Dialog bawaan browser hilang seketika saat close(). Saat ditutup, kelas
-  // .dialog-keluar dipasang lebih dulu dan penutupan sebenarnya ditunda selama
-  // durasi animasinya, supaya panelnya sempat memudar.
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
@@ -326,7 +324,7 @@ export default function AIQuotasPage() {
         })}
       </div>}
 
-      {!selectedTenant && <div className="flex flex-wrap items-end gap-3 rounded-xl border border-hairline bg-white p-3 sm:p-4">
+      {!selectedTenant && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-white p-3 sm:p-4">
         <PemilihBanyak
           label="Perusahaan"
           judul="Pilih perusahaan"
@@ -351,11 +349,8 @@ export default function AIQuotasPage() {
           onTerapkan={setFilterCabang}
           kelasTombol="w-full sm:w-60"
         />
-        <p className="min-w-0 flex-1 text-xs text-muted" aria-live="polite">
-          Menampilkan <span className="font-medium tabular-nums text-ink">{dalamCakupan.length}</span> dari {tenants.length} cabang
-        </p>
         {filterAktif && (
-          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className="min-h-10 rounded-md border border-hairline px-3 text-xs text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
+          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className="ml-auto min-h-10 rounded-md border border-hairline px-3 text-xs text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
             Atur ulang filter
           </button>
         )}
