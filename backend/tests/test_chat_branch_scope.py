@@ -52,3 +52,52 @@ async def test_penolakan_tetap_403_walau_pencatatan_gagal(monkeypatch):
     monkeypatch.setattr(chat, "get_core_pool", gagal)
     await chat.catat_penolakan_chat({"user_id": 9, "role": "user"}, "TST_01",
                                     "Role belum ditetapkan.", "branch_role_missing")
+
+
+class _PoolCabang:
+    def __init__(self, rows):
+        self.rows = rows
+        self.args = None
+
+    async def fetch(self, sql, *args):
+        self.args = args
+        return self.rows
+
+
+@pytest.mark.anyio
+async def test_daftar_cabang_chat_multi_database_tanpa_kredensial(monkeypatch):
+    """Akun multi-database melihat setiap cabang/sumbernya; host & password tidak ikut."""
+    pool = _PoolCabang([
+        {"code": "LCL_01", "name": "Lokal SQL Server", "company_code": "LCL",
+         "company_name": "Lokal", "db_engine": "sqlserver", "connected": True},
+        {"code": "TST_01", "name": "Tes PG", "company_code": "CMP_01",
+         "company_name": "Company", "db_engine": "postgresql", "connected": True},
+        {"code": "TST_09", "name": "Belum terhubung", "company_code": "CMP_01",
+         "company_name": "Company", "db_engine": None, "connected": None},
+    ])
+
+    async def ambil_pool():
+        return pool
+    monkeypatch.setattr(chat, "get_core_pool", ambil_pool)
+    user = {"user_id": 30, "role": "user",
+            "allowed_branches": ["LCL_01", "TST_01", "TST_09"],
+            "branch_roles": {"LCL_01": "direksi"}}
+    hasil = await chat.chat_branches(user)
+    assert pool.args == (["LCL_01", "TST_01", "TST_09"],)
+    cabang = {c["code"]: c for c in hasil["branches"]}
+    assert cabang["LCL_01"]["source_engine"] == "SQL Server"
+    assert cabang["LCL_01"]["role"] == "direksi"
+    assert cabang["TST_01"]["source_engine"] == "PostgreSQL"
+    assert cabang["TST_01"]["role"] == "user"
+    assert cabang["TST_09"] == {**cabang["TST_09"], "connected": False, "source_engine": None}
+    for item in hasil["branches"]:
+        assert not {"db_host", "db_password", "db_username", "db_name"} & set(item)
+
+
+@pytest.mark.anyio
+async def test_daftar_cabang_chat_kosong_tanpa_query(monkeypatch):
+    async def tidak_boleh():
+        raise AssertionError("pool tidak boleh dibuka tanpa cabang")
+    monkeypatch.setattr(chat, "get_core_pool", tidak_boleh)
+    assert await chat.chat_branches({"user_id": 1, "role": "user",
+                                     "allowed_branches": []}) == {"branches": []}

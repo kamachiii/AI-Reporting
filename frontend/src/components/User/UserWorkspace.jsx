@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   LogOut, Bot, RotateCcw,
   PanelLeftOpen,   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
-  LayoutTemplate, Gauge,
+  LayoutTemplate, Gauge, LayoutDashboard, Database, ChevronDown,
 } from 'lucide-react';
 
 import AssistantAnswerCard from './AssistantAnswerCard';
@@ -12,6 +13,7 @@ import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
 import QuestionTemplates from './QuestionTemplates';
 import UsageModal from './UsageModal';
+import BranchPickerModal from './BranchPickerModal';
 import UsageSummary from './UsageSummary';
 import { readActiveConversation, saveActiveConversation } from '../../utils/activeConversation';
 import ChatHistorySidebar from './ChatHistorySidebar';
@@ -23,12 +25,14 @@ import { historyFailureMessage } from '../../utils/historyFailure';
 import { historyScrollTarget } from '../../utils/historyScroll';
 import useResource from '../../hooks/useResource';
 import { requireList } from '../../utils/resourceStore';
+import { bolehPanelAdmin } from '../../utils/aksesAdmin';
+import { bacaCabangChat, kodeCabangChat, labelCabangChat, pilihCabangChat, simpanCabangChat } from '../../utils/cabangChat';
 
 const EMPTY_CONVERSATIONS = [];
 
-// Cabang aktif = penugasan PERTAMA user (App.jsx: user.allowed_branches =
-// list kode cabang dari login). Dropdown multi-cabang: nanti, tidak di F4.
-const cabangPertama = (u) => (u?.allowed_branches || [])[0] || null;
+// Cabang aktif dipilih pengguna dari cakupan chat-nya (utils/cabangChat.js).
+// Setiap cabang = satu database tenant, jadi akun multi-database berpindah
+// sumber data lewat pemilih di header.
 
 // Workspace pengguna hanya punya satu tampilan: chat. Dashboard penjualan
 // pernah hidup di sini dan sudah dihapus seluruhnya — komponen, rute, dan
@@ -240,8 +244,28 @@ const MessageBubble = memo(function MessageBubble({
 const reportToolButton = 'flex h-10 sm:h-9 min-w-10 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-2 sm:px-3 text-xs font-medium text-ink hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40';
 
 export default function UserWorkspace({ user, onLogout }) {
-  const branchCode = cabangPertama(user);
   const userKey=String(user.user_id || user.id || user.username);
+  const navigate = useNavigate();
+  // Daftar cabang dari server (cakupan hari ini, lengkap dengan nama dan jenis
+  // database). Sebelum termuat, kode dari data login dipakai agar chat tidak
+  // menunggu; bila gagal dimuat, kode login tetap dipakai dan server tetap
+  // menolak cabang yang bukan haknya.
+  const [cabangServer,setCabangServer]=useState(null);
+  const [cabangDipilih,setCabangDipilih]=useState(()=>bacaCabangChat(localStorage,userKey));
+  useEffect(()=>{
+    const controller=new AbortController();
+    api.getChatBranches(controller.signal)
+      .then(data=>{if(Array.isArray(data?.branches)) setCabangServer(data.branches);})
+      .catch(()=>{/* tetap memakai kode cabang dari login */});
+    return ()=>controller.abort();
+  },[userKey]);
+  const kodeTersedia = kodeCabangChat(user, cabangServer);
+  const branchCode = pilihCabangChat(kodeTersedia, cabangDipilih);
+  const infoCabang = (cabangServer || []).find(c=>c.code===branchCode) || null;
+  const gantiCabang = useCallback(kode=>{
+    setCabangDipilih(kode);
+    simpanCabangChat(localStorage,userKey,kode);
+  },[userKey]);
   const loadCatalog = useCallback(async signal => {
     if (!branchCode || !userKey) return [];
     const result = await api.getConversations(branchCode, signal);
@@ -268,6 +292,7 @@ export default function UserWorkspace({ user, onLogout }) {
   const [templateWorking, setTemplateWorking] = useState(false);
   const [templateOpen,setTemplateOpen] = useState(false);
   const [usageOpen,setUsageOpen] = useState(false);
+  const [cabangOpen,setCabangOpen] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyError,setHistoryError]=useState(false);
   const [historyReload,setHistoryReload]=useState(0);
@@ -497,6 +522,7 @@ export default function UserWorkspace({ user, onLogout }) {
   return (
     <div className="h-dvh min-h-0 bg-canvas flex flex-col overflow-hidden">
       <QuestionTemplates key={`templates:${userKey}:${branchCode}`} open={templateOpen} onClose={() => setTemplateOpen(false)} branchCode={branchCode} busy={isProcessing} onBusy={setTemplateWorking} onOpenConversation={handleSelectConversation} onRefreshHistory={() => loadConversations(branchCode)} />
+      <BranchPickerModal open={cabangOpen} onClose={() => setCabangOpen(false)} kodeTersedia={kodeTersedia} cabangServer={cabangServer} aktif={branchCode} onPilih={gantiCabang} />
       <UsageModal key={`usage:${userKey}:${branchCode}`} open={usageOpen} onClose={() => setUsageOpen(false)} branchCode={branchCode} />
       {/* Header (Top Navigation 64px sesuai DESIGN-claude.md) */}
       <header className="h-14 sm:h-16 bg-canvas border-b border-hairline shrink-0 px-2 sm:px-4">
@@ -516,7 +542,22 @@ export default function UserWorkspace({ user, onLogout }) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            {kodeTersedia.length > 1 && (
+              <button type="button" onClick={() => setCabangOpen(true)} disabled={isProcessing || templateWorking}
+                title={infoCabang ? labelCabangChat(infoCabang) : branchCode || ''}
+                aria-label={`Sumber data: ${infoCabang ? labelCabangChat(infoCabang) : branchCode || 'belum dipilih'}. Ganti sumber data`}
+                className={`${reportToolButton} max-w-36 disabled:opacity-60`}>
+                <Database size={15} aria-hidden="true" className="shrink-0" />
+                <span className="hidden sm:inline min-w-0 truncate">{branchCode}</span>
+                <ChevronDown size={13} aria-hidden="true" className="hidden sm:inline shrink-0 text-muted" />
+              </button>
+            )}
+            {bolehPanelAdmin(user) && (
+              <button type="button" onClick={() => navigate('/admin')} title="Kembali ke panel admin" aria-label="Panel Admin" className={reportToolButton}>
+                <LayoutDashboard size={15} aria-hidden="true" /><span className="hidden lg:inline">Panel Admin</span>
+              </button>
+            )}
             <nav aria-label="Alat laporan" className="flex items-center gap-1 sm:gap-2">
               <button type="button" aria-label={templateWorking ? 'Template · berjalan' : 'Template'} title="Template pertanyaan" className={reportToolButton} onClick={() => setTemplateOpen(true)}><LayoutTemplate size={15} aria-hidden="true" /><span className="hidden sm:inline">Template</span>{templateWorking && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="Sedang berjalan" />}</button>
               <button type="button" aria-label="Pemakaian" title="Pemakaian token dan biaya" className={reportToolButton} onClick={() => setUsageOpen(true)}><Gauge size={15} aria-hidden="true" /><span className="hidden sm:inline">Pemakaian</span></button>
@@ -598,7 +639,9 @@ export default function UserWorkspace({ user, onLogout }) {
                   <div className="text-center max-w-xl mx-auto space-y-2.5">
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-card border border-hairline text-xs font-medium text-body">
                       <ShieldCheck size={13} className="text-emerald-600" />
-                      <span>Terhubung ke Basis Data Dealer ({branchCode || 'Aktif'})</span>
+                      <span>{branchCode
+                        ? `Terhubung ke ${infoCabang ? labelCabangChat(infoCabang) : `Basis Data Dealer (${branchCode})`}`
+                        : 'Akun ini belum ditugaskan ke cabang untuk chat. Hubungi admin perusahaan.'}</span>
                     </div>
                     <h2 className="font-serif text-3xl sm:text-4xl text-ink font-normal tracking-tight text-balance leading-tight">
                       Eksplorasi Data & Kinerja Dealer

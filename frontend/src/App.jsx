@@ -3,7 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
 import { api } from './services/api';
-import { bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
+import { bolehChat, bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
 import { TAB_ADMIN } from './utils/tabAdmin';
 const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
 const UserWorkspace=lazy(()=>import('./components/User/UserWorkspace'));
@@ -77,6 +77,15 @@ function App() {
       ) : bolehPanelAdmin(user) ? (
         <Routes>
           <Route path="/admin" element={<Navigate to={`/admin/${beranda}`} replace />} />
+          {/* Admin perusahaan/cabang juga pengguna data perusahaannya: chat
+              tetap tersedia, cakupannya diputuskan guard chat di server. */}
+          {bolehChat(user) && (
+            <Route path="/chat" element={
+              <ErrorBoundary>
+                <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} /></Suspense>
+              </ErrorBoundary>
+            } />
+          )}
           <Route path="/" element={<Navigate to={`/admin/${beranda}`} replace />} />
           <Route path="/admin/:tabSlug" element={
             <ErrorBoundary>

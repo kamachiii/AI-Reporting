@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase } from 'lucide-react';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
@@ -17,7 +17,7 @@ import RolePerusahaanTab from './kategori/RolePerusahaanTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockNavigation, adaYangBelumDisimpan, ingatKeadaanNavigasi, keadaanNavigasi, lupakanKeadaanNavigasi } from '../../utils/adminNavigationGuard';
-import { bolehTab, labelTingkat } from '../../utils/aksesAdmin';
+import { bolehChat, bolehTab, labelTingkat } from '../../utils/aksesAdmin';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import { TAB_ADMIN } from '../../utils/tabAdmin';
@@ -276,12 +276,25 @@ export default function AdminLayout({ user, onLogout }) {
             );
           })}
         </nav>
-        <div className="p-4 border-t border-hairline">
+        <div className="p-4 border-t border-hairline space-y-1">
+          {/* Admin perusahaan/cabang juga bertanya ke data perusahaannya. Lewat
+              navigate supaya penjaga perubahan belum disimpan tetap berlaku. */}
+          {bolehChat(user) && (
+            <button
+              type="button"
+              onClick={() => navigate('/chat')}
+              className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <MessageSquare size={18} aria-hidden="true" />
+              Buka Chat Analitik
+            </button>
+          )}
           <button
+            type="button"
             onClick={() => keluar()}
-            className="flex items-center gap-3 rounded text-sm text-muted hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium text-muted hover:bg-surface-soft hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
           >
-            <LogOut size={18} />
+            <LogOut size={18} aria-hidden="true" />
             Keluar
           </button>
         </div>
@@ -297,6 +310,18 @@ export default function AdminLayout({ user, onLogout }) {
               <p className="text-muted text-sm">{activeTabObj.desc}</p>
             </div>
             <div className="flex items-center gap-2">
+              {bolehChat(user) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/chat')}
+                  title="Buka Chat Analitik"
+                  aria-label="Buka Chat Analitik"
+                  className="md:hidden inline-flex min-h-10 items-center gap-1.5 px-2.5 border border-hairline rounded-md text-xs text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <MessageSquare size={15} aria-hidden="true" />
+                  Chat
+                </button>
+              )}
               <span className="px-3 py-1 bg-primary/10 text-primary text-xs font-medium rounded-full">
                 {labelTingkat(user)}{user?.username ? ` · ${user.username}` : ''}
               </span>

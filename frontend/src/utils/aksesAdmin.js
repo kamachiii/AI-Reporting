@@ -76,3 +76,15 @@ export function cabangTerpilih(user, companyCode, semuaCabang) {
   const izin = new Set(wilayah);
   return semuaCabang.filter((c) => izin.has(c.code));
 }
+
+// Siapa yang boleh membuka workspace chat.
+// - pengguna biasa: ya (alur lama).
+// - admin perusahaan / admin cabang: ya. Mereka juga pengguna data perusahaannya;
+//   cakupan cabang dan role datanya tetap diputuskan guard chat di server dari
+//   penugasan akun, bukan dari status adminnya.
+// - admin sistem: tidak. Server menolak role 'admin' di jalur chat, dan akun
+//   delegasi platform adalah pengatur sistem tanpa cabang.
+export function bolehChat(user) {
+  if (!user) return false;
+  return tingkatAdmin(user) !== TINGKAT.SISTEM;
+}

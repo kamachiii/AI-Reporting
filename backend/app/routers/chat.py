@@ -482,6 +482,42 @@ async def chat_runtime_config(user: dict = Depends(require_user_role)):
             'native_context_enabled':settings.vanna_native_context_enabled}
 
 
+_SQL_CABANG_CHAT = (
+    "SELECT b.code, b.name, b.company_code, c.name AS company_name, "
+    "       dc.db_engine, "
+    "       (t.id IS NOT NULL AND t.is_active AND dc.is_active) AS connected "
+    "FROM branches b "
+    "JOIN companies c ON c.code = b.company_code "
+    "LEFT JOIN tenants t ON t.branch_code = b.code "
+    "LEFT JOIN db_connections dc ON dc.id = t.db_connection_id "
+    "WHERE b.code = ANY($1::text[]) "
+    "ORDER BY c.name, b.name, b.code")
+
+
+@router.get('/branches')
+async def chat_branches(user: dict = Depends(require_user_role)):
+    """Cabang (dan sumber database-nya) yang boleh dipakai akun ini untuk chat.
+
+    Daftar dihitung ulang oleh guard chat dari DB, bukan dari token, sehingga
+    akun dengan beberapa perusahaan/database melihat seluruh cakupannya yang
+    berlaku hari ini. Kredensial dan host koneksi tidak pernah dikirim.
+    """
+    from app.services.database_source import ENGINES
+    allowed = list(user.get('allowed_branches') or [])
+    if not allowed:
+        return {'branches': []}
+    core_pool = await get_core_pool()
+    rows = await core_pool.fetch(_SQL_CABANG_CHAT, allowed)
+    roles = user.get('branch_roles') if isinstance(user.get('branch_roles'), dict) else {}
+    return {'branches': [{
+        'code': r['code'], 'name': r['name'],
+        'company_code': r['company_code'], 'company_name': r['company_name'],
+        'source_engine': (ENGINES.get(r['db_engine']) or {}).get('name') if r['db_engine'] else None,
+        'connected': bool(r['connected']),
+        'role': roles.get(r['code']) or user.get('role'),
+    } for r in rows]}
+
+
 @router.post('/query')
 async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user_role),request: Request = None):
     if payload.branch_code not in (user.get('allowed_branches') or []):
