@@ -103,6 +103,184 @@ KASUS: list[tuple[str, str, str]] = [
     ),
 ]
 
+# Perluasan (2026-11-23). Hanya ukuran yang definisinya sudah jelas di KB aktif
+# atau berupa hitungan/daftar murni; tidak ada tebakan rumus. Tiap SQL acuan
+# diperiksa verifier dan dijalankan baca-saja sebelum masuk.
+_VALID_JUAL = "NOT COALESCE(p.batal, false) AND NOT COALESCE(p.retur, false)"
+_VALID_BELI = "NOT COALESCE(batal, false) AND NOT COALESCE(retur, false)"
+
+
+def _rentang(kolom: str, awal: str, akhir: str) -> str:
+    return f"{kolom} >= '{awal}' AND {kolom} < '{akhir}'"
+
+
+KASUS += [
+    (
+        "Berapa jumlah unit terjual pada Januari 2025?",
+        "SELECT COUNT(p.nomor) AS jumlah_unit FROM untt_penjualan p "
+        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2025-02-01')} AND {_VALID_JUAL}",
+        "bulan tunggal; satu baris penjualan = satu unit",
+    ),
+    (
+        "Berapa total omzet penjualan unit bulan Desember 2024?",
+        "SELECT COALESCE(SUM(p.hjakhir), 0) AS total_omzet FROM untt_penjualan p "
+        f"WHERE {_rentang('p.tanggal', '2024-12-01', '2025-01-01')} AND {_VALID_JUAL}",
+        "omzet = hjakhir; batas bulan Desember tidak boleh bocor ke Januari",
+    ),
+    (
+        "Siapa salesman dengan jumlah unit terjual terbanyak tahun 2025?",
+        "SELECT s.nama AS salesman, COUNT(p.nomor) AS jumlah_unit "
+        "FROM untt_penjualan p JOIN untm_salesman s ON s.kode = p.kode_salesman "
+        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2026-01-01')} AND {_VALID_JUAL} "
+        "GROUP BY s.nama ORDER BY jumlah_unit DESC, s.nama LIMIT 1",
+        "ranking memakai jumlah unit, bukan omzet; peringkat 1 (21) tanpa seri, "
+        "peringkat 3-4 seri sehingga top-N tidak dipakai",
+    ),
+    (
+        "Tampilkan 5 tipe kendaraan yang paling banyak terjual tahun 2025",
+        "SELECT t.nama AS tipe, COUNT(p.nomor) AS jumlah_unit "
+        "FROM untt_penjualan p "
+        "JOIN untt_datakendaraan d ON d.norangka = p.norangka "
+        "JOIN untm_tipe t ON t.kode = d.kode_tipe "
+        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2026-01-01')} AND {_VALID_JUAL} "
+        "GROUP BY t.nama ORDER BY jumlah_unit DESC, t.nama LIMIT 5",
+        "tipe diambil dari rangka kendaraan ke master tipe",
+    ),
+    (
+        "Bulan apa omzet penjualan unit tertinggi pada tahun 2025?",
+        "SELECT EXTRACT(MONTH FROM p.tanggal)::int AS bulan, "
+        "COALESCE(SUM(p.hjakhir), 0) AS omzet FROM untt_penjualan p "
+        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2026-01-01')} AND {_VALID_JUAL} "
+        "GROUP BY 1 ORDER BY omzet DESC LIMIT 1",
+        "ranking bulan memakai omzet, satu baris",
+    ),
+    (
+        "Berapa jumlah penjualan unit yang dibatalkan tahun 2025?",
+        "SELECT COUNT(p.nomor) AS jumlah_batal FROM untt_penjualan p "
+        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2026-01-01')} "
+        "AND COALESCE(p.batal, false)",
+        "kebalikan filter valid: hanya yang batal",
+    ),
+    (
+        "Berapa jumlah unit terjual tahun 2030?",
+        "SELECT COUNT(p.nomor) AS jumlah_unit FROM untt_penjualan p "
+        f"WHERE {_rentang('p.tanggal', '2030-01-01', '2031-01-01')} AND {_VALID_JUAL}",
+        "periode tanpa transaksi harus dijawab 0, bukan galat atau kosong",
+    ),
+    (
+        "Berapa jumlah work order servis setiap bulan tahun 2025?",
+        "SELECT EXTRACT(MONTH FROM tanggal)::int AS bulan, COUNT(nomor) AS jumlah_wo "
+        f"FROM srvt_wo WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY 1",
+        "grain bulanan, WO non-batal",
+    ),
+    (
+        "Berapa jumlah work order servis pada Juni 2025?",
+        "SELECT COUNT(nomor) AS jumlah_wo FROM srvt_wo "
+        f"WHERE {_rentang('tanggal', '2025-06-01', '2025-07-01')} "
+        "AND NOT COALESCE(batal, false)",
+        "bulan tunggal",
+    ),
+    (
+        "Berapa jumlah faktur servis tahun 2025?",
+        "SELECT COUNT(DISTINCT nomor) AS jumlah_faktur FROM srvt_faktur "
+        f"WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false)",
+        "faktur dihitung dari nomor faktur, bukan baris rincian",
+    ),
+    (
+        "Berapa rata-rata nilai faktur servis tahun 2025?",
+        "SELECT AVG(grandtotal) AS rata_rata_faktur FROM srvt_faktur "
+        f"WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false)",
+        "rata-rata per faktur; nilai faktur = grandtotal",
+    ),
+    (
+        "Berapa total nilai faktur servis setiap bulan tahun 2025?",
+        "SELECT EXTRACT(MONTH FROM tanggal)::int AS bulan, "
+        "COALESCE(SUM(grandtotal), 0) AS total_servis FROM srvt_faktur "
+        f"WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY 1",
+        "grain bulanan, nilai servis = grandtotal",
+    ),
+    (
+        "Bandingkan jumlah work order servis tahun 2024 dengan 2025",
+        "SELECT EXTRACT(YEAR FROM tanggal)::int AS tahun, COUNT(nomor) AS jumlah_wo "
+        f"FROM srvt_wo WHERE {_rentang('tanggal', '2024-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY 1",
+        "dua periode utuh, satu baris per tahun",
+    ),
+    (
+        "Bandingkan total nilai faktur servis tahun 2024 dengan 2025",
+        "SELECT EXTRACT(YEAR FROM tanggal)::int AS tahun, "
+        "COALESCE(SUM(grandtotal), 0) AS total_servis FROM srvt_faktur "
+        f"WHERE {_rentang('tanggal', '2024-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY 1",
+        "dua periode utuh, satu baris per tahun",
+    ),
+    (
+        "Berapa jumlah work order servis yang dibatalkan tahun 2025?",
+        "SELECT COUNT(nomor) AS jumlah_wo_batal FROM srvt_wo "
+        f"WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND COALESCE(batal, false)",
+        "kebalikan filter valid: hanya yang batal",
+    ),
+    (
+        "Bulan apa work order servis paling banyak pada tahun 2025?",
+        "SELECT EXTRACT(MONTH FROM tanggal)::int AS bulan, COUNT(nomor) AS jumlah_wo "
+        f"FROM srvt_wo WHERE {_rentang('tanggal', '2025-01-01', '2026-01-01')} "
+        "AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY jumlah_wo DESC LIMIT 1",
+        "ranking bulan memakai jumlah WO, satu baris",
+    ),
+    (
+        "Berapa jumlah pelanggan yang servis pada Juni 2025?",
+        "SELECT COUNT(DISTINCT nomor_customer) AS jumlah_pelanggan FROM srvt_wo "
+        f"WHERE {_rentang('tanggal', '2025-06-01', '2025-07-01')} "
+        "AND NOT COALESCE(batal, false)",
+        "pelanggan unik, bukan jumlah WO",
+    ),
+    (
+        "Berapa jumlah transaksi pembelian unit tahun 2025?",
+        "SELECT COUNT(nomor) AS jumlah_transaksi FROM untt_pembelian "
+        f"WHERE {_rentang('tglinvoice', '2025-01-01', '2026-01-01')} AND {_VALID_BELI}",
+        "mengikuti KB: COUNT(nomor), dasar tanggal tglinvoice",
+    ),
+    (
+        "Berapa total pembelian unit pada Januari 2025?",
+        "SELECT SUM(hpunit) AS total_pembelian FROM untt_pembelian "
+        f"WHERE {_rentang('tglinvoice', '2025-01-01', '2025-02-01')} AND {_VALID_BELI}",
+        "mengikuti KB aktif: SUM(hpunit) per tglinvoice; sementara, menunggu konfirmasi DMS",
+    ),
+    (
+        "Berapa total pembelian unit tahun 2024?",
+        "SELECT SUM(hpunit) AS total_pembelian FROM untt_pembelian "
+        f"WHERE {_rentang('tglinvoice', '2024-01-01', '2025-01-01')} AND {_VALID_BELI}",
+        "mengikuti KB aktif: SUM(hpunit) per tglinvoice; sementara, menunggu konfirmasi DMS",
+    ),
+    (
+        "Tampilkan total pembelian unit per bulan tahun 2025",
+        "SELECT EXTRACT(MONTH FROM tglinvoice)::int AS bulan, SUM(hpunit) AS total_pembelian "
+        f"FROM untt_pembelian WHERE {_rentang('tglinvoice', '2025-01-01', '2026-01-01')} "
+        f"AND {_VALID_BELI} GROUP BY 1 ORDER BY 1",
+        "mengikuti KB aktif: SUM(hpunit) per tglinvoice; sementara, menunggu konfirmasi DMS",
+    ),
+    (
+        "Berapa jumlah salesman yang aktif?",
+        "SELECT COUNT(kode) AS jumlah_salesman FROM untm_salesman WHERE COALESCE(aktif, false)",
+        "data master, memakai penanda aktif",
+    ),
+    (
+        "Berapa jumlah mekanik yang aktif?",
+        "SELECT COUNT(kode) AS jumlah_mekanik FROM srvm_mechanic WHERE COALESCE(aktif, false)",
+        "data master, memakai penanda aktif",
+    ),
+    (
+        "Berapa jumlah tipe kendaraan yang aktif?",
+        "SELECT COUNT(kode) AS jumlah_tipe FROM untm_tipe WHERE COALESCE(aktif, false)",
+        "data master, memakai penanda aktif",
+    ),
+]
+
 
 async def jalankan(branch_code: str, hapus: bool) -> int:
     pool = await get_core_pool()

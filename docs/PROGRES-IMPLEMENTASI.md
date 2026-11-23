@@ -8726,3 +8726,38 @@ Lanjutan 3et (perbaikan, 2026-11-23):
   melambat. Kesimpulan: latensi provider saat pengujian, bukan perubahan ini.
 - Batas: 2 run, satu cabang, satu provider. 100% belum membuktikan siap
   production; golden set masih 10 kasus.
+
+## 3eu. Perluasan golden set TST_01 (2026-11-23)
+
+Tujuan: golden set 10 kasus terlalu sempit untuk menyimpulkan ketepatan.
+`scripts/semai_eval_cases.py` kini 34 kasus (11 lama + 23 baru). Seed ke DB
+(cabang TST_01): 21 kasus baru masuk, total 32 (31 aktif; id 1 nonaktif).
+
+Cakupan kasus baru: bulan tunggal, grain bulanan, perbandingan dua tahun,
+ranking (tipe kendaraan top 5, bulan tertinggi), kebalikan filter (penjualan
+dan WO batal), periode tanpa transaksi (2030 harus 0), pelanggan unik per
+bulan, rata-rata nilai faktur, pembelian (jumlah, bulan, tahun, per bulan,
+semuanya mengikuti KB: SUM(hpunit) per tglinvoice, sementara menunggu
+konfirmasi DMS), dan master aktif (tipe kendaraan).
+
+Disaring sebelum masuk (bukti, baca-saja ke backup_demo_otobitzcloud):
+- SQL acuan tiap kasus dijalankan dan hasilnya diperiksa wajar. Data 2025 ada
+  sampai November (11 bulan).
+- Ditolak verifier karena tabel di luar whitelist tenant: untm_salesman
+  (3 kasus: salesman teratas, jumlah salesman aktif, termasuk kasus lama
+  "5 salesman omzet") dan srvm_mechanic (1 kasus). Penolakan benar, bukan
+  kasus yang dipaksa lolos. Kasus piutang lama juga ditolak (untt_piutang).
+- Kasus "mekanik dengan WO terbanyak" dibuang: srvt_wo.kode_mechanic NULL pada
+  13.313 dari 13.313 WO 2025, jawabannya akan tebakan.
+- Top-N salesman dibatalkan karena peringkat 3 dan 4 seri (16 unit);
+  pembanding eval peka urutan baris sehingga seri membuat kasus goyah.
+  Top 5 tipe kendaraan aman: peringkat 5 = 19, peringkat 6 = 14.
+- Kasus klaim asuransi WO tidak dimasukkan: claimasuransi vs claimwo ambigu.
+
+Belum dijalankan: sisa kuota TST_01 1.829.080 token, satu run 31 kasus
+diperkirakan ~2,4 juta. Run tidak dipaksa agar tidak terpotong (pelajaran
+run #58-#61). Menunggu keputusan reset kuota atau reset harian pukul 00:00 WIB.
+
+Batas yang belum tertutup: eval_cases hanya memuat pertanyaan tunggal dengan
+satu SQL acuan. Pertanyaan lanjutan, banyak cabang, kasus penolakan/klarifikasi
+dan jalur Claude belum bisa diukur oleh runner yang ada; perlu perluasan runner.
