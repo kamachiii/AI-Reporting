@@ -1027,6 +1027,13 @@ def _has_year_filter(
                 continue
             key = left.sql(dialect=current_dialect()).lower()
             value = str(right.this)
+            # Batas dengan jam persis tengah malam sama artinya dengan tanggalnya
+            # (TIMESTAMP '2026-01-01 00:00:00' = DATE '2026-01-01'). Tanpa ini
+            # perbandingan teks menganggapnya melewati batas tahun. Jam lain
+            # tidak disamakan dan tetap ditolak (audit 15288).
+            midnight = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[ T]00:00:00(?:\.0+)?", value)
+            if midnight:
+                value = midnight.group(1)
             if op is exp.GTE and f"{year}-01-01" <= value < f"{int(year)+1}-01-01":
                 lower.add(key)
             if op is exp.LT and f"{year}-01-01" < value <= f"{int(year)+1}-01-01":

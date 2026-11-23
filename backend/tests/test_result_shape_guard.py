@@ -35,6 +35,30 @@ def test_batas_tahun_menerima_cast_dan_urutan_predikat_setara(predicate):
 
 
 @pytest.mark.parametrize("predicate", [
+    "w.tanggal >= TIMESTAMP '2025-01-01 00:00:00' AND w.tanggal < TIMESTAMP '2026-01-01 00:00:00'",
+    "w.tanggal >= '2025-01-01 00:00:00' AND w.tanggal < '2026-01-01 00:00:00'",
+    "w.tanggal >= '2025-01-01T00:00:00' AND w.tanggal < '2026-01-01T00:00:00.000'",
+])
+def test_batas_tahun_menerima_timestamp_tengah_malam_setara_tanggal(predicate):
+    # Audit 15288: rentang sah ditolak karena '2026-01-01 00:00:00' > '2026-01-01'
+    # pada perbandingan teks, lalu AI harus mengulang SQL (3 panggilan, 16 dtk).
+    sql = f"SELECT COUNT(DISTINCT w.nomor) AS jumlah_wo FROM srvt_wo w WHERE w.batal = false AND {predicate}"
+    assert validate_vanna_result_shape(sql, "Berapa jumlah work order servis tahun 2025?") is None
+
+
+@pytest.mark.parametrize("predicate", [
+    "w.tanggal >= '2025-01-01' AND w.tanggal < '2026-01-02 00:00:00'",
+    "w.tanggal >= '2025-01-01' AND w.tanggal < '2026-01-01 12:00:00'",
+    "w.tanggal >= '2025-01-01' AND w.tanggal < '2026-01-01 00:00:01'",
+    "w.tanggal >= '2024-01-01 00:00:00' AND w.tanggal < '2026-01-01 00:00:00'",
+    "w.tanggal >= '2025-01-01 00:00:00' OR w.tanggal < '2026-01-01 00:00:00'",
+])
+def test_batas_tahun_timestamp_yang_melebar_tetap_ditolak(predicate):
+    sql = f"SELECT COUNT(DISTINCT w.nomor) AS jumlah_wo FROM srvt_wo w WHERE w.batal = false AND {predicate}"
+    assert "tahun 2025" in validate_vanna_result_shape(sql, "Berapa jumlah work order servis tahun 2025?")
+
+
+@pytest.mark.parametrize("predicate", [
     "p.tanggal >= '2024-01-01' OR p.tanggal < '2025-01-01'",
     "p.tanggal >= '2024-01-01' AND p.tanggal_lain < '2025-01-01'",
     "(p.tanggal >= '2024-01-01' AND p.tanggal < '2025-01-01') OR TRUE",
