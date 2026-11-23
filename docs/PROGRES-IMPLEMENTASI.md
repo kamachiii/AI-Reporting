@@ -8761,3 +8761,40 @@ run #58-#61). Menunggu keputusan reset kuota atau reset harian pukul 00:00 WIB.
 Batas yang belum tertutup: eval_cases hanya memuat pertanyaan tunggal dengan
 satu SQL acuan. Pertanyaan lanjutan, banyak cabang, kasus penolakan/klarifikasi
 dan jalur Claude belum bisa diukur oleh runner yang ada; perlu perluasan runner.
+
+## 3ev. Run eval 31 kasus tidak sah sebagian; verifier TIMESTAMP; pengaman eval (2026-11-23)
+
+Kuota token TST_01 sudah tidak dibatasi (quota null), tetapi kini ada batas biaya
+harian USD 5 (terpakai 0,17 saat run). Run #70 (31 kasus aktif, tester01, Bynara):
+11/31 TIDAK SAH sebagai akurasi.
+- Kasus 1-12 sah: 11 lulus (10 lama + 2 baru: unit Januari 2025 dan omzet
+  Desember 2024), 1 gagal (lihat verifier di bawah).
+- Kasus 13-31 (19 kasus) gagal teknis: HTTP 429 RateLimitError dari provider
+  (audit 15295-15313, kode provider_failure, 0 panggilan AI sukses). Bukan
+  jawaban salah dan tidak menilai model. 31 pertanyaan beruntun tanpa jeda
+  memicu batas laju. Probe 1 kasus pada 10:01 dan 10:03 WIB (run #71, #72)
+  masih 429; keduanya juga tidak sah. Batas laju dan lama pulihnya belum
+  diketahui (hanya exception_type yang dicatat).
+- Akurasi kasus baru (19 kasus lain) BELUM terukur.
+
+Temuan nyata dari kasus 6 (audit 15288, 3 panggilan AI, 16 dtk): verifier menolak
+`tanggal >= TIMESTAMP '2025-01-01 00:00:00' AND tanggal < TIMESTAMP
+'2026-01-01 00:00:00'` dengan "harus membatasi tanggal WO", padahal rentang itu
+benar; AI mengulang dengan EXTRACT(YEAR ...) lalu lolos. Akar masalah:
+result_shape_guard._has_year_filter membandingkan batas atas sebagai teks;
+'2026-01-01 00:00:00' > '2026-01-01' sehingga dianggap melewati batas tahun.
+- Perbaikan: batas dengan jam persis 00:00:00 (juga 'T' dan pecahan nol) disamakan
+  dengan tanggalnya. Jam lain tidak disamakan; verifier tetap default-deny.
+- Regresi (test_result_shape_guard.py): TIMESTAMP/teks/'T' tengah malam diterima;
+  batas atas 2026-01-02, 12:00, 00:00:01, batas bawah 2024, dan OR tetap ditolak.
+  Reproduksi dari SQL audit sebelum/sesudah: ditolak, lalu lolos.
+
+Pengaman eval (tidak mengubah cara menilai): jalankan_eval menerima jeda_detik
+(bawaan 0, perilaku lama); scripts/jalankan_eval.py punya --jeda dan mencetak
+PERINGATAN "akurasi TIDAK SAH" bila ada kasus gagal karena layanan AI.
+Karena eval_cases belum membedakan galat provider dari jawaban salah, skor di
+eval_runs tetap mencampurnya; run #58-#61, #70, #71, #72 harus dibaca tidak sah.
+
+Tes: compileall OK; pytest -m contract = 522 passed; route snapshot +
+inventaris = 5 passed; pytest tests/ -q = 2995 passed, 11 skipped.
+Berikutnya: ulangi 31 kasus dengan --jeda setelah provider pulih.

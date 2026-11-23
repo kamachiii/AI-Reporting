@@ -5,6 +5,7 @@ keeps role-scoped schema, provider selection, quota accounting, audit, and chat
 persistence on the same path as normal Vanna requests. Evaluation conversations
 are labeled and their audit rows tagged so the side effect is visible.
 """
+import asyncio
 import json
 import logging
 import re
@@ -353,8 +354,13 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
 
 async def jalankan_eval(core_pool, branch_code: str, tester: dict,
                         batas: int | None = None,
-                        tenant_pool_manager=None) -> dict:
-    """Run active golden cases through the production Vanna chat engine."""
+                        tenant_pool_manager=None,
+                        jeda_detik: float = 0.0) -> dict:
+    """Run active golden cases through the production Vanna chat engine.
+
+    jeda_detik: jeda antar kasus agar rangkaian pertanyaan tidak memicu batas
+    laju provider (HTTP 429). Bawaan 0 = perilaku lama.
+    """
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
     tenant = await resolve_tenant(core_pool, branch_code)
@@ -366,7 +372,9 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
           else [tenant["tenant_id"]]))
 
     detail = []
-    for row in rows:
+    for urutan, row in enumerate(rows):
+        if urutan and jeda_detik > 0:
+            await asyncio.sleep(jeda_detik)
         case = dict(row)
         try:
             result = await _proses_satu_case(

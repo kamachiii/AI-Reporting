@@ -26,7 +26,8 @@ from app.services.eval_runner import (  # noqa: E402
 from app.services.tenant_pool import get_tenant_pool_manager  # noqa: E402
 
 
-async def jalankan(branch_code: str, batas: int | None, username: str) -> int:
+async def jalankan(branch_code: str, batas: int | None, username: str,
+                   jeda: float = 0.0) -> int:
     pool = await get_core_pool()
     user_id = await pool.fetchval("SELECT id FROM users WHERE username = $1", username)
     if user_id is None:
@@ -35,7 +36,8 @@ async def jalankan(branch_code: str, batas: int | None, username: str) -> int:
     tester = await ambil_pengguna_eval(pool, user_id, branch_code)
 
     hasil = await jalankan_eval(pool, branch_code, tester, batas=batas,
-                                tenant_pool_manager=get_tenant_pool_manager())
+                                tenant_pool_manager=get_tenant_pool_manager(),
+                                jeda_detik=jeda)
     simpan = await simpan_metrik(pool, branch_code, hasil,
                                  dijalankan_oleh=tester.get("username"))
 
@@ -58,6 +60,14 @@ async def jalankan(branch_code: str, batas: int | None, username: str) -> int:
         print(f"panggilan AI per pertanyaan: rata-rata"
               f" {sum(panggilan) / len(panggilan):.1f}, terbanyak {max(panggilan)}")
 
+    # Kegagalan teknis provider (mis. HTTP 429) bukan jawaban salah. Run dengan
+    # banyak kasus seperti itu tidak boleh dibaca sebagai akurasi.
+    teknis = [c for c in hasil['detail']
+              if 'Layanan AI gagal' in str(c.get('alasan') or '')]
+    if teknis:
+        print(f'\nPERINGATAN: {len(teknis)} dari {hasil["total"]} kasus gagal karena layanan AI '
+              f'(bukan jawaban salah). Akurasi di atas TIDAK SAH; ulangi dengan --jeda.')
+
     print("\nper pertanyaan:")
     for case in hasil["detail"]:
         tanda = "OK  " if case["status"] in {"persis", "semantik"} else "GAGAL"
@@ -79,8 +89,10 @@ def main() -> int:
     p.add_argument("--cabang", default="TST_01")
     p.add_argument("--batas", type=int, default=None)
     p.add_argument("--akun", default="user_service_mgr")
+    p.add_argument("--jeda", type=float, default=0.0,
+                   help="detik jeda antar pertanyaan (hindari batas laju provider)")
     a = p.parse_args()
-    return asyncio.run(jalankan(a.cabang, a.batas, a.akun))
+    return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda))
 
 
 if __name__ == "__main__":
