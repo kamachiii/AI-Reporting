@@ -63,6 +63,11 @@ class TestOrchestratorUrls:
                "api_key": "k", "model": "m"}
         assert ai_orchestrator.build_chat_url(cfg) == "https://gw.example.com/v1/messages"
 
+    def test_anthropic_url_endpoint_lengkap_tidak_digandakan(self):
+        cfg = {"api_type": "anthropic", "base_url": "https://api.anthropic.com/v1/messages/",
+               "api_key": "k", "model": "m"}
+        assert ai_orchestrator.build_chat_url(cfg) == "https://api.anthropic.com/v1/messages"
+
     def test_anthropic_default(self):
         cfg = {"api_type": "anthropic", "base_url": "", "api_key": "k", "model": "m"}
         assert ai_orchestrator.build_chat_url(cfg) == "https://api.anthropic.com/v1/messages"

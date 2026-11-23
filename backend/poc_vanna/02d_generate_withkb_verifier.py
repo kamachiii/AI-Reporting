@@ -375,7 +375,7 @@ async def panggil_llm_vanna_async_transport(service,request):
         finish_reason=getattr(choice,'finish_reason',None),usage=usage)
 
 
-def buat_layanan_llm_vanna(**config):
+def buat_layanan_llm_vanna(*, api_type='openai', **config):
     """Keep Vanna's provider adapter, requiring its native tool contract.
 
     An initial answer needs evidence or a structured conversation tool.
@@ -383,6 +383,12 @@ def buat_layanan_llm_vanna(**config):
     still available for further investigation. Requiring another tool then
     would repeatedly execute already successful SQL.
     """
+    if (api_type or 'openai').lower()=='anthropic':
+        # Claude lewat SDK resmi Anthropic. Pemaksaan tool ('required') tidak
+        # dipakai: model Claude terbaru menolak tool_choice any/tool, jadi
+        # tetap 'auto' dan hasil tanpa tool ditangani jalur agent yang sama.
+        from app.services.anthropic_llm import buat_layanan_anthropic_vanna
+        return buat_layanan_anthropic_vanna(**config)
     from vanna.integrations.openai import OpenAILlmService
     class LayananToolVanna(OpenAILlmService):
         _native_async=True
@@ -1537,6 +1543,7 @@ def bangun_agent(
         )
 
     llm = buat_layanan_llm_vanna(
+        api_type=config_ai.get("api_type") or "openai",
         model=config_ai.get("model") or os.getenv("POC_LLM_MODEL", "glm-5.3-flash-promo"),
         api_key=api_key,
         base_url=config_ai.get("base_url") or os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),

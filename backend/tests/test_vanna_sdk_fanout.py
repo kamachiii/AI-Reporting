@@ -1183,13 +1183,37 @@ def test_vanna_sdk_menolak_api_type_yang_tidak_didukung(monkeypatch):
     monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
         return_value=({"tables": {"contoh": {}}}, [], False, {}, {})))
     monkeypatch.setattr(vanna_engine, "resolve_ai_config", AsyncMock(
-        return_value={"api_type": "anthropic", "api_key": "x"}))
+        return_value={"api_type": "gemini", "api_key": "x", "model": "m"}))
     monkeypatch.setattr(vanna_engine, "tulis_audit", AsyncMock())
 
     async def get_pool(_):
         return object()
 
-    with pytest.raises(vanna_engine.AIConfigError, match="OpenAI-compatible"):
+    # Anthropic kini didukung (app/services/anthropic_llm.py); yang ditolak
+    # adalah tipe API yang tidak dikenali sama sekali.
+    with pytest.raises(vanna_engine.AIConfigError, match="Tipe API"):
+        asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
+            SimpleNamespace(fetchval=AsyncMock(return_value=None)), SimpleNamespace(get_pool=get_pool),
+            {"user_id": 5, "username": "tester01"},
+            "berapa total", "TST_01", conversation_id=10))
+
+
+@pytest.mark.parametrize("api_type", ["anthropic", "openai"])
+def test_vanna_sdk_model_kosong_jadi_galat_konfigurasi(monkeypatch, api_type):
+    """Model kosong tidak boleh jatuh ke model default POC provider lain."""
+    monkeypatch.setattr(vanna_engine, "resolve_tenant", AsyncMock(
+        return_value={"tenant_id": 1}))
+    monkeypatch.setattr(vanna_engine, "_sc_berperan", AsyncMock(
+        return_value=({"tables": {"contoh": {}}}, [], False, {}, {})))
+    monkeypatch.setattr(vanna_engine, "resolve_ai_config", AsyncMock(
+        return_value={"api_type": api_type, "api_key": "x", "model": "  ",
+                      "base_url": "https://api.anthropic.com/v1/messages"}))
+    monkeypatch.setattr(vanna_engine, "tulis_audit", AsyncMock())
+
+    async def get_pool(_):
+        return object()
+
+    with pytest.raises(vanna_engine.AIConfigError, match="Model AI belum dipilih"):
         asyncio.run(vanna_engine.jalankan_mode_vanna_sdk(
             SimpleNamespace(fetchval=AsyncMock(return_value=None)), SimpleNamespace(get_pool=get_pool),
             {"user_id": 5, "username": "tester01"},

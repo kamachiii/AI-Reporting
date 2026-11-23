@@ -108,7 +108,14 @@ def _konfigurasi_ai_vanna_sdk(config: dict) -> dict:
     """
     import httpx
     normalized = dict(config)
+    api_type = (config.get('api_type') or 'openai').lower()
+    if api_type not in {'openai', 'anthropic'}:
+        raise AIConfigError('Tipe API konfigurasi AI tidak dikenali. Admin perlu memilih OpenAI-compatible atau Anthropic.')
     raw = config.get('base_url')
+    if api_type == 'anthropic':
+        from app.services.anthropic_llm import anthropic_base_url
+        normalized['base_url'] = anthropic_base_url(raw)
+        return normalized
     if raw is None or raw == '':
         # Same OpenAI-compatible default as ai_orchestrator.build_chat_url.
         # Pass it explicitly so the PoC's ByNara/environment default cannot win.
@@ -7748,10 +7755,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         if meter is not None:
             await meter.ensure_quota()
         ai_config = _konfigurasi_ai_vanna_sdk(ai_config)
-        if (ai_config.get("api_type") or "openai").lower() != "openai":
+        if not str(ai_config.get("model") or "").strip():
+            # Tanpa ini agent jatuh ke model default POC milik provider lain dan
+            # kegagalannya tampak seperti galat provider, bukan konfigurasi.
             raise AIConfigError(
-                "Mode Vanna saat ini memerlukan konfigurasi API OpenAI-compatible. "
-                "Pilih konfigurasi yang sesuai di panel admin.")
+                "Model AI belum dipilih pada konfigurasi yang berlaku. "
+                "Admin perlu memilih model di panel Konfigurasi AI.")
         agent_module = _muat_agent_vanna_sdk()
         cfg_pool = {"host": "tenant_pool", "port": 5432,
                     "database": branch_code, "user": "tenant_pool"}

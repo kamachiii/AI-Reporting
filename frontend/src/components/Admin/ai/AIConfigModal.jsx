@@ -5,6 +5,7 @@ import ModelPickerModal from './ModelPickerModal';
 import TargetPicker from './TargetPicker';
 import { api } from '../../../services/api';
 import toast from 'react-hot-toast';
+import { formAwalAiConfig, kunciSesiAiConfig, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
 
 /**
  * Modal tambah/edit konfigurasi AI.
@@ -14,35 +15,8 @@ import toast from 'react-hot-toast';
 export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   const isEdit = !!editing;
 
-  const [form, setForm] = useState(
-    editing
-      ? {
-          scope: editing.scope,
-          target_id: editing.target_id || '',
-          provider: editing.provider || '',
-          api_key: '', // kosong = tidak diubah
-          model: editing.model,
-          temperature: editing.temperature,
-          api_type: editing.api_type || 'openai',
-          base_url: editing.base_url || 'https://api.openai.com/v1',
-        }
-      : {
-          scope: 'global',
-          target_id: '',
-          provider: '',
-          api_key: '',
-          model: '',
-          temperature: 0.7,
-          api_type: 'openai',
-          base_url: '', // kosong: wajib diisi sesuai provider (default OpenAI menyesatkan utk provider lain)
-        }
-  );
-  const [pricing, setPricing] = useState({
-    input_per_million: editing?.manual_pricing?.input_per_million ?? '',
-    output_per_million: editing?.manual_pricing?.output_per_million ?? '',
-    cached_input_per_million: editing?.manual_pricing?.cached_input_per_million ?? '',
-    currency: editing?.manual_pricing?.currency ?? 'USD',
-  });
+  const [form, setForm] = useState(() => formAwalAiConfig(editing));
+  const [pricing, setPricing] = useState(() => tarifAwalAiConfig(editing));
   const [showPass, setShowPass] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [models, setModels] = useState([]);
@@ -50,6 +24,23 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   const [testResult, setTestResult] = useState(null);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [targetOptions, setTargetOptions] = useState([]);
+
+  // Muat ulang isi form setiap kali modal dibuka (lihat utils/aiConfigForm.js).
+  // Disesuaikan saat render, bukan lewat effect, agar tidak ada satu frame
+  // yang menampilkan isi konfigurasi sebelumnya.
+  const kunciSesi = kunciSesiAiConfig(isOpen, editing);
+  const [sesiTerakhir, setSesiTerakhir] = useState(kunciSesi);
+  if (kunciSesi !== sesiTerakhir) {
+    setSesiTerakhir(kunciSesi);
+    if (kunciSesi !== null) {
+      setForm(formAwalAiConfig(editing));
+      setPricing(tarifAwalAiConfig(editing));
+      setModels([]);
+      setTestResult(null);
+      setShowPass(false);
+      setTargetOptions([]);
+    }
+  }
 
   // Muat opsi TargetPicker sesuai scope (sekali per perubahan scope)
   useEffect(() => {
@@ -111,8 +102,6 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       setModels(result.models || []);
       if (result.models?.length > 0) {
         toast.success(`Berhasil mengambil ${result.models.length} model!`);
-      } else if (form.api_type === 'anthropic') {
-        toast('Untuk Anthropic, silakan ketik nama model secara manual.');
       } else {
         toast.error('Tidak ada model yang ditemukan untuk provider ini.');
       }
@@ -129,6 +118,11 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
     // (insiden 2026-09-02: key ByNara + base_url OpenAI = gagal test & fetch model).
     if (form.api_type === 'openai' && !form.base_url.trim()) {
       toast.error('Base URL wajib diisi (harus cocok dengan provider API key-mu)');
+      return;
+    }
+    // Model kosong baru ketahuan saat chat gagal; tolak sejak disimpan.
+    if (!String(form.model || '').trim()) {
+      toast.error('Pilih model terlebih dahulu (klik ikon refresh untuk memuat daftar model).');
       return;
     }
     // Payload identik dengan skema backend; password/api_key kosong saat edit = tidak diubah
@@ -233,7 +227,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
             <div>
               <label className="block text-sm font-medium text-ink mb-1">Base URL</label>
               <input type="text" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })}
-                placeholder="https://openai.com/v1"
+                placeholder={form.api_type === 'anthropic' ? 'Kosongkan untuk https://api.anthropic.com' : 'https://openai.com/v1'}
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 h-9 text-sm" />
             </div>
             <div>
@@ -249,7 +243,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
                     {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
-                <button type="button" onClick={handleFetchModels} disabled={fetchingModels || form.api_type === 'anthropic'}
+                <button type="button" onClick={handleFetchModels} disabled={fetchingModels}
                   className="h-9 w-9 flex items-center justify-center bg-surface-soft text-ink rounded-md border border-hairline hover:bg-hairline transition-colors disabled:opacity-50"
                   title="Refresh Model">
                   {fetchingModels ? <RefreshCw className="animate-spin" size={14} /> : <RefreshCw size={14} />}

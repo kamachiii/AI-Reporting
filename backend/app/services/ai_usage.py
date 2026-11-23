@@ -57,6 +57,23 @@ def normalize_cached_input(raw, input_tokens):
     return values[0] if len(set(values)) == 1 else None
 
 
+# Anthropic menagih penulisan cache (TTL 5 menit) 1,25x tarif input.
+CACHE_WRITE_INPUT_MULTIPLIER = Decimal('1.25')
+
+
+def normalize_cache_write(raw, input_tokens, cached_input):
+    """Token tulis-cache yang dilaporkan provider (hanya Anthropic), atau 0."""
+    model_dump = getattr(raw, 'model_dump', None)
+    if callable(model_dump):
+        raw = model_dump()
+    value = raw.get('cache_creation_tokens') if isinstance(raw, dict) else None
+    if type(value) is not int or value <= 0:
+        return 0
+    if value > input_tokens - (cached_input or 0):
+        return None
+    return value
+
+
 def cache_pricing_mode(tokens, pricing):
     cached=tokens.get('cached_input') if tokens else None
     if cached is None: return 'cache_unknown'
@@ -120,7 +137,19 @@ def manual_cost(tokens, pricing):
         if not cache_rate.is_finite() or cache_rate < 0 or not 0 <= cached <= tokens['input']: return None
     else:
         cached, cache_rate = 0, rates[0]
-    return ((tokens['input']-cached)*rates[0] + cached*cache_rate + tokens['output']*rates[1]) / Decimal(1000000)
+    write = tokens.get('cache_write_input') or 0
+    write_rate = rates[0]
+    if write:
+        explicit = pricing.get('cache_write_input_per_million')
+        try:
+            write_rate = Decimal(str(explicit)) if explicit is not None else rates[0] * CACHE_WRITE_INPUT_MULTIPLIER
+        except (ValueError, ArithmeticError):
+            return None
+        if (type(write) is not int or not write_rate.is_finite() or write_rate < 0
+                or not 0 <= write <= tokens['input'] - cached):
+            return None
+    fresh = tokens['input'] - cached - write
+    return (fresh*rates[0] + cached*cache_rate + write*write_rate + tokens['output']*rates[1]) / Decimal(1000000)
 
 
 def _raise_reservation_error(code, message) -> NoReturn:
@@ -379,7 +408,12 @@ class UsageSession:
         if tokens is None and call['reservation_tokens'] is not None:
             estimated = max(estimated, call['reservation_tokens'])
         if tokens:
-            cost_tokens = {**tokens, 'cached_input':cached}
+            cost_tokens = {**tokens, 'cached_input':cached,
+                           'cache_write_input':normalize_cache_write(raw, tokens['input'], cached)}
+            if cost_tokens['cache_write_input'] is None:
+                # Laporan tulis-cache tidak konsisten: pakai biaya reservasi
+                # (batas atas yang sudah dicadangkan), bukan menebak.
+                cost_tokens = None
         elif call['reservation_cost'] is not None:
             cost_tokens = {
                 'input':call['reservation_input_tokens'],
@@ -396,7 +430,7 @@ class UsageSession:
         cost = manual_cost(cost_tokens, call['pricing'])
         if call['usd_quota_enforced'] and cost is not None:
             cost = _round_usd_up(cost)
-        if cost is None and (response is None or tokens is None):
+        if cost is None and (response is None or tokens is None or cost_tokens is None):
             cost = call['reservation_cost']
         mode = cache_pricing_mode(cost_tokens,call['pricing'])
         call.update(tokens=tokens, estimated_tokens=estimated, cost=cost,

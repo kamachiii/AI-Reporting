@@ -18,6 +18,9 @@ def build_chat_url(ai_config: dict) -> str:
     if api_type == "openai":
         return f"{base_url}/chat/completions" if base_url else "https://api.openai.com/v1/chat/completions"
     if api_type == "anthropic":
+        # UI admin pernah menyimpan URL endpoint lengkap; jangan digandakan.
+        if base_url.endswith("/messages"):
+            return base_url
         return f"{base_url}/messages" if base_url else "https://api.anthropic.com/v1/messages"
     raise HTTPException(status_code=400, detail="api_type tidak dikenali. Harus 'openai' atau 'anthropic'.")
 

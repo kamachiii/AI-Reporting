@@ -1,6 +1,6 @@
 """Endpoints admin untuk konfigurasi AI provider & model."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from decimal import Decimal
 import json
 import asyncio
@@ -11,6 +11,7 @@ import logging
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, encrypt_credential, decrypt_credential
 from app.services.admin_audit import audit_admin
+from app.services.anthropic_llm import daftar_model_anthropic, uji_koneksi_anthropic
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - AI Configs"])
@@ -34,6 +35,15 @@ class AIConfigCreate(BaseModel):
     base_url: str = ""
     manual_pricing: ManualPricing | None = None
 
+    @field_validator("model")
+    @classmethod
+    def _model_wajib(cls, value: str) -> str:
+        # Model kosong membuat chat gagal saat dipakai, bukan saat disimpan.
+        value = (value or "").strip()
+        if not value:
+            raise ValueError("Model wajib dipilih")
+        return value
+
 class AIConfigUpdate(BaseModel):
     scope: str
     target_id: str = ""
@@ -44,6 +54,15 @@ class AIConfigUpdate(BaseModel):
     api_type: str = "openai"
     base_url: str = ""
     manual_pricing: ManualPricing | None = None
+
+    @field_validator("model")
+    @classmethod
+    def _model_wajib(cls, value: str) -> str:
+        # Model kosong membuat chat gagal saat dipakai, bukan saat disimpan.
+        value = (value or "").strip()
+        if not value:
+            raise ValueError("Model wajib dipilih")
+        return value
 
 class AIConfigTestDraft(BaseModel):
     api_type: str
@@ -283,14 +302,14 @@ async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role
 
     api_type = row["api_type"]
 
-    if api_type == "anthropic":
-        return {"status": "connected", "message": "Anthropic tidak mendukung test otomatis"}
-
     try:
         decrypted_key = decrypt_credential(row["api_key"])
     except Exception as e:
         logger.error(f"Decrypt gagal utk config {config_id}: {e}")
         return {"status": "disconnected", "message": "Kredensial tidak dapat didekripsi (periksa FERNET_KEY)"}
+
+    if api_type == "anthropic":
+        return await uji_koneksi_anthropic(decrypted_key, row["base_url"])
 
     headers = {"Authorization": f"Bearer {decrypted_key}"}
     try:
@@ -323,7 +342,23 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
     if payload.api_type == "openai":
         headers = {"Authorization": f"Bearer {final_api_key}"}
     elif payload.api_type == "anthropic":
-        return {"provider": payload.provider, "models": []}
+        import anthropic
+        try:
+            raw_models = await daftar_model_anthropic(final_api_key, payload.base_url)
+        except anthropic.APIStatusError as error:
+            # Sama dengan jalur OpenAI: status provider tidak diteruskan apa
+            # adanya agar 401/403 provider tidak dianggap sesi kadaluarsa.
+            _reason = {401: "API Key tidak valid untuk provider ini",
+                       403: "API Key tidak punya akses ke endpoint ini",
+                       404: "Base URL salah (endpoint models tidak ditemukan)",
+                       429: "Rate limit provider — coba lagi nanti"}.get(
+                error.status_code, f"Provider merespons HTTP {error.status_code}")
+            raise HTTPException(status_code=502, detail=_reason)
+        except anthropic.APIConnectionError:
+            raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI")
+        return {"provider": payload.provider, "models": [
+            {"id": m, "label": m.replace("-", " ").title(),
+             "provider": get_provider_label(m, payload.provider)} for m in raw_models]}
     else:
         raise HTTPException(status_code=400, detail="api_type tidak dikenali")
 
@@ -377,7 +412,7 @@ async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(
         if payload.api_type == "openai":
             headers = {"Authorization": f"Bearer {final_api_key}"}
         elif payload.api_type == "anthropic":
-            return {"status": "connected", "message": "Koneksi diasumsikan berhasil (manual model)."}
+            return await uji_koneksi_anthropic(final_api_key, payload.base_url)
         else:
             return {"status": "disconnected", "message": "Tipe API tidak didukung"}
 
@@ -419,7 +454,7 @@ async def _probe(row) -> tuple[int, dict]:
     try:
         api_key = decrypt_credential(row["api_key"]) if row["api_key"] else ""
         if row["api_type"] == "anthropic":
-            return row["id"], {"status": "connected", "message": "Anthropic: test otomatis tidak didukung"}
+            return row["id"], await uji_koneksi_anthropic(api_key, row["base_url"])
         headers = {"Authorization": f"Bearer {api_key}"}
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await _probe_openai_endpoint(client, row["base_url"], headers)

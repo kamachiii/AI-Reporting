@@ -103,3 +103,30 @@ async def test_transport_tidak_pernah_tanpa_batas_waktu(monkeypatch):
         service = SimpleNamespace(_async_client_config={}, _build_payload=lambda request: {})
         await module.panggil_llm_vanna_async_transport(service, {})
         assert isinstance(tercatat["timeout"], float) and tercatat["timeout"] > 0
+
+
+def test_tulis_cache_anthropic_ditagih_125_persen_input():
+    from decimal import Decimal
+    from app.services.ai_usage import manual_cost
+    pricing = {'input_per_million': '5', 'output_per_million': '25',
+               'cached_input_per_million': '0.5', 'currency': 'USD'}
+    # 30.000 tulis cache, 2.000 input biasa, 100 output.
+    tokens = {'input': 32000, 'output': 100, 'cached_input': 0, 'cache_write_input': 30000}
+    assert manual_cost(tokens, pricing) == (Decimal(2000)*5 + Decimal(30000)*Decimal('6.25') + 100*25) / Decimal(1000000)
+    # Baca cache: 30.000 x 0,5.
+    baca = {'input': 32000, 'output': 100, 'cached_input': 30000, 'cache_write_input': 0}
+    assert manual_cost(baca, pricing) == (Decimal(2000)*5 + Decimal(30000)*Decimal('0.5') + 100*25) / Decimal(1000000)
+    # Tarif tulis eksplisit menang atas pengali bawaan.
+    assert manual_cost(tokens, {**pricing, 'cache_write_input_per_million': '10'}) == (
+        Decimal(2000)*5 + Decimal(30000)*10 + 100*25) / Decimal(1000000)
+    # Tanpa tulis cache (provider OpenAI-compatible): perhitungan lama tidak berubah.
+    lama = {'input': 32000, 'output': 100, 'cached_input': 0}
+    assert manual_cost(lama, pricing) == (Decimal(32000)*5 + 100*25) / Decimal(1000000)
+
+
+def test_laporan_tulis_cache_dibaca_dan_divalidasi():
+    from app.services.ai_usage import normalize_cache_write
+    assert normalize_cache_write({'cache_creation_tokens': 300}, 1000, 200) == 300
+    assert normalize_cache_write({'prompt_tokens': 10}, 1000, 0) == 0
+    assert normalize_cache_write({'cache_creation_tokens': 900}, 1000, 200) is None
+    assert normalize_cache_write(None, 1000, 0) == 0
