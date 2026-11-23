@@ -2140,7 +2140,16 @@ async def jalankan_satu(
             sql_executed=True,cause='step_limit_reached')
         status='PARTIAL'
         jawaban_teks=public_failure(timing['_last_failure'])['safe_reason']
-    if selected and status=='OK' and any(r.get('ok') is False and r.get('result_role')=='supporting' for r in rekam):
+    # Supporting run_sql yang ditolak gate intent (menyimpang dari kontrak
+    # jawaban, misalnya dasar tanggal lain yang tidak diminta) tidak pernah
+    # dieksekusi dan bukan bagian permintaan pengguna. Penolakannya tetap
+    # tercatat di sql_attempts, tetapi tidak menurunkan jawaban utama yang
+    # sudah terverifikasi menjadi parsial. Gate teknis (explain, eksekusi,
+    # result_completeness, dan lainnya) tetap dihitung sebagai kegagalan.
+    def _pendukung_gagal(r):
+        if r.get('ok') is not False or r.get('result_role')!='supporting':return False
+        return not (r.get('tool')=='run_sql' and r.get('gate')=='intent' and final_query_verified)
+    if selected and status=='OK' and any(_pendukung_gagal(r) for r in rekam):
         from app.services.query_failure import failure,public_failure
         timing['_last_failure']=failure('partial_result','supporting_query','vanna',sql_executed=True,
             cause='supporting_query_failed')

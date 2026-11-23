@@ -5,7 +5,7 @@ import pytest
 from app.services.vanna_engine import _muat_agent_vanna_sdk
 
 
-def run(monkeypatch,roles,*,select=False,provider_failure=False,reject_support=False,native=False,support_claim=False,repair_support=False):
+def run(monkeypatch,roles,*,select=False,provider_failure=False,reject_support=False,native=False,support_claim=False,repair_support=False,reject_gate='explain'):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
     module=_muat_agent_vanna_sdk();calls=[]
@@ -42,7 +42,7 @@ def run(monkeypatch,roles,*,select=False,provider_failure=False,reject_support=F
     monkeypatch.setattr(module,'panggil_llm_vanna_async_transport',provider)
     def verify(sql,*a,**k):
         if reject_support and 'diagnostic_count' in sql:
-            return {'ok':False,'gate':'explain','reason':'Supporting query failed'}
+            return {'ok':False,'gate':reject_gate,'reason':'Supporting query failed'}
         return {'ok':True,'detail':{'final_sql':sql+' LIMIT 500'}}
     monkeypatch.setattr('app.services.query_verifier.verify_query',AsyncMock(side_effect=verify))
     conn=SimpleNamespace(execute=AsyncMock(),fetch=AsyncMock(side_effect=[[{'jumlah_unit':4}],[{'diagnostic_count':77}]]))
@@ -98,6 +98,27 @@ def test_failed_supporting_query_does_not_replace_main_or_claim_completion(monke
     assert result['status']=='PARTIAL'
     assert result['failure']['cause']=='supporting_query_failed'
     assert result['sql_final_kolom']==['jumlah_unit']
+
+
+def test_supporting_query_outside_answer_contract_does_not_make_answer_partial(monkeypatch):
+    # Audit 15210/15230: jawaban utama sesuai KB, lalu model menambah query
+    # pembanding dasar tanggal lain yang ditolak gate intent. Query itu tidak
+    # dieksekusi dan tidak diminta pengguna, jadi jawaban utama tetap utuh.
+    result,conn=run(monkeypatch,['answer','supporting'],reject_support=True,reject_gate='intent')
+    assert result['status']=='OK'
+    assert result.get('failure') is None
+    assert result['sql_final_kolom']==['jumlah_unit']
+    assert result['sql_final_baris']==[{'jumlah_unit':4}]
+    assert conn.fetch.await_count==1
+    rejected=[r for r in result['verdict_per_sql'] if r.get('ok') is False]
+    assert rejected and rejected[0]['gate']=='intent'
+
+
+@pytest.mark.parametrize('gate',['explain','scope','eksekusi'])
+def test_technical_supporting_rejection_still_reports_partial(monkeypatch,gate):
+    result,_=run(monkeypatch,['answer','supporting'],reject_support=True,reject_gate=gate)
+    assert result['status']=='PARTIAL'
+    assert result['failure']['cause']=='supporting_query_failed'
 
 
 @pytest.mark.parametrize('roles,select',[(['answer','supporting'],False),([None,None],True)])

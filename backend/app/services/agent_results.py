@@ -5,6 +5,10 @@ Setiap run_sql mengembalikan result_id milik permintaan ini. result_role=answer
 untuk tabel yang menjawab permintaan pengguna; supporting untuk pemeriksaan
 tambahan/diagnosis. Pemeriksaan kosong/NULL tidak mengganti metrik yang diminta.
 Query supporting menyimpan konteks tersendiri, bukan mengubah kontrak jawaban.
+Supporting memakai sumber metrik dan dasar tanggal yang sama dengan hasil
+utama. Jangan menjalankan supporting untuk membandingkan dasar tanggal atau
+sumber nilai lain yang tidak diminta pengguna, sebab hasil utama yang sudah
+sesuai KB tidak memerlukannya.
 sql dan result_role adalah field tingkat teratas run_sql, sejajar dengan
 request_interpretation yang opsional. Jangan menaruhnya di dalam metadata.
 Untuk daftar baris mentah dengan daftar kolom eksplisit, proyeksikan hanya

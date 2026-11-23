@@ -88,10 +88,11 @@ KASUS: list[tuple[str, str, str]] = [
     ),
     (
         "Berapa total pembelian tahun 2025?",
-        "SELECT COALESCE(SUM(hpdpp), 0) AS total_pembelian FROM untt_pembelian "
-        "WHERE tanggal >= '2025-01-01' AND tanggal < '2026-01-01' "
+        "SELECT SUM(hpunit) AS total_pembelian FROM untt_pembelian "
+        "WHERE tglinvoice >= '2025-01-01' AND tglinvoice < '2026-01-01' "
         "AND NOT COALESCE(batal, false) AND NOT COALESCE(retur, false)",
-        "pembelian memakai tanggal dokumen pembelian",
+        "mengikuti KB aktif: nilai pembelian tercatat SUM(hpunit), dasar "
+        "tanggal tglinvoice; sementara, menunggu konfirmasi DMS (#7, #9)",
     ),
     (
         "Berapa jumlah work order servis yang sudah close tahun 2025?",
