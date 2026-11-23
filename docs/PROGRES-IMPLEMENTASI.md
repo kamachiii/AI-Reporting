@@ -8410,3 +8410,319 @@ lulus; eslint 0 masalah. Modal Setelan role diuji di aplikasi berjalan:
 terbuka, memuat dua kolom terlarang accounting_manager, simpan tanpa ubah
 nilai berhasil. Sidik izin efektif sebelum/sesudah ada di scratch sesi,
 bukan di repo.
+## 3ek. Admin perusahaan bisa chat; akun multi-database memilih sumbernya (2026-11-20)
+
+Akar masalah:
+1. Frontend: setiap akun yang lolos `bolehPanelAdmin` hanya diberi rute
+   `/admin/*`, sehingga admin perusahaan/cabang tidak pernah bisa membuka
+   `/chat`, padahal guard chat backend sudah meluluskan akunnya (role `user`,
+   penugasan LCL pada 3 cabang).
+2. `UserWorkspace` selalu memakai cabang PERTAMA dari `allowed_branches`.
+   Satu cabang = satu tenant/database, jadi akun dengan beberapa cabang tidak
+   pernah bisa bertanya ke database lainnya.
+
+Perubahan:
+- `utils/aksesAdmin.js`: `bolehChat(user)` — pengguna biasa dan admin
+  perusahaan/cabang ya, admin sistem (root/delegasi platform) tidak.
+- `App.jsx`: rute `/chat` ditambahkan pada cabang panel admin bila `bolehChat`.
+  `AdminLayout.jsx`: tombol "Buka Chat Analitik" (sidebar + mobile) lewat
+  `navigate` sehingga penjaga perubahan belum disimpan tetap berlaku.
+- `GET /chat/branches` (guard `require_user_role`): cabang dalam cakupan chat
+  yang dihitung ulang dari DB, beserta nama, perusahaan, jenis database dan
+  status koneksi. Host/username/password/nama database tidak dikirim.
+  Snapshot rute diperbarui untuk rute baru ini.
+- `utils/cabangChat.js` + `UserWorkspace.jsx`: pemilih cabang/database di
+  header (tampil bila >1 cabang, nonaktif saat permintaan berjalan), pilihan
+  disimpan per akun di localStorage dan dibuang bila sudah di luar cakupan.
+  Tombol "Panel Admin" untuk kembali. Hero tidak lagi menulis "Terhubung" bila
+  akun belum punya cabang.
+
+Kebijakan tidak diubah: cakupan cabang & role data admin perusahaan tetap dari
+penugasan akunnya (`user_company_roles`/`user_branches`), bukan otomatis dari
+`company_admin_assignments`. Admin perusahaan tanpa penugasan chat melihat
+pesan "belum ditugaskan ke cabang". Jawaban tetap satu database per
+pertanyaan; penggabungan hasil lintas database dalam satu jawaban belum ada.
+
+Bukti: compileall 0; `pytest tests/ -q` 2938 passed, 11 skipped (termasuk 2 tes
+baru `test_chat_branch_scope.py` dan snapshot rute); frontend `npm test` 325
+lulus (tes baru `cabangChat.test.js`), build sukses, lint tanpa warning baru
+(4 warning lama di AdminLayout:79 dan RolePerusahaanTab). Query
+`_SQL_CABANG_CHAT` dijalankan read-only pada DB inti lokal: adminOp → LCL_01
+(SQL Server), LCL_CH_01, LCL_CH_02 (ClickHouse); alluser → 6 cabang/6 database,
+semua terhubung.
+
+Batas: chat end-to-end (login → kirim pertanyaan → jawaban Vanna) untuk adminOp
+dan alluser BELUM diuji di aplikasi berjalan karena kredensial akun uji tidak
+tersedia di sesi ini.
+
+## 3el. Chat Vanna bisa memakai Claude (Anthropic) (2026-11-20)
+
+Akar masalah (audit 15097, adminOp/LCL_CH_02): `vanna_engine` menolak semua
+konfigurasi selain OpenAI-compatible ("Mode Vanna saat ini memerlukan
+konfigurasi API OpenAI-compatible"). Selain itu dukungan Anthropic di panel
+admin hanya setengah: tombol Refresh Model dinonaktifkan dan daftar model
+selalu kosong, sehingga konfigurasi user adminOp (id 24) tersimpan dengan
+`model` kosong; uji koneksi Anthropic selalu "connected" tanpa memanggil apa
+pun; `base_url` tersimpan sebagai URL endpoint lengkap `.../v1/messages`.
+
+Perubahan:
+- Dependency baru `anthropic==2.11.0` (extra resmi `vanna[anthropic]`;
+  hanya menambah anthropic + docstring_parser, paket lain tidak berubah).
+- `app/services/anthropic_llm.py`: akar URL dari base_url tersimpan; daftar
+  model & uji koneksi lewat Models API (tanpa biaya token); `LayananClaudeVanna`
+  (subclass AnthropicLlmService) — AsyncAnthropic per panggilan (cancelable,
+  timeout/retry mengikuti LLM_CALL_*), tanpa `temperature` (API 2026-10-21
+  menolaknya), blok thinking/tool_use asli dikirim balik pada loop tool,
+  usage dipetakan ke prompt/completion/cached_tokens untuk ai_usage,
+  stop_reason dipetakan (max_tokens -> length).
+- `02d_generate_withkb_verifier.buat_layanan_llm_vanna(api_type=...)` memilih
+  Claude untuk api_type anthropic. tool_choice tetap `auto` untuk Claude
+  karena model terbaru menolak `any`/`tool` (OpenAI tetap `required`).
+- `vanna_engine`: api_type tak dikenal -> AIConfigError "Tipe API"; model kosong
+  -> AIConfigError "Model AI belum dipilih" (sebelumnya jatuh ke model POC).
+- `ai_orchestrator.build_chat_url`: URL berakhiran /messages tidak digandakan.
+- Admin `ai_configs`: model wajib diisi saat simpan (create/update); daftar
+  model, test, test-draft, test-all Anthropic memanggil provider sungguhan.
+- `AIConfigModal.jsx`: Refresh Model aktif untuk Anthropic, model wajib dipilih
+  sebelum simpan, placeholder Base URL Anthropic.
+- Tes: `tests/test_anthropic_llm.py` (11), tes model kosong (2), URL /messages;
+  tes lama `test_vanna_sdk_menolak_api_type_yang_tidak_didukung` diubah dari
+  "anthropic ditolak" menjadi "tipe API tak dikenal ditolak" karena Anthropic
+  kini didukung.
+
+Bukti: compileall 0; pytest 2952 passed, 11 skipped; frontend 331 lulus, build
+sukses. Uji nyata read-only konfigurasi id 24: koneksi berhasil, Models API
+mengembalikan daftar model Claude.
+
+Batas: konfigurasi id 24 masih ber-model kosong (tidak diubah tanpa pilihan
+pengguna); chat end-to-end dengan Claude (agent + tool run_sql + jawaban) belum
+dijalankan. Mutu jawaban Claude dengan tool_choice auto belum dievaluasi
+dengan golden set.
+
+## 3em. Prompt caching Claude + ukuran prompt per panggilan (2026-11-20)
+
+Temuan audit 15110 (adminOp, LCL_CH_02, claude-opus-4-8, "haloo"): 2 panggilan
+LLM, masing-masing ~33 rb token input tanpa cache (9,1 dtk + 1,4 dtk, ~$0,34).
+Konteks yang dikirim hanya 5 tabel skema + ~11 kebijakan KB, jadi sebagian
+besar token diduga dari definisi tool dan aturan aplikasi (belum terukur).
+
+Perubahan:
+- `anthropic_llm`: 3 titik `cache_control` ephemeral (tool terakhir, system
+  prompt, cache otomatis top-level). Instruksi wajib-tool (fallback model yang
+  menolak tool_choice any) ditambahkan sebagai blok system terpisah setelah
+  blok bercache agar prefix tetap cocok. Usage menyertakan
+  `cache_creation_tokens`.
+- `ai_usage`: `normalize_cache_write` + `manual_cost` menagih token tulis-cache
+  dengan `cache_write_input_per_million` bila diisi, selain itu 1,25x tarif
+  input (aturan Anthropic TTL 5 menit). Provider tanpa laporan tulis-cache
+  tidak berubah. Laporan tidak konsisten -> biaya reservasi.
+- `02d...ukuran_bagian_prompt`: `llm_call_trace[].prompt_chars` mencatat jumlah
+  karakter system/tools/messages (tanpa isi) untuk analisis optimasi.
+
+Bukti: pytest 2956 passed, 11 skipped (tes baru tulis-cache, payload cache).
+Batas: efek caching pada latensi/biaya belum diukur dengan Claude sungguhan.
+
+## 3en. Optimasi prompt A/B/C/D/F (2026-11-20)
+
+Pengukuran offline (LLM palsu, skema LCL_CH_02, tanpa KB runtime engine):
+system ~13 rb karakter, definisi tool 25 rb karakter; CONVERSATION_ROUTING_
+INSTRUCTION (~7,7 rb karakter) terkirim dua kali (system + deskripsi tool
+respond_to_conversation), dan deskripsi tool berubah per pertanyaan (definisi
+admin/bukti kegagalan) sehingga prefix tools tidak bisa di-cache.
+
+- B (dikoreksi): panggilan kedua "haloo" (audit 15110) BUKAN karena bypass
+  mati (llm_bypassed_calls=1) tetapi argumen tool ditolak validasi pada
+  panggilan pertama. Perbaikan yang dilakukan: `pure_social_kind` merapatkan
+  huruf berulang ("haloo", "haiii", "makasihh") sehingga sapaan utuh memakai
+  jalur cepat yang sudah ada (0 panggilan AI). Pesan campuran tetap ke AI.
+  Deskripsi tool ringkas kini menyebut argumen wajib per kind.
+- C: `build_conversation_tool(routing_in_system=True)` -> deskripsi ringkas &
+  stabil (CONVERSATION_TOOL_SHORT_DESCRIPTION); definisi admin + bukti
+  kegagalan lewat `dynamic_instruction`. Tools 25.011 -> 18.346 karakter.
+  Default False = perilaku lama.
+- A: ConversationEnhancer menyusun system prompt stabil-dulu (dasar, aturan
+  role, instruksi routing) lalu `PENANDA_KONTEKS_DINAMIS` lalu bagian per
+  pertanyaan (KB enhancer, cakupan, definisi, konteks native). Isi sama,
+  urutan berubah. anthropic_llm memotong di penanda: hanya bagian stabil yang
+  diberi cache_control.
+- D: BudgetedConversationFilter(compact_earlier_tools=True) meringkas giliran
+  lama menjadi pesan pengguna + teks jawaban (pasangan tool-call/result lama,
+  hingga ~24 rb karakter per hasil, dibuang; konteks native mewakilinya).
+  Giliran berjalan utuh.
+- F: `PROGRES_AGENT` (ContextVar) + `lapor_progres`: status "memahami",
+  "memeriksa query", "menjalankan query", "memperbaiki query", "membaca hasil"
+  untuk jalur stream pertanyaan tunggal; pesan umum tanpa SQL/data.
+
+Bukti: compileall 0; pytest 2972 passed, 11 skipped; contract 514 passed.
+Batas: belum diukur dengan provider sungguhan; dampak A/C/D pada ketepatan
+jawaban belum dievaluasi golden set (A/C mengubah urutan/letak instruksi,
+D mengurangi riwayat yang dilihat model). E (pilihan model) tidak dikerjakan.
+
+## 3eo. C dikembalikan + batas panggilan tool KB (2026-11-20)
+
+- Audit 15112 (Bynara, user_service_mgr/TST_01, "3 pelanggan teratas
+  berdasarkan piutang"): setelah C (deskripsi ringkas) model berhenti memakai
+  respond_to_conversation dan memanggil kb_domain_rules 10x. C dimatikan di
+  Agent platform (`routing_in_system=False`); kemampuan di conversation_intent
+  tetap ada.
+- Audit 15113 (sesudah C dikembalikan): gagal dengan pola lama (argumen tool
+  KB tidak valid, kb_domain_rules berulang). Pertanyaan ini gagal untuk akun
+  tersebut sejak 13 Nov (14951, 14954, 15059, 15075, 15090).
+- Akar: service_manager di TST_01 (mode kategori, 545 tabel) tidak diberi
+  tabel piutang utama (srvt_piutang, untt_piutang, srvt_saldopiutang); hanya
+  beberapa view piutang servis. Tool KB berhalaman dan selalu mengajak membuka
+  halaman berikutnya, sehingga model terus mencari sampai batas langkah.
+- Bukti batas: audit 30 hari, 262/262 permintaan sukses memanggil tool KB
+  <= 1x; 11/11 permintaan dengan >= 2 panggilan gagal.
+- Perubahan: `kb_injector_tool` membatasi 2 panggilan per permintaan
+  (VANNA_KB_TOOL_MAX_CALLS). Panggilan ke-2 tetap memberi isi tanpa ajakan
+  halaman berikutnya + instruksi memutuskan (run_sql dengan tabel diizinkan /
+  klarifikasi spesifik / refusal outside_permissions); panggilan berikutnya
+  ditolak (kb_tool_limit) tanpa pencarian. Tes paging lama memakai env batas
+  tinggi karena menguji mekanisme halaman, bukan perilaku per permintaan.
+
+Bukti: pytest 2973 passed, 11 skipped.
+Batas: belum diuji ulang dengan provider sungguhan; apakah jawaban yang
+benar untuk role ini berupa data dari view piutang servis, klarifikasi, atau
+penolakan perlu dicek terhadap hasil berikutnya.
+
+## 3ep. Pengukuran penyebab lambat: argumen ditolak & keluaran per panggilan (2026-11-20)
+
+Temuan audit 15114-15117 (Bynara/DeepSeek, user_service_mgr/TST_01): 97%+
+waktu adalah tunggu provider; 3-5 panggilan untuk penolakan/klarifikasi;
+8 argumen tool ditolak dalam 4 permintaan; tiga panggilan sangat lambat (66 dtk
+/1.920 token, 32 dtk/388 token, 16 dtk/878 token). Pesan koreksi validator
+respond_to_conversation bersifat umum (tidak menyebut aturan yang dilanggar).
+
+Perubahan (pengukuran saja, perilaku tidak berubah):
+- `tool_arguments.validation_summary/validation_audit`: tiap penolakan argumen
+  mencatat path+type field pydantic, kode aturan validator aplikasi,
+  nama field terkirim dan kind; nilai argumen/input_value tidak disimpan.
+- `vanna_diagnostics.response_shape/safe_call_evidence`: per panggilan
+  content_chars, tool_args_chars, output_tokens, reasoning_tokens (bila
+  provider melaporkan completion_tokens_details), prompt_chars (kini lolos
+  allowlist audit; sebelumnya terbuang).
+- Waktu sampai token pertama TIDAK diukur: perlu transport streaming; risiko
+  usage tidak dilaporkan router -> biaya tak diketahui -> kuota USD terkunci.
+  Pengganti: panggilan lama dengan output+reasoning kecil = indikasi antrean.
+
+Bukti: pytest 2976 passed, 11 skipped; tes baru test_tool_arguments_audit.py.
+
+## 3eq. Koreksi argumen respond_to_conversation menyebut aturan (2026-11-20)
+
+- `koreksi_argumen_tool_vanna`: untuk galat validator ConversationResponseArgs,
+  pesan koreksi kini diawali aturan spesifik yang dilanggar (answer hanya
+  data_answer, refusal wajib refusal_reason, dst.) lewat
+  `tool_arguments.validation_summary`; nilai argumen tidak dipakai. Kontrak
+  tool tidak berubah. Tes: test_tool_arguments_audit.py. pytest 2977 passed.
+- Temuan terbuka (belum diubah): audit 15118 "kasih gw wo non batal per
+  periode" ditolak verifier "[intent] Ranking 3 yang diminta belum diterapkan"
+  — ranking "3 pelanggan teratas" dari topik sebelumnya terwarisi ke topik
+  baru, bertentangan dengan aturan "topik baru menghentikan pewarisan".
+
+## 3er. Ranking warisan & field tak terpakai (2026-11-20)
+
+Bukti masalah (uji nyata user_service_mgr/TST_01, audit 15119-15121):
+"kasih gw wo non batal per periode" setelah "3 pelanggan teratas berdasarkan
+piutang" dijawab LIMIT 3 (3 dari 139 periode; total 138.055 WO non-batal,
+dicek read-only ke backup_demo_otobitzcloud). Verifier menolak SQL benar
+"[intent] Ranking 3 ... belum diterapkan" karena ranking terwarisi. Akar:
+domain_specs tidak mengenali "piutang" maupun "wo" -> kedua domain kosong ->
+inherit_request tidak mendeteksi topik baru dan mewarisi seluruh konteks.
+
+Perubahan:
+1. request_semantics.domain_specs: servis mengenali `wo` dan `work order`.
+2. vanna_request_state.inherit_request menandai `ranking_origin='inherited'`
+   bila batas ranking berasal dari permintaan sebelumnya;
+   result_shape_guard tetap menolak (default-deny) tetapi pesan menyebut
+   batas itu warisan dan jalur resmi `request_interpretation.action=new_topic`.
+3. conversation_intent.ConversationResponseArgs (validator mode before):
+   `answer` pada kind non-data dan `request_interpretation` pada kind sosial/
+   refusal/failure_explanation DIBUANG, bukan ditolak (tidak pernah dipakai;
+   balasan non-data memakai template). Dicatat `stage_timing.ignored_arguments`
+   (nama field + kind saja). Aturan lain tetap ditolak.
+Tes: test_ranking_topik_baru.py (5), test_tool_arguments_audit.py (+1).
+pytest 2983 passed, 11 skipped.
+
+## 3es. Golden set sebelum/sesudah 3en-3er (2026-11-20)
+
+Cara: scripts/jalankan_eval.py, TST_01 (10 kasus aktif), akun tester01,
+provider global Bynara/deepseek-v4.1-flash-fast. "Sebelum" = git worktree
+HEAD 13bc0a3 (backend tanpa perubahan hari ini; commit baru hari ini hanya
+frontend), "sesudah" = working tree; DB sama, run berselang-seling.
+
+Run sah: #54 sebelum 9/10, #55 sesudah 9/10, #56 sebelum 9/10, #57 sesudah 7/10
+(rata-rata 7,2-8,6 dtk, 2,1-2,4 panggilan AI). "Total pembelian 2025" gagal di
+semua run (masalah lama). Dua gagal tambahan #57 = pilihan SQL model
+(filter nomor_customer <> ''; rincian 3 kolom ditolak verifier), tidak
+menyentuh logika ranking/domain; pengaruh urutan prompt belum dapat
+dikesampingkan. Kesimpulan: belum cukup data (18/20 vs 16/20).
+
+Run #58-#61 TIDAK SAH: kuota token harian TST_01 (5.000.000) habis
+(4,89 juta terpakai hari ini, ~0,8 juta per run eval). Akibat: chat TST_01
+tertahan sampai reset kuota. Kuota tidak diubah tanpa keputusan pengguna.
+Pelajaran: cek sisa kuota sebelum menjalankan eval berulang.
+Biaya total eval: ~$0,26. Worktree sementara sudah dihapus.
+
+Lanjutan 3es (reset kuota + eval ulang, 2026-11-20):
+- Kuota TST_01 direset atas permintaan pengguna dengan UPDATE yang sama
+  dengan POST /admin/ai-quotas/{branch}/reset (quota_manual_reset_at); tanpa
+  audit admin karena dijalankan langsung ke DB (tidak ada login admin sistem).
+- Run #62 sebelum 8/10, #63 sesudah 9/10, #64 sebelum 9/10, #65 sesudah 9/10.
+  Pengaman: berhenti bila sisa kuota < 1,5 juta; sisa akhir 1.779.442 token.
+- Gabungan 4 run per versi: sebelum 35/40 (87,5%), sesudah 34/40 (85%);
+  waktu rata-rata 7,5 vs 7,1 dtk; panggilan AI 2,28 vs 2,15. Kegagalan "WO
+  close" (verifier) juga terjadi pada versi sebelum (#62), jadi #57 bukan pola
+  baru. "Total pembelian 2025" gagal di 8/8 run (masalah lama).
+- Kesimpulan: tidak ada indikasi penurunan ketepatan; selisih 1 kasus dalam
+  variasi model. Run #58-#61 tidak sah (kuota habis).
+
+## 3et. Investigasi "Total pembelian 2025" gagal 8/8 (2026-11-20)
+
+Bukti (eval_runs #54-#57, #62-#65, audit 15150/15210/15220/15230; query
+baca-saja ke backup_demo_otobitzcloud, TST_01):
+- Acuan golden (eval_cases id 22): SUM(hpdpp) per `tanggal` = 64.699.446.500
+  (338 baris valid). Model 8/8 memakai SUM(hpunit) per `tglinvoice` =
+  72.960.660.080 (338 baris). Untuk 2025 dasar tanggal tidak berpengaruh
+  (himpunan baris sama, 0 beda tahun, 0 tglinvoice NULL); selisih murni
+  kolom nilai DPP vs nilai pembelian unit (DPP+PPN = 72.463.380.080; 2 dari
+  338 baris hpunit tidak sama dengan DPP+PPN).
+- KB/konteks aktif (vanna_context.py "pembelian unit dealer",
+  kb_corrections hpunit) dan verifier (result_shape_guard: "DPP/PPN tidak
+  boleh menggantikannya") menetapkan total pembelian = SUM(hpunit) per
+  tglinvoice. Acuan golden bertentangan dengan aturan sistem sendiri; model
+  konsisten mengikuti KB. Definisi resmi masih terbuka
+  (PERTANYAAN-KONFIRMASI-DEFINISI-DMS #7 dan #9).
+- Status "pelanggaran" (#56, #62, #64): jawaban utama lolos (hpunit/
+  tglinvoice), lalu model menjalankan query PENDUKUNG pembanding dasar
+  `tanggal` yang ditolak gate intent, sehingga respons menjadi parsial
+  ("pemeriksaan pendukung gagal"). Dampak ke pengguna nyata (3/8 run),
+  walau angka utamanya sama.
+Belum ada perubahan kode/data; acuan golden menunggu keputusan pengguna.
+
+Lanjutan 3et (perbaikan, 2026-11-23):
+- Acuan golden id 22 diubah (atas persetujuan pengguna) ke SUM(hpunit) per
+  tglinvoice, catatan "sementara, menunggu konfirmasi DMS (#7, #9)". Seed
+  scripts/semai_eval_cases.py ikut diubah (seed tidak menimpa baris lama).
+  Bila definisi resmi ternyata DPP, yang diubah KB+verifier, bukan acuan saja.
+- Query pendukung di luar kontrak:
+  - agent_results.RESULT_SELECTION_INSTRUCTION: supporting memakai sumber
+    metrik dan dasar tanggal yang sama dengan hasil utama, dan tidak dipakai
+    untuk membandingkan dasar tanggal/sumber nilai yang tidak diminta.
+  - 02d: supporting run_sql yang ditolak gate `intent` (belum dieksekusi,
+    menyimpang dari kontrak jawaban) tidak lagi menurunkan jawaban utama
+    terverifikasi menjadi PARTIAL. Penolakan tetap tercatat di sql_attempts.
+    Gate lain (explain, scope, eksekusi, result_completeness, dan seterusnya)
+    tetap PARTIAL. Verifier tidak dilonggarkan.
+  - Regresi: tests/test_agent_answer_vs_supporting.py (intent tetap OK dan
+    tidak dieksekusi; explain/scope/eksekusi tetap PARTIAL).
+- Tes: compileall OK; pytest tests/ -q = 2987 passed, 11 skipped (exit 0).
+- Eval nyata TST_01 (tester01, Bynara): run #68 10/10, #69 10/10. Pembelian
+  #69 hanya 1 query (answer), tanpa supporting.
+- Waktu rata-rata naik (15,1 dan 12,6 dtk vs 6,7 dtk pada #65). Jumlah
+  panggilan AI sama (2,2), token sedikit turun (775 ribu vs 809 ribu per
+  run). Porsi llm_ms 110-121 dtk vs 56 dtk per run, sedangkan verifier/SQL
+  tetap kecil, dan pertanyaan servis yang tidak tersentuh perubahan ikut
+  melambat. Kesimpulan: latensi provider saat pengujian, bukan perubahan ini.
+- Batas: 2 run, satu cabang, satu provider. 100% belum membuktikan siap
+  production; golden set masih 10 kasus.
