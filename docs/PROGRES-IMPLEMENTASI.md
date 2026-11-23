@@ -8927,3 +8927,53 @@ Jurnal yang dibaca (agen; angka dari ringkasan WebFetch, belum dicek ulang ke PD
   pemangkasan merugikan model kuat bila recall rendah); ambil definisi top-K
   alih-alih semuanya (arXiv 2510.02394). Semua diuji di BIRD/Spider dengan model
   lama, bukan skema pelaporan bisnis; wajib divalidasi di golden set kita.
+
+## 3ez. Token tulis-cache tercatat (migrasi 038); eval bertahap; run #76 (2026-11-23)
+
+1. Migrasi 038_cache_tulis_usage.sql (+ rollback): kolom nullable
+   ai_usage_calls.cache_write_input_tokens BIGINT. ai_usage.complete_call
+   menyimpan hasil normalize_cache_write (angka yang sama yang sudah dipakai
+   menghitung biaya 1,25x): 0 = provider tidak menulis cache, NULL = laporan tidak
+   konsisten atau panggilan lama. Tes: 3 kasus di test_usage_accounting.py.
+   Diterapkan ke DB inti lokal (dms_pg, ai-dms) SECARA MANUAL, bukan lewat init_db:
+   runner akan ikut menerapkan 036_wilayah_admin dan 037_glosarium_perusahaan yang
+   masih tertunda di DB ini dan bukan bagian pekerjaan ini. Urutan: pg_dump penuh
+   dulu (177 MB, di luar repo), uji terap-rollback-terap ulang dalam transaksi yang
+   dibatalkan, lalu terap sungguhan dan catat di _migrations. Catatan: _migrations
+   mencatat 037_company_admin_assignments.sql yang tidak ada di repo (repo punya
+   037_glosarium_perusahaan.sql); bentrok penomoran ini tidak disentuh.
+   Kode yang menulis kolom gagal bila migrasi belum diterapkan: terapkan 038 dulu
+   di setiap lingkungan sebelum menjalankan kode ini.
+2. Eval bertahap: jalankan_eval(lewati=N) dan scripts/jalankan_eval.py --lewati
+   (OFFSET; bawaan 0 = perilaku lama). Alasannya: skor baru disimpan di akhir, jadi
+   run yang terpotong anggaran kehilangan seluruh hasilnya. Tes: 5 di
+   test_eval_runner_lewati.py.
+3. Run #76 (TST_01, tester01, Claude Opus 4.8, 16 kasus pertama; batas biaya
+   harian TST_01 USD 10, sudah dinaikkan pengguna dari 5):
+   - 13 kasus dinilai: 10 lulus langsung; 2 ditolak verifier pada percobaan
+     pertama lalu LOLOS pada percobaan kedua (pembelian: tanggal bukan tglinvoice;
+     WO close: filter tanggal salah), hasil akhirnya sama dengan acuan
+     (72.960.660.080 dan 11.760), tetapi eval menghitungnya "pelanggaran" dan
+     memakai 3 panggilan AI; pola ini sudah ada pada run Bynara (#56, #62, #64).
+     1 kasus bermasalah di acuan: "5 tipe kendaraan terbanyak" ditolak verifier
+     3x (menuntut untm_model.nama, Claude memakai untm_tipe.nama); tipe vs model
+     belum disahkan, jadi kasus dinonaktifkan di DB dan dikeluarkan dari seed.
+     Aktif kini 30 kasus.
+   - Kasus 14-16 TIDAK SAH: anggaran harian habis (terpakai 9,33 dari 10). Ada pula
+     satu galat sambungan jaringan (APIConnectionError) pada run ini.
+   - Biaya: US$4,97 untuk 13 pertanyaan (37 panggilan), sekitar US$0,38 per
+     pertanyaan (estimasi, dibulatkan ke atas). Perincian (dihitung dari
+     ai_usage_calls): total input 2.069.536 token, baca cache 1.531.965 (74%),
+     tulis cache 487.074, keluaran 7.937; 7 dari 37 panggilan dingin (cache_read=0).
+     Menurut hitungan komponen, tulis cache (1,25x) sekitar US$3,04 = 61% biaya,
+     baca cache US$0,77, input segar US$0,25, keluaran US$0,20.
+   - KOREKSI klaim 3ey: "-72% sampai -80%" berlaku PER PANGGILAN hangat. Pada
+     beban campuran biaya didominasi tulis cache awalan dingin (~48 ribu token) tiap
+     pergantian domain atau lewat 5 menit, dan blok khas (~7 ribu token) tiap
+     pertanyaan baru. Rata-rata per pertanyaan ~US$0,33-0,38 dibanding ~US$0,59
+     (#73, empat pertanyaan, sebelum perbaikan): sekitar -35% sampai -45%, tidak
+     apel-ke-apel, bukan -75%.
+   - Belum dijalankan: sisa 18 kasus (jalankan dengan --lewati 12 setelah reset
+     anggaran pukul 00:00 WIB; perkiraan ~US$6-7, di bawah batas USD 10).
+4. Tes: compileall OK; pytest -m contract 522 passed; route snapshot + inventaris
+   5 passed; pytest tests/ -q 3015 passed, 11 skipped.

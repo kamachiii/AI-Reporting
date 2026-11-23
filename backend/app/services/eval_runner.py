@@ -355,21 +355,29 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
 async def jalankan_eval(core_pool, branch_code: str, tester: dict,
                         batas: int | None = None,
                         tenant_pool_manager=None,
-                        jeda_detik: float = 0.0) -> dict:
+                        jeda_detik: float = 0.0,
+                        lewati: int = 0) -> dict:
     """Run active golden cases through the production Vanna chat engine.
 
     jeda_detik: jeda antar kasus agar rangkaian pertanyaan tidak memicu batas
     laju provider (HTTP 429). Bawaan 0 = perilaku lama.
+    lewati: lewati N kasus pertama (urut id) agar rangkaian panjang dapat
+    dijalankan dalam beberapa bagian yang masing-masing tersimpan, misalnya
+    saat anggaran harian tidak cukup untuk semuanya. Bawaan 0 = perilaku lama.
     """
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
     tenant = await resolve_tenant(core_pool, branch_code)
-    rows = await core_pool.fetch(
-        "SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
-        "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id" +
-        (" LIMIT $2" if batas is not None else ""),
-        *([tenant["tenant_id"], batas] if batas is not None
-          else [tenant["tenant_id"]]))
+    sql = ("SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
+           "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
+    parameter = [tenant["tenant_id"]]
+    if batas is not None:
+        parameter.append(batas)
+        sql += f" LIMIT ${len(parameter)}"
+    if lewati and lewati > 0:
+        parameter.append(int(lewati))
+        sql += f" OFFSET ${len(parameter)}"
+    rows = await core_pool.fetch(sql, *parameter)
 
     detail = []
     for urutan, row in enumerate(rows):

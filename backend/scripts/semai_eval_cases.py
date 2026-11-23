@@ -136,16 +136,10 @@ KASUS += [
         "ranking memakai jumlah unit, bukan omzet; peringkat 1 (21) tanpa seri, "
         "peringkat 3-4 seri sehingga top-N tidak dipakai",
     ),
-    (
-        "Tampilkan 5 tipe kendaraan yang paling banyak terjual tahun 2025",
-        "SELECT t.nama AS tipe, COUNT(p.nomor) AS jumlah_unit "
-        "FROM untt_penjualan p "
-        "JOIN untt_datakendaraan d ON d.norangka = p.norangka "
-        "JOIN untm_tipe t ON t.kode = d.kode_tipe "
-        f"WHERE {_rentang('p.tanggal', '2025-01-01', '2026-01-01')} AND {_VALID_JUAL} "
-        "GROUP BY t.nama ORDER BY jumlah_unit DESC, t.nama LIMIT 5",
-        "tipe diambil dari rangka kendaraan ke master tipe",
-    ),
+    # Dikeluarkan (run #76): "tipe kendaraan" vs "model kendaraan" belum disahkan
+    # (KB vehicle_model = kandidat pemetaan fisik). Verifier menuntut untm_model.nama
+    # untuk peringkat model, sedangkan acuan memakai untm_tipe.nama, sehingga acuan
+    # bertentangan dengan aturan sistem. Kembalikan setelah definisi dikonfirmasi.
     (
         "Bulan apa omzet penjualan unit tertinggi pada tahun 2025?",
         "SELECT EXTRACT(MONTH FROM p.tanggal)::int AS bulan, "

@@ -27,7 +27,7 @@ from app.services.tenant_pool import get_tenant_pool_manager  # noqa: E402
 
 
 async def jalankan(branch_code: str, batas: int | None, username: str,
-                   jeda: float = 0.0) -> int:
+                   jeda: float = 0.0, lewati: int = 0) -> int:
     pool = await get_core_pool()
     user_id = await pool.fetchval("SELECT id FROM users WHERE username = $1", username)
     if user_id is None:
@@ -37,7 +37,7 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
 
     hasil = await jalankan_eval(pool, branch_code, tester, batas=batas,
                                 tenant_pool_manager=get_tenant_pool_manager(),
-                                jeda_detik=jeda)
+                                jeda_detik=jeda, lewati=lewati)
     simpan = await simpan_metrik(pool, branch_code, hasil,
                                  dijalankan_oleh=tester.get("username"))
 
@@ -89,10 +89,12 @@ def main() -> int:
     p.add_argument("--cabang", default="TST_01")
     p.add_argument("--batas", type=int, default=None)
     p.add_argument("--akun", default="user_service_mgr")
+    p.add_argument("--lewati", type=int, default=0,
+                   help="lewati N kasus pertama (jalankan rangkaian panjang dalam beberapa bagian)")
     p.add_argument("--jeda", type=float, default=0.0,
                    help="detik jeda antar pertanyaan (hindari batas laju provider)")
     a = p.parse_args()
-    return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda))
+    return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda, a.lewati))
 
 
 if __name__ == "__main__":
