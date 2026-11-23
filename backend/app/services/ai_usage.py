@@ -407,9 +407,10 @@ class UsageSession:
         estimated = call['input_estimate'] + estimated_output
         if tokens is None and call['reservation_tokens'] is not None:
             estimated = max(estimated, call['reservation_tokens'])
+        cache_write = None
         if tokens:
-            cost_tokens = {**tokens, 'cached_input':cached,
-                           'cache_write_input':normalize_cache_write(raw, tokens['input'], cached)}
+            cache_write = normalize_cache_write(raw, tokens['input'], cached)
+            cost_tokens = {**tokens, 'cached_input':cached, 'cache_write_input':cache_write}
             if cost_tokens['cache_write_input'] is None:
                 # Laporan tulis-cache tidak konsisten: pakai biaya reservasi
                 # (batas atas yang sudah dicadangkan), bukan menebak.
@@ -437,9 +438,10 @@ class UsageSession:
                     status='failed' if failed else 'completed',cached_input=cached,cache_pricing_mode=mode)
         await self.pool.execute('''
             UPDATE ai_usage_calls SET input_tokens=$2,output_tokens=$3,total_tokens=$4,
-                estimated_tokens=$5,estimated_cost=$6,status=$7,cached_input_tokens=$8,cache_pricing_mode=$9,completed_at=CURRENT_TIMESTAMP WHERE id=$1
+                estimated_tokens=$5,estimated_cost=$6,status=$7,cached_input_tokens=$8,cache_pricing_mode=$9,
+                cache_write_input_tokens=$10,completed_at=CURRENT_TIMESTAMP WHERE id=$1
         ''', call['id'], tokens['input'] if tokens else None, tokens['output'] if tokens else None,
-            tokens['total'] if tokens else None, estimated, cost, call['status'],cached,mode)
+            tokens['total'] if tokens else None, estimated, cost, call['status'],cached,mode,cache_write)
 
     def summary(self):
         confirmed = [c['tokens'] for c in self.calls if c['tokens'] is not None]

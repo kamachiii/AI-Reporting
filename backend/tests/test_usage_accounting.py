@@ -55,7 +55,8 @@ class _FakeQuotaConnection:
         if 'UPDATE ai_usage_calls' in sql:
             row = next(row for row in self.pool.rows if row['id'] == args[0])
             keys = ('input_tokens', 'output_tokens', 'total_tokens', 'estimated_tokens',
-                    'estimated_cost', 'status', 'cached_input_tokens', 'cache_pricing_mode')
+                    'estimated_cost', 'status', 'cached_input_tokens', 'cache_pricing_mode',
+                    'cache_write_input_tokens')
             row.update(dict(zip(keys, args[1:])))
             return 'UPDATE 1'
         raise AssertionError('unexpected SQL in quota test')
@@ -305,6 +306,33 @@ class _PoolTanpaTenant:
     async def fetch(self, sql, *args):
         self.sql.append(sql)
         return []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('usage,harapan', [
+    # Anthropic menulis cache: jumlahnya disimpan, bukan hanya dibaca.
+    ({'prompt_tokens': 56549, 'completion_tokens': 490, 'total_tokens': 57039,
+      'cached_tokens': 0, 'cache_creation_tokens': 56324}, 56324),
+    # Pertanyaan berikutnya hanya membaca cache: tidak ada penulisan, nilainya 0.
+    ({'prompt_tokens': 57135, 'completion_tokens': 474, 'total_tokens': 57609,
+      'cached_tokens': 56324}, 0),
+    # Laporan tidak konsisten (menulis lebih banyak dari yang bisa ditulis): NULL,
+    # bukan angka tebakan.
+    ({'prompt_tokens': 1000, 'completion_tokens': 10, 'total_tokens': 1010,
+      'cached_tokens': 200, 'cache_creation_tokens': 900}, None),
+])
+async def test_token_tulis_cache_disimpan_per_panggilan(usage, harapan):
+    from types import SimpleNamespace
+    pool = _FakeQuotaPool(_quota_settings())
+    session = UsageSession(pool, {'user_id': 1}, 'TST')
+    config = {'provider': 'Claude', 'model': 'claude-opus-4-8', 'manual_pricing': {
+        'currency': 'USD', 'input_per_million': '5', 'output_per_million': '25',
+        'cached_input_per_million': '0.5'}}
+    request = {'messages': [{'role': 'user', 'content': 'q'}], 'max_tokens': 1024}
+    call = await session.begin_call(config, request)
+    await session.complete_call(call, SimpleNamespace(content='ok', tool_calls=None, usage=usage))
+    assert pool.rows[0]['cache_write_input_tokens'] == harapan
+    assert pool.rows[0]['cached_input_tokens'] == usage.get('cached_tokens')
 
 
 @pytest.mark.anyio
