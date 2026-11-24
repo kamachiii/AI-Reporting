@@ -8977,3 +8977,45 @@ Jurnal yang dibaca (agen; angka dari ringkasan WebFetch, belum dicek ulang ke PD
      anggaran pukul 00:00 WIB; perkiraan ~US$6-7, di bawah batas USD 10).
 4. Tes: compileall OK; pytest -m contract 522 passed; route snapshot + inventaris
    5 passed; pytest tests/ -q 3015 passed, 11 skipped.
+
+## 3fa. Eval golden set 30 kasus selesai di jalur Claude (2026-11-24)
+
+Run #77 (TST_01, tester01, Claude Opus 4.8, --lewati 12 --jeda 2, 18 kasus sisa;
+anggaran harian USD 10 sudah reset, terpakai 4,46): 14/18 lulus (78%), rata-rata
+9,2 dtk dan 1,8 panggilan AI per pertanyaan. Biaya US$4,46 untuk 44 panggilan
+(sekitar US$0,25 per pertanyaan): input 2.658.360 token, baca cache 2.139.040
+(80%), tulis cache 454.932, keluaran 9.206, hanya 5 panggilan dingin.
+
+Gabungan #76 + #77 pada 30 kasus aktif: 24/30 (80%) lulus ketat. Enam sisanya
+dari tiga jenis (dikaji satu per satu, hasil dibandingkan baca-saja dengan acuan):
+1. Benar setelah satu perbaikan verifier (2): pembelian dan WO close. Percobaan
+   pertama ditolak gate intent (kolom tanggal salah), kedua lolos dan hasilnya sama
+   dengan acuan (72.960.660.080 dan 11.760). Eval menghitungnya "pelanggaran".
+2. Bentuk jawaban (2): "Bulan apa omzet tertinggi" dan "Bulan apa WO terbanyak".
+   Claude menampilkan seluruh peringkat bulan dengan baris pertama persis acuan
+   (bulan 1 = 11.770.500.000 dan bulan 3 = 1.571 WO), bukan satu bulan. Eval
+   mensyaratkan satu baris. Eval belum dilonggarkan; keputusan pengguna.
+3. CACAT SISTEM (2): "penjualan unit yang dibatalkan" dan "WO yang dibatalkan".
+   Claude menulis `batal = true` yang benar tiga kali dan ditolak tiga kali oleh
+   gate intent di result_shape_guard.py (~baris 1466-1471): SQL wajib mengecualikan
+   batal/retur kecuali pertanyaan memuat "termasuk|sertakan|ikutkan|masukkan|tanpa
+   filter" + flag. Frasa "yang dibatalkan" tidak dikenali sebagai permintaan
+   eksplisit, jadi pengguna tidak dapat menanyakan jumlah transaksi batal. Bukan
+   masalah model (aturan sama untuk provider mana pun). Data 2025: batal&retur
+   tumpang tindih = 0, penjualan batal 16, WO batal 18. Belum diperbaiki;
+   rancangan dan keputusan di bawah.
+
+Ukuran ringkas: lulus ketat 24/30; benar secara isi 28/30 (menambahkan 2 benar
+setelah perbaikan dan 2 baris pertama benar); 2 kegagalan nyata = cacat gate
+"dibatalkan". Biaya gabungan #76+#77: US$9,43 untuk 31 pertanyaan dinilai,
+sekitar US$0,30 per pertanyaan.
+
+Rancangan perbaikan gate (belum dikerjakan, perlu persetujuan): flag dianggap
+diminta eksplisit bila (a) pertanyaan menyebut flag secara positif (dibatalkan,
+yang batal, diretur) tanpa negasi ("tidak/tanpa/bukan/kecuali/selain ... batal"),
+DAN (b) SQL benar-benar memfilter flag = TRUE pada sumber itu. Tanpa (a) atau
+(b) gate tetap menolak, jadi default-deny tidak dilonggarkan: "omzet, tanpa yang
+dibatalkan" dengan SQL batal = true tetap ditolak, begitu pula query yang tidak
+memfilter flag. Regresi wajib: diterima (dibatalkan + batal=TRUE), ditolak (tanpa
+penyebutan, penyebutan bernegasi, SQL tidak memfilter, flag retur tetap wajib
+dikecualikan bila tidak disebut).
