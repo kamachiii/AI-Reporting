@@ -5,11 +5,7 @@ export default function WorkspaceModal({ open, onClose, title, subtitle, eyebrow
   const dialog = useRef(null);
   const content = useRef(null);
   const titleId = useId();
-  // Open the native dialog before resumed chart effects measure their parent.
-  //
-  // Menutupnya ditunda: dialog bawaan browser hilang seketika saat close(),
-  // sehingga animasi keluarnya tidak akan terlihat. Kelas .dialog-keluar
-  // dipasang lebih dulu, penutupan sebenarnya menyusul setelah durasinya.
+    
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return undefined;

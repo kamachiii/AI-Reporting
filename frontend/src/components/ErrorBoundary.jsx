@@ -1,14 +1,6 @@
 import { Component } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
-/**
- * Penahan crash global: jika satu komponen meledak (referensi undefined,
- * data tak terduga, dsb.), SELURUH halaman tidak ikut putih — cukup
- * kartu error dengan pesan + opsi coba lagi / muat ulang.
- *
- * Pemakaian: bungkus subtree yang ingin dilindungi,
- * mis. <ErrorBoundary><AdminLayout/></ErrorBoundary>.
- */
 class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
@@ -20,12 +12,10 @@ class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    // Tersedia di DevTools console untuk debugging
     console.error('[ErrorBoundary]', error, errorInfo);
   }
 
   handleReset = () => {
-    // Coba render ulang subtree tanpa reload penuh
     this.setState({ hasError: false, error: null });
   };
 

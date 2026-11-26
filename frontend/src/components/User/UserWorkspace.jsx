@@ -30,16 +30,6 @@ import { bacaCabangChat, kodeCabangChat, labelCabangChat, pilihCabangChat, simpa
 
 const EMPTY_CONVERSATIONS = [];
 
-// Cabang aktif dipilih pengguna dari cakupan chat-nya (utils/cabangChat.js).
-// Setiap cabang = satu database tenant, jadi akun multi-database berpindah
-// sumber data lewat pemilih di header.
-
-// Workspace pengguna hanya punya satu tampilan: chat. Dashboard penjualan
-// pernah hidup di sini dan sudah dihapus seluruhnya — komponen, rute, dan
-// endpoint `/dashboard/*`. Laporan penjualan kini dijawab lewat chat; dashboard
-// yang tersisa adalah milik panel admin.
-
-// Rekomendasi kueri analitik awal (Executive Command Deck)
 const PROMPT_SUGGESTIONS = [
   {
     category: 'Penjualan Unit',
@@ -67,18 +57,12 @@ const PROMPT_SUGGESTIONS = [
   },
 ];
 
-// ID pesan sekuensial untuk pesan baru (riwayat hydrate memakai awalan h-)
 let messageSeq = 0;
 const nextMessageId = () => {
   messageSeq += 1;
   return `msg-${Date.now()}-${messageSeq}-${Math.random().toString(36).slice(2, 6)}`;
 };
 
-/**
- * Pesan riwayat dari GET /chat/history -> bentuk pesan UI.
- * Pesan assistant menyimpan objek jawaban sebagai JSON string (lihat
- * chat_pipeline.simpan_pesan) — parse gagal = tampilkan sebagai teks.
- */
 function pesanDariHistory(m, idx, allMsgs = []) {
   const id = m.id ? `h-${m.id}` : `h-${idx}-${m.created_at || ''}`;
   if (m.role === 'user') {
@@ -93,7 +77,6 @@ function pesanDariHistory(m, idx, allMsgs = []) {
       answer = parsed;
     }
   } catch {
-    // konten non-JSON (pesan lama/aset lain) — tampilkan apa adanya
   }
   const prevUserMsg = allMsgs && idx > 0 ? allMsgs[idx - 1] : null;
   const questionText = answer?.question || prevUserMsg?.content || prevUserMsg?.text || '';
@@ -104,10 +87,6 @@ function pesanDariHistory(m, idx, allMsgs = []) {
   return { id, role: 'assistant', status: 'error', text: m.content, createdAt: m.created_at };
 }
 
-/**
- * Indikator berpikir cerdas AI selama menunggu respons.
- * Gaya editorial, tenang, berkelas tanpa checklist eksekusi database kaku.
- */
 function ThinkingIndicator({ teks }) {
   return (
     <div className="flex items-center gap-3 py-1 px-1.5 text-xs select-none" aria-live="polite">
@@ -121,11 +100,9 @@ function ThinkingIndicator({ teks }) {
   );
 }
 
-/** Satu blok pertukaran pesan: pesan user (kanan) atau dossier jawaban (kiri). */
 const MessageBubble = memo(function MessageBubble({
   message, branchCode, onAsk,
 }) {
-  // HIGH-5/T-2: panel "Detail Teknis" (gate/reason mentah) khusus verifier 422.
   const [showDebug, setShowDebug] = useState(false);
   if (message.role === 'user') {
     return (
@@ -237,19 +214,11 @@ const MessageBubble = memo(function MessageBubble({
   );
 });
 
-/**
- * Halaman chat untuk role `user` — tersambung ke Chat API nyata (F4):
- * POST /chat/query + GET /chat/history + confirm/reject SQL memory.
- */
 const reportToolButton = 'flex h-10 sm:h-9 min-w-10 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-2 sm:px-3 text-xs font-medium text-ink hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40';
 
 export default function UserWorkspace({ user, onLogout }) {
   const userKey=String(user.user_id || user.id || user.username);
   const navigate = useNavigate();
-  // Daftar cabang dari server (cakupan hari ini, lengkap dengan nama dan jenis
-  // database). Sebelum termuat, kode dari data login dipakai agar chat tidak
-  // menunggu; bila gagal dimuat, kode login tetap dipakai dan server tetap
-  // menolak cabang yang bukan haknya.
   const [cabangServer,setCabangServer]=useState(null);
   const [cabangDipilih,setCabangDipilih]=useState(()=>bacaCabangChat(localStorage,userKey));
   useEffect(()=>{
@@ -271,8 +240,6 @@ export default function UserWorkspace({ user, onLogout }) {
     const result = await api.getConversations(branchCode, signal);
     return requireList(Array.isArray(result) ? result : result?.conversations);
   }, [branchCode, userKey]);
-  // Restoration owns the first load; an additional automatic load could cancel
-  // the promise restoration is waiting for and falsely report missing history.
   const { data: catalog, error: catalogError, loading: catalogLoading, reload: reloadCatalog, updateData: updateCatalog } = useResource(loadCatalog, { autoLoad: false });
   const conversations = catalog || EMPTY_CONVERSATIONS;
   const setConversations = update => updateCatalog(previous => typeof update === 'function' ? update(previous || EMPTY_CONVERSATIONS) : update);
@@ -321,7 +288,6 @@ export default function UserWorkspace({ user, onLogout }) {
     return snapshot.error ? null : snapshot.data;
   }, [branchCode, reloadCatalog]);
 
-  // Restore a choice, including an explicit new chat. Authorization stays server-side.
   useEffect(() => {
     if (!branchCode) return undefined;
     let cancelled=false;
@@ -353,15 +319,12 @@ export default function UserWorkspace({ user, onLogout }) {
     return ()=>{cancelled=true;gate.cancel();};
   },[branchCode,userKey,loadConversations,historyReload]);
 
-  // Auto-scroll pintar: HANYA scroll ke bawah jika user berada di dasar percakapan,
-  // mencegah "scroll jumping" ketika user sedang membaca ke atas.
   useEffect(() => {
     if (messages.length > 0 && isAtBottomRef.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [messages]);
 
-  // Keyboard shortcut: Ctrl+B atau Cmd+B untuk toggle buka/tutup sidebar
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
@@ -467,8 +430,6 @@ export default function UserWorkspace({ user, onLogout }) {
     ]);
 
     try {
-      // REST fallback is safe only when SSE is explicitly unsupported.
-      // Galat terstruktur dari stream dilempar langsung ke tampilan error.
       let answer;
       try {
         answer = await api.askAssistantStream({

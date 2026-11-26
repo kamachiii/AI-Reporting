@@ -15,13 +15,11 @@ async function loadChatBudget(signal) {
   try {
     return (await apiClient.get('/chat/runtime-config',{timeout:5000,signal})).data;
   } catch(error) {
-    // Compatibility with an older backend without this optional endpoint.
     if(error.response?.status===404)return DEFAULT_CHAT_BUDGET;
     throw error;
   }
 }
 
-// Interceptor untuk menyisipkan token JWT ke setiap request
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem('access_token');
   if (token) {
@@ -30,8 +28,6 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// Interceptor response: sesi kadaluarsa / tidak valid -> auto logout.
-// Pengecualian: 401 dari endpoint login sendiri (salah password) TIDAK memicu logout.
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -115,7 +111,7 @@ export const api = {
     const response = await apiClient.get('/admin/tenants', { signal });
     return response.data;
   },
-  // Registry Database (kredensial didaftarkan sekali, cabang tinggal pilih)
+  
   getDbConnections: async (signal) => {
     const response = await apiClient.get('/admin/db-connections', { signal });
     return response.data;
@@ -136,8 +132,7 @@ export const api = {
     const response = await apiClient.post(`/admin/db-connections/${id}/test-connection`);
     return response.data;
   },
-  testAllDbConnections: async (signal) => {
-    // Status koneksi dipakai untuk tampilan: GET tanpa jejak audit.
+  testAllDbConnections: async (signal) => { 
     const response = await apiClient.get('/admin/db-connections/status', { signal });
     return response.data; // { "<id>": {status, message} }
   },
@@ -171,20 +166,19 @@ export const api = {
   },
   refreshTenantSchema: async (branch_code) => {
     const response = await apiClient.post(`/admin/tenants/${branch_code}/refresh-schema`);
-    return response.data; // { message, tables, columns }
+    return response.data; 
   },
-  // Knowledge Base tenant (F2.0) — lapisan semantik untuk AI
   getTenantKnowledgeBase: async (branchCode, signal) => {
     const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base`, {signal});
-    return response.data; // { branch_code, knowledge_base, updated_at, sumber }
+    return response.data; 
   },
   saveTenantKnowledgeBase: async (branchCode, data) => {
     const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base`, data);
-    return response.data; // { message, knowledge_base, perubahan }
+    return response.data; 
   },
   validateTenantKnowledgeBase: async (branchCode, data) => {
     const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/knowledge-base/validate`, data);
-    return response.data; // { ok, errors } — dry-run, tidak menyimpan
+    return response.data;
   },
 
   // ==========================================
@@ -266,10 +260,6 @@ export const api = {
   // ==========================================
   // 5. CHAT USER — Agent Vanna
   // ==========================================
-  // Jawaban: {source, confidence, sql, params, columns, rows, row_count,
-  //           truncated, duration_ms, memory_id}
-  // memory_id hanya terisi untuk jawaban baru (SQL memory pending) —
-  // dipakai tombol feedback "Jawaban benar/salah".
   askAssistant: async (branchCode, question, conversationId = null, signal = undefined) => {
     const payload = { branch_code: branchCode, question };
     if (conversationId) {
@@ -284,10 +274,6 @@ export const api = {
     });
     return response.data;
   },
-  // Streaming SSE: status progres + jawaban akhir. Event galat dilempar
-  // sebagai error berbentuk axios ({response:{status, data:{detail}}})
-  // agar pesanErrorChat di UserWorkspace bisa dipakai ulang.
-  // Retry as REST only if the backend explicitly does not support SSE.
   askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, signal }) => {
     const token = localStorage.getItem('access_token');
     const payload = { branch_code: branchCode, question };
@@ -305,8 +291,6 @@ export const api = {
       signal: requestSignal,
     });
     if (!resp.ok || !resp.body) {
-      // Server mengirim alasan yang bisa dibaca (mis. akun admin tidak punya
-      // akses chat). Tampilkan alasan itu, bukan kode status mentah.
       let detail = `stream HTTP ${resp.status}`;
       try {
         const isi = await resp.json();
@@ -359,9 +343,6 @@ export const api = {
     });
     return response.data;
   },
-  // Riwayat percakapan lama / default:
-  // Feedback jawaban (SQL memory) dihapus — migrasi 032. Tidak ada lagi
-  // memori pending yang bisa dikonfirmasi/ditolak dari UI chat.
   explainChat: async ({ branchCode, question, sql, rows }) => {
     const response = await apiClient.post('/chat/explain', {
       branch_code: branchCode,

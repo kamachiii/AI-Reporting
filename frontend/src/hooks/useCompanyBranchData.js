@@ -13,14 +13,6 @@ async function loadCompanyBranches(signal) {
     dbConnections: requireList(dbConnections), tenants: requireList(tenants) };
 }
 
-/**
- * Sumber data tunggal untuk CompanyBranchesTab:
- * companies, branches (+ tenant & status koneksi nyata), search debounce,
- * filter/sort/pagination untuk kedua sub-tabel.
- *
- * Dipakai bersama CompaniesTable dan BranchesTable agar tidak ada
- * duplikasi state/logika antar dua tabel.
- */
 export default function useCompanyBranchData() {
   const { data, error, loading, reload: fetchData } = useResource(loadCompanyBranches);
   const companies = data?.companies || EMPTY;

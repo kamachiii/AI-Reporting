@@ -1,9 +1,5 @@
 import { formatManualCosts, formatTokenUsage } from '../../utils/aiUsage';
 
-/**
- * Pemakaian dan sumber data: seluruhnya di balik satu disclosure agar jawaban
- * tampil lebih dulu, bukan tagihan token.
- */
 export default function UsageSummary({ usage }) {
   if (!usage) return null;
   const cost = formatManualCosts(usage.costs);

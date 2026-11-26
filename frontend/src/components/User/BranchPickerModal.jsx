@@ -2,9 +2,6 @@ import { Check, Database } from 'lucide-react';
 import WorkspaceModal from './WorkspaceModal';
 import { kelompokCabangChat } from '../../utils/cabangChat';
 
-// Pemilih cabang = pemilih database tenant yang ditanya chat. Satu baris per
-// cabang, dikelompokkan per perusahaan; cabang tanpa koneksi aktif tidak bisa
-// dipilih karena server pasti menolaknya.
 export default function BranchPickerModal({ open, onClose, kodeTersedia, cabangServer, aktif, onPilih }) {
   const grup = kelompokCabangChat(kodeTersedia, cabangServer);
   return (

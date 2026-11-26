@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
 
-/** Keystrokes stay local; completed answer cards do not subscribe to this state. */
 export default function ChatComposer({ branchCode, processing, loading, onSend }) {
   const [input,setInput]=useState('');
   const textarea=useRef(null);

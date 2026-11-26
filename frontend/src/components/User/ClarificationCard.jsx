@@ -7,11 +7,6 @@ const ICON_MAP = {
   Layers,
 };
 
-/**
- * Komponen dialog klarifikasi percakapan interaktif
- * (Multi-turn Conversational Clarification).
- * Mendukung balasan bebas via input chat maupun opsi chip cepat.
- */
 export default function ClarificationCard({ answer, onAsk }) {
   const options = answer?.options || [];
   const message = answer?.clarification_message || answer?.ringkasan || 'Silakan sebutkan parameter data yang ingin Anda periksa:';
@@ -33,12 +28,10 @@ export default function ClarificationCard({ answer, onAsk }) {
         )}
       </div>
 
-      {/* Pertanyaan Klarifikasi Alami (Sans-serif berorientasi keterbacaan tinggi) */}
       <p className="text-[14px] text-ink font-sans font-normal leading-relaxed">
         {message}
       </p>
 
-      {/* Panduan Balas di Chat & Quick Action Chips */}
       {options.length > 0 && (
         <div className="space-y-2.5 pt-3 border-t border-hairline">
           <div className="text-xs text-muted font-sans font-medium flex items-center justify-between">
@@ -47,7 +40,6 @@ export default function ClarificationCard({ answer, onAsk }) {
           <div className="flex flex-wrap gap-2 pt-0.5">
             {options.map((opt) => {
               const IconComp = ICON_MAP[opt.icon] || HelpCircle;
-              // LOW-6: buang embel-embel "tahun YYYY" apa pun (bukan hardcode 2025).
               const displayLabel = (opt.label || '').replace(/\s*tahun\s*\d{4}\b/gi, '').trim();
               const promptVal = opt.prompt ? opt.prompt.replace(/\s*tahun\s*\d{4}\b/gi, '').trim() : displayLabel;
               return (

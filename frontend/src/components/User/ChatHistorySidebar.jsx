@@ -33,7 +33,6 @@ function formatKelompokWaktu(dateStr) {
   return 'Lebih Lama';
 }
 
-/** Judul arsip harus layak dibaca: beri fallback dan rapikan huruf awal. */
 const judulTampil = (conv) => {
   const mentah = (conv?.title || '').replace(/\s+/g, ' ').trim().replace(/[?.!,;:]+$/, '');
   if (mentah.length < 4) return 'Percakapan baru';
@@ -57,14 +56,12 @@ export default function ChatHistorySidebar({
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
-  // Filter percakapan berdasarkan input pencarian
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
     const q = searchQuery.toLowerCase();
     return conversations.filter((c) => (c.title || '').toLowerCase().includes(q));
   }, [conversations, searchQuery]);
 
-  // Kelompokkan percakapan berdasarkan waktu
   const grouped = useMemo(() => {
     const groups = {
       'Hari Ini': [],

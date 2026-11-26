@@ -106,14 +106,10 @@ export default function KategoriTab() {
   const [tambahTerbuka, setTambahTerbuka] = useState(false);
   const [ubah, setUbah] = useState(null);
   const [pratinjau, setPratinjau] = useState(null);
-  // Pratinjau per cabang: cabang yang mencabut kategori punya angka berbeda.
   const [cabangPratinjau, setCabangPratinjau] = useState('');
   const [sumberAktivasi, setSumberAktivasi] = useState(null);
-  // Aktivasi fail-closed: dua langkah (pratinjau -> centang pernyataan).
   const [setujuAktivasi, setSetujuAktivasi] = useState(false);
   const [bukaSemuaPratinjau, setBukaSemuaPratinjau] = useState(false);
-  // Bagian status sumber dilipat secara bawaan supaya halaman tidak memanjang;
-  // isinya tetap satu klik.
   const [bukaSumber, setBukaSumber] = useState(false);
   const panelRef = useRef(null);
 
@@ -121,7 +117,6 @@ export default function KategoriTab() {
   const pohonTampil = useMemo(() => saringPohon(pohon, cariPohon), [pohon, cariPohon]);
   const sumberAktif = sumber.find((s) => String(s.id) === String(sumberId)) || null;
 
-  // Sumber/subtab/halaman disimpan di URL supaya refresh & back tidak kehilangan konteks.
   useEffect(() => {
     const next = new URLSearchParams();
     if (sumberId) next.set('sumber', sumberId);
@@ -163,8 +158,6 @@ export default function KategoriTab() {
     return () => { batal = true; };
   }, [muatKategori, muatSumber, versi]);
 
-  // Ganti filter -> kembali ke halaman pertama dan kosongkan pilihan. Dilakukan
-  // saat render (bukan di effect) supaya daftar hanya dimuat sekali per filter.
   const kunciFilter = JSON.stringify([
     sumberId, hanyaBelum, tipe, cariDebounce, subTab, kategoriFilter?.ids?.join(',') ?? '',
   ]);
@@ -176,8 +169,6 @@ export default function KategoriTab() {
     setUndoLepas(null);
   }
 
-  // Daftar objek dimuat per panel; kegagalan di sini TIDAK boleh menghapus
-  // pohon kategori & daftar sumber (dulu satu error -> seluruh tab blank).
   useEffect(() => {
     if (!sumberId) return undefined;
     let batal = false;
@@ -314,8 +305,6 @@ export default function KategoriTab() {
     }
   };
 
-  // "Pilih semua hasil filter" menelusuri seluruh halaman katalog (bukan
-  // hanya 100 baris yang terlihat), supaya tidak ada pemetaan yang terlewat.
   const pilihSemuaFilter = async () => {
     setMemilihSemua(true);
     try {
@@ -511,8 +500,6 @@ export default function KategoriTab() {
             <input value={cariPohon} onChange={(e) => setCariPohon(e.target.value)} placeholder="Cari nama atau kode kategori" aria-label="Cari kategori" className="w-full bg-transparent text-sm outline-none" />
             {cariPohon && <button type="button" onClick={() => setCariPohon('')} aria-label="Bersihkan pencarian" className="text-muted hover:text-ink"><X size={14} /></button>}
           </label>
-          {/* Wadah bergulir sendiri: pohon bisa ratusan baris dan melebar ke
-              kanan karena kedalaman; halaman tidak ikut memanjang. */}
           <div className="max-h-[min(52vh,560px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-white p-1">
             <ul className="w-max min-w-full space-y-0.5">
               {pohonTampil.length === 0 && <li className="whitespace-nowrap px-2 py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}

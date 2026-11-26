@@ -2,8 +2,6 @@ import { memo } from 'react';
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import PeriodSeriesChart from './PeriodSeriesChart';
 
-// Loaded only after a visible chart is requested. Formatting and the verified
-// chart configuration stay with the answer; this component changes no values.
 function AnalyticsChart({ config, type, columnMetadata, formatAxis, formatValue, formatHeader, colors, tooltip }) {
   if (config.periodSeries) return <PeriodSeriesChart key={JSON.stringify(config.series.map(series=>series.entityKey))} config={config} type={type} formatAxis={formatAxis} formatValue={formatValue}/>;
   const Chart = type === 'line' ? LineChart : BarChart;

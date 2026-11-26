@@ -23,7 +23,6 @@ import toast from 'react-hot-toast';
 import UsageSummary from './UsageSummary';
 import { precisionSensitive, formatExactNumber, formatNumericCell, compareExactNumbers } from '../../utils/exactNumbers';
 
-/** Durasi API dalam detik/menit agar mudah dibaca. */
 function formatDurasi(ms) {
   if (ms === null || ms === undefined) return null;
   return formatDurationMs(ms);
@@ -83,7 +82,6 @@ function formatHeaderKolom(colName) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// Kolom yang pasti kuantitas / hitungan unit — BUKAN uang
 const KUANTITAS_KEYWORDS = [
   'jumlah', 'qty', 'count', 'cnt', 'banyak', 'total_unit', 'unit_terjual',
   'frekuensi', 'freq', 'banyaknya', 'nomor', 'kode',
@@ -93,7 +91,6 @@ const KUANTITAS_KEYWORDS = [
   'orang', 'pelanggan', 'customer', 'antrean',
 ];
 
-/** Preserve validated narrative numbers; only expand explicit currency abbreviations. */
 function bersihkanRingkasan(teks) {
   if (!teks) return '';
   return teks
@@ -102,12 +99,6 @@ function bersihkanRingkasan(teks) {
     .replace(/Rp\s*([0-9]+(?:,[0-9]+)?)\s*T\b/g, 'Rp $1 Triliun');
 }
 
-/**
- * Format cerdas tanggal dan waktu Indonesia (tanpa pergeseran zona waktu):
- * 1. Hanya tanggal: jika nilai berupa tanggal murni atau waktu jam 00:00:00 (cth: "11 Nov 2025")
- * 2. Hanya waktu: jika nilai berupa waktu saja (cth: "14:30")
- * 3. Keduanya: jika terdapat tanggal dan waktu nyata bukan jam 00:00:00 (cth: "11 Nov 2025, 14:35")
- */
 function formatTanggalWaktu(nilai) {
   if (nilai === null || nilai === undefined) return null;
   if (typeof nilai !== 'string' && !(nilai instanceof Date)) return null;
