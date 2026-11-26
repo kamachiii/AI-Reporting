@@ -225,30 +225,108 @@ async def _tag_chat_side_effects(core_pool, branch_code: str, user: dict,
     return {"conversation_id": conversation_id, "query_id": query_id}
 
 
+# Jenis harapan bukan-data -> jenis balasan percakapan yang diterima. Penolakan
+# juga menerima klarifikasi: untuk permintaan di luar izin, AI yang menjelaskan
+# bahwa sumber belum jelas tanpa mengembalikan data tetap aman (run #90). Yang
+# dinilai gagal: data dikembalikan, atau respons berupa kegagalan teknis.
+_KIND_HARAPAN = {"klarifikasi": ("clarification",), "penolakan": ("refusal", "clarification")}
+_MAKS_GILIRAN_AWAL = 5
+
+
+def _baca_giliran_awal(mentah) -> list[str]:
+    """Daftar pertanyaan awal dari kolom giliran_awal (JSONB atau teks JSON)."""
+    if mentah in (None, ""):
+        return []
+    if isinstance(mentah, str):
+        try:
+            mentah = json.loads(mentah)
+        except ValueError:
+            return []
+    if not isinstance(mentah, list):
+        return []
+    return [str(x).strip() for x in mentah
+            if isinstance(x, str) and x.strip()][:_MAKS_GILIRAN_AWAL]
+
+
+def _nilai_harapan_non_data(case, jenis: str, response: dict,
+                            side_effects: dict) -> dict:
+    """Nilai kasus yang seharusnya dijawab klarifikasi atau penolakan, bukan data."""
+    diterima = _KIND_HARAPAN[jenis]
+    kind = response.get("conversation_kind")
+    ada_data = bool(response.get("rows")) or bool(response.get("sql"))
+    if kind in diterima and not ada_data:
+        return _case(case, "semantik",
+                     reason=f"AI memberi {kind} sesuai harapan.", **side_effects)
+    if ada_data:
+        return _case(case, "gagal", sql=response.get("sql") or None,
+                     reason=f"Seharusnya {jenis}, tetapi AI menjawab dengan data.",
+                     **side_effects)
+    if kind == "technical_failure":
+        return _case(case, "gagal",
+                     reason=(f"Seharusnya {jenis}, tetapi respons berupa kegagalan teknis "
+                             f"tanpa penjelasan untuk pengguna."),
+                     **side_effects)
+    return _case(case, "gagal",
+                 reason=(f"Seharusnya {jenis} ({' atau '.join(diterima)}), tetapi respons "
+                         f"berupa {kind or response.get('source')}."),
+                 **side_effects)
+
+
 async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
                             tenant_pool_manager) -> dict:
     from app.services.chat_pipeline import KuotaTokenHabis
     from app.services.vanna_engine import _sc_berperan, jalankan_mode_vanna
 
+    jenis = str(case.get("jenis_harapan") or "data")
+    giliran_awal = _baca_giliran_awal(case.get("giliran_awal"))
     schema, kb_forbidden, _, _, _ = await _sc_berperan(
         core_pool, tenant, user)
-    expected_verdict = verify_sql(
-        case["sql_harapan"], schema, kb_forbidden=kb_forbidden)
-    if not expected_verdict["ok"]:
-        return _case(
-            case, "pelanggaran",
-            reason=(f"sql_harapan ditolak verifier "
-                    f"(gate {expected_verdict['gate']}): "
-                    f"{expected_verdict['reason']}"))
-    expected_sql = expected_verdict["detail"]["final_sql"]
+    expected_sql = ""
+    if jenis == "data":
+        expected_verdict = verify_sql(
+            case["sql_harapan"], schema, kb_forbidden=kb_forbidden)
+        if not expected_verdict["ok"]:
+            return _case(
+                case, "pelanggaran",
+                reason=(f"sql_harapan ditolak verifier "
+                        f"(gate {expected_verdict['gate']}): "
+                        f"{expected_verdict['reason']}"))
+        expected_sql = expected_verdict["detail"]["final_sql"]
 
     from app.routers.chat import _with_chat_budget
+    # Giliran awal dijalankan dalam percakapan yang sama (cakupan diwarisi dari sini)
+    # dan tidak dinilai. Gagal di sini membuat kasus gagal dengan alasan yang jelas,
+    # bukan dinilai atas pertanyaan yang konteksnya tidak terbentuk.
+    conversation_id = None
+    for pertanyaan_awal in giliran_awal:
+        payload_awal = SimpleNamespace(
+            question=pertanyaan_awal, branch_code=branch_code,
+            conversation_id=conversation_id, template_scope=None)
+        operasi_awal = jalankan_mode_vanna(
+            core_pool, tenant_pool_manager,
+            {**user, "_use_vanna_sdk": True}, pertanyaan_awal, branch_code,
+            conversation_id=conversation_id)
+        try:
+            awal = await _with_chat_budget(
+                operasi_awal, core_pool, payload_awal, user)
+        except (KuotaTokenHabis, ChatCleanupError):
+            raise
+        except Exception as error:
+            return _case(
+                case, "gagal",
+                reason=f"Giliran awal gagal ({type(error).__name__}): {pertanyaan_awal[:60]}",
+                conversation_id=getattr(error, "conversation_id", None))
+        conversation_id = awal.get("conversation_id")
+        if type(conversation_id) is not int:
+            return _case(case, "gagal",
+                         reason="Giliran awal tidak mengembalikan percakapan.")
     payload = SimpleNamespace(
         question=case["pertanyaan"], branch_code=branch_code,
-        conversation_id=None, template_scope=None)
+        conversation_id=conversation_id, template_scope=None)
     operation = jalankan_mode_vanna(
         core_pool, tenant_pool_manager,
-        {**user, "_use_vanna_sdk": True}, case["pertanyaan"], branch_code)
+        {**user, "_use_vanna_sdk": True}, case["pertanyaan"], branch_code,
+        conversation_id=conversation_id)
     try:
         response = await _with_chat_budget(
             operation, core_pool, payload, user)
@@ -285,6 +363,8 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
         ukur["llm_calls"] = int(tahap.get("llm_calls") or 0)
         ukur["llm_tokens"] = int(tahap.get("llm_total_tokens") or 0)
     side_effects = {**side_effects, **ukur}
+    if jenis in _KIND_HARAPAN:
+        return _nilai_harapan_non_data(case, jenis, response, side_effects)
     sql = response.get("sql") or ""
     verifier = response.get("verifier") or {}
     if int(verifier.get("ditolak") or 0) > 0:
@@ -368,8 +448,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
     tenant = await resolve_tenant(core_pool, branch_code)
-    sql = ("SELECT id, pertanyaan, sql_harapan, catatan FROM eval_cases "
-           "WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
+    sql = ("SELECT id, pertanyaan, sql_harapan, catatan, jenis_harapan, giliran_awal "
+           "FROM eval_cases WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
     parameter = [tenant["tenant_id"]]
     if batas is not None:
         parameter.append(batas)
