@@ -1231,8 +1231,12 @@ def bangun_agent(
             presentation_results = [selected] if selected else []
             presentation_attempts = ([r for r in rekam if r.get('attempt_id')==selected.get('attempt_id')]
                                      if selected else [])
+            # Kalimat natural disusun dari nama kolom, nilai baris SQL, dan periode yang diminta
+            # (app/services/jawaban_natural.py), bukan lagi "Hasil agregat: x = n".
+            teks_periode = current_question or intent_question or ''
             jawaban_deterministik = jawaban_agregat_scalar(
-                presentation_results, presentation_attempts, ada_hasil_tool
+                presentation_results, presentation_attempts, ada_hasil_tool,
+                natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
             )
             explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
             if jawaban_deterministik is None and selected and not selected.get("n_baris"):
@@ -1247,11 +1251,13 @@ def bangun_agent(
                     jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
             if jawaban_deterministik is None:
                 jawaban_deterministik = jawaban_agregat_satu_baris(
-                    presentation_results, presentation_attempts, ada_hasil_tool
+                    presentation_results, presentation_attempts, ada_hasil_tool,
+                    natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
                 )
             if jawaban_deterministik is None and intent_question:
                 jawaban_deterministik = jawaban_rincian_bulanan(
-                    presentation_results, presentation_attempts, ada_hasil_tool, intent_question
+                    presentation_results, presentation_attempts, ada_hasil_tool, intent_question,
+                    natural=True, spesifikasi=penghubung.request_spec
                 )
             jawaban_fanout = None
             if jawaban_deterministik is None and skip_final_after_verified_sql:

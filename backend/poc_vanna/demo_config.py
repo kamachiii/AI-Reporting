@@ -35,8 +35,19 @@ def _format_angka_id(value) -> str | None:
     return result
 
 
+def _kolom_uang(sql: str, kolom: str) -> bool:
+    """Apakah kolom hasil bernilai uang, dari metadata sumber kolom pada SQL (bukan tebakan nama)."""
+    try:
+        from app.services.fanout_engine import _rank_money_column
+        from app.services.result_semantics import money_rank, result_column_metadata
+        return money_rank(kolom, result_column_metadata(sql, [kolom]), _rank_money_column) >= 0
+    except Exception:
+        return False
+
+
 def jawaban_agregat_scalar(
-    eksekusi: list[dict], rekam_verifier: list[dict], ada_hasil_tool: bool
+    eksekusi: list[dict], rekam_verifier: list[dict], ada_hasil_tool: bool,
+    *, natural: bool = False, pertanyaan: str = "", spesifikasi: dict | None = None,
 ) -> str | None:
     """Buat jawaban deterministik untuk SELECT agregat yang benar-benar skalar.
 
@@ -87,11 +98,16 @@ def jawaban_agregat_scalar(
     number = _format_angka_id(raw)
     if number is None:
         return None
+    if natural:
+        from app.services.jawaban_natural import kalimat_skalar, label_kolom, periode_kalimat
+        return kalimat_skalar(label_kolom(str(kolom[0])), number, _kolom_uang(sql, str(kolom[0])),
+                              periode_kalimat(pertanyaan, spesifikasi))
     return f"Hasil agregat: {label} = {number}."
 
 
 def jawaban_agregat_satu_baris(
-    eksekusi: list[dict], rekam_verifier: list[dict], ada_hasil_tool: bool
+    eksekusi: list[dict], rekam_verifier: list[dict], ada_hasil_tool: bool,
+    *, natural: bool = False, pertanyaan: str = "", spesifikasi: dict | None = None,
 ) -> str | None:
     """Lewati finalisasi LLM untuk beberapa metrik agregat SQL tervalidasi.
 
@@ -126,6 +142,7 @@ def jawaban_agregat_satu_baris(
     except Exception:
         return None
     parts = []
+    pasangan = []
     for column in columns:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", str(column)):
             return None
@@ -133,6 +150,11 @@ def jawaban_agregat_satu_baris(
         if number is None:
             return None
         parts.append(f"{column.replace('_', ' ').lower()} = {number}")
+        pasangan.append((str(column), number, _kolom_uang(hasil.get("sql") or "", str(column))))
+    if natural:
+        from app.services.jawaban_natural import kalimat_satu_baris, label_kolom, periode_kalimat
+        return kalimat_satu_baris([(label_kolom(nama), angka, uang) for nama, angka, uang in pasangan],
+                                  periode_kalimat(pertanyaan, spesifikasi))
     return "Hasil agregat: " + "; ".join(parts) + "."
 
 
@@ -174,7 +196,7 @@ def jawaban_fanout_terverifikasi(
 
 def jawaban_rincian_bulanan(
     eksekusi: list[dict], rekam_verifier: list[dict], ada_hasil_tool: bool,
-    pertanyaan: str,
+    pertanyaan: str, *, natural: bool = False, spesifikasi: dict | None = None,
 ) -> str | None:
     """Ringkas tren bulanan dari baris terverifikasi tanpa panggilan LLM akhir.
 
@@ -302,9 +324,20 @@ def jawaban_rincian_bulanan(
             return None
         if money:
             value_text = "Rp " + value_text
+        if natural:
+            from app.services.jawaban_natural import kalimat_puncak
+            return kalimat_puncak(label, value_text, month_text).rstrip(".")
         return f"{label} tertinggi: {value_text} pada {month_text}"
 
-    parts = [f"Rincian tersedia untuk {len(normalized_rows)} bulan."]
+    if natural:
+        from app.services.jawaban_natural import periode_kalimat
+        periode = periode_kalimat(pertanyaan, spesifikasi)
+        # Rincian per bulan cocok dengan periode tahun; "bulan Juni 2025" bukan rincian.
+        periode = periode if periode and periode.startswith("tahun") else None
+        parts = ["Rincian per bulan" + (f" {periode}" if periode else "")
+                 + f" ({len(normalized_rows)} bulan)."]
+    else:
+        parts = [f"Rincian tersedia untuk {len(normalized_rows)} bulan."]
     if money_columns:
         chosen = money_columns[0]
         label = ("nilai pembelian" if re.search(r"pembelian|pengadaan",pertanyaan,re.I)

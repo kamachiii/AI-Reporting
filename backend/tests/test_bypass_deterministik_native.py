@@ -81,7 +81,7 @@ def test_opsi_menyala_konteks_native_melewati_panggilan_kedua(monkeypatch):
     assert len(permintaan) == 1
     assert hasil['durasi_tahap']['llm_bypassed_calls'] == 1
     assert hasil['status'] == 'OK'
-    assert 'jumlah unit' in hasil['jawaban_teks'] and '350' in hasil['jawaban_teks']
+    assert hasil['jawaban_teks'] == 'Jumlah unit tahun 2025: 350.'
     # Data dan SQL tetap sama: yang berubah hanya sumber kalimat jawaban.
     assert hasil['sql_final_baris'] == [{'jumlah_unit': 350}]
 

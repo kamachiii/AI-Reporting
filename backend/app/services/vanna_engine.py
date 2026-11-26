@@ -6973,8 +6973,8 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
     if date_range_errors:
         return (detail + 'Rentang tanggalnya menggabungkan beberapa periode, jadi angkanya '
                 'belum bisa dipastikan. Tabelnya tetap bisa dibaca.')
-    return (detail + 'Angka ringkasannya belum bisa dipastikan, jadi belum kutaruh '
-            'kesimpulan di atas tabel. Tabelnya tetap bisa dibaca.')
+    return (detail + 'Ringkasan angkanya belum bisa dipastikan dengan data, jadi tidak '
+            'saya tampilkan. Semua nilainya ada di tabel.')
 
 
 def _pesan_dimensi_data_tidak_tersedia(dimensions: list[str]) -> str:

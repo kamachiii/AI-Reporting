@@ -9248,3 +9248,41 @@ kotak "Catatan"; "Pemakaian dan sumber data" pindah ke bawah jawaban. Diverifika
 Tes frontend 345 lulus, lint bersih. 15 file frontend pengguna yang belum di-commit tidak
 disentuh; UserWorkspace.jsx dan AssistantAnswerCard.jsx ada di kedua sisi sehingga penggabungan
 bisa konflik kecil.
+
+## 3ff. Templat kalimat jawaban deterministik (2026-11-26)
+
+Latar: pengukuran 3fe menunjukkan jawaban deterministik hemat panggilan AI tetapi kalimatnya
+kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat kalimat dulu.
+- app/services/jawaban_natural.py (modul murni): kalimat hanya dari nama kolom hasil, nilai pada
+  baris SQL, dan periode yang diminta. Periode dari teks pertanyaan (bulan+tahun atau tahun;
+  spesifikasi permintaan hanya menyimpan tahun) dan, untuk lanjutan tanpa periode, tahun tunggal
+  dari spesifikasi yang diwarisi. Lebih dari satu periode atau periode relatif ("bulan ini")
+  = periode dihilangkan, tidak ditebak. Mata uang hanya bila kolom bernilai uang menurut metadata
+  sumber kolom pada SQL (_kolom_uang), bukan tebakan nama. Tidak ada angka turunan; satu-satunya
+  pembulatan adalah tampilan pecahan lebih dari 2 digit ke 2 digit dengan kata "sekitar"
+  (rata-rata SQL berpecahan belasan digit; nilai persis tetap di tabel). Singkatan WO/SPK/PPN
+  kapital dan "rata rata" menjadi "rata-rata".
+- poc_vanna/demo_config.py: jawaban_agregat_scalar, jawaban_agregat_satu_baris, dan
+  jawaban_rincian_bulanan menerima natural (bawaan False, keluaran lama utuh dan tes lama
+  tetap hijau). 02d memakainya dengan natural=True. Berlaku pada semua jalur jawaban
+  deterministik (konteks non-native, dan konteks native bila VANNA_DETERMINISTIC_BYPASS_NATIVE
+  dinyalakan).
+- Teks cadangan penolakan ringkasan di vanna_engine diperhalus tanpa mengubah frasa yang dikunci
+  tes: "...belum bisa dipastikan dengan data, jadi tidak saya tampilkan. Semua nilainya ada di
+  tabel." (sebelumnya "...jadi belum kutaruh kesimpulan di atas tabel").
+- Bukti pada data nyata TST_01 (SQL acuan golden set dijalankan baca-saja dan hasilnya dimasukkan
+  ke pembuat kalimat, tanpa AI):
+  "Total omzet tahun 2025: Rp 69.825.000.000." | "Jumlah unit tahun 2025: 350." |
+  "Jumlah WO tahun 2025: 13.313." | "Jumlah pelanggan bulan Juni 2025: 862." |
+  "Total omzet bulan Desember 2024: Rp 31.920.000.000." |
+  "Rata-rata faktur tahun 2025: sekitar Rp 1.101.706,94." |
+  "Rincian per bulan tahun 2024 (12 bulan). Omzet tertinggi pada Desember: Rp 31.920.000.000.
+  Unit terjual tertinggi pada Desember: 160." Sebelumnya: "Hasil agregat: total omzet =
+  69.825.000.000." (tanpa Rp dan periode).
+- Tes: tests/test_jawaban_natural.py (26): periode, label, kalimat, kolom uang vs jumlah,
+  pembulatan, dan bentuk lama tetap bila natural mati. pytest tests/ -q 3134 passed, 11 skipped;
+  contract 522; route snapshot + inventaris 5.
+- Batas: belum diukur dengan AI nyata (kuota harian hampir habis). Opsi bypass tetap mati bawaan;
+  nyalakan dan ukur di golden set penuh setelah kuota reset. Kalimat memakai nama kolom pilihan
+  model (mis. "total servis" untuk "total nilai faktur servis"), jadi subjeknya tidak selalu
+  persis kata pengguna.
