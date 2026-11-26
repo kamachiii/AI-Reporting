@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, memo } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -22,6 +22,7 @@ import { api } from '../../services/api';
 import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
 import { jamPesan } from '../../utils/jamPesan';
+import { saranLanjutan } from '../../utils/saranLanjutan';
 import { historyFailureMessage } from '../../utils/historyFailure';
 import { historyScrollTarget } from '../../utils/historyScroll';
 import useResource from '../../hooks/useResource';
@@ -301,6 +302,16 @@ export default function UserWorkspace({ user, onLogout }) {
   const [loadingOlder,setLoadingOlder]=useState(false);
   const sendRef=useRef(null);
   const askFromMessage=useCallback(text=>sendRef.current?.(text),[]);
+  // Saran hanya di bawah jawaban data terakhir yang lengkap; hilang saat memproses.
+  const saranTerakhir = useMemo(() => {
+    if (isProcessing || !branchCode) return [];
+    const terakhir = messages[messages.length - 1];
+    const a = terakhir?.answer;
+    if (!terakhir || terakhir.role === 'user' || terakhir.status === 'error' || terakhir.status === 'processing') return [];
+    if (!a || a.source === 'clarification' || a.status === 'clarification_needed' || a.is_partial) return [];
+    const adaData = (a.rows?.length || 0) > 0 || (a.tabs || []).some((t) => (t.rows?.length || 0) > 0);
+    return adaData ? saranLanjutan(terakhir.question) : [];
+  }, [messages, isProcessing, branchCode]);
   const isAtBottomRef = useRef(true);
 
   const handleScroll = useCallback(() => {
@@ -625,7 +636,7 @@ export default function UserWorkspace({ user, onLogout }) {
 
           {/* Area percakapan */}
           <main ref={mainRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scroll-pt-20">
-            <div className="max-w-[680px] min-w-0 mx-auto px-4 sm:px-5 py-5 sm:py-7 space-y-5">
+            <div className="max-w-[768px] min-w-0 mx-auto px-4 sm:px-5 py-5 sm:py-7 space-y-5">
               {messages.length === 0 && (
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
@@ -698,6 +709,20 @@ export default function UserWorkspace({ user, onLogout }) {
                         onAsk={askFromMessage}
                 />
               ))}
+              {saranTerakhir.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1" aria-label="Pertanyaan lanjutan">
+                  {saranTerakhir.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => askFromMessage(s)}
+                      className="px-3 py-1.5 rounded-md border border-hairline bg-surface-card text-xs text-ink font-sans hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div ref={bottomRef} />
             </div>
@@ -705,7 +730,7 @@ export default function UserWorkspace({ user, onLogout }) {
 
           {/* Kolom input console */}
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
-            <div className="max-w-[680px] min-w-0 mx-auto px-4 sm:px-5 py-2 sm:py-3 space-y-2">
+            <div className="max-w-[768px] min-w-0 mx-auto px-4 sm:px-5 py-2 sm:py-3 space-y-2">
               <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
