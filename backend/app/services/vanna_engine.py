@@ -520,6 +520,19 @@ def _grain_diminta_pertanyaan(question: str) -> tuple[str, str | None] | None:
     return requested_annual_monthly_contract(question)
 
 
+def _izinkan_bulanan_implisit(request_spec: dict | None) -> bool:
+    """Apakah default "laporan satu tahun dirinci per bulan" boleh dipakai.
+
+    Pertanyaan lanjutan yang mewarisi konteks ("Bagaimana dengan tahun 2024?")
+    tidak memuat kata "berapa/jumlah", sehingga tebakan atas teks pendeknya
+    menganggapnya permintaan laporan dan memaksa rincian bulanan walau giliran
+    sebelumnya meminta satu total (eval lanjutan run #89). Pada lanjutan, grain
+    datang dari konteks warisan: dimensi bulan ikut diwarisi bila giliran sebelumnya
+    memang bulanan. Permintaan bulanan eksplisit ("per bulan") tidak terpengaruh.
+    """
+    return not bool(((request_spec or {}).get('reference') or {}).get('uses_history'))
+
+
 def _alasan_grain_tidak_cocok(question: str, sql: str) -> str | None:
     """Cegah query satu angka menggantikan rincian bulan yang diminta user."""
     return validate_vanna_result_shape(sql, question)
@@ -8123,6 +8136,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                json.dumps(response, ensure_ascii=False, default=str))
             return response
         else:
+            izinkan_bulanan_implisit = _izinkan_bulanan_implisit(request_spec)
+
             async def _panggil_satu():
                 queue_started = time.monotonic()
                 async with VANNA_SEMAPHORE:
@@ -8134,6 +8149,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         intent_question=intent_question,
                         kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
                         answer_checks_enabled=settings.vanna_answer_checks_enabled,
+                        allow_implicit_report_monthly=izinkan_bulanan_implisit,
                         previous_result=prior_result, current_question=question,
                         runtime_kb=runtime_kb,
                         request_spec=request_spec,
@@ -8143,7 +8159,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         # Tidak perlu round-trip provider untuk narasi angka yang sama.
                         skip_final_after_verified_sql=bool(
                             requested_comparison_years(intent_question)
-                            or requested_annual_monthly_contract(intent_question)),
+                            or requested_annual_monthly_contract(
+                                intent_question,
+                                allow_implicit_report_monthly=izinkan_bulanan_implisit)),
                     )
                     keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
                     return keluaran
