@@ -9201,3 +9201,50 @@ Keputusan pengguna: mulai eval multi-turn dan UI chat; UI dikerjakan di git work
    generik; UI tahap 1 lanjutan (pesan sebagai teks utama, tabel/grafik inline, label dan
    jam hanya saat hover, saran lanjutan), tahap 2 tampil bertahap, tahap 3 spesifikasi
    tampilan oleh AI.
+
+## 3fe. Panggilan AI kedua tidak pernah dilewati pada konteks native (2026-11-26)
+
+Pertanyaan: kenapa audit UI 15434 mencatat final_synthesis_bypassed = 0 padahal sistem punya
+mekanisme melewati panggilan AI kedua (narasi). Jawabannya:
+- 02d_generate_withkb_verifier.py (LlmTerukur.send_request) menghitung jawaban deterministik dari
+  baris SQL terverifikasi: skalar (jawaban_agregat_scalar), satu baris beberapa metrik
+  (jawaban_agregat_satu_baris), puncak laporan bulanan (jawaban_rincian_bulanan), dan penanda
+  netral fanout. Syarat pemakaiannya `... and not explaining and conversation_store is None`.
+- Syarat conversation_store is None masuk lewat commit c43a2cb (13 Okt, "satukan konteks
+  percakapan...") tanpa alasan tertulis di pesan commit maupun PROGRES, dan tidak dikunci tes.
+  Konteks native (VANNA_NATIVE_CONTEXT_ENABLED=true) selalu memakai conversation_store, jadi
+  sejak itu setiap jawaban memakai dua panggilan AI walau jawaban deterministik sudah ada.
+  Jalur fanout (skip_final_after_verified_sql=True) ikut terblokir. Pada jawaban daftar, narasi
+  AI malah diganti teks cadangan, sehingga panggilan keduanya sia-sia.
+- Perubahan: opsi VANNA_DETERMINISTIC_BYPASS_NATIVE (config.vanna_deterministic_bypass_native,
+  bawaan FALSE, jadi perilaku sekarang tidak berubah). true = konteks native ikut melewati
+  panggilan kedua. Dibaca dari settings tiap kali oleh _bypass_deterministik_native().
+  Tes: tests/test_bypass_deterministik_native.py (5): bawaan tetap 2 panggilan, opsi nyala 1
+  panggilan dengan jawaban dari baris terverifikasi, tanpa konteks native tidak berubah, hasil
+  non-agregat tetap memakai AI, bawaan konfigurasi false. pytest tests/ -q 3108 passed, 11
+  skipped; contract 522; route snapshot + inventaris 5.
+- Pengukuran nyata (run #92, 8 kasus pertama, Claude, opsi dinyalakan) lawan run #86:
+  - Ketepatan 8/8 (sama). Panggilan AI per pertanyaan 1,2 vs 2,1. Total waktu 80,9 vs 100,3
+    dtk (-19%), total biaya US$1,46 vs US$1,80 (-19%).
+  - Waktu per kasus sangat berfluktuasi: kasus satu-panggilan sederhana 3,6-5,3 dtk (vs 7-10),
+    tetapi dua kasus satu-panggilan justru 12,9 dan 16,9 dtk karena panggilan pertama lambat
+    (variasi provider dan tulis cache). Delapan kasus: bukan bukti percepatan yang stabil.
+  - Teks jawaban yang dilihat pengguna jauh lebih kering: "Hasil agregat: unit terjual = 350.",
+    "Hasil agregat: total omzet = 69.825.000.000." (tanpa Rp dan tanpa periode), "Rincian
+    tersedia untuk 12 bulan. unit terjual tertinggi: 160 pada Desember." Perbandingan tahun
+    cukup baik ("turun 7,8%"). Daftar 5 WO tetap memakai teks cadangan "Angka ringkasannya belum
+    bisa dipastikan...", sama dengan sebelum opsi (narasi AI ditolak validasi di konteks native).
+  - Kuota harian hanya tersisa sekitar US$0,6, sehingga 30 kasus penuh dan kasus lanjutan
+    belum diukur dengan opsi ini.
+- Keputusan produk (belum diambil, opsi tetap mati): kecepatan dan biaya vs kalimat jawaban.
+  Jalan tengah yang diusulkan: ganti kalimat deterministik dengan templat natural berbasis
+  spesifikasi permintaan terverifikasi (metrik, periode, mata uang), mis. "Total omzet
+  penjualan unit tahun 2025: Rp 69,83 miliar.", baru nyalakan opsi, lalu ukur di golden set.
+
+UI di worktree ui-chat-tahap1 (commit cf19e78, belum digabung ke master): label "Pertanyaan
+Anda" dan header "Intelijen Dealer AI - AI" beserta jam permanen dihapus (label tetap sr-only,
+jam muncul saat hover/fokus dan selalu tampil di layar sentuh); narasi jadi teks biasa tanpa
+kotak "Catatan"; "Pemakaian dan sumber data" pindah ke bawah jawaban. Diverifikasi di browser.
+Tes frontend 345 lulus, lint bersih. 15 file frontend pengguna yang belum di-commit tidak
+disentuh; UserWorkspace.jsx dan AssistantAnswerCard.jsx ada di kedua sisi sehingga penggabungan
+bisa konflik kecil.

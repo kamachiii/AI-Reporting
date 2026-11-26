@@ -1053,6 +1053,19 @@ import contextvars  # noqa: E402
 PROGRES_AGENT: contextvars.ContextVar = contextvars.ContextVar('progres_agent', default=None)
 
 
+def _bypass_deterministik_native() -> bool:
+    """Apakah konteks native boleh melewati panggilan AI kedua bila jawaban deterministik ada.
+
+    Dibaca dari settings tiap kali (bukan saat impor) supaya tes dan restart dengan .env baru
+    langsung berlaku. Gagal membaca = false (perilaku sebelumnya).
+    """
+    try:
+        from app.core.config import settings
+        return bool(settings.vanna_deterministic_bypass_native)
+    except Exception:
+        return False
+
+
 async def lapor_progres(pesan: str) -> None:
     """Kirim status tahap ke UI; gangguan pelaporan tidak boleh menggagalkan chat."""
     lapor = PROGRES_AGENT.get()
@@ -1246,7 +1259,8 @@ def bangun_agent(
                     presentation_results, presentation_attempts, ada_hasil_tool,
                 )
                 jawaban_deterministik = jawaban_fanout
-            if jawaban_deterministik is not None and not explaining and conversation_store is None:
+            if (jawaban_deterministik is not None and not explaining
+                    and (conversation_store is None or _bypass_deterministik_native())):
                 timing["llm_bypassed_calls"] += 1
                 timing["jawaban_deterministik"] = True
                 if skip_final_after_verified_sql and ada_hasil_tool:

@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     vanna_answer_checks_enabled: bool = True
     # Enable after applying migration 019. Uses core DB, never SQL Memory replay.
     vanna_native_context_enabled: bool = False
+    # Jawaban deterministik (skalar, satu baris, rincian bulanan, fanout) dihitung dari
+    # baris SQL terverifikasi. Tanpa konteks native ia melewati panggilan AI kedua
+    # (narasi). Pada konteks native ia selalu dilewati sejak commit c43a2cb (13 Okt),
+    # sehingga tiap jawaban memakai dua panggilan AI. false = perilaku itu (bawaan).
+    # true = konteks native ikut melewati panggilan kedua: lebih cepat dan tanpa token
+    # keluaran narasi, tetapi kalimat jawaban lebih singkat. Lihat PROGRES 3fe.
+    vanna_deterministic_bypass_native: bool = False
 
     # Tenant Pool Manager (LRU Cache Pool DB Tenant)
     tenant_max_pools: int = int(os.getenv("TENANT_MAX_POOLS", "8"))
