@@ -1231,16 +1231,12 @@ export default function AssistantAnswerCard({
 
         </div>
 
-        <UsageSummary usage={answer.usage} />
-        {/* Ringkasan Eksekutif Callout */}
+        {/* Narasi jawaban sebagai teks biasa, seperti balasan chat. Dulu dibungkus kotak
+            bergaris dengan label "Catatan" dan huruf tebal sehingga jawaban utama terasa
+            seperti catatan kaki laporan. */}
         {partialView.narrative && !incompleteAnswer && (
-          <div className="border-l-2 border-primary pl-3.5 py-2 bg-surface-card/60 rounded-r-md">
-            <div className="mb-1 text-[11px] font-medium text-muted">
-              Catatan
-            </div>
-            <div className="font-sans text-sm sm:text-[15px] leading-relaxed text-ink font-medium">
-              <MarkdownNarrativeContent content={bersihkanRingkasan(partialView.narrative)} />
-            </div>
+          <div className="font-sans text-[15px] leading-relaxed text-ink">
+            <MarkdownNarrativeContent content={bersihkanRingkasan(partialView.narrative)} />
           </div>
         )}
 
@@ -1713,8 +1709,9 @@ export default function AssistantAnswerCard({
         )}
 
 
-        {/* Meta info: baris + durasi + jam */}
+        {/* Meta info: durasi, lalu pemakaian dan sumber data (dulu di atas jawaban). */}
         {durasi && <p className="text-[11px] text-muted tabular-nums">{durasi}</p>}
+        <UsageSummary usage={answer.usage} />
 
 
       </div>

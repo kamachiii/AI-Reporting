@@ -21,6 +21,7 @@ import HistoryDrawer from './HistoryDrawer';
 import { api } from '../../services/api';
 import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
+import { jamPesan } from '../../utils/jamPesan';
 import { historyFailureMessage } from '../../utils/historyFailure';
 import { historyScrollTarget } from '../../utils/historyScroll';
 import useResource from '../../hooks/useResource';
@@ -135,18 +136,13 @@ const MessageBubble = memo(function MessageBubble({
         transition={{ duration: 0.2 }}
         className="flex justify-end py-1.5"
       >
-        <div className="max-w-[85%] sm:max-w-[75%] space-y-1">
-          <div className="flex items-center justify-end gap-2 text-[11px] text-muted-soft font-medium pr-1">
-            <span>Pertanyaan Anda</span>
-            {message.createdAt && (
-              <span className="font-mono text-[10px] text-muted-soft tabular-nums">
-                {new Date(message.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            )}
-          </div>
+        <div className="group max-w-[85%] sm:max-w-[75%] space-y-1">
+          {/* Label tetap ada untuk pembaca layar; tidak lagi ditulis di tiap pesan. */}
+          <span className="sr-only">Pertanyaan Anda</span>
           <div className="px-4 py-3 bg-surface-cream-strong text-ink rounded-lg text-sm leading-relaxed shadow-kartu border border-hairline font-sans">
             {message.text}
           </div>
+          <JamPesan createdAt={message.createdAt} className="text-right pr-1" />
         </div>
       </motion.div>
     );
@@ -157,24 +153,11 @@ const MessageBubble = memo(function MessageBubble({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className="py-2 w-full space-y-1.5"
+      className="group py-2 w-full space-y-1.5"
     >
-      <div className="flex items-center gap-2 text-[11px] text-muted-soft font-medium pl-0.5">
-        <div className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
-          <Bot size={13} />
-        </div>
-        <span className="font-medium text-ink">Intelijen Dealer AI</span>
-        <span className="text-muted-soft">•</span>
-        <span className="font-mono text-[10px] text-muted">
-          {message.answer?.metode?.startsWith('vanna_sdk') || message.mode === 'vanna'
-            ? 'AI' : 'Core Engine'}
-        </span>
-        {message.createdAt && (
-          <span className="font-mono text-[10px] text-muted-soft ml-auto tabular-nums">
-            {new Date(message.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-          </span>
-        )}
-      </div>
+      {/* Balasan asisten tanpa baris judul: tanpa ikon, nama, penanda "AI"/"Core Engine"
+          (mesin selalu Vanna), maupun jam permanen. Label tetap ada untuk pembaca layar. */}
+      <span className="sr-only">Jawaban asisten</span>
 
       {message.status === 'processing' ? (
         <div className="bg-canvas border border-hairline rounded-lg p-3 shadow-kartu max-w-sm">
@@ -233,9 +216,24 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       )}
       {(message.status === 'error' || message.answer?.source === 'clarification') && <UsageSummary usage={message.usage || message.answer?.usage} />}
+      <JamPesan createdAt={message.createdAt} />
     </motion.div>
   );
 });
+
+/** Jam pesan: tersembunyi, muncul saat kursor di atas pesan atau fokus papan ketik. */
+function JamPesan({ createdAt, className = '' }) {
+  const jam = jamPesan(createdAt);
+  if (!jam) return null;
+  return (
+    <time
+      dateTime={jam.iso}
+      className={`block font-mono text-[10px] tabular-nums text-muted-soft opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${className}`}
+    >
+      {jam.teks}
+    </time>
+  );
+}
 
 /**
  * Halaman chat untuk role `user` — tersambung ke Chat API nyata (F4):
