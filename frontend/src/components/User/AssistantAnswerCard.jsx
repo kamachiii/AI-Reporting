@@ -1323,7 +1323,7 @@ export default function AssistantAnswerCard({
         <KonteksPresentasi konteks={answer.konteks_presentasi} />
 
         {/* Switcher Tab & Toolbar Aksi: Kombinasi vs Grafik vs Tabel Data */}
-        {activeRows.length > 0 && (
+        {activeRows.length > 0 && grafikConfig.cocok && (
           <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               {grafikConfig.cocok && (
@@ -1393,38 +1393,6 @@ export default function AssistantAnswerCard({
                 </div>
               )}
 
-              {/* Tombol Unduh Excel Format Akuntansi (Fitur di-hold sementara sesuai arahan user) */}
-              {showExportExcel && (
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  disabled={isExporting}
-                  title="Unduh Spreadsheet Excel (.xlsx) Lengkap dengan Format Akuntansi & Grafik Asli"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-kartu hover:shadow-kartu cursor-pointer disabled:opacity-50"
-                >
-                  {isExporting ? (
-                    <Loader2 size={12} className="animate-spin text-primary" />
-                  ) : (
-                    <FileSpreadsheet size={13} className="text-primary" />
-                  )}
-                  <span>{isExporting ? 'Mengekspor...' : 'Unduh Excel'}</span>
-                </button>
-              )}
-
-              {/* Tombol Salin Tabel ke Clipboard */}
-              <button
-                type="button"
-                onClick={handleCopyTable}
-                title="Salin seluruh data tabel ke clipboard (format TSV/Excel)"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-canvas hover:bg-surface-soft text-ink border border-hairline transition-colors shadow-kartu hover:shadow-kartu cursor-pointer"
-              >
-                {isCopied ? (
-                  <Check size={13} className="text-emerald-700" />
-                ) : (
-                  <Copy size={13} className="text-muted" />
-                )}
-                <span>{isCopied ? 'Tersalin!' : 'Salin Tabel'}</span>
-              </button>
             </div>
           </div>
         )}
@@ -1505,7 +1473,7 @@ export default function AssistantAnswerCard({
                           : ' (data dipangkas demi performa respon).'}
                       </p>
                       <p className="text-muted text-[11px] leading-relaxed">
-                        Ekspor <span className="font-medium text-ink">Unduh Excel</span> di atas mengikuti batas aman 500 baris per kueri. Untuk rentang data lebih besar, persempit periode atau tambahkan filter agar hasilnya terbagi ke beberapa ekspor.
+                        Ekspor <span className="font-medium text-ink">Unduh Excel</span> di bawah mengikuti batas aman 500 baris per kueri. Untuk rentang data lebih besar, persempit periode atau tambahkan filter agar hasilnya terbagi ke beberapa ekspor.
                       </p>
                     </div>
                   </div>
@@ -1685,6 +1653,39 @@ export default function AssistantAnswerCard({
                 )}
               </div>
             )}
+          <div className="flex items-center justify-end gap-1 -mt-1">
+        {/* Tombol Unduh Excel Format Akuntansi (Fitur di-hold sementara sesuai arahan user) */}
+              {showExportExcel && (
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  disabled={isExporting}
+                  title="Unduh Spreadsheet Excel (.xlsx) Lengkap dengan Format Akuntansi & Grafik Asli"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isExporting ? (
+                    <Loader2 size={12} className="animate-spin text-primary" />
+                  ) : (
+                    <FileSpreadsheet size={13} className="text-primary" />
+                  )}
+                  <span>{isExporting ? 'Mengekspor...' : 'Unduh Excel'}</span>
+                </button>
+              )}
+              {/* Tombol Salin Tabel ke Clipboard */}
+              <button
+                type="button"
+                onClick={handleCopyTable}
+                title="Salin seluruh data tabel ke clipboard (format TSV/Excel)"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
+              >
+                {isCopied ? (
+                  <Check size={13} className="text-emerald-700" />
+                ) : (
+                  <Copy size={13} className="text-muted" />
+                )}
+                <span>{isCopied ? 'Tersalin!' : 'Salin Tabel'}</span>
+              </button>
+          </div>
           </div>
         )}
       </div>
