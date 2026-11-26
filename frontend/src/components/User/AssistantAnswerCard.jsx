@@ -872,7 +872,10 @@ export default function AssistantAnswerCard({
   const [sortCol, setSortCol] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
   const [tablePage, setTablePage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  // 25 baris per halaman: tabel hasil yang umum (daftar bulan, peringkat, ringkasan)
+  // tampil utuh tanpa paginasi, seperti jawaban chatbot. Hasil lebih besar tetap
+  // terbagi halaman dan dapat disaring.
+  const [pageSize, setPageSize] = useState(25);
   const [isCopied, setIsCopied] = useState(false);
   const [showExportExcel] = useState(true);
   const [showAuditSql, setShowAuditSql] = useState(false);
@@ -1521,8 +1524,9 @@ export default function AssistantAnswerCard({
                   </div>
                 )}
 
-                {/* Filter pencarian cepat & pemilih limit per halaman jika data > 5 baris */}
-                {activeRows.length > 5 && (
+                {/* Filter pencarian cepat & pemilih limit per halaman hanya bila tabel
+                    tidak muat dalam satu halaman bawaan (> 25 baris). */}
+                {activeRows.length > 25 && (
               <div className="flex items-center justify-between gap-2 pb-0.5 text-xs flex-wrap">
                 <div className="relative flex-1 min-w-[180px] max-w-xs">
                   <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
