@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildQuotaPayload, createQuotaDraft } from '../src/utils/aiQuotaForm.js';
+import { amountForInput, buildQuotaPayload, createQuotaDraft } from '../src/utils/aiQuotaForm.js';
 import { formatQuotaUSD } from '../src/utils/aiQuotaFormat.js';
 
 test('formats usage costs without rounding small or high-precision values', () => {
@@ -30,6 +30,36 @@ test('draft defaults to an active daily WIB configuration when fields are absent
   assert.equal(draft.timezone, 'Asia/Jakarta');
   assert.equal(draft.graceDays, '0');
   assert.equal(draft.suspended, false);
+});
+
+test('USD caps from the API show without meaningless trailing zeros', () => {
+  const draft = createQuotaDraft({
+    daily_cost_quota_usd: '10.00000000',
+    monthly_cost_quota_usd: '2.50000000',
+  });
+  assert.equal(draft.cycleCostQuota, '10');
+  assert.equal(draft.monthlyCostQuota, '2.5');
+});
+
+test('amountForInput keeps every significant digit and never rounds', () => {
+  assert.equal(amountForInput('2.50000001'), '2.50000001');
+  assert.equal(amountForInput('0.00000001'), '0.00000001');
+  assert.equal(amountForInput('123456789012.12345678'), '123456789012.12345678');
+  assert.equal(amountForInput('100.00000000'), '100');
+  assert.equal(amountForInput('0.10000000'), '0.1');
+  assert.equal(amountForInput('12'), '12');
+  assert.equal(amountForInput(10), '10');
+  assert.equal(amountForInput(null), '');
+  assert.equal(amountForInput(undefined), '');
+  assert.equal(amountForInput(''), '');
+  assert.equal(amountForInput('0E-8'), '0E-8');
+});
+
+test('a draft built from the API value saves back as the same amount', () => {
+  const draft = createQuotaDraft({ daily_cost_quota_usd: '10.00000000', monthly_cost_quota_usd: null });
+  const payload = buildQuotaPayload({ ...validDraft, cycleCostQuota: draft.cycleCostQuota, monthlyCostQuota: draft.monthlyCostQuota });
+  assert.equal(payload.daily_cost_quota_usd, '10');
+  assert.equal(payload.monthly_cost_quota_usd, null);
 });
 
 test('accepts token quotas through the PostgreSQL INTEGER maximum', () => {

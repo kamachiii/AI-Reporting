@@ -40,11 +40,23 @@ function nullableLocalDateTime(value, label) {
   return date.toISOString();
 }
 
+// API mengirim nominal dengan 8 angka desimal ("10.00000000"). Isian formulir hanya
+// menampilkan angka bermakna ("10", "2.5"). Nilainya tidak diubah: tetap string
+// desimal persis tanpa konversi ke Number, jadi presisi 8 angka tidak hilang.
+export function amountForInput(value) {
+  if (value == null || value === '') return '';
+  const text = String(value).trim();
+  const match = /^(-?\d+)\.(\d+)$/.exec(text);
+  if (!match) return text;
+  const fraction = match[2].replace(/0+$/, '');
+  return fraction ? `${match[1]}.${fraction}` : match[1];
+}
+
 export function createQuotaDraft(tenant = {}) {
   return {
     dailyTokenQuota: tenant.daily_token_quota == null ? '' : String(tenant.daily_token_quota),
-    cycleCostQuota: tenant.daily_cost_quota_usd == null ? '' : String(tenant.daily_cost_quota_usd),
-    monthlyCostQuota: tenant.monthly_cost_quota_usd == null ? '' : String(tenant.monthly_cost_quota_usd),
+    cycleCostQuota: amountForInput(tenant.daily_cost_quota_usd),
+    monthlyCostQuota: amountForInput(tenant.monthly_cost_quota_usd),
     period: tenant.quota_period || 'daily',
     resetTime: tenant.quota_reset_time || '00:00',
     timezone: tenant.quota_timezone || 'Asia/Jakarta',
