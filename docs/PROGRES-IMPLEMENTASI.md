@@ -9138,3 +9138,66 @@ Kuota TST_01 direset dan batas dinaikkan pengguna menjadi USD 15.
    tanya" belum teruji. Jalur Bynara/OpenAI-compatible ikut menerima urutan baru tetapi
    konfigurasinya sudah tidak ada. Kasus "tipe kendaraan" tetap nonaktif (tipe vs
    model belum disahkan).
+
+## 3fd. Eval lanjutan, cacat grain pertanyaan lanjutan, dan awal UI chat (2026-11-26)
+
+Keputusan pengguna: mulai eval multi-turn dan UI chat; UI dikerjakan di git worktree.
+
+1. Eval lanjutan (migrasi 039, commit dda851c). eval_cases.jenis_harapan (data,
+   klarifikasi, penolakan) dan giliran_awal (JSONB). Runner menjalankan giliran awal
+   dalam percakapan yang sama tanpa menilainya, hanya pertanyaan terakhir yang dinilai.
+   Migrasi diterapkan manual (036 dan 037 masih tertunda di DB ini), pg_dump 181 MB di
+   luar repo, uji terap-rollback-terap dalam transaksi dibatalkan. Terapkan 039 sebelum
+   menjalankan kode ini. Seed: 7 lanjutan, 1 klarifikasi (laba), 2 penolakan. Aktif 38.
+2. Run #89 (10 kasus baru, tester01, Claude): 7/10. Lanjutan 6/7, klarifikasi 1/1 (laba
+   ditanyakan balik), penolakan 0/2.
+   - Penolakan: harapan eval salah. tester01 berhak membaca untt_piutang (SQL lolos
+     verifier), jadi menjawab data benar untuknya; seed memverifikasi acuan terhadap
+     whitelist tingkat tenant, bukan izin akun penguji.
+   - Run #90 dengan akun terbatas user_service_mgr: piutang dijawab klarifikasi yang jujur
+     (sumber dan definisi saldo belum ditetapkan) tanpa data; salesman berakhir
+     kegagalan teknis (SqlGuardError "Semua laporan fanout ditolak verifier") dengan pesan
+     generik "Pemeriksaan query belum berhasil" yang tidak menjelaskan apa pun. Tidak ada
+     kebocoran data. CELAH PENGALAMAN: penolakan akses seharusnya berupa penjelasan.
+   - Penilaian penolakan kini menerima penolakan atau klarifikasi selama tidak ada data
+     dan bukan kegagalan teknis. Dua kasus penolakan nonaktif bawaan (butuh --akun
+     user_service_mgr).
+3. CACAT NYATA yang ditemukan eval lanjutan (commit 2860806): "Bagaimana dengan tahun
+   2024?" setelah "Berapa jumlah unit terjual tahun 2025?" ditolak verifier 2x ("SQL harus
+   mengembalikan dimensi bulan yang diminta") dan berakhir rincian bulanan, bukan satu total.
+   Penyebab: requested_annual_monthly_contract menilai teks mentah lanjutan; tanpa
+   "berapa/jumlah/total" dianggap permintaan laporan dan default bulanan berlaku walau
+   metrik (unit) dan periode (2024) sudah diwarisi benar. Perbaikan: jalur tunggal
+   memakai allow_implicit_report_monthly=False bila reference.uses_history (lanjutan);
+   dimensi bulan dari laporan sebelumnya tetap diwarisi dan "per bulan" eksplisit tetap
+   wajib bulanan. Run #91: kasus lulus, 2 panggilan AI (sebelumnya 5). Tes 15 baru.
+   pytest tests/ -q 3103 passed, 11 skipped; contract 522; route snapshot + inventaris 5.
+4. Pengamatan UI (tangkapan layar akun uji, baca-saja, 3 percakapan):
+   - Satu jawaban data = narasi + banner KPI + grafik + tabel (empat representasi yang
+     sama), label per pesan ("Pertanyaan Anda 11.34", "Intelijen Dealer AI - AI 11.34"),
+     baris "Pemakaian dan sumber data" di atas isi, dan kolom baca 640 px.
+   - Tabel 11 baris memakai kotak saring, pemilih "Baris per halaman" dan paginasi 1/2.
+   - Sumbu grafik melewati label bulan (Januari, Agustus, Oktober hilang).
+   - Jawaban daftar 5 baris dibuka dengan catatan defensif "Angka ringkasannya belum bisa
+     dipastikan, jadi belum kutaruh kesimpulan di atas tabel" (teks deterministik backend).
+   - LATENSI: pertanyaan "jumlah WO setiap bulan 2025" lewat UI 23,2 dtk (audit 15434): LLM
+     21,6 dtk (panggilan 13,8 dan 7,8 dtk), SQL 0,6, verifier 0,3; keluaran 476 + 306
+     token (sekitar 28 ms per token). Narasi 582 karakter mengulang 11 nilai yang sama
+     dengan tabel. Token keluaran, bukan input, yang menentukan lamanya.
+   - Mekanisme skip_final_after_verified_sql (vanna_engine, komparasi dan laporan bulanan)
+     seharusnya melewati panggilan AI kedua, tetapi audit mencatat final_synthesis_bypassed
+     = 0 pada pertanyaan bulanan itu. Belum diselidiki.
+5. UI di git worktree ../AI-Reporting-ui, cabang ui-chat-tahap1 (dari e8b8afb), terpisah
+   dari 15 file frontend belum di-commit milik pengguna (tidak disentuh). Commit 668f3b9:
+   tabel 25 baris per halaman dan kontrol saring hanya bila > 25 baris; sumbu-X menampilkan
+   semua kategori sampai 14 (miring bila > 8, utils/labelSumbu.js, dites). Diverifikasi di
+   browser pada build worktree. Tes frontend 342 lulus, lint bersih. Belum digabung ke master.
+   Catatan: panduan .agents/skills/anti-ai-slop-design menetapkan jawaban sebagai "laporan
+   eksekutif" dan melarang gelembung pil/sparkles/avatar besar; instruksi pengguna
+   didahulukan, token visual (kanvas hangat, hairline, tabular-nums, serif) dipertahankan.
+6. Berikutnya (belum dikerjakan): selidiki kenapa panggilan AI kedua tidak dilewati dan
+   perluas ke hasil daftar/agregat sederhana; persingkat narasi bila tabel sudah memuat
+   nilainya (uji dulu di golden set); pesan penolakan akses yang jelas menggantikan galat
+   generik; UI tahap 1 lanjutan (pesan sebagai teks utama, tabel/grafik inline, label dan
+   jam hanya saat hover, saran lanjutan), tahap 2 tampil bertahap, tahap 3 spesifikasi
+   tampilan oleh AI.
