@@ -7384,6 +7384,33 @@ def _penolakan_hanya_scope_role(hasil: dict | None) -> bool:
         hasil.get("jumlah_sql_dicek_verifier") or len(rejected)) == len(rejected)
 
 
+def _identitas_tabel_di_luar_skema(hasil_tab: list[dict]) -> dict | None:
+    """Identitas kegagalan bila SEMUA bagian hanya ditolak karena tabel di luar skema efektif.
+
+    Syarat ketat: tiap bagian punya penolakan, tidak ada SQL yang dieksekusi, dan setiap
+    penolakan adalah gerbang whitelist dengan kode access_denied (tabel tidak ada di skema
+    efektif akun atau dilarang). Selain itu tetap dilaporkan sebagai kegagalan pemeriksaan
+    biasa. Pesan tidak menuduh izin: tabel itu bisa tidak diizinkan atau memang tidak ada.
+    """
+    if not hasil_tab:
+        return None
+    for hasil in hasil_tab:
+        if not isinstance(hasil, dict) or int(hasil.get("jumlah_sql_dieksekusi") or 0) > 0:
+            return None
+        # Gerbang "arguments" = argumen tool tidak valid (belum ada verdict SQL): bukan alasan
+        # penolakan data, jadi tidak membatalkan kesimpulan dari penolakan whitelist lainnya.
+        ditolak = [r for r in hasil.get("sql_ditolak") or []
+                   if not r.get("meta") and r.get("gate") != "arguments"]
+        if not ditolak or not all(
+                r.get("gate") == "whitelist"
+                and (r.get("failure") or {}).get("code") == "access_denied"
+                for r in ditolak):
+            return None
+    from app.services.query_failure import failure as make_failure
+    return make_failure("access_denied", "application_check", "sql_guard",
+                        sql_executed=False, cause="table_outside_schema")
+
+
 def _punya_penolakan_scope_role(hasil: dict | None) -> bool:
     return bool(isinstance(hasil, dict) and any(
         item.get("role_scope_rejection") is True
@@ -8014,6 +8041,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     identity=make_failure('generation_failure','tool_arguments','tool_protocol',sql_executed=False,
                         cause='invalid_tool_arguments',parts=[{'id':t['id'],'title':t['title'],'failure':t['failure']} for t in fanout_tabs])
                     error=VannaOutputError(identity['safe_reason']);error.failure_info=identity
+                    raise error
+                identitas_skema = _identitas_tabel_di_luar_skema(
+                    [t["_hasil_agent"] for t in fanout_tabs])
+                if identitas_skema:
+                    error = SqlGuardError(identitas_skema["safe_reason"])
+                    error.failure_info = identitas_skema
                     raise error
                 raise SqlGuardError("Semua laporan fanout ditolak verifier atau tidak menghasilkan data.")
             tab_default = tabs_with_data[0]

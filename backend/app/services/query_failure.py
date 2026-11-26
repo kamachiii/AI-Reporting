@@ -66,6 +66,10 @@ CAUSE_MESSAGES = {
         'Hasil yang tervalidasi sudah ditampilkan, tetapi AI berhenti sebelum '
         'menyelesaikan seluruh pemeriksaan. Jawaban ini belum lengkap; '
         'sempitkan pertanyaannya atau minta rincian satu bagian saja.',
+    ('access_denied', 'table_outside_schema'):
+        'Data yang diminta berada di luar skema yang tersedia untuk akun ini: tabelnya tidak '
+        'diizinkan atau tidak ada pada skema efektif. Tidak ada angka yang ditampilkan. '
+        'Hubungi admin bila data ini seharusnya dapat diakses.',
     ('sql_invalid', 'invalid_value_conversion'):
         'Query gagal karena nilai pada data tidak dapat dikonversi ke tipe yang diminta. '
         'Periksa konversi tipe pada query; hasil kegagalan ini bukan bukti data kosong atau nilai nol.',

@@ -9286,3 +9286,27 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   nyalakan dan ukur di golden set penuh setelah kuota reset. Kalimat memakai nama kolom pilihan
   model (mis. "total servis" untuk "total nilai faktur servis"), jadi subjeknya tidak selalu
   persis kata pengguna.
+
+## 3fg. Pesan jelas untuk tabel di luar skema; UI chat tahap lanjutan (2026-11-26)
+
+- Akar masalah (audit 15441, run eval #90 akun terbatas): pertanyaan "Siapa 5 salesman..." membuat
+  tiap bagian fanout ditolak gerbang whitelist (tabel tidak ada di skema efektif akun) plus galat
+  argumen tool. Pengguna hanya melihat "Pemeriksaan query belum berhasil. Alasan rinci belum
+  tersedia" karena raise terakhir `SqlGuardError("Semua laporan fanout ditolak...")` tidak membawa
+  identitas, padahal setiap penolakan sudah berkode access_denied.
+- Perbaikan: `_identitas_tabel_di_luar_skema` (vanna_engine) menghasilkan identitas
+  access_denied + cause table_outside_schema hanya bila SEMUA bagian: tanpa SQL dieksekusi,
+  punya penolakan, dan setiap penolakan (selain meta dan gerbang "arguments") adalah whitelist
+  berkode access_denied. Pesan baru (query_failure.CAUSE_MESSAGES) tidak menuduh izin: tabel itu
+  bisa tidak diizinkan atau memang tidak ada; tidak ada angka ditampilkan. Kasus lain tetap
+  memakai galat lama. Kode access_denied tanpa cause tidak berubah.
+- Tes: tests/test_penolakan_skema.py (10). pytest tests/ -q 3144 passed, 11 skipped.
+- Batas: belum dijalankan ulang dengan AI nyata untuk akun terbatas (kuota); bukti memakai bentuk
+  data audit 15441. Jalur satu-domain (bukan fanout) tidak diubah.
+- UI chat (cabang ui-chat-tahap1, sudah digabung ke master): saran pertanyaan lanjutan tanpa
+  token ("Bandingkan dengan tahun {Y-1}", "Rinci per bulan"; hanya bila pertanyaan menyebut satu
+  tahun dan jawaban berisi data), kolom pesan 768 px, Unduh Excel/Salin Tabel pindah ke bawah
+  tabel, bilah Kombinasi/Grafik/Tabel hanya bila ada grafik. Diverifikasi di browser nyata dengan
+  user_service_mgr pada riwayat yang ada: tombol di bawah tabel, salin menghasilkan TSV, unduh
+  .xlsx, klik saran mengirim teks yang benar ke /chat/query (request dicegat, tanpa panggilan AI).
+  Spec e2e lama qa_boss_multiturn memakai asersi mesin Tier lama dan gagal bukan karena UI.
