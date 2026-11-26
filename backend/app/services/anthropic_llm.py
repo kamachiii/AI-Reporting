@@ -14,6 +14,7 @@ Satu tempat untuk tiga kebutuhan yang sebelumnya hilang:
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 ANTHROPIC_DEFAULT_ROOT = "https://api.anthropic.com"
@@ -162,41 +163,45 @@ def buat_layanan_anthropic_vanna(*, model: str, api_key: str, base_url: str | No
             # default-nya. Thinking tidak diatur: tiap model memakai default.
             payload.pop("temperature", None)
             # Prompt caching. Urutan render API: tools -> system -> messages.
-            # Titik 1: tool terakhir (definisi tool sama antar-pertanyaan).
-            # Titik 2: bagian STABIL system prompt (sebelum penanda konteks
-            #   dinamis), sehingga pertanyaan berikutnya ikut memakai cache.
-            # Titik 3: bagian per-pertanyaan system. Cache hanya terbaca pada batas
-            #   blok ber-cache_control, jadi bagian KB yang sama antar-pertanyaan
-            #   (inti, di depan) dan bagian khas pertanyaan (setelah PENANDA_KB_KHAS)
-            #   dijadikan dua blok dan masing-masing diberi titik. Tanpa penanda itu,
-            #   seluruh bagian per-pertanyaan menjadi satu blok. Isinya sama pada
-            #   semua panggilan dalam satu pertanyaan, jadi panggilan kedua membacanya
-            #   dari cache (PROGRES 3ew/3ex: tanpa titik ini ~40 ribu token dibayar
-            #   penuh di kedua panggilan).
-            # Titik cadangan: cache otomatis di ujung percakapan, hanya bila total
-            #   titik eksplisit masih di bawah batas API (maksimal 4 per permintaan).
-            if payload.get("tools"):
-                payload["tools"][-1] = {**payload["tools"][-1], "cache_control": {"type": "ephemeral"}}
+            # Cache hanya terbaca pada batas blok ber-cache_control, dan batas API
+            # adalah 4 titik per permintaan. Pembagian:
+            #   - system dipecah menjadi blok: stabil, lalu bagian per-pertanyaan
+            #     yang dipotong di PENANDA_KB_DOMAIN dan PENANDA_KB_KHAS menjadi
+            #     [KB dasar][tambahan domain][khas pertanyaan + sisa]. Tiap blok diberi
+            #     titik. Isi tiap blok sama pada semua panggilan dalam satu pertanyaan,
+            #     jadi panggilan kedua membacanya dari cache (PROGRES 3ew/3ex). KB dasar
+            #     sama lintas domain, tambahan domain sama antar-pertanyaan sedomain.
+            #   - tanpa penanda, seluruh bagian per-pertanyaan satu blok.
+            #   - tool terakhir diberi titik hanya bila masih ada jatah: titik pada blok
+            #     system pertama sudah mencakup tool (urutan render tools -> system).
+            #   - cache otomatis di ujung percakapan hanya bila masih ada jatah.
+            ephemeral = {"type": "ephemeral"}
             if payload.get("system"):
-                from app.services.conversation_intent import PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS
+                from app.services.conversation_intent import (
+                    PENANDA_KB_DOMAIN, PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS)
                 stabil, penanda, dinamis = payload["system"].partition(PENANDA_KONTEKS_DINAMIS)
-                ephemeral = {"type": "ephemeral"}
                 blok = [{"type": "text", "text": stabil, "cache_control": ephemeral}]
                 if penanda and dinamis.strip():
-                    inti, pemisah, khusus = dinamis.partition(PENANDA_KB_KHAS)
-                    if pemisah and inti.strip() and khusus.strip():
-                        blok.append({"type": "text", "text": penanda.lstrip("\n") + inti,
-                                     "cache_control": ephemeral})
-                        blok.append({"type": "text", "text": pemisah.lstrip("\n") + khusus,
-                                     "cache_control": ephemeral})
+                    potongan = re.split(
+                        "(" + "|".join(re.escape(m) for m in (PENANDA_KB_DOMAIN, PENANDA_KB_KHAS)) + ")",
+                        dinamis)
+                    bagian = [(penanda, potongan[0])] + [
+                        (potongan[i], potongan[i + 1]) for i in range(1, len(potongan) - 1, 2)]
+                    if len(bagian) > 1 and all(teks.strip() for _m, teks in bagian):
+                        blok.extend({"type": "text", "text": m.lstrip("\n") + teks,
+                                     "cache_control": ephemeral} for m, teks in bagian)
                     else:
                         blok.append({"type": "text", "text": penanda.lstrip("\n") + dinamis,
                                      "cache_control": ephemeral})
                 payload["system"] = blok
-            titik_eksplisit = (1 if payload.get("tools") else 0) + sum(
-                "cache_control" in b for b in (payload.get("system") or []) if isinstance(b, dict))
+            titik_system = sum("cache_control" in b for b in (payload.get("system") or [])
+                               if isinstance(b, dict))
+            if payload.get("tools") and titik_system < 4:
+                payload["tools"][-1] = {**payload["tools"][-1], "cache_control": ephemeral}
+            titik_eksplisit = titik_system + (
+                1 if payload.get("tools") and "cache_control" in payload["tools"][-1] else 0)
             if titik_eksplisit < 4:
-                payload["cache_control"] = {"type": "ephemeral"}
+                payload["cache_control"] = ephemeral
             if payload.get("tools"):
                 # Sama dengan jalur OpenAI ('required'): sebelum ada hasil data
                 # terverifikasi, jawaban wajib lewat tool.

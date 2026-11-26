@@ -7,8 +7,8 @@ isi tiap item, dan hasil pemilihan tidak berubah.
 """
 import asyncio
 
-from app.services.conversation_intent import PENANDA_KB_KHAS
-from app.services.vanna_context import retrieve_runtime_items
+from app.services.conversation_intent import PENANDA_KB_DOMAIN, PENANDA_KB_KHAS
+from app.services.vanna_context import item_dasar_ids, retrieve_runtime_items
 from poc_vanna.kb_context import _baris_item, susun_teks_kb, susun_teks_kb_stabil
 from poc_vanna.kb_injector_tool import KBInjectorEnhancer
 
@@ -128,3 +128,74 @@ def test_enhancer_tanpa_runtime_items_tetap_memakai_penyusun_lama():
     enhancer = KBInjectorEnhancer(runtime_items=None, catatan=[])
     hasil = asyncio.run(enhancer.enhance_system_prompt("SYS", PERTANYAAN, None))
     assert PENANDA_KB_KHAS.strip() not in hasil
+
+
+# --- himpunan dasar: dibagi lintas domain ------------------------------------
+
+PERTANYAAN_SERVIS = "Berapa total nilai faktur servis tahun 2025?"
+
+
+def _sumber_dua_domain():
+    sumber = _sumber()
+    sumber.append(_item("s5", "skema", "srvt_faktur", "tanggal: date", ["srvt_faktur"]))
+    sumber.append(_item("g4", "glosarium", "faktur servis", "definisi faktur servis", ["srvt_faktur"]))
+    return sumber
+
+
+def test_himpunan_dasar_tidak_bergantung_pada_pertanyaan():
+    sumber = _sumber_dua_domain()
+    pertama = item_dasar_ids(sumber)
+    assert pertama == item_dasar_ids(sumber)
+    assert "r1" in pertama  # item selalu masuk dasar
+    assert "g2" not in pertama and "s3" not in pertama  # tidak terpilih tanpa kata domain
+
+
+def test_dasar_domain_dan_khas_disajikan_berurutan_dengan_penanda():
+    sumber = _sumber_dua_domain()
+    teks = susun_teks_kb_stabil(
+        [sumber[0], sumber[1], sumber[3]], {"g1"}, _indeks(sumber), PENANDA_KB_KHAS,
+        dasar_ids={"r1"}, penanda_domain=PENANDA_KB_DOMAIN)
+    urutan = [teks.index("[r1]"), teks.index(PENANDA_KB_DOMAIN.strip()), teks.index("[s1]"),
+              teks.index(PENANDA_KB_KHAS.strip()), teks.index("[g1]")]
+    assert urutan == sorted(urutan)
+
+
+def test_dasar_sama_lintas_domain_walau_tambahan_domain_berbeda():
+    sumber = _sumber_dua_domain()
+    indeks = _indeks(sumber)
+    jual = susun_teks_kb_stabil([sumber[0], sumber[1], sumber[2]], set(), indeks,
+                                PENANDA_KB_KHAS, dasar_ids={"r1"}, penanda_domain=PENANDA_KB_DOMAIN)
+    servis = susun_teks_kb_stabil([sumber[0], sumber[-2], sumber[-1]], set(), indeks,
+                                  PENANDA_KB_KHAS, dasar_ids={"r1"}, penanda_domain=PENANDA_KB_DOMAIN)
+    awal_jual = jual.split(PENANDA_KB_DOMAIN)[0]
+    awal_servis = servis.split(PENANDA_KB_DOMAIN)[0]
+    assert awal_jual == awal_servis and "[r1]" in awal_jual
+    assert jual != servis
+
+
+def test_tanpa_dasar_penyusun_berperilaku_seperti_sebelumnya():
+    sumber = _sumber()
+    indeks = _indeks(sumber)
+    pilihan = [sumber[0], sumber[1], sumber[3]]
+    lama = susun_teks_kb_stabil(pilihan, {"g1"}, indeks, PENANDA_KB_KHAS)
+    baru = susun_teks_kb_stabil(pilihan, {"g1"}, indeks, PENANDA_KB_KHAS,
+                                dasar_ids=None, penanda_domain=PENANDA_KB_DOMAIN)
+    assert lama == baru
+    assert PENANDA_KB_DOMAIN.strip() not in baru
+
+
+def test_enhancer_runtime_membagi_dasar_antar_domain_dan_tidak_mengubah_item_terkirim():
+    sumber = _sumber_dua_domain()
+    enhancer = KBInjectorEnhancer(runtime_items=sumber, catatan=[])
+    a = asyncio.run(enhancer.enhance_system_prompt("SYS", PERTANYAAN, None))
+    b = asyncio.run(enhancer.enhance_system_prompt("SYS", PERTANYAAN_SERVIS, None))
+    def awal(teks):
+        # Potong di penanda pertama yang ada (domain atau khas).
+        posisi = [teks.index(m) for m in (PENANDA_KB_DOMAIN, PENANDA_KB_KHAS) if m in teks]
+        return teks[:min(posisi)] if posisi else teks
+
+    assert awal(a) == awal(b) and "[r1]" in awal(a)
+    # Item yang terkirim sama dengan hasil pemilihan; hanya penyajiannya yang bertingkat.
+    for pertanyaan, teks in ((PERTANYAAN, a), (PERTANYAAN_SERVIS, b)):
+        for item in retrieve_runtime_items(sumber, pertanyaan):
+            assert "\n".join(_baris_item(item)) in teks

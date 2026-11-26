@@ -204,6 +204,11 @@ PENANDA_KONTEKS_DINAMIS = "\n\n=== KONTEKS KHUSUS PERMINTAAN INI ===\n"
 # titik cache pada tiap bagian, sebab cache hanya terbaca pada batas blok.
 PENANDA_KB_KHAS = "\n\n=== KB TAMBAHAN KHAS PERTANYAAN INI ===\n"
 
+# KB inti dibagi lagi: item dasar (sama untuk hampir semua pertanyaan tenant,
+# tanpa melihat kata pertanyaan) di depan, lalu item tambahan khas domain
+# setelah penanda ini. Dasar dapat dibagi lintas domain lewat cache provider.
+PENANDA_KB_DOMAIN = "\n\n=== KB TAMBAHAN DOMAIN PERTANYAAN INI ===\n"
+
 CONVERSATION_TOOL_SHORT_DESCRIPTION = (
     "Balasan non-data: sapaan, terima kasih, bantuan, klarifikasi spesifik, "
     "penolakan, penjelasan kegagalan, atau memilih hasil data utama "
@@ -268,7 +273,8 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                             question: str = '', failure_context: dict | None = None,
                             request_spec: dict | None = None, conversation_store=None,
                             effective_schema: dict | None = None,kb_forbidden=None,select_result=None,selection_only=False,
-                            definisi: str = '', routing_in_system: bool = False):
+                            definisi: str = '', routing_in_system: bool = False,
+                            definisi_di_system: bool = False):
     """Gunakan pemilihan tool native Vanna, tanpa panggilan model pemilah kedua.
 
     routing_in_system=True dipakai Agent platform yang sudah menaruh
@@ -278,6 +284,14 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
     dua kali dan prefix prompt dapat di-cache. Bagian yang berubah per
     pertanyaan tersedia di `dynamic_instruction` untuk bagian dinamis system
     prompt. Default False mempertahankan perilaku lama.
+
+    definisi_di_system=True: deskripsi tool tetap memuat CONVERSATION_ROUTING_
+    INSTRUCTION penuh (stabil), tetapi definisi admin dan bukti kegagalan yang
+    berganti per pertanyaan pindah ke `dynamic_instruction` (bagian dinamis
+    system). Tool berada paling depan pada urutan cache (tools, system, pesan),
+    jadi satu karakter yang berbeda di deskripsi tool membuat seluruh cache
+    setelahnya tidak terbaca (run #77: tool servis vs penjualan berbeda 1.043
+    karakter). Isi instruksinya sama, hanya letaknya.
     """
     from vanna.core.tool import Tool, ToolResult
     aturan_definisi = instruksi_definisi(definisi)
@@ -305,12 +319,14 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                 return RESULT_SELECTION_INSTRUCTION
             if routing_in_system:
                 return CONVERSATION_TOOL_SHORT_DESCRIPTION
+            if definisi_di_system:
+                return CONVERSATION_ROUTING_INSTRUCTION
             return CONVERSATION_ROUTING_INSTRUCTION + aturan_definisi + catatan_kegagalan
 
         @property
         def dynamic_instruction(self):
             """Bagian per pertanyaan bila deskripsi dibuat stabil."""
-            if selection_only or not routing_in_system:
+            if selection_only or not (routing_in_system or definisi_di_system):
                 return ''
             return aturan_definisi + catatan_kegagalan
 

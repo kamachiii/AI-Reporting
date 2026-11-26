@@ -2189,7 +2189,9 @@ def _baris_item(it: dict[str, Any]) -> list[str]:
 
 
 def susun_teks_kb_stabil(items: Iterable[dict[str, Any]], khas_ids: Iterable[str],
-                         indeks: dict[str, int], penanda: str) -> str:
+                         indeks: dict[str, int], penanda: str,
+                         dasar_ids: Iterable[str] | None = None,
+                         penanda_domain: str = '') -> str:
     """Seperti susun_teks_kb, tetapi awal teksnya sama antar-pertanyaan.
 
     Provider men-cache awalan prompt yang identik. Susunan lama mengurutkan item
@@ -2199,6 +2201,12 @@ def susun_teks_kb_stabil(items: Iterable[dict[str, Any]], khas_ids: Iterable[str
         posisinya di daftar sumber (`indeks`), bukan menurut urutan pemilihan;
       - header jenis tanpa hitungan item;
       - item khas pertanyaan menyusul setelah `penanda`, dengan aturan yang sama.
+    Bila `dasar_ids` dan `penanda_domain` diberikan, item inti dibagi lagi: item
+    dasar (himpunan yang sama untuk hampir semua pertanyaan, lihat
+    vanna_context.item_dasar_ids) di depan, lalu item inti di luar dasar
+    (tambahan domain) setelah `penanda_domain`, lalu item khas. Dengan begitu
+    dasar dapat dibagi lintas domain, sedangkan tambahan domain tetap dibagi antar
+    pertanyaan di domain yang sama.
     Isi setiap item dan item yang dikirim tidak berubah; hanya urutan dan hitungan.
     """
     khas = set(khas_ids or ())
@@ -2230,7 +2238,15 @@ def susun_teks_kb_stabil(items: Iterable[dict[str, Any]], khas_ids: Iterable[str
     ]
     inti = [it for it in semua if it["id"] not in khas]
     khusus = [it for it in semua if it["id"] in khas]
-    teks = "\n".join(kepala + bagian(inti))
+    if dasar_ids is not None and penanda_domain:
+        dasar = set(dasar_ids)
+        dasar_item = [it for it in inti if it["id"] in dasar]
+        domain_item = [it for it in inti if it["id"] not in dasar]
+    else:
+        dasar_item, domain_item = inti, []
+    teks = "\n".join(kepala + bagian(dasar_item))
+    if domain_item:
+        teks += penanda_domain + "\n".join(bagian(domain_item)).lstrip("\n")
     if khusus:
         teks += penanda + "\n".join(bagian(khusus)).lstrip("\n")
     return teks

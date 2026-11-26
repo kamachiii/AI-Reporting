@@ -9019,3 +9019,77 @@ dibatalkan" dengan SQL batal = true tetap ditolak, begitu pula query yang tidak
 memfilter flag. Regresi wajib: diterima (dibatalkan + batal=TRUE), ditolak (tanpa
 penyebutan, penyebutan bernegasi, SQL tidak memfilter, flag retur tetap wajib
 dikecualikan bila tidak disebut).
+
+## 3fb. Tool stabil dan KB bertingkat: cache terbaca lintas domain (2026-11-26)
+
+Keputusan pengguna: peringkat satu bulan ("Bulan apa ... tertinggi") dibiarkan,
+pilihan AI (satu bulan atau seluruh peringkat) diterima apa adanya; eval dan
+sistem tidak diubah. Biaya awalan dingin: dikerjakan atas keputusan data (di bawah).
+Perbaikan gate "dibatalkan" (3fa) BELUM disetujui, tidak dikerjakan.
+
+Temuan (rekaman teks prompt sungguhan dan keputusan pemilihan KB, tanpa panggilan AI):
+- Deskripsi tool respond_to_conversation (16,8 ribu karakter) memuat blok "DEFINISI
+  MENGIKAT DARI ADMIN" yang berganti per pertanyaan (tool penjualan vs servis
+  berbeda 1.043 karakter). Tool ada paling depan pada urutan cache (tools, system,
+  pesan), jadi pergantian domain membuat SELURUH cache setelahnya tidak terbaca:
+  penyebab tulis ~56 ribu token tiap pergantian domain pada run #76/#77.
+- Sumber KB TST_01 2.664 item (2,16 juta karakter). Tiap pertanyaan memilih 62-108
+  item, 55-73 ribu karakter; 61% (sekitar 41 ribu karakter) adalah 19-22 skema tabel,
+  termasuk tabel yang tidak terkait pertanyaan (srvt_wo, srvt_faktur, srvm_parts,
+  glbm_cabang pada pertanyaan penjualan). Pertanyaan tanpa kata domain pun
+  mendapat 75 item (60 ribu karakter) sebagai dasar. Inti pertanyaan penjualan
+  adalah subset persis inti servis (servis menambah 28 item, 14 ribu karakter), tetapi
+  awalan identiknya hanya 393 karakter karena item tambahan terselip di tengah.
+  35 item (45 ribu karakter) muncul pada pertanyaan di empat domain.
+
+Perubahan (isi prompt tidak dikurangi, hanya letak dan urutan):
+- conversation_intent.build_conversation_tool(definisi_di_system=True): deskripsi tool
+  tetap memuat CONVERSATION_ROUTING_INSTRUCTION penuh dan stabil; definisi admin dan
+  bukti kegagalan pindah ke dynamic_instruction (bagian dinamis system). Dipakai di
+  02d. Bawaan False tidak berubah; routing_in_system tetap dimatikan (audit 15112).
+- vanna_context.item_dasar_ids: himpunan dasar = seleksi atas pertanyaan netral
+  (PERTANYAAN_DASAR), tidak melihat pertanyaan pengguna.
+- kb_context.susun_teks_kb_stabil(dasar_ids, penanda_domain): inti dibagi dasar lalu
+  tambahan domain (PENANDA_KB_DOMAIN), lalu khas (PENANDA_KB_KHAS). Tanpa dasar_ids
+  perilaku 3ex tidak berubah.
+- anthropic_llm: system dipecah di kedua penanda menjadi hingga empat blok ber-cache;
+  titik pada blok system pertama sudah mencakup tool, jadi tool dan cache otomatis
+  hanya diberi titik bila masih ada jatah (maksimal 4).
+- Tes: test_tool_stabil.py (5), test_kb_awalan_stabil.py (+5), test_anthropic_llm.py
+  (+2). compileall OK; pytest -m contract 522 passed; route snapshot + inventaris 5
+  passed; pytest tests/ -q 3027 passed, 11 skipped (database tenant hidup).
+
+Bukti Claude nyata (run #85, TST_01, kasus 3-7, perekam hash di luar repo): 5/5 lulus.
+10 panggilan selesai, biaya nyata US$1,135. Pergantian domain (panggilan 5): baca
+47.777 token, tulis 14.289 (sebelumnya ~56 ribu tulis). Pertanyaan sedomain: tulis
+~7,5 ribu, baca ~48 ribu. Keterbatasan: pertanyaan yang menyebut tabel secara
+eksplisit ("5 WO terbaru") memangkas sebagian item dasar, blok dasar berubah (54.424
+vs 68.238 karakter) sehingga tulis 40.781 dan baca 15.303.
+Perbandingan kasus yang sama dengan run #76: lima kasus US$1,378 -> US$1,135 (-18%),
+tetapi run baru dimulai dingin (kasus pertama US$0,40) sedangkan pembanding hangat;
+empat kasus yang sama-sama hangat US$1,258 -> US$0,734 (-42%); kasus pergantian
+domain (faktur servis) US$0,439 -> US$0,166 (-62%). Sampel 4-5 pertanyaan: petunjuk,
+bukan bukti. Ketepatan hanya terbukti pada 5 kasus; eval 30 kasus penuh belum dijalankan
+(anggaran), dan golden set tidak memuat kasus klarifikasi sehingga efek pemindahan
+definisi ke system pada keputusan "jawab atau tanya" belum teruji.
+
+Kejadian lingkungan yang memengaruhi biaya tercatat:
+- Kontainer database tenant tst_pg5432 berhenti (keluar normal, ~20 jam) sehingga run
+  #78/#79 tidak sah (gate explain "koneksi pemeriksaan awal tidak tersedia", Claude
+  mengulang, biaya nyata ~US$1,50). Dinyalakan kembali dengan docker start.
+- BUKU KUOTA MENGGELEMBUNG: panggilan AI yang gagal dicatat sebagai biaya cadangan
+  penuh (ai_usage.complete_call memakai reservation_cost bila tanpa respons).
+  Perekam sementara saya yang menggagalkan panggilan sebelum terkirim menambah
+  8 baris gagal = US$5,62 palsu (biaya nyata di Anthropic nol); satu galat sambungan
+  pada run #85 menambah US$0,704. Kuota TST_01 hari ini tercatat 8,96 dari 10, padahal
+  biaya nyata sekitar US$2,64. Catatan tidak diubah; keputusan di pengguna.
+  Pelajaran: jangan menggagalkan panggilan lewat jalur yang mencatat kuota; hentikan di
+  tahap pemilihan KB (tidak mencatat apa pun).
+
+Calon berikutnya (belum dikerjakan, perlu eval 30 kasus dulu):
+- Dasar berdasarkan irisan beberapa pertanyaan probe (bukan satu pertanyaan netral)
+  agar pertanyaan yang menyebut tabel eksplisit tetap berbagi dasar.
+- Memangkas skema tabel tidak terkait (61% isi inti) dengan recall tinggi dan cadangan
+  tool KB; risiko ketepatan, literatur (3ey) mensyaratkan recall mendekati 100%.
+- TTL cache 1 jam bagi lalu lintas jarang: tulis 2x dan estimator biaya
+  (CACHE_WRITE_INPUT_MULTIPLIER 1,25) harus mengikuti.

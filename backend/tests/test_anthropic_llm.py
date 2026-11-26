@@ -279,3 +279,53 @@ def test_kb_khas_tanpa_isi_atau_tanpa_inti_tetap_satu_blok(monkeypatch):
     for payload in client.payloads:
         assert len(payload["system"]) == 2
         assert payload["cache_control"] == {"type": "ephemeral"}
+
+
+def test_kb_dasar_domain_dan_khas_menjadi_tiga_blok_dan_tool_tanpa_titik(monkeypatch):
+    from vanna.core.llm.models import LlmMessage
+    from vanna.core.tool import ToolSchema
+    from app.services.conversation_intent import (
+        PENANDA_KB_DOMAIN, PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS)
+    resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    client = _ClientPalsu([resp])
+    monkeypatch.setattr(anthropic_llm, "_client", lambda *a, **k: client)
+    layanan = anthropic_llm.buat_layanan_anthropic_vanna(model="m", api_key="k", base_url=None)
+    tools = [ToolSchema(name="respond", description="d", parameters={"type": "object"})]
+    req = _request([LlmMessage(role="user", content="x")], tools).model_copy(update={
+        "system_prompt": "STABIL" + PENANDA_KONTEKS_DINAMIS + "KB dasar" + PENANDA_KB_DOMAIN
+                         + "KB domain" + PENANDA_KB_KHAS + "KB khas" + "sisa"})
+    asyncio.run(layanan.send_request(req))
+    payload = client.payloads[0]
+    system = payload["system"]
+    assert len(system) == 4
+    assert system[0]["text"] == "STABIL"
+    assert system[1]["text"].startswith("=== KONTEKS KHUSUS PERMINTAAN INI ===")
+    assert system[1]["text"].endswith("KB dasar")
+    assert system[2]["text"].startswith("=== KB TAMBAHAN DOMAIN PERTANYAAN INI ===")
+    assert system[2]["text"].endswith("KB domain")
+    assert system[3]["text"].startswith("=== KB TAMBAHAN KHAS PERTANYAAN INI ===")
+    assert system[3]["text"].endswith("KB khassisa")
+    assert all(b["cache_control"] == {"type": "ephemeral"} for b in system)
+    # Empat blok system sudah memakai seluruh jatah titik: titik blok pertama
+    # mencakup tool (urutan render tools -> system), jadi tool dan cache
+    # otomatis tidak diberi titik.
+    assert "cache_control" not in payload["tools"][-1]
+    assert "cache_control" not in payload
+
+
+def test_tanpa_penanda_domain_tool_tetap_mendapat_titik(monkeypatch):
+    from vanna.core.llm.models import LlmMessage
+    from vanna.core.tool import ToolSchema
+    from app.services.conversation_intent import PENANDA_KB_KHAS, PENANDA_KONTEKS_DINAMIS
+    resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    client = _ClientPalsu([resp])
+    monkeypatch.setattr(anthropic_llm, "_client", lambda *a, **k: client)
+    layanan = anthropic_llm.buat_layanan_anthropic_vanna(model="m", api_key="k", base_url=None)
+    tools = [ToolSchema(name="respond", description="d", parameters={"type": "object"})]
+    req = _request([LlmMessage(role="user", content="x")], tools).model_copy(update={
+        "system_prompt": "STABIL" + PENANDA_KONTEKS_DINAMIS + "KB inti" + PENANDA_KB_KHAS + "KB khas"})
+    asyncio.run(layanan.send_request(req))
+    payload = client.payloads[0]
+    assert len(payload["system"]) == 3
+    assert payload["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in payload  # 3 blok + tool = 4, tidak ada jatah lagi

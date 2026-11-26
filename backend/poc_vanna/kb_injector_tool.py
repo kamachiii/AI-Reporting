@@ -241,12 +241,17 @@ class KBInjectorEnhancer(LlmContextEnhancer):
             # Susunan berawalan stabil: item inti dulu (urutan baku), item khas
             # pertanyaan setelah penanda, agar provider dapat men-cache awalan
             # yang sama antar-pertanyaan. Item yang dikirim tidak berubah.
-            from app.services.conversation_intent import PENANDA_KB_KHAS
+            from app.services.conversation_intent import PENANDA_KB_DOMAIN, PENANDA_KB_KHAS
+            from app.services.vanna_context import item_dasar_ids
             khas: set = set()
             items = KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(
                 user_message, search_columns=False, khas_ids=khas)
             indeks = {it["id"]: n for n, it in enumerate(self.runtime_items)}
-            blok = kb_context.susun_teks_kb_stabil(items, khas, indeks, PENANDA_KB_KHAS)
+            # Himpunan dasar (tanpa melihat pertanyaan) di depan agar dapat dibagi
+            # lintas domain; tambahan domain dan item khas menyusul.
+            blok = kb_context.susun_teks_kb_stabil(
+                items, khas, indeks, PENANDA_KB_KHAS,
+                dasar_ids=item_dasar_ids(self.runtime_items), penanda_domain=PENANDA_KB_DOMAIN)
         ids = [it["id"] for it in items]
         delivery = None
         if self.runtime_items is not None:

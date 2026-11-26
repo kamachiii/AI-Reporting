@@ -1643,9 +1643,15 @@ def bangun_agent(
                                     # Deskripsi ringkas (routing_in_system=True) DIMATIKAN:
                                     # audit 15112 (Bynara/DeepSeek) — model berhenti memakai
                                     # respond_to_conversation dan berputar di kb_domain_rules
-                                    # sampai batas langkah. Hemat ~1,7 rb token tidak sepadan;
-                                    # bagian ini toh ikut ter-cache. Kemampuan tetap ada.
-                                    routing_in_system=False)
+                                    # sampai batas langkah. Hemat ~1,7 rb token tidak sepadan.
+                                    # Instruksi routing tetap penuh di deskripsi tool.
+                                    routing_in_system=False,
+                                    # Hanya definisi admin dan bukti kegagalan (berganti per
+                                    # pertanyaan) yang pindah ke bagian dinamis system. Tool
+                                    # ada paling depan di urutan cache, jadi deskripsi yang
+                                    # berganti per domain membuat seluruh cache tak terbaca
+                                    # (PROGRES 3fb). Isi instruksi sama, hanya letaknya.
+                                    definisi_di_system=True)
         registry.register_local_tool(conv_tool, ["user"])
     class RunnerPoolAman(PostgresRunner):
         """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""

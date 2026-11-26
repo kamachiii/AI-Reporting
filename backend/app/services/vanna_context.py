@@ -461,6 +461,22 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
     return items
 
 
+# Pertanyaan tanpa kata domain. Seleksi atasnya adalah himpunan DASAR tenant:
+# item yang dikirim untuk hampir semua pertanyaan (run TST_01: 75 item, 60 ribu
+# karakter, termuat utuh pada pertanyaan penjualan, servis, dan master).
+PERTANYAAN_DASAR = "Tampilkan data"
+
+
+def item_dasar_ids(items: list[dict]) -> set[str]:
+    """ID himpunan dasar KB untuk sumber ini, tanpa melihat pertanyaan pengguna.
+
+    Deterministik untuk sumber yang sama, sehingga bagian ini dapat dibagi lintas
+    pertanyaan dan lintas domain lewat cache provider. Hanya memengaruhi
+    PENGELOMPOKAN penyajian, bukan item mana yang dikirim.
+    """
+    return {i["id"] for i in retrieve_runtime_items(items, PERTANYAAN_DASAR)}
+
+
 def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: bool = False,
                            khas_ids: set | None = None) -> list[dict]:
     """Select relevant definitions and their entire schemas, never column slices.
