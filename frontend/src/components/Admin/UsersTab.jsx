@@ -160,6 +160,7 @@ export default function UsersTab() {
       message: u.is_active
         ? `User ${u.username} tidak akan bisa login sampai diaktifkan kembali.`
         : `User ${u.username} akan dapat login kembali.`,
+      confirmText: u.is_active ? 'Nonaktifkan' : 'Aktifkan',
       danger: !!u.is_active,
       onConfirm: async () => {
         setProcessingId(u.id);
@@ -181,6 +182,7 @@ export default function UsersTab() {
     setConfirmState({
       title: 'Hapus User?',
       message: `User ${u.username} beserta akses cabangnya akan dihapus PERMANEN. Riwayat audit tetap tersimpan. Tindakan ini tidak bisa dibatalkan.`,
+      confirmText: 'Hapus',
       danger: true,
       onConfirm: async () => {
         setProcessingId(u.id);
@@ -467,6 +469,8 @@ export default function UsersTab() {
         onConfirm={confirmState?.onConfirm}
         title={confirmState?.title}
         message={confirmState?.message}
+        confirmText={confirmState?.confirmText || 'Hapus'}
+        confirmVariant={confirmState ? (confirmState.danger === false ? 'primary' : 'danger') : undefined}
         isLoading={!!processingId}
       />
     </div>

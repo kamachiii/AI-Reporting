@@ -21,7 +21,7 @@ export default function ConfirmationDialog({
   title,
   message,
   confirmText = 'Hapus',
-  confirmVariant = 'danger',
+  confirmVariant,
   isLoading = false,
 }) {
   const handleClose = onClose || onCancel;
@@ -32,6 +32,9 @@ export default function ConfirmationDialog({
   const judul = useTerakhir(title);
   const pesan = useTerakhir(message);
   const teksYa = useTerakhir(confirmText);
+  // Varian warna ikut ditahan agar tombol tidak berganti warna saat dialog memudar.
+  // Tanpa varian sama sekali tampilannya tetap merah (danger), seperti sebelumnya.
+  const varian = useTerakhir(confirmVariant) || 'danger';
 
   return (
     <ModalFrame
@@ -63,9 +66,9 @@ export default function ConfirmationDialog({
           onClick={() => onConfirm?.()}
           disabled={isLoading}
           className={`flex items-center gap-2 px-4 py-2 text-white rounded-md text-sm hover:opacity-90 disabled:opacity-60 transition-opacity ${
-            confirmVariant === 'warning'
+            varian === 'warning'
               ? 'bg-amber-600'
-              : confirmVariant === 'primary'
+              : varian === 'primary'
               ? 'bg-primary'
               : 'bg-error'
           }`}

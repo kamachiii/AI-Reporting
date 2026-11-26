@@ -334,6 +334,8 @@ export default function AIConfigTab() {
         onClose={() => setGlobalConflict(null)}
         onConfirm={handleReplaceGlobal}
         title="Ganti Konfigurasi Global?"
+        confirmText="Ganti"
+        confirmVariant="warning"
         message={globalConflict
           ? `Sudah ada konfigurasi scope Global (${globalConflict.existing.provider} · ${globalConflict.existing.model}). Ganti dengan config yang baru dibuat? Config lama akan ditimpa (update-in-place).`
           : ''}
