@@ -7056,7 +7056,21 @@ def _ringkas_alasan_penolakan_verifier(sql_ditolak: list[dict]) -> list[str]:
                 r"\bdimensi\s+['\"]?([a-z_]+)", lower_reason)
             canonical_dimension = (dimension_aliases.get(match_dimension.group(1))
                                    if match_dimension else None)
-            if "nama dari detail transaksi" in lower_reason:
+            flag_valid = re.search(
+                r"transaksi valid harus mengecualikan\s+[a-z_]+\.(batal|retur)\b", lower_reason)
+            if "ukuran ranking tidak sesuai" in lower_reason:
+                ringkasan.add("intent:ranking_measure_mismatch")
+            elif "ranking" in lower_reason and "belum diterapkan" in lower_reason:
+                ringkasan.add("intent:ranking_limit_not_applied")
+            elif flag_valid:
+                ringkasan.add(f"intent:valid_transaction_filter:{flag_valid.group(1)}")
+            elif "transaksi valid harus mengecualikan" in lower_reason:
+                ringkasan.add("intent:valid_transaction_filter")
+            elif "pembelian memakai dasar tanggal" in lower_reason:
+                ringkasan.add("intent:purchase_date_basis")
+            elif "nama master" in lower_reason and "model" in lower_reason:
+                ringkasan.add("intent:model_master_name")
+            elif "nama dari detail transaksi" in lower_reason:
                 ringkasan.add("intent:mechanic_name_variants")
             elif "kode mekanik yang unik" in lower_reason:
                 ringkasan.add("intent:mechanic_identity_key")

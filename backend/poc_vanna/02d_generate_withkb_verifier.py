@@ -1053,6 +1053,22 @@ import contextvars  # noqa: E402
 PROGRES_AGENT: contextvars.ContextVar = contextvars.ContextVar('progres_agent', default=None)
 
 
+NARRATIVE_BREVITY_INSTRUCTION = """
+PANJANG RINGKASAN:
+- Hasil query sudah tampil lengkap sebagai tabel/grafik di bawah jawaban, jadi jangan membacakan ulang baris atau nilai satu per satu.
+- Tulis 1-3 kalimat: temuan utama yang menjawab pertanyaan (nilai tertinggi/terendah, tren, atau total yang diminta) beserta periodenya. Untuk daftar pendek tanpa temuan khusus cukup satu kalimat pengantar.
+"""
+
+
+def _narasi_ringkas() -> bool:
+    """Apakah instruksi narasi singkat dipakai. Dibaca dari settings tiap kali; gagal = false."""
+    try:
+        from app.core.config import settings
+        return bool(settings.vanna_narrative_brief)
+    except Exception:
+        return False
+
+
 def _bypass_deterministik_native() -> bool:
     """Apakah konteks native boleh melewati panggilan AI kedua bila jawaban deterministik ada.
 
@@ -1899,7 +1915,8 @@ ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
                 dinamis = (kb_part + system_prompt
                            + (getattr(conv_tool, 'dynamic_instruction', '') or '')
                            + native_context
-                           + ("\n\n"+NARRATIVE_EVIDENCE_INSTRUCTION if native_context else ''))
+                           + ("\n\n"+NARRATIVE_EVIDENCE_INSTRUCTION if native_context else '')
+                           + ("\n\n"+NARRATIVE_BREVITY_INSTRUCTION if _narasi_ringkas() else ''))
                 if not dinamis.strip():
                     return stabil
                 return stabil + PENANDA_KONTEKS_DINAMIS + dinamis.lstrip('\n')

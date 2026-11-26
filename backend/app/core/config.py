@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # true = konteks native ikut melewati panggilan kedua: lebih cepat dan tanpa token
     # keluaran narasi, tetapi kalimat jawaban lebih singkat. Lihat PROGRES 3fe.
     vanna_deterministic_bypass_native: bool = False
+    # Narasi AI memakai instruksi singkat: hasil sudah tampil sebagai tabel/grafik, jadi
+    # jangan membacakan ulang baris satu per satu. Hanya mengubah panjang kalimat, bukan data
+    # atau pemeriksaan. false = instruksi lama (bawaan). Lihat PROGRES 3fh.
+    vanna_narrative_brief: bool = False
 
     # Tenant Pool Manager (LRU Cache Pool DB Tenant)
     tenant_max_pools: int = int(os.getenv("TENANT_MAX_POOLS", "8"))
