@@ -1446,11 +1446,25 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
                     return ref(scope,flag)
                 if isinstance(node,exp.Is) and isinstance(value,exp.Null):return ref(scope,flag)
         return set()
+    def selections(scope,node):
+        """Filter yang memilih HANYA baris berflag: flag = TRUE, flag IS TRUE, atau flag polos."""
+        if node is None:return set()
+        if isinstance(node,(exp.Where,exp.Paren)):return selections(scope,node.this)
+        if isinstance(node,exp.And):return selections(scope,node.this)|selections(scope,node.expression)
+        if isinstance(node,exp.Or):return selections(scope,node.this)&selections(scope,node.expression)
+        if isinstance(node,(exp.EQ,exp.Is)):
+            for flag,value in [(node.this,node.expression),(node.expression,node.this)]:
+                if true_value(value):return ref(scope,flag)
+            return set()
+        if isinstance(node,(exp.Column,exp.Coalesce)):return ref(scope,node)
+        return set()
     filtered=set()
+    chosen=set()
     for scope in scopes:
         select=scope.expression
         if not isinstance(select,exp.Select):continue
         filtered|=exclusions(scope,select.args.get('where'))
+        chosen|=selections(scope,select.args.get('where'))
         for join in select.args.get('joins') or []:
             exclusions_on=exclusions(scope,join.args.get('on'))
             side=str(join.args.get('side') or '').upper()
@@ -1468,8 +1482,28 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
         for flag in policy[table]:
             included=bool(re.search(r'\b(?:termasuk|sertakan|ikutkan|masukkan|tanpa\s+filter)\s+(?:transaksi\s+)?'+flag+r'\b',question,re.I))
             if flag in columns and not included and (origin,alias,flag) not in filtered:
+                # Permintaan eksplisit atas baris berflag ("yang dibatalkan"): diterima hanya
+                # bila pertanyaan menyebut flag secara positif DAN SQL memang memilih
+                # flag = TRUE pada sumber itu. Tanpa salah satunya gate tetap menolak.
+                if (origin,alias,flag) in chosen and _flag_diminta_positif(question,flag):
+                    continue
                 return f'Transaksi valid harus mengecualikan {table}.{flag} pada sumber {alias}; label valid saja tidak membatasi baris. Pertahankan permintaan inklusi yang eksplisit.'
     return None
+
+
+_KATA_FLAG={'batal':r'(?:di)?batal(?:kan|in)?|pembatalan','retur':r'(?:di)?retur(?:kan)?|pengembalian'}
+_NEGASI_FLAG=r'\b(?:tidak|tak|tanpa|bukan|kecuali|selain|non|jangan|exclude|di\s+luar)\b'
+
+
+def _flag_diminta_positif(question: str, flag: str) -> bool:
+    """True bila pertanyaan menyebut flag (mis. "yang dibatalkan") tanpa negasi di dekatnya.
+
+    Negasi seperti "tanpa yang dibatalkan" atau "tidak termasuk batal" artinya pengguna
+    ingin baris itu DIKECUALIKAN, sehingga gate tetap mewajibkan pengecualian.
+    """
+    kata=_KATA_FLAG.get(flag) or rf'(?:di)?{re.escape(flag)}(?:kan|in)?'
+    if not re.search(rf'\b(?:{kata})\b',question,re.I):return False
+    return not re.search(_NEGASI_FLAG+rf'(?:\s+\w+){{0,3}}\s+(?:yang\s+)?(?:{kata})\b',question,re.I)
 
 
 def _is_ranking_function(node):
