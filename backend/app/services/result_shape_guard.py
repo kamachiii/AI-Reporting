@@ -1487,7 +1487,9 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
                 # flag = TRUE pada sumber itu. Tanpa salah satunya gate tetap menolak.
                 if (origin,alias,flag) in chosen and _flag_diminta_positif(question,flag):
                     continue
-                return f'Transaksi valid harus mengecualikan {table}.{flag} pada sumber {alias}; label valid saja tidak membatasi baris. Pertahankan permintaan inklusi yang eksplisit.'
+                return (f'Transaksi valid harus mengecualikan {table}.{flag} pada sumber {alias}; label valid saja tidak membatasi baris. '
+                        f'Tambahkan filter {alias}.{flag} = FALSE (atau NOT COALESCE({alias}.{flag}, false)) pada WHERE sumber itu, '
+                        f'sekalipun filter lain pada kolom status sudah ada. Pertahankan permintaan inklusi yang eksplisit.')
     return None
 
 

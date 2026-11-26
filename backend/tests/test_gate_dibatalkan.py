@@ -112,3 +112,12 @@ def test_frasa_inklusi_lama_tetap_berfungsi():
 ])
 def test_deteksi_penyebutan_flag_batal(pertanyaan, harapan):
     assert _flag_diminta_positif(pertanyaan, 'batal') is harapan
+
+
+def test_pesan_penolakan_menyebut_filter_konkret_yang_harus_ditambahkan():
+    # Run #86: pesan lama membuat Claude mengirim SQL yang sama empat kali tanpa menambah
+    # filter retur. Pesan kini menyebut fragmen SQL yang dibutuhkan.
+    sql = _jual("p.batal = TRUE")
+    pesan = transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?", SKEMA)
+    assert pesan and "untt_penjualan.retur" in pesan
+    assert "p.retur = FALSE" in pesan and "NOT COALESCE(p.retur, false)" in pesan
