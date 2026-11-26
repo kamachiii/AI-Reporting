@@ -9093,3 +9093,48 @@ Calon berikutnya (belum dikerjakan, perlu eval 30 kasus dulu):
   tool KB; risiko ketepatan, literatur (3ey) mensyaratkan recall mendekati 100%.
 - TTL cache 1 jam bagi lalu lintas jarang: tulis 2x dan estimator biaya
   (CACHE_WRITE_INPUT_MULTIPLIER 1,25) harus mengikuti.
+
+## 3fc. Gate "dibatalkan" diperbaiki; eval 30 kasus setelah 3fb (2026-11-26)
+
+Persetujuan pengguna: perbaikan gate, eval 30 kasus, dan perbaikan tampilan batas biaya.
+Kuota TST_01 direset dan batas dinaikkan pengguna menjadi USD 15.
+
+1. Gate transaksi valid (result_shape_guard.transaction_status_error, commit a830c6b
+   dan b4cacfb). Flag batal/retur dianggap diminta eksplisit hanya bila pertanyaan
+   menyebutnya positif tanpa negasi (_flag_diminta_positif) DAN SQL memilih flag =
+   TRUE pada sumber itu (selections). Default-deny tidak dilonggarkan: tanpa
+   penyebutan, dengan negasi, SQL tidak memfilter flag, pilihan OR dengan batal =
+   FALSE, dan flag lain yang tidak disebut (retur) tetap ditolak. Run #86: bagian
+   batal lolos tetapi retur tetap wajib dikecualikan dan pesan lama tidak menyebut
+   apa yang harus ditambahkan, sehingga Claude mengirim SQL yang sama 4x. Pesan kini
+   memuat fragmen konkret (alias.flag = FALSE atau NOT COALESCE(alias.flag, false)).
+   Run #87 (satu kasus): percobaan ketiga menambah retur = FALSE, hasil 16 = acuan.
+   Tes: tests/test_gate_dibatalkan.py (40). pytest tests/ -q 3066 passed, 11 skipped
+   sebelum perubahan pesan; 173 passed pada tiga berkas terkait sesudahnya.
+2. Tampilan formulir kuota (frontend c8dd48d): batas biaya dari API "10.00000000"
+   tampil "10,00000000" pada input angka. amountForInput membuang nol di belakang
+   koma tanpa konversi Number (presisi 8 angka tetap). Tes frontend 338 lulus (+3).
+3. Eval 30 kasus aktif TST_01 (tester01, Claude Opus 4.8, --jeda 2, dua bagian):
+   - #86 (kasus 1-15): 11/15. #88 (kasus 16-30): 14/15. Lulus ketat 25/30 (83%),
+     sebelumnya 24/30 (80%, #76+#77).
+   - Lima yang tidak lulus ketat, hasil akhir diverifikasi baca-saja terhadap acuan:
+     a. Benar setelah perbaikan verifier (3): pembelian (72.960.660.080), WO close
+        (11.760), penjualan dibatalkan (16, via run #87 setelah pesan diperbaiki).
+        Eval menghitungnya "pelanggaran" karena ada penolakan pada percobaan awal.
+     b. Bentuk jawaban (2): "Bulan apa omzet tertinggi" dan "Bulan apa WO terbanyak";
+        baris pertama persis acuan, tetapi seluruh peringkat ditampilkan. Dibiarkan
+        atas keputusan pengguna.
+   - Menurut isi jawaban 30/30 benar; tidak ada kegagalan nyata. Sebelumnya 28/30 dan
+     dua kegagalan nyata (gate "dibatalkan"). "WO yang dibatalkan" kini lulus ketat.
+   - Biaya nyata: #86 US$3,15 (15 pertanyaan, 38 panggilan, baca cache 85%, 1 dingin),
+     #88 US$2,68 (15 pertanyaan, 34 panggilan, baca cache 87%, 0 dingin). Total
+     US$5,83 untuk 30 pertanyaan sekitar US$0,19 per pertanyaan, dibanding US$9,43
+     untuk 31 pertanyaan (#76+#77) sekitar US$0,30: turun sekitar 38%.
+   - Latensi rata-rata 11,3 dan 10,9 dtk (sebelumnya 9,8 dan 9,2), 2,1 dan 2,0 panggilan
+     AI per pertanyaan (sebelumnya 1,8). Sedikit lebih lambat; penyebab belum diselidiki
+     (variasi API atau panggilan perbaikan). Tidak ada klaim percepatan.
+4. Batas: satu cabang, satu provider (Claude), golden set tanpa kasus klarifikasi.
+   Efek urutan KB baru dan pemindahan definisi ke system pada keputusan "jawab atau
+   tanya" belum teruji. Jalur Bynara/OpenAI-compatible ikut menerima urutan baru tetapi
+   konfigurasinya sudah tidak ada. Kasus "tipe kendaraan" tetap nonaktif (tipe vs
+   model belum disahkan).
