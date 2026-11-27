@@ -9458,3 +9458,32 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   evaluasi CLI); hasil bisa berbeda antar penguji karena cakupan role. Daftar penguji disaring di
   klien, validasi akses tetap di server. Satu permintaan eval blokir selama beberapa menit;
   menutup tab tidak menghentikannya di server. Belum ada pembatalan atau progres per kasus.
+
+## 3fn. Form tambah pertanyaan uji di halaman Evaluasi (2026-11-27)
+
+- Backend (master): POST `/admin/tenants/{cabang}/eval-cases` menerima `jenis_harapan` (data,
+  klarifikasi, penolakan), `giliran_awal` (maks 5, tiap maks 500 karakter), dan `aktif`. Kasus
+  bukan-data tidak memakai SQL acuan dan tidak memanggil verifier; kasus penolakan nonaktif bawaan
+  (hasilnya bergantung pada izin akun penguji). GET eval-cases memuat jenis dan giliran awal.
+  Rute baru POST `.../eval-cases/preview` (snapshot rute diperbarui dengan sengaja): SQL acuan
+  melewati verifier yang sama dengan penyimpanan, dijalankan baca-saja dengan batas waktu dan baris
+  pembanding evaluasi (paling banyak 20 baris pertama), galat eksekusi dilaporkan tanpa teks
+  mentah database, dan setiap pemakaian diaudit (case-preview).
+- Frontend (cabang ui-form-evaluasi, belum digabung): FormKasusUji.jsx di halaman Evaluasi dengan
+  empat tipe (Data, Lanjutan, Klarifikasi, Penolakan). Kasus yang membawa SQL acuan wajib
+  dipratinjau dengan SQL yang sama persis (spasi ujung diabaikan) lalu dikonfirmasi benar sebelum
+  tombol Simpan aktif, karena acuan yang keliru merusak penilaian. Form yang terisi menahan
+  navigasi dan mengunci pemilih cabang; daftar pertanyaan uji menampilkan jenis dan pertanyaan
+  sebelumnya. Logika murni di utils/evaluasi.js.
+- Pengujian: backend 16 tes baru (tests/test_eval_cases_api.py) dan satu tiruan INSERT di
+  test_eval_runner disesuaikan dengan kolom baru (perilaku yang diuji tetap); pytest tests/ -q
+  3199 passed, 11 skipped; contract 522; route snapshot dan inventaris lulus. Frontend 369 tes
+  lulus, lint bersih, build lulus.
+- Bukti nyata (TST_01): pratinjau mengembalikan 350 unit dan Rp 69.825.000.000; SQL ke tabel
+  tak ada ditolak 422 gate whitelist; simpan lalu baca ulang memuat jenis dan giliran awal; alur
+  penuh di browser (pilih Lanjutan, pratinjau, konfirmasi, simpan) lulus 14 pemeriksaan. Kasus
+  uji sementara (#55, #56) dihapus kembali; golden set TST_01 tetap 42 kasus.
+- Batas: form hanya menambah kasus; mengubah, menonaktifkan, dan menghapus kasus masih lewat API.
+  Kasus lanjutan hanya diuji bentuknya (disimpan dan tampil), belum dijalankan lewat eval
+  sungguhan (memakai kuota AI). Pratinjau menjalankan SQL di database cabang sungguhan (baca-saja,
+  lewat verifier), jadi tetap hanya untuk admin sistem.
