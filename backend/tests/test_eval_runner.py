@@ -123,11 +123,13 @@ class FakeEvalCrudPool:
 
     async def fetchrow(self, sql, *args):
         if "INSERT INTO eval_cases" in sql:
-            tenant_id, question, expected_sql, note = args
+            # INSERT kini juga membawa jenis_harapan, giliran_awal, dan aktif.
+            tenant_id, question, expected_sql, note, jenis, giliran, aktif = args
             row = {
                 "id": self.next_id, "tenant_id": tenant_id,
                 "pertanyaan": question, "sql_harapan": expected_sql,
-                "catatan": note, "aktif": True,
+                "catatan": note, "aktif": aktif,
+                "jenis_harapan": jenis, "giliran_awal": giliran,
                 "created_at": None, "updated_at": None,
             }
             self.next_id += 1

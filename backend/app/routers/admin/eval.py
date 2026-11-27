@@ -20,7 +20,9 @@ Eksekusi eval + riwayat (tabel `eval_runs`, migration 010):
 Semua endpoint di-guard `require_admin_role` (pola router admin lain) dan
 ter-audit via tulis_audit (sukses maupun penolakan — pola tenants.py).
 """
+import json
 import logging
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -31,17 +33,33 @@ from app.core.security import require_admin_role
 from app.services.chat_pipeline import TenantTidakAda, resolve_tenant, \
     tulis_audit
 from app.services.eval_runner import (
-    ambil_pengguna_eval, jalankan_eval, simpan_metrik, verifikasi_sql_harapan)
+    _MAX_ROWS, _eksekusi_bandingkan, ambil_pengguna_eval, jalankan_eval, simpan_metrik,
+    verifikasi_sql_harapan)
 from app.services.tenant_pool import get_tenant_pool_manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Eval Harness"])
 
 
+# Batas masukan form: kasus uji bukan tempat menyimpan teks bebas besar.
+MAKS_PERTANYAAN = 500
+MAKS_GILIRAN_AWAL = 5
+
+
 class EvalCaseCreate(BaseModel):
     pertanyaan: str
-    sql_harapan: str
+    # Wajib untuk jenis "data". Untuk klarifikasi/penolakan diabaikan (runner tidak memakainya).
+    sql_harapan: str = ""
     catatan: str | None = None
+    jenis_harapan: Literal["data", "klarifikasi", "penolakan"] = "data"
+    # Pertanyaan yang dijalankan lebih dulu dalam percakapan yang sama (pertanyaan lanjutan).
+    giliran_awal: list[str] | None = None
+    # Kosong = ikut bawaan: kasus penolakan nonaktif (bergantung pada izin akun penguji).
+    aktif: bool | None = None
+
+
+class EvalSqlPreview(BaseModel):
+    sql_harapan: str
 
 
 class EvalCaseUpdate(BaseModel):
@@ -52,7 +70,17 @@ class EvalCaseUpdate(BaseModel):
 
 
 _KOLOM_CASE = ("id, pertanyaan, sql_harapan, catatan, aktif, "
-               "created_at, updated_at")
+               "jenis_harapan, giliran_awal, created_at, updated_at")
+
+
+def _giliran_dari_baris(mentah) -> list[str]:
+    """giliran_awal (JSONB, bisa berupa teks atau daftar) -> daftar teks."""
+    if isinstance(mentah, str):
+        try:
+            mentah = json.loads(mentah)
+        except ValueError:
+            return []
+    return [str(x) for x in mentah] if isinstance(mentah, list) else []
 
 
 def _case_response(row) -> dict:
@@ -63,6 +91,8 @@ def _case_response(row) -> dict:
         "sql_harapan": row["sql_harapan"],
         "catatan": row["catatan"],
         "aktif": row["aktif"],
+        "jenis_harapan": row["jenis_harapan"],
+        "giliran_awal": _giliran_dari_baris(row["giliran_awal"]),
         "created_at": row["created_at"].isoformat() if row["created_at"] else None,
         "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
     }
@@ -110,6 +140,83 @@ async def get_eval_cases(branch_code: str,
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+def _tolak_bentuk(alasan: str) -> HTTPException:
+    return HTTPException(status_code=422, detail={"gate": "bentuk", "reason": alasan})
+
+
+def _validasi_kasus_baru(payload: EvalCaseCreate) -> tuple[str, str, list[str]]:
+    """Normalkan dan periksa bentuk kasus baru: (pertanyaan, sql_harapan, giliran_awal).
+
+    Hanya bentuk. Verifier SQL dijalankan terpisah dan hanya untuk jenis "data".
+    """
+    pertanyaan = (payload.pertanyaan or "").strip()
+    if not pertanyaan:
+        raise _tolak_bentuk("pertanyaan tidak boleh kosong")
+    if len(pertanyaan) > MAKS_PERTANYAAN:
+        raise _tolak_bentuk(f"pertanyaan maksimal {MAKS_PERTANYAAN} karakter")
+    giliran = [g.strip() for g in (payload.giliran_awal or []) if isinstance(g, str) and g.strip()]
+    if len(giliran) > MAKS_GILIRAN_AWAL:
+        raise _tolak_bentuk(f"giliran awal maksimal {MAKS_GILIRAN_AWAL} pertanyaan")
+    if any(len(g) > MAKS_PERTANYAAN for g in giliran):
+        raise _tolak_bentuk(f"tiap giliran awal maksimal {MAKS_PERTANYAAN} karakter")
+    if payload.jenis_harapan != "data":
+        return pertanyaan, "", giliran
+    sql_harapan = (payload.sql_harapan or "").strip()
+    if not sql_harapan:
+        raise _tolak_bentuk("sql_harapan tidak boleh kosong")
+    return pertanyaan, sql_harapan, giliran
+
+
+@router.post("/tenants/{branch_code}/eval-cases/preview")
+async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
+                                user: dict = Depends(require_admin_role)):
+    """Pratinjau hasil SQL acuan sebelum disimpan sebagai kasus uji.
+
+    SQL melewati verifier yang sama dengan penyimpanan kasus (default-deny, skema efektif),
+    lalu dijalankan baca-saja di database cabang dengan batas waktu dan batas baris yang sama
+    dengan pembanding evaluasi: paling banyak 20 baris pertama, yaitu yang benar-benar
+    dibandingkan saat run. Tidak ada yang disimpan.
+    """
+    pool = None
+    try:
+        pool = await get_core_pool()
+        tenant = await _resolve_tenant_atau_404(pool, branch_code)
+        sql_harapan = (payload.sql_harapan or "").strip()
+        if not sql_harapan:
+            raise _tolak_bentuk("sql_harapan tidak boleh kosong")
+        verdict = verifikasi_sql_harapan(tenant, sql_harapan)
+        if not verdict["ok"]:
+            await _audit(pool, user, branch_code, "case-preview", "error",
+                         pesan=f"sql_harapan ditolak verifier: {verdict['reason']}",
+                         extra={"gate": verdict["gate"]})
+            raise HTTPException(status_code=422, detail={
+                "gate": verdict["gate"], "reason": verdict["reason"]})
+        pool_tenant = await get_tenant_pool_manager().get_pool(tenant)
+        conn = await pool_tenant.acquire()
+        try:
+            kolom, baris = await _eksekusi_bandingkan(conn, verdict["detail"]["final_sql"])
+        except Exception as e:
+            await _audit(pool, user, branch_code, "case-preview", "error",
+                         pesan=type(e).__name__)
+            raise HTTPException(status_code=422, detail={
+                "gate": "eksekusi",
+                "reason": "SQL lolos verifier tetapi gagal dijalankan di database cabang "
+                          f"({type(e).__name__}). Periksa sintaks atau tipe data."})
+        finally:
+            await pool_tenant.release(conn)
+        await _audit(pool, user, branch_code, "case-preview", "success",
+                     extra={"jumlah_baris": len(baris)})
+        return {"kolom": kolom, "baris": baris, "jumlah_baris": len(baris),
+                "batas_baris": _MAX_ROWS}
+    except HTTPException:
+        raise
+    except TenantTidakAda as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error("Error preview eval %s: %s", branch_code, type(e).__name__)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.post("/tenants/{branch_code}/eval-cases")
 async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
                            user: dict = Depends(require_admin_role)):
@@ -119,35 +226,31 @@ async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
 
-        pertanyaan = (payload.pertanyaan or "").strip()
-        if not pertanyaan:
-            raise HTTPException(
-                status_code=422, detail={
-                    "gate": "bentuk",
-                    "reason": "pertanyaan tidak boleh kosong"})
-        sql_harapan = (payload.sql_harapan or "").strip()
-        if not sql_harapan:
-            raise HTTPException(
-                status_code=422, detail={
-                    "gate": "bentuk",
-                    "reason": "sql_harapan tidak boleh kosong"})
+        pertanyaan, sql_harapan, giliran_awal = _validasi_kasus_baru(payload)
+        jenis = payload.jenis_harapan
 
-        verdict = verifikasi_sql_harapan(tenant, sql_harapan)
-        if not verdict["ok"]:
-            await _audit(pool, user, branch_code, "case-create", "error",
-                         pesan=f"sql_harapan ditolak verifier: "
-                               f"{verdict['reason']}",
-                         extra={"gate": verdict["gate"]})
-            raise HTTPException(status_code=422, detail={
-                "gate": verdict["gate"], "reason": verdict["reason"]})
+        if jenis == "data":
+            verdict = verifikasi_sql_harapan(tenant, sql_harapan)
+            if not verdict["ok"]:
+                await _audit(pool, user, branch_code, "case-create", "error",
+                             pesan=f"sql_harapan ditolak verifier: "
+                                   f"{verdict['reason']}",
+                             extra={"gate": verdict["gate"]})
+                raise HTTPException(status_code=422, detail={
+                    "gate": verdict["gate"], "reason": verdict["reason"]})
 
+        # Kasus penolakan bergantung pada izin akun penguji: akun berizin luas berhak menjawab
+        # dengan data, sehingga kasusnya baru bermakna dengan akun terbatas. Nonaktif bawaan.
+        aktif = payload.aktif if payload.aktif is not None else jenis != "penolakan"
         row = await pool.fetchrow(
-            f"INSERT INTO eval_cases (tenant_id, pertanyaan, sql_harapan, "
-            f"catatan) VALUES ($1, $2, $3, $4) RETURNING {_KOLOM_CASE}",
-            tenant["tenant_id"], pertanyaan, sql_harapan, payload.catatan)
+            f"INSERT INTO eval_cases (tenant_id, pertanyaan, sql_harapan, catatan, "
+            f"jenis_harapan, giliran_awal, aktif) "
+            f"VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) RETURNING {_KOLOM_CASE}",
+            tenant["tenant_id"], pertanyaan, sql_harapan, payload.catatan, jenis,
+            json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None, aktif)
         await _audit(pool, user, branch_code, "case-create", "success",
-                     extra={"eval_case_id": row["id"],
-                            "pertanyaan": pertanyaan})
+                     extra={"eval_case_id": row["id"], "pertanyaan": pertanyaan,
+                            "jenis_harapan": jenis, "giliran_awal": len(giliran_awal)})
         return _case_response(row)
     except HTTPException:
         raise
