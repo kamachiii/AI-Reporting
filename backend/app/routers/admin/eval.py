@@ -22,6 +22,7 @@ ter-audit via tulis_audit (sukses maupun penolakan — pola tenants.py).
 """
 import logging
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
@@ -353,14 +354,25 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        rows = await pool.fetch(
-            "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-            "dijalankan_oleh, created_at, engine FROM eval_runs "
-            "WHERE tenant_id = $1 "
-            "ORDER BY created_at DESC, id DESC LIMIT $2",
-            tenant["tenant_id"], limit)
+        try:
+            rows = await pool.fetch(
+                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
+                "dijalankan_oleh, created_at, engine, kesehatan FROM eval_runs "
+                "WHERE tenant_id = $1 "
+                "ORDER BY created_at DESC, id DESC LIMIT $2",
+                tenant["tenant_id"], limit)
+        except asyncpg.UndefinedColumnError:
+            # Migrasi 040 belum diterapkan: riwayat tetap tampil tanpa status kesehatan.
+            rows = await pool.fetch(
+                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
+                "dijalankan_oleh, created_at, engine FROM eval_runs "
+                "WHERE tenant_id = $1 "
+                "ORDER BY created_at DESC, id DESC LIMIT $2",
+                tenant["tenant_id"], limit)
         return [{
             "id": r["id"], "total": r["total"], "lulus": r["lulus"],
+            # None = run lama yang belum dinilai (sebelum migrasi 040).
+            "kesehatan": r.get("kesehatan"),
             "pelanggaran_verifier": r["pelanggaran_verifier"],
             "pass_rate": float(r["pass_rate"]),
             "dijalankan_oleh": r["dijalankan_oleh"],

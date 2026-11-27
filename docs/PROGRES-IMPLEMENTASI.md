@@ -9415,3 +9415,20 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
 - Batas: status tidak disimpan di tabel eval_runs (butuh migrasi); hanya dicetak oleh skrip CLI
   dan kode keluarnya. Eval dari halaman admin belum memakai penilaian ini. Ambang diturunkan dari
   satu model/provider (Bynara deepseek-v4.1-flash) dan perlu ditinjau bila model berganti.
+
+## 3fl. Status kesehatan run eval disimpan dan keluar di API (2026-11-27)
+
+- Migrasi 040 (`eval_runs.kesehatan`, boleh kosong, CHECK sah/perhatian/diragukan/tidak_sah) dengan
+  rollback manual 040_eval_kesehatan_rollback.sql. Sudah diterapkan di database core lokal. Run
+  lama tetap NULL (belum dinilai, tidak dihitung ulang).
+- `simpan_metrik` menyimpan hasil `nilai_kesehatan_run` dan mengembalikannya (`kesehatan`), sehingga
+  eval dari halaman admin dan dari CLI sama-sama tercatat. Bila migrasi belum diterapkan, run tetap
+  tersimpan seperti sebelumnya (cadangan atas UndefinedColumnError), begitu pula GET
+  `/tenants/{branch}/eval-runs` tetap menjawab tanpa kolom itu.
+- GET eval-runs kini memuat `kesehatan` per run (null untuk run lama).
+- Bukti: run #117 tersimpan `sah`, dibaca ulang lewat get_eval_runs; #114-#115-#116 tampil null.
+- Tes: 5 tes baru (tests/test_eval_kesehatan_simpan.py); satu asersi lama di test_eval_runner
+  disesuaikan (engine kini argumen ke-8, kesehatan argumen terakhir; yang diperiksa tetap sama).
+  pytest tests/ -q 3182 passed (1 diperbaiki), contract 522, route snapshot dan inventaris lulus.
+- Batas: frontend admin belum memiliki halaman riwayat/menjalankan eval sama sekali (tidak ada
+  pemanggil eval-runs di frontend/src), jadi status baru terlihat lewat API dan CLI, belum di UI.

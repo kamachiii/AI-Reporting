@@ -11,6 +11,8 @@ import logging
 import re
 from types import SimpleNamespace
 
+import asyncpg
+
 from app.services.chat_deadline import ChatCleanupError
 from app.services.chat_pipeline import (
     _parse_schema_config, _siapkan_skema_efektif, resolve_tenant,
@@ -493,16 +495,26 @@ async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
                         dijalankan_oleh: str | None = None) -> dict:
     tenant_id = await core_pool.fetchval(
         "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
-    run_id = await core_pool.fetchval(
-        "INSERT INTO eval_runs (tenant_id, total, lulus, "
-        "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine) "
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-        tenant_id, hasil["total"], hasil["lulus"],
-        hasil["pelanggaran_verifier"], float(hasil["pass_rate"]),
-        json.dumps(hasil.get("detail") or [], ensure_ascii=False),
-        dijalankan_oleh, hasil.get("engine", "vanna"))
+    kesehatan = nilai_kesehatan_run(hasil.get("detail") or [])["status"]
+    argumen = (tenant_id, hasil["total"], hasil["lulus"],
+               hasil["pelanggaran_verifier"], float(hasil["pass_rate"]),
+               json.dumps(hasil.get("detail") or [], ensure_ascii=False),
+               dijalankan_oleh, hasil.get("engine", "vanna"))
+    try:
+        run_id = await core_pool.fetchval(
+            "INSERT INTO eval_runs (tenant_id, total, lulus, "
+            "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine, kesehatan) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+            *argumen, kesehatan)
+    except asyncpg.UndefinedColumnError:
+        # Migrasi 040 belum diterapkan: tetap simpan run seperti sebelumnya.
+        kesehatan = None
+        run_id = await core_pool.fetchval(
+            "INSERT INTO eval_runs (tenant_id, total, lulus, "
+            "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id", *argumen)
     return {
-        "run_id": run_id, "branch_code": branch_code,
+        "run_id": run_id, "kesehatan": kesehatan, "branch_code": branch_code,
         "engine": hasil.get("engine", "vanna"), "total": hasil["total"],
         "lulus": hasil["lulus"],
         "pelanggaran_verifier": hasil["pelanggaran_verifier"],

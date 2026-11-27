@@ -492,7 +492,9 @@ def test_vanna_runner_reports_no_tier2_gate_and_persists_engine(monkeypatch):
     sql, args = next(call for call in core.calls
                      if "INSERT INTO eval_runs" in call[0])
     assert "engine" in sql
-    assert args[-1] == "vanna"
+    # Argumen ke-8 adalah engine; kesehatan (migrasi 040) menyusul sebagai argumen terakhir.
+    assert args[7] == "vanna"
+    assert args[-1] == "sah"
 
 
 def test_eval_run_passes_selected_tester_and_reports_engine(monkeypatch):
