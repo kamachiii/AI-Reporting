@@ -9395,3 +9395,23 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
 - Catatan operasional: uji berulang rentan terhadap gangguan provider; periksa
   "TIDAK SAH"/jumlah "Layanan AI gagal" dan kategori "belum memilih hasil utama" sebelum
   memakai angka akurasinya.
+
+## 3fk. Penilaian kesehatan run eval otomatis (2026-11-27)
+
+- Akar masalah: pengulangan A/B/C (3fj) menunjukkan run yang tampak "selesai" tetapi tercemar
+  gangguan provider. Skrip lama hanya memberi peringatan bila ada kegagalan "Layanan AI gagal"
+  dan tidak mengenali kegagalan generasi massal (#113/#114: 14 dan 13 kasus "belum memilih
+  hasil utama" / "giliran awal gagal" tanpa satu pun kegagalan teknis). Satu kegagalan teknis
+  juga langsung dicap TIDAK SAH walau 1 dari 38.
+- Perbaikan: `nilai_kesehatan_run` (app/services/eval_runner.py) menilai status run:
+  `tidak_sah` bila kegagalan teknis (layanan AI, kuota, 429) >= 10% kasus; `perhatian` bila ada
+  tetapi di bawah ambang; `diragukan` bila kegagalan generasi >= 20%; selain itu `sah`. Teknis
+  didahulukan. scripts/jalankan_eval.py mencetak peringatan bertingkat dan baris
+  "kesehatan run: <status>", dengan kode keluar 0 (sah/perhatian), 2 (tidak sah), 3 (diragukan).
+- Ambang diuji pada 12 run nyata yang tersimpan (#103-#114): 8 sah, #111 dan #112 tidak_sah,
+  #113 dan #114 diragukan, sesuai penilaian manual 3fj.
+- Pengujian: 8 tes baru (tests/test_kesehatan_run_eval.py); pytest tests/ -q 3177 passed,
+  11 skipped; contract 522; route snapshot dan inventaris lulus.
+- Batas: status tidak disimpan di tabel eval_runs (butuh migrasi); hanya dicetak oleh skrip CLI
+  dan kode keluarnya. Eval dari halaman admin belum memakai penilaian ini. Ambang diturunkan dari
+  satu model/provider (Bynara deepseek-v4.1-flash) dan perlu ditinjau bila model berganti.

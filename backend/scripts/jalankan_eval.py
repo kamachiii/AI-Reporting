@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import get_core_pool  # noqa: E402
 from app.services.eval_runner import (  # noqa: E402
-    ambil_pengguna_eval, jalankan_eval, simpan_metrik,
+    ambil_pengguna_eval, jalankan_eval, nilai_kesehatan_run, simpan_metrik,
 )
 from app.services.tenant_pool import get_tenant_pool_manager  # noqa: E402
 
@@ -60,13 +60,22 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
         print(f"panggilan AI per pertanyaan: rata-rata"
               f" {sum(panggilan) / len(panggilan):.1f}, terbanyak {max(panggilan)}")
 
-    # Kegagalan teknis provider (mis. HTTP 429) bukan jawaban salah. Run dengan
-    # banyak kasus seperti itu tidak boleh dibaca sebagai akurasi.
-    teknis = [c for c in hasil['detail']
-              if 'Layanan AI gagal' in str(c.get('alasan') or '')]
-    if teknis:
-        print(f'\nPERINGATAN: {len(teknis)} dari {hasil["total"]} kasus gagal karena layanan AI '
-              f'(bukan jawaban salah). Akurasi di atas TIDAK SAH; ulangi dengan --jeda.')
+    # Kegagalan teknis provider (mis. HTTP 429) bukan jawaban salah, dan kegagalan generasi
+    # yang banyak biasanya tanda provider tidak stabil. Run seperti itu tidak boleh dibaca
+    # sebagai akurasi (ambang: eval_runner.nilai_kesehatan_run).
+    kesehatan = nilai_kesehatan_run(hasil['detail'])
+    total = kesehatan['total']
+    if kesehatan['status'] == 'tidak_sah':
+        print(f"\nPERINGATAN: {kesehatan['teknis']} dari {total} kasus gagal karena layanan AI "
+              f"(bukan jawaban salah). Akurasi di atas TIDAK SAH; ulangi dengan --jeda.")
+    elif kesehatan['status'] == 'perhatian':
+        print(f"\nPERHATIAN: {kesehatan['teknis']} dari {total} kasus gagal karena layanan AI "
+              f"(di bawah ambang). Ulangi kasus itu sebelum memakai angkanya.")
+    elif kesehatan['status'] == 'diragukan':
+        print(f"\nPERINGATAN: {kesehatan['generasi']} dari {total} kasus gagal di tahap generasi "
+              f"(AI tidak memilih hasil utama / giliran awal gagal). Provider kemungkinan tidak "
+              f"stabil: akurasi di atas DIRAGUKAN, ulangi sebelum dipakai.")
+    print(f"kesehatan run: {kesehatan['status']}")
 
     print("\nper pertanyaan:")
     for case in hasil["detail"]:
@@ -81,7 +90,8 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
 
     (Path(__file__).resolve().parents[1] / "poc_vanna" / "_artefak").mkdir(
         parents=True, exist_ok=True)
-    return 0
+    # Kode keluar: 0 sah/perhatian, 2 tidak sah, 3 diragukan. Rangkaian skrip bisa membacanya.
+    return {"tidak_sah": 2, "diragukan": 3}.get(kesehatan["status"], 0)
 
 
 def main() -> int:

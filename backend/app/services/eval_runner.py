@@ -509,3 +509,43 @@ async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
         "pass_rate": float(hasil["pass_rate"]),
         "dijalankan_oleh": dijalankan_oleh,
     }
+
+
+# --- Kesehatan run: kapan akurasi boleh dipercaya -------------------------------------------
+# Kegagalan teknis (layanan AI, kuota, batas laju) bukan jawaban salah. Kegagalan generasi
+# (AI tidak memilih hasil utama, giliran awal gagal) juga mencemari angka bila banyak, biasanya
+# karena provider sedang tidak stabil. Ambang berasal dari 9 run nyata (PROGRES 3fj): run bersih
+# punya kegagalan generasi <= 13%, run terkontaminasi >= 37%.
+BATAS_TEKNIS_TIDAK_SAH = 0.10
+BATAS_GENERASI_DIRAGUKAN = 0.20
+_PENANDA_TEKNIS = ("Layanan AI gagal", "Sisa anggaran estimasi USD", "Batas token tenant",
+                   "Batas estimasi USD", "kuota", "HTTP 429")
+_PENANDA_GENERASI = ("belum memilih hasil utama", "Giliran awal gagal")
+
+
+def nilai_kesehatan_run(detail: list[dict]) -> dict:
+    """Nilai apakah satu run eval layak dibaca sebagai akurasi.
+
+    status: 'sah' | 'perhatian' (ada kegagalan teknis di bawah ambang; ulangi kasus itu) |
+    'diragukan' (kegagalan generasi banyak) | 'tidak_sah' (kegagalan teknis di atas ambang).
+    Hanya kasus yang tidak lulus yang dihitung.
+    """
+    total = len(detail or [])
+    teknis = generasi = 0
+    for case in detail or []:
+        if case.get("status") in {"persis", "semantik"}:
+            continue
+        alasan = str(case.get("alasan") or "")
+        if any(p.lower() in alasan.lower() for p in _PENANDA_TEKNIS):
+            teknis += 1
+        elif any(p.lower() in alasan.lower() for p in _PENANDA_GENERASI):
+            generasi += 1
+    if total and teknis / total >= BATAS_TEKNIS_TIDAK_SAH:
+        status = "tidak_sah"
+    elif teknis:
+        status = "perhatian"
+    elif total and generasi / total >= BATAS_GENERASI_DIRAGUKAN:
+        status = "diragukan"
+    else:
+        status = "sah"
+    return {"status": status, "total": total, "teknis": teknis, "generasi": generasi}
