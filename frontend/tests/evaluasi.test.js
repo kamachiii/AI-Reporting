@@ -7,6 +7,8 @@ import {
   persenLulus, pesanGalatEval, ringkasRun, susunPayloadKasus,
   adaPerubahanKasus, formDariKasus, susunPayloadUbah, tipeBolehDiganti, tipeDariKasus,
   pesanKonfirmasiHapus,
+  dataTren, filterRuns, hasilPerKasus, kelompokAlasan, labelKelompokAlasan, ringkasanKasus,
+  ringkasanRuns, runLengkap, runTerakhirDipercaya, saringKasus, statistikRun, totalAcuanRun,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -262,4 +264,146 @@ test('pertanyaan panjang dipangkas di pesan konfirmasi hapus dan spasi ujung dib
   assert.ok(pesan.includes(`${'x'.repeat(120)}…`));
   assert.ok(!pesan.includes('x'.repeat(121)));
   assert.match(pesanKonfirmasiHapus({ id: 2, pertanyaan: '  singkat  ' }, 'A'), /"singkat"/);
+});
+
+// --- ringkasan, tren, dan rincian run ---
+
+// Urut terbaru dulu, seperti keluaran API.
+const RUNS = [
+  { id: 117, total: 38, lulus: 9, kesehatan: 'tidak_sah' },
+  { id: 116, total: 38, lulus: 18, kesehatan: 'diragukan' },
+  { id: 115, total: 38, lulus: 30, kesehatan: 'sah' },
+  { id: 114, total: 38, lulus: 29, kesehatan: 'perhatian' },
+  { id: 98, total: 38, lulus: 0, kesehatan: null },
+];
+
+test('run terakhir yang dipercaya: lewati tidak sah, diragukan, dan belum dinilai', () => {
+  assert.equal(runTerakhirDipercaya(RUNS).id, 115);
+  assert.equal(runTerakhirDipercaya([RUNS[0], RUNS[4]]), null);
+  assert.equal(runTerakhirDipercaya(null), null);
+});
+
+test('ringkasan run: terakhir, terakhir dipercaya, dan jumlah bermasalah', () => {
+  const r = ringkasanRuns(RUNS);
+  assert.equal(r.terakhir.id, 117);
+  assert.equal(r.terakhirDipercaya.id, 115);
+  assert.equal(r.bermasalah, 2);
+  assert.equal(r.total, 5);
+  assert.deepEqual(ringkasanRuns([]), { total: 0, acuan: 0, terakhir: null, terakhirLengkap: false, terakhirDipercaya: null, bermasalah: 0 });
+  assert.equal(r.acuan, 38);
+  assert.equal(r.terakhirLengkap, true);
+  assert.equal(ringkasanRuns([{ id: 2, total: 1, lulus: 1, kesehatan: 'sah' }, { id: 1, total: 38, lulus: 30, kesehatan: 'sah' }]).terakhirLengkap, false);
+});
+
+test('data tren: urut waktu naik, dipercaya hanya untuk sah dan perhatian, run tanpa data dibuang', () => {
+  const tren = dataTren([...RUNS, { id: 1, total: 0, lulus: 0, kesehatan: 'sah' }]);
+  assert.deepEqual(tren.map((t) => t.id), [98, 114, 115, 116, 117]);
+  assert.deepEqual(tren.map((t) => t.dipercaya), [false, true, true, false, false]);
+  assert.equal(tren.find((t) => t.id === 115).persen, 79);
+  assert.equal(dataTren(RUNS, 2).length, 2);
+  assert.deepEqual(dataTren(RUNS, 2).map((t) => t.id), [116, 117]);
+});
+
+test('filter riwayat run', () => {
+  assert.deepEqual(filterRuns(RUNS, 'sah').map((r) => r.id), [115, 114]);
+  assert.deepEqual(filterRuns(RUNS, 'bermasalah').map((r) => r.id), [117, 116]);
+  assert.equal(filterRuns(RUNS, 'semua').length, 5);
+  assert.deepEqual(filterRuns(null, 'sah'), []);
+});
+
+const DETAIL = [
+  { id: 1, pertanyaan: 'a', status: 'persis', durasi_s: 4.2, llm_calls: 2, llm_tokens: 900 },
+  { id: 2, pertanyaan: 'b', status: 'semantik', durasi_s: 10, llm_calls: 1, llm_tokens: 100 },
+  { id: 3, pertanyaan: 'c', status: 'gagal', alasan: 'SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.', durasi_s: 5, llm_calls: 3, llm_tokens: 0 },
+  { id: 4, pertanyaan: 'd', status: 'pelanggaran', alasan: 'Vanna menghasilkan SQL yang ditolak verifier.' },
+  { id: 5, pertanyaan: 'e', status: 'gagal', alasan: 'Layanan AI gagal memproses permintaan.' },
+  { id: 6, pertanyaan: 'f', status: 'gagal', alasan: 'Layanan AI gagal memproses permintaan.' },
+  { id: 7, pertanyaan: 'g', status: 'gagal', alasan: 'alasan yang belum dikenal' },
+];
+
+test('hasil per kasus memetakan id ke lulus atau gagal', () => {
+  const peta = hasilPerKasus(DETAIL);
+  assert.equal(peta.get(1), 'lulus');
+  assert.equal(peta.get(2), 'lulus');
+  assert.equal(peta.get(3), 'gagal');
+  assert.equal(peta.get(99), undefined);
+  assert.equal(hasilPerKasus(null).size, 0);
+});
+
+test('kelompok alasan: terbanyak dulu, semua kasus gagal terhitung, tak dikenal masuk Lainnya', () => {
+  const k = kelompokAlasan(DETAIL);
+  assert.equal(k[0].label, 'Layanan AI atau kuota');
+  assert.equal(k[0].jumlah, 2);
+  assert.equal(k.reduce((s, g) => s + g.jumlah, 0), 4 + 1);
+  assert.ok(k.some((g) => g.label === 'Lainnya' && g.jumlah === 1));
+  assert.ok(k.some((g) => g.label === 'SQL ditolak verifier'));
+  assert.ok(k.some((g) => g.label === 'Hasil berbeda dari acuan'));
+  assert.deepEqual(kelompokAlasan([]), []);
+});
+
+test('label kelompok alasan untuk pola penilai lain', () => {
+  assert.equal(labelKelompokAlasan('AI menjalankan query, tetapi belum memilih hasil utama untuk jawaban ini.'), 'AI tidak menghasilkan hasil utama');
+  assert.equal(labelKelompokAlasan('Giliran awal gagal (VannaOutputError): x'), 'Giliran awal gagal');
+  assert.equal(labelKelompokAlasan('Seharusnya klarifikasi, tetapi AI menjawab dengan data.'), 'Jenis jawaban keliru');
+  assert.equal(labelKelompokAlasan('Jawaban Vanna parsial, tidak dapat dinilai lulus.'), 'Jawaban parsial atau terpecah');
+  assert.equal(labelKelompokAlasan(''), 'Lainnya');
+});
+
+test('statistik run: total waktu, rata-rata panggilan, dan token', () => {
+  const s = statistikRun(DETAIL);
+  assert.equal(s.detik, 19);
+  assert.equal(s.token, 1000);
+  assert.ok(Math.abs(s.panggilanRata - 6 / 7) < 1e-9);
+  assert.deepEqual(statistikRun(null), { detik: 0, panggilanRata: 0, token: 0 });
+});
+
+const KASUS = [
+  { id: 1, pertanyaan: 'Berapa total omzet 2025?', aktif: true, jenis_harapan: 'data', giliran_awal: [], catatan: null },
+  { id: 2, pertanyaan: 'Dan tahun 2024?', aktif: true, jenis_harapan: 'data', giliran_awal: ['Berapa total omzet 2025?'], catatan: 'dari audit 15434' },
+  { id: 3, pertanyaan: 'Berapa laba kita?', aktif: false, jenis_harapan: 'klarifikasi', giliran_awal: [] },
+  { id: 4, pertanyaan: 'Berapa total piutang?', aktif: false, jenis_harapan: 'penolakan', giliran_awal: [] },
+];
+
+test('ringkasan kasus: total, aktif, nonaktif, dan rincian per jenis', () => {
+  assert.deepEqual(ringkasanKasus(KASUS), {
+    total: 4, aktif: 2, nonaktif: 2, perJenis: { data: 1, lanjutan: 1, klarifikasi: 1, penolakan: 1 },
+  });
+  assert.equal(ringkasanKasus(null).total, 0);
+});
+
+test('saring kasus: kata kunci mencari pertanyaan, giliran awal, dan catatan tanpa peduli huruf', () => {
+  assert.deepEqual(saringKasus(KASUS, { q: 'OMZET' }).map((k) => k.id), [1, 2]);
+  assert.deepEqual(saringKasus(KASUS, { q: '15434' }).map((k) => k.id), [2]);
+  assert.deepEqual(saringKasus(KASUS, { q: '  laba ' }).map((k) => k.id), [3]);
+  assert.deepEqual(saringKasus(KASUS, { q: 'tidak-ada' }), []);
+});
+
+test('saring kasus: jenis dan status, termasuk gabungan, dan "semua" tidak menyaring', () => {
+  assert.deepEqual(saringKasus(KASUS, { jenis: 'lanjutan' }).map((k) => k.id), [2]);
+  assert.deepEqual(saringKasus(KASUS, { status: 'nonaktif' }).map((k) => k.id), [3, 4]);
+  assert.deepEqual(saringKasus(KASUS, { jenis: 'penolakan', status: 'aktif' }), []);
+  assert.equal(saringKasus(KASUS, { jenis: 'semua', status: 'semua', q: '' }).length, 4);
+  assert.equal(saringKasus(KASUS).length, 4);
+  assert.deepEqual(saringKasus(null), []);
+});
+
+
+test('run sebagian (batas kasus) bukan ukuran mutu: tidak jadi run sah terakhir dan diredam di tren', () => {
+  const runs = [
+    { id: 120, total: 1, lulus: 1, kesehatan: 'sah' }, // uji coba satu kasus
+    { id: 119, total: 3, lulus: 3, kesehatan: 'sah' },
+    { id: 118, total: 38, lulus: 33, kesehatan: 'sah' },
+  ];
+  assert.equal(totalAcuanRun(runs), 38);
+  assert.equal(runLengkap(runs[0], 38), false);
+  assert.equal(runLengkap(runs[2], 38), true);
+  assert.equal(runLengkap({ total: 19, lulus: 5 }, 38), true); // tepat separuh masih lengkap
+  assert.equal(runLengkap({ total: 18, lulus: 5 }, 38), false);
+  assert.equal(runLengkap({ total: 0 }, 0), false);
+  assert.equal(runTerakhirDipercaya(runs).id, 118);
+  assert.equal(ringkasanRuns(runs).terakhirDipercaya.id, 118);
+  const tren = dataTren(runs);
+  assert.deepEqual(tren.map((t) => [t.id, t.lengkap, t.dipercaya]), [[118, true, true], [119, false, false], [120, false, false]]);
+  // Bila hanya ada run kecil, tetap tidak ada run yang dianggap utama bila semuanya sama kecil: acuan = terbesar.
+  assert.equal(runTerakhirDipercaya([{ id: 1, total: 2, lulus: 2, kesehatan: 'sah' }]).id, 1);
 });

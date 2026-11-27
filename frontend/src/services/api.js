@@ -192,6 +192,11 @@ export const api = {
     const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-runs`, { params: { limit }, signal });
     return response.data;
   },
+  // Rincian satu run: ringkasan dan hasil tiap kasus (tanpa SQL yang dihasilkan AI).
+  getEvalRun: async (branchCode, runId, signal) => {
+    const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-runs/${runId}`, { signal });
+    return response.data;
+  },
   createEvalCase: async (branchCode, payload) => {
     const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases`, payload);
     return response.data;

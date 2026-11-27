@@ -37,7 +37,7 @@ function TabelPratinjau({ hasil }) {
 // atau diubah wajib dipratinjau dengan SQL yang sama persis lalu dikonfirmasi benar, karena
 // acuan yang keliru merusak seluruh penilaian. SQL yang tidak diubah tidak perlu dipratinjau.
 // Jenis kasus tidak dapat diubah selain antara Data dan Lanjutan (server menolak mengganti jenis).
-export default function FormKasusUji({ kode, kasus = null, nonaktif = false, onTersimpan, onKotorBerubah, onBatal }) {
+export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tanpaBingkai = false, onTersimpan, onKotorBerubah, onBatal }) {
   const modeUbah = Boolean(kasus);
   const [form, setForm] = useState(() => (kasus ? formDariKasus(kasus) : formKasusKosong('data')));
   const [pratinjau, setPratinjau] = useState(null); // { sql, hasil } milik SQL yang dipratinjau
@@ -130,9 +130,9 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, onT
     <form
       aria-label={modeUbah ? 'Ubah pertanyaan uji' : 'Tambah pertanyaan uji'}
       onSubmit={(e) => { e.preventDefault(); simpan(); }}
-      className="max-w-3xl space-y-5 rounded-lg border border-hairline bg-white p-4"
+      className={tanpaBingkai ? 'space-y-5' : 'max-w-3xl space-y-5 rounded-lg border border-hairline bg-white p-4'}
     >
-      {modeUbah && <p className="text-sm font-medium text-ink">Ubah kasus #{kasus.id}</p>}
+      {modeUbah && !tanpaBingkai && <p className="text-sm font-medium text-ink">Ubah kasus #{kasus.id}</p>}
       <fieldset className="space-y-2" disabled={sibuk}>
         <legend className="text-xs font-medium text-ink">Jenis kasus</legend>
         {tipeDiizinkan.length === 1 && (
