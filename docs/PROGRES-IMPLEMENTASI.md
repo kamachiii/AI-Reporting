@@ -9310,3 +9310,32 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   user_service_mgr pada riwayat yang ada: tombol di bawah tabel, salin menghasilkan TSV, unduh
   .xlsx, klik saran mengirim teks yang benar ke /chat/query (request dicegat, tanpa panggilan AI).
   Spec e2e lama qa_boss_multiturn memakai asersi mesin Tier lama dan gagal bukan karena UI.
+
+## 3fh. Ukur bypass+templat dan narasi ringkas di golden set penuh (2026-11-27)
+
+- Pengaturan: 38 kasus aktif TST_01, akun tester01, jeda 3 dtk, model web saat itu Bynara
+  `deepseek-v4.1-flash` (BUKAN Claude; biaya dan latensi tidak sebanding dengan angka Claude
+  di 3fb-3fc). Tiga putaran berurutan di mesin yang sama; run #103 (A), #104 (B), #105 (C).
+  Run #93/#94 tidak sah (salah akun, kuota habis); percobaan awal A/B/C di sesi yang sama
+  (run #96-#98) juga tidak dipakai karena jaringan terputus dan model lama habis.
+
+| Putaran | Lulus | Panggilan AI (total, rata2) | Waktu/pertanyaan | Biaya total | Token keluaran |
+|---|---|---|---|---|---|
+| A bawaan | 29/38 | 101 (2,6) | 17,6 dtk | US$0,040 | 33.979 |
+| B VANNA_DETERMINISTIC_BYPASS_NATIVE=true (+templat) | 35/38 | 46 (1,4) | 14,4 dtk | US$0,020 | 22.237 |
+| C VANNA_NARRATIVE_BRIEF=true | 33/38 | 78 (2,4) | 14,9 dtk | US$0,030 | 22.832 |
+
+- Baca hasil: panggilan, biaya, dan token keluaran turun konsisten pada B (panggilan -54%,
+  biaya -50%, waktu -18%) dan lebih sedikit pada C (panggilan -23%, keluaran -33%).
+- Akurasi TIDAK dapat dikaitkan ke opsi: kedua opsi hanya bekerja setelah SQL terverifikasi,
+  sedangkan kegagalan terbanyak adalah "SQL ditolak verifier" (A 6, B 1, C 3), yaitu tahap
+  pembuatan SQL oleh model yang sama dan tidak berbeda antar putaran. Selisih lulus adalah
+  variasi antar-jalankan model (percobaan awal sesi yang sama memberi A 32/38 dan B 27/38).
+  Pengulangan beberapa kali per putaran diperlukan untuk menyimpulkan ketepatan.
+- Belum diukur: kombinasi B+C; kualitas kalimat templat oleh pembaca (eval membandingkan baris
+  data, bukan kalimat); efek pada Claude. Opsi tetap mati bawaan; keputusan menyalakan di
+  pengguna.
+- Poin KB (blok dasar terpangkas saat tabel disebut eksplisit): disengaja demi ketepatan
+  (vanna_context.retrieve_runtime_items, filter tabel eksplisit). Tidak diubah. Dampak biaya
+  belum diukur.
+- Label penolakan audit kini spesifik (intent:ranking_measure_mismatch dst); 8 tes.
