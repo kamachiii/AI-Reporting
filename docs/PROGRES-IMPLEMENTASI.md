@@ -9432,3 +9432,29 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   pytest tests/ -q 3182 passed (1 diperbaiki), contract 522, route snapshot dan inventaris lulus.
 - Batas: frontend admin belum memiliki halaman riwayat/menjalankan eval sama sekali (tidak ada
   pemanggil eval-runs di frontend/src), jadi status baru terlihat lewat API dan CLI, belum di UI.
+
+## 3fm. Halaman admin Evaluasi dan pengisian status run lama (2026-11-27)
+
+- Temuan: frontend tidak punya halaman eval sama sekali (API eval-cases/eval-run/eval-runs tanpa
+  pemanggil di frontend/src), jadi status kesehatan 3fl belum terlihat.
+- Frontend (cabang `ui-evaluasi` di worktree, belum digabung ke master): tab admin sistem
+  "Evaluasi" (tabAdmin.js, AdminLayout.jsx, rute otomatis) dengan EvaluasiTab.jsx: pilih cabang,
+  jalankan evaluasi (pilih penguji dari pengguna aktif berrole chat, batas kasus opsional, dialog
+  konfirmasi biaya dan waktu, timer berjalan, penahan navigasi selama berjalan, daftar kasus gagal),
+  riwayat run dengan label kesehatan (angka lulus run Diragukan/Tidak sah dicoret), dan daftar
+  pertanyaan uji. Logika murni di utils/evaluasi.js. api.js: getEvalCases, getEvalRuns, runEval
+  (timeout 20 menit karena satu permintaan menjalankan seluruh kasus).
+- Tes frontend: tests/evaluasi.test.js (10); suite 358 lulus, lint file baru bersih (satu
+  peringatan lama di AdminLayout.jsx baris 79 sudah ada di master), build lulus.
+- Verifikasi browser (admin, TST_01): 20 baris riwayat, label Sah/Perhatian/Diragukan/Tidak sah
+  tampil, penguji terisi, dialog konfirmasi tampil, dan tidak ada POST eval-run terkirim saat
+  dibatalkan. Tombol jalankan belum diuji dengan eval sungguhan (memakai kuota AI).
+- Backend: scripts/isi_kesehatan_run.py mengisi kesehatan untuk run lama (bawaan dry-run, hanya
+  baris NULL, hanya engine vanna sejak --sejak). Dijalankan untuk --sejak 2026-11-27: 18 run
+  (#99-#116) diisi sesuai penilaian manual 3fj. Run sebelum tanggal itu SENGAJA tidak diisi:
+  dry-run menunjukkan #78-#93 dinilai "sah" padahal sebagian tidak sah (kegagalan setup dengan
+  pola pesan lain), jadi penilai belum dapat dipercaya untuk pola itu. Tes: 1 baru.
+- Batas: penguji bawaan adalah pengguna pertama menurut abjad (bukan tester01 yang dipakai
+  evaluasi CLI); hasil bisa berbeda antar penguji karena cakupan role. Daftar penguji disaring di
+  klien, validasi akses tetap di server. Satu permintaan eval blokir selama beberapa menit;
+  menutup tab tidak menghentikannya di server. Belum ada pembatalan atau progres per kasus.
