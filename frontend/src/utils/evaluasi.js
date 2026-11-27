@@ -288,3 +288,148 @@ export function pesanKonfirmasiHapus(kasus, kode, batasPertanyaan = 120) {
     + 'Hasil run lama tetap tersimpan, tetapi kasus ini tidak dapat dipulihkan. '
     + 'Bila hanya ingin menghentikannya sementara, pakai Nonaktifkan.';
 }
+
+// --- Ringkasan, tren, dan rincian run ----------------------------------------------------------
+
+const KESEHATAN_BERMASALAH = new Set(['diragukan', 'tidak_sah']);
+
+// Run dengan batas kasus (mis. satu kasus untuk uji coba) bisa saja "sah" dan 100%, tetapi bukan
+// ukuran mutu. Sebuah run dianggap lengkap bila cakupannya paling sedikit separuh dari run
+// terbesar yang dimuat; run yang lebih kecil ditandai sebagian dan tidak jadi angka utama.
+const NISBAH_LENGKAP = 0.5;
+
+export function totalAcuanRun(runs) {
+  return (Array.isArray(runs) ? runs : []).reduce((maks, r) => Math.max(maks, Number(r?.total) || 0), 0);
+}
+
+export function runLengkap(run, acuan) {
+  const total = Number(run?.total) || 0;
+  return total > 0 && total >= acuan * NISBAH_LENGKAP;
+}
+
+// Run terbaru yang boleh dibaca sebagai akurasi: sehat (Sah atau Perhatian) DAN lengkap. `runs`
+// urut terbaru dulu, seperti keluaran API. Run tanpa status tidak dihitung: kebersihannya tidak
+// diketahui.
+export function runTerakhirDipercaya(runs) {
+  const daftar = Array.isArray(runs) ? runs : [];
+  const acuan = totalAcuanRun(daftar);
+  return daftar.find((r) => infoKesehatan(r?.kesehatan).dipercaya === true && runLengkap(r, acuan)) || null;
+}
+
+export function ringkasanRuns(runs) {
+  const daftar = Array.isArray(runs) ? runs : [];
+  const acuan = totalAcuanRun(daftar);
+  return {
+    total: daftar.length,
+    acuan,
+    terakhir: daftar[0] || null,
+    terakhirLengkap: daftar[0] ? runLengkap(daftar[0], acuan) : false,
+    terakhirDipercaya: runTerakhirDipercaya(daftar),
+    bermasalah: daftar.filter((r) => KESEHATAN_BERMASALAH.has(r?.kesehatan)).length,
+  };
+}
+
+// Data batang tren, urut waktu naik (kiri lama, kanan baru). `dipercaya` menentukan apakah
+// batangnya diwarnai (akurasi yang boleh dibaca) atau diredam (tercemar, sebagian, atau belum
+// dinilai). `lengkap` dipisahkan supaya keterangan batang bisa menyebut alasannya.
+export function dataTren(runs, maks = 14) {
+  const daftar = Array.isArray(runs) ? runs : [];
+  const acuan = totalAcuanRun(daftar);
+  return daftar
+    .slice(0, maks)
+    .map((r) => {
+      const ringkas = ringkasRun(r);
+      const lengkap = runLengkap(r, acuan);
+      return {
+        id: r.id, persen: ringkas.persen, teksLulus: ringkas.teksLulus,
+        kesehatan: ringkas.kesehatan, lengkap, dipercaya: ringkas.dipercaya === true && lengkap,
+      };
+    })
+    .filter((b) => b.persen !== null)
+    .reverse();
+}
+
+export function filterRuns(runs, filter) {
+  const daftar = Array.isArray(runs) ? runs : [];
+  if (filter === 'sah') return daftar.filter((r) => infoKesehatan(r?.kesehatan).dipercaya === true);
+  if (filter === 'bermasalah') return daftar.filter((r) => KESEHATAN_BERMASALAH.has(r?.kesehatan));
+  return daftar;
+}
+
+const LULUS = new Set(['persis', 'semantik']);
+
+// Peta id kasus -> 'lulus' | 'gagal' dari rincian satu run.
+export function hasilPerKasus(detail) {
+  const peta = new Map();
+  for (const c of Array.isArray(detail) ? detail : []) {
+    if (c && c.id !== null && c.id !== undefined) peta.set(c.id, LULUS.has(c.status) ? 'lulus' : 'gagal');
+  }
+  return peta;
+}
+
+// Kelompok alasan gagal. Pola dicocokkan dengan teks alasan dari penilai eval (eval_runner);
+// teks yang tidak dikenal masuk "Lainnya" supaya tidak ada kasus yang hilang dari hitungan.
+const KELOMPOK_ALASAN = [
+  [/Layanan AI gagal|Sisa anggaran|Batas token|Batas estimasi|kuota|HTTP 429/i, 'Layanan AI atau kuota'],
+  [/ditolak verifier/i, 'SQL ditolak verifier'],
+  [/kolom atau baris berbeda/i, 'Hasil berbeda dari acuan'],
+  [/belum memilih hasil utama|tidak menghasilkan SQL tervalidasi/i, 'AI tidak menghasilkan hasil utama'],
+  [/Giliran awal/i, 'Giliran awal gagal'],
+  [/Seharusnya (klarifikasi|penolakan)/i, 'Jenis jawaban keliru'],
+  [/parsial|beberapa laporan/i, 'Jawaban parsial atau terpecah'],
+];
+
+export function labelKelompokAlasan(alasan) {
+  const teks = String(alasan || '');
+  const cocok = KELOMPOK_ALASAN.find(([pola]) => pola.test(teks));
+  return cocok ? cocok[1] : 'Lainnya';
+}
+
+// Kasus gagal dikelompokkan menurut alasan, kelompok terbanyak dulu.
+export function kelompokAlasan(detail) {
+  const kelompok = new Map();
+  for (const c of kegagalanRun(detail, Infinity)) {
+    const label = labelKelompokAlasan(c.alasan);
+    if (!kelompok.has(label)) kelompok.set(label, []);
+    kelompok.get(label).push(c);
+  }
+  return [...kelompok.entries()]
+    .map(([label, kasus]) => ({ label, jumlah: kasus.length, kasus }))
+    .sort((a, b) => b.jumlah - a.jumlah || a.label.localeCompare(b.label));
+}
+
+// Statistik run dari rincian: total waktu, rata-rata panggilan AI per kasus, dan total token.
+export function statistikRun(detail) {
+  const daftar = Array.isArray(detail) ? detail : [];
+  const jumlah = (kunci) => daftar.reduce((s, c) => s + (Number(c?.[kunci]) || 0), 0);
+  return {
+    detik: Math.round(jumlah('durasi_s')),
+    panggilanRata: daftar.length ? jumlah('llm_calls') / daftar.length : 0,
+    token: jumlah('llm_tokens'),
+  };
+}
+
+// --- Daftar pertanyaan uji ---------------------------------------------------------------------
+
+export function ringkasanKasus(kasus) {
+  const daftar = Array.isArray(kasus) ? kasus : [];
+  const perJenis = { data: 0, lanjutan: 0, klarifikasi: 0, penolakan: 0 };
+  for (const k of daftar) perJenis[tipeDariKasus(k)] += 1;
+  const aktif = daftar.filter((k) => k?.aktif).length;
+  return { total: daftar.length, aktif, nonaktif: daftar.length - aktif, perJenis };
+}
+
+// Penyaring daftar: kata kunci mencari di pertanyaan, pertanyaan sebelumnya, dan catatan tanpa
+// peduli huruf besar-kecil; jenis dan status 'semua' tidak menyaring.
+export function saringKasus(kasus, { q = '', jenis = 'semua', status = 'semua' } = {}) {
+  const kunci = String(q).trim().toLowerCase();
+  return (Array.isArray(kasus) ? kasus : []).filter((k) => {
+    if (jenis !== 'semua' && tipeDariKasus(k) !== jenis) return false;
+    if (status === 'aktif' && !k.aktif) return false;
+    if (status === 'nonaktif' && k.aktif) return false;
+    if (!kunci) return true;
+    const gudang = [k.pertanyaan, k.catatan, ...(Array.isArray(k.giliran_awal) ? k.giliran_awal : [])]
+      .join(' ').toLowerCase();
+    return gudang.includes(kunci);
+  });
+}

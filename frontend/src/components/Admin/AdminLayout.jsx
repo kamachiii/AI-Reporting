@@ -338,7 +338,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className={['dashboard','audit','kb','ai-quotas','kategori','delegasi','perusahaan'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
+          <div className={['dashboard','audit','kb','ai-quotas','kategori','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
             {renderTabContent()}
           </div>
         </div>
