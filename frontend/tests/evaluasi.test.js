@@ -6,6 +6,7 @@ import {
   kelasNada, labelDurasi, labelJenisKasus, pengujiTersedia, periksaFormKasus,
   persenLulus, pesanGalatEval, ringkasRun, susunPayloadKasus,
   adaPerubahanKasus, formDariKasus, susunPayloadUbah, tipeBolehDiganti, tipeDariKasus,
+  pesanKonfirmasiHapus,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -240,4 +241,25 @@ test('SQL yang tidak diubah tidak butuh pratinjau; begitu diubah aturan penuh be
   assert.equal(periksaFormKasus(diubah, { sqlAsli: KASUS_DATA.sql_harapan, sqlDipratinjau: 'SELECT 2', dikonfirmasi: true }).bisa, true);
   // Tanpa sqlAsli (mode tambah) pratinjau selalu wajib.
   assert.equal(periksaFormKasus(form).bisa, false);
+});
+
+// --- hapus kasus ---
+
+test('pesan konfirmasi hapus menyebut kasus, cabang, akibat permanen, dan jalan keluar Nonaktifkan', () => {
+  const pesan = pesanKonfirmasiHapus({ id: 12, pertanyaan: 'Berapa unit terjual tahun 2025?' }, 'TST_01');
+  assert.match(pesan, /#12/);
+  assert.match(pesan, /Berapa unit terjual tahun 2025\?/);
+  assert.match(pesan, /cabang TST_01/);
+  assert.match(pesan, /permanen/);
+  assert.match(pesan, /tidak dapat dipulihkan/);
+  assert.match(pesan, /Hasil run lama tetap tersimpan/);
+  assert.match(pesan, /Nonaktifkan/);
+});
+
+test('pertanyaan panjang dipangkas di pesan konfirmasi hapus dan spasi ujung dibuang', () => {
+  const panjang = 'x'.repeat(300);
+  const pesan = pesanKonfirmasiHapus({ id: 1, pertanyaan: `  ${panjang}  ` }, 'TST_01');
+  assert.ok(pesan.includes(`${'x'.repeat(120)}…`));
+  assert.ok(!pesan.includes('x'.repeat(121)));
+  assert.match(pesanKonfirmasiHapus({ id: 2, pertanyaan: '  singkat  ' }, 'A'), /"singkat"/);
 });
