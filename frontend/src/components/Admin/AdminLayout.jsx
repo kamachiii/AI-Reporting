@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare } from 'lucide-react';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare, FlaskConical } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
@@ -10,6 +10,7 @@ import AuditLogTab from './AuditLogTab';
 import AdminDashboard from './AdminDashboard';
 import AIQuotasPage from './AIQuotasPage';
 import ErrorCenterTab from './ErrorCenterTab';
+import EvaluasiTab from './EvaluasiTab';
 import KategoriTab from './kategori/KategoriTab';
 import DelegasiTab from './kategori/DelegasiTab';
 import PenggunaTab from './PenggunaTab';
@@ -27,7 +28,7 @@ import { TAB_ADMIN } from '../../utils/tabAdmin';
 const IKON = {
   dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
   ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
-  delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert,
+  delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert, eval: FlaskConical,
 };
 const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
 
@@ -38,7 +39,7 @@ const SLUG_ALIAS = { 'pengguna-cabang': 'pengguna' };
 const NAV_GROUPS = [
   { label: 'Ringkasan', items: ['dashboard'] },
   { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
-  { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas'] },
+  { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas', 'eval'] },
   { label: 'Akses & kategori', items: ['users', 'kategori', 'delegasi', 'perusahaan'] },
   { label: 'Audit', items: ['audit', 'errors'] },
 ];
@@ -229,6 +230,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'users': return <PenggunaTab user={user} />;
       case 'audit': return <AuditLogTab />;
       case 'errors': return <ErrorCenterTab />;
+      case 'eval': return <EvaluasiTab onNavigationStateChange={rememberTabState} />;
       case 'kategori': return <KategoriTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab user={user} onNavigationStateChange={rememberTabState} />;
