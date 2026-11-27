@@ -367,16 +367,21 @@ async def delete_eval_case(branch_code: str, case_id: int,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        result = await pool.execute(
-            "DELETE FROM eval_cases WHERE id = $1 AND tenant_id = $2",
+        # RETURNING supaya audit menyimpan pertanyaan yang dihapus: setelah baris hilang,
+        # hanya ID yang tersisa dan tindakan yang tidak bisa dibatalkan ini tidak terlacak.
+        row = await pool.fetchrow(
+            "DELETE FROM eval_cases WHERE id = $1 AND tenant_id = $2 "
+            "RETURNING id, pertanyaan, jenis_harapan",
             case_id, tenant["tenant_id"])
-        if result == "DELETE 0":
+        if not row:
             raise HTTPException(
                 status_code=404,
                 detail=f"Eval case #{case_id} tidak ditemukan untuk cabang "
                        f"'{branch_code}'.")
         await _audit(pool, user, branch_code, "case-delete", "success",
-                     extra={"eval_case_id": case_id})
+                     extra={"eval_case_id": case_id,
+                            "pertanyaan": row["pertanyaan"],
+                            "jenis_harapan": row["jenis_harapan"]})
         return {"message": f"Eval case #{case_id} dihapus",
                 "id": case_id}
     except HTTPException:

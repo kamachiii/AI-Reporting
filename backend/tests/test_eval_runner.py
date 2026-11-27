@@ -122,6 +122,8 @@ class FakeEvalCrudPool:
                 if row["tenant_id"] == tenant_id]
 
     async def fetchrow(self, sql, *args):
+        if sql.startswith("DELETE FROM eval_cases"):
+            return await self._hapus_kembalikan(*args)
         if "INSERT INTO eval_cases" in sql:
             # INSERT kini juga membawa jenis_harapan, giliran_awal, dan aktif.
             tenant_id, question, expected_sql, note, jenis, giliran, aktif = args
@@ -157,6 +159,13 @@ class FakeEvalCrudPool:
                       if not (row["id"] == case_id
                               and row["tenant_id"] == tenant_id)]
         return f"DELETE {before - len(self.cases)}"
+
+    async def _hapus_kembalikan(self, case_id, tenant_id):
+        """DELETE ... RETURNING: baris yang dihapus, atau None bila tidak ada."""
+        ada = next((row for row in self.cases
+                    if row["id"] == case_id and row["tenant_id"] == tenant_id), None)
+        self.cases = [row for row in self.cases if row is not ada]
+        return dict(ada) if ada else None
 
 
 def _eval_cases_client(monkeypatch):

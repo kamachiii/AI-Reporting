@@ -309,3 +309,54 @@ def test_ubah_bentuk_tidak_valid_422(ubah, kw, pesan):
     with pytest.raises(HTTPException) as e:
         _ubah(**kw)
     assert e.value.status_code == 422 and pesan in e.value.detail["reason"] and pool.update is None
+
+
+# --- hapus ---------------------------------------------------------------------------------------
+
+class PoolHapus:
+    def __init__(self, baris):
+        self.baris = baris
+        self.sql = None
+
+    async def fetchrow(self, sql, *args):
+        self.sql = (sql, args)
+        return self.baris
+
+
+@pytest.fixture
+def hapus(monkeypatch):
+    def siapkan(baris):
+        pool = PoolHapus(baris)
+        diaudit = []
+
+        async def get_pool():
+            return pool
+
+        async def tenant(_p, _k):
+            return {"tenant_id": 3}
+
+        async def audit(_p, _u, _k, aksi, status, pesan=None, extra=None):
+            diaudit.append((aksi, status, extra))
+
+        monkeypatch.setattr(r, "get_core_pool", get_pool)
+        monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
+        monkeypatch.setattr(r, "_audit", audit)
+        return pool, diaudit
+    return siapkan
+
+
+def test_hapus_mencatat_pertanyaan_di_audit_dan_membatasi_pada_tenant(hapus):
+    pool, diaudit = hapus({"id": 5, "pertanyaan": "Berapa unit 2025?", "jenis_harapan": "data"})
+    hasil = asyncio.run(r.delete_eval_case("TST_01", 5, user=ADMIN))
+    assert hasil == {"message": "Eval case #5 dihapus", "id": 5}
+    sql, args = pool.sql
+    assert "tenant_id = $2" in sql and "RETURNING" in sql and args == (5, 3)
+    assert diaudit[-1] == ("case-delete", "success",
+                           {"eval_case_id": 5, "pertanyaan": "Berapa unit 2025?", "jenis_harapan": "data"})
+
+
+def test_hapus_kasus_yang_tidak_ada_404_dan_tidak_diaudit_sebagai_sukses(hapus):
+    _, diaudit = hapus(None)
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(r.delete_eval_case("TST_01", 99, user=ADMIN))
+    assert e.value.status_code == 404 and diaudit == []
