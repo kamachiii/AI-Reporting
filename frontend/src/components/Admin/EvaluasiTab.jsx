@@ -3,8 +3,10 @@ import { Loader2, Play } from 'lucide-react';
 import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
+import FormKasusUji from './FormKasusUji';
 import {
-  kasusAktif, kegagalanRun, kelasNada, labelDurasi, pengujiTersedia, pesanGalatEval, ringkasRun,
+  kasusAktif, kegagalanRun, kelasNada, labelDurasi, labelJenisKasus, pengujiTersedia,
+  pesanGalatEval, ringkasRun,
 } from '../../utils/evaluasi';
 
 const FORMAT_WAKTU = new Intl.DateTimeFormat('id-ID', {
@@ -60,6 +62,8 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const [sekarang, setSekarang] = useState(0);
   const [hasil, setHasil] = useState(null);
   const [galatRun, setGalatRun] = useState('');
+  const [formTerbuka, setFormTerbuka] = useState(false);
+  const [formKotor, setFormKotor] = useState(false);
   const hidup = useRef(true);
 
   useEffect(() => {
@@ -68,11 +72,12 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   }, []);
 
   // Evaluasi yang sedang berjalan menahan navigasi: pindah halaman tidak menghentikannya di
-  // server, tetapi hasilnya tidak akan terlihat dan mudah terjadi run ganda.
+  // server, tetapi hasilnya tidak akan terlihat dan mudah terjadi run ganda. Form yang sudah
+  // terisi juga menahan navigasi (dirty) supaya isiannya tidak hilang tanpa sadar.
   useEffect(() => {
-    onNavigationStateChange?.(berjalan ? { busy: true } : null);
+    onNavigationStateChange?.(berjalan || formKotor ? { busy: berjalan, dirty: formKotor } : null);
     return () => onNavigationStateChange?.(null);
-  }, [berjalan, onNavigationStateChange]);
+  }, [berjalan, formKotor, onNavigationStateChange]);
 
   useEffect(() => {
     if (!berjalan) return undefined;
@@ -171,7 +176,8 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
           <span className="mb-1 block">Cabang</span>
           <select
             value={kode}
-            disabled={berjalan}
+            disabled={berjalan || formKotor}
+            title={formKotor ? 'Simpan atau kosongkan form tambah pertanyaan sebelum ganti cabang.' : undefined}
             onChange={(e) => { setKode(e.target.value); setHasil(null); setGalatRun(''); }}
             className="min-h-10 min-w-48 rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
           >
@@ -298,7 +304,27 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
       </section>
 
       <section aria-labelledby="judul-kasus" className="space-y-3">
-        <h3 id="judul-kasus" className="font-serif text-lg text-ink">Pertanyaan uji</h3>
+        <div className="flex flex-wrap items-center gap-4">
+          <h3 id="judul-kasus" className="font-serif text-lg text-ink">Pertanyaan uji</h3>
+          <button
+            type="button" aria-expanded={formTerbuka} aria-controls="form-kasus"
+            disabled={formTerbuka && formKotor}
+            title={formTerbuka && formKotor ? 'Simpan atau kosongkan form lebih dulu.' : undefined}
+            onClick={() => setFormTerbuka((v) => !v)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {formTerbuka ? 'Tutup form' : 'Tambah pertanyaan'}
+          </button>
+        </div>
+        {formTerbuka && (
+          <div id="form-kasus">
+            <FormKasusUji
+              key={kode} kode={kode} nonaktif={berjalan}
+              onKotorBerubah={setFormKotor}
+              onTersimpan={() => setMuatUlang((n) => n + 1)}
+            />
+          </div>
+        )}
         {kasus === null && !galatData ? (
           <p role="status" className="text-sm text-muted">Memuat pertanyaan uji…</p>
         ) : kasus && kasus.length === 0 ? (
@@ -308,8 +334,16 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
             <ul className="divide-y divide-hairline text-sm">
               {kasus.map((k) => (
                 <li key={k.id} className="flex items-start justify-between gap-4 px-3 py-2">
-                  <span className={k.aktif ? 'text-ink' : 'text-muted'}>{k.pertanyaan}</span>
-                  {!k.aktif && <span className="shrink-0 text-xs text-muted">Nonaktif</span>}
+                  <span className={k.aktif ? 'text-ink' : 'text-muted'}>
+                    {k.pertanyaan}
+                    {Array.isArray(k.giliran_awal) && k.giliran_awal.length > 0 && (
+                      <span className="mt-0.5 block text-xs text-muted">Didahului: {k.giliran_awal.join(' › ')}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-xs text-muted">
+                    {labelJenisKasus(k) !== 'Data' && <span className="mr-2">{labelJenisKasus(k)}</span>}
+                    {!k.aktif && <span>Nonaktif</span>}
+                  </span>
                 </li>
               ))}
             </ul>

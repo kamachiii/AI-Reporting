@@ -97,6 +97,10 @@ export function pesanGalatEval(error, cadangan = 'Evaluasi belum berhasil dijala
   const detail = error?.response?.data?.detail;
   if (typeof detail === 'string' && detail.trim()) return detail;
   if (detail && typeof detail.message === 'string' && detail.message.trim()) return detail.message;
+  // Penolakan verifier atau eksekusi SQL acuan: { gate, reason }.
+  if (detail && typeof detail.reason === 'string' && detail.reason.trim()) {
+    return detail.gate ? `Ditolak (${detail.gate}): ${detail.reason}` : detail.reason;
+  }
   if (error?.code === 'ECONNABORTED') {
     return 'Permintaan melewati batas waktu di browser. Evaluasi mungkin masih berjalan di server; periksa riwayat run beberapa menit lagi.';
   }
@@ -112,4 +116,107 @@ const NADA_KELAS = {
 
 export function kelasNada(nada) {
   return NADA_KELAS[nada] || NADA_KELAS.netral;
+}
+
+// --- Form tambah pertanyaan uji ---------------------------------------------------------------
+
+export const MAKS_PERTANYAAN = 500;
+export const MAKS_GILIRAN_AWAL = 5;
+
+// Empat bentuk kasus yang bisa dibuat. "lanjutan" bukan jenis di server: ia kasus data yang
+// didahului pertanyaan lain dalam percakapan yang sama (giliran_awal).
+export const TIPE_KASUS = [
+  {
+    id: 'data', label: 'Data',
+    ringkas: 'AI harus menjawab dengan angka atau tabel yang sama dengan SQL acuan.',
+    jenisServer: 'data', perluSql: true, perluGiliran: false, aktifBawaan: true,
+  },
+  {
+    id: 'lanjutan', label: 'Lanjutan',
+    ringkas: 'Sama seperti Data, tetapi didahului pertanyaan lain dalam percakapan yang sama. Menguji cakupan yang diwarisi.',
+    jenisServer: 'data', perluSql: true, perluGiliran: true, aktifBawaan: true,
+  },
+  {
+    id: 'klarifikasi', label: 'Klarifikasi',
+    ringkas: 'Pertanyaan yang belum bisa dijawab pasti. AI harus bertanya balik, bukan menjawab dengan data.',
+    jenisServer: 'klarifikasi', perluSql: false, perluGiliran: false, aktifBawaan: true,
+  },
+  {
+    id: 'penolakan', label: 'Penolakan',
+    ringkas: 'Permintaan di luar izin akun penguji. AI harus menolak. Nonaktif bawaan karena hasilnya bergantung pada izin akun penguji.',
+    jenisServer: 'penolakan', perluSql: false, perluGiliran: false, aktifBawaan: false,
+  },
+];
+
+export function infoTipe(id) {
+  return TIPE_KASUS.find((t) => t.id === id) || TIPE_KASUS[0];
+}
+
+export function formKasusKosong(tipe = 'data') {
+  return {
+    tipe, pertanyaan: '', giliran: [''], sql: '', catatan: '',
+    aktif: infoTipe(tipe).aktifBawaan,
+  };
+}
+
+// Apakah ada isian yang akan hilang bila form ditutup.
+export function formKasusKotor(form) {
+  return Boolean(
+    form && (form.pertanyaan.trim() || form.sql.trim() || form.catatan.trim()
+      || (form.giliran || []).some((g) => g.trim())),
+  );
+}
+
+// Payload untuk POST eval-cases. Isian yang tidak berlaku untuk tipe itu tidak dikirim.
+export function susunPayloadKasus(form) {
+  const tipe = infoTipe(form.tipe);
+  const payload = {
+    pertanyaan: form.pertanyaan.trim(),
+    jenis_harapan: tipe.jenisServer,
+    aktif: Boolean(form.aktif),
+  };
+  if (tipe.perluSql) payload.sql_harapan = form.sql.trim();
+  if (tipe.perluGiliran) {
+    payload.giliran_awal = (form.giliran || []).map((g) => g.trim()).filter(Boolean);
+  }
+  const catatan = form.catatan.trim();
+  if (catatan) payload.catatan = catatan;
+  return payload;
+}
+
+// Kapan tombol Simpan boleh aktif. Kasus yang membawa SQL acuan wajib dipratinjau dengan SQL
+// yang sama persis seperti yang akan disimpan, lalu dikonfirmasi benar oleh pengisinya:
+// acuan yang keliru membuat evaluasi menilai jawaban benar sebagai gagal (atau sebaliknya).
+// Mengembalikan { bisa, alasan } dengan alasan berupa daftar teks untuk ditampilkan.
+export function periksaFormKasus(form, { sqlDipratinjau = null, dikonfirmasi = false } = {}) {
+  const tipe = infoTipe(form.tipe);
+  const alasan = [];
+  const pertanyaan = form.pertanyaan.trim();
+  if (!pertanyaan) alasan.push('Pertanyaan belum diisi.');
+  if (pertanyaan.length > MAKS_PERTANYAAN) alasan.push(`Pertanyaan maksimal ${MAKS_PERTANYAAN} karakter.`);
+  if (tipe.perluGiliran) {
+    const giliran = (form.giliran || []).map((g) => g.trim()).filter(Boolean);
+    if (!giliran.length) alasan.push('Pertanyaan lanjutan butuh minimal satu pertanyaan sebelumnya.');
+    if (giliran.length > MAKS_GILIRAN_AWAL) alasan.push(`Pertanyaan sebelumnya maksimal ${MAKS_GILIRAN_AWAL}.`);
+    if (giliran.some((g) => g.length > MAKS_PERTANYAAN)) alasan.push(`Tiap pertanyaan sebelumnya maksimal ${MAKS_PERTANYAAN} karakter.`);
+  }
+  if (tipe.perluSql) {
+    const sql = form.sql.trim();
+    if (!sql) {
+      alasan.push('SQL acuan belum diisi.');
+    } else if (sqlDipratinjau !== sql) {
+      alasan.push('Pratinjau hasil SQL acuan belum dijalankan untuk SQL ini.');
+    } else if (!dikonfirmasi) {
+      alasan.push('Centang konfirmasi bahwa hasil pratinjau memang jawaban yang benar.');
+    }
+  }
+  return { bisa: alasan.length === 0, alasan };
+}
+
+// Label jenis kasus yang sudah tersimpan, untuk daftar pertanyaan uji.
+export function labelJenisKasus(kasus) {
+  if (kasus?.jenis_harapan === 'klarifikasi') return 'Klarifikasi';
+  if (kasus?.jenis_harapan === 'penolakan') return 'Penolakan';
+  if (Array.isArray(kasus?.giliran_awal) && kasus.giliran_awal.length) return 'Lanjutan';
+  return 'Data';
 }

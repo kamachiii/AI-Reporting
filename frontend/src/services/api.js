@@ -192,6 +192,16 @@ export const api = {
     const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-runs`, { params: { limit }, signal });
     return response.data;
   },
+  createEvalCase: async (branchCode, payload) => {
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases`, payload);
+    return response.data;
+  },
+  // Menjalankan SQL acuan (setelah verifier) baca-saja dan mengembalikan paling banyak 20 baris
+  // pertama, yaitu yang dibandingkan evaluasi. Tidak menyimpan apa pun.
+  previewEvalSql: async (branchCode, sql) => {
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases/preview`, { sql_harapan: sql });
+    return response.data;
+  },
   // Satu permintaan menjalankan seluruh kasus aktif lewat AI sungguhan, jadi bisa memakan
   // beberapa menit. Batas waktunya sengaja jauh lebih panjang daripada permintaan biasa.
   runEval: async (branchCode, testerUserId, batas) => {
