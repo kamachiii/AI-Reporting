@@ -537,10 +537,19 @@ async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
 # --- Kesehatan run: kapan akurasi boleh dipercaya -------------------------------------------
 # Kegagalan teknis (layanan AI, kuota, batas laju) bukan jawaban salah. Kegagalan generasi
 # (AI tidak memilih hasil utama, giliran awal gagal) juga mencemari angka bila banyak, biasanya
-# karena provider sedang tidak stabil. Ambang berasal dari 9 run nyata (PROGRES 3fj): run bersih
-# punya kegagalan generasi <= 13%, run terkontaminasi >= 37%.
-BATAS_TEKNIS_TIDAK_SAH = 0.10
-BATAS_GENERASI_DIRAGUKAN = 0.20
+# karena provider sedang tidak stabil. Ambang persentase berasal dari run 38 kasus (PROGRES 3fj):
+# run bersih punya kegagalan generasi <= 13%, run terkontaminasi >= 37%.
+#
+# Persentase saja menyesatkan pada run kecil: 2 dari 5 kasus (40%) hanyalah dua kejadian acak,
+# padahal run bersih 38 kasus pun wajar punya beberapa. Karena itu ambangnya adalah jumlah kasus
+# yang dibulatkan ke atas dari persentase, dengan lantai mutlak: pada run besar hasilnya sama
+# dengan aturan persentase lama (38 kasus: 4 teknis atau 8 generasi), pada run kecil dibutuhkan
+# paling sedikit 2 kegagalan teknis atau 3 kegagalan generasi. Run yang SEMUA kasusnya gagal
+# karena layanan AI tetap tidak sah berapa pun ukurannya: tidak ada yang terukur.
+BATAS_TEKNIS_PERSEN = 10
+BATAS_GENERASI_PERSEN = 20
+LANTAI_TEKNIS = 2
+LANTAI_GENERASI = 3
 _PENANDA_TEKNIS = ("Layanan AI gagal", "Sisa anggaran estimasi USD", "Batas token tenant",
                    "Batas estimasi USD", "kuota", "HTTP 429")
 _PENANDA_GENERASI = ("belum memilih hasil utama", "Giliran awal gagal")
@@ -563,12 +572,20 @@ def nilai_kesehatan_run(detail: list[dict]) -> dict:
             teknis += 1
         elif any(p.lower() in alasan.lower() for p in _PENANDA_GENERASI):
             generasi += 1
-    if total and teknis / total >= BATAS_TEKNIS_TIDAK_SAH:
+    batas_teknis = max(LANTAI_TEKNIS, _bulat_atas_persen(total, BATAS_TEKNIS_PERSEN))
+    batas_generasi = max(LANTAI_GENERASI, _bulat_atas_persen(total, BATAS_GENERASI_PERSEN))
+    if total and (teknis >= batas_teknis or teknis == total):
         status = "tidak_sah"
     elif teknis:
         status = "perhatian"
-    elif total and generasi / total >= BATAS_GENERASI_DIRAGUKAN:
+    elif total and generasi >= batas_generasi:
         status = "diragukan"
     else:
         status = "sah"
-    return {"status": status, "total": total, "teknis": teknis, "generasi": generasi}
+    return {"status": status, "total": total, "teknis": teknis, "generasi": generasi,
+            "batas_teknis": batas_teknis, "batas_generasi": batas_generasi}
+
+
+def _bulat_atas_persen(total: int, persen: int) -> int:
+    """ceil(total * persen / 100) dengan bilangan bulat (tanpa galat pecahan desimal)."""
+    return -(-total * persen // 100)

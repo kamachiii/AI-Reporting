@@ -9616,3 +9616,29 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   di tahap generasi (40% >= ambang 20%). Ambang kesehatan diturunkan dari run 38 kasus; pada run
   kecil rasionya sangat berisik. Perlu keputusan apakah run di bawah jumlah kasus tertentu dinilai
   dengan ambang lain atau hanya ditandai sebagian.
+
+## 3fs. Ambang kesehatan run berbasis jumlah kasus untuk run kecil (2026-11-27)
+
+- Masalah (temuan 3fr): run #118 (5 kasus) berstatus Diragukan karena 2 dari 5 kasus gagal di
+  tahap generasi (40% >= ambang 20%). Ambang persentase diturunkan dari run 38 kasus; pada run
+  kecil dua kejadian acak sudah melewatinya, padahal run bersih 38 kasus pun wajar punya beberapa.
+- Keputusan pengguna: ambang berbeda untuk run kecil.
+- Perubahan (`nilai_kesehatan_run`): ambang kini jumlah kasus, yaitu persentase dibulatkan ke atas
+  (bilangan bulat, tanpa galat pecahan) dengan lantai mutlak 2 kegagalan teknis dan 3 kegagalan
+  generasi. Pada run besar hasilnya sama dengan aturan persentase lama (38 kasus: 4 teknis atau
+  8 generasi; 50 kasus: 5 dan 10); pada run kecil dibutuhkan paling sedikit 2 teknis atau 3
+  generasi. Run yang SEMUA kasusnya gagal karena layanan AI tetap tidak sah berapa pun ukurannya.
+  Hasil memuat `batas_teknis` dan `batas_generasi`. Aturannya menyatu (tanpa lompatan di satu
+  ukuran tertentu) karena lantai dan persentase digabung dengan max().
+- Dampak pada 22 run nyata (#98-#119): hanya #118 yang berubah (Diragukan -> Sah); semua run 38
+  kasus tetap sama persis dan run 1 kasus tidak berubah.
+- scripts/isi_kesehatan_run.py: opsi --hitung-ulang menilai ulang run yang sudah bernilai dan
+  hanya menulis yang statusnya berubah (bawaan tetap dry-run). Diterapkan sejak 2026-11-27: #118
+  kini Sah di database.
+- Pengujian: tests/test_kesehatan_run_eval.py (24, termasuk batas per ukuran run, kesetaraan dengan
+  aturan lama pada 38 kasus, kasus #118, dan pembulatan 10% dari 30 = 3) dan
+  tests/test_isi_kesehatan_run.py (2); pytest tests/ -q 3239 passed, 11 skipped; contract 522;
+  route snapshot dan inventaris lulus. Frontend tidak berubah.
+- Batas: lantai 2 dan 3 adalah pilihan yang masuk akal terhadap data yang ada, belum dikalibrasi
+  pada banyak run kecil. Run sebagian tetap tidak menjadi angka akurasi utama (aturan "run
+  sebagian" di UI terpisah dari kesehatan).

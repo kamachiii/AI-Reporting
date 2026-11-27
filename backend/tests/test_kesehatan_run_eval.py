@@ -3,6 +3,8 @@
 Angka diambil dari 9 run nyata (PROGRES 3fj): run bersih punya kegagalan generasi <= 13%,
 run terkontaminasi gangguan provider >= 37% atau banyak kegagalan layanan AI.
 """
+import pytest
+
 from app.services.eval_runner import nilai_kesehatan_run
 
 OK = {"status": "persis"}
@@ -59,3 +61,49 @@ def test_kasus_lulus_tidak_dihitung_dan_daftar_kosong_sah():
 
 def test_teknis_didahulukan_atas_generasi():
     assert nilai_kesehatan_run(_run(persis=10, teknis=5, pilih=23))["status"] == "tidak_sah"
+
+
+# --- run kecil: ambang berbasis jumlah kasus, bukan persentase ---------------------------------
+
+@pytest.mark.parametrize("n,teknis_batas,generasi_batas", [
+    (1, 2, 3), (5, 2, 3), (10, 2, 3), (15, 2, 3),   # lantai mutlak berlaku pada run kecil
+    (20, 2, 4), (38, 4, 8), (50, 5, 10),            # run besar: persentase dibulatkan ke atas
+])
+def test_batas_jumlah_kasus_mengikuti_ukuran_run(n, teknis_batas, generasi_batas):
+    h = nilai_kesehatan_run(_run(persis=n))
+    assert (h["batas_teknis"], h["batas_generasi"]) == (teknis_batas, generasi_batas)
+
+
+def test_run_38_kasus_setara_aturan_persentase_lama():
+    # Aturan lama: teknis >= 10% (4 dari 38) dan generasi >= 20% (8 dari 38).
+    assert nilai_kesehatan_run(_run(persis=34, teknis=4))["status"] == "tidak_sah"
+    assert nilai_kesehatan_run(_run(persis=35, teknis=3))["status"] == "perhatian"
+    assert nilai_kesehatan_run(_run(persis=30, pilih=8))["status"] == "diragukan"
+    assert nilai_kesehatan_run(_run(persis=31, pilih=7))["status"] == "sah"
+
+
+def test_run_5_kasus_dua_gagal_generasi_tidak_lagi_diragukan():
+    # Kasus run #118: 3/5 lulus, 2 'belum memilih hasil utama' = hanya dua kejadian acak.
+    assert nilai_kesehatan_run(_run(persis=3, pilih=2))["status"] == "sah"
+
+
+def test_run_kecil_diragukan_bila_minimal_tiga_gagal_generasi():
+    assert nilai_kesehatan_run(_run(persis=2, pilih=3))["status"] == "diragukan"
+    assert nilai_kesehatan_run(_run(persis=1, pilih=2, giliran=2))["status"] == "diragukan"
+    assert nilai_kesehatan_run(_run(persis=3, pilih=2))["status"] == "sah"
+
+
+def test_run_kecil_satu_gagal_teknis_hanya_perhatian_dua_tidak_sah():
+    assert nilai_kesehatan_run(_run(persis=4, teknis=1))["status"] == "perhatian"
+    assert nilai_kesehatan_run(_run(persis=3, teknis=2))["status"] == "tidak_sah"
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 5])
+def test_semua_kasus_gagal_teknis_selalu_tidak_sah_berapa_pun_ukurannya(n):
+    assert nilai_kesehatan_run(_run(teknis=n))["status"] == "tidak_sah"
+
+
+def test_pembulatan_tanpa_galat_pecahan():
+    # 10% dari 30 harus tepat 3 (bukan 4 akibat 0.1 * 30 = 3.0000000000000004).
+    assert nilai_kesehatan_run(_run(persis=30))["batas_teknis"] == 3
+    assert nilai_kesehatan_run(_run(persis=30))["batas_generasi"] == 6

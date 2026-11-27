@@ -20,3 +20,13 @@ def test_hitung_pembaruan_menilai_dan_melewati_detail_kosong_atau_bukan_daftar()
         {"id": 4, "detail": {"bukan": "daftar"}},
     ]
     assert modul.hitung_pembaruan(baris) == [(1, "sah"), (2, "tidak_sah")]
+
+
+def test_hitung_ulang_hanya_memuat_yang_statusnya_berubah():
+    kecil_gagal_generasi = [OK] * 3 + [{"status": "gagal", "alasan": "AI menjalankan query, tetapi belum memilih hasil utama"}] * 2
+    baris = [
+        {"id": 1, "kesehatan": "diragukan", "detail": kecil_gagal_generasi},   # ambang lama: diragukan; kini sah
+        {"id": 2, "kesehatan": "sah", "detail": [OK] * 38},                      # tidak berubah: dilewati
+        {"id": 3, "kesehatan": None, "detail": [OK] * 10},                       # belum bernilai: diisi
+    ]
+    assert modul.hitung_pembaruan(baris) == [(1, "sah"), (3, "sah")]
