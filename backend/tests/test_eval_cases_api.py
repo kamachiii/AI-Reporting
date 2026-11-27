@@ -189,3 +189,123 @@ def test_pratinjau_sql_kosong_422(pratinjau):
     with pytest.raises(HTTPException) as e:
         _pratinjau("   ")
     assert e.value.status_code == 422
+
+
+# --- ubah dan nonaktifkan ----------------------------------------------------------------------
+
+def _kasus_lama(**kw):
+    dasar = {"id": 5, "pertanyaan": "Berapa unit 2025?", "sql_harapan": "SELECT 1",
+             "catatan": None, "aktif": True, "jenis_harapan": "data",
+             "giliran_awal": None, "created_at": None, "updated_at": None}
+    return {**dasar, **kw}
+
+
+class PoolUbah:
+    def __init__(self, lama):
+        self.lama = lama
+        self.update = None
+
+    async def fetchrow(self, sql, *args):
+        if sql.startswith("SELECT"):
+            return self.lama
+        if sql.startswith("UPDATE eval_cases"):
+            self.update = (sql, args)
+            _id, pertanyaan, sql_h, catatan, aktif, _tenant, giliran = args
+            return {**self.lama, "pertanyaan": pertanyaan, "sql_harapan": sql_h, "catatan": catatan,
+                    "aktif": aktif, "giliran_awal": giliran}
+        raise AssertionError(sql)
+
+
+@pytest.fixture
+def ubah(monkeypatch):
+    def siapkan(lama):
+        pool = PoolUbah(lama)
+        diaudit = []
+
+        async def get_pool():
+            return pool
+
+        async def tenant(_p, _k):
+            return {"tenant_id": 3}
+
+        async def audit(_p, _u, _k, aksi, status, pesan=None, extra=None):
+            diaudit.append((aksi, status, extra))
+
+        monkeypatch.setattr(r, "get_core_pool", get_pool)
+        monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
+        monkeypatch.setattr(r, "_audit", audit)
+        dipanggil = []
+
+        def verifikasi(_t, sql):
+            dipanggil.append(sql)
+            return {"ok": True, "detail": {"final_sql": sql}}
+
+        monkeypatch.setattr(r, "verifikasi_sql_harapan", verifikasi)
+        return pool, diaudit, dipanggil
+    return siapkan
+
+
+def _ubah(**kw):
+    return asyncio.run(r.update_eval_case("TST_01", 5, r.EvalCaseUpdate(**kw), user=ADMIN))
+
+
+def test_nonaktifkan_hanya_mengubah_aktif_tanpa_menyentuh_verifier(ubah):
+    pool, diaudit, dipanggil = ubah(_kasus_lama(giliran_awal='["a"]'))
+    hasil = _ubah(aktif=False)
+    assert hasil["aktif"] is False and hasil["pertanyaan"] == "Berapa unit 2025?"
+    assert dipanggil == []
+    assert pool.update[1][6] == '["a"]'  # giliran lama dipertahankan
+    assert diaudit[-1][:2] == ("case-update", "success")
+
+
+def test_ubah_pertanyaan_dan_catatan_termasuk_mengosongkan_catatan(ubah):
+    pool, _, _ = ubah(_kasus_lama(catatan="lama"))
+    hasil = _ubah(pertanyaan="  Berapa unit terjual 2025? ", catatan="")
+    assert hasil["pertanyaan"] == "Berapa unit terjual 2025?" and hasil["catatan"] == ""
+
+
+def test_ubah_sql_data_diverifikasi_hanya_bila_berubah(ubah):
+    pool, _, dipanggil = ubah(_kasus_lama())
+    _ubah(sql_harapan="SELECT 1")  # sama dengan lama
+    assert dipanggil == []
+    _ubah(sql_harapan="SELECT 2")
+    assert dipanggil == ["SELECT 2"] and pool.update[1][2] == "SELECT 2"
+
+
+def test_ubah_sql_ditolak_verifier_tidak_menyimpan(ubah, monkeypatch):
+    pool, diaudit, _ = ubah(_kasus_lama())
+    monkeypatch.setattr(r, "verifikasi_sql_harapan",
+                        lambda *_: {"ok": False, "gate": "profil", "reason": "fungsi terlarang"})
+    with pytest.raises(HTTPException) as e:
+        _ubah(sql_harapan="SELECT pg_sleep(1)")
+    assert e.value.status_code == 422 and pool.update is None
+    assert diaudit[-1][:2] == ("case-update", "error")
+
+
+@pytest.mark.parametrize("jenis", ["klarifikasi", "penolakan"])
+def test_kasus_bukan_data_mengabaikan_sql_yang_dikirim(ubah, jenis):
+    pool, _, dipanggil = ubah(_kasus_lama(jenis_harapan=jenis, sql_harapan=""))
+    _ubah(sql_harapan="SELECT berbahaya", aktif=False)
+    assert pool.update[1][2] == "" and dipanggil == []
+
+
+def test_giliran_awal_diganti_dikosongkan_dan_dipertahankan(ubah):
+    pool, _, _ = ubah(_kasus_lama(giliran_awal='["lama"]'))
+    _ubah(giliran_awal=[" baru ", "  "])
+    assert pool.update[1][6] == '["baru"]'
+    _ubah(giliran_awal=[])
+    assert pool.update[1][6] is None
+    _ubah(aktif=True)
+    assert pool.update[1][6] == '["lama"]'
+
+
+@pytest.mark.parametrize("kw,pesan", [
+    ({"pertanyaan": "x" * 501}, "maksimal 500"),
+    ({"pertanyaan": "   "}, "tidak boleh kosong"),
+    ({"giliran_awal": ["a"] * 6}, "maksimal 5"),
+])
+def test_ubah_bentuk_tidak_valid_422(ubah, kw, pesan):
+    pool, _, _ = ubah(_kasus_lama())
+    with pytest.raises(HTTPException) as e:
+        _ubah(**kw)
+    assert e.value.status_code == 422 and pesan in e.value.detail["reason"] and pool.update is None

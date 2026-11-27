@@ -67,6 +67,10 @@ class EvalCaseUpdate(BaseModel):
     sql_harapan: str | None = None
     catatan: str | None = None
     aktif: bool | None = None
+    # None = tidak diubah, daftar kosong = hapus semua giliran awal. Jenis kasus tidak dapat
+    # diubah lewat sini: mengganti data menjadi penolakan mengubah arti kasusnya, jadi hapus
+    # dan buat ulang.
+    giliran_awal: list[str] | None = None
 
 
 _KOLOM_CASE = ("id, pertanyaan, sql_harapan, catatan, aktif, "
@@ -144,6 +148,16 @@ def _tolak_bentuk(alasan: str) -> HTTPException:
     return HTTPException(status_code=422, detail={"gate": "bentuk", "reason": alasan})
 
 
+def _periksa_giliran(mentah) -> list[str]:
+    """Daftar giliran awal yang dirapikan (spasi, entri kosong) dan dibatasi jumlah/panjangnya."""
+    giliran = [g.strip() for g in (mentah or []) if isinstance(g, str) and g.strip()]
+    if len(giliran) > MAKS_GILIRAN_AWAL:
+        raise _tolak_bentuk(f"giliran awal maksimal {MAKS_GILIRAN_AWAL} pertanyaan")
+    if any(len(g) > MAKS_PERTANYAAN for g in giliran):
+        raise _tolak_bentuk(f"tiap giliran awal maksimal {MAKS_PERTANYAAN} karakter")
+    return giliran
+
+
 def _validasi_kasus_baru(payload: EvalCaseCreate) -> tuple[str, str, list[str]]:
     """Normalkan dan periksa bentuk kasus baru: (pertanyaan, sql_harapan, giliran_awal).
 
@@ -154,11 +168,7 @@ def _validasi_kasus_baru(payload: EvalCaseCreate) -> tuple[str, str, list[str]]:
         raise _tolak_bentuk("pertanyaan tidak boleh kosong")
     if len(pertanyaan) > MAKS_PERTANYAAN:
         raise _tolak_bentuk(f"pertanyaan maksimal {MAKS_PERTANYAAN} karakter")
-    giliran = [g.strip() for g in (payload.giliran_awal or []) if isinstance(g, str) and g.strip()]
-    if len(giliran) > MAKS_GILIRAN_AWAL:
-        raise _tolak_bentuk(f"giliran awal maksimal {MAKS_GILIRAN_AWAL} pertanyaan")
-    if any(len(g) > MAKS_PERTANYAAN for g in giliran):
-        raise _tolak_bentuk(f"tiap giliran awal maksimal {MAKS_PERTANYAAN} karakter")
+    giliran = _periksa_giliran(payload.giliran_awal)
     if payload.jenis_harapan != "data":
         return pertanyaan, "", giliran
     sql_harapan = (payload.sql_harapan or "").strip()
@@ -289,12 +299,20 @@ async def update_eval_case(branch_code: str, case_id: int,
                 status_code=422, detail={
                     "gate": "bentuk",
                     "reason": "pertanyaan tidak boleh kosong"})
+        if len(pertanyaan) > MAKS_PERTANYAAN:
+            raise _tolak_bentuk(f"pertanyaan maksimal {MAKS_PERTANYAAN} karakter")
+        # Kasus klarifikasi/penolakan tidak memakai SQL acuan: kiriman sql_harapan diabaikan.
+        jenis_lama = lama["jenis_harapan"] or "data"
         sql_harapan = payload.sql_harapan \
-            if payload.sql_harapan is not None else lama["sql_harapan"]
+            if payload.sql_harapan is not None and jenis_lama == "data" else lama["sql_harapan"]
         sql_harapan = (sql_harapan or "").strip()
         catatan = payload.catatan if payload.catatan is not None \
             else lama["catatan"]
         aktif = payload.aktif if payload.aktif is not None else lama["aktif"]
+        if payload.giliran_awal is None:
+            giliran_awal = _giliran_dari_baris(lama["giliran_awal"])
+        else:
+            giliran_awal = _periksa_giliran(payload.giliran_awal)
 
         # Validasi hanya bila teks SQL benar-benar berubah (hemat + idempotent)
         if sql_harapan != lama["sql_harapan"]:
@@ -315,17 +333,20 @@ async def update_eval_case(branch_code: str, case_id: int,
 
         row = await pool.fetchrow(
             f"UPDATE eval_cases SET pertanyaan = $2, sql_harapan = $3, "
-            f"catatan = $4, aktif = $5, updated_at = CURRENT_TIMESTAMP "
+            f"catatan = $4, aktif = $5, giliran_awal = $7::jsonb, "
+            f"updated_at = CURRENT_TIMESTAMP "
             f"WHERE id = $1 AND tenant_id = $6 RETURNING {_KOLOM_CASE}",
             case_id, pertanyaan, sql_harapan, catatan, aktif,
-            tenant["tenant_id"])
+            tenant["tenant_id"],
+            json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None)
         if not row:
             raise HTTPException(
                 status_code=404,
                 detail=f"Eval case #{case_id} tidak ditemukan untuk cabang "
                        f"'{branch_code}'.")
         await _audit(pool, user, branch_code, "case-update", "success",
-                     extra={"eval_case_id": case_id, "aktif": aktif})
+                     extra={"eval_case_id": case_id, "aktif": aktif,
+                            "giliran_awal": len(giliran_awal)})
         return _case_response(row)
     except HTTPException:
         raise

@@ -141,11 +141,12 @@ class FakeEvalCrudPool:
                          if row["id"] == case_id
                          and row["tenant_id"] == tenant_id), None)
         if "UPDATE eval_cases" in sql:
-            case_id, question, expected_sql, note, active, tenant_id = args
+            # UPDATE kini juga menulis giliran_awal (argumen ke-7).
+            case_id, question, expected_sql, note, active, tenant_id, giliran = args
             for row in self.cases:
                 if row["id"] == case_id and row["tenant_id"] == tenant_id:
                     row.update(pertanyaan=question, sql_harapan=expected_sql,
-                               catatan=note, aktif=active)
+                               catatan=note, aktif=active, giliran_awal=giliran)
                     return dict(row)
         raise AssertionError(sql)
 
