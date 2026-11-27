@@ -9586,3 +9586,33 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   ambang "run sebagian" (separuh run terbesar yang dimuat) adalah heuristik; penanda perubahan
   kasus sesudah run belum ada; tampilan layar sempit hanya dijaga lewat tata letak responsif, belum
   diperiksa di perangkat.
+
+## 3fr. Uji tombol Jalankan evaluasi di UI dan pencatatan penguji (2026-11-27)
+
+- Uji nyata lewat UI (admin, TST_01, penguji tester01, batas 5 kasus): dialog menyebut 5
+  pertanyaan, kuota, dan beberapa menit; setelah dijalankan muncul banner dengan pewaktu yang
+  berdetak, tombol utama menjadi "Berjalan…" dan terkunci, pemilih cabang terkunci; run #118
+  selesai dalam 81 detik (3/5), rincian run terbuka otomatis, riwayat bertambah, POST eval-run 200,
+  rincian 200, tanpa galat konsol. Run uji kedua (1 kasus) selesai dalam 20 detik.
+- Cacat yang ditemukan: run dari halaman admin mencatat admin yang menekan tombol sebagai
+  `dijalankan_oleh`, sehingga kolom "Penguji" menampilkan admin padahal pertanyaan dijawab sebagai
+  tester01, dan penguji bawaan di dialog Jalankan berikutnya bergeser ke pengguna pertama menurut
+  abjad (alluser). Padahal dialog menyarankan penguji yang sama agar run dapat dibandingkan.
+- Perbaikan: migrasi 041 (`eval_runs.penguji`, boleh kosong, rollback manual) sudah diterapkan di
+  database lokal; `simpan_metrik` menyimpan penguji dan turun bertahap (penguji+kesehatan,
+  kesehatan, polos) bila migrasi 040/041 belum ada; endpoint run mencatat akun penguji, CLI
+  mencatat penguji yang sama; API riwayat dan rincian memuat `penguji`. Frontend (cabang
+  `ui-penguji-run`): kolom Penguji memakai `pengujiRun` (penguji, bila kosong dijalankan_oleh untuk
+  run lama dari CLI), rincian menyebut "penguji X · dijalankan oleh Y" bila berbeda, dan penguji
+  bawaan mengikuti penguji run terakhir. Run #118 diisi penguji tester01 secara manual (yang dipilih
+  di dialog).
+- Pengujian: backend 7 tes baru (tests/test_eval_cases_api.py, kini 39); pytest tests/ -q 3222
+  passed, 11 skipped; contract 522; route snapshot dan inventaris lulus (tidak ada rute baru).
+  Frontend 1 tes baru, suite 392 lulus, lint bersih, build lulus. Browser: run #118 menampilkan
+  tester01, run lama tetap tester01 lewat pengganti, rincian menyebut penguji dan admin, penguji
+  bawaan tester01. Bukti tulis: run #119 lewat UI tersimpan dengan dijalankan_oleh admin dan
+  penguji tester01.
+- Temuan yang belum ditangani: run #118 (5 kasus) berstatus Diragukan karena 2 dari 5 kasus gagal
+  di tahap generasi (40% >= ambang 20%). Ambang kesehatan diturunkan dari run 38 kasus; pada run
+  kecil rasionya sangat berisik. Perlu keputusan apakah run di bawah jumlah kasus tertentu dinilai
+  dengan ambang lain atau hanya ditandai sebagian.
