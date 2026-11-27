@@ -96,6 +96,7 @@ DELETE /admin/tenants/{branch_code}/eval-cases/{case_id}
 PUT /admin/tenants/{branch_code}/eval-cases/{case_id}
 POST /admin/tenants/{branch_code}/eval-run
 GET /admin/tenants/{branch_code}/eval-runs
+GET /admin/tenants/{branch_code}/eval-runs/{run_id}
 GET /admin/tenants/{branch_code}/knowledge-base
 PUT /admin/tenants/{branch_code}/knowledge-base
 POST /admin/tenants/{branch_code}/knowledge-base/validate

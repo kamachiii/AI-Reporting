@@ -360,3 +360,87 @@ def test_hapus_kasus_yang_tidak_ada_404_dan_tidak_diaudit_sebagai_sukses(hapus):
     with pytest.raises(HTTPException) as e:
         asyncio.run(r.delete_eval_case("TST_01", 99, user=ADMIN))
     assert e.value.status_code == 404 and diaudit == []
+
+
+# --- rincian run -------------------------------------------------------------------------------
+
+class PoolRincian:
+    def __init__(self, baris, tolak_kolom_baru=False):
+        self.baris = baris
+        self.tolak = tolak_kolom_baru
+        self.sql = []
+
+    async def fetchrow(self, sql, *args):
+        self.sql.append((sql, args))
+        if self.tolak and "kesehatan" in sql:
+            import asyncpg
+            raise asyncpg.UndefinedColumnError("kolom tidak ada")
+        return self.baris
+
+
+def _baris_run(**kw):
+    import datetime
+    dasar = {"id": 9, "total": 3, "lulus": 1, "pelanggaran_verifier": 1, "pass_rate": 0.33,
+             "dijalankan_oleh": "tester01", "engine": "vanna", "kesehatan": "sah",
+             "created_at": datetime.datetime(2026, 11, 27, 10, 0),
+             "detail": [
+                 {"id": 1, "pertanyaan": "a", "status": "persis", "durasi_s": 4.2, "llm_calls": 2,
+                  "llm_tokens": 900, "sql_dihasilkan": "SELECT rahasia", "alasan": None},
+                 {"id": 2, "pertanyaan": "b", "status": "gagal", "alasan": "x" * 500,
+                  "sql_dihasilkan": "SELECT lagi"},
+                 "bukan-dict",
+             ]}
+    return {**dasar, **kw}
+
+
+def _rincian(monkeypatch, baris, tolak=False):
+    pool = PoolRincian(baris, tolak)
+
+    async def get_pool():
+        return pool
+
+    async def tenant(_p, _k):
+        return {"tenant_id": 3}
+
+    monkeypatch.setattr(r, "get_core_pool", get_pool)
+    monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
+    return pool
+
+
+def test_rincian_run_membatasi_kunci_memotong_alasan_dan_tidak_membawa_sql(monkeypatch):
+    pool = _rincian(monkeypatch, _baris_run())
+    hasil = asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))
+    assert hasil["id"] == 9 and hasil["kesehatan"] == "sah" and hasil["created_at"].startswith("2026-11-27")
+    assert len(hasil["detail"]) == 2  # entri bukan-dict dibuang
+    assert hasil["detail"][0] == {"id": 1, "pertanyaan": "a", "status": "persis", "durasi_s": 4.2,
+                                  "llm_calls": 2, "llm_tokens": 900, "alasan": ""}
+    assert len(hasil["detail"][1]["alasan"]) == 300
+    assert "SELECT" not in str(hasil)
+    assert pool.sql[0][1] == (9, 3)  # dibatasi pada tenant
+
+
+def test_rincian_run_detail_teks_json_dan_rusak(monkeypatch):
+    import json
+    _rincian(monkeypatch, _baris_run(detail=json.dumps([{"id": 4, "pertanyaan": "q", "status": "persis"}])))
+    assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["detail"][0]["id"] == 4
+    _rincian(monkeypatch, _baris_run(detail="rusak{"))
+    assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["detail"] == []
+
+
+def test_rincian_run_tidak_ada_404(monkeypatch):
+    _rincian(monkeypatch, None)
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(r.get_eval_run_detail("TST_01", 404, user=ADMIN))
+    assert e.value.status_code == 404
+
+
+def test_rincian_run_tetap_menjawab_bila_migrasi_040_belum_diterapkan(monkeypatch):
+    baris = _baris_run()
+    baris.pop("kesehatan")
+
+    class Baris(dict):
+        def get(self, k, d=None):
+            return super().get(k, d)
+
+    _rincian(monkeypatch, Baris(baris), tolak=True)
+    assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["kesehatan"] is None
