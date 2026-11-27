@@ -39,7 +39,8 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
                                 tenant_pool_manager=get_tenant_pool_manager(),
                                 jeda_detik=jeda, lewati=lewati)
     simpan = await simpan_metrik(pool, branch_code, hasil,
-                                 dijalankan_oleh=tester.get("username"))
+                                 dijalankan_oleh=tester.get("username"),
+                                 penguji=tester.get("username"))
 
     print(f"\nrun #{simpan['run_id']}  cabang {branch_code}")
     print(f"akurasi: {hasil['lulus']}/{hasil['total']}"

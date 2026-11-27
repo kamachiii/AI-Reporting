@@ -492,7 +492,9 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
 
 
 async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
-                        dijalankan_oleh: str | None = None) -> dict:
+                        dijalankan_oleh: str | None = None,
+                        penguji: str | None = None) -> dict:
+    """Simpan satu run. `penguji` = akun yang menjawab pertanyaan (bukan yang menekan tombol)."""
     tenant_id = await core_pool.fetchval(
         "SELECT id FROM tenants WHERE branch_code = $1", branch_code)
     kesehatan = nilai_kesehatan_run(hasil.get("detail") or [])["status"]
@@ -500,26 +502,35 @@ async def simpan_metrik(core_pool, branch_code: str, hasil: dict,
                hasil["pelanggaran_verifier"], float(hasil["pass_rate"]),
                json.dumps(hasil.get("detail") or [], ensure_ascii=False),
                dijalankan_oleh, hasil.get("engine", "vanna"))
-    try:
-        run_id = await core_pool.fetchval(
-            "INSERT INTO eval_runs (tenant_id, total, lulus, "
-            "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine, kesehatan) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
-            *argumen, kesehatan)
-    except asyncpg.UndefinedColumnError:
-        # Migrasi 040 belum diterapkan: tetap simpan run seperti sebelumnya.
-        kesehatan = None
-        run_id = await core_pool.fetchval(
-            "INSERT INTO eval_runs (tenant_id, total, lulus, "
-            "pelanggaran_verifier, pass_rate, detail, dijalankan_oleh, engine) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id", *argumen)
+    kolom_dasar = ("tenant_id", "total", "lulus", "pelanggaran_verifier", "pass_rate",
+                   "detail", "dijalankan_oleh", "engine")
+    # Kolom tambahan datang dari migrasi 040 (kesehatan) dan 041 (penguji). Bila belum
+    # diterapkan, run tetap tersimpan dengan kolom yang tersedia, dari yang terlengkap.
+    varian = (
+        (("penguji", "kesehatan"), (penguji, kesehatan)),
+        (("kesehatan",), (kesehatan,)),
+        ((), ()),
+    )
+    run_id = None
+    kesehatan_tersimpan = None
+    for kolom_tambahan, nilai_tambahan in varian:
+        kolom = kolom_dasar + kolom_tambahan
+        placeholder = ", ".join(f"${i}" for i in range(1, len(kolom) + 1))
+        try:
+            run_id = await core_pool.fetchval(
+                f"INSERT INTO eval_runs ({', '.join(kolom)}) VALUES ({placeholder}) RETURNING id",
+                *argumen, *nilai_tambahan)
+        except asyncpg.UndefinedColumnError:
+            continue
+        kesehatan_tersimpan = kesehatan if "kesehatan" in kolom_tambahan else None
+        break
     return {
-        "run_id": run_id, "kesehatan": kesehatan, "branch_code": branch_code,
+        "run_id": run_id, "kesehatan": kesehatan_tersimpan, "branch_code": branch_code,
         "engine": hasil.get("engine", "vanna"), "total": hasil["total"],
         "lulus": hasil["lulus"],
         "pelanggaran_verifier": hasil["pelanggaran_verifier"],
         "pass_rate": float(hasil["pass_rate"]),
-        "dijalankan_oleh": dijalankan_oleh,
+        "dijalankan_oleh": dijalankan_oleh, "penguji": penguji,
     }
 
 

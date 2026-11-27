@@ -424,8 +424,11 @@ async def run_eval(branch_code: str,
         hasil = await jalankan_eval(
             pool, branch_code, tester, batas=batas,
             tenant_pool_manager=get_tenant_pool_manager())
+        # dijalankan_oleh = admin yang menekan tombol; penguji = akun yang menjawab pertanyaan.
+        # Hasil bergantung pada penguji (cakupan role), jadi keduanya dicatat terpisah.
         ringkas = await simpan_metrik(
-            pool, branch_code, hasil, dijalankan_oleh=username)
+            pool, branch_code, hasil, dijalankan_oleh=username,
+            penguji=tester.get("username"))
         await _audit(pool, user, branch_code, "run", "success",
                      extra={"run_id": ringkas["run_id"],
                             "total": hasil["total"],
@@ -475,6 +478,21 @@ async def run_eval(branch_code: str,
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+# Kolom tambahan eval_runs dari migrasi 040 (kesehatan) dan 041 (penguji), dari yang terlengkap.
+# Migrasi yang belum diterapkan tidak boleh membuat riwayat run gagal dimuat.
+_VARIAN_KOLOM_RUN = (", kesehatan, penguji", ", kesehatan", "")
+
+
+async def _ambil_dengan_varian(jalankan):
+    """Jalankan query dengan kolom terlengkap yang ada; `jalankan(tambahan)` mengembalikan awaitable."""
+    for indeks, tambahan in enumerate(_VARIAN_KOLOM_RUN):
+        try:
+            return await jalankan(tambahan)
+        except asyncpg.UndefinedColumnError:
+            if indeks == len(_VARIAN_KOLOM_RUN) - 1:
+                raise
+
+
 @router.get("/tenants/{branch_code}/eval-runs")
 async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
                         le=50),
@@ -483,25 +501,18 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        try:
-            rows = await pool.fetch(
-                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-                "dijalankan_oleh, created_at, engine, kesehatan FROM eval_runs "
-                "WHERE tenant_id = $1 "
-                "ORDER BY created_at DESC, id DESC LIMIT $2",
-                tenant["tenant_id"], limit)
-        except asyncpg.UndefinedColumnError:
-            # Migrasi 040 belum diterapkan: riwayat tetap tampil tanpa status kesehatan.
-            rows = await pool.fetch(
-                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-                "dijalankan_oleh, created_at, engine FROM eval_runs "
-                "WHERE tenant_id = $1 "
-                "ORDER BY created_at DESC, id DESC LIMIT $2",
-                tenant["tenant_id"], limit)
+        rows = await _ambil_dengan_varian(lambda tambahan: pool.fetch(
+            "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
+            f"dijalankan_oleh, created_at, engine{tambahan} FROM eval_runs "
+            "WHERE tenant_id = $1 "
+            "ORDER BY created_at DESC, id DESC LIMIT $2",
+            tenant["tenant_id"], limit))
         return [{
             "id": r["id"], "total": r["total"], "lulus": r["lulus"],
             # None = run lama yang belum dinilai (sebelum migrasi 040).
             "kesehatan": r.get("kesehatan"),
+            # None = run lama tanpa catatan penguji (sebelum migrasi 041): pakai dijalankan_oleh.
+            "penguji": r.get("penguji"),
             "pelanggaran_verifier": r["pelanggaran_verifier"],
             "pass_rate": float(r["pass_rate"]),
             "dijalankan_oleh": r["dijalankan_oleh"],
@@ -547,16 +558,10 @@ async def get_eval_run_detail(branch_code: str, run_id: int,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        try:
-            r = await pool.fetchrow(
-                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
-                "created_at, engine, kesehatan, detail FROM eval_runs "
-                "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"])
-        except asyncpg.UndefinedColumnError:
-            r = await pool.fetchrow(
-                "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
-                "created_at, engine, detail FROM eval_runs "
-                "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"])
+        r = await _ambil_dengan_varian(lambda tambahan: pool.fetchrow(
+            "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
+            f"created_at, engine, detail{tambahan} FROM eval_runs "
+            "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"]))
         if not r:
             raise HTTPException(
                 status_code=404,
@@ -564,6 +569,7 @@ async def get_eval_run_detail(branch_code: str, run_id: int,
         return {
             "id": r["id"], "total": r["total"], "lulus": r["lulus"],
             "kesehatan": r.get("kesehatan"),
+            "penguji": r.get("penguji"),
             "pelanggaran_verifier": r["pelanggaran_verifier"],
             "pass_rate": float(r["pass_rate"]),
             "dijalankan_oleh": r["dijalankan_oleh"],

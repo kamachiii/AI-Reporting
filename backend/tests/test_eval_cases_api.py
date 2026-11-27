@@ -444,3 +444,155 @@ def test_rincian_run_tetap_menjawab_bila_migrasi_040_belum_diterapkan(monkeypatc
 
     _rincian(monkeypatch, Baris(baris), tolak=True)
     assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["kesehatan"] is None
+
+
+# --- penguji pada run (migrasi 041) -------------------------------------------------------------
+
+import asyncpg  # noqa: E402
+
+from app.services.eval_runner import simpan_metrik  # noqa: E402
+
+
+class PoolSimpan:
+    """Menolak kolom yang belum ada, seperti database yang belum menerapkan migrasi 040/041."""
+
+    def __init__(self, tanpa=()):
+        self.tanpa = tanpa
+        self.insert = []
+
+    async def fetchval(self, sql, *args):
+        if "FROM tenants" in sql:
+            return 7
+        self.insert.append((sql, args))
+        if any(kolom in sql for kolom in self.tanpa):
+            raise asyncpg.UndefinedColumnError("kolom tidak ada")
+        return 321
+
+
+def _hasil_run():
+    return {"total": 2, "lulus": 2, "pelanggaran_verifier": 0, "pass_rate": 1.0, "engine": "vanna",
+            "detail": [{"status": "persis"}, {"status": "persis"}]}
+
+
+def test_simpan_run_mencatat_penguji_terpisah_dari_yang_menekan_tombol():
+    pool = PoolSimpan()
+    hasil = asyncio.run(simpan_metrik(pool, "TST_01", _hasil_run(), dijalankan_oleh="admin", penguji="tester01"))
+    sql, args = pool.insert[-1]
+    assert "penguji" in sql and "kesehatan" in sql
+    assert args[6] == "admin"            # dijalankan_oleh
+    assert args[-2:] == ("tester01", "sah")  # penguji lalu kesehatan
+    assert hasil["penguji"] == "tester01" and hasil["dijalankan_oleh"] == "admin" and hasil["kesehatan"] == "sah"
+
+
+def test_simpan_run_tanpa_migrasi_041_tetap_menyimpan_kesehatan():
+    pool = PoolSimpan(tanpa=("penguji",))
+    hasil = asyncio.run(simpan_metrik(pool, "TST_01", _hasil_run(), dijalankan_oleh="admin", penguji="tester01"))
+    assert hasil["run_id"] == 321 and hasil["kesehatan"] == "sah"
+    assert "penguji" not in pool.insert[-1][0] and "kesehatan" in pool.insert[-1][0]
+
+
+def test_simpan_run_tanpa_migrasi_040_dan_041_tetap_tersimpan():
+    pool = PoolSimpan(tanpa=("penguji", "kesehatan"))
+    hasil = asyncio.run(simpan_metrik(pool, "TST_01", _hasil_run(), dijalankan_oleh="admin", penguji="tester01"))
+    assert hasil["run_id"] == 321 and hasil["kesehatan"] is None
+    assert "penguji" not in pool.insert[-1][0] and "kesehatan" not in pool.insert[-1][0]
+
+
+class _Baris(dict):
+    """Baris asyncpg tiruan: mendukung .get seperti Record."""
+
+    def get(self, k, d=None):
+        return super().get(k, d)
+
+
+class PoolDaftarRun:
+    def __init__(self, tanpa=()):
+        self.tanpa = tanpa
+        self.sql = []
+
+    async def fetch(self, sql, *args):
+        self.sql.append(sql)
+        if any(k in sql for k in self.tanpa):
+            raise asyncpg.UndefinedColumnError("kolom tidak ada")
+        baris = {"id": 1, "total": 38, "lulus": 29, "pelanggaran_verifier": 0, "pass_rate": 0.76,
+                 "dijalankan_oleh": "admin", "engine": "vanna",
+                 "created_at": datetime.datetime(2026, 11, 27, 10, 0)}
+        if "penguji" in sql:
+            baris["penguji"] = "tester01"
+        if "kesehatan" in sql:
+            baris["kesehatan"] = "sah"
+        return [_Baris(baris)]
+
+
+import datetime  # noqa: E402
+
+
+def _daftar_run(monkeypatch, pool):
+    async def get_pool():
+        return pool
+
+    async def tenant(_p, _k):
+        return {"tenant_id": 7}
+
+    monkeypatch.setattr(r, "get_core_pool", get_pool)
+    monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
+    return asyncio.run(r.get_eval_runs("TST_01", limit=5, user=ADMIN))[0]
+
+
+def test_daftar_run_menampilkan_penguji(monkeypatch):
+    baris = _daftar_run(monkeypatch, PoolDaftarRun())
+    assert baris["penguji"] == "tester01" and baris["dijalankan_oleh"] == "admin" and baris["kesehatan"] == "sah"
+
+
+def test_daftar_run_turun_bertahap_bila_migrasi_belum_diterapkan(monkeypatch):
+    sebagian = _daftar_run(monkeypatch, PoolDaftarRun(tanpa=("penguji",)))
+    assert sebagian["penguji"] is None and sebagian["kesehatan"] == "sah"
+    kosong = _daftar_run(monkeypatch, PoolDaftarRun(tanpa=("penguji", "kesehatan")))
+    assert kosong["penguji"] is None and kosong["kesehatan"] is None and kosong["lulus"] == 29
+
+
+def test_rincian_run_memuat_penguji(monkeypatch):
+    baris = _baris_run(penguji="tester01")
+    _rincian(monkeypatch, _Baris(baris))
+    assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["penguji"] == "tester01"
+
+
+def test_endpoint_run_mencatat_akun_penguji_bukan_admin(monkeypatch):
+    """Run dari halaman admin: dijalankan_oleh = admin, penguji = akun yang dipilih di dialog."""
+    import types
+
+    async def get_pool():
+        return object()
+
+    async def tenant(_p, _k):
+        return {"tenant_id": 3}
+
+    async def hak(_p, _k):
+        return None
+
+    async def ambil_penguji(_p, user_id, _k):
+        return {"user_id": user_id, "username": "tester01", "role": "user"}
+
+    async def jalankan(*_a, **_k):
+        return {"total": 1, "lulus": 1, "gagal": [], "detail": [], "pelanggaran_verifier": 0, "pass_rate": 1.0}
+
+    dicatat = {}
+
+    async def simpan(_p, _k, _hasil, **kw):
+        dicatat.update(kw)
+        return {"run_id": 5}
+
+    async def audit(*_a, **_k):
+        return None
+
+    import app.services.ai_entitlements as ent
+    monkeypatch.setattr(ent, "check_ai_entitlement", hak)
+    monkeypatch.setattr(r, "get_core_pool", get_pool)
+    monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
+    monkeypatch.setattr(r, "ambil_pengguna_eval", ambil_penguji)
+    monkeypatch.setattr(r, "jalankan_eval", jalankan)
+    monkeypatch.setattr(r, "simpan_metrik", simpan)
+    monkeypatch.setattr(r, "_audit", audit)
+    monkeypatch.setattr(r, "get_tenant_pool_manager", lambda: types.SimpleNamespace())
+    asyncio.run(r.run_eval("TST_01", tester_user_id=16, batas=1, user={"role": "admin", "user_id": 1, "username": "admin"}))
+    assert dicatat == {"dijalankan_oleh": "admin", "penguji": "tester01"}
