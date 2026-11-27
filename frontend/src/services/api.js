@@ -182,6 +182,27 @@ export const api = {
   },
 
   // ==========================================
+  // 2b. ADMIN: EVALUASI (golden set)
+  // ==========================================
+  getEvalCases: async (branchCode, signal) => {
+    const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases`, { signal });
+    return response.data;
+  },
+  getEvalRuns: async (branchCode, limit = 20, signal) => {
+    const response = await apiClient.get(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-runs`, { params: { limit }, signal });
+    return response.data;
+  },
+  // Satu permintaan menjalankan seluruh kasus aktif lewat AI sungguhan, jadi bisa memakan
+  // beberapa menit. Batas waktunya sengaja jauh lebih panjang daripada permintaan biasa.
+  runEval: async (branchCode, testerUserId, batas) => {
+    const params = { tester_user_id: testerUserId };
+    if (batas) params.batas = batas;
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-run`, null,
+      { params, timeout: 20 * 60 * 1000 });
+    return response.data;
+  },
+
+  // ==========================================
   // 3. ADMIN: USERS
   // ==========================================
   getUsers: async (signal) => {
