@@ -9487,3 +9487,31 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   Kasus lanjutan hanya diuji bentuknya (disimpan dan tampil), belum dijalankan lewat eval
   sungguhan (memakai kuota AI). Pratinjau menjalankan SQL di database cabang sungguhan (baca-saja,
   lewat verifier), jadi tetap hanya untuk admin sistem.
+
+## 3fo. Ubah dan nonaktifkan pertanyaan uji di halaman Evaluasi (2026-11-27)
+
+- Backend (master): PUT `/admin/tenants/{cabang}/eval-cases/{id}` kini menerima `giliran_awal`
+  (None = tidak diubah, daftar kosong = hapus), memeriksa panjang pertanyaan seperti saat
+  membuat, dan mengabaikan `sql_harapan` untuk kasus klarifikasi/penolakan. Jenis kasus sengaja
+  tidak dapat diubah (mengganti data menjadi penolakan mengubah arti kasus; hapus lalu buat
+  ulang). Catatan dapat dikosongkan. Tiruan UPDATE di test_eval_runner disesuaikan dengan argumen
+  ke-7 (perilaku yang diuji tetap).
+- Frontend (cabang `ui-ubah-kasus`, belum digabung): tiap baris pertanyaan uji punya "Ubah" dan
+  "Nonaktifkan/Aktifkan". Nonaktifkan hanya mengirim `{aktif}` dan memberi tahu bahwa run
+  berikutnya tidak memuat kasus itu. Ubah membuka FormKasusUji dalam mode ubah: terisi dari kasus,
+  hanya bagian yang berubah yang dikirim, Simpan nonaktif sampai ada perubahan, jenis hanya
+  dapat berganti antara Data dan Lanjutan (klarifikasi/penolakan tetap), dan SQL acuan hanya
+  wajib dipratinjau + dikonfirmasi bila SQL diubah. Tombol Batal ada di kedua mode; form terisi
+  mengunci tombol Ubah baris lain dan pemilih cabang serta menahan navigasi.
+- Pengujian: backend 10 tes baru (tests/test_eval_cases_api.py, kini 26); pytest tests/ -q 3209
+  passed, 11 skipped; contract 522; route snapshot dan inventaris lulus (tidak ada rute baru,
+  PUT sudah ada). Frontend 8 tes logika baru (29 di evaluasi.test.js), suite 377 lulus, lint
+  file terkait bersih, build lulus.
+- Bukti nyata (TST_01): kasus sementara dibuat, diubah, dinonaktifkan, diaktifkan, dan
+  dihapus lewat API; di browser 16 pemeriksaan lulus (nonaktifkan mengurangi hitungan aktif,
+  ubah teks tanpa pratinjau, ubah SQL wajib pratinjau + konfirmasi, klarifikasi tanpa SQL dan
+  jenis terkunci, Batal tanpa PUT). Satu pemeriksaan skrip uji sempat keliru karena kata
+  "Nonaktif" cocok dengan tombol "Nonaktifkan"; diperbaiki di skrip, bukan di aplikasi. Semua
+  kasus uji sementara dihapus; golden set TST_01 kembali 42 kasus, 38 aktif.
+- Batas: penghapusan kasus masih lewat API; riwayat run lama tidak menandai bahwa pertanyaan kasus
+  sudah diubah sesudah run itu; mengubah SQL acuan mengubah arti hasil run lama untuk kasus itu.
