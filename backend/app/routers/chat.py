@@ -334,7 +334,10 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
     if sql_boleh_dilihat(user):
         return response
 
-    res = dict(response)
+    # Narasi AI ikut kebijakan SQL: potongan kode (tabel.kolom, SUM(...), batal = false)
+    # tidak boleh sampai ke role yang SQL-nya disembunyikan.
+    from app.services.narasi_publik import saring_narasi_respons
+    res = saring_narasi_respons(response)
     if res.get("sql"):
         res["sql"] = SQL_DISEMBUNYIKAN
     if isinstance(res.get("tabs"), list):

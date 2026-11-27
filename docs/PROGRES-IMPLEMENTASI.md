@@ -9339,3 +9339,28 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   (vanna_context.retrieve_runtime_items, filter tabel eksplisit). Tidak diubah. Dampak biaya
   belum diukur.
 - Label penolakan audit kini spesifik (intent:ranking_measure_mismatch dst); 8 tes.
+
+## 3fi. Narasi AI disaring dari potongan SQL untuk role tanpa hak SQL (2026-11-27)
+
+- Temuan (UI, akun tester01, opsi bypass menyala): narasi AI pada pertanyaan omzet menyebut
+  "dihitung dari SUM(untt_penjualan.hjakhir) dengan filter ... batal = false dan retur = false".
+  Kebijakan (SQL_VISIBLE_ROLES, bawaan admin) hanya mengganti kolom `sql` dengan penanda; teks
+  `ringkasan` tidak ikut disaring, sehingga nama tabel, kolom, dan rumus sampai ke role non-admin.
+- Skala (1500 pesan asisten terakhir): 388 narasi memuat potongan kode sebelum penyaringan.
+- Perbaikan: app/services/narasi_publik.py (`saring_teks_sql`, `saring_narasi_respons`),
+  dipasang di `_mask_sql_if_needed` (chat.py) untuk role tanpa hak SQL; jalur REST, stream,
+  riwayat, dan templat memakai fungsi yang sama. Aturan: klausa penjelas bermuatan kode
+  (`, dihitung dari ...`) dipotong dan bagian berisi hasil dipertahankan; kalimat yang seluruhnya
+  kode dibuang; blok tabel markdown berkode dibuang (tabel sudah tampil di UI); baris markdown
+  lain dipertahankan; bila habis dipakai "Hasil ditampilkan pada tabel di bawah." Admin dan
+  role di SQL_VISIBLE_ROLES tidak terpengaruh.
+- Dikenali sebagai kode: SUM/COUNT/AVG/MIN/MAX/COALESCE/CAST/EXTRACT(, snake_case, tabel.kolom
+  (bagian kedua minimal 3 huruf, jadi "s.d." aman), perbandingan kolom (batal = false), dan kata
+  kunci SQL huruf besar. Angka dan kalimat biasa tidak berubah.
+- Pengujian: 15 tes baru (tests/test_narasi_publik.py) termasuk kalimat nyata dari pesan
+  14646/14640; pada 1500 narasi nyata, setelah penyaringan 0 yang masih berkode (368 berubah,
+  42 menjadi teks cadangan). pytest tests/ -q 3169 passed, 11 skipped; contract 522.
+- Batas: penyaring berbasis pola, bukan pemahaman makna; kode yang ditulis dengan gaya tak
+  lazim bisa lolos, dan istilah snake_case yang wajar bisa ikut terpotong. Judul pengantar
+  satu baris yang berkode ikut hilang. Penyaringan hanya pada payload ke klien; audit dan
+  riwayat tersimpan tetap asli.
