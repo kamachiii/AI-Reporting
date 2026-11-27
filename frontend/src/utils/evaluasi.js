@@ -277,3 +277,14 @@ export function susunPayloadUbah(form, kasus) {
 export function adaPerubahanKasus(form, kasus) {
   return Object.keys(susunPayloadUbah(form, kasus)).length > 0;
 }
+
+// Pesan konfirmasi hapus. Menghapus tidak bisa dibatalkan, jadi pesannya menyebut kasus yang
+// dimaksud (pertanyaan dipangkas supaya dialog tetap terbaca), akibatnya, dan jalan keluar yang
+// bisa dipulihkan (Nonaktifkan) bagi yang hanya ingin menghentikan kasus sementara.
+export function pesanKonfirmasiHapus(kasus, kode, batasPertanyaan = 120) {
+  const teks = String(kasus?.pertanyaan || '').trim();
+  const pertanyaan = teks.length > batasPertanyaan ? `${teks.slice(0, batasPertanyaan).trimEnd()}…` : teks;
+  return `Kasus #${kasus?.id} "${pertanyaan}" akan dihapus permanen dari golden set cabang ${kode}. `
+    + 'Hasil run lama tetap tersimpan, tetapi kasus ini tidak dapat dipulihkan. '
+    + 'Bila hanya ingin menghentikannya sementara, pakai Nonaktifkan.';
+}

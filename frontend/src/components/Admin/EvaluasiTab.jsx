@@ -6,7 +6,7 @@ import useKonfirmasi from '../../hooks/useKonfirmasi';
 import FormKasusUji from './FormKasusUji';
 import {
   kasusAktif, kegagalanRun, kelasNada, labelDurasi, labelJenisKasus, pengujiTersedia,
-  pesanGalatEval, ringkasRun,
+  pesanGalatEval, pesanKonfirmasiHapus, ringkasRun,
 } from '../../utils/evaluasi';
 
 const FORMAT_WAKTU = new Intl.DateTimeFormat('id-ID', {
@@ -67,6 +67,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const [kasusDiubah, setKasusDiubah] = useState(null);
   const [pesanKasus, setPesanKasus] = useState(null); // { teks, galat }
   const [sibukId, setSibukId] = useState(null);
+  const [sibukAksi, setSibukAksi] = useState(null); // 'status' | 'hapus'
   const wadahForm = useRef(null);
   const hidup = useRef(true);
 
@@ -178,7 +179,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   // Nonaktifkan atau aktifkan kasus: hanya mengirim { aktif }. Kasus nonaktif tidak ikut run
   // berikutnya tetapi tetap tersimpan dan bisa diaktifkan lagi.
   const gantiStatus = async (k) => {
-    setSibukId(k.id); setPesanKasus(null);
+    setSibukId(k.id); setSibukAksi('status'); setPesanKasus(null);
     try {
       await api.updateEvalCase(kode, k.id, { aktif: !k.aktif });
       if (!hidup.current) return;
@@ -191,6 +192,30 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
       setMuatUlang((n) => n + 1);
     } catch (error) {
       if (hidup.current) setPesanKasus({ teks: pesanGalatEval(error, 'Status kasus belum berhasil diubah.'), galat: true });
+    } finally {
+      if (hidup.current) setSibukId(null);
+    }
+  };
+
+  // Hapus permanen, selalu setelah konfirmasi. Bila kasus itu sedang terbuka di form ubah
+  // (tanpa isian belum disimpan), form ikut ditutup supaya tidak mengubah kasus yang sudah tiada.
+  const hapusKasus = async (k) => {
+    const setuju = await tanya({
+      judul: 'Hapus pertanyaan uji?',
+      pesan: pesanKonfirmasiHapus(k, kode),
+      teksYa: 'Hapus',
+      ragam: 'danger',
+    });
+    if (!setuju) return;
+    setSibukId(k.id); setSibukAksi('hapus'); setPesanKasus(null);
+    try {
+      await api.deleteEvalCase(kode, k.id);
+      if (!hidup.current) return;
+      if (kasusDiubah?.id === k.id) tutupForm();
+      setPesanKasus({ teks: `Kasus #${k.id} dihapus.`, galat: false });
+      setMuatUlang((n) => n + 1);
+    } catch (error) {
+      if (hidup.current) setPesanKasus({ teks: pesanGalatEval(error, 'Kasus belum berhasil dihapus.'), galat: true });
     } finally {
       if (hidup.current) setSibukId(null);
     }
@@ -406,7 +431,16 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
                       aria-label={`${k.aktif ? 'Nonaktifkan' : 'Aktifkan'} kasus ${k.id}`}
                       className="font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
                     >
-                      {sibukId === k.id ? 'Menyimpan…' : (k.aktif ? 'Nonaktifkan' : 'Aktifkan')}
+                      {sibukId === k.id && sibukAksi === 'status' ? 'Menyimpan…' : (k.aktif ? 'Nonaktifkan' : 'Aktifkan')}
+                    </button>
+                    <button
+                      type="button" onClick={() => hapusKasus(k)}
+                      disabled={berjalan || formKotor || sibukId !== null}
+                      title={formKotor ? 'Simpan atau batalkan form yang sedang terisi lebih dulu.' : undefined}
+                      aria-label={`Hapus kasus ${k.id}`}
+                      className="font-medium text-error hover:underline focus-visible:ring-2 focus-visible:ring-error/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                    >
+                      {sibukId === k.id && sibukAksi === 'hapus' ? 'Menghapus…' : 'Hapus'}
                     </button>
                   </span>
                 </li>

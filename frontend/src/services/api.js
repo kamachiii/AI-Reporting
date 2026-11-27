@@ -202,6 +202,11 @@ export const api = {
     const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases/${caseId}`, payload);
     return response.data;
   },
+  // Menghapus kasus secara permanen. Pemanggil wajib meminta konfirmasi lebih dulu.
+  deleteEvalCase: async (branchCode, caseId) => {
+    const response = await apiClient.delete(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases/${caseId}`);
+    return response.data;
+  },
   // Menjalankan SQL acuan (setelah verifier) baca-saja dan mengembalikan paling banyak 20 baris
   // pertama, yaitu yang dibandingkan evaluasi. Tidak menyimpan apa pun.
   previewEvalSql: async (branchCode, sql) => {
