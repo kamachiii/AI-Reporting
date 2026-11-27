@@ -5,6 +5,7 @@ import {
   TIPE_KASUS, formKasusKosong, formKasusKotor, infoKesehatan, infoTipe, kasusAktif, kegagalanRun,
   kelasNada, labelDurasi, labelJenisKasus, pengujiTersedia, periksaFormKasus,
   persenLulus, pesanGalatEval, ringkasRun, susunPayloadKasus,
+  adaPerubahanKasus, formDariKasus, susunPayloadUbah, tipeBolehDiganti, tipeDariKasus,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -174,4 +175,69 @@ test('pesan galat memuat gate dan alasan penolakan SQL acuan', () => {
   assert.equal(pesanGalatEval({ response: { data: { detail: { gate: 'whitelist', reason: 'tabel di luar whitelist: x' } } } }),
     'Ditolak (whitelist): tabel di luar whitelist: x');
   assert.equal(pesanGalatEval({ response: { data: { detail: { reason: 'kosong' } } } }), 'kosong');
+});
+
+// --- ubah dan nonaktifkan kasus ---
+
+const KASUS_DATA = {
+  id: 5, pertanyaan: 'Berapa unit 2025?', sql_harapan: 'SELECT 1', catatan: null, aktif: true,
+  jenis_harapan: 'data', giliran_awal: [],
+};
+const KASUS_LANJUTAN = { ...KASUS_DATA, id: 6, pertanyaan: 'Dan 2024?', giliran_awal: ['Berapa unit 2025?'] };
+const KASUS_KLARIFIKASI = { ...KASUS_DATA, id: 7, jenis_harapan: 'klarifikasi', sql_harapan: '' };
+
+test('tipe kasus tersimpan dan tipe yang boleh diganti', () => {
+  assert.equal(tipeDariKasus(KASUS_DATA), 'data');
+  assert.equal(tipeDariKasus(KASUS_LANJUTAN), 'lanjutan');
+  assert.equal(tipeDariKasus(KASUS_KLARIFIKASI), 'klarifikasi');
+  assert.deepEqual(tipeBolehDiganti(KASUS_DATA), ['data', 'lanjutan']);
+  assert.deepEqual(tipeBolehDiganti(KASUS_LANJUTAN), ['data', 'lanjutan']);
+  assert.deepEqual(tipeBolehDiganti(KASUS_KLARIFIKASI), ['klarifikasi']);
+});
+
+test('form dari kasus memuat isian apa adanya dan satu baris giliran kosong bila tak ada', () => {
+  const f = formDariKasus(KASUS_DATA);
+  assert.deepEqual(f, { tipe: 'data', pertanyaan: 'Berapa unit 2025?', giliran: [''], sql: 'SELECT 1', catatan: '', aktif: true });
+  assert.deepEqual(formDariKasus(KASUS_LANJUTAN).giliran, ['Berapa unit 2025?']);
+});
+
+test('tanpa perubahan: payload kosong dan tidak ada perubahan', () => {
+  assert.deepEqual(susunPayloadUbah(formDariKasus(KASUS_DATA), KASUS_DATA), {});
+  assert.equal(adaPerubahanKasus(formDariKasus(KASUS_LANJUTAN), KASUS_LANJUTAN), false);
+  // Spasi di ujung bukan perubahan.
+  assert.deepEqual(susunPayloadUbah({ ...formDariKasus(KASUS_DATA), pertanyaan: ' Berapa unit 2025? ' }, KASUS_DATA), {});
+});
+
+test('nonaktifkan hanya mengirim aktif', () => {
+  assert.deepEqual(susunPayloadUbah({ ...formDariKasus(KASUS_DATA), aktif: false }, KASUS_DATA), { aktif: false });
+});
+
+test('hanya bagian yang berubah yang dikirim, catatan dikosongkan sebagai teks kosong', () => {
+  const asli = { ...KASUS_DATA, catatan: 'lama' };
+  const form = { ...formDariKasus(asli), pertanyaan: 'Berapa unit terjual 2025?', sql: 'SELECT 2', catatan: '' };
+  assert.deepEqual(susunPayloadUbah(form, asli), { pertanyaan: 'Berapa unit terjual 2025?', sql_harapan: 'SELECT 2', catatan: '' });
+});
+
+test('giliran awal: diubah, dikosongkan saat berganti ke Data, dan ditambah saat berganti ke Lanjutan', () => {
+  const ubah = { ...formDariKasus(KASUS_LANJUTAN), giliran: [' Berapa omzet 2025? ', ''] };
+  assert.deepEqual(susunPayloadUbah(ubah, KASUS_LANJUTAN), { giliran_awal: ['Berapa omzet 2025?'] });
+  const keData = { ...formDariKasus(KASUS_LANJUTAN), tipe: 'data' };
+  assert.deepEqual(susunPayloadUbah(keData, KASUS_LANJUTAN), { giliran_awal: [] });
+  const keLanjutan = { ...formDariKasus(KASUS_DATA), tipe: 'lanjutan', giliran: ['Berapa omzet?'] };
+  assert.deepEqual(susunPayloadUbah(keLanjutan, KASUS_DATA), { giliran_awal: ['Berapa omzet?'] });
+});
+
+test('kasus klarifikasi tidak pernah mengirim SQL atau giliran awal', () => {
+  const form = { ...formDariKasus(KASUS_KLARIFIKASI), sql: 'SELECT dibuang', giliran: ['x'], pertanyaan: 'Berapa laba kita?' };
+  assert.deepEqual(susunPayloadUbah(form, KASUS_KLARIFIKASI), { pertanyaan: 'Berapa laba kita?' });
+});
+
+test('SQL yang tidak diubah tidak butuh pratinjau; begitu diubah aturan penuh berlaku', () => {
+  const form = formDariKasus(KASUS_DATA);
+  assert.equal(periksaFormKasus(form, { sqlAsli: KASUS_DATA.sql_harapan }).bisa, true);
+  const diubah = { ...form, sql: 'SELECT 2' };
+  assert.match(periksaFormKasus(diubah, { sqlAsli: KASUS_DATA.sql_harapan }).alasan.join(' '), /Pratinjau/);
+  assert.equal(periksaFormKasus(diubah, { sqlAsli: KASUS_DATA.sql_harapan, sqlDipratinjau: 'SELECT 2', dikonfirmasi: true }).bisa, true);
+  // Tanpa sqlAsli (mode tambah) pratinjau selalu wajib.
+  assert.equal(periksaFormKasus(form).bisa, false);
 });

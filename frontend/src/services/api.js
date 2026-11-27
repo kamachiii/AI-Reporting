@@ -196,6 +196,12 @@ export const api = {
     const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases`, payload);
     return response.data;
   },
+  // Hanya field yang dikirim yang berubah (semantik PUT di server). Dipakai juga untuk
+  // menonaktifkan atau mengaktifkan kasus: { aktif: false }.
+  updateEvalCase: async (branchCode, caseId, payload) => {
+    const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-cases/${caseId}`, payload);
+    return response.data;
+  },
   // Menjalankan SQL acuan (setelah verifier) baca-saja dan mengembalikan paling banyak 20 baris
   // pertama, yaitu yang dibandingkan evaluasi. Tidak menyimpan apa pun.
   previewEvalSql: async (branchCode, sql) => {
