@@ -9541,3 +9541,48 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
 - Batas: penghapusan permanen tanpa tempat sampah; pemulihan hanya dengan membuat ulang kasus
   (audit menyimpan teks pertanyaannya tetapi bukan SQL acuannya). Hasil run lama tidak ditandai
   untuk kasus yang sudah dihapus (detail run menyimpan teks pertanyaan sendiri).
+
+## 3fq. Rombak UI/UX halaman Evaluasi (2026-11-27)
+
+- Masalah halaman lama: satu halaman sangat panjang yang menumpuk tiga pekerjaan, tanpa ringkasan
+  sekilas, baris riwayat run tidak bisa dibuka (tidak terlihat kenapa suatu run gagal), form
+  menyisip di tengah halaman, aksi per kasus berupa tautan teks kecil, dan tanpa pencarian atau
+  saringan untuk 42 kasus.
+- Backend (master, `3b4cd61`): GET `/admin/tenants/{cabang}/eval-runs/{id}` (rute baru, snapshot
+  rute diperbarui dengan sengaja) mengembalikan ringkasan run dan hasil tiap kasus: id,
+  pertanyaan, status, alasan (dipotong 300 karakter), durasi, panggilan dan token AI. SQL yang
+  dihasilkan AI tidak ikut. Dibatasi pada tenant, 404 bila tidak ada, tetap menjawab bila migrasi
+  040 belum diterapkan. 4 tes baru (tests/test_eval_cases_api.py, kini 32).
+- Frontend (cabang `ui-rombak-evaluasi`, belum digabung): tiga tab (Ringkasan, Riwayat run,
+  Pertanyaan uji; tab dan cabang tersimpan di URL, navigasi panah antar-tab), strip empat metrik
+  (akurasi run sah terakhir, kesehatan run terbaru, kasus aktif, run bermasalah), grafik tren
+  akurasi SVG, kasus gagal dikelompokkan menurut penyebab, rincian run dalam dialog (waktu, rata-rata
+  panggilan AI, token, semua kasus), riwayat dengan saringan Semua/Sah/Bermasalah dan "muat lebih
+  banyak", daftar kasus dengan pencarian, saringan jenis dan status, sakelar aktif, tombol ikon
+  Ubah/Hapus, dan kolom hasil kasus pada run sah terakhir. Form kasus dan pengaturan run kini dalam
+  dialog (menutup form terisi meminta konfirmasi); penguji bawaan mengikuti penguji run terakhir.
+  Dipecah menjadi komponen di components/Admin/evaluasi/ dan logika murni di utils/evaluasi.js.
+- Cacat yang ditemukan lewat data nyata dan diperbaiki: KPI utama menampilkan 100% dari run #117
+  yang hanya satu kasus uji coba. Run dengan batas kasus kini dianggap sebagian (cakupan di bawah
+  separuh run terbesar): tidak jadi angka utama, ditandai "sebagian" di tabel dan KPI, dan digambar
+  sebagai penanda (bukan batang penuh) di tren. Banner menjelaskan apakah run terbaru dilewati
+  karena tercemar atau karena sebagian.
+- Mengikuti panduan repo: judul serif, angka `font-mono tabular-nums` (termasuk nomor run di
+  judul serif), hairline, header tabel sticky, tombol ikon ber-aria-label dan title, fokus
+  `ring-1 ring-primary/40`, tanpa `transition-all`, `min-w-0`, ellipsis. Modal selalu terpasang dan
+  menerima `open` sesuai penjaga tests/animasiModal.test.js (isi ditahan lewat useTerakhir).
+- Pengujian: backend pytest tests/ -q 3215 passed, 11 skipped; contract 522; route snapshot dan
+  inventaris lulus. Frontend 391 tes lulus (tes logika evaluasi 43), lint bersih untuk berkas
+  baru/diubah (satu peringatan lama di AdminLayout.jsx baris 80 sudah ada di master), build lulus.
+- Bukti nyata (TST_01, admin): 22 pemeriksaan browser lulus: KPI, tren, kelompok gagal, saringan
+  riwayat, rincian run #106 (38 kasus), Escape menutup, pencarian dan saringan jenis, kolom hasil
+  per kasus, sakelar aktif/nonaktif, ubah lewat dialog dengan konfirmasi buang, simpan, hapus, dialog
+  Jalankan (menyebut kuota dan penguji bawaan tester01, Batal tanpa menjalankan), tab di URL, dan
+  tanpa galat konsol. Kasus uji sementara dihapus; golden set TST_01 tetap 42 kasus, 38 aktif.
+- Temuan sepanjang jalan: pembatas lebar lewat `panelClassName` ModalFrame tidak bekerja karena
+  `max-w-full` bawaan bentrok; lebar dibatasi di elemen dalam. `w-full` pada KELAS_INPUT bentrok
+  dengan `w-auto`; dipisah menjadi KELAS_PILIH.
+- Batas: tombol Jalankan evaluasi belum diuji dengan eval sungguhan di UI baru (memakai kuota AI);
+  ambang "run sebagian" (separuh run terbesar yang dimuat) adalah heuristik; penanda perubahan
+  kasus sesudah run belum ada; tampilan layar sempit hanya dijaga lewat tata letak responsif, belum
+  diperiksa di perangkat.
