@@ -4,7 +4,7 @@ import { api } from '../../../services/api';
 import useTerakhir from '../../../hooks/useTerakhir';
 import ModalFrame from '../common/ModalFrame';
 import {
-  kelompokAlasan, labelDurasi, pesanGalatEval, ringkasRun, statistikRun,
+  kelompokAlasan, labelDurasi, pengujiRun, pesanGalatEval, ringkasRun, statistikRun,
 } from '../../../utils/evaluasi';
 import KelompokGagal from './KelompokGagal';
 import { FOKUS, waktuTeks } from './umum';
@@ -67,7 +67,8 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
           <div className="mt-4 space-y-6">
             <div className="space-y-2">
               <p className="text-sm text-muted">
-                {waktuTeks(data.created_at)} · dijalankan oleh {data.dijalankan_oleh || '-'}
+                {waktuTeks(data.created_at)} · penguji {pengujiRun(data)}
+                {data.penguji && data.dijalankan_oleh && data.penguji !== data.dijalankan_oleh && ` · dijalankan oleh ${data.dijalankan_oleh}`}
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-lg"><SelAkurasi ringkas={ringkas} /></span>

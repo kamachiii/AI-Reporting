@@ -8,7 +8,7 @@ import {
   adaPerubahanKasus, formDariKasus, susunPayloadUbah, tipeBolehDiganti, tipeDariKasus,
   pesanKonfirmasiHapus,
   dataTren, filterRuns, hasilPerKasus, kelompokAlasan, labelKelompokAlasan, ringkasanKasus,
-  ringkasanRuns, runLengkap, runTerakhirDipercaya, saringKasus, statistikRun, totalAcuanRun,
+  ringkasanRuns, runLengkap, runTerakhirDipercaya, saringKasus, statistikRun, totalAcuanRun, pengujiRun,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -406,4 +406,15 @@ test('run sebagian (batas kasus) bukan ukuran mutu: tidak jadi run sah terakhir 
   assert.deepEqual(tren.map((t) => [t.id, t.lengkap, t.dipercaya]), [[118, true, true], [119, false, false], [120, false, false]]);
   // Bila hanya ada run kecil, tetap tidak ada run yang dianggap utama bila semuanya sama kecil: acuan = terbesar.
   assert.equal(runTerakhirDipercaya([{ id: 1, total: 2, lulus: 2, kesehatan: 'sah' }]).id, 1);
+});
+
+
+test('penguji run: akun penguji bila tercatat, selain itu yang menjalankan (run lama dari CLI)', () => {
+  // Run dari halaman admin: admin menekan tombol, tester01 menjawab pertanyaan.
+  assert.equal(pengujiRun({ penguji: 'tester01', dijalankan_oleh: 'admin' }), 'tester01');
+  // Run lama tanpa catatan penguji: dijalankan_oleh dipakai sebagai pengganti.
+  assert.equal(pengujiRun({ penguji: null, dijalankan_oleh: 'tester01' }), 'tester01');
+  assert.equal(pengujiRun({ dijalankan_oleh: 'user_service_mgr' }), 'user_service_mgr');
+  assert.equal(pengujiRun({}), '-');
+  assert.equal(pengujiRun(null), '-');
 });
