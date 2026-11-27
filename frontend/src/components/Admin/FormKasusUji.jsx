@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
 import { api } from '../../services/api';
 import {
-  MAKS_GILIRAN_AWAL, MAKS_PERTANYAAN, TIPE_KASUS, formKasusKosong, formKasusKotor, infoTipe,
-  pesanGalatEval, periksaFormKasus, susunPayloadKasus,
+  MAKS_GILIRAN_AWAL, MAKS_PERTANYAAN, TIPE_KASUS, adaPerubahanKasus, formDariKasus,
+  formKasusKosong, formKasusKotor, infoTipe, periksaFormKasus, pesanGalatEval,
+  susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
 
 const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
@@ -32,10 +33,13 @@ function TabelPratinjau({ hasil }) {
   );
 }
 
-// Form tambah pertanyaan uji. Kasus yang membawa SQL acuan wajib dipratinjau dengan SQL yang
-// sama persis lalu dikonfirmasi benar, karena acuan yang keliru merusak seluruh penilaian.
-export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKotorBerubah }) {
-  const [form, setForm] = useState(() => formKasusKosong('data'));
+// Form tambah (kasus kosong) atau ubah (kasus diberikan) pertanyaan uji. SQL acuan yang baru
+// atau diubah wajib dipratinjau dengan SQL yang sama persis lalu dikonfirmasi benar, karena
+// acuan yang keliru merusak seluruh penilaian. SQL yang tidak diubah tidak perlu dipratinjau.
+// Jenis kasus tidak dapat diubah selain antara Data dan Lanjutan (server menolak mengganti jenis).
+export default function FormKasusUji({ kode, kasus = null, nonaktif = false, onTersimpan, onKotorBerubah, onBatal }) {
+  const modeUbah = Boolean(kasus);
+  const [form, setForm] = useState(() => (kasus ? formDariKasus(kasus) : formKasusKosong('data')));
   const [pratinjau, setPratinjau] = useState(null); // { sql, hasil } milik SQL yang dipratinjau
   const [memuatPratinjau, setMemuatPratinjau] = useState(false);
   const [galatPratinjau, setGalatPratinjau] = useState('');
@@ -47,11 +51,16 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
   const tipe = infoTipe(form.tipe);
   const sqlBersih = form.sql.trim();
   const sqlDipratinjau = pratinjau && pratinjau.sql === sqlBersih ? pratinjau.sql : null;
-  const periksa = useMemo(
-    () => periksaFormKasus(form, { sqlDipratinjau, dikonfirmasi }),
-    [form, sqlDipratinjau, dikonfirmasi],
-  );
-  const kotor = formKasusKotor(form);
+  const adaPerubahan = modeUbah ? adaPerubahanKasus(form, kasus) : true;
+  const periksa = useMemo(() => {
+    const dasar = periksaFormKasus(form, {
+      sqlDipratinjau, dikonfirmasi, sqlAsli: kasus ? kasus.sql_harapan || '' : null,
+    });
+    if (adaPerubahan) return dasar;
+    return { bisa: false, alasan: ['Belum ada perubahan.', ...dasar.alasan] };
+  }, [form, sqlDipratinjau, dikonfirmasi, kasus, adaPerubahan]);
+  const kotor = modeUbah ? adaPerubahan : formKasusKotor(form);
+  const tipeDiizinkan = modeUbah ? tipeBolehDiganti(kasus) : TIPE_KASUS.map((t) => t.id);
 
   useEffect(() => {
     onKotorBerubah?.(kotor);
@@ -65,7 +74,8 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
 
   const pilihTipe = (id) => {
     // Isian yang tidak berlaku untuk tipe baru dibiarkan di memori, tetapi tidak dikirim.
-    ubah({ tipe: id, aktif: infoTipe(id).aktifBawaan });
+    // Mode ubah tidak menyentuh status aktif: itu pilihan yang sudah dibuat pengguna.
+    ubah(modeUbah ? { tipe: id } : { tipe: id, aktif: infoTipe(id).aktifBawaan });
   };
 
   const ubahSql = (nilai) => {
@@ -91,13 +101,18 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
     if (!periksa.bisa) return;
     setMenyimpan(true); setGalat(''); setBerhasil('');
     try {
-      const kasus = await api.createEvalCase(kode, susunPayloadKasus(form));
-      setBerhasil(`Kasus #${kasus.id} disimpan${kasus.aktif ? '' : ' (nonaktif)'}.`);
+      if (modeUbah) {
+        const diperbarui = await api.updateEvalCase(kode, kasus.id, susunPayloadUbah(form, kasus));
+        onTersimpan?.(diperbarui, 'diperbarui');
+        return;
+      }
+      const baru = await api.createEvalCase(kode, susunPayloadKasus(form));
+      setBerhasil(`Kasus #${baru.id} disimpan${baru.aktif ? '' : ' (nonaktif)'}.`);
       setForm(formKasusKosong(form.tipe));
       setPratinjau(null); setDikonfirmasi(false); setGalatPratinjau('');
-      onTersimpan?.(kasus);
+      onTersimpan?.(baru, 'disimpan');
     } catch (error) {
-      setGalat(pesanGalatEval(error, 'Kasus belum berhasil disimpan.'));
+      setGalat(pesanGalatEval(error, modeUbah ? 'Perubahan belum berhasil disimpan.' : 'Kasus belum berhasil disimpan.'));
     } finally {
       setMenyimpan(false);
     }
@@ -113,14 +128,21 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
 
   return (
     <form
-      aria-label="Tambah pertanyaan uji"
+      aria-label={modeUbah ? 'Ubah pertanyaan uji' : 'Tambah pertanyaan uji'}
       onSubmit={(e) => { e.preventDefault(); simpan(); }}
       className="max-w-3xl space-y-5 rounded-lg border border-hairline bg-white p-4"
     >
+      {modeUbah && <p className="text-sm font-medium text-ink">Ubah kasus #{kasus.id}</p>}
       <fieldset className="space-y-2" disabled={sibuk}>
         <legend className="text-xs font-medium text-ink">Jenis kasus</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {TIPE_KASUS.map((t) => (
+        {tipeDiizinkan.length === 1 && (
+          <p className="text-sm text-body">
+            <span className="font-medium text-ink">{infoTipe(tipeDiizinkan[0]).label}</span>
+            {' '}— jenis kasus ini tidak dapat diubah. Hapus lalu buat ulang bila perlu jenis lain.
+          </p>
+        )}
+        <div className={tipeDiizinkan.length === 1 ? 'hidden' : 'grid gap-2 sm:grid-cols-2'}>
+          {TIPE_KASUS.filter((t) => tipeDiizinkan.includes(t.id)).map((t) => (
             <label
               key={t.id}
               className={`flex cursor-pointer gap-2 rounded-md border p-3 text-sm ${form.tipe === t.id ? 'border-primary bg-primary/5' : 'border-hairline'}`}
@@ -238,7 +260,7 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
         </label>
       </div>
 
-      {!periksa.bisa && kotor && (
+      {!periksa.bisa && (kotor || modeUbah) && (
         <ul className="space-y-0.5 text-xs text-muted" aria-label="Yang masih perlu dilengkapi">
           {periksa.alasan.map((a) => <li key={a}>{a}</li>)}
         </ul>
@@ -252,7 +274,13 @@ export default function FormKasusUji({ kode, nonaktif = false, onTersimpan, onKo
           className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {menyimpan && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
-          Simpan kasus
+          {modeUbah ? 'Simpan perubahan' : 'Simpan kasus'}
+        </button>
+        <button
+          type="button" onClick={onBatal} disabled={menyimpan}
+          className="inline-flex min-h-10 items-center rounded-md border border-hairline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+        >
+          Batal
         </button>
         {nonaktif && <span className="text-xs text-muted">Menunggu evaluasi yang sedang berjalan selesai.</span>}
       </div>

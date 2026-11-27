@@ -64,6 +64,10 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const [galatRun, setGalatRun] = useState('');
   const [formTerbuka, setFormTerbuka] = useState(false);
   const [formKotor, setFormKotor] = useState(false);
+  const [kasusDiubah, setKasusDiubah] = useState(null);
+  const [pesanKasus, setPesanKasus] = useState(null); // { teks, galat }
+  const [sibukId, setSibukId] = useState(null);
+  const wadahForm = useRef(null);
   const hidup = useRef(true);
 
   useEffect(() => {
@@ -160,6 +164,38 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     }
   }, [batasAngka, jumlahAktif, kode, penguji, tanya]);
 
+  // Form ubah dibuka dari baris kasus: gulir ke form supaya tidak terlewat di daftar panjang.
+  useEffect(() => {
+    if (kasusDiubah) wadahForm.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [kasusDiubah]);
+
+  const tutupForm = useCallback(() => {
+    setFormTerbuka(false); setKasusDiubah(null); setFormKotor(false);
+  }, []);
+  const bukaTambah = () => { setKasusDiubah(null); setPesanKasus(null); setFormTerbuka(true); };
+  const bukaUbah = (k) => { setKasusDiubah(k); setPesanKasus(null); setFormTerbuka(true); };
+
+  // Nonaktifkan atau aktifkan kasus: hanya mengirim { aktif }. Kasus nonaktif tidak ikut run
+  // berikutnya tetapi tetap tersimpan dan bisa diaktifkan lagi.
+  const gantiStatus = async (k) => {
+    setSibukId(k.id); setPesanKasus(null);
+    try {
+      await api.updateEvalCase(kode, k.id, { aktif: !k.aktif });
+      if (!hidup.current) return;
+      setPesanKasus({
+        teks: k.aktif
+          ? `Kasus #${k.id} dinonaktifkan. Run berikutnya tidak memuatnya.`
+          : `Kasus #${k.id} diaktifkan. Run berikutnya ikut memuatnya.`,
+        galat: false,
+      });
+      setMuatUlang((n) => n + 1);
+    } catch (error) {
+      if (hidup.current) setPesanKasus({ teks: pesanGalatEval(error, 'Status kasus belum berhasil diubah.'), galat: true });
+    } finally {
+      if (hidup.current) setSibukId(null);
+    }
+  };
+
   const gagalRun = useMemo(() => kegagalanRun(hasil?.detail), [hasil]);
   const ringkasHasil = hasil ? ringkasRun({ total: hasil.total, lulus: hasil.lulus, kesehatan: hasil.kesehatan }) : null;
 
@@ -178,7 +214,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
             value={kode}
             disabled={berjalan || formKotor}
             title={formKotor ? 'Simpan atau kosongkan form tambah pertanyaan sebelum ganti cabang.' : undefined}
-            onChange={(e) => { setKode(e.target.value); setHasil(null); setGalatRun(''); }}
+            onChange={(e) => { setKode(e.target.value); setHasil(null); setGalatRun(''); setPesanKasus(null); tutupForm(); }}
             className="min-h-10 min-w-48 rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
           >
             {cabang.map((c) => <option key={c.branch_code} value={c.branch_code}>{c.branch_code}</option>)}
@@ -307,21 +343,33 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
         <div className="flex flex-wrap items-center gap-4">
           <h3 id="judul-kasus" className="font-serif text-lg text-ink">Pertanyaan uji</h3>
           <button
-            type="button" aria-expanded={formTerbuka} aria-controls="form-kasus"
+            type="button" aria-expanded={formTerbuka && !kasusDiubah} aria-controls="form-kasus"
             disabled={formTerbuka && formKotor}
-            title={formTerbuka && formKotor ? 'Simpan atau kosongkan form lebih dulu.' : undefined}
-            onClick={() => setFormTerbuka((v) => !v)}
+            title={formTerbuka && formKotor ? 'Simpan atau batalkan form lebih dulu.' : undefined}
+            onClick={() => (formTerbuka && !kasusDiubah ? tutupForm() : bukaTambah())}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {formTerbuka ? 'Tutup form' : 'Tambah pertanyaan'}
+            {formTerbuka && !kasusDiubah ? 'Tutup form' : 'Tambah pertanyaan'}
           </button>
         </div>
+        {pesanKasus && (
+          <p role={pesanKasus.galat ? 'alert' : 'status'} className={`max-w-3xl text-sm ${pesanKasus.galat ? 'rounded-md border border-error/20 bg-error/5 px-3 py-2 text-ink' : 'text-emerald-800'}`}>
+            {pesanKasus.teks}
+          </p>
+        )}
         {formTerbuka && (
-          <div id="form-kasus">
+          <div id="form-kasus" ref={wadahForm}>
             <FormKasusUji
-              key={kode} kode={kode} nonaktif={berjalan}
+              key={`${kode}:${kasusDiubah?.id ?? 'baru'}`} kode={kode} kasus={kasusDiubah} nonaktif={berjalan}
               onKotorBerubah={setFormKotor}
-              onTersimpan={() => setMuatUlang((n) => n + 1)}
+              onBatal={tutupForm}
+              onTersimpan={(kasusTersimpan, aksi) => {
+                setMuatUlang((n) => n + 1);
+                if (aksi === 'diperbarui') {
+                  tutupForm();
+                  setPesanKasus({ teks: `Kasus #${kasusTersimpan.id} diperbarui.`, galat: false });
+                }
+              }}
             />
           </div>
         )}
@@ -340,9 +388,26 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
                       <span className="mt-0.5 block text-xs text-muted">Didahului: {k.giliran_awal.join(' › ')}</span>
                     )}
                   </span>
-                  <span className="shrink-0 whitespace-nowrap text-xs text-muted">
-                    {labelJenisKasus(k) !== 'Data' && <span className="mr-2">{labelJenisKasus(k)}</span>}
+                  <span className="flex shrink-0 items-center gap-3 whitespace-nowrap text-xs text-muted">
+                    {labelJenisKasus(k) !== 'Data' && <span>{labelJenisKasus(k)}</span>}
                     {!k.aktif && <span>Nonaktif</span>}
+                    <button
+                      type="button" onClick={() => bukaUbah(k)}
+                      disabled={berjalan || formKotor || sibukId !== null}
+                      title={formKotor ? 'Simpan atau batalkan form yang sedang terisi lebih dulu.' : undefined}
+                      aria-label={`Ubah kasus ${k.id}`}
+                      className="font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                    >
+                      Ubah
+                    </button>
+                    <button
+                      type="button" onClick={() => gantiStatus(k)}
+                      disabled={berjalan || sibukId !== null}
+                      aria-label={`${k.aktif ? 'Nonaktifkan' : 'Aktifkan'} kasus ${k.id}`}
+                      className="font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                    >
+                      {sibukId === k.id ? 'Menyimpan…' : (k.aktif ? 'Nonaktifkan' : 'Aktifkan')}
+                    </button>
                   </span>
                 </li>
               ))}

@@ -188,7 +188,9 @@ export function susunPayloadKasus(form) {
 // yang sama persis seperti yang akan disimpan, lalu dikonfirmasi benar oleh pengisinya:
 // acuan yang keliru membuat evaluasi menilai jawaban benar sebagai gagal (atau sebaliknya).
 // Mengembalikan { bisa, alasan } dengan alasan berupa daftar teks untuk ditampilkan.
-export function periksaFormKasus(form, { sqlDipratinjau = null, dikonfirmasi = false } = {}) {
+// sqlAsli (mode ubah): SQL yang sudah tersimpan dan pernah lolos verifier. Bila tidak diubah,
+// pratinjau tidak diwajibkan lagi; begitu diubah, aturan pratinjau + konfirmasi berlaku penuh.
+export function periksaFormKasus(form, { sqlDipratinjau = null, dikonfirmasi = false, sqlAsli = null } = {}) {
   const tipe = infoTipe(form.tipe);
   const alasan = [];
   const pertanyaan = form.pertanyaan.trim();
@@ -204,6 +206,8 @@ export function periksaFormKasus(form, { sqlDipratinjau = null, dikonfirmasi = f
     const sql = form.sql.trim();
     if (!sql) {
       alasan.push('SQL acuan belum diisi.');
+    } else if (sqlAsli !== null && sql === String(sqlAsli).trim()) {
+      // SQL tidak berubah dari yang tersimpan: tidak perlu pratinjau ulang.
     } else if (sqlDipratinjau !== sql) {
       alasan.push('Pratinjau hasil SQL acuan belum dijalankan untuk SQL ini.');
     } else if (!dikonfirmasi) {
@@ -219,4 +223,57 @@ export function labelJenisKasus(kasus) {
   if (kasus?.jenis_harapan === 'penolakan') return 'Penolakan';
   if (Array.isArray(kasus?.giliran_awal) && kasus.giliran_awal.length) return 'Lanjutan';
   return 'Data';
+}
+
+// --- Ubah dan nonaktifkan kasus ----------------------------------------------------------------
+
+// Tipe form untuk kasus tersimpan. Data dan Lanjutan hanya berbeda pada ada tidaknya giliran
+// awal, jadi keduanya boleh saling berganti. Klarifikasi dan Penolakan tetap: server tidak
+// mengubah jenis kasus (mengganti jenis berarti mengganti arti kasusnya).
+export function tipeDariKasus(kasus) {
+  return labelJenisKasus(kasus).toLowerCase();
+}
+
+export function tipeBolehDiganti(kasus) {
+  const tipe = tipeDariKasus(kasus);
+  return tipe === 'data' || tipe === 'lanjutan' ? ['data', 'lanjutan'] : [tipe];
+}
+
+export function formDariKasus(kasus) {
+  const giliran = Array.isArray(kasus?.giliran_awal) ? kasus.giliran_awal : [];
+  return {
+    tipe: tipeDariKasus(kasus),
+    pertanyaan: kasus?.pertanyaan || '',
+    giliran: giliran.length ? [...giliran] : [''],
+    sql: kasus?.sql_harapan || '',
+    catatan: kasus?.catatan || '',
+    aktif: Boolean(kasus?.aktif),
+  };
+}
+
+// Hanya bagian yang berubah, sesuai semantik PUT di server (field yang tidak dikirim tidak
+// disentuh). Catatan yang dikosongkan dikirim sebagai teks kosong. Giliran awal dikirim
+// sebagai daftar penuh (kosong = hapus) hanya bila berbeda dari yang tersimpan.
+export function susunPayloadUbah(form, kasus) {
+  const tipe = infoTipe(form.tipe);
+  const payload = {};
+  const pertanyaan = form.pertanyaan.trim();
+  if (pertanyaan !== String(kasus.pertanyaan || '').trim()) payload.pertanyaan = pertanyaan;
+  if (tipe.perluSql) {
+    const sql = form.sql.trim();
+    if (sql !== String(kasus.sql_harapan || '').trim()) payload.sql_harapan = sql;
+  }
+  const catatan = form.catatan.trim();
+  if (catatan !== String(kasus.catatan || '').trim()) payload.catatan = catatan;
+  if (Boolean(form.aktif) !== Boolean(kasus.aktif)) payload.aktif = Boolean(form.aktif);
+  if (tipe.jenisServer === 'data') {
+    const baru = tipe.perluGiliran ? (form.giliran || []).map((g) => g.trim()).filter(Boolean) : [];
+    const lama = (Array.isArray(kasus.giliran_awal) ? kasus.giliran_awal : []).map((g) => String(g).trim());
+    if (JSON.stringify(baru) !== JSON.stringify(lama)) payload.giliran_awal = baru;
+  }
+  return payload;
+}
+
+export function adaPerubahanKasus(form, kasus) {
+  return Object.keys(susunPayloadUbah(form, kasus)).length > 0;
 }
