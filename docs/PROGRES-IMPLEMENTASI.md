@@ -9515,3 +9515,29 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   kasus uji sementara dihapus; golden set TST_01 kembali 42 kasus, 38 aktif.
 - Batas: penghapusan kasus masih lewat API; riwayat run lama tidak menandai bahwa pertanyaan kasus
   sudah diubah sesudah run itu; mengubah SQL acuan mengubah arti hasil run lama untuk kasus itu.
+
+## 3fp. Tombol hapus pertanyaan uji di halaman Evaluasi (2026-11-27)
+
+- Backend (master): DELETE `/admin/tenants/{cabang}/eval-cases/{id}` kini memakai RETURNING
+  sehingga audit `case-delete` menyimpan pertanyaan dan jenis kasus. Sebelumnya hanya ID yang
+  tercatat; setelah baris hilang, tindakan yang tidak dapat dibatalkan ini tidak terlacak. Kasus
+  yang tidak ada tetap 404 tanpa catatan audit sukses. Tiruan DELETE di test_eval_runner
+  disesuaikan (perilaku yang diuji tetap).
+- Frontend (cabang `ui-hapus-kasus`, belum digabung): tombol "Hapus" (warna error) di tiap baris
+  kasus, selalu lewat dialog konfirmasi yang menyebut kasus, cabang, bahwa penghapusan permanen,
+  bahwa hasil run lama tetap tersimpan, dan menawarkan Nonaktifkan sebagai jalan yang dapat
+  dipulihkan (`pesanKonfirmasiHapus`, fungsi murni yang diuji). Tombol terkunci saat evaluasi
+  berjalan, saat form terisi, atau saat aksi lain pada kasus lain berjalan. Bila kasus yang
+  dihapus sedang terbuka di form ubah (belum terisi), form ikut ditutup.
+- Pengujian: backend 2 tes baru (tests/test_eval_cases_api.py, kini 28); pytest tests/ -q 3211
+  passed, 11 skipped; contract 522; route snapshot dan inventaris lulus (tidak ada rute baru).
+  Frontend 2 tes baru (31 di evaluasi.test.js), suite 379 lulus, lint file terkait bersih, build
+  lulus.
+- Bukti nyata (TST_01): hapus lewat API menghapus baris, hapus ulang 404, audit memuat pertanyaan;
+  di browser 8 pemeriksaan lulus (dialog menyebut kasus/cabang/permanen/Nonaktifkan, Batal tanpa
+  DELETE, hapus kasus yang sedang terbuka di form menutup form, tepat satu DELETE per
+  konfirmasi, tombol terkunci saat form terisi). Audit UI mencatat kedua pertanyaan yang dihapus.
+  Golden set TST_01 kembali 42 kasus, 38 aktif.
+- Batas: penghapusan permanen tanpa tempat sampah; pemulihan hanya dengan membuat ulang kasus
+  (audit menyimpan teks pertanyaannya tetapi bukan SQL acuannya). Hasil run lama tidak ditandai
+  untuk kasus yang sudah dihapus (detail run menyimpan teks pertanyaan sendiri).
