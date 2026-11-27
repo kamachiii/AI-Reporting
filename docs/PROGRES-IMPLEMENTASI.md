@@ -9364,3 +9364,34 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   lazim bisa lolos, dan istilah snake_case yang wajar bisa ikut terpotong. Judul pengantar
   satu baris yang berkode ikut hilang. Penyaringan hanya pada payload ke klien; audit dan
   riwayat tersimpan tetap asli.
+
+## 3fj. Pengulangan A/B/C di golden set penuh (2026-11-27)
+
+- Pengaturan: 38 kasus TST_01, akun tester01, model Bynara `deepseek-v4.1-flash`, jeda 3 dtk,
+  tiga ronde berurutan A (bawaan; bypass dimatikan lewat env karena .env lokal sudah menyalakan
+  B), B (VANNA_DETERMINISTIC_BYPASS_NATIVE=true), C (VANNA_NARRATIVE_BRIEF=true). Run #106-#114,
+  ditambah #103-#105 dari 3fh (kode dan model sama).
+- Run TIDAK SAH: #111 (C2) dan #112 (A3) terkena gangguan layanan AI (18 dan 22 kasus
+  "Layanan AI gagal memproses permintaan"). #113 (B3) dan #114 (C3) terjadi tepat setelahnya dan
+  menunjukkan 10 kasus "belum memilih hasil utama" masing-masing (run bersih 0-3), jadi dianggap
+  terkontaminasi. Semuanya dikeluarkan dari perbandingan.
+
+| Putaran | Run sah (lulus /38) | Rata-rata lulus | Panggilan AI per pertanyaan | Biaya per run |
+|---|---|---|---|---|
+| A bawaan | #103 29, #106 29, #109 33 | 30,3 | 2,45 | US$0,037 |
+| B bypass+templat | #104 35, #107 31, #110 36 | 34,0 | 1,34 (-45%) | US$0,022 (-41%) |
+| C narasi ringkas | #105 33, #108 30 | 31,5 | 2,29 (-7%) | US$0,035 (-7%) |
+
+- Akurasi: B lebih tinggi daripada A pada ketiga pasangan ronde (+6, +2, +3 kasus), tetapi A
+  sendiri bervariasi 29-33 antar-jalankan dan n kecil, jadi ini indikasi, bukan bukti kausal.
+  Opsi B hanya bekerja setelah SQL terverifikasi; penjelasan yang masuk akal adalah lebih sedikit
+  panggilan = lebih sedikit kegagalan fase narasi, belum diuji terpisah. C: 33 dan 30 (n=2), tidak
+  dapat dibedakan dari A.
+- Waktu per pertanyaan terlalu dipengaruhi kecepatan provider (A 17,6 dtk pada #103 lalu 10,8-10,9
+  pada #106/#109) untuk dibandingkan; yang stabil adalah jumlah panggilan dan biaya.
+- Kesimpulan: B mengurangi panggilan dan biaya secara konsisten tanpa tanda penurunan akurasi
+  (justru tidak lebih buruk pada 3/3 pasangan); C hanya hemat kecil. Opsi B menyala di .env lokal;
+  C tetap mati. Belum dinilai: kualitas kalimat templat oleh pembaca; efek pada Claude.
+- Catatan operasional: uji berulang rentan terhadap gangguan provider; periksa
+  "TIDAK SAH"/jumlah "Layanan AI gagal" dan kategori "belum memilih hasil utama" sebelum
+  memakai angka akurasinya.
