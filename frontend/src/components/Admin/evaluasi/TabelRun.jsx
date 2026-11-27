@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { filterRuns, ringkasRun, runLengkap, totalAcuanRun } from '../../../utils/evaluasi';
+import { filterRuns, pengujiRun, ringkasRun, runLengkap, totalAcuanRun } from '../../../utils/evaluasi';
 import { FOKUS, TOMBOL_SEKUNDER, waktuTeks } from './umum';
 import { LabelKesehatan, SelAkurasi } from './elemen';
 
@@ -45,7 +45,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
                 <th scope="col" className="px-4 py-2.5 font-medium">Lulus</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Kesehatan</th>
                 <th scope="col" className="px-4 py-2.5 text-right font-medium">Ditolak verifier</th>
-                <th scope="col" className="px-4 py-2.5 font-medium">Penguji</th>
+                <th scope="col" className="px-4 py-2.5 font-medium" title="Akun yang menjawab pertanyaan pada run ini">Penguji</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
@@ -71,7 +71,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
                     </td>
                     <td className="px-4 py-2.5"><LabelKesehatan kesehatan={ringkas.kesehatan} /></td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums text-body">{run.pelanggaran_verifier}</td>
-                    <td className="px-4 py-2.5 text-body">{run.dijalankan_oleh || '-'}</td>
+                    <td className="px-4 py-2.5 text-body">{pengujiRun(run)}</td>
                   </tr>
                 );
               })}

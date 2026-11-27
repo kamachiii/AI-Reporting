@@ -5,7 +5,7 @@ import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import {
-  hasilPerKasus, kasusAktif, labelDurasi, pengujiTersedia, pesanGalatEval, pesanKonfirmasiHapus,
+  hasilPerKasus, kasusAktif, labelDurasi, pengujiRun, pengujiTersedia, pesanGalatEval, pesanKonfirmasiHapus,
   ringkasanKasus, ringkasanRuns,
 } from '../../utils/evaluasi';
 import DaftarKasus from './evaluasi/DaftarKasus';
@@ -325,7 +325,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
       <ModalJalankan
         open={modalJalankan} kode={kode} daftarPenguji={daftarPenguji} penggunaMuat={milik?.pengguna !== null}
-        pengujiAnjuran={ringkasan.terakhir?.dijalankan_oleh} jumlahAktif={jumlahAktif}
+        pengujiAnjuran={ringkasan.terakhir ? pengujiRun(ringkasan.terakhir) : undefined} jumlahAktif={jumlahAktif}
         onClose={() => setModalJalankan(false)} onJalankan={jalankan}
       />
       <ModalDetailRun open={runDibuka !== null} kode={kode} runId={runDibuka} onClose={() => setRunDibuka(null)} />

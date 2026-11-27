@@ -329,6 +329,13 @@ export function ringkasanRuns(runs) {
   };
 }
 
+// Akun yang menjawab pertanyaan pada sebuah run. Run baru mencatat `penguji` terpisah dari
+// `dijalankan_oleh` (siapa yang menekan tombol). Run lama tidak punya `penguji`: untuk run dari
+// CLI dijalankan_oleh memang penguji, jadi dipakai sebagai pengganti.
+export function pengujiRun(run) {
+  return run?.penguji || run?.dijalankan_oleh || '-';
+}
+
 // Data batang tren, urut waktu naik (kiri lama, kanan baru). `dipercaya` menentukan apakah
 // batangnya diwarnai (akurasi yang boleh dibaca) atau diredam (tercemar, sebagian, atau belum
 // dinilai). `lengkap` dipisahkan supaya keterangan batang bisa menyebut alasannya.
