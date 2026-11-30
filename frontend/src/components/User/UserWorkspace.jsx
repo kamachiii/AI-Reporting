@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 
 import AssistantAnswerCard from './AssistantAnswerCard';
+import BlokJawaban from './BlokJawaban';
+import { punyaBlok } from '../../utils/blokJawaban';
 import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
 import QuestionTemplates from './QuestionTemplates';
@@ -185,13 +187,23 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       ) : (
         <div className="w-full min-w-0">
-          <AssistantAnswerCard
-            answer={message.answer}
-            question={message.question}
-            branchCode={branchCode}
-            createdAt={message.createdAt}
-            onAsk={onAsk}
-          />
+          {punyaBlok(message.answer) ? (
+            <BlokJawaban
+              answer={message.answer}
+              question={message.question}
+              branchCode={branchCode}
+              createdAt={message.createdAt}
+              onAsk={onAsk}
+            />
+          ) : (
+            <AssistantAnswerCard
+              answer={message.answer}
+              question={message.question}
+              branchCode={branchCode}
+              createdAt={message.createdAt}
+              onAsk={onAsk}
+            />
+          )}
         </div>
       )}
       {(message.status === 'error' || message.answer?.source === 'clarification') && <UsageSummary usage={message.usage || message.answer?.usage} />}

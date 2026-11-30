@@ -351,6 +351,9 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
             else:
                 tabs_baru.append(t)
         res["tabs"] = tabs_baru
+    if isinstance(res.get("blocks"), list):
+        res["blocks"] = [{**b, "sql": SQL_DISEMBUNYIKAN} if isinstance(b, dict) and b.get("sql") else b
+                         for b in res["blocks"]]
     return res
 
 

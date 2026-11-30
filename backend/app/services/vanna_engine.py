@@ -8413,6 +8413,26 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                  if role_scope_omitted else
                  "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi.")
             )
+        # Beberapa hasil terverifikasi yang dipilih berurutan menjadi blok jawaban: tiap hasil
+        # dengan tabel/grafik sendiri, ditambah perbandingan yang dihitung aplikasi. Kolom, baris dan
+        # SQL tingkat atas tetap milik hasil pertama agar klien lama membaca jawaban seperti biasa.
+        if settings.vanna_answer_checks_enabled:
+            from app.services.result_shape_guard import comparison_coverage_error
+            kurang = comparison_coverage_error(
+                intent_question, [b.get('sql') or '' for b in hasil.get('blok_hasil') or []] or [sql])
+            if kurang:
+                raise VannaOutputError(kurang[:1].upper() + kurang[1:] + '.')
+        if hasil.get('blok_hasil') and not dimension_warning and not incomplete_answer:
+            from app.services.answer_blocks import susun_blok
+            rakitan = susun_blok(
+                hasil['blok_hasil'], _konversi_nilai,
+                lambda sql_blok, kolom_blok, konteks: result_column_metadata(
+                    sql_blok, kolom_blok, request_spec=konteks or None, question=intent_question),
+                intent_question)
+            if rakitan:
+                response['blocks'] = rakitan['blocks']
+                response['ringkasan'] = rakitan['ringkasan']
+                response['is_multi_block'] = True
         if incomplete_answer:
             from app.services.query_failure import failure as make_failure
             response['answer_completion']=hasil['answer_completion']

@@ -1,4 +1,5 @@
 """Select owned, current Agent results by declared role/reference, never SQL meaning."""
+import re
 
 RESULT_SELECTION_INSTRUCTION = '''
 Setiap run_sql mengembalikan result_id milik permintaan ini. result_role=answer
@@ -38,6 +39,13 @@ memilih hasil pendukung, metadata, hasil chat lama atau hasil tab lain. Satu
 hasil utama dengan pemeriksaan pendukung tidak memerlukan query ulang.
 Pada data_answer cukup kirim kind, result_id, dan answer bila diperlukan;
 jangan mengirim request_interpretation atau field klarifikasi.
+Bila pengguna meminta beberapa bagian yang masing-masing perlu tabel/grafik sendiri
+(mis. penjualan 2023 dan penjualan 2024 lalu perbandingannya), jalankan satu query
+per bagian dengan struktur kolom yang sama, lalu pilih semuanya berurutan: result_id
+untuk bagian pertama, additional_result_ids untuk bagian berikutnya, dan result_titles
+berisi judul pendek tiap bagian (tanpa angka selain tahun). Perbandingan antar bagian
+dihitung aplikasi dari baris hasil: jangan menjalankan query perbandingan dan jangan
+menulis angka perbandingan pada answer. Satu bagian saja tetap memakai result_id saja.
 answer menjelaskan hasil utama saja. Jika memakai pemeriksaan pendukung,
 kirim supporting_answers=[{result_id,answer}] dengan ID hasil supporting yang
 berhasil pada permintaan ini. Setiap penjelasan diperiksa terhadap sumbernya
@@ -88,6 +96,57 @@ def choose_result(attempts, results, result_id):
     selected=matched[0]
     selected.update(selected_for_answer=True,selection_attempt_count=len(attempts),selection_execution_count=len(results))
     return selected
+
+
+MAX_HASIL_BLOK = 6
+_JUDUL_TERLARANG = re.compile(r'%|\brp\b|\d[.,]\d|\d{5,}', re.I)
+
+
+def _judul_aman(judul):
+    """Judul blok hanya label: tanpa persen, rupiah, atau angka yang menyerupai nilai."""
+    teks = ' '.join(str(judul or '').split())[:80]
+    return teks if teks and not _JUDUL_TERLARANG.search(teks) else None
+
+
+def choose_results(attempts, results, result_id, additional_ids=(), titles=()):
+    """Pilih hasil utama (urutan pertama) dan hasil tambahan yang ikut ditampilkan berurutan.
+
+    Semua hasil harus kandidat jawaban yang berhasil pada permintaan ini, sama seperti hasil
+    utama. Hasil pendukung, meta dan hasil permintaan lain ditolak.
+    """
+    ids = [result_id, *list(additional_ids or ())]
+    if len(set(ids)) != len(ids):
+        raise ValueError('Setiap result_id hanya boleh dipilih satu kali.')
+    if len(ids) > MAX_HASIL_BLOK:
+        raise ValueError(f'Paling banyak {MAX_HASIL_BLOK} hasil per jawaban.')
+    selected = choose_result(attempts, results, result_id)
+    for identifier in ids[1:]:
+        matched = [item for item in results if item.get('result_id') == identifier]
+        if len(matched) != 1 or not _eligible(attempts, matched[0]):
+            raise ValueError('Rujukan hasil bukan kandidat jawaban yang berhasil pada permintaan ini. Pilih result_id dari hasil run_sql saat ini, bukan hasil pendukung/metadata/chat lain.')
+    selected['block_ids'] = ids
+    daftar = list(titles or ())
+    selected['block_titles'] = ([_judul_aman(t) for t in daftar] if len(daftar) == len(ids) else [None] * len(ids))
+    return selected
+
+
+def selected_blocks(results, selected):
+    """Hasil berurutan untuk blok jawaban; kosong bila pilihan jamak tidak berlaku lagi."""
+    if not selected or len(selected.get('block_ids') or []) < 2:
+        return []
+    if (selected.get('selection_execution_count') != len(results)):
+        return []
+    daftar = []
+    for posisi, identifier in enumerate(selected['block_ids']):
+        item = next((r for r in results if r.get('result_id') == identifier), None)
+        if item is None:
+            return []
+        daftar.append({'result_id': identifier,
+                       'title': (selected.get('block_titles') or [None] * len(selected['block_ids']))[posisi],
+                       'sql': item.get('sql'), 'kolom': list(item.get('kolom') or []),
+                       'baris': item.get('baris') or [], 'n_baris': item.get('n_baris'),
+                       'request_context': item.get('request_context') or {}})
+    return daftar
 
 
 def result_catalog(results):

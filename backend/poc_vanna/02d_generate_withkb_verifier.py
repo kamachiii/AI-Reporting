@@ -1190,11 +1190,15 @@ def bangun_agent(
     required_choice = (unresolved_choice(initial_request_spec, intent_question,schema=penghubung.schema_config,runtime_kb=runtime_kb)
                        if allow_conversation and intent_question else None)
 
-    async def select_answer_result(result_id,*,supporting_answers=None):
+    async def select_answer_result(result_id,*,supporting_answers=None,additional_result_ids=None,result_titles=None):
         from app.services.supporting_evidence import validate_supporting_answers
         claims=validate_supporting_answers(supporting_answers or [],supporting_result_evidence(rekam,eksekusi),
             question=intent_question or current_question)
-        selected=choose_result(rekam,eksekusi,result_id)
+        if additional_result_ids:
+            from app.services.agent_results import choose_results
+            selected=choose_results(rekam,eksekusi,result_id,additional_result_ids,result_titles or [])
+        else:
+            selected=choose_result(rekam,eksekusi,result_id)
         selected['supporting_answers']=claims
         snapshot=selected.get('request_context')
         if isinstance(snapshot,dict) and penghubung.request_spec is not None:
@@ -2307,6 +2311,8 @@ async def jalankan_satu(
         "pakai_information_schema": bool(meta),
         "sql_final": sql_final,
         'selected_result_id':(hasil_final or {}).get('result_id'),
+        'blok_hasil':(__import__('app.services.agent_results',fromlist=['selected_blocks']).selected_blocks(eksekusi,selected)
+            if selected and not valid_explanation else []),
         'result_catalog':result_catalog(eksekusi),
         'supporting_results':supporting_result_evidence(rekam,eksekusi) if selected else [],
         'supporting_answers':(selected.get('supporting_answers',[]) if selected
