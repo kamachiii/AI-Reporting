@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import { Download } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { api } from '../../../services/api';
+import { downloadExcel } from '../../../utils/excelDownload';
+
+/** Unduh Excel satu blok: server membuat lembar dari hasil tersimpan, dipilih lewat id blok. */
+export default function UnduhBlok({ blok, konteks }) {
+  const [sibuk, setSibuk] = useState(false);
+  const unduh = async () => {
+    if (sibuk || blok.rows.length === 0) return;
+    setSibuk(true);
+    try {
+      const res = await api.exportExcel({
+        branchCode: konteks.branchCode,
+        question: konteks.question || 'Laporan Data Dealer',
+        tabName: blok.title,
+        tabId: blok.id,
+        rows: blok.rows,
+        columns: blok.columns,
+        sql: blok.sql || '',
+        queryId: konteks.queryId,
+        conversationId: konteks.conversationId,
+      });
+      toast.success(`${downloadExcel(res, konteks.branchCode)} berhasil diunduh.`);
+    } catch (err) {
+      console.error('Gagal mengekspor Excel:', err);
+      toast.error('Gagal mengekspor file Excel');
+    } finally {
+      setSibuk(false);
+    }
+  };
+  return (
+    <button
+      type="button" onClick={unduh} disabled={sibuk || blok.rows.length === 0}
+      aria-label={`Unduh Excel ${blok.title}`} title="Unduh Excel"
+      className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:opacity-40"
+    >
+      <Download size={14} aria-hidden="true" />Excel
+    </button>
+  );
+}

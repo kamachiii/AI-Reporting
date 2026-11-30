@@ -116,15 +116,15 @@ def test_persen_kosong_bila_sisi_kiri_nol():
     assert baris[3] == 5 and baris[4] is None
 
 
-def test_metrik_tidak_aditif_tidak_dijumlahkan_dalam_narasi():
+def test_metrik_tidak_aditif_tidak_dijumlahkan_lintas_baris_dalam_narasi():
     meta_rata = lambda sql, kolom, k: {'bulan': META['bulan'],
                                         'rata_faktur': {'kind': 'money', 'additive': False, 'aggregation': 'avg'}}
     kolom = ('bulan', 'rata_faktur')
-    kiri = hasil(2023, [(1, Decimal(100))], kolom)
-    kanan = hasil(2024, [(1, Decimal(150))], kolom)
+    kiri = hasil(2023, [(1, Decimal(100)), (2, Decimal(120))], kolom)
+    kanan = hasil(2024, [(1, Decimal(150)), (2, Decimal(130))], kolom)
     banding = susun_blok([kiri, kanan], konversi, meta_rata)['blocks'][2]
     assert banding['rows'][0][1:4] == [100.0, 150.0, 50.0]
-    assert 'pada 2023 vs' not in banding['ringkasan']
+    assert 'pada 2023 vs' not in banding['ringkasan'] and banding['totals'] == []
 
 
 def test_struktur_kolom_berbeda_tidak_dibandingkan():
@@ -291,3 +291,64 @@ def test_narasi_tanpa_puncak_untuk_daftar_panjang():
     panjang = hasil(2023, [(f'A-{i}', Decimal(i)) for i in range(100)], kolom)
     teks = susun_blok([panjang, panjang], konversi, meta_mentah)['blocks'][0]['ringkasan']
     assert teks == 'Penjualan 2023: 100 baris.'
+
+
+def test_perbandingan_membawa_sisi_dan_total_terstruktur():
+    banding = susun_blok([A, B], konversi, meta)['blocks'][2]
+    assert banding['sides'] == ['2023', '2024']
+    unit = next(t for t in banding['totals'] if t['measure'] == 'unit_terjual')
+    assert (unit['left'], unit['right'], unit['selisih'], unit['persen']) == (30, 25, -5, -16.7)
+    assert unit['kind'] == 'quantity'
+
+
+# ---- satu hasil berkolom tahun dipecah per tahun -----------------------------------------------
+
+def _hasil_dua_tahun(bulanan=False):
+    if bulanan:
+        kolom = ['tahun', 'bulan', 'unit_terjual', 'total_omzet']
+        baris = [dict(zip(kolom, v)) for v in [(2023, 1, 10, Decimal(1000)), (2023, 2, 20, Decimal(3000)),
+                                                (2024, 1, 15, Decimal(1500)), (2024, 2, 10, Decimal(1000))]]
+    else:
+        kolom = ['tahun', 'unit_terjual', 'total_omzet']
+        baris = [dict(zip(kolom, v)) for v in [(2023, 1032, Decimal(205884000000)), (2024, 952, Decimal(189924000000))]]
+    return kolom, baris
+
+
+def test_hasil_tahunan_satu_baris_dipecah_menjadi_dua_blok_dan_perbandingan():
+    from app.services.answer_blocks import partisi_per_tahun
+    kolom, baris = _hasil_dua_tahun()
+    bagian = partisi_per_tahun(kolom, baris, ['2023', '2024'], 'SELECT 1', 'bandingkan penjualan 2023 vs 2024', {})
+    assert [b['title'] for b in bagian] == ['Penjualan 2023', 'Penjualan 2024']
+    meta_t = lambda sql, k, c: {'tahun': {'kind': 'dimension'}, 'unit_terjual': dict(META['unit_terjual']),
+                                'total_omzet': dict(META['total_omzet'])}
+    blok = susun_blok(bagian, konversi, meta_t)['blocks']
+    assert [b['type'] for b in blok] == ['result', 'result', 'comparison']
+    assert 'Unit terjual: 1.032 pada 2023 vs 952 pada 2024 (turun 7,8%)' in blok[2]['ringkasan']
+
+
+def test_hasil_bulanan_dua_tahun_dipecah_dan_berpasangan_menurut_bulan():
+    from app.services.answer_blocks import partisi_per_tahun
+    kolom, baris = _hasil_dua_tahun(bulanan=True)
+    bagian = partisi_per_tahun(kolom, baris, ['2023', '2024'], 'SELECT 1', 'penjualan per bulan', {})
+    meta_t = lambda sql, k, c: {'tahun': {'kind': 'dimension'}, 'bulan': META['bulan'],
+                                'unit_terjual': dict(META['unit_terjual']), 'total_omzet': dict(META['total_omzet'])}
+    banding = susun_blok(bagian, konversi, meta_t)['blocks'][2]
+    assert [r[:3] for r in banding['rows']] == [[1, 10, 15], [2, 20, 10]]
+
+
+def test_partisi_ditolak_bila_tahun_tidak_persis_yang_diminta():
+    from app.services.answer_blocks import partisi_per_tahun
+    kolom, baris = _hasil_dua_tahun()
+    assert partisi_per_tahun(kolom, baris, ['2023', '2024', '2025'], 'x', 'q', {}) is None
+    assert partisi_per_tahun(kolom, baris[:1], ['2023', '2024'], 'x', 'q', {}) is None
+    assert partisi_per_tahun(['x'], [{'x': 1}], ['2023', '2024'], 'x', 'q', {}) is None
+    assert partisi_per_tahun(kolom, baris, ['2023'], 'x', 'q', {}) is None
+
+
+def test_satu_pasang_angka_dibandingkan_walau_metrik_tidak_aditif():
+    kolom = ('bulan', 'rata_faktur')
+    meta_rata = lambda sql, k, c: {'bulan': META['bulan'], 'rata_faktur': {'kind': 'money', 'additive': False}}
+    kiri = hasil(2023, [(None, Decimal(100))], kolom)
+    kanan = hasil(2024, [(None, Decimal(150))], kolom)
+    banding = susun_blok([kiri, kanan], konversi, meta_rata)['blocks'][2]
+    assert 'pada 2023 vs' in banding['ringkasan'] and 'naik 50%' in banding['ringkasan']

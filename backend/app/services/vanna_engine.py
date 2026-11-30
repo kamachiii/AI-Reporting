@@ -8422,10 +8422,17 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 intent_question, [b.get('sql') or '' for b in hasil.get('blok_hasil') or []] or [sql])
             if kurang:
                 raise VannaOutputError(kurang[:1].upper() + kurang[1:] + '.')
-        if hasil.get('blok_hasil') and not dimension_warning and not incomplete_answer:
+        blok_masuk = hasil.get('blok_hasil') or []
+        if not blok_masuk and not dimension_warning and not incomplete_answer and not truncated:
+            # Satu hasil berisi kolom tahun untuk tepat tahun-tahun yang dibandingkan: dipecah per tahun
+            # agar tampilannya sama dengan jawaban yang memilih beberapa hasil. Tanpa query baru.
+            from app.services.answer_blocks import partisi_per_tahun
+            blok_masuk = partisi_per_tahun(columns, records, requested_comparison_years(intent_question),
+                                           sql, intent_question, request_spec) or []
+        if blok_masuk and not dimension_warning and not incomplete_answer:
             from app.services.answer_blocks import susun_blok
             rakitan = susun_blok(
-                hasil['blok_hasil'], _konversi_nilai,
+                blok_masuk, _konversi_nilai,
                 lambda sql_blok, kolom_blok, konteks: result_column_metadata(
                     sql_blok, kolom_blok, request_spec=konteks or None, question=intent_question),
                 intent_question)

@@ -39,9 +39,11 @@ memilih hasil pendukung, metadata, hasil chat lama atau hasil tab lain. Satu
 hasil utama dengan pemeriksaan pendukung tidak memerlukan query ulang.
 Pada data_answer cukup kirim kind, result_id, dan answer bila diperlukan;
 jangan mengirim request_interpretation atau field klarifikasi.
-Bila pengguna meminta beberapa bagian yang masing-masing perlu tabel/grafik sendiri
-(mis. penjualan 2023 dan penjualan 2024 lalu perbandingannya), jalankan satu query
-per bagian dengan struktur kolom yang sama, lalu pilih semuanya berurutan: result_id
+Putuskan sendiri dari maksud pertanyaan berapa tabel/grafik yang dibutuhkan; pengguna tidak
+perlu menyebut "beberapa tabel". Bila jawaban yang wajar memerlukan beberapa bagian yang masing-masing
+punya tabel/grafik sendiri (mis. dua tahun lalu perbandingannya, penjualan dan pembelian,
+ringkasan dan rinciannya), jalankan satu query per bagian dengan struktur kolom yang sama
+untuk bagian yang sebanding, lalu pilih semuanya berurutan: result_id
 untuk bagian pertama, additional_result_ids untuk bagian berikutnya, dan result_titles
 berisi judul pendek tiap bagian (tanpa angka selain tahun). Perbandingan antar bagian
 dihitung aplikasi dari baris hasil: jangan menjalankan query perbandingan dan jangan

@@ -342,20 +342,40 @@ def requests_separate_parts(question: str) -> bool:
 
 
 def _single_year_part(tree, years: list[str], question: str) -> bool:
-    """Satu query yang dibatasi tepat satu tahun diminta: bagian sah dari jawaban beberapa blok.
+    """Satu query yang benar-benar hanya satu tahun dari tahun yang dibandingkan.
 
-    Hanya berlaku bila pertanyaan memang meminta bagian terpisah. Kelengkapan seluruh tahun
-    ditegakkan terpisah oleh `comparison_coverage_error` terhadap gabungan hasil yang dipilih.
+    Sah sebagai bagian dari jawaban beberapa blok untuk pertanyaan perbandingan mana pun, tanpa
+    kata kunci khusus dari pengguna. Syaratnya ketat: tepat satu tahun diminta yang difilter, dan
+    tidak ada nama kolom/alias, filter, atau literal yang menyebut tahun diminta lainnya (kecuali
+    batas atas eksklusif tanggal 1 Januari tahun berikutnya). Query yang mencakup beberapa tahun
+    atau memberi label tahun lain tetap harus lolos pemeriksaan pemisahan proyeksi.
+    Kelengkapan seluruh tahun ditegakkan terpisah oleh `comparison_coverage_error`.
     """
-    if not requests_separate_parts(question):
+    terfilter = [year for year in years if _has_year_filter(tree, year)]
+    if len(terfilter) != 1:
         return False
-    return sum(1 for year in years if _has_year_filter(tree, year)) == 1
+    tahun = terfilter[0]
+    for lain in (year for year in years if year != tahun):
+        for node in tree.walk():
+            node = node[0] if isinstance(node, tuple) else node
+            if isinstance(node, exp.Literal):
+                nilai = str(node.this)
+                if lain not in nilai:
+                    continue
+                if nilai == f"{lain}-01-01" and int(lain) == int(tahun) + 1:
+                    continue
+                return False
+            if isinstance(node, (exp.Alias, exp.Column, exp.Identifier)):
+                nama = str(getattr(node, "alias_or_name", None) or getattr(node, "name", "") or "")
+                if lain in nama:
+                    return False
+    return True
 
 
 def comparison_coverage_error(question: str, sqls: list[str]) -> str | None:
     """Gabungan hasil jawaban terpisah wajib menutup setiap tahun yang diminta."""
     years = requested_comparison_years(question)
-    if not years or not requests_separate_parts(question):
+    if not years:
         return None
     covered: set[str] = set()
     for sql in sqls:

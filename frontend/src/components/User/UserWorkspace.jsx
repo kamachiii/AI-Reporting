@@ -10,7 +10,7 @@ import {
 
 import AssistantAnswerCard from './AssistantAnswerCard';
 import BlokJawaban from './BlokJawaban';
-import { punyaBlok } from '../../utils/blokJawaban';
+import { blokDariJawaban } from '../../utils/blokJawaban';
 import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
 import QuestionTemplates from './QuestionTemplates';
@@ -187,7 +187,7 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       ) : (
         <div className="w-full min-w-0">
-          {punyaBlok(message.answer) ? (
+          {blokDariJawaban(message.answer) ? (
             <BlokJawaban
               answer={message.answer}
               question={message.question}

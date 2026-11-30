@@ -1,5 +1,17 @@
-// Jawaban beberapa blok: tiap blok ditampilkan dengan kartu jawaban yang sudah ada.
-// Fungsi di sini murni agar bisa diuji tanpa DOM.
+// Jawaban beberapa blok. Fungsi murni agar bisa diuji tanpa DOM.
+import { validatedTabs } from './validatedTabs.js';
+
+const BOILERPLATE = [
+  /^query (final )?(sudah )?lolos verifi/i,
+  /^hasil yang dipilih tersedia pada tabel/i,
+  /^menampilkan pratinjau \d+ baris/i,
+];
+
+/** Kalimat ringkasan yang hanya penanda teknis tidak ditampilkan sebagai narasi. */
+export function ringkasanBermakna(teks) {
+  const bersih = String(teks || '').trim();
+  return bersih && !BOILERPLATE.some((pola) => pola.test(bersih)) ? bersih : '';
+}
 
 /** True bila respons membawa daftar blok yang layak ditampilkan berurutan. */
 export function punyaBlok(answer) {
@@ -11,30 +23,23 @@ export function punyaBlok(answer) {
 }
 
 /**
- * Satu blok menjadi objek jawaban bergaya lama agar tabel, grafik, KPI dan ekspor yang ada dipakai
- * apa adanya. Daftar blok dan tab induk tidak ikut; id blok dipakai ekspor untuk memilih lembar.
+ * Daftar blok untuk ditampilkan, dari respons beberapa blok atau respons multi-domain lama (tab).
+ * Tab yang gagal tidak ikut. Null bila jawabannya satu tabel biasa.
  */
-export function blokSebagaiJawaban(blok, answer) {
-  const { blocks, is_multi_block, tabs, is_multi_tab, ...induk } = answer || {};
-  return {
-    ...induk,
-    id: blok.id,
-    title: blok.title,
-    columns: blok.columns,
-    rows: blok.rows,
-    row_count: blok.row_count ?? blok.rows.length,
-    truncated: Boolean(blok.truncated),
-    is_truncated: Boolean(blok.truncated),
-    sql: blok.sql || '',
-    column_metadata: blok.column_metadata || {},
-    result_metadata: undefined,
-    ringkasan: blok.ringkasan || '',
-    is_comparison: blok.type === 'comparison',
-    comparison_meta: null,
-  };
-}
-
-/** Penanda kecil di judul blok. */
-export function labelJenisBlok(blok) {
-  return blok?.type === 'comparison' ? 'Perbandingan' : 'Hasil';
+export function blokDariJawaban(answer) {
+  if (punyaBlok(answer)) return answer.blocks;
+  const tab = validatedTabs(answer || {});
+  if (tab.length < 2) return null;
+  return tab.map((t, i) => ({
+    id: String(t.id ?? `t${i + 1}`),
+    type: 'result',
+    title: t.title || t.label || `Hasil ${i + 1}`,
+    columns: t.columns,
+    rows: t.rows,
+    row_count: t.row_count ?? t.rows.length,
+    truncated: Boolean(t.truncated),
+    sql: t.sql || '',
+    column_metadata: t.column_metadata || {},
+    ringkasan: t.ringkasan || '',
+  }));
 }

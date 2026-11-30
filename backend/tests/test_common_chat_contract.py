@@ -33,7 +33,10 @@ def test_window_total_is_not_additive_per_returned_record():
 
 def test_exclusive_next_year_bound_does_not_count_as_that_year():
     sql="SELECT EXTRACT(YEAR FROM tglinvoice) AS year,COUNT(*) AS n FROM untt_pembelian WHERE tglinvoice>='2024-01-01' AND tglinvoice<'2025-01-01' GROUP BY 1"
-    assert validate_vanna_result_shape(sql,'bandingkan jumlah pembelian 2024 vs 2025')
+    # Query satu tahun kini sah sebagai bagian jawaban beberapa blok (PROGRES 3fv). Perlindungannya
+    # pindah ke kelengkapan: batas atas eksklusif 2025-01-01 TIDAK membuat 2025 terhitung tercakup.
+    from app.services.result_shape_guard import comparison_coverage_error
+    assert 'tahun 2025' in comparison_coverage_error('bandingkan jumlah pembelian 2024 vs 2025',[sql])
     assert validate_vanna_result_shape(sql.replace("<'2025-01-01'","<'2026-01-01'"),'bandingkan jumlah pembelian 2024 vs 2025') is None
 
 

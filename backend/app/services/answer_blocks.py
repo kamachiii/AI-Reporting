@@ -282,18 +282,35 @@ def susun_perbandingan(kiri: dict, kanan: dict, konversi: Callable, id_blok: str
                                   urutan, peta_kiri, peta_kanan)
     return {
         'id': id_blok, 'type': 'comparison', 'title': f'Perbandingan {la} dan {lb}',
-        'left': kiri['id'], 'right': kanan['id'], 'keys': kunci_tampil, 'measures': ukur,
+        'left': kiri['id'], 'right': kanan['id'], 'sides': [la, lb], 'keys': kunci_tampil, 'measures': ukur,
+        'totals': [_total_sisi(m, metadata[m], total[m], konversi) for m in ukur
+                   if _boleh_dijumlah(metadata[m], total[m]) and total[m][2] > 0],
         'columns': kolom_hasil, 'rows': [[konversi(v) for v in r] for r in baris_hasil],
         'row_count': len(baris_hasil), 'truncated': False, 'sql': None,
         'column_metadata': meta_hasil, 'ringkasan': narasi,
     }
 
 
+def _boleh_dijumlah(info: dict, jumlah: list) -> bool:
+    """Total sah bila metrik aditif, atau hanya satu pasang angka (tidak ada penjumlahan lintas baris)."""
+    return info.get('additive') is True or jumlah[2] == 1
+
+
+def _total_sisi(m: str, info: dict, jumlah: list, konversi: Callable) -> dict:
+    """Total tiap sisi untuk metrik aditif, dari baris yang berpasangan di kedua sisi."""
+    a, b, _ = jumlah
+    selisih = b - a
+    persen = (selisih / abs(a) * 100).quantize(Decimal('0.1')) if a != 0 else None
+    return {'measure': m, 'label': info.get('label') or _kapital(_label(m)), 'kind': info.get('kind'),
+            'left': konversi(a), 'right': konversi(b), 'selisih': konversi(selisih),
+            'persen': konversi(persen) if persen is not None else None}
+
+
 def _narasi_perbandingan(ukur, metadata, total, la, lb, jumlah, kunci, urutan, peta_kiri, peta_kanan) -> str:
     kalimat = []
     for m in ukur[:2]:
         info = metadata[m]
-        if info.get('additive') is not True:
+        if not _boleh_dijumlah(info, total[m]):
             continue
         a, b, n = total[m]
         if n == 0:
@@ -359,3 +376,38 @@ def susun_blok(hasil: list[dict], konversi: Callable, metadata_kolom: Callable,
     pembuka = (f"Menampilkan {len([b for b in blok if b['type'] == 'result'])} hasil: {judul_semua}"
                + ('; lalu perbandingannya.' if any(b['type'] == 'comparison' for b in blok) else '.'))
     return {'blocks': blok, 'ringkasan': pembuka}
+
+
+_KOLOM_TAHUN = {'tahun', 'year', 'thn'}
+
+
+def _topik(pertanyaan: str) -> str:
+    for kata, nama in (('penjualan', 'Penjualan'), ('pembelian', 'Pembelian'), ('servis', 'Servis'),
+                       ('service', 'Servis'), ('work order', 'Work order'), ('faktur', 'Faktur')):
+        if kata in (pertanyaan or '').lower():
+            return nama
+    return 'Hasil'
+
+
+def partisi_per_tahun(kolom, baris, tahun_diminta, sql, pertanyaan, konteks) -> list[dict] | None:
+    """Pecah SATU hasil berkolom tahun menjadi satu hasil per tahun yang dibandingkan.
+
+    Hanya bila kolom tahun memuat tepat tahun-tahun yang diminta (tidak lebih, tidak kurang) dan
+    tiap tahun punya baris. Tidak menjalankan query baru: baris tiap blok adalah bagian dari hasil
+    terverifikasi yang sama, sehingga angkanya identik dengan tabel asli.
+    """
+    nama = next((c for c in (kolom or []) if str(c).lower() in _KOLOM_TAHUN), None)
+    if nama is None or len(tahun_diminta or []) < 2 or not baris:
+        return None
+    kelompok: dict[str, list] = {}
+    for r in baris:
+        t = _desimal(r.get(nama))
+        if t is None or t != t.to_integral_value():
+            return None
+        kelompok.setdefault(str(int(t)), []).append(r)
+    if set(kelompok) != set(tahun_diminta):
+        return None
+    topik = _topik(pertanyaan)
+    return [{'result_id': None, 'title': f'{topik} {tahun}', 'sql': sql, 'kolom': list(kolom),
+             'baris': kelompok[tahun], 'n_baris': len(kelompok[tahun]), 'request_context': konteks or {}}
+            for tahun in sorted(kelompok)]

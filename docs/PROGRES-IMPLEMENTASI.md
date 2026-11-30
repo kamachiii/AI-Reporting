@@ -9760,9 +9760,10 @@ pertanyaan meminta perbandingan, dan "perbandingannya" tidak dikenali sebagai pe
   `YYYY-MM`/awal bulan dipasangkan menurut bulan; label sisi dari isi hasil lebih dulu).
 - `app/services/result_shape_guard.py`: kata penghubung masuk `_NON_DIMENSION_WORDS`;
   `perbandingannya`/`membandingkan` masuk `_COMPARISON_CUE`; `requests_separate_parts`,
-  `_single_year_part` (query satu tahun diterima HANYA bila pertanyaan meminta bagian terpisah),
-  `comparison_coverage_error` (gabungan hasil wajib menutup semua tahun yang diminta, dipanggil
-  di `vanna_engine` bila pemeriksa makna aktif), `_record_detail_requested` ("tampilkan data
+  `_single_year_part` (query yang benar-benar satu tahun diterima untuk pertanyaan perbandingan mana
+  pun, tanpa kata kunci; nama/filter/literal tahun lain menolaknya),
+  `comparison_coverage_error` (gabungan hasil wajib menutup semua tahun yang diminta; dijalankan
+  saat memilih hasil, pada hasil run_sql dan di akhir `vanna_engine`, bila pemeriksa makna aktif), `_record_detail_requested` ("tampilkan data
   penjualan" bukan daftar transaksi bila ada perbandingan antar tahun).
 - `app/services/vanna_engine.py`: merakit `blocks`, `ringkasan` pembuka, `is_multi_block`;
   kolom/baris/SQL tingkat atas tetap milik hasil pertama (klien lama tidak berubah).
@@ -9784,19 +9785,30 @@ pertanyaan meminta perbandingan, dan "perbandingannya" tidak dikenali sebagai pe
   menjadi regresi.
 - UI nyata (Playwright, tester01): 3 bagian, 3 tabel, 3 grafik, 0 galat konsol, dua kali berturut-turut.
 - Ekspor Excel per blok dan semua blok: HTTP 200, kolom benar, catatan "Cakupan ekspor: 1 dari 3".
-- Golden set 38 pertanyaan: kode final 35/38 (92%, sah); master pada waktu yang sama 33/38 (87%,
-  sah). Versi tengah 28/38 berisi tiga kegagalan provider "LLM call failed" dan tidak dipakai.
-  Gagal pada kode final: 3 kasus lama (bulan omzet tertinggi, penjualan dibatalkan, bulan WO).
-- Backend penuh (compileall app poc_vanna, pytest tests/ -q): 3277 lulus, 11 dilewati, 0 gagal;
+- Golden set 38 pertanyaan: kode final (tanpa syarat kata kunci, gerbang satu-tahun diperketat) 34/38
+  (89%, sah); versi sebelum perluasan 35/38; master pada waktu yang sama 33/38 (87%, sah). Satu putaran
+  tengah 28/38 berisi tiga kegagalan provider "LLM call failed" dan tidak dipakai. Gagal pada kode final:
+  bulan omzet tertinggi, penjualan dibatalkan, bulan WO terbanyak (kasus lama) dan WO setiap bulan
+  (model menjalankan query benar lalu satu query diagnostik yang ditolak dan tidak memilih hasil;
+  mode "belum memilih hasil utama" yang sama juga muncul pada master). Variasi antar putaran di
+  rentang baseline 31-36.
+- Backend penuh (compileall app poc_vanna, pytest tests/ -q): 3284 lulus, 11 dilewati, 0 gagal (dua tes lama diubah secara sadar, lihat batas di bawah);
   tiga gerbang wajib (contract, snapshot rute, inventaris) termasuk di dalamnya dan hijau.
-  Frontend: npm test 400 lulus, lint tanpa warning baru, build bersih.
+  Frontend: npm test 407 lulus, lint tanpa warning baru (4 warning lama di berkas admin), build bersih.
 
 **Batas pengujian dan yang belum.**
-- Pemicu blok hanya untuk permintaan bagian terpisah; "bandingkan 2023 vs 2024" biasa tetap satu tabel.
+- Pemicu blok tidak memerlukan kata kunci: model memutuskan, dan satu hasil berkolom tahun dipecah per
+  tahun oleh aplikasi (`partisi_per_tahun`, tanpa query baru). Jawaban multi-domain (tab) memakai tampilan
+  blok yang sama.
 - Golden set belum memuat kasus beberapa blok (pembanding eval membandingkan hasil pertama saja);
   bukti blok berasal dari uji API/UI dan tes unit, bukan dari run eval.
 - Tindak lanjut percakapan yang merujuk blok tertentu belum didukung (konteks hasil sebelumnya
   hanya melihat hasil pertama). Perbandingan otomatis hanya untuk tepat dua hasil.
-- Grafik blok perbandingan masih menggambar kolom selisih bersama metrik.
+- Dua tes lama yang mengunci penolakan satu tahun di gerbang (`test_exclusive_next_year_bound...`,
+  `test_perbandingan_lanjutan_membawa_tahun...`) diubah secara sadar menjadi pernyataan kelengkapan;
+  penjagaan yang sama pindah ke `comparison_coverage_error`. Dua tes lineage lain yang sempat gagal
+  menemukan lubang nyata (rentang 2024-2026 berlabel `q2025`) dan kini jadi regresi tertulis.
+- Metrik non-aditif (mis. COUNT DISTINCT) tidak dijumlahkan lintas baris, jadi total tidak muncul
+  untuk metrik itu pada perbandingan bulanan.
 - Satu model, satu dataset lokal; kualitas jawaban bergantung pada model memilih bentuk SQL yang sah.
 - Tahap 3 (diskusi/anomali) belum dikerjakan.

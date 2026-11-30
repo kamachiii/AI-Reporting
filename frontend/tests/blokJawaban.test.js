@@ -1,45 +1,109 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { blokSebagaiJawaban, labelJenisBlok, punyaBlok } from '../src/utils/blokJawaban.js';
+import { blokDariJawaban, punyaBlok, ringkasanBermakna } from '../src/utils/blokJawaban.js';
+import {
+  angkaID, dataPerbandingan, kolomKonstan, kunciBlok, labelKunci, layakGrafik, nilaiBerjenis, persenTeks,
+  selisihTeks, uangSingkat, ukuranAwal, ukuranBlok, ukuranPerbandingan,
+} from '../src/utils/formatBlok.js';
 
-const blok = (id, type = 'result') => ({
-  id, type, title: `Judul ${id}`, columns: ['bulan', 'unit'], rows: [[1, 10]], row_count: 1,
-  sql: 'SELECT 1', column_metadata: { unit: { kind: 'quantity' } }, ringkasan: `Ringkasan ${id}`,
-});
-const jawaban = {
-  is_multi_block: true, blocks: [blok('b1'), blok('b2'), blok('b3', 'comparison')],
-  columns: ['x'], rows: [[9]], ringkasan: 'Pembuka', query_id: 7, conversation_id: 3,
-  tabs: [{ id: 't' }], is_multi_tab: true,
+const hasil = {
+  id: 'b1', type: 'result', title: 'Penjualan 2023', columns: ['bulan', 'unit_terjual', 'omzet'],
+  rows: [[1, 68, 13566000000], [2, 56, 11172000000]],
+  column_metadata: {
+    bulan: { kind: 'quantity' }, // metadata keliru: kolom waktu tidak boleh jadi metrik
+    unit_terjual: { kind: 'quantity', label: 'Unit terjual' },
+    omzet: { kind: 'money', label: 'Omzet', primary: true },
+  },
+};
+const banding = {
+  id: 'b3', type: 'comparison', title: 'Perbandingan 2023 dan 2024', sides: ['2023', '2024'], keys: ['bulan'], measures: ['unit_terjual'],
+  columns: ['bulan', 'unit_terjual_2023', 'unit_terjual_2024', 'selisih_unit_terjual', 'persen_unit_terjual'],
+  rows: [[1, 68, 100, 32, 47.1], [2, 56, null, null, null]],
+  column_metadata: { unit_terjual_2023: { kind: 'quantity', label: 'Unit terjual 2023' } },
 };
 
 test('mengenali respons beberapa blok yang utuh saja', () => {
+  const jawaban = { is_multi_block: true, blocks: [hasil, banding] };
   assert.equal(punyaBlok(jawaban), true);
   assert.equal(punyaBlok({ ...jawaban, is_multi_block: false }), false);
-  assert.equal(punyaBlok({ ...jawaban, blocks: [blok('b1')] }), false);
-  assert.equal(punyaBlok({ ...jawaban, blocks: [blok('b1'), { id: 'b2' }] }), false);
+  assert.equal(punyaBlok({ ...jawaban, blocks: [hasil] }), false);
+  assert.equal(punyaBlok({ ...jawaban, blocks: [hasil, { id: 'x' }] }), false);
   assert.equal(punyaBlok(null), false);
 });
 
-test('blok menjadi jawaban bergaya lama tanpa daftar blok atau tab induk', () => {
-  const a = blokSebagaiJawaban(jawaban.blocks[1], jawaban);
-  assert.equal(a.id, 'b2');
-  assert.equal(a.title, 'Judul b2');
-  assert.deepEqual(a.columns, ['bulan', 'unit']);
-  assert.deepEqual(a.rows, [[1, 10]]);
-  assert.equal(a.ringkasan, 'Ringkasan b2');
-  assert.equal(a.blocks, undefined);
-  assert.equal(a.tabs, undefined);
-  assert.equal(a.is_multi_block, undefined);
-  assert.equal(a.query_id, 7);
-  assert.equal(a.conversation_id, 3);
+test('format angka dan rupiah singkat mengikuti id-ID', () => {
+  assert.equal(angkaID(1032), '1.032');
+  assert.equal(angkaID(7.8333, 1), '7,8');
+  assert.equal(uangSingkat(205884000000), 'Rp 205,88 M');
+  assert.equal(uangSingkat(2500000), 'Rp 2,5 jt');
+  assert.equal(uangSingkat(950), 'Rp 950');
+  assert.equal(nilaiBerjenis(13566000000, 'money'), 'Rp 13.566.000.000');
+  assert.equal(nilaiBerjenis(null, 'money'), '—');
 });
 
-test('blok perbandingan ditandai dan SQL kosong tidak bocor sebagai undefined', () => {
-  const banding = { ...blok('b3', 'comparison'), sql: null };
-  const a = blokSebagaiJawaban(banding, jawaban);
-  assert.equal(a.is_comparison, true);
-  assert.equal(a.sql, '');
-  assert.equal(labelJenisBlok(banding), 'Perbandingan');
-  assert.equal(labelJenisBlok(blok('b1')), 'Hasil');
+test('persen dan selisih memakai tanda minus yang benar dan kosong tetap kosong', () => {
+  assert.equal(persenTeks(47.1), '+47,1%');
+  assert.equal(persenTeks(-16.7), '−16,7%');
+  assert.equal(persenTeks(null), '—');
+  assert.equal(selisihTeks(-9, 'quantity'), '−9');
+  assert.equal(selisihTeks(null, 'quantity'), '—');
+});
+
+test('label kunci: bulan angka, YYYY-MM, dan nilai lain', () => {
+  assert.equal(labelKunci(3, 'bulan'), 'Mar');
+  assert.equal(labelKunci('2023-03', 'periode'), 'Mar 2023');
+  assert.equal(labelKunci('2023-03-01', 'periode'), 'Mar 2023');
+  assert.equal(labelKunci('UF-210', 'nomor'), 'UF-210');
+  assert.equal(labelKunci(13, 'bulan'), '13');
+});
+
+test('kolom waktu tidak pernah menjadi metrik walau metadata salah', () => {
+  const ukuran = ukuranBlok(hasil);
+  assert.deepEqual(ukuran.map((u) => u.nama), ['unit_terjual', 'omzet']);
+  assert.equal(ukuranAwal(ukuran), 'omzet');
+  assert.equal(kunciBlok(hasil).nama, 'bulan');
+});
+
+test('grafik hanya untuk ringkasan berukuran tabel kecil', () => {
+  const ukuran = ukuranBlok(hasil);
+  assert.equal(layakGrafik(hasil, ukuran, kunciBlok(hasil)), true);
+  assert.equal(layakGrafik({ ...hasil, rows: [hasil.rows[0]] }, ukuran, kunciBlok(hasil)), false);
+  assert.equal(layakGrafik({ ...hasil, rows: Array.from({ length: 60 }, () => hasil.rows[0]) }, ukuran, kunciBlok(hasil)), false);
+});
+
+test('data perbandingan memetakan sisi, selisih, dan sisi kosong', () => {
+  const data = dataPerbandingan(banding, 'unit_terjual');
+  assert.deepEqual(data[0], { k: 'Jan', kiri: 68, kanan: 100, selisih: 32, persen: 47.1 });
+  assert.deepEqual(data[1], { k: 'Feb', kiri: 56, kanan: null, selisih: null, persen: null });
+  assert.deepEqual(dataPerbandingan(banding, 'tidak_ada'), []);
+  assert.equal(ukuranPerbandingan(banding)[0].label, 'Unit terjual');
+});
+
+test('ringkasan penanda teknis tidak ditampilkan sebagai narasi', () => {
+  assert.equal(ringkasanBermakna('Query sudah lolos verifikasi. Rincian hasil tersedia pada tabel.'), '');
+  assert.equal(ringkasanBermakna('Query final lolos verifier dan berhasil dijalankan. Lihat tabel.'), '');
+  assert.equal(ringkasanBermakna('Menampilkan pratinjau 500 baris sesuai batas tampilan.'), '');
+  assert.equal(ringkasanBermakna('Unit terjual: 1.032 pada 2023.'), 'Unit terjual: 1.032 pada 2023.');
+  assert.equal(ringkasanBermakna(null), '');
+});
+
+test('jawaban multi-domain lama (tab) ditampilkan sebagai blok, tab gagal dibuang', () => {
+  const tab = (id, rows = [[1]]) => ({ id, title: `Tab ${id}`, columns: ['x'], rows, ringkasan: 'r' });
+  const jawaban = { is_multi_tab: true, tabs: [tab('a'), { ...tab('b'), error: 'gagal' }, tab('c')] };
+  const blok = blokDariJawaban(jawaban);
+  assert.deepEqual(blok.map((b) => b.id), ['a', 'c']);
+  assert.equal(blok[0].type, 'result');
+  assert.equal(blokDariJawaban({ is_multi_tab: true, tabs: [tab('a')] }), null);
+  assert.equal(blokDariJawaban({ columns: ['x'], rows: [[1]] }), null);
+});
+
+test('kunci grafik memilih kolom yang bervariasi, bukan tahun yang sama di semua baris', () => {
+  const blok = {
+    columns: ['tahun', 'bulan', 'unit'], rows: [[2023, 1, 5], [2023, 2, 6]],
+    column_metadata: { unit: { kind: 'quantity' } },
+  };
+  assert.equal(kunciBlok(blok).nama, 'bulan');
+  assert.deepEqual([...kolomKonstan(blok)], ['tahun']);
+  assert.equal(kolomKonstan({ ...blok, rows: [blok.rows[0]] }).size, 0);
 });

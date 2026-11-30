@@ -117,8 +117,10 @@ kunci. Perlu dikonfirmasi pada lalu lintas pengguna nyata sebelum investasi besa
 
 ## 7. Penyimpangan dari rancangan saat dikerjakan (2026-11-30)
 
-- Pemicu blok: hanya bila pertanyaan meminta bagian terpisah ("masing-masing", "terpisah", atau
-  "tampilkan ... lalu bandingkan ..."). "Bandingkan 2023 vs 2024" biasa tetap satu tabel dua baris.
+- Pemicu blok: TIDAK memerlukan kata kunci dari pengguna. Model memutuskan dari maksud pertanyaan
+  (instruksi pemilihan hasil). Satu hasil berkolom tahun yang memuat tepat tahun-tahun yang dibandingkan
+  juga dipecah per tahun oleh aplikasi tanpa query baru (`partisi_per_tahun`). Jawaban multi-domain lama
+  (tab) ditampilkan dengan blok yang sama.
 - Pemilihan hasil jamak lewat tool `respond_to_conversation` kind `data_answer`
   (`result_id` + `additional_result_ids` + `result_titles`), bukan tool baru. Hasil pertama tetap
   hasil utama untuk kontrak lama; kolom, baris dan SQL tingkat atas milik hasil pertama.
@@ -126,12 +128,17 @@ kunci. Perlu dikonfirmasi pada lalu lintas pengguna nyata sebelum investasi besa
   jawaban beberapa blok. Judul dari model disaring (tanpa persen, rupiah, angka mirip nilai).
 - Perbandingan hanya untuk tepat dua hasil dengan struktur kolom sama; 3+ hasil tampil tanpa
   perbandingan otomatis. Kunci `YYYY-MM`/awal bulan dipasangkan menurut bulan.
-- Gerbang bentuk hasil dilonggarkan SECARA TERBATAS: query satu tahun diterima hanya bila
-  pertanyaan meminta bagian terpisah, dan di akhir `comparison_coverage_error` menolak jawaban
-  yang gabungan hasilnya tidak menutup semua tahun yang diminta.
+- Gerbang bentuk hasil dilonggarkan SECARA TERBATAS: query yang benar-benar satu tahun (tanpa nama,
+  filter atau literal tahun lain selain batas atas eksklusif) diterima untuk pertanyaan perbandingan
+  mana pun; `comparison_coverage_error` dijalankan saat memilih hasil (agar model bisa memperbaiki),
+  pada hasil run_sql (memaksa pemilihan) dan di akhir, dan menolak jawaban yang gabungan hasilnya
+  tidak menutup semua tahun yang diminta. Rentang berlabel ganda tetap ditolak (regresi tertulis).
 - Ekspor Excel: blok diperlakukan seperti tab pada snapshot (satu lembar per blok, dipilih lewat id).
+- Tampilan: komponen blok baru (`components/User/blok/`), bukan kartu jawaban lama bertumpuk: grafik
+  dan tabel berdampingan (container query), pilihan metrik, kartu total, rupiah ringkas dengan angka
+  penuh pada `title`, kolom konstan (mis. tahun) tidak diulang di tabel.
 - Belum: tindak lanjut percakapan yang merujuk blok tertentu (konteks hasil sebelumnya hanya
-  melihat hasil pertama), grafik perbandingan masih menggambar kolom selisih bersama metrik.
+  melihat hasil pertama).
 
 ## 8. Keputusan yang butuh pengguna
 
