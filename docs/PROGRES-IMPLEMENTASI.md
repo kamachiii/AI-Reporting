@@ -9812,3 +9812,66 @@ pertanyaan meminta perbandingan, dan "perbandingannya" tidak dikenali sebagai pe
   untuk metrik itu pada perbandingan bulanan.
 - Satu model, satu dataset lokal; kualitas jawaban bergantung pada model memilih bentuk SQL yang sah.
 - Tahap 3 (diskusi/anomali) belum dikerjakan.
+
+## 3fw. Tahap 3: temuan anomali dan penelusuran (2026-11-30, cabang anomali-analisis)
+
+Rancangan: `docs/RANCANGAN-KONTRAK-BLOK-JAWABAN.md` §4. Dibangun di atas jawaban beberapa blok (§3fv).
+
+**Prinsip.** Angka dan temuan dihitung aplikasi dari baris hasil terverifikasi, bukan ditulis model.
+Model boleh memilih apa yang ditelusuri dan menulis dugaan sebab, tetapi dugaan berangka dibuang dan
+selalu berlabel "belum dibuktikan oleh data". Sebab bisnis tidak pernah disimpulkan oleh detektor, dan
+baris yang tidak ada tidak diklaim sebagai transaksi nol.
+
+**Perubahan.**
+- `app/services/anomali.py` (baru, murni): `deteksi_anomali` memakai median dan MAD (robust z-score,
+  ambang 3,5, minimal 6 titik); jenis `lonjakan`, `penurunan`, `nol`, `celah` (bulan hilang di antara
+  bulan pertama dan terakhir); tiap temuan membawa indeks baris dan nilai. Mode `hanya_deret_waktu`
+  untuk analisis proaktif (peringkat/kelompok tidak dianalisis karena item teratas hampir selalu jauh di
+  atas median). `ingin_analisis` dan `minta_telusuri` (leksikon sempit) hanya mengatur jalur, bukan kebenaran.
+- `app/services/anomali_tool.py` (baru): tool agen `temukan_anomali(result_id)` untuk hasil run_sql
+  permintaan ini; temuan dicatat untuk blok `finding`, model tidak dapat membuat temuan sendiri.
+- `app/services/agent_results.py`: `dugaan_aman` (maks 3, 280 karakter, tanpa angka bernilai; tahun saja
+  boleh); `choose_results(..., boleh_pendukung)` agar hasil penelusuran berlabel supporting dapat dipilih
+  sebagai blok tambahan bila analisis anomali dipakai (hasil utama tetap harus kandidat jawaban).
+- `app/services/conversation_intent.py`: field `dugaan` pada `data_answer`.
+- `poc_vanna/02d_generate_withkb_verifier.py`: tool terdaftar bila percakapan diizinkan; jawaban
+  deterministik tidak memotong jalur bila `ingin_analisis`; perintah menelusuri eksplisit
+  (`minta_telusuri`) mengecualikan pengalihan "kenapa..." ke explain/diagnose sehingga query penelusuran
+  baru diperbolehkan (permintaan "kenapa X?" saja tetap penjelasan hasil tanpa mengarang sebab).
+- `app/services/answer_blocks.py`: blok `finding` (kalimat, jenis, baris bukti, `certainty=data`) dan
+  `hypothesis` (`certainty=hypothesis`); judul penelusuran dari kolom rincian ("Rincian per model").
+- `app/services/vanna_engine.py`: satu hasil berisi temuan menjadi blok hasil + temuan (+ penelusuran
+  supporting yang lolos verifikasi, maksimal 3, ikut tampil otomatis); jawaban satu tabel mendapat
+  `temuan` proaktif bila deret waktu punya penyimpangan kuat; `minta_telusuri` melonggarkan penjaga
+  "penjelasan belum selesai".
+- Frontend: `BlokTemuan`, `BlokDugaan`, `CatatanData`, baris bukti disorot pada tabel
+  (`barisDisorot`), `punyaBlok` menerima blok `finding`/`hypothesis`.
+- Tes baru: `tests/test_anomali.py` (24), tambahan di `frontend/tests/blokJawaban.test.js`.
+
+**Bukti (lokal, Bynara deepseek-v4.1-flash, TST_01/TST_02, tester01).**
+- "ada yang aneh nggak di penjualan 2023 per bulan?": model memanggil tool, hasil 12 bulan + temuan
+  "Desember: unit terjual 170, sekitar 2,1 kali median periode lain (81)" dan omzet Rp 33,92 Miliar
+  (2,1 kali median Rp 16,16 Miliar); median 81 diverifikasi manual dari 12 nilai; satu putaran
+  menyertakan dugaan tanpa angka ("kampanye akhir tahun", "faktur tertunda") berlabel dugaan; tiga
+  rincian penelusuran (cabang, model, dan lain-lain) ikut tampil.
+- "telusuri kenapa Desember 2023 tinggi": model menelusuri (tipe mobil November vs Desember, bulan
+  SPK asal unit) dan menampilkannya sebagai blok. Sebelum perbaikan gerbang, putaran yang sama gagal
+  502 "belum memilih hasil utama" karena query penelusuran berlabel supporting tidak bisa dipilih dan
+  "kenapa" dialihkan ke explain/diagnose.
+- "tampilkan penjualan per bulan tahun 2023" (tanpa kata kunci analisis): catatan proaktif
+  "Yang menonjol pada data ini" muncul; pertanyaan angka tunggal dan top-5 tidak menerima temuan.
+- UI nyata (Playwright, tester01): blok hasil + temuan + rincian tampil, 0 galat konsol.
+- Backend penuh 3306 lulus, 11 dilewati, 0 gagal; frontend 408 lulus, build bersih, lint 0 warning
+  baru. Golden set 34/38 (89%, sah), sama dengan baseline (master 33/38).
+
+**Batas pengujian dan yang belum.**
+- Penelusuran bergantung pada model: satu putaran memakai 17 query ketika gerbang "dimensi month"
+  menolak rincian per hari/salesman (gerbang menuntut kolom bulan pada setiap query); dibatasi lewat
+  instruksi (maks 3 query) dan penampilan maksimal 3 hasil, belum lewat batas keras di tool.
+- Leksikon `ingin_analisis`/`minta_telusuri` bersifat daftar kata; parafrase di luar daftar tetap
+  mendapat temuan proaktif (deret waktu) tetapi tidak mendapat jalur penelusuran agen.
+- Temuan statistik bukan bukti kesalahan data atau sebab bisnis. Data parsial (bulan terakhir belum
+  lengkap) belum dikenali dan bisa tampil sebagai "penurunan".
+- Metrik non-aditif tetap tidak dijumlahkan; detektor menilai per nilai baris, bukan total.
+- Belum ada kasus analisis di golden set (pembanding eval hanya hasil pertama).
+- Satu model, satu dataset lokal.

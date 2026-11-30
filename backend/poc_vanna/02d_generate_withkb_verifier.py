@@ -1153,6 +1153,7 @@ def bangun_agent(
     skip_final_after_verified_sql: bool = False,
     allow_conversation: bool = False,
     conversation_records: list[dict] | None = None,
+    catatan_anomali: list[dict] | None = None,
     previous_result: dict | None = None, current_question: str = "",
     runtime_kb: list[dict] | None = None,
     conversation_store=None,
@@ -1190,7 +1191,12 @@ def bangun_agent(
     required_choice = (unresolved_choice(initial_request_spec, intent_question,schema=penghubung.schema_config,runtime_kb=runtime_kb)
                        if allow_conversation and intent_question else None)
 
-    async def select_answer_result(result_id,*,supporting_answers=None,additional_result_ids=None,result_titles=None):
+    if catatan_anomali is None:
+        catatan_anomali = []
+
+    from app.services.anomali import minta_telusuri
+
+    async def select_answer_result(result_id,*,supporting_answers=None,additional_result_ids=None,result_titles=None,dugaan=None):
         from app.services.supporting_evidence import validate_supporting_answers
         claims=validate_supporting_answers(supporting_answers or [],supporting_result_evidence(rekam,eksekusi),
             question=intent_question or current_question)
@@ -1205,10 +1211,15 @@ def bangun_agent(
                                  'tercakup, lalu pilih semua hasilnya (result_id dan additional_result_ids).')
         if additional_result_ids:
             from app.services.agent_results import choose_results
-            selected=choose_results(rekam,eksekusi,result_id,additional_result_ids,result_titles or [])
+            # Hasil penelusuran anomali berlabel supporting boleh dipilih sebagai blok: pengguna memintanya
+            # dan analisis anomali sudah dipakai pada permintaan ini. Hasil utama tetap harus kandidat jawaban.
+            selected=choose_results(rekam,eksekusi,result_id,additional_result_ids,result_titles or [],
+                                    boleh_pendukung=bool(catatan_anomali))
         else:
             selected=choose_result(rekam,eksekusi,result_id)
         selected['supporting_answers']=claims
+        from app.services.agent_results import dugaan_aman
+        selected['dugaan']=dugaan_aman(dugaan)
         snapshot=selected.get('request_context')
         if isinstance(snapshot,dict) and penghubung.request_spec is not None:
             penghubung.request_spec.clear();penghubung.request_spec.update(deepcopy(snapshot))
@@ -1268,6 +1279,8 @@ def bangun_agent(
                 natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
             )
             explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
+            from app.services.anomali import ingin_analisis
+            analisis_diminta=ingin_analisis(current_question or intent_question or '')
             if jawaban_deterministik is None and selected and not selected.get("n_baris"):
                 # An executed, verified empty result is evidence. Do not change
                 # its scope by searching other periods just to produce rows.
@@ -1294,7 +1307,7 @@ def bangun_agent(
                     presentation_results, presentation_attempts, ada_hasil_tool,
                 )
                 jawaban_deterministik = jawaban_fanout
-            if (jawaban_deterministik is not None and not explaining
+            if (jawaban_deterministik is not None and not explaining and not analisis_diminta
                     and (conversation_store is None or _bypass_deterministik_native())):
                 timing["llm_bypassed_calls"] += 1
                 timing["jawaban_deterministik"] = True
@@ -1522,7 +1535,7 @@ def bangun_agent(
                     scope_error = diagnostic_scope_error(sql, tab)
                     if not scope_error and has_known_zero_reference(current_question,previous_result):
                         scope_error='Jumlah nol/hasil kosong sudah terbukti pada cakupan tab sebelumnya. Gunakan explain_previous_result untuk menjelaskan bukti dan batasnya, bukan query hitungan ulang.'
-                elif asks_to_explain_result(current_question, previous_result):
+                elif asks_to_explain_result(current_question, previous_result) and not minta_telusuri(current_question):
                     scope_error = "Gunakan explain_previous_result atau diagnose_previous_result untuk menjelaskan hasil sebelumnya."
             if scope_error:
                 catatan.update({"ok": False, "gate": "intent", "reason": scope_error})
@@ -1702,6 +1715,9 @@ def bangun_agent(
                                     # (PROGRES 3fb). Isi instruksi sama, hanya letaknya.
                                     definisi_di_system=True)
         registry.register_local_tool(conv_tool, ["user"])
+        if allow_conversation:
+            from app.services.anomali_tool import buat_tool_anomali
+            registry.register_local_tool(buat_tool_anomali(eksekusi, catatan_anomali), ["user"])
     class RunnerPoolAman(PostgresRunner):
         """Eksekutor Agent pada pool tenant yang sama dengan aplikasi."""
 
@@ -2010,6 +2026,7 @@ async def jalankan_satu(
     eksekusi: list[dict] = []
     catatan_kb: list[dict] = []
     conversation_records: list[dict] = []
+    catatan_anomali: list[dict] = []
     request_id = uuid.uuid4().hex
     file_user = hashlib.sha256(f"poc-vanna-{request_id}".encode()).hexdigest()[:16]
     shape_question = intent_question or pertanyaan
@@ -2044,7 +2061,7 @@ async def jalankan_satu(
                           request_spec=request_spec,
                           skip_final_after_verified_sql=skip_final_after_verified_sql,
                           allow_conversation=allow_conversation,
-                          conversation_records=conversation_records,
+                          conversation_records=conversation_records, catatan_anomali=catatan_anomali,
                           previous_result=previous_result, current_question=current_question,
                           runtime_kb=runtime_kb,conversation_store=conversation_store,
                           role_scope_schema=role_scope_schema)
@@ -2135,7 +2152,7 @@ async def jalankan_satu(
     for r in ditolak:
         gate[r["gate"]] = gate.get(r["gate"], 0) + 1
 
-    from app.services.agent_results import select_current_result,result_catalog,supporting_result_evidence
+    from app.services.agent_results import select_current_result,result_catalog,supporting_result_evidence,selected_blocks
     from app.services.previous_result_context import can_explain_previous,can_explain_verified_diagnosis
     valid_explanation = bool(conversation_records
         and conversation_records[-1]['kind'] == 'result_explanation'
@@ -2329,8 +2346,10 @@ async def jalankan_satu(
         "pakai_information_schema": bool(meta),
         "sql_final": sql_final,
         'selected_result_id':(hasil_final or {}).get('result_id'),
-        'blok_hasil':(__import__('app.services.agent_results',fromlist=['selected_blocks']).selected_blocks(eksekusi,selected)
-            if selected and not valid_explanation else []),
+        'blok_hasil':(selected_blocks(eksekusi,selected) if selected and not valid_explanation else []),
+        'temuan_anomali':catatan_anomali if selected and not valid_explanation else [],
+        'dugaan':((selected.get('dugaan') or []) if selected and selected.get('selection_execution_count')==len(eksekusi)
+            and not valid_explanation else []),
         'result_catalog':result_catalog(eksekusi),
         'supporting_results':supporting_result_evidence(rekam,eksekusi) if selected else [],
         'supporting_answers':(selected.get('supporting_answers',[]) if selected
