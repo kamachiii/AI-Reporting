@@ -36,7 +36,34 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
           Tidak ada run yang cocok dengan saringan ini.
         </p>
       ) : (
-        <div className="relative max-h-[32rem] overflow-auto rounded-lg border border-hairline bg-white">
+        <>
+        {/* Layar sempit: satu kartu per run, seluruh kartu dapat disentuh */}
+        <ul className="space-y-2 md:hidden">
+          {tampil.map((run) => {
+            const ringkas = ringkasRun(run);
+            return (
+              <li key={run.id}>
+                <button
+                  type="button" onClick={() => onBuka(run.id)} aria-label={`Buka rincian run ${run.id}`}
+                  className={`block w-full rounded-lg border border-hairline bg-white p-4 text-left transition-colors hover:bg-canvas/70 ${FOKUS}`}
+                >
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-sm tabular-nums text-primary">#{run.id}</span>
+                    <LabelKesehatan kesehatan={ringkas.kesehatan} />
+                  </span>
+                  <span className="mt-2 block text-base">
+                    <SelAkurasi ringkas={ringkas} />
+                    {!runLengkap(run, acuan) && <span className="ml-2 text-xs text-muted">sebagian</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-muted">
+                    {waktuTeks(run.created_at)} · penguji {pengujiRun(run)} · ditolak verifier <span className="font-mono tabular-nums">{run.pelanggaran_verifier}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="relative hidden max-h-[32rem] overflow-auto rounded-lg border border-hairline bg-white md:block">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 z-10 border-b border-hairline bg-white text-xs text-muted">
               <tr>
@@ -78,6 +105,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">

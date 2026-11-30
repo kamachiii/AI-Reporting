@@ -26,7 +26,7 @@ export default function ModalJalankan({
       >
         <button
           type="button" onClick={onClose} aria-label="Tutup" title="Tutup"
-          className={`absolute right-4 top-4 rounded p-1 text-muted transition-colors hover:text-ink ${FOKUS}`}
+          className={`absolute right-2 top-2 rounded p-2.5 text-muted transition-colors hover:text-ink ${FOKUS}`}
         >
           <X size={20} aria-hidden="true" />
         </button>

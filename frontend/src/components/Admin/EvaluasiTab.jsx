@@ -222,6 +222,11 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     ubahParam('cabang', nilai);
   };
 
+  // Tab aktif digulirkan ke dalam pandangan (daftar tab dapat digeser di layar sempit).
+  useEffect(() => {
+    document.getElementById(`tab-eval-${tab}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [tab]);
+
   const geserTab = (indeks, arah) => {
     const tujuan = TAB[(indeks + arah + TAB.length) % TAB.length];
     ubahParam('tab', tujuan.id);
@@ -241,17 +246,17 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <label className="text-xs text-muted">
+        <label className="min-w-0 flex-1 text-xs text-muted sm:flex-none">
           <span className="mb-1 block">Cabang</span>
           <select
             value={kode} disabled={berjalan || formKotor} onChange={(e) => pilihCabang(e.target.value)}
             title={formKotor ? 'Simpan atau batalkan form pertanyaan uji sebelum ganti cabang.' : undefined}
-            className={`${KELAS_INPUT} min-w-48`}
+            className={`${KELAS_INPUT} sm:min-w-48`}
           >
             {cabang.map((c) => <option key={c.branch_code} value={c.branch_code}>{c.branch_code}</option>)}
           </select>
         </label>
-        <button type="button" onClick={() => setModalJalankan(true)} disabled={!bisaJalan} className={TOMBOL_UTAMA}>
+        <button type="button" onClick={() => setModalJalankan(true)} disabled={!bisaJalan} className={`${TOMBOL_UTAMA} shrink-0`}>
           {berjalan ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
           {berjalan ? 'Berjalan…' : 'Jalankan evaluasi'}
         </button>
@@ -314,7 +319,8 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
             />
           ) : (
             <DaftarKasus
-              kasus={kasus} hasilPerKasus={peta} sibukId={sibukId} terkunci={berjalan} pesan={pesanKasus}
+              kasus={kasus} hasilPerKasus={peta} waktuRunSah={ringkasan.terakhirDipercaya?.created_at}
+              sibukId={sibukId} terkunci={berjalan} pesan={pesanKasus}
               onTambah={() => { setPesanKasus(null); setKunciKasus((n) => n + 1); setModalKasus({ kasus: null }); }}
               onUbah={(k) => { setPesanKasus(null); setKunciKasus((n) => n + 1); setModalKasus({ kasus: k }); }}
               onGantiStatus={gantiStatus} onHapus={hapusKasus}
@@ -328,7 +334,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
         pengujiAnjuran={ringkasan.terakhir ? pengujiRun(ringkasan.terakhir) : undefined} jumlahAktif={jumlahAktif}
         onClose={() => setModalJalankan(false)} onJalankan={jalankan}
       />
-      <ModalDetailRun open={runDibuka !== null} kode={kode} runId={runDibuka} onClose={() => setRunDibuka(null)} />
+      <ModalDetailRun open={runDibuka !== null} kode={kode} runId={runDibuka} kasus={milik ? kasus : null} onClose={() => setRunDibuka(null)} />
       <ModalKasus
         key={kunciKasus} open={modalKasus !== null} kode={kode} kasus={modalKasusTahan?.kasus ?? null}
         onMintaTutup={mintaTutupKasus} onKotorBerubah={setFormKotor}

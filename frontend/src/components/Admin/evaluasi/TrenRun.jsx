@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 const LEBAR = 640;
 const TINGGI = 190;
 const KIRI = 36;
@@ -8,6 +10,12 @@ const BAWAH = 24;
 // sebagai akurasi; batang abu-abu bergaris = tercemar atau belum dinilai (tinggi tetap digambar
 // supaya terlihat, tetapi diredam). SVG murni: tanpa pustaka grafik untuk satu deret batang.
 export default function TrenRun({ data }) {
+  // Di layar sempit SVG dibiarkan selebar 520 px dan digulir mendatar, bukan dikecilkan sampai
+  // labelnya tak terbaca. Posisi awal di ujung kanan: run terbaru yang paling penting.
+  const gulir = useRef(null);
+  useEffect(() => {
+    if (gulir.current) gulir.current.scrollLeft = gulir.current.scrollWidth;
+  }, [data.length]);
   if (!data.length) {
     return <p className="py-8 text-center text-sm text-muted">Belum ada run untuk digambar.</p>;
   }
@@ -18,8 +26,9 @@ export default function TrenRun({ data }) {
 
   return (
     <figure className="min-w-0">
+      <div ref={gulir} className="overflow-x-auto">
       <svg
-        viewBox={`0 0 ${LEBAR} ${TINGGI}`} role="img" className="h-auto w-full"
+        viewBox={`0 0 ${LEBAR} ${TINGGI}`} role="img" className="h-auto w-full min-w-[520px]"
         aria-label={`Akurasi ${data.length} run terakhir`}
       >
         <defs>
@@ -61,6 +70,8 @@ export default function TrenRun({ data }) {
           );
         })}
       </svg>
+      </div>
+      <p className="mt-1 text-xs text-muted sm:hidden">Geser mendatar untuk melihat run yang lebih lama.</p>
       <table className="sr-only">
         <caption>Akurasi per run</caption>
         <thead><tr><th scope="col">Run</th><th scope="col">Lulus</th><th scope="col">Persen</th><th scope="col">Kesehatan</th></tr></thead>
