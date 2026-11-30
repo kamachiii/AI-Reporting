@@ -484,3 +484,46 @@ def test_progres_tanpa_callback_dan_callback_rusak_tidak_menggagalkan():
         finally:
             module.PROGRES_AGENT.reset(token)
     asyncio.run(jalankan())
+
+
+def test_klarifikasi_tanpa_pertanyaan_ditolak_agar_model_menulis_ulang():
+    records = []
+    result = asyncio.run(build_conversation_tool(records, [], []).execute(
+        None, ConversationResponseArgs(kind="clarification")))
+    assert not result.success
+    assert result.metadata['error_code'] == 'clarification_without_question'
+    assert 'clarification_question' in result.error and records == []
+
+
+def test_field_pemilihan_hasil_pada_kind_lain_dibuang_bukan_ditolak():
+    from app.services.conversation_intent import conversation_fields_to_ignore
+    kirim = {'kind': 'clarification', 'clarification_question': 'Maksudnya yang mana?', 'missing_information': 'dasar',
+             'dugaan': ['a'], 'additional_result_ids': ['x'], 'result_titles': ['t']}
+    assert set(conversation_fields_to_ignore(kirim)) == {'dugaan', 'additional_result_ids', 'result_titles'}
+    assert conversation_fields_to_ignore({'kind': 'data_answer', 'result_id': 'rs1', 'dugaan': ['a']}) == []
+    assert ConversationResponseArgs.model_validate({k: v for k, v in kirim.items()
+                                                    if k not in conversation_fields_to_ignore(kirim)}).kind == 'clarification'
+
+
+def test_instruksi_klarifikasi_meminta_bahasa_bisnis_tanpa_nama_teknis():
+    from app.services.conversation_intent import CONVERSATION_ROUTING_INSTRUCTION
+    assert 'bahasa bisnis' in CONVERSATION_ROUTING_INSTRUCTION
+    # Contoh berformat kode TIDAK dimasukkan: tambahan itu membuat model gagal mengirim JSON pemilihan hasil
+    # (A/B 2026-11-30: kasus pembelian 0/4 dengan contoh, 3/3 tanpa contoh; lihat PROGRES 3fy).
+    assert 'vw_detailprofit' not in CONVERSATION_ROUTING_INSTRUCTION
+
+
+def test_pilihan_klarifikasi_ikut_tampil_bila_belum_disebut_pada_pertanyaan():
+    from app.services.vanna_engine import _dengan_pilihan
+    opsi = ['Laporan detail profit (aksesori dikurangkan)', 'Dashboard profit (tanpa pengurangan aksesori)']
+    teks = _dengan_pilihan('Laba dihitung dengan dasar yang mana?', opsi)
+    assert teks.startswith('Laba dihitung dengan dasar yang mana?')
+    assert '1. Laporan detail profit (aksesori dikurangkan)' in teks and '2. Dashboard profit' in teks
+
+
+def test_pilihan_tidak_diulang_bila_sudah_ada_pada_pertanyaan_atau_kosong():
+    from app.services.vanna_engine import _dengan_pilihan
+    q = 'Pilih: Laporan detail profit (aksesori dikurangkan) atau dashboard?'
+    assert _dengan_pilihan(q, ['Laporan detail profit (aksesori dikurangkan)', 'Dashboard']) == q
+    assert _dengan_pilihan('Yang mana?', None) == 'Yang mana?'
+    assert _dengan_pilihan('Yang mana?', ['  ', '']) == 'Yang mana?'

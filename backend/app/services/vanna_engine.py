@@ -515,6 +515,18 @@ def _blok_previous_query(conversation_history: list | str | None) -> str:
     return ""
 
 
+def _dengan_pilihan(pertanyaan: str, opsi) -> str:
+    """Pertanyaan klarifikasi beserta pilihannya bila pertanyaan belum menyebutnya.
+
+    Antarmuka hanya menampilkan teks jawaban, bukan daftar `clarification_options`, jadi pertanyaan umum
+    seperti "dasar yang mana?" tanpa pilihan tidak dapat dijawab pengguna.
+    """
+    daftar = [' '.join(str(o).split()) for o in (opsi or []) if str(o).strip()][:6]
+    if not daftar or any(o.casefold() in (pertanyaan or '').casefold() for o in daftar):
+        return pertanyaan
+    return (pertanyaan or '').rstrip() + '\n\nPilihan:\n' + '\n'.join(f'{i}. {o}' for i, o in enumerate(daftar, 1))
+
+
 def _grain_diminta_pertanyaan(question: str) -> tuple[str, str | None] | None:
     """Kenali permintaan bulanan eksplisit dan laporan satu tahun yang perlu dirinci."""
     return requested_annual_monthly_contract(question)
@@ -7295,7 +7307,7 @@ async def _simpan_percakapan_vanna_sdk(core_pool, user, question, branch_code,
         response['ringkasan'] = clarification['message']
         response['refusal_reason'] = clarification['refusal_reason']
     if kind == "clarification" and clarification and clarification.get("missing_information"):
-        response["ringkasan"] = clarification["message"]
+        response["ringkasan"] = _dengan_pilihan(clarification["message"], clarification.get("options"))
         response["pending_clarification"] = {
             "version": 1, "original_question": resolved_question or question,
             "question": clarification["message"],

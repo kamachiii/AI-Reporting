@@ -99,6 +99,8 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   default wajar dan salahnya tidak akan terlihat pada hasil: perlakuan nilai
   tidak tersedia pada rekonsiliasi, dan dasar waktu retur pada laporan neto.
   Untuk pilihan semacam itu tetap tanyakan satu hal spesifik.
+  Tulis pertanyaan dan pilihan klarifikasi dengan bahasa bisnis biasa, tanpa nama tabel, view,
+  kolom, atau rumus berbentuk kode; jelaskan perbedaan pilihan dengan kata-kata.
   Jawaban pengguna atas klarifikasi melengkapi permintaan tertunda, bukan topik baru.
 - respond_to_conversation tidak menjalankan SQL. Kind data_answer hanya memilih
   result_id dari hasil query permintaan ini yang sudah berhasil, dengan answer
@@ -143,6 +145,10 @@ def conversation_fields_to_ignore(arguments) -> list[str]:
         buang.append("answer")
     if kind in _KIND_SOSIAL and "request_interpretation" in arguments:
         buang.append("request_interpretation")
+    if kind != "data_answer":
+        # Field pemilihan beberapa hasil dan dugaan hanya berarti pada data_answer. Model kadang
+        # menyalinnya ke kind lain; menolaknya hanya menambah satu putaran provider tanpa mengubah hasil.
+        buang.extend(f for f in ("dugaan", "additional_result_ids", "result_titles") if f in arguments)
     return buang
 
 
@@ -392,6 +398,12 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                     error="Permintaan ini sudah masuk jalur data. Perbaiki SQL melalui run_sql dan jawab dari hasil tervalidasi.",
                     metadata={'error_code':'conversation_after_sql_attempt'},
                 )
+            if args.kind == 'clarification' and not args.clarification_question:
+                # Tanpa pertanyaan, pengguna hanya menerima kalimat generik "Data apa yang ingin Anda lihat?".
+                reason=('Klarifikasi wajib menyertakan clarification_question (pertanyaan lengkap untuk pengguna, '
+                        'dengan bahasa bisnis) bersama missing_information.')
+                return ToolResult(success=False,error=reason,result_for_llm=reason,
+                                  metadata={'error_code':'clarification_without_question'})
             if args.request_interpretation is not None:
                 from app.services.vanna_request_state import apply_confirmed_interpretation,interpretation_source_error
                 error=interpretation_source_error(args.request_interpretation,effective_schema,kb_forbidden)

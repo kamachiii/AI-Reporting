@@ -9887,3 +9887,36 @@ bertabel. Klarifikasi dari model yang menyebut nama kolom ikut terbuang.
 `tests/test_narasi_publik.py`.
 **Batas.** Teks klarifikasi pada kasus itu juga terpotong dari model sendiri ("...mau dihitungd"); itu keluaran
 model, bukan hasil penyaring, dan belum ditangani.
+
+## 3fy. Pertanyaan "laba" goyah: sebab dan perbaikan (2026-11-30)
+
+**Gejala.** "Berapa laba penjualan unit tahun 2025?" bergantian memberi kalimat generik, klarifikasi terpotong, atau
+"Hasil ditampilkan pada tabel di bawah" tanpa tabel.
+
+**Penyelidikan (keluaran mentah model ditangkap di luar kode proyek, jalur REST penuh dalam proses).**
+- Model konsisten dan BENAR: ia menemukan glosarium KB 30 "laba unit resmi" dengan dua definisi (komponen labaunit
+  view vw_detailprofit vs rumus dashboard profit hjdpp-hpdpp) dan mengajukan klarifikasi lengkap dengan dua opsi.
+  Klarifikasi memang benar karena definisi belum disahkan (`PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` no. 12-13).
+- Kerusakan ada di aplikasi sesudahnya: (1) penyaring narasi untuk role tanpa hak SQL membuang kalimat bernama teknis
+  (`vw_detailprofit`, rumus) sehingga teks hilang atau terpotong; (2) frontend tidak pernah menampilkan
+  `clarification_options`, jadi pertanyaan umum seperti "dasar yang mana?" tidak punya pilihan yang terlihat;
+  (3) klarifikasi tanpa `clarification_question` lolos validasi dan menghasilkan kalimat generik; (4) field
+  `dugaan` (tahap 3) yang disalin model ke kind clarification ditolak dan menambah putaran provider.
+
+**Perubahan.** `conversation_intent.py`: instruksi klarifikasi berbahasa bisnis tanpa nama teknis, `dugaan`,
+`additional_result_ids`, `result_titles` pada kind selain data_answer dibuang (bukan ditolak), tool menolak
+klarifikasi tanpa pertanyaan. `vanna_engine.py`: `_dengan_pilihan` menambahkan daftar pilihan ke teks klarifikasi
+bila belum disebut. `narasi_publik.py` (3fx): cadangan sesuai konteks. Tes baru di `test_vanna_conversation.py`.
+
+**Pelajaran dari A/B.** Versi pertama instruksi memuat contoh berformat kode (`'vw_detailprofit'`, rumus) dan
+merusak pemilihan hasil: golden set 25/38 (diragukan, 7x "belum memilih hasil utama"), kasus pembelian 0/4;
+tanpa tambahan itu 3/3. Tambahan dipersingkat tanpa contoh kode, kasus pembelian pulih. Instruksi sistem sangat
+peka: setiap penambahan perlu A/B terhadap golden set.
+
+**Bukti.** Klarifikasi laba lewat REST sebagai tester01: 7/7 putaran lengkap berbahasa bisnis (4 di antaranya
+dengan daftar pilihan). Golden set 33/38 (87%, sah; kasus laba kini lulus). Backend lulus penuh.
+
+**Batas.** Setelah pengguna memilih definisi, jawaban data dapat ditandai parsial bila satu query pendukung
+ditolak gerbang beban (cost 340416 > budget 100000 pada vw_detailprofit); itu penjaga yang bekerja sesuai desain.
+Hasil dashboard profit pada data uji negatif (-18,2 Miliar); perlu pengesahan arti hpdpp. Opsi klarifikasi masih
+diturunkan ke teks, belum berupa tombol di antarmuka.
