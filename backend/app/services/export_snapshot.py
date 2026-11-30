@@ -150,7 +150,9 @@ def _notice(answer, metadata):
 
 def build_snapshot_export(payload, audit, answer):
     metadata = _object(audit.get('ai_json_filter'))
-    tabs = answer.get('tabs') if isinstance(answer.get('tabs'), list) else []
+    # Jawaban beberapa blok diekspor seperti tab: tiap blok satu lembar, dipilih lewat id blok.
+    tabs = (answer.get('tabs') if isinstance(answer.get('tabs'), list)
+            else answer.get('blocks') if isinstance(answer.get('blocks'), list) else [])
     stored_sql = {_sql_key(s) for s in [audit.get('generated_sql'), answer.get('sql')]
                   + list((_object(metadata.get('tabs_sql'))).values())
                   + [t.get('sql') for t in tabs if isinstance(t, dict)] if isinstance(s, str) and s.strip()}

@@ -341,7 +341,8 @@ def test_riwayat_tidak_memaksa_sapaan_memanggil_sql():
 
 
 def test_perbandingan_lanjutan_membawa_tahun_dari_riwayat_ke_verifier():
-    from app.services.result_shape_guard import requested_comparison_years, validate_requested_result_shape
+    from app.services.result_shape_guard import (
+        comparison_coverage_error, requested_comparison_years, validate_requested_result_shape)
     question = "makasih, bandingkan dengan 2023 per bulan"
     intent = vanna_engine._intent_vanna_dengan_riwayat(question, [
         {"role": "user", "text": "halo, tampilkan penjualan 2024 per bulan"},
@@ -349,10 +350,13 @@ def test_perbandingan_lanjutan_membawa_tahun_dari_riwayat_ke_verifier():
     ])
     assert intent.startswith(question)
     assert set(requested_comparison_years(intent)) == {"2023", "2024"}
-    assert validate_requested_result_shape(
-        "SELECT DATE_TRUNC('month', tanggal) AS bulan, COUNT(*) AS jumlah "
-        "FROM untt_penjualan WHERE tanggal >= '2023-01-01' AND tanggal < '2024-01-01' "
-        "GROUP BY DATE_TRUNC('month', tanggal)", intent) is not None
+    sql_2023 = ("SELECT DATE_TRUNC('month', tanggal) AS bulan, COUNT(*) AS jumlah "
+                "FROM untt_penjualan WHERE tanggal >= '2023-01-01' AND tanggal < '2024-01-01' "
+                "GROUP BY DATE_TRUNC('month', tanggal)")
+    # Satu tahun sah sebagai bagian jawaban (PROGRES 3fv), tetapi tidak pernah menjawab perbandingan
+    # sendirian: tahun riwayat 2024 yang belum tercakup ditolak oleh pemeriksaan kelengkapan.
+    assert validate_requested_result_shape(sql_2023, intent) is None
+    assert 'tahun 2024' in comparison_coverage_error(intent, [sql_2023])
 
 
 def test_engine_meneruskan_konteks_perbandingan_ke_prompt_dan_guard(monkeypatch):

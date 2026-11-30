@@ -1190,11 +1190,24 @@ def bangun_agent(
     required_choice = (unresolved_choice(initial_request_spec, intent_question,schema=penghubung.schema_config,runtime_kb=runtime_kb)
                        if allow_conversation and intent_question else None)
 
-    async def select_answer_result(result_id,*,supporting_answers=None):
+    async def select_answer_result(result_id,*,supporting_answers=None,additional_result_ids=None,result_titles=None):
         from app.services.supporting_evidence import validate_supporting_answers
         claims=validate_supporting_answers(supporting_answers or [],supporting_result_evidence(rekam,eksekusi),
             question=intent_question or current_question)
-        selected=choose_result(rekam,eksekusi,result_id)
+        if penghubung.answer_checks_enabled:
+            from app.services.result_shape_guard import comparison_coverage_error
+            dipilih = {result_id, *(additional_result_ids or [])}
+            kurang = comparison_coverage_error(
+                intent_question or current_question,
+                [e.get('sql') or '' for e in eksekusi if e.get('result_id') in dipilih])
+            if kurang:
+                raise ValueError(kurang[:1].upper() + kurang[1:] + '. Jalankan query untuk bagian yang belum '
+                                 'tercakup, lalu pilih semua hasilnya (result_id dan additional_result_ids).')
+        if additional_result_ids:
+            from app.services.agent_results import choose_results
+            selected=choose_results(rekam,eksekusi,result_id,additional_result_ids,result_titles or [])
+        else:
+            selected=choose_result(rekam,eksekusi,result_id)
         selected['supporting_answers']=claims
         snapshot=selected.get('request_context')
         if isinstance(snapshot,dict) and penghubung.request_spec is not None:
@@ -1819,6 +1832,15 @@ def bangun_agent(
             result_payload=json.loads(result_text)
             result_payload.update(result_id=executed['result_id'],result_role=executed.get('result_role') or 'candidate',
                 available_results=result_catalog(eksekusi),result_selection_required=select_current_result(rekam,eksekusi) is None)
+            if penghubung.answer_checks_enabled and intent_question:
+                from app.services.result_shape_guard import comparison_coverage_error
+                kurang = comparison_coverage_error(
+                    intent_question, [e.get('sql') or '' for e in eksekusi if e.get('tool_succeeded')])
+                if kurang:
+                    result_payload['result_selection_required'] = True
+                    result_payload['coverage_hint'] = (
+                        kurang[:1].upper() + kurang[1:] + '. Jalankan query untuk bagian yang belum tercakup, '
+                        'lalu pilih semua hasilnya berurutan.')
             result_text=json.dumps(result_payload,ensure_ascii=False,default=str)
             timing.setdefault('result_contexts', []).append({
                 'row_count': executed['n_baris'], 'characters': len(result_text),
@@ -2307,6 +2329,8 @@ async def jalankan_satu(
         "pakai_information_schema": bool(meta),
         "sql_final": sql_final,
         'selected_result_id':(hasil_final or {}).get('result_id'),
+        'blok_hasil':(__import__('app.services.agent_results',fromlist=['selected_blocks']).selected_blocks(eksekusi,selected)
+            if selected and not valid_explanation else []),
         'result_catalog':result_catalog(eksekusi),
         'supporting_results':supporting_result_evidence(rekam,eksekusi) if selected else [],
         'supporting_answers':(selected.get('supporting_answers',[]) if selected

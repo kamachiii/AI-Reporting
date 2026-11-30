@@ -65,6 +65,9 @@ _NON_DIMENSION_WORDS = {
     "terjual", "terlaris", "tertinggi", "terendah", "terbanyak", "terbesar",
     "paling", "top", "teratas", "detail", "rincian", "breakdown", "permintaan",
     "dong", "ya", "saja", "aja", "tolong",
+    # Penghubung kalimat, bukan nama dimensi: "per bulan 2023 dan 2024 masing-masing, lalu bandingkan".
+    "masing", "lalu", "kemudian", "bandingkan", "perbandingan", "perbandingannya", "banding",
+    "keduanya", "berikan", "serta", "setelah", "itu",
 }
 
 _GROUP_CUE = re.compile(
@@ -100,6 +103,23 @@ _RECORD_DETAIL_CUE = re.compile(
     r"(?:data\s+)?(?:penjualan|pembelian|transaksi|faktur|invoice|work\s*order|wo)\b",
     re.IGNORECASE,
 )
+_DATA_TAMPIL_CUE = re.compile(
+    r"\b(?:tampilkan|lihat|show)\s+(?:\d+\s+)?data\s+(?:penjualan|pembelian)\b", re.IGNORECASE)
+
+
+def _record_detail_requested(question: str) -> bool:
+    """Permintaan daftar/rincian transaksi mentah.
+
+    "Tampilkan data penjualan" biasanya daftar transaksi, tetapi bila pertanyaan juga meminta
+    perbandingan antar tahun, daftar mentah tidak bisa dibandingkan: frasa itu dibaca sebagai
+    ringkasan. Permintaan eksplisit ("daftar transaksi", "rincian faktur", "data mentah") tetap daftar.
+    """
+    teks = question or ""
+    if requested_comparison_years(teks):
+        teks = _DATA_TAMPIL_CUE.sub(" ", teks)
+    return bool(_RECORD_DETAIL_CUE.search(teks))
+
+
 _RECORD_COUNT_CUE = re.compile(
     r"\b(?:daftar|list|lihat|tampilkan|show|top)\s+(?:top\s+)?(\d+)\s+"
     r"(?=(?:transaksi|faktur|work\s*order|wo|kendaraan|pelanggan|customer|"
@@ -134,7 +154,7 @@ _BREAKDOWN_CUE = re.compile(
     re.IGNORECASE,
 )
 _COMPARISON_CUE = re.compile(
-    r"\b(?:bandingkan|perbandingan|komparasi|vs|versus|dibandingkan|"
+    r"\b(?:bandingkan|perbandingan(?:nya)?|membandingkan|komparasi|vs|versus|dibandingkan|"
     r"dibanding|berbanding|selisih)\b",
     re.IGNORECASE,
 )
@@ -282,7 +302,7 @@ def requested_annual_monthly_contract(
         return "monthly", year
     if dimensions:
         return None
-    if _RECORD_DETAIL_CUE.search(q) or _RECORD_COUNT_CUE.search(q) or re.search(r'\b(?:per\s+faktur|nomor\s+(?:dan\s+)?tanggal|nomor\s+faktur)\b',q):
+    if _record_detail_requested(q) or _RECORD_COUNT_CUE.search(q) or re.search(r'\b(?:per\s+faktur|nomor\s+(?:dan\s+)?tanggal|nomor\s+faktur)\b',q):
         return None
     if requested_comparison_years(q):
         return None
@@ -305,6 +325,73 @@ def requested_annual_monthly_contract(
     )
     if asks_report and not explicit_total and allow_implicit_report_monthly:
         return ("annual_monthly", year) if year else ("monthly", None)
+    return None
+
+
+_BAGIAN_TERPISAH_CUE = re.compile(
+    r"\b(?:masing[\s-]?masing|terpisah|sendiri[\s-]sendiri)\b|"
+    r"\b(?:tampilkan|lihat|show)\b.*\b(?:lalu|kemudian|setelah\s+itu|serta)\b.*"
+    r"\b(?:bandingkan|perbandingan(?:nya)?|komparasi)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def requests_separate_parts(question: str) -> bool:
+    """Pengguna meminta tiap tahun ditampilkan sendiri-sendiri, lalu dibandingkan."""
+    return bool(requested_comparison_years(question) and _BAGIAN_TERPISAH_CUE.search(question or ""))
+
+
+def _single_year_part(tree, years: list[str], question: str) -> bool:
+    """Satu query yang benar-benar hanya satu tahun dari tahun yang dibandingkan.
+
+    Sah sebagai bagian dari jawaban beberapa blok untuk pertanyaan perbandingan mana pun, tanpa
+    kata kunci khusus dari pengguna. Syaratnya ketat: tepat satu tahun diminta yang difilter, dan
+    tidak ada nama kolom/alias, filter, atau literal yang menyebut tahun diminta lainnya (kecuali
+    batas atas eksklusif tanggal 1 Januari tahun berikutnya). Query yang mencakup beberapa tahun
+    atau memberi label tahun lain tetap harus lolos pemeriksaan pemisahan proyeksi.
+    Kelengkapan seluruh tahun ditegakkan terpisah oleh `comparison_coverage_error`.
+    """
+    terfilter = [year for year in years if _has_year_filter(tree, year)]
+    if len(terfilter) != 1:
+        return False
+    tahun = terfilter[0]
+    for lain in (year for year in years if year != tahun):
+        for node in tree.walk():
+            node = node[0] if isinstance(node, tuple) else node
+            if isinstance(node, exp.Literal):
+                nilai = str(node.this)
+                if lain not in nilai:
+                    continue
+                if nilai == f"{lain}-01-01" and int(lain) == int(tahun) + 1:
+                    continue
+                return False
+            if isinstance(node, (exp.Alias, exp.Column, exp.Identifier)):
+                nama = str(getattr(node, "alias_or_name", None) or getattr(node, "name", "") or "")
+                if lain in nama:
+                    return False
+    return True
+
+
+def comparison_coverage_error(question: str, sqls: list[str]) -> str | None:
+    """Gabungan hasil jawaban terpisah wajib menutup setiap tahun yang diminta."""
+    years = requested_comparison_years(question)
+    if not years:
+        return None
+    covered: set[str] = set()
+    for sql in sqls:
+        try:
+            tree = parse_analysis(sql or "", read=current_dialect())
+        except Exception:
+            continue
+        branches = _outer_select_branches(tree)
+        if branches and all(_comparison_projection_is_separated(tree, b, years) for b in branches):
+            covered.update(years)
+            continue
+        covered.update(year for year in years if _has_year_filter(tree, year))
+    hilang = [year for year in years if year not in covered]
+    if hilang:
+        return ("perbandingan belum lengkap: hasil yang dipilih belum mencakup tahun "
+                + ", ".join(hilang) + " yang diminta")
     return None
 
 
@@ -1132,7 +1219,7 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
     comparison_years = requested_comparison_years(question)
     record_rows_requested = (
         not dimensions and bool(
-            _RECORD_DETAIL_CUE.search(question or "")
+            _record_detail_requested(question)
             or _RECORD_COUNT_CUE.search(question or "")
         )
     )
@@ -1182,7 +1269,7 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
     if comparison_years and not all(
         _comparison_projection_is_separated(tree, branch, comparison_years)
         for branch in branches
-    ):
+    ) and not _single_year_part(tree, comparison_years, question):
         return ("perbandingan harus mempertahankan setiap tahun yang diminta "
                 "sebagai baris tahun atau kolom metrik terpisah; jangan gabungkan "
                 "beberapa tahun menjadi satu total")
@@ -1893,7 +1980,7 @@ def validate_vanna_result_shape(
     if comparison_years and not all(
         _comparison_projection_is_separated(tree, branch, comparison_years)
         for branch in branches
-    ):
+    ) and not _single_year_part(tree, comparison_years, question):
         return ("laporan perbandingan harus menampilkan periode secara terpisah, "
                 "bukan menggabungkannya menjadi satu total")
 
@@ -2565,7 +2652,7 @@ def append_result_shape_instruction(
     dimensions = requested_group_dimensions(question)
     record_rows_requested = (
         not dimensions and bool(
-            _RECORD_DETAIL_CUE.search(question or "")
+            _record_detail_requested(question)
             or _RECORD_COUNT_CUE.search(question or "")
         )
     )

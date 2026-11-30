@@ -102,7 +102,9 @@ Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
   Jawaban pengguna atas klarifikasi melengkapi permintaan tertunda, bukan topik baru.
 - respond_to_conversation tidak menjalankan SQL. Kind data_answer hanya memilih
   result_id dari hasil query permintaan ini yang sudah berhasil, dengan answer
-  opsional untuk penjelasannya. Ini bukan jalur membuat angka bisnis atau
+  opsional untuk penjelasannya. Permintaan beberapa bagian bertabel sendiri
+  (mis. dua tahun lalu perbandingannya) memilih semuanya berurutan lewat
+  additional_result_ids dan result_titles. Ini bukan jalur membuat angka bisnis atau
   menggantikan SQL yang ditolak. Kind lain tetap respons percakapan/klarifikasi.
 - Instruksi bentuk hasil dan KB SQL hanya berlaku ketika permintaan membutuhkan data.
 - Permintaan password/API key atau perubahan database: gunakan
@@ -155,6 +157,8 @@ class ConversationResponseArgs(BaseModel):
     request_interpretation: RequestInterpretation | None = Field(default=None,
         description='Hanya untuk kind clarification; jangan dikirim pada data_answer atau respons sosial.')
     result_id: str | None = Field(default=None,min_length=3,max_length=100)
+    additional_result_ids: list[str] = Field(default_factory=list,max_length=5)
+    result_titles: list[str] = Field(default_factory=list,max_length=6)
     answer: str | None = Field(default=None,min_length=1,max_length=2400)
     supporting_answers: list[SupportingAnswer] = Field(default_factory=list,max_length=8)
 
@@ -182,6 +186,8 @@ class ConversationResponseArgs(BaseModel):
             raise ValueError('answer hanya untuk kind data_answer')
         if self.supporting_answers and self.kind!='data_answer':
             raise ValueError('supporting_answers hanya untuk kind data_answer')
+        if (self.additional_result_ids or self.result_titles) and self.kind!='data_answer':
+            raise ValueError('additional_result_ids hanya untuk kind data_answer')
         if self.kind != "clarification" and (self.clarification_question or self.missing_information):
             raise ValueError("Pertanyaan spesifik hanya untuk klarifikasi")
         if self.request_interpretation is not None and self.kind!='clarification':
@@ -304,6 +310,10 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
         model_config=ConfigDict(extra='forbid')
         kind:Literal['data_answer']='data_answer'
         result_id:str=Field(min_length=3,max_length=100,description='result_id dari hasil utama milik permintaan ini.')
+        additional_result_ids:list[str]=Field(default_factory=list,max_length=5,
+            description='result_id bagian berikutnya bila jawaban memuat beberapa tabel berurutan.')
+        result_titles:list[str]=Field(default_factory=list,max_length=6,
+            description='Judul pendek tiap bagian, urut sama dengan result_id lalu additional_result_ids.')
         answer:str|None=Field(default=None,min_length=1,max_length=2400)
         supporting_answers:list[SupportingAnswer]=Field(default_factory=list,max_length=8)
 
@@ -341,7 +351,9 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                     return ToolResult(success=False,error=reason,result_for_llm=reason)
                 try:
                     selected=await select_result(args.result_id,**({'supporting_answers':[
-                        item.model_dump() for item in args.supporting_answers]} if args.supporting_answers else {}))
+                        item.model_dump() for item in args.supporting_answers]} if args.supporting_answers else {}),
+                        **({'additional_result_ids':list(args.additional_result_ids),
+                            'result_titles':list(args.result_titles)} if args.additional_result_ids else {}))
                 except ValueError as error:
                     return ToolResult(success=False,error=str(error),result_for_llm=str(error))
                 message=args.answer or 'Hasil yang dipilih tersedia pada tabel.'

@@ -9731,3 +9731,84 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   kebenaran angka. Golden set 38 pertanyaan tidak membuktikan keamanan pada pertanyaan di luarnya.
 - Belum diputuskan: mematikan seluruhnya vs melonggarkan gerbang tertentu. Tidak ada perubahan
   konfigurasi atau kode pada percobaan ini.
+
+## 3fv. Jawaban beberapa blok: perbandingan dua periode (2026-11-30, cabang blok-jawaban)
+
+Rancangan: `docs/RANCANGAN-KONTRAK-BLOK-JAWABAN.md` (§7 memuat penyimpangan dari rancangan).
+
+**Masalah terbukti.** Kalimat "tampilkan data penjualan 2023 dan 2024, lalu berikan perbandingannya"
+gagal di master dengan 502 "AI menjalankan query, tetapi belum memilih hasil utama": agen menjalankan
+beberapa query tetapi kontrak jawaban hanya mengizinkan satu hasil utama. Dua penolakan palsu
+tambahan ditemukan lewat audit (SQL per tahun yang sebenarnya benar ditolak gerbang intent):
+(1) penghubung kalimat "masing-masing" dan "lalu bandingkan keduanya" terbaca sebagai dimensi
+pengelompokan, (2) gerbang perbandingan menuntut satu SQL berisi kedua tahun. Selain itu
+"tampilkan data penjualan" dibaca sebagai daftar transaksi mentah (500 baris terpotong) walau
+pertanyaan meminta perbandingan, dan "perbandingannya" tidak dikenali sebagai penanda perbandingan.
+
+**Perubahan.**
+- `app/services/agent_results.py`: `choose_results`, `selected_blocks`, `MAX_HASIL_BLOK=6`, judul
+  disaring (tanpa persen/rupiah/angka bernilai); `choose_result` tunggal menghapus pilihan jamak lama.
+  Instruksi pemilihan hasil memuat aturan bagian terpisah.
+- `app/services/conversation_intent.py`: `additional_result_ids` dan `result_titles` pada argumen
+  `respond_to_conversation` (kind `data_answer`) dan `SelectionArgs`; hanya untuk `data_answer`.
+- `poc_vanna/02d_generate_withkb_verifier.py`: `select_answer_result` meneruskan pilihan jamak;
+  keluaran agen memuat `blok_hasil`.
+- `app/services/answer_blocks.py` (baru, murni): blok `result` dengan narasi dari barisnya sendiri,
+  blok `comparison` dihitung dari baris dua hasil (selisih, persen; kunci sepihak kosong, bukan nol;
+  persen kosong bila sisi kiri nol; tidak membandingkan hasil terpotong, kolom berbeda, kunci kembar,
+  label sisi sama, atau tanpa kunci bersama; kolom waktu tak pernah dianggap metrik; kunci
+  `YYYY-MM`/awal bulan dipasangkan menurut bulan; label sisi dari isi hasil lebih dulu).
+- `app/services/result_shape_guard.py`: kata penghubung masuk `_NON_DIMENSION_WORDS`;
+  `perbandingannya`/`membandingkan` masuk `_COMPARISON_CUE`; `requests_separate_parts`,
+  `_single_year_part` (query yang benar-benar satu tahun diterima untuk pertanyaan perbandingan mana
+  pun, tanpa kata kunci; nama/filter/literal tahun lain menolaknya),
+  `comparison_coverage_error` (gabungan hasil wajib menutup semua tahun yang diminta; dijalankan
+  saat memilih hasil, pada hasil run_sql dan di akhir `vanna_engine`, bila pemeriksa makna aktif), `_record_detail_requested` ("tampilkan data
+  penjualan" bukan daftar transaksi bila ada perbandingan antar tahun).
+- `app/services/vanna_engine.py`: merakit `blocks`, `ringkasan` pembuka, `is_multi_block`;
+  kolom/baris/SQL tingkat atas tetap milik hasil pertama (klien lama tidak berubah).
+- `app/routers/chat.py`: SQL tiap blok disembunyikan untuk role tanpa hak SQL.
+- `app/services/export_snapshot.py`: blok diekspor seperti tab (satu lembar per blok, id blok).
+- Frontend: `components/User/BlokJawaban.jsx`, `utils/blokJawaban.js`; `UserWorkspace.jsx` memakai
+  penyaji blok bila `is_multi_block`. Tiap blok memakai kartu jawaban yang ada (KPI, grafik, tabel,
+  ekspor).
+- Tes baru: `tests/test_answer_blocks.py` (29), `tests/test_gerbang_bagian_terpisah.py` (7, modul
+  kontrak baru, didaftarkan di `contract_inventory.json` secara sadar: ini gerbang yang dilonggarkan
+  secara terbatas dengan pengetatan kelengkapan), `frontend/tests/blokJawaban.test.js` (3).
+
+**Bukti (lokal, model Bynara deepseek-v4.1-flash, cabang TST_01/TST_02, pengguna tester01).**
+- API: kalimat persis di atas menghasilkan 3 blok (Penjualan 2023 per bulan, 2024 per bulan,
+  Perbandingan), narasi perbandingan "Unit terjual: 1.032 pada 2023 vs 952 pada 2024 (turun 7,8%)"
+  dan omzet Rp 205,88 vs Rp 189,92 Miliar, sama dengan kueri tahunan independen di master.
+  Januari 68 -> 100 (+32; +47,1%). Dua rumusan lain juga diuji; model memilih bentuk kolom
+  berbeda antar putaran (periode "YYYY-MM", kolom tahun+bulan, bulan angka) dan kasus-kasus itu
+  menjadi regresi.
+- UI nyata (Playwright, tester01): 3 bagian, 3 tabel, 3 grafik, 0 galat konsol, dua kali berturut-turut.
+- Ekspor Excel per blok dan semua blok: HTTP 200, kolom benar, catatan "Cakupan ekspor: 1 dari 3".
+- Golden set 38 pertanyaan: kode final (tanpa syarat kata kunci, gerbang satu-tahun diperketat) 34/38
+  (89%, sah); versi sebelum perluasan 35/38; master pada waktu yang sama 33/38 (87%, sah). Satu putaran
+  tengah 28/38 berisi tiga kegagalan provider "LLM call failed" dan tidak dipakai. Gagal pada kode final:
+  bulan omzet tertinggi, penjualan dibatalkan, bulan WO terbanyak (kasus lama) dan WO setiap bulan
+  (model menjalankan query benar lalu satu query diagnostik yang ditolak dan tidak memilih hasil;
+  mode "belum memilih hasil utama" yang sama juga muncul pada master). Variasi antar putaran di
+  rentang baseline 31-36.
+- Backend penuh (compileall app poc_vanna, pytest tests/ -q): 3284 lulus, 11 dilewati, 0 gagal (dua tes lama diubah secara sadar, lihat batas di bawah);
+  tiga gerbang wajib (contract, snapshot rute, inventaris) termasuk di dalamnya dan hijau.
+  Frontend: npm test 407 lulus, lint tanpa warning baru (4 warning lama di berkas admin), build bersih.
+
+**Batas pengujian dan yang belum.**
+- Pemicu blok tidak memerlukan kata kunci: model memutuskan, dan satu hasil berkolom tahun dipecah per
+  tahun oleh aplikasi (`partisi_per_tahun`, tanpa query baru). Jawaban multi-domain (tab) memakai tampilan
+  blok yang sama.
+- Golden set belum memuat kasus beberapa blok (pembanding eval membandingkan hasil pertama saja);
+  bukti blok berasal dari uji API/UI dan tes unit, bukan dari run eval.
+- Tindak lanjut percakapan yang merujuk blok tertentu belum didukung (konteks hasil sebelumnya
+  hanya melihat hasil pertama). Perbandingan otomatis hanya untuk tepat dua hasil.
+- Dua tes lama yang mengunci penolakan satu tahun di gerbang (`test_exclusive_next_year_bound...`,
+  `test_perbandingan_lanjutan_membawa_tahun...`) diubah secara sadar menjadi pernyataan kelengkapan;
+  penjagaan yang sama pindah ke `comparison_coverage_error`. Dua tes lineage lain yang sempat gagal
+  menemukan lubang nyata (rentang 2024-2026 berlabel `q2025`) dan kini jadi regresi tertulis.
+- Metrik non-aditif (mis. COUNT DISTINCT) tidak dijumlahkan lintas baris, jadi total tidak muncul
+  untuk metrik itu pada perbandingan bulanan.
+- Satu model, satu dataset lokal; kualitas jawaban bergantung pada model memilih bentuk SQL yang sah.
+- Tahap 3 (diskusi/anomali) belum dikerjakan.
