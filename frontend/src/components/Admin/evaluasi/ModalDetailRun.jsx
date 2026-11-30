@@ -4,7 +4,8 @@ import { api } from '../../../services/api';
 import useTerakhir from '../../../hooks/useTerakhir';
 import ModalFrame from '../common/ModalFrame';
 import {
-  kelompokAlasan, labelDurasi, pengujiRun, pesanGalatEval, ringkasRun, statistikRun,
+  LABEL_SEJAK_RUN, kelompokAlasan, labelDurasi, pengujiRun, pesanGalatEval, ringkasRun,
+  ringkasanPerubahan, statistikRun, tandaiRincian,
 } from '../../../utils/evaluasi';
 import KelompokGagal from './KelompokGagal';
 import { FOKUS, waktuTeks } from './umum';
@@ -24,7 +25,9 @@ function Statistik({ judul, nilai }) {
 
 // Rincian satu run, dibuka dari riwayat atau setelah evaluasi selesai. Menjawab "kenapa run ini
 // gagal": kasus tidak lulus dikelompokkan menurut penyebab, dan seluruh kasus bisa dibuka.
-export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }) {
+// `kasus` = daftar kasus saat ini (null bila belum dimuat), untuk menandai kasus yang sudah
+// diubah atau dihapus sejak run itu.
+export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, onClose }) {
   // Modal selalu terpasang (animasi keluarnya perlu itu): id ditahan selama memudar.
   const runId = useTerakhir(runIdProp);
   const [hasil, setHasil] = useState(null); // { runId, data, galat }
@@ -45,7 +48,9 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
 
   const milik = hasil && hasil.runId === runId ? hasil : null;
   const data = milik?.data || null;
-  const kelompok = useMemo(() => (data ? kelompokAlasan(data.detail) : []), [data]);
+  const rincian = useMemo(() => (data ? tandaiRincian(data.detail, kasus, data.created_at) : []), [data, kasus]);
+  const perubahan = useMemo(() => ringkasanPerubahan(rincian), [rincian]);
+  const kelompok = useMemo(() => kelompokAlasan(rincian), [rincian]);
   const stat = useMemo(() => (data ? statistikRun(data.detail) : null), [data]);
   const ringkas = data ? ringkasRun(data) : null;
 
@@ -54,7 +59,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
       <div className="relative mx-auto max-h-[90vh] max-w-3xl overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
         <button
           type="button" onClick={onClose} aria-label="Tutup rincian run" title="Tutup"
-          className={`absolute right-4 top-4 rounded p-1 text-muted transition-colors hover:text-ink ${FOKUS}`}
+          className={`absolute right-2 top-2 rounded p-2.5 text-muted transition-colors hover:text-ink ${FOKUS}`}
         >
           <X size={20} aria-hidden="true" />
         </button>
@@ -84,6 +89,13 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
               <Statistik judul="Ditolak verifier" nilai={FORMAT_ANGKA.format(data.pelanggaran_verifier)} />
             </dl>
 
+            {(perubahan.diubah > 0 || perubahan.dihapus > 0) && (
+              <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 text-pretty">
+                Sejak run ini, <span className="font-mono tabular-nums">{perubahan.diubah}</span> kasus diubah dan{' '}
+                <span className="font-mono tabular-nums">{perubahan.dihapus}</span> kasus dihapus. Hasil di bawah mencerminkan kasus yang dulu, bukan yang sekarang.
+              </p>
+            )}
+
             <section aria-labelledby="judul-gagal-run" className="space-y-3">
               <h4 id="judul-gagal-run" className="font-serif text-lg text-ink">
                 Kasus yang tidak lulus <span className="font-mono text-sm tabular-nums text-muted">({kelompok.reduce((s, g) => s + g.jumlah, 0)})</span>
@@ -98,7 +110,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
                 <h4 id="judul-semua-run" className="font-serif text-lg text-ink">Semua kasus</h4>
                 <button
                   type="button" onClick={() => setSemuaKasus((v) => !v)} aria-expanded={semuaKasus}
-                  className={`text-sm font-medium text-primary hover:underline ${FOKUS}`}
+                  className={`inline-flex min-h-10 items-center text-sm font-medium text-primary hover:underline ${FOKUS}`}
                 >
                   {semuaKasus ? 'Sembunyikan' : `Tampilkan ${data.detail.length} kasus`}
                 </button>
@@ -115,10 +127,13 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, onClose }
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-hairline">
-                      {data.detail.map((c, i) => (
+                      {rincian.map((c, i) => (
                         <tr key={`${c.id}-${i}`}>
                           <td className="whitespace-nowrap px-3 py-2 text-xs text-body">{LULUS.has(c.status) ? 'Lulus' : 'Gagal'}</td>
-                          <td className="min-w-0 px-3 py-2 text-ink text-pretty">{c.pertanyaan}</td>
+                          <td className="min-w-0 px-3 py-2 text-ink text-pretty">
+                            {c.pertanyaan}
+                            {c.sejakRun !== 'sama' && <span className="ml-2 text-xs text-muted">({LABEL_SEJAK_RUN[c.sejakRun]})</span>}
+                          </td>
                           <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-body">{c.durasi_s ?? '-'}</td>
                           <td className="px-3 py-2 text-right font-mono text-xs tabular-nums text-body">{c.llm_calls ?? '-'}</td>
                         </tr>

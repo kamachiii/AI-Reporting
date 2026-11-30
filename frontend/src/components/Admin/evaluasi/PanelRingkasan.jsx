@@ -58,7 +58,7 @@ export default function PanelRingkasan({ runs, ringkasan, detailTerpercaya, memu
         judul={sah ? <>Kasus yang tidak lulus di run <span className="font-mono tabular-nums">#{sah.id}</span></> : 'Kasus yang tidak lulus'}
         keterangan={sah ? 'Run sah terakhir, dikelompokkan menurut penyebab.' : 'Belum ada run sah, jadi belum ada yang dapat dibaca.'}
         aksi={sah && (
-          <button type="button" onClick={() => onBuka(sah.id)} className={`text-sm font-medium text-primary hover:underline ${FOKUS}`}>
+          <button type="button" onClick={() => onBuka(sah.id)} className={`inline-flex min-h-10 items-center text-sm font-medium text-primary hover:underline ${FOKUS}`}>
             Rincian lengkap
           </button>
         )}

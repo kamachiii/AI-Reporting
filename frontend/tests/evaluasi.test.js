@@ -9,6 +9,7 @@ import {
   pesanKonfirmasiHapus,
   dataTren, filterRuns, hasilPerKasus, kelompokAlasan, labelKelompokAlasan, ringkasanKasus,
   ringkasanRuns, runLengkap, runTerakhirDipercaya, saringKasus, statistikRun, totalAcuanRun, pengujiRun,
+  indeksKasus, perubahanSejakRun, ringkasanPerubahan, tandaiRincian,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -417,4 +418,63 @@ test('penguji run: akun penguji bila tercatat, selain itu yang menjalankan (run 
   assert.equal(pengujiRun({ dijalankan_oleh: 'user_service_mgr' }), 'user_service_mgr');
   assert.equal(pengujiRun({}), '-');
   assert.equal(pengujiRun(null), '-');
+});
+
+
+// --- perubahan kasus sejak sebuah run ---
+
+const WAKTU_RUN = '2026-11-30T10:00:00+00:00';
+const KASUS_SKRG = [
+  { id: 1, pertanyaan: 'tetap', updated_at: '2026-11-29T08:00:00+00:00' },   // sebelum run
+  { id: 2, pertanyaan: 'diubah', updated_at: '2026-11-30T11:00:00+00:00' },  // sesudah run
+  { id: 4, pertanyaan: 'persis saat run', updated_at: '2026-11-30T10:00:00+00:00' },
+  { id: 5, pertanyaan: 'tanggal rusak', updated_at: 'bukan-tanggal' },
+];
+
+test('indeks kasus memetakan id ke kasus dan aman untuk masukan kosong', () => {
+  assert.equal(indeksKasus(KASUS_SKRG).get(2).pertanyaan, 'diubah');
+  assert.equal(indeksKasus(null).size, 0);
+  assert.equal(indeksKasus([null, { pertanyaan: 'tanpa id' }]).size, 0);
+});
+
+test('perubahan sejak run: sama, diubah (hanya bila SESUDAH run), atau dihapus', () => {
+  const peta = indeksKasus(KASUS_SKRG);
+  assert.equal(perubahanSejakRun(1, peta, WAKTU_RUN), 'sama');
+  assert.equal(perubahanSejakRun(2, peta, WAKTU_RUN), 'diubah');
+  assert.equal(perubahanSejakRun(4, peta, WAKTU_RUN), 'sama');   // tepat saat run bukan perubahan
+  assert.equal(perubahanSejakRun(3, peta, WAKTU_RUN), 'dihapus'); // tidak ada lagi
+  // Waktu yang tak terbaca: jangan menandai hasil yang mungkin masih berlaku.
+  assert.equal(perubahanSejakRun(5, peta, WAKTU_RUN), 'sama');
+  assert.equal(perubahanSejakRun(2, peta, 'rusak'), 'sama');
+  assert.equal(perubahanSejakRun(2, peta, undefined), 'sama');
+});
+
+test('tandai rincian run: tiap kasus mendapat penanda, ringkasan menghitung diubah dan dihapus', () => {
+  const detail = [
+    { id: 1, pertanyaan: 'tetap', status: 'persis' },
+    { id: 2, pertanyaan: 'diubah', status: 'gagal', alasan: 'SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.' },
+    { id: 3, pertanyaan: 'sudah tiada', status: 'gagal', alasan: 'x' },
+  ];
+  const tertandai = tandaiRincian(detail, KASUS_SKRG, WAKTU_RUN);
+  assert.deepEqual(tertandai.map((c) => c.sejakRun), ['sama', 'diubah', 'dihapus']);
+  assert.deepEqual(ringkasanPerubahan(tertandai), { diubah: 1, dihapus: 1 });
+  assert.equal(detail[1].sejakRun, undefined); // masukan tidak dimutasi
+});
+
+test('daftar kasus belum dimuat (null): tidak ada kasus yang ditandai dihapus', () => {
+  const detail = [{ id: 1, status: 'persis' }, { id: 2, status: 'gagal', alasan: 'x' }];
+  const tertandai = tandaiRincian(detail, null, WAKTU_RUN);
+  assert.deepEqual(tertandai.map((c) => c.sejakRun), ['sama', 'sama']);
+  assert.deepEqual(ringkasanPerubahan(tertandai), { diubah: 0, dihapus: 0 });
+  assert.deepEqual(tandaiRincian(null, KASUS_SKRG, WAKTU_RUN), []);
+});
+
+test('penanda ikut ke kelompok kasus gagal dan kasus tanpa penanda dianggap sama', () => {
+  const detail = tandaiRincian([
+    { id: 2, pertanyaan: 'diubah', status: 'gagal', alasan: 'SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.' },
+    { id: 9, pertanyaan: 'dihapus', status: 'gagal', alasan: 'SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.' },
+  ], KASUS_SKRG, WAKTU_RUN);
+  const kelompok = kelompokAlasan(detail);
+  assert.deepEqual(kelompok[0].kasus.map((c) => c.sejakRun), ['diubah', 'dihapus']);
+  assert.equal(kegagalanRun([{ id: 1, status: 'gagal', pertanyaan: 'a' }])[0].sejakRun, 'sama');
 });

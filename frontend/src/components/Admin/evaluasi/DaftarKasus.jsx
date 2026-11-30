@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { labelJenisKasus, saringKasus } from '../../../utils/evaluasi';
+import { indeksKasus, labelJenisKasus, perubahanSejakRun, saringKasus } from '../../../utils/evaluasi';
 import { FOKUS, KELAS_INPUT, KELAS_PILIH, TOMBOL_UTAMA } from './umum';
 
 const JENIS = [
@@ -16,7 +16,7 @@ function Sakelar({ aktif, sibuk, label, onUbah }) {
     <button
       type="button" role="switch" aria-checked={aktif} aria-label={label} title={label}
       disabled={sibuk} onClick={onUbah}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${FOKUS} disabled:cursor-not-allowed disabled:opacity-50 ${aktif ? 'border-primary bg-primary' : 'border-[#cfc6ba] bg-[#e4ddd3]'}`}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] ${FOKUS} disabled:cursor-not-allowed disabled:opacity-50 ${aktif ? 'border-primary bg-primary' : 'border-[#cfc6ba] bg-[#e4ddd3]'}`}
     >
       <span
         aria-hidden="true"
@@ -26,17 +26,23 @@ function Sakelar({ aktif, sibuk, label, onUbah }) {
   );
 }
 
-function HasilTerakhir({ hasil }) {
+// Hasil milik kasus pada saat run. Bila isi kasus berubah sesudahnya, hasilnya diredam dan diberi
+// keterangan: itu hasil kasus yang dulu, bukan yang sekarang.
+function HasilTerakhir({ hasil, usang }) {
   if (!hasil) return <span className="text-xs text-muted">—</span>;
-  return (
-    <span className={`text-xs ${hasil === 'lulus' ? 'text-emerald-800' : 'text-rose-800'}`}>
-      {hasil === 'lulus' ? 'Lulus' : 'Gagal'}
-    </span>
-  );
+  const teks = hasil === 'lulus' ? 'Lulus' : 'Gagal';
+  if (usang) {
+    return (
+      <span className="text-xs text-muted" title="Kasus ini diubah setelah run sah terakhir, jadi hasilnya milik kasus yang dulu.">
+        <span className="line-through decoration-muted/60">{teks}</span> · diubah
+      </span>
+    );
+  }
+  return <span className={`text-xs ${hasil === 'lulus' ? 'text-emerald-800' : 'text-rose-800'}`}>{teks}</span>;
 }
 
 export default function DaftarKasus({
-  kasus, hasilPerKasus, sibukId, terkunci, pesan, onTambah, onUbah, onGantiStatus, onHapus,
+  kasus, hasilPerKasus, waktuRunSah, sibukId, terkunci, pesan, onTambah, onUbah, onGantiStatus, onHapus,
 }) {
   const [q, setQ] = useState('');
   const [jenis, setJenis] = useState('semua');
@@ -86,7 +92,48 @@ export default function DaftarKasus({
           Tidak ada pertanyaan yang cocok dengan pencarian atau saringan.
         </p>
       ) : (
-        <div className="relative max-h-[36rem] overflow-auto rounded-lg border border-hairline bg-white">
+        <>
+        {/* Layar sempit: satu kartu per kasus dengan aksi yang selalu terlihat dan mudah disentuh */}
+        <ul className="space-y-2 md:hidden">
+          {tampil.map((k) => (
+            <li key={k.id} className={`rounded-lg border border-hairline p-4 ${k.aktif ? 'bg-white' : 'bg-canvas/60'}`}>
+              <p className={`text-sm text-pretty ${k.aktif ? 'text-ink' : 'text-muted'}`}>{k.pertanyaan}</p>
+              {Array.isArray(k.giliran_awal) && k.giliran_awal.length > 0 && (
+                <p className="mt-1 text-xs text-muted text-pretty">Didahului: {k.giliran_awal.join(' › ')}</p>
+              )}
+              {k.catatan && <p title={k.catatan} className="mt-1 line-clamp-2 text-xs text-muted text-pretty">Catatan: {k.catatan}</p>}
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                <span>{labelJenisKasus(k)}</span>
+                <span>Run sah terakhir: <HasilTerakhir hasil={hasilPerKasus?.get(k.id)} usang={perubahanSejakRun(k.id, indeksKasus([k]), waktuRunSah) === 'diubah'} /></span>
+              </p>
+              <div className="mt-3 flex items-center justify-between gap-3 border-t border-hairline pt-3">
+                <span className="flex items-center gap-2 text-sm text-ink">
+                  <Sakelar
+                    aktif={k.aktif} sibuk={terkunci || sibukId !== null}
+                    label={`${k.aktif ? 'Nonaktifkan' : 'Aktifkan'} kasus ${k.id}`}
+                    onUbah={() => onGantiStatus(k)}
+                  />
+                  {k.aktif ? 'Aktif' : 'Nonaktif'}
+                </span>
+                <span className="flex items-center gap-2">
+                  <button
+                    type="button" onClick={() => onUbah(k)} disabled={terkunci || sibukId !== null} aria-label={`Ubah kasus ${k.id}`}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 text-sm text-ink ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
+                  >
+                    <Pencil size={15} aria-hidden="true" />Ubah
+                  </button>
+                  <button
+                    type="button" onClick={() => onHapus(k)} disabled={terkunci || sibukId !== null} aria-label={`Hapus kasus ${k.id}`}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 text-sm text-error ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />Hapus
+                  </button>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="relative hidden max-h-[36rem] overflow-auto rounded-lg border border-hairline bg-white md:block">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 z-10 border-b border-hairline bg-white text-xs text-muted">
               <tr>
@@ -111,7 +158,9 @@ export default function DaftarKasus({
                       {k.catatan && <p title={k.catatan} className="mt-0.5 line-clamp-2 text-xs text-muted text-pretty">Catatan: {k.catatan}</p>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-body">{label}</td>
-                    <td className="whitespace-nowrap px-4 py-3"><HasilTerakhir hasil={hasilPerKasus?.get(k.id)} /></td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <HasilTerakhir hasil={hasilPerKasus?.get(k.id)} usang={perubahanSejakRun(k.id, indeksKasus([k]), waktuRunSah) === 'diubah'} />
+                    </td>
                     <td className="px-4 py-3">
                       <Sakelar
                         aktif={k.aktif} sibuk={terkunci || sibukId !== null}
@@ -142,6 +191,7 @@ export default function DaftarKasus({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <p className="text-xs text-muted">

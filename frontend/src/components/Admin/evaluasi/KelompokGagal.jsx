@@ -1,3 +1,4 @@
+import { LABEL_SEJAK_RUN } from '../../../utils/evaluasi';
 import { FOKUS } from './umum';
 
 // Kasus gagal dikelompokkan menurut penyebabnya: "9 gagal" tidak memberi arah, tetapi "6 karena
@@ -14,7 +15,12 @@ export default function KelompokGagal({ kelompok }) {
           <ul className="space-y-2 border-t border-hairline bg-canvas/60 px-3 py-3 text-sm">
             {g.kasus.map((c, i) => (
               <li key={`${c.id}-${i}`} className="min-w-0">
-                <p className="text-ink text-pretty">{c.pertanyaan}</p>
+                <p className="text-ink text-pretty">
+                  {c.pertanyaan}
+                  {c.sejakRun !== 'sama' && (
+                    <span className="ml-2 text-xs text-muted" title="Hasil ini milik kasus yang dulu, bukan yang sekarang">({LABEL_SEJAK_RUN[c.sejakRun]})</span>
+                  )}
+                </p>
                 {c.alasan && <p className="text-xs text-muted text-pretty">{c.alasan}</p>}
               </li>
             ))}

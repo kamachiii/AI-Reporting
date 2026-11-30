@@ -82,6 +82,7 @@ export function kegagalanRun(detail, batas = 50) {
       pertanyaan: String(c.pertanyaan || ''),
       status: String(c.status || 'gagal'),
       alasan: String(c.alasan || ''),
+      sejakRun: c.sejakRun || 'sama',
     }));
 }
 
@@ -373,6 +374,45 @@ export function hasilPerKasus(detail) {
   }
   return peta;
 }
+
+// --- Perubahan kasus sejak sebuah run ----------------------------------------------------------
+//
+// Hasil sebuah run menjawab kasus PADA SAAT run itu. Bila pertanyaan, SQL acuan, atau giliran awal
+// kasus diubah sesudahnya (server menggeser updated_at hanya untuk perubahan isi, bukan saat kasus
+// dinonaktifkan atau catatannya diubah), atau kasusnya dihapus, hasil lama itu mengukur kasus yang
+// sudah tidak ada. Penanda ini mencegah hasil lama dibaca sebagai hasil kasus yang sekarang.
+export function indeksKasus(kasus) {
+  return new Map((Array.isArray(kasus) ? kasus : []).filter((k) => k && k.id !== undefined).map((k) => [k.id, k]));
+}
+
+// 'sama' | 'diubah' | 'dihapus'. Waktu yang tidak terbaca dianggap sama: lebih baik tidak menandai
+// daripada menandai hasil yang masih berlaku.
+export function perubahanSejakRun(idKasus, peta, waktuRun) {
+  const kasus = peta.get(idKasus);
+  if (!kasus) return 'dihapus';
+  const diubah = Date.parse(kasus.updated_at);
+  const run = Date.parse(waktuRun);
+  return Number.isFinite(diubah) && Number.isFinite(run) && diubah > run ? 'diubah' : 'sama';
+}
+
+// Rincian run dengan penanda `sejakRun` per kasus. `kasus` null = daftar kasus belum dimuat:
+// tidak ada yang ditandai (jangan menyebut semua kasus dihapus hanya karena belum dimuat).
+export function tandaiRincian(detail, kasus, waktuRun) {
+  const daftar = Array.isArray(detail) ? detail : [];
+  if (!Array.isArray(kasus)) return daftar.map((c) => ({ ...c, sejakRun: 'sama' }));
+  const peta = indeksKasus(kasus);
+  return daftar.map((c) => ({ ...c, sejakRun: perubahanSejakRun(c.id, peta, waktuRun) }));
+}
+
+export function ringkasanPerubahan(detail) {
+  const daftar = Array.isArray(detail) ? detail : [];
+  return {
+    diubah: daftar.filter((c) => c.sejakRun === 'diubah').length,
+    dihapus: daftar.filter((c) => c.sejakRun === 'dihapus').length,
+  };
+}
+
+export const LABEL_SEJAK_RUN = { diubah: 'diubah sejak run', dihapus: 'sudah dihapus' };
 
 // Kelompok alasan gagal. Pola dicocokkan dengan teks alasan dari penilai eval (eval_runner);
 // teks yang tidak dikenal masuk "Lainnya" supaya tidak ada kasus yang hilang dari hitungan.
