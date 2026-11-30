@@ -331,14 +331,22 @@ async def update_eval_case(branch_code: str, case_id: int,
                 raise HTTPException(status_code=422, detail={
                     "gate": verdict["gate"], "reason": verdict["reason"]})
 
+        # updated_at = kapan ISI kasus terakhir berubah (pertanyaan, SQL acuan, atau giliran awal),
+        # bukan sembarang PUT. Menonaktifkan kasus atau mengubah catatan tidak mengubah arti
+        # kasus, jadi tidak boleh membuat hasil run lama tampak usang di halaman Evaluasi.
+        isi_berubah = (
+            pertanyaan != (lama["pertanyaan"] or "").strip()
+            or sql_harapan != (lama["sql_harapan"] or "").strip()
+            or giliran_awal != _giliran_dari_baris(lama["giliran_awal"]))
         row = await pool.fetchrow(
             f"UPDATE eval_cases SET pertanyaan = $2, sql_harapan = $3, "
             f"catatan = $4, aktif = $5, giliran_awal = $7::jsonb, "
-            f"updated_at = CURRENT_TIMESTAMP "
+            f"updated_at = CASE WHEN $8::boolean THEN CURRENT_TIMESTAMP ELSE updated_at END "
             f"WHERE id = $1 AND tenant_id = $6 RETURNING {_KOLOM_CASE}",
             case_id, pertanyaan, sql_harapan, catatan, aktif,
             tenant["tenant_id"],
-            json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None)
+            json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None,
+            isi_berubah)
         if not row:
             raise HTTPException(
                 status_code=404,

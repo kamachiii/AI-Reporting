@@ -210,7 +210,8 @@ class PoolUbah:
             return self.lama
         if sql.startswith("UPDATE eval_cases"):
             self.update = (sql, args)
-            _id, pertanyaan, sql_h, catatan, aktif, _tenant, giliran = args
+            _id, pertanyaan, sql_h, catatan, aktif, _tenant, giliran, isi_berubah = args
+            self.isi_berubah = isi_berubah
             return {**self.lama, "pertanyaan": pertanyaan, "sql_harapan": sql_h, "catatan": catatan,
                     "aktif": aktif, "giliran_awal": giliran}
         raise AssertionError(sql)
@@ -596,3 +597,27 @@ def test_endpoint_run_mencatat_akun_penguji_bukan_admin(monkeypatch):
     monkeypatch.setattr(r, "get_tenant_pool_manager", lambda: types.SimpleNamespace())
     asyncio.run(r.run_eval("TST_01", tester_user_id=16, batas=1, user={"role": "admin", "user_id": 1, "username": "admin"}))
     assert dicatat == {"dijalankan_oleh": "admin", "penguji": "tester01"}
+
+
+# --- updated_at hanya bergeser bila ISI kasus berubah ---------------------------------------------
+
+def test_isi_berubah_hanya_untuk_pertanyaan_sql_dan_giliran(ubah):
+    pool, _, _ = ubah(_kasus_lama(giliran_awal='["a"]'))
+    _ubah(aktif=False)
+    assert pool.isi_berubah is False            # menonaktifkan bukan perubahan isi
+    _ubah(catatan="catatan baru")
+    assert pool.isi_berubah is False            # catatan tidak mengubah arti kasus
+    _ubah(pertanyaan="Berapa unit terjual 2025?")
+    assert pool.isi_berubah is True
+    _ubah(sql_harapan="SELECT 2")
+    assert pool.isi_berubah is True
+    _ubah(giliran_awal=["b"])
+    assert pool.isi_berubah is True
+    _ubah(giliran_awal=["a"])                   # sama dengan yang tersimpan
+    assert pool.isi_berubah is False
+
+
+def test_pertanyaan_sama_dengan_spasi_ujung_bukan_perubahan_isi(ubah):
+    pool, _, _ = ubah(_kasus_lama())
+    _ubah(pertanyaan="  Berapa unit 2025?  ")
+    assert pool.isi_berubah is False

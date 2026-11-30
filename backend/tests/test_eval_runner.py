@@ -143,8 +143,8 @@ class FakeEvalCrudPool:
                          if row["id"] == case_id
                          and row["tenant_id"] == tenant_id), None)
         if "UPDATE eval_cases" in sql:
-            # UPDATE kini juga menulis giliran_awal (argumen ke-7).
-            case_id, question, expected_sql, note, active, tenant_id, giliran = args
+            # UPDATE juga menulis giliran_awal (argumen ke-7) dan membawa penanda isi_berubah (ke-8).
+            case_id, question, expected_sql, note, active, tenant_id, giliran, _isi_berubah = args
             for row in self.cases:
                 if row["id"] == case_id and row["tenant_id"] == tenant_id:
                     row.update(pertanyaan=question, sql_harapan=expected_sql,
