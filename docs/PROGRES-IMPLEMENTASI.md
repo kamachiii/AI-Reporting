@@ -9687,3 +9687,47 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
   jadi kasus yang diubah SEBELUM perbaikan ini (6d739fd) bisa tampak usang bila pernah
   dinonaktifkan atau diubah catatannya sesudah sebuah run. Layar sempit hanya diperiksa di
   emulasi Chromium, belum di perangkat sungguhan.
+
+## 3fu. Percobaan: pemeriksa makna jawaban mati vs hidup (2026-11-30)
+
+- Pertanyaan pengguna: kenapa verifier tidak dihapus saja, karena kegagalan "SQL ditolak verifier"
+  terus menghambat. Analisis 442 audit eval sejak 27 Nov (read-only): dari 71 penolakan, 100%
+  berasal dari gerbang `intent` (pemeriksa makna jawaban, saklar VANNA_ANSWER_CHECKS_ENABLED) dan
+  0 dari gerbang keamanan/beban (whitelist, profil, bentuk, budget, explain). Dari 52 audit yang
+  pernah ditolak, 33 (63%) akhirnya berhasil setelah model memperbaiki SQL, 19 (37%) gagal.
+  Alasan terbanyak: transaksi valid harus mengecualikan retur/batal (23), pembelian harus memakai
+  tglinvoice (18+3), dimensi `month` wajib (13), ranking belum diterapkan (8).
+- Arahan pengguna: jalankan percobaan (bukan mematikan permanen). Dilakukan lewat variabel
+  lingkungan pada proses eval; `.env` tidak diubah; backend 8000 tidak terpengaruh.
+- Pengaturan: TST_01, tester01, 38 kasus, Bynara deepseek-v4.1-flash, opsi B menyala seperti .env;
+  run bergantian OFF1 (#121), ON kontrol (#122), OFF2 (#123). Pembanding ON tambahan dari run
+  dengan konfigurasi sama: #104, #107, #110. Flag tercatat di audit (answer_checks_enabled).
+
+| Putaran | Lulus | Penolakan SQL | Panggilan AI | Biaya |
+|---|---|---|---|---|
+| OFF1 #121 | 35/38 | 0 | 60 | US$0,026 |
+| OFF2 #123 | 37/38 | 0 | 31 | US$0,014 |
+| ON #122 | 33/38 | 4 | 44 | US$0,019 |
+| ON #104 | 35/38 | 1 | 50 | US$0,022 |
+| ON #107 | 31/38 | 6 | 67 | US$0,027 |
+| ON #110 | 36/38 | 1 | 47 | US$0,020 |
+
+- Rata-rata lulus: OFF 36,0 (n=2) vs ON 33,75 (n=4). Selisih sekitar 2 kasus berada di dalam
+  variasi antar-jalankan (ON sendiri 31-36), jadi tidak konklusif untuk total; yang kuat adalah
+  per kasus. Semua run sah menurut penilai kesehatan.
+- Membaik saat OFF: "penjualan unit yang dibatalkan 2025" 0/4 -> 2/2 (gerbang transaksi valid
+  menolak pertanyaan yang memang tentang baris batal), pembelian (#22, #40, #43), per bulan (#15).
+- Memburuk saat OFF: #27 "bulan omzet tertinggi" (ON 4/4, OFF 1/2) dan #33 "rata-rata nilai
+  faktur" (ON 4/4, OFF 1/2). Dibaca langsung dari SQL: BUKAN angka salah karena filter hilang.
+  #27: filter batal/retur/tanggal benar, tetapi AI mengembalikan 12 bulan terurut (LIMIT 500) +
+  kolom unit, sedangkan acuan satu baris (gerbang ranking pada ON memaksa LIMIT 1).
+  #33: filter benar, tetapi memakai ROUND(SUM/COUNT DISTINCT, 2) vs AVG tanpa pembulatan.
+  Keduanya perbedaan bentuk/pembulatan terhadap acuan, bukan kesalahan aturan bisnis.
+- Kasus "Bulan apa work order servis paling banyak 2025" (#38) gagal di semua putaran (ON 0/8,
+  OFF 0/2): masalah bentuk jawaban terhadap acuan yang tidak bergantung pada pemeriksa.
+- Kesimpulan sementara: pemeriksa makna campuran. Gerbang yang melindungi aturan bisnis
+  (batal/retur, tanggal) mencegah angka salah tetapi punya positif palsu pada pertanyaan tentang
+  baris batal; gerbang bentuk (ranking top-N, dimensi bulan) memaksa bentuk jawaban, bukan
+  kebenaran angka. Golden set 38 pertanyaan tidak membuktikan keamanan pada pertanyaan di luarnya.
+- Belum diputuskan: mematikan seluruhnya vs melonggarkan gerbang tertentu. Tidak ada perubahan
+  konfigurasi atau kode pada percobaan ini.
