@@ -84,3 +84,26 @@ def test_susunan_markdown_dipertahankan_dan_baris_berkode_dibuang():
 def test_tabel_markdown_tanpa_kode_dipertahankan():
     teks = "Hasil:\n| Bulan | Unit |\n|---|---|\n| Januari | 5 |\nCatatan dari untt_penjualan."
     assert saring_teks_sql(teks) == "Hasil:\n| Bulan | Unit |\n|---|---|\n| Januari | 5 |"
+
+
+def test_klarifikasi_tanpa_tabel_tidak_diganti_cadangan_tabel():
+    from app.services.narasi_publik import saring_narasi_respons
+    respons = {'source': 'conversational', 'conversation_kind': 'clarification', 'rows': [], 'columns': [],
+               'ringkasan': 'Laba dihitung dari SUM(untt_penjualan.hjakhir) atau total_laba_kotor?',
+               'pending_clarification': {'missing_information': 'Dasar perhitungan laba unit yang dipakai'}}
+    hasil = saring_narasi_respons(respons)['ringkasan']
+    assert 'tabel' not in hasil.lower()
+    assert 'Dasar perhitungan laba unit yang dipakai' in hasil
+    assert 'untt_penjualan' not in hasil and 'SUM(' not in hasil
+
+
+def test_klarifikasi_tanpa_informasi_kurang_memakai_cadangan_umum_bukan_tabel():
+    from app.services.narasi_publik import saring_narasi_respons, CADANGAN_KLARIFIKASI
+    respons = {'source': 'conversational', 'rows': [], 'ringkasan': 'Pakai total_laba_kotor atau total_laba_bersih?'}
+    assert saring_narasi_respons(respons)['ringkasan'] == CADANGAN_KLARIFIKASI
+
+
+def test_jawaban_bertabel_tetap_memakai_cadangan_tabel():
+    from app.services.narasi_publik import saring_narasi_respons, CADANGAN
+    respons = {'source': 'vanna', 'rows': [[1]], 'ringkasan': 'Dihitung dari SUM(untt_penjualan.hjakhir)'}
+    assert saring_narasi_respons(respons)['ringkasan'] == CADANGAN

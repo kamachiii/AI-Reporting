@@ -27,6 +27,8 @@ _PENJELAS = re.compile(
 _PEMISAH_KALIMAT = re.compile(r"(?<!\bs\.d\.)(?<!\bdll\.)(?<!\bdsb\.)(?<!\bdst\.)(?<!\byg\.)(?<=[.!?])\s+")
 _MINIMAL_SISA = 20
 CADANGAN = "Hasil ditampilkan pada tabel di bawah."
+# Respons tanpa tabel (klarifikasi, sapaan, penolakan): cadangan tidak boleh menyebut tabel.
+CADANGAN_KLARIFIKASI = "Saya perlu klarifikasi sebelum menjawab. Bisa dijelaskan lebih spesifik maksud pertanyaannya?"
 KUNCI_NARASI = ("ringkasan", "penjelasan", "narasi", "jawaban_teks")
 
 
@@ -54,7 +56,7 @@ def _saring_baris(baris: str) -> str:
     return " ".join(sisa)
 
 
-def saring_teks_sql(teks):
+def saring_teks_sql(teks, cadangan=CADANGAN):
     """Teks tanpa potongan SQL, dengan susunan baris markdown dipertahankan.
 
     Baris biasa disaring per kalimat. Blok tabel markdown (baris berawalan `|`) yang memuat
@@ -81,7 +83,7 @@ def saring_teks_sql(teks):
         keluar.append(_saring_baris(baris) if baris.strip() else "")
     tutup_blok()
     hasil = re.sub(r"\n{3,}", "\n\n", "\n".join(keluar)).strip()
-    return hasil or CADANGAN
+    return hasil or cadangan
 
 
 def saring_narasi_respons(respons: dict) -> dict:
@@ -89,9 +91,16 @@ def saring_narasi_respons(respons: dict) -> dict:
     if not isinstance(respons, dict):
         return respons
     salinan = dict(respons)
+    ada_tabel = bool(salinan.get("rows") or salinan.get("tabs") or salinan.get("blocks"))
+    cadangan = CADANGAN
+    if not ada_tabel:
+        cadangan = CADANGAN_KLARIFIKASI
+        kurang = salinan.get("missing_information") or (salinan.get("pending_clarification") or {}).get("missing_information")
+        if isinstance(kurang, str) and kurang.strip() and _posisi_kode(kurang) is None:
+            cadangan = f"Saya perlu klarifikasi sebelum menjawab: {kurang.strip().rstrip('.')}."
     for kunci in KUNCI_NARASI:
         if isinstance(salinan.get(kunci), str):
-            salinan[kunci] = saring_teks_sql(salinan[kunci])
+            salinan[kunci] = saring_teks_sql(salinan[kunci], cadangan)
     if isinstance(salinan.get("tabs"), list):
         salinan["tabs"] = [saring_narasi_respons(t) if isinstance(t, dict) else t
                            for t in salinan["tabs"]]

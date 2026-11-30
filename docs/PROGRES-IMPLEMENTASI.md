@@ -9875,3 +9875,15 @@ baris yang tidak ada tidak diklaim sebagai transaksi nol.
 - Metrik non-aditif tetap tidak dijumlahkan; detektor menilai per nilai baris, bukan total.
 - Belum ada kasus analisis di golden set (pembanding eval hanya hasil pertama).
 - Satu model, satu dataset lokal.
+
+## 3fx. Perbaikan: klarifikasi diganti "Hasil ditampilkan pada tabel di bawah" (2026-11-30)
+
+**Gejala.** "Berapa laba penjualan unit tahun 2025?" menampilkan "Hasil ditampilkan pada tabel di bawah." tanpa tabel.
+**Akar masalah.** Jawaban sebenarnya klarifikasi (tanpa SQL, tanpa baris). Penyaring narasi untuk role tanpa hak SQL
+(`narasi_publik.py`, §3fg) membuang kalimat yang memuat nama teknis, lalu memakai teks cadangan khusus jawaban
+bertabel. Klarifikasi dari model yang menyebut nama kolom ikut terbuang.
+**Perbaikan.** Cadangan kini mengikuti konteks: respons tanpa tabel memakai kalimat klarifikasi (memuat
+`missing_information` bila bersih dari kode), jawaban bertabel tetap memakai cadangan lama. 3 tes baru di
+`tests/test_narasi_publik.py`.
+**Batas.** Teks klarifikasi pada kasus itu juga terpotong dari model sendiri ("...mau dihitungd"); itu keluaran
+model, bukan hasil penyaring, dan belum ditangani.
