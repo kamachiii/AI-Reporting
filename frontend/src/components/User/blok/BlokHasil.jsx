@@ -7,7 +7,7 @@ import {
 } from '../../../utils/formatBlok';
 
 /** Satu hasil: judul, ringkasan, lalu grafik dan tabel berdampingan bila lebar mencukupi. */
-export default function BlokHasil({ blok, konteks }) {
+export default function BlokHasil({ blok, konteks, disorot }) {
   const ukuran = useMemo(() => ukuranBlok(blok), [blok]);
   const kunci = useMemo(() => kunciBlok(blok), [blok]);
   const [dipilih, setDipilih] = useState(() => ukuranAwal(ukuran));
@@ -62,7 +62,8 @@ export default function BlokHasil({ blok, konteks }) {
               </thead>
               <tbody>
                 {blok.rows.map((baris, i) => (
-                  <tr key={i} className="border-t border-hairline-soft">
+                  <tr key={i} className={`border-t border-hairline-soft ${disorot?.has(i) ? 'bg-primary/10' : ''}`}
+                    aria-label={disorot?.has(i) ? 'Baris yang menyimpang' : undefined}>
                     {tampil.map(({ indeks }) => {
                       const nilai = baris[indeks];
                       const u = ukuran.find((x) => x.indeks === indeks);

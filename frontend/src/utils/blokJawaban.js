@@ -18,8 +18,20 @@ export function punyaBlok(answer) {
   return Boolean(
     answer && answer.is_multi_block && Array.isArray(answer.blocks)
     && answer.blocks.length > 1
-    && answer.blocks.every((b) => b && typeof b === 'object' && Array.isArray(b.columns) && Array.isArray(b.rows)),
+    && answer.blocks.every((b) => b && typeof b === 'object' && (
+      (b.type === 'finding' || b.type === 'hypothesis') ? Array.isArray(b.items) : (Array.isArray(b.columns) && Array.isArray(b.rows)))),
   );
+}
+
+/** Baris bukti temuan per blok hasil: {idBlok: Set(indeksBaris)} untuk disorot pada tabel. */
+export function barisDisorot(blok) {
+  const peta = {};
+  for (const b of blok || []) {
+    if (b.type !== 'finding' || !b.for) continue;
+    const baris = peta[b.for] || (peta[b.for] = new Set());
+    for (const t of b.items || []) if (Number.isInteger(t.row)) baris.add(t.row);
+  }
+  return peta;
 }
 
 /**

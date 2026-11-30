@@ -343,13 +343,14 @@ def _narasi_perbandingan(ukur, metadata, total, la, lb, jumlah, kunci, urutan, p
 
 
 def susun_blok(hasil: list[dict], konversi: Callable, metadata_kolom: Callable,
-               pertanyaan: str = '') -> dict | None:
+               pertanyaan: str = '', temuan: list | None = None, dugaan: list | None = None) -> dict | None:
     """Susun daftar blok dari hasil berurutan; None bila kurang dari dua hasil.
 
     `hasil`: [{result_id, title, sql, kolom, baris (list dict), n_baris, request_context}].
     `metadata_kolom(sql, kolom, request_context)` memberi metadata kolom tiap hasil.
     """
-    if len(hasil) < 2 or len(hasil) > MAKS_BLOK_HASIL:
+    tambahan = bool(temuan) or bool(dugaan)
+    if len(hasil) < (1 if tambahan else 2) or len(hasil) > MAKS_BLOK_HASIL:
         return None
     blok, item_blok = [], []
     for nomor, h in enumerate(hasil, 1):
@@ -357,8 +358,10 @@ def susun_blok(hasil: list[dict], konversi: Callable, metadata_kolom: Callable,
         baris = [r for r in (h.get('baris') or []) if isinstance(r, dict)]
         n = int(h.get('n_baris') if h.get('n_baris') is not None else len(baris))
         metadata = metadata_kolom(h.get('sql') or '', kolom, h.get('request_context') or {}) or {}
-        judul = _judul_bersih(h.get('title'), nomor)
-        item = {'id': f'b{nomor}', 'kolom': kolom, 'baris': baris, 'title': judul, 'terpotong': n >= 500,
+        judul = (_judul_penelusuran(kolom, baris, metadata) if h.get('penelusuran') and not h.get('title')
+                 else _judul_bersih(h.get('title'), nomor))
+        item = {'id': f'b{nomor}', 'result_id': h.get('result_id'), 'kolom': kolom, 'baris': baris, 'title': judul,
+                'terpotong': n >= 500,
                 'request_context': h.get('request_context') or {}, 'column_metadata': metadata}
         item['label'] = _label_periode(item, nomor)
         item_blok.append(item)
@@ -368,14 +371,46 @@ def susun_blok(hasil: list[dict], konversi: Callable, metadata_kolom: Callable,
             'row_count': n, 'truncated': n >= 500, 'sql': h.get('sql'),
             'column_metadata': metadata, 'ringkasan': _narasi_hasil(judul, kolom, baris, metadata),
         })
+        blok.extend(_blok_temuan(temuan, item, len(blok) + 1))
     if len(item_blok) == 2:
         banding = susun_perbandingan(item_blok[0], item_blok[1], konversi, f'b{len(item_blok) + 1}')
         if banding:
             blok.append(banding)
+    if dugaan:
+        blok.append({'id': 'd1', 'type': 'hypothesis', 'title': 'Dugaan, belum dibuktikan oleh data',
+                     'certainty': 'hypothesis', 'items': list(dugaan)})
+    jumlah_hasil = len([b for b in blok if b['type'] == 'result'])
+    if jumlah_hasil < 2 and not any(b['type'] in ('finding', 'hypothesis') for b in blok):
+        return None
     judul_semua = ', '.join(b['title'] for b in blok if b['type'] == 'result')
-    pembuka = (f"Menampilkan {len([b for b in blok if b['type'] == 'result'])} hasil: {judul_semua}"
-               + ('; lalu perbandingannya.' if any(b['type'] == 'comparison' for b in blok) else '.'))
+    jumlah_temuan = sum(len(b['items']) for b in blok if b['type'] == 'finding')
+    pembuka = (f'Menampilkan {jumlah_hasil} hasil: {judul_semua}'
+               + ('; lalu perbandingannya' if any(b['type'] == 'comparison' for b in blok) else '')
+               + (f'; {jumlah_temuan} temuan menyimpang pada data' if jumlah_temuan else '') + '.')
     return {'blocks': blok, 'ringkasan': pembuka}
+
+
+def _judul_penelusuran(kolom: list[str], baris: list[dict], metadata: dict) -> str:
+    """Judul rincian penelusuran dari kolom pembedanya: \"Rincian per model\", \"Rincian per cabang dan salesman\"."""
+    ukur = set(_kolom_ukur(kolom, metadata, baris))
+    dims = [c for c in kolom if c not in ukur and not _kolom_waktu(c, baris)]
+    nama = [_label(c) for c in dims[:2]]
+    return 'Rincian per ' + ' dan '.join(nama) if nama else 'Rincian penelusuran'
+
+
+def _blok_temuan(temuan: list | None, item: dict, nomor: int) -> list[dict]:
+    """Blok `finding` untuk hasil ini: kalimat dan bukti baris dari detektor, bukan tulisan model."""
+    hasil = []
+    for entri in temuan or []:
+        if not item.get('result_id') or entri.get('result_id') != item['result_id'] or not entri.get('temuan'):
+            continue
+        hasil.append({
+            'id': f'f{nomor}', 'type': 'finding', 'title': f"Temuan pada {item['title']}", 'for': item['id'],
+            'certainty': 'data',
+            'items': [{'text': t['kalimat'], 'jenis': t['jenis'], 'row': t['row_index'], 'key': t['key_label']}
+                      for t in entri['temuan']],
+        })
+    return hasil
 
 
 _KOLOM_TAHUN = {'tahun', 'year', 'thn'}

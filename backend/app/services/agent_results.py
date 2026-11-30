@@ -64,14 +64,14 @@ def _attempt(attempts, result):
     return matched[0] if len(matched)==1 else None
 
 
-def _eligible(attempts, result):
+def _eligible(attempts, result, boleh_pendukung=False):
     attempt=_attempt(attempts,result)
     sql=result.get('sql')
     if (not attempt or attempt.get('ok') is not True or attempt.get('meta') or result.get('meta')
             or not sql or attempt.get('executed_sql')!=sql
             or sql not in {attempt.get('sql'),attempt.get('sql_final_verifier'),attempt.get('limit_dipaksa')}
             or result.get('tool')!='run_sql' or result.get('tool_succeeded') is not True
-            or result.get('result_role')=='supporting'):
+            or (result.get('result_role')=='supporting' and not boleh_pendukung)):
         return False
     position=next(i for i,item in enumerate(attempts) if item is attempt)
     # A failed answer retry cannot be hidden by an earlier successful candidate.
@@ -101,6 +101,23 @@ def choose_result(attempts, results, result_id):
 
 
 MAX_HASIL_BLOK = 6
+MAX_DUGAAN = 3
+_ANGKA_NILAI = re.compile(r'%|\brp\b|\d')
+_TAHUN_BEBAS = re.compile(r'\b20\d{2}\b')
+
+
+def dugaan_aman(daftar):
+    """Dugaan sebab di luar data: teks pendek tanpa angka bernilai (tahun saja yang boleh).
+
+    Angka pada dugaan tidak dapat diperiksa terhadap hasil query, jadi dugaan berangka dibuang,
+    bukan ditampilkan. Dugaan hanya label kemungkinan, bukan temuan.
+    """
+    hasil = []
+    for teks in list(daftar or [])[:MAX_DUGAAN * 2]:
+        bersih = ' '.join(str(teks or '').split())[:280]
+        if bersih and not _ANGKA_NILAI.search(_TAHUN_BEBAS.sub('', bersih), re.I):
+            hasil.append(bersih)
+    return hasil[:MAX_DUGAAN]
 _JUDUL_TERLARANG = re.compile(r'%|\brp\b|\d[.,]\d|\d{5,}', re.I)
 
 
@@ -110,7 +127,7 @@ def _judul_aman(judul):
     return teks if teks and not _JUDUL_TERLARANG.search(teks) else None
 
 
-def choose_results(attempts, results, result_id, additional_ids=(), titles=()):
+def choose_results(attempts, results, result_id, additional_ids=(), titles=(), boleh_pendukung=False):
     """Pilih hasil utama (urutan pertama) dan hasil tambahan yang ikut ditampilkan berurutan.
 
     Semua hasil harus kandidat jawaban yang berhasil pada permintaan ini, sama seperti hasil
@@ -124,7 +141,7 @@ def choose_results(attempts, results, result_id, additional_ids=(), titles=()):
     selected = choose_result(attempts, results, result_id)
     for identifier in ids[1:]:
         matched = [item for item in results if item.get('result_id') == identifier]
-        if len(matched) != 1 or not _eligible(attempts, matched[0]):
+        if len(matched) != 1 or not _eligible(attempts, matched[0], boleh_pendukung):
             raise ValueError('Rujukan hasil bukan kandidat jawaban yang berhasil pada permintaan ini. Pilih result_id dari hasil run_sql saat ini, bukan hasil pendukung/metadata/chat lain.')
     selected['block_ids'] = ids
     daftar = list(titles or ())

@@ -8318,7 +8318,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 core_pool, user, question, branch_code, conversation_id,
                 kind, mulai, origin="vanna_tool", ai_config=ai_config, hasil=hasil,
                 clarification=hasil.get("conversation_response"), resolved_question=intent_question, request_spec=request_spec)
-        if prior_result and asks_to_explain_result(question,prior_result):
+        from app.services.anomali import minta_telusuri
+        if prior_result and asks_to_explain_result(question,prior_result) and not minta_telusuri(question):
             raise VannaOutputError('Penjelasan hasil belum selesai. Hasil query diagnostik tidak boleh menggantikan jawaban penjelasan.')
         if (not sql or int(hasil.get("jumlah_lolos_verifier") or 0) < 1
                 or int(hasil.get("jumlah_sql_dieksekusi") or 0) < 1):
@@ -8423,6 +8424,24 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             if kurang:
                 raise VannaOutputError(kurang[:1].upper() + kurang[1:] + '.')
         blok_masuk = hasil.get('blok_hasil') or []
+        temuan_anomali = [t for t in (hasil.get('temuan_anomali') or []) if t.get('temuan')]
+        dugaan_ai = hasil.get('dugaan') or []
+        if (not blok_masuk and (temuan_anomali or dugaan_ai) and hasil.get('selected_result_id')
+                and not dimension_warning and not incomplete_answer and not truncated):
+            # Analisis anomali pada satu hasil: hasilnya ditampilkan bersama temuan dan dugaannya.
+            blok_masuk = [{'result_id': hasil['selected_result_id'], 'title': 'Hasil yang dianalisis', 'sql': sql,
+                           'kolom': columns, 'baris': records, 'n_baris': row_count,
+                           'request_context': request_spec or {}}]
+            if temuan_anomali:
+                # Penelusuran sebab yang lolos verifikasi ikut tampil (maksimal 3), tanpa menunggu model memilihnya.
+                for bukti in (hasil.get('supporting_results') or [])[:3]:
+                    kolom_b = [str(c) for c in (bukti.get('columns') or [])]
+                    if not kolom_b or not bukti.get('result_id') or int(bukti.get('row_count') or 0) >= 500:
+                        continue
+                    blok_masuk.append({
+                        'result_id': bukti['result_id'], 'title': None, 'penelusuran': True, 'sql': bukti.get('sql'),
+                        'kolom': kolom_b, 'baris': [dict(zip(kolom_b, r)) for r in (bukti.get('rows') or [])],
+                        'n_baris': bukti.get('row_count'), 'request_context': bukti.get('request_context') or {}})
         if not blok_masuk and not dimension_warning and not incomplete_answer and not truncated:
             # Satu hasil berisi kolom tahun untuk tepat tahun-tahun yang dibandingkan: dipecah per tahun
             # agar tampilannya sama dengan jawaban yang memilih beberapa hasil. Tanpa query baru.
@@ -8435,11 +8454,22 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 blok_masuk, _konversi_nilai,
                 lambda sql_blok, kolom_blok, konteks: result_column_metadata(
                     sql_blok, kolom_blok, request_spec=konteks or None, question=intent_question),
-                intent_question)
+                intent_question, temuan=temuan_anomali, dugaan=dugaan_ai)
             if rakitan:
                 response['blocks'] = rakitan['blocks']
                 response['ringkasan'] = rakitan['ringkasan']
                 response['is_multi_block'] = True
+        if not response.get('is_multi_block') and not dimension_warning and not incomplete_answer and not truncated:
+            # Temuan kuat pada satu deret ditampilkan proaktif, tanpa model dan tanpa kata kunci dari pengguna.
+            try:
+                from app.services.anomali import deteksi_anomali
+                kuat = deteksi_anomali(columns, records, response.get('column_metadata') or {}, hanya_deret_waktu=True)
+            except Exception as error:
+                logger.warning('Deteksi anomali proaktif gagal (%s)', type(error).__name__)
+                kuat = []
+            if kuat:
+                response['temuan'] = [{'text': t['kalimat'], 'jenis': t['jenis'], 'row': t['row_index'],
+                                       'key': t['key_label']} for t in kuat[:4]]
         if incomplete_answer:
             from app.services.query_failure import failure as make_failure
             response['answer_completion']=hasil['answer_completion']

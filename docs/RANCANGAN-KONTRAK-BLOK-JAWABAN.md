@@ -1,7 +1,7 @@
 # Rancangan kontrak blok jawaban (usulan, belum dikerjakan)
 
-> Status: tahap 2 (perbandingan dua periode, tiga blok) SUDAH dikerjakan pada cabang `blok-jawaban`
-> (lihat PROGRES §3fv). Tahap 3 (diskusi/anomali) dan perluasan di luar bagian terpisah belum.
+> Status: tahap 2 (perbandingan, PROGRES §3fv) dan tahap 3 (temuan anomali dan penelusuran, PROGRES §3fw)
+> sudah dikerjakan; yang belum dirinci di PROGRES masing-masing.
 > Disusun 2026-11-30 dari percakapan dengan pengguna.
 > Tujuan: satu jawaban dapat memuat banyak ringkasan, tabel dan grafik berurutan
 > (contoh: 2023, 2024, lalu perbandingan), serta mode diskusi/anomali, tanpa melonggarkan

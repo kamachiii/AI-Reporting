@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { blokDariJawaban, punyaBlok, ringkasanBermakna } from '../src/utils/blokJawaban.js';
+import { barisDisorot, blokDariJawaban, punyaBlok, ringkasanBermakna } from '../src/utils/blokJawaban.js';
 import {
   angkaID, dataPerbandingan, kolomKonstan, kunciBlok, labelKunci, layakGrafik, nilaiBerjenis, persenTeks,
   selisihTeks, uangSingkat, ukuranAwal, ukuranBlok, ukuranPerbandingan,
@@ -106,4 +106,15 @@ test('kunci grafik memilih kolom yang bervariasi, bukan tahun yang sama di semua
   assert.equal(kunciBlok(blok).nama, 'bulan');
   assert.deepEqual([...kolomKonstan(blok)], ['tahun']);
   assert.equal(kolomKonstan({ ...blok, rows: [blok.rows[0]] }).size, 0);
+});
+
+test('blok temuan dan dugaan sah tanpa kolom; baris bukti disorot per blok hasil', () => {
+  const temuan = { id: 'f2', type: 'finding', for: 'b1', items: [{ text: 'x', jenis: 'lonjakan', row: 11 }, { text: 'y', jenis: 'celah', row: null }] };
+  const dugaan = { id: 'd1', type: 'hypothesis', items: ['mungkin promo'] };
+  const jawaban = { is_multi_block: true, blocks: [hasil, temuan, dugaan] };
+  assert.equal(punyaBlok(jawaban), true);
+  assert.equal(punyaBlok({ ...jawaban, blocks: [hasil, { id: 'f9', type: 'finding' }] }), false);
+  const peta = barisDisorot(jawaban.blocks);
+  assert.deepEqual([...peta.b1], [11]);
+  assert.equal(peta.b2, undefined);
 });

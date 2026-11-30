@@ -10,6 +10,7 @@ import {
 
 import AssistantAnswerCard from './AssistantAnswerCard';
 import BlokJawaban from './BlokJawaban';
+import CatatanData from './blok/CatatanData';
 import { blokDariJawaban } from '../../utils/blokJawaban';
 import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
@@ -196,13 +197,16 @@ const MessageBubble = memo(function MessageBubble({
               onAsk={onAsk}
             />
           ) : (
-            <AssistantAnswerCard
-              answer={message.answer}
-              question={message.question}
-              branchCode={branchCode}
-              createdAt={message.createdAt}
-              onAsk={onAsk}
-            />
+            <>
+              <AssistantAnswerCard
+                answer={message.answer}
+                question={message.question}
+                branchCode={branchCode}
+                createdAt={message.createdAt}
+                onAsk={onAsk}
+              />
+              <CatatanData temuan={message.answer?.temuan} />
+            </>
           )}
         </div>
       )}
