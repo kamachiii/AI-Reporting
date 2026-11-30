@@ -9642,3 +9642,48 @@ kering ("Hasil agregat: unit terjual = 350."). Keputusan pengguna: buat templat 
 - Batas: lantai 2 dan 3 adalah pilihan yang masuk akal terhadap data yang ada, belum dikalibrasi
   pada banyak run kecil. Run sebagian tetap tidak menjadi angka akurasi utama (aturan "run
   sebagian" di UI terpisah dari kesehatan).
+
+## 3ft. Kasus lanjutan lewat eval sungguhan, penanda perubahan kasus, dan layar sempit (2026-11-30)
+
+- Kasus lanjutan dari form diuji lewat eval sungguhan (TST_01, penguji tester01): dua kasus
+  lanjutan dibuat lewat API form (`[UJI-LANJUTAN]`, masing-masing dengan satu pertanyaan sebelumnya
+  dan SQL acuan), dijalankan sendirian (`--lewati 38 --batas 2`): run #120, 2/2, keduanya
+  "semantik", Sah, 30 dtk. Giliran awal dijalankan dalam percakapan yang sama dan hanya
+  pertanyaan terakhir dinilai, sesuai rancangan. (Kasus lanjutan seed sudah ikut tiap run penuh;
+  yang baru terbukti adalah kasus yang dibuat lewat form.)
+- Penanda perubahan kasus sejak run:
+  - Backend (master, `6d739fd`): `updated_at` kasus kini bergeser hanya bila ISI berubah
+    (pertanyaan, SQL acuan, giliran awal), bukan saat kasus dinonaktifkan atau catatan diubah;
+    tanpa itu menonaktifkan kasus akan memberi penanda palsu. Dibuktikan di database nyata.
+  - Frontend (cabang `ui-penanda-sempit`): rincian run menandai kasus yang "diubah sejak run"
+    atau "sudah dihapus", dengan catatan ringkas ("Sejak run ini, 1 kasus diubah dan 1 kasus
+    dihapus. Hasil di bawah mencerminkan kasus yang dulu."); kolom Run sah terakhir di daftar
+    kasus meredam hasil kasus yang sudah diubah. Daftar kasus yang belum dimuat tidak
+    menandai apa pun, dan waktu yang tak terbaca dianggap tidak berubah.
+  - Bukti nyata: pada run #120 (satu kasus dihapus, satu diubah sesudahnya) rincian menampilkan
+    catatan dan kedua penanda; run #106 tanpa perubahan tidak diberi catatan; daftar kasus tanpa
+    hasil usang palsu.
+- Layar sempit (390 px ponsel dan 768 px tablet), diaudit dengan skrip yang mengukur lebar
+  halaman, elemen melewati tepi kanan, dan target sentuh di semua tab dan dialog. Sebelum
+  perbaikan tidak ada tumpahan halaman, tetapi: tabel riwayat dan daftar kasus terpotong
+  (kolom Aktif dan tombol Ubah/Hapus tersembunyi di kanan), grafik tren mengecil sampai
+  labelnya tak terbaca, tombol Jalankan turun ke baris sendiri, dan target sentuh kecil
+  (tombol ikon 28 px, sakelar 36x20). Perbaikan: riwayat dan daftar kasus menjadi kartu di
+  bawah breakpoint md (seluruh kartu riwayat dapat disentuh, kartu kasus menampilkan sakelar
+  berlabel Aktif/Nonaktif serta tombol Ubah dan Hapus 40 px), tabel tetap di layar lebar;
+  grafik tren selebar 520 px dengan gulir mendatar yang berawal di run terbaru; header
+  Cabang dan Jalankan satu baris; tab aktif digulirkan ke dalam pandangan; area sentuh sakelar
+  diperluas lewat pseudo-elemen; tombol tutup dialog dan tautan aksi dibesarkan. Audit akhir:
+  bersih di 390 px dan 768 px.
+- Pengujian: backend pytest tests/ -q 3241 passed, 11 skipped; contract 522; route snapshot
+  dan inventaris lulus. Frontend 397 tes lulus (tes logika evaluasi 54), lint bersih, build
+  lulus. Regresi desktop: 22 pemeriksaan browser lulus.
+- Catatan pengujian: backend dan frontend milik pengguna (8000/5173) sedang mati saat pengujian
+  (hari berganti); pengujian memakai backend sementara di port 8001 dan pratinjau 5174 dengan
+  VITE_API_URL, lalu dihentikan. Skrip uji sempat gagal karena (a) skrip persiapan menghapus
+  kasus uji yang dibutuhkan skrip lain dan (b) jeda tetap terlalu pendek pada backend yang
+  baru menyala; keduanya diperbaiki di skrip, bukan di aplikasi.
+- Batas: penanda "diubah" bergantung pada updated_at yang hanya bergeser untuk perubahan isi,
+  jadi kasus yang diubah SEBELUM perbaikan ini (6d739fd) bisa tampak usang bila pernah
+  dinonaktifkan atau diubah catatannya sesudah sebuah run. Layar sempit hanya diperiksa di
+  emulasi Chromium, belum di perangkat sungguhan.
