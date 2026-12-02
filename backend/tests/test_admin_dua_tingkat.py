@@ -158,6 +158,20 @@ class PoolRouter:
         self.executed.append((query, args))
         return "OK"
 
+    # Endpoint delegasi memakai satu koneksi bertransaksi (review 1.16): pool palsu ini berperan juga sebagai
+    # koneksi dan transaksinya.
+    def acquire(self):
+        return self
+
+    def transaction(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
 
 @pytest.fixture
 def client_kategori(monkeypatch):
@@ -341,3 +355,44 @@ def test_katalog_kategori_satu_pohon_tanpa_lapisan(client_kategori, monkeypatch)
         app.dependency_overrides.clear()
     assert resp.status_code == 200
     assert all("lapisan" not in n for n in resp.json()["items"])
+
+
+def test_angkat_platform_admin_mengunci_baris_user(client_delegasi):
+    client, pool = client_delegasi
+    kueri = []
+    pool.on_fetchrow("FROM users", lambda *a: kueri.append(a) or {"id": 5, "username": "budi",
+                                                                  "role": "user", "is_active": True})
+    assert client.post("/admin/platform-admins", json={"user_id": 5}).status_code == 201
+    from app.routers.admin import delegasi
+    assert delegasi._SQL_KUNCI_TARGET.endswith("FOR UPDATE")
+
+
+@pytest.mark.parametrize("role,platform", [("admin", None), ("user", 1)])
+def test_admin_sistem_tidak_boleh_diangkat_admin_perusahaan(client_delegasi, monkeypatch, role, platform):
+    client, pool = client_delegasi
+    pool.on_fetchrow("FROM users", {"id": 5, "username": "budi", "role": role, "is_active": True})
+    pool.on_fetchval("FROM companies", 1)
+    pool.on_fetchval("FROM platform_admins", platform)
+
+    async def _wilayah(*a):
+        return []
+    import app.services.wilayah_admin as wa
+    monkeypatch.setattr(wa, "validasi_cabang_perusahaan", _wilayah)
+    resp = client.post("/admin/company-admins", json={"user_id": 5, "company_code": "TST"})
+    assert resp.status_code == 400 and "admin sistem" in resp.json()["detail"]
+    assert not any("INSERT INTO company_admin_assignments" in q for q, _ in pool.executed)
+
+
+def test_pengguna_biasa_boleh_diangkat_admin_perusahaan(client_delegasi, monkeypatch):
+    client, pool = client_delegasi
+    pool.on_fetchrow("FROM users", {"id": 5, "username": "budi", "role": "user", "is_active": True})
+    pool.on_fetchval("FROM companies", 1)
+    pool.on_fetchval("FROM platform_admins", None)
+
+    async def _wilayah(*a):
+        return []
+    import app.services.wilayah_admin as wa
+    monkeypatch.setattr(wa, "validasi_cabang_perusahaan", _wilayah)
+    resp = client.post("/admin/company-admins", json={"user_id": 5, "company_code": "TST"})
+    assert resp.status_code == 201
+    assert any("INSERT INTO company_admin_assignments" in q for q, _ in pool.executed)

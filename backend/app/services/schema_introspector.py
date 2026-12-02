@@ -27,6 +27,8 @@ from decimal import Decimal
 
 import asyncpg
 
+from app.services.database_adapters import quote_identifier
+
 logger = logging.getLogger(__name__)
 
 _SAMPLE_ROWS = 2
@@ -123,7 +125,9 @@ async def introspect_schema(conn: asyncpg.Connection) -> dict:
     if len(tables) <= 50:
         for t, info in tables.items():
             try:
-                rows = await conn.fetch(f'SELECT * FROM "{t}" LIMIT {_SAMPLE_ROWS}', timeout=1.0)
+                # Nama tabel berasal dari katalog tenant: kutip dengan escape, jangan sisipkan mentah.
+                rows = await conn.fetch(f'SELECT * FROM {quote_identifier(t, "postgresql")} LIMIT {_SAMPLE_ROWS}',
+                                        timeout=1.0)
                 info["sample_rows"] = [
                     {k: _json_safe(v) for k, v in dict(row).items()} for row in rows
                 ]

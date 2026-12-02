@@ -174,6 +174,9 @@ def _percobaan_sql_untuk_audit(hasil: dict) -> list[dict]:
         'duplicate_rejection':item.get('duplicate_rejection',False),
         'attempt_id':item.get('attempt_id'),'result_role':item.get('result_role'),
         'request_context':item.get('request_context'),
+        # Fase 4: SQL tulisan model sebelum rujukan dataset diperluas, dan dataset (id+versi) yang dipakai.
+        **({'sql_model':item.get('sql_model'),'katalog_dipakai':item.get('katalog_dipakai')}
+           if item.get('katalog_dipakai') else {}),
     } for item in (hasil.get("verdict_per_sql") or [])]
 
 

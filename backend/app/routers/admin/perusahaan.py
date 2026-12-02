@@ -302,6 +302,33 @@ async def _pengguna_dalam_wilayah(pool, company_code: str, user_id: int,
     return baris
 
 
+_SQL_LINGKUP_AKUN = (
+    "SELECT u.role = 'admin' AS admin_root, "
+    "EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id AND pa.is_active) AS admin_platform, "
+    "EXISTS (SELECT 1 FROM user_company_roles r WHERE r.user_id = u.id AND r.company_code <> $2) "
+    "  AS peran_luar, "
+    "EXISTS (SELECT 1 FROM company_admin_assignments ca WHERE ca.user_id = u.id "
+    "        AND ca.company_code <> $2 AND ca.is_active) AS admin_luar "
+    "FROM users u WHERE u.id = $1")
+
+
+async def _pastikan_akun_hanya_di_perusahaan(pool, company_code: str, user_id: int) -> None:
+    """Password, email, dan status aktif berlaku untuk seluruh akun, bukan per perusahaan.
+
+    Admin perusahaan hanya boleh mengubahnya bila akun itu sepenuhnya milik perusahaannya. Akun yang juga
+    bertugas di perusahaan lain, admin platform, atau admin root hanya boleh diubah admin platform; kalau
+    tidak, admin perusahaan A bisa mengambil alih akun perusahaan B atau menaikkan diri ke admin platform.
+    """
+    baris = await pool.fetchrow(_SQL_LINGKUP_AKUN, user_id, company_code)
+    if not baris:
+        raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+    if any(baris[k] for k in ("admin_root", "admin_platform", "peran_luar", "admin_luar")):
+        raise HTTPException(
+            status_code=403,
+            detail="Akun ini juga dipakai di luar perusahaan Anda atau berstatus admin platform. "
+                   "Password, email, dan status hanya bisa diubah admin platform.")
+
+
 @router.post("/pengguna", status_code=201)
 async def buat_pengguna(payload: PenggunaBuat,
                         user=Depends(require_company_admin)):
@@ -353,6 +380,8 @@ async def ubah_pengguna(user_id: int, payload: PenggunaUbah,
     if target["id"] == user.get("user_id"):
         raise HTTPException(status_code=400,
                             detail="Ubah akun Anda sendiri lewat menu akun.")
+    if payload.password or payload.email is not None:
+        await _pastikan_akun_hanya_di_perusahaan(pool, payload.company_code, user_id)
 
     cabang = None
     if payload.branch_codes is not None:
@@ -397,6 +426,7 @@ async def status_pengguna(user_id: int, payload: PenggunaStatus,
     if target["id"] == user.get("user_id"):
         raise HTTPException(status_code=400,
                             detail="Anda tidak dapat menonaktifkan akun sendiri.")
+    await _pastikan_akun_hanya_di_perusahaan(pool, payload.company_code, user_id)
     if not payload.is_active:
         # Jangan sampai admin perusahaan mengunci satu-satunya jalan masuk.
         sisa = await pool.fetchval(

@@ -122,6 +122,32 @@ def build_me_url(base_url: str | None) -> str:
     return f"{base}/me"
 
 
+_PESAN_KUNCI_ULANG = ("Base URL atau tipe API berubah: isi ulang API key. Kunci tersimpan hanya dipakai untuk "
+                      "tujuan yang sama dengan saat disimpan.")
+
+
+def _tujuan_sama(row, base_url: str | None, api_type: str | None) -> bool:
+    return (_normalize_base(row["base_url"]) == _normalize_base(base_url)
+            and (row["api_type"] or "openai") == (api_type or "openai"))
+
+
+async def _kunci_tersimpan(pool, config_id: int, base_url: str | None, api_type: str | None) -> str:
+    """Dekripsi kunci tersimpan hanya untuk base_url dan api_type yang sama dengan yang tersimpan.
+
+    Tanpa syarat ini, sesi admin yang dicuri bisa mengarahkan kunci tersimpan ke host penyerang (dan endpoint
+    ini menjadi jalan SSRF ke jaringan internal).
+    """
+    row = await pool.fetchrow("SELECT api_key, base_url, api_type FROM ai_configs WHERE id = $1", config_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Konfigurasi tidak ditemukan")
+    if not _tujuan_sama(row, base_url, api_type):
+        raise HTTPException(status_code=400, detail=_PESAN_KUNCI_ULANG)
+    try:
+        return decrypt_credential(row["api_key"])
+    except Exception:
+        raise HTTPException(status_code=500, detail="Kredensial tersimpan tidak dapat didekripsi (periksa FERNET_KEY)")
+
+
 async def _probe_openai_endpoint(client: httpx.AsyncClient, base_url: str | None, headers: dict) -> httpx.Response:
     """Coba GET /models; jika bukan 200 (mis. error 500 pada Nara Router), fallback ke /me."""
     url_models = build_models_url(base_url, api_type="openai")
@@ -262,7 +288,10 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
                 payload.temperature, payload.api_type, payload.base_url, encrypted_key, config_id,
                 "manual_pricing" in payload.model_fields_set, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         else:
-            # Update tanpa API Key
+            # Update tanpa API Key: kunci lama hanya boleh dipertahankan bila tujuannya tidak berubah.
+            lama = await pool.fetchrow("SELECT base_url, api_type FROM ai_configs WHERE id = $1", config_id)
+            if lama and not _tujuan_sama(lama, payload.base_url, payload.api_type):
+                raise HTTPException(status_code=400, detail=_PESAN_KUNCI_ULANG)
             await pool.execute("""
                 UPDATE ai_configs
                 SET scope = $1, target_id = $2, provider = $3, model = $4,
@@ -327,14 +356,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
     pool = await get_core_pool()
     final_api_key = payload.api_key
     if not final_api_key and payload.config_id:
-        row = await pool.fetchrow("SELECT api_key FROM ai_configs WHERE id = $1", payload.config_id)
-        if row:
-            try:
-                final_api_key = decrypt_credential(row["api_key"])
-            except Exception:
-                raise HTTPException(status_code=500, detail="Kredensial tersimpan tidak dapat didekripsi (periksa FERNET_KEY)")
-        else:
-            raise HTTPException(status_code=404, detail="Konfigurasi tidak ditemukan")
+        final_api_key = await _kunci_tersimpan(pool, payload.config_id, payload.base_url, payload.api_type)
     elif not final_api_key and not payload.config_id:
         raise HTTPException(status_code=400, detail="API Key wajib diisi untuk mode tambah baru")
 
@@ -400,11 +422,7 @@ async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(
     pool = await get_core_pool()
     final_api_key = payload.api_key
     if not final_api_key and payload.config_id:
-        row = await pool.fetchrow("SELECT api_key FROM ai_configs WHERE id = $1", payload.config_id)
-        if row:
-            final_api_key = decrypt_credential(row["api_key"])
-        else:
-            raise HTTPException(status_code=404, detail="Konfigurasi tidak ditemukan")
+        final_api_key = await _kunci_tersimpan(pool, payload.config_id, payload.base_url, payload.api_type)
     elif not final_api_key and not payload.config_id:
         raise HTTPException(status_code=400, detail="API Key wajib diisi untuk mode tambah baru")
 

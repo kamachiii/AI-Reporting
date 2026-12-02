@@ -43,6 +43,19 @@ DEFAULT_POOL_MAX_SIZE = settings.tenant_pool_max_size
 DEFAULT_IDLE_TIMEOUT_SECONDS = settings.tenant_idle_timeout_seconds
 
 
+
+def opsi_ssl_postgres(source: SourceConfig):
+    """Opsi ssl asyncpg dari tls_mode. Selalu diterapkan, termasuk untuk connection_options kosong.
+
+    Dulu opsi kosong dilewati sehingga asyncpg memakai 'prefer': TLS tanpa verifikasi sertifikat dan
+    turun diam-diam ke plaintext bila server tidak mendukung TLS. Default model sekarang 'verify'.
+    """
+    mode = source.connection_options.tls_mode
+    if mode == 'verify':
+        import ssl
+        return ssl.create_default_context(cafile=source.connection_options.ca_file)
+    return 'require' if mode == 'require' else False
+
 class TenantPoolError(Exception):
     """Kegagalan menyediakan pool tenant (kredensial/is_active/dekripsi)."""
 
@@ -157,14 +170,7 @@ class TenantPoolManager:
             if schemas is None:
                 raise TenantPoolError(f"db_connection {cid} tidak memiliki cakupan skema")
             options: dict[str, Any] = {'server_settings': {'search_path': ','.join(quote_identifier(name, 'postgresql') for name in schemas)}}
-            configured=row.get('connection_options')
-            if configured and configured!='{}':
-                source=SourceConfig(**row)
-                mode=source.connection_options.tls_mode
-                if mode=='verify':
-                    import ssl
-                    options['ssl']=ssl.create_default_context(cafile=source.connection_options.ca_file)
-                else:options['ssl']='require' if mode=='require' else False
+            options['ssl']=opsi_ssl_postgres(source)
             return await self._connector(
                 host=row["db_host"], port=int(row["db_port"]),
                 database=row["db_name"], user=row["db_username"],

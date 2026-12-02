@@ -164,7 +164,7 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
                 # Demote admin terakhir (ke role APAPUN non-admin)? Tolak.
                 if new_role is not None and new_role != "admin":
                     if current_role == "admin":
-                        await svc.pastikan_bukan_admin_terakhir(pool, user_id, "mengubah role")
+                        await svc.pastikan_bukan_admin_terakhir(conn, user_id, "mengubah role")
 
                 await svc.perbarui_pengguna(
                     conn, user_id, email=payload.email, role=new_role,
@@ -204,10 +204,11 @@ async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = 
         if not target:
             raise HTTPException(status_code=404, detail="User tidak ditemukan")
 
-        if not payload.is_active:
-            await svc.pastikan_bukan_admin_terakhir(pool, user_id, "menonaktifkan")
-
-        await svc.set_status_pengguna(pool, user_id, payload.is_active)
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if not payload.is_active:
+                    await svc.pastikan_bukan_admin_terakhir(conn, user_id, "menonaktifkan")
+                await svc.set_status_pengguna(conn, user_id, payload.is_active)
         state = "diaktifkan" if payload.is_active else "dinonaktifkan"
         return {"message": f"User '{target['username']}' berhasil {state}"}
     except HTTPException:
@@ -234,10 +235,9 @@ async def delete_user(user_id: int, user: dict = Depends(require_admin_role)):
         if not target:
             raise HTTPException(status_code=404, detail="User tidak ditemukan")
 
-        await svc.pastikan_bukan_admin_terakhir(pool, user_id, "menghapus")
-
         async with pool.acquire() as conn:
             async with conn.transaction():
+                await svc.pastikan_bukan_admin_terakhir(conn, user_id, "menghapus")
                 await svc.hapus_pengguna(conn, user_id)
         return {"message": f"User '{target['username']}' berhasil dihapus"}
     except HTTPException:

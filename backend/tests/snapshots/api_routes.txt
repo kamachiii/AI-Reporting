@@ -117,6 +117,7 @@ GET /admin/tenants/{branch_code}/eval-runs/{run_id}
 GET /admin/tenants/{branch_code}/knowledge-base
 PUT /admin/tenants/{branch_code}/knowledge-base
 POST /admin/tenants/{branch_code}/knowledge-base/validate
+DELETE /admin/tenants/{branch_code}/permanen
 POST /admin/tenants/{branch_code}/refresh-schema
 PUT /admin/tenants/{branch_code}/status
 POST /admin/tenants/{branch_code}/test-connection

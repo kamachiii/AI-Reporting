@@ -70,6 +70,17 @@ class MeResponse(BaseModel):
 from app.services.akses_admin import muat_akses_admin as _muat_akses_admin  # noqa: E402,F401
 
 
+_HASH_TIRUAN: list[str] = []
+
+
+def _hash_tiruan() -> str:
+    """Hash bcrypt sekali pakai untuk menyamakan waktu login username tak dikenal."""
+    if not _HASH_TIRUAN:
+        from app.core.security import hash_password
+        _HASH_TIRUAN.append(hash_password("tidak-dipakai-untuk-login"))
+    return _HASH_TIRUAN[0]
+
+
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
     # --- Cek rate limit sebelum sentuh database ---
@@ -101,21 +112,19 @@ async def login(req: LoginRequest, request: Request):
         raise HTTPException(status_code=500, detail="Database connection error")
 
     user = await pool.fetchrow(
-        "SELECT id, username, password_hash, role, is_active FROM users WHERE username = $1",
+        "SELECT id, username, password_hash, role, is_active, token_version FROM users WHERE username = $1",
         req.username
     )
-    if not user:
+    # bcrypt selalu dijalankan (hash tiruan untuk username tak dikenal) dan status nonaktif baru disebut
+    # setelah password benar: waktu respons dan pesan tidak membocorkan username mana yang terdaftar/aktif.
+    password_benar = verify_password(req.password, user["password_hash"] if user else _hash_tiruan())
+    if not user or not password_benar:
         attempts.append(now)
         raise HTTPException(status_code=401, detail="Username atau password salah")
 
     if not user["is_active"]:
-        # Akun dinonaktifkan admin — pesan spesifik agar tidak membingungkan
         attempts.append(now)
         raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan. Hubungi administrator.")
-
-    if not verify_password(req.password, user["password_hash"]):
-        attempts.append(now)
-        raise HTTPException(status_code=401, detail="Username atau password salah")
 
     # Login sukses -> reset hitungan gagal untuk user ini
     attempts.clear()
@@ -194,6 +203,7 @@ async def login(req: LoginRequest, request: Request):
         "role": user["role"],
         "allowed_branches": allowed_branches,
         "branch_roles": branch_roles,
+        "tv": int(user.get("token_version") or 0),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     }
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
@@ -226,9 +236,11 @@ async def me(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme))
     payload, user_id = _klaim_token_terverifikasi(credentials)
     pool = await get_core_pool()
     user = await pool.fetchrow(
-        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+        "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
     if not user or not user["is_active"]:
         raise HTTPException(status_code=401, detail="Akun tidak aktif atau tidak ditemukan.")
+    if int(payload.get("tv") or 0) != int(user.get("token_version") or 0):
+        raise HTTPException(status_code=401, detail="Sesi sudah tidak berlaku. Silakan login ulang.")
     akses = await _muat_akses_admin(pool, user)
     return MeResponse(
         user_id=user["id"],

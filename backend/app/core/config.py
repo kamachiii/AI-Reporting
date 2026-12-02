@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     vanna_answer_checks_enabled: bool = True
     # Enable after applying migration 019. Uses core DB, never SQL Memory replay.
     vanna_native_context_enabled: bool = False
+    # Fase 4 katalog data: dataset/metrik disahkan masuk prompt dan rujukan dataset diperluas sebelum
+    # verifier. Default mati sampai A/B golden set membuktikan tidak ada penurunan.
+    katalog_runtime_enabled: bool = False
     # Jawaban deterministik (skalar, satu baris, rincian bulanan, fanout) dihitung dari
     # baris SQL terverifikasi. Tanpa konteks native ia melewati panggilan AI kedua
     # (narasi). Pada konteks native ia selalu dilewati sejak commit c43a2cb (13 Okt),
@@ -139,14 +142,29 @@ settings = Settings()
 
 # --- Validasi startup (fail-fast) ---
 # Tanpa ini, JWT bisa dipalsukan dengan secret default dan Fernet crash saat import.
-_errors = []
-if not settings.secret_key or settings.secret_key == "super_secret_key_change_me":
-    _errors.append(
-        "JWT_SECRET_KEY belum diisi (atau masih memakai nilai placeholder). "
-        "Isi minimal 32 karakter acak di backend/.env"
-    )
-if len(settings.secret_key or "") < 32 and settings.secret_key != "super_secret_key_change_me" and settings.secret_key:
-    _errors.append("JWT_SECRET_KEY terlalu pendek (minimal 32 karakter).")
+# Penanda nilai contoh di repo (.env.example, Readme). Nilai contoh panjangnya lolos batas 32 karakter, jadi
+# panjang saja tidak cukup: siapa pun yang membaca repo bisa memalsukan JWT admin bila nilai contoh terpakai.
+_PENANDA_PLACEHOLDER_JWT = ("change_me", "isi_dengan", "super_secure", "placeholder", "contoh", "example",
+                            "your_", "ganti_", "di_sini", "secret_key")
+
+
+def periksa_secret_jwt(nilai: str | None) -> list[str]:
+    """Galat konfigurasi untuk JWT_SECRET_KEY; kosong berarti layak dipakai."""
+    nilai = nilai or ""
+    if not nilai:
+        return ["JWT_SECRET_KEY belum diisi. Isi minimal 32 karakter acak di backend/.env"]
+    galat = []
+    if any(p in nilai.lower() for p in _PENANDA_PLACEHOLDER_JWT):
+        galat.append("JWT_SECRET_KEY masih memakai nilai contoh/placeholder. Buat dengan: "
+                     "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+    if len(nilai) < 32:
+        galat.append("JWT_SECRET_KEY terlalu pendek (minimal 32 karakter).")
+    elif len(set(nilai)) < 12:
+        galat.append("JWT_SECRET_KEY terlalu mudah ditebak (variasi karakter terlalu sedikit).")
+    return galat
+
+
+_errors = periksa_secret_jwt(settings.secret_key)
 if not settings.fernet_key:
     _errors.append(
         "FERNET_KEY belum diisi. Generate dengan: "

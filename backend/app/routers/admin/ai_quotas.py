@@ -89,6 +89,7 @@ async def list_ai_quotas(user: Annotated[dict, Depends(require_admin_role)]):
         FROM tenants t
         LEFT JOIN branches b ON b.code=t.branch_code
         LEFT JOIN companies c ON c.code=b.company_code
+        WHERE t.diputus_pada IS NULL
         ORDER BY t.branch_code
     ''')
     tenants = []

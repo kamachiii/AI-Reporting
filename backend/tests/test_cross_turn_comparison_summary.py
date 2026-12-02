@@ -129,14 +129,37 @@ def test_previous_evidence_is_read_from_stored_answer_when_sql_masked(monkeypatc
     from app.services import vanna_engine
 
     class _Pool:
-        async def fetchrow(self, *args, **kwargs):
+        args = None
+        async def fetchrow(self, sql, *args, **kwargs):
+            _Pool.sql, _Pool.args = sql, args
             return {"content": json.dumps({"source": "vanna", "question": "Berapa unit 2024?",
                                            "columns": ["unit_penjualan"], "rows": [[172]],
                                            "sql": "-- disembunyikan", "row_count": 1})}
 
-    bukti = asyncio.run(vanna_engine._bukti_putaran_sebelumnya(_Pool(), 7))
+    bukti = asyncio.run(vanna_engine._bukti_putaran_sebelumnya(_Pool(), 7, 4, "TST_01"))
     assert bukti and bukti["tabs"][0]["rows"] == [[172]]
     assert "2024" in bukti["tabs"][0]["scope"]
+    assert _Pool.args == (7, 4, "TST_01") and "c.user_id = $2" in _Pool.sql and "c.branch_code = $3" in _Pool.sql
+
+
+def test_previous_evidence_requires_owner_and_branch():
+    # Review 1.2: tanpa pemilik dan cabang tidak ada bacaan sama sekali (bukan bacaan tanpa syarat).
+    import asyncio
+    from app.services import vanna_engine
+
+    class _Pool:
+        async def fetchrow(self, *args, **kwargs):
+            raise AssertionError("tidak boleh membaca pesan tanpa pemilik")
+
+    assert asyncio.run(vanna_engine._bukti_putaran_sebelumnya(_Pool(), 7)) is None
+    assert asyncio.run(vanna_engine._bukti_putaran_sebelumnya(_Pool(), 7, 4, None)) is None
+
+
+def test_engine_passes_owned_conversation_to_previous_evidence():
+    import inspect
+    from app.services import vanna_engine
+    src = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    assert "_bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)" in src
 
 
 # --- Frasa arah langsung ("turun 22 unit") yang dipakai model pada percakapan

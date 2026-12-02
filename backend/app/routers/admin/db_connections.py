@@ -58,7 +58,7 @@ async def get_db_connections(user: dict = Depends(require_admin_role)):
                    dc.connection_options, dc.source_revision,
                    COUNT(t.branch_code) AS used_by
             FROM db_connections dc
-            LEFT JOIN tenants t ON t.db_connection_id = dc.id
+            LEFT JOIN tenants t ON t.db_connection_id = dc.id AND t.diputus_pada IS NULL
             GROUP BY dc.id
             ORDER BY dc.name
         """)
@@ -127,6 +127,12 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
                         validate_connection_options(source.db_engine,source.connection_options)
                     except ValueError as error:
                         raise HTTPException(status_code=422,detail=str(error))
+                # Password lama hanya boleh dipertahankan untuk host/port/engine yang sama: tanpa ini, sesi admin yang
+                # dicuri bisa mengarahkan password tersimpan ke server penyerang lewat test-connection.
+                tujuan_berubah=(payload.db_host!=previous.get('db_host') or source.db_port!=previous.get('db_port')
+                                or source.db_engine!=previous.get('db_engine','postgresql'))
+                if tujuan_berubah and not payload.db_password.strip():
+                    raise HTTPException(400,detail='Host, port, atau engine berubah: isi ulang password database.')
                 encrypted=encrypt_credential(payload.db_password) if payload.db_password.strip() else previous.get('db_password')
                 changed=any(getattr(payload,k)!=previous.get(k) for k in ('db_host','db_name','db_username')) or bool(payload.db_password.strip())
                 changed=changed or any(source.model_dump().get(k)!=SourceConfig(**previous).model_dump().get(k) for k in ('db_engine','db_port','db_schemas','connection_options'))
@@ -162,7 +168,7 @@ async def set_db_connection_status(
         if not row:
             raise HTTPException(status_code=404, detail="Database tidak ditemukan")
         used_by = await pool.fetchval(
-            "SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1", conn_id)
+            "SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1 AND diputus_pada IS NULL", conn_id)
         return {
             "id": row["id"],
             "name": row["name"],
@@ -186,11 +192,23 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
     """Hapus entri registry. Ditolak jika masih ada cabang yang memakainya."""
     try:
         pool = await get_core_pool()
-        used = await pool.fetchval("SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1", conn_id)
-        if used and int(used) > 0:
+        pemakai = await pool.fetchrow(
+            "SELECT COUNT(*) FILTER (WHERE diputus_pada IS NULL) AS aktif, "
+            "COUNT(*) FILTER (WHERE diputus_pada IS NOT NULL) AS diputus "
+            "FROM tenants WHERE db_connection_id = $1", conn_id)
+        used = int((pemakai or {}).get("aktif") or 0)
+        diputus = int((pemakai or {}).get("diputus") or 0)
+        if used > 0:
             raise HTTPException(
                 status_code=400,
                 detail=f"Tidak dapat menghapus: {used} cabang masih menggunakan database ini. Putuskan dulu dari cabang tersebut."
+            )
+        if diputus > 0:
+            # Cabang diputus masih menyimpan KB dan kuota yang menunjuk entri ini (migrasi 044).
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tidak dapat menghapus: {diputus} cabang diputus masih menyimpan KB untuk database ini. "
+                       "Admin root perlu hapus permanen tenant itu dulu."
             )
         result = await pool.execute("DELETE FROM db_connections WHERE id = $1", conn_id)
         if result == "DELETE 0":
@@ -198,6 +216,9 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
         return {"message": "Database berhasil dihapus dari registry"}
     except HTTPException:
         raise
+    except asyncpg.exceptions.ForeignKeyViolationError:
+        # FK migrasi 046: tenant dibuat bersamaan dengan penghapusan ini.
+        raise HTTPException(status_code=400, detail="Tidak dapat menghapus: database ini masih dipakai cabang.")
     except Exception as e:
         logger.error(f"Error deleting db connection {conn_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")

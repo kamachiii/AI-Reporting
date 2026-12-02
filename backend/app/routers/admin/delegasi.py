@@ -61,6 +61,9 @@ async def daftar_platform_admin(user=Depends(require_platform_admin)):
     return {"items": [dict(row) for row in baris]}
 
 
+_SQL_KUNCI_TARGET = "SELECT id, username, role, is_active FROM users WHERE id = $1 FOR UPDATE"
+
+
 @router.post("/platform-admins", status_code=201)
 async def angkat_platform_admin(payload: PlatformAdminBuat,
                                 user=Depends(require_platform_admin)):
@@ -69,30 +72,32 @@ async def angkat_platform_admin(payload: PlatformAdminBuat,
             status_code=403,
             detail="Hanya akun admin utama yang boleh mengangkat admin platform.")
     pool = await get_core_pool()
-    target = await pool.fetchrow(
-        "SELECT id, username, is_active FROM users WHERE id = $1", payload.user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
-    if not target["is_active"]:
-        raise HTTPException(status_code=400, detail="Pengguna sedang nonaktif.")
-    # Dua tingkat admin tidak boleh dipegang satu akun: tingkat tertinggi selalu
-    # menang, jadi admin perusahaan yang juga admin platform kehilangan batas
-    # perusahaannya tanpa terlihat. Lepas dulu penugasan perusahaannya.
-    perusahaan = await pool.fetchval(
-        "SELECT count(*) FROM company_admin_assignments "
-        "WHERE user_id = $1 AND is_active", payload.user_id)
-    if perusahaan:
-        raise HTTPException(
-            status_code=400,
-            detail=(f"{target['username']} masih admin perusahaan aktif. "
-                    "Cabut dulu penugasan perusahaannya sebelum diangkat "
-                    "sebagai admin platform."))
-    await pool.execute(
-        "INSERT INTO platform_admins (user_id, is_active, granted_by) "
-        "VALUES ($1, TRUE, $2) "
-        "ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, "
-        "granted_by = EXCLUDED.granted_by, updated_at = now()",
-        payload.user_id, user.get("user_id"))
+    async with pool.acquire() as conn, conn.transaction():
+        # Kunci baris user: pengangkatan dua tingkat yang berjalan bersamaan untuk akun yang sama diserialkan,
+        # sehingga pemeriksaan tingkat lawan di bawah tidak bisa dilewati balapan (review 1.16).
+        target = await conn.fetchrow(_SQL_KUNCI_TARGET, payload.user_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+        if not target["is_active"]:
+            raise HTTPException(status_code=400, detail="Pengguna sedang nonaktif.")
+        # Dua tingkat admin tidak boleh dipegang satu akun: tingkat tertinggi selalu
+        # menang, jadi admin perusahaan yang juga admin platform kehilangan batas
+        # perusahaannya tanpa terlihat. Lepas dulu penugasan perusahaannya.
+        perusahaan = await conn.fetchval(
+            "SELECT count(*) FROM company_admin_assignments "
+            "WHERE user_id = $1 AND is_active", payload.user_id)
+        if perusahaan:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"{target['username']} masih admin perusahaan aktif. "
+                        "Cabut dulu penugasan perusahaannya sebelum diangkat "
+                        "sebagai admin platform."))
+        await conn.execute(
+            "INSERT INTO platform_admins (user_id, is_active, granted_by) "
+            "VALUES ($1, TRUE, $2) "
+            "ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, "
+            "granted_by = EXCLUDED.granted_by, updated_at = now()",
+            payload.user_id, user.get("user_id"))
     await _audit(pool, user, "platform-admin-bootstrap",
                  f"target_user_id={payload.user_id} username={target['username']}")
     return {"user_id": payload.user_id, "username": target["username"],
@@ -160,14 +165,25 @@ async def angkat_company_admin(payload: CompanyAdminBuat,
     from app.services.wilayah_admin import validasi_cabang_perusahaan  # noqa: PLC0415
     wilayah = await validasi_cabang_perusahaan(
         pool, payload.company_code, payload.branch_codes)
-    await pool.execute(
-        "INSERT INTO company_admin_assignments "
-        "  (user_id, company_code, is_active, granted_by_user_id, branch_codes) "
-        "VALUES ($1, $2, TRUE, $3, $4) "
-        "ON CONFLICT (user_id, company_code) DO UPDATE SET is_active = TRUE, "
-        "granted_by_user_id = EXCLUDED.granted_by_user_id, "
-        "branch_codes = EXCLUDED.branch_codes, updated_at = now()",
-        payload.user_id, payload.company_code, user.get("user_id"), wilayah)
+    async with pool.acquire() as conn, conn.transaction():
+        terkunci = await conn.fetchrow(_SQL_KUNCI_TARGET, payload.user_id)
+        if not terkunci or not terkunci["is_active"]:
+            raise HTTPException(status_code=400, detail="Pengguna sedang nonaktif.")
+        # Arah sebaliknya dari aturan satu tingkat: admin root/platform tidak boleh sekaligus admin perusahaan.
+        if terkunci["role"] == "admin" or await conn.fetchval(
+                "SELECT 1 FROM platform_admins WHERE user_id = $1 AND is_active", payload.user_id):
+            raise HTTPException(
+                status_code=400,
+                detail=(f"{target['username']} adalah admin sistem. Cabut dulu peran admin "
+                        "platformnya sebelum diangkat sebagai admin perusahaan."))
+        await conn.execute(
+            "INSERT INTO company_admin_assignments "
+            "  (user_id, company_code, is_active, granted_by_user_id, branch_codes) "
+            "VALUES ($1, $2, TRUE, $3, $4) "
+            "ON CONFLICT (user_id, company_code) DO UPDATE SET is_active = TRUE, "
+            "granted_by_user_id = EXCLUDED.granted_by_user_id, "
+            "branch_codes = EXCLUDED.branch_codes, updated_at = now()",
+            payload.user_id, payload.company_code, user.get("user_id"), wilayah)
     await _audit(pool, user, "company-admin-granted",
                  f"target_user_id={payload.user_id} username={target['username']} "
                  f"company_code={payload.company_code} "

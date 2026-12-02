@@ -206,7 +206,7 @@ _SQL_TENANT = (
     "       b.is_active AS branch_aktif, c.is_active AS company_aktif, "
     "       dc.id AS db_connection_id, dc.db_host, dc.db_port, dc.db_name, "
     "       dc.db_username, dc.db_password, dc.db_engine, dc.db_schemas, dc.connection_options, dc.source_revision, dc.is_active AS koneksi_aktif, "
-    "       (SELECT COUNT(*) FROM tenants shared WHERE shared.db_connection_id = t.db_connection_id) AS connection_tenant_count "
+    "       (SELECT COUNT(*) FROM tenants shared WHERE shared.db_connection_id = t.db_connection_id AND shared.diputus_pada IS NULL) AS connection_tenant_count "
     "FROM tenants t "
     "JOIN branches b ON b.code = t.branch_code "
     "JOIN companies c ON c.code = b.company_code "

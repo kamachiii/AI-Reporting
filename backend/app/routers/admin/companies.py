@@ -107,7 +107,7 @@ async def delete_company(code: str, user: dict = Depends(require_admin_role)):
                 if tenant_count and int(tenant_count) > 0:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Tidak dapat menghapus: {tenant_count} konfigurasi database (tenant) masih terhubung. Hapus tenant pada menu Database & Tenant terlebih dahulu."
+                        detail=f"Tidak dapat menghapus: {tenant_count} konfigurasi database (tenant) masih terhubung. Putuskan tenant, lalu admin root menghapus permanen."
                     )
                 await conn.execute("""
                     DELETE FROM user_branches WHERE branches_code IN (
@@ -221,7 +221,7 @@ async def delete_branch(code: str, user: dict = Depends(require_admin_role)):
         if tenant_exists:
             raise HTTPException(
                 status_code=400,
-                detail="Tidak dapat menghapus: cabang ini masih memiliki konfigurasi database (tenant). Hapus tenant terlebih dahulu."
+                detail="Tidak dapat menghapus: cabang masih punya tenant (termasuk yang diputus). Admin root perlu menghapus permanen tenant itu dulu."
             )
         # role_kategori.branch_code memakai ON DELETE CASCADE: tanpa penjaga ini
         # pemberian dan pencabutan kategori cabang itu terhapus tanpa jejak.

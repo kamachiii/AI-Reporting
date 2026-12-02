@@ -451,7 +451,8 @@ async def _chat_query_impl(payload: ChatQueryRequest,
 
 
 async def _with_chat_budget(operation, core_pool, payload, user, request=None):
-    state={'template_scope':payload.template_scope.model_dump(mode='json') if getattr(payload,'template_scope',None) else None};token=request_state.set(state);started=time.perf_counter()
+    state={'template_scope':payload.template_scope.model_dump(mode='json') if getattr(payload,'template_scope',None) else None,
+           'tenggat':time.monotonic()+settings.chat_request_timeout_seconds};token=request_state.set(state);started=time.perf_counter()
     usage_token=usage_context.set(UsageSession(core_pool,user,payload.branch_code))
     try:
         return attach_usage(await run_chat_operation(operation,timeout_seconds=settings.chat_request_timeout_seconds,request=request))
@@ -463,7 +464,7 @@ async def _with_chat_budget(operation, core_pool, payload, user, request=None):
             sql_executed=state.get('sql_executed')),'cancelled':True,'cleanup_completed':not isinstance(error,ChatCleanupError)}
         from app.services.chat_pipeline import tulis_audit
         audit_id=await tulis_audit(core_pool,user_id=user['user_id'],branch_code=payload.branch_code,
-            prompt_text=payload.question,generated_sql=None,status='error',
+            prompt_text=payload.question,generated_sql=state.get('sql_terakhir'),status='error',
             error_message='chat_request_timeout' if isinstance(error,ChatRequestTimeout) else 'chat_request_cancelled',
             execution_time_ms=round((time.perf_counter()-started)*1000),
             ai_json_filter={'mode':'chat_request_budget','category':'request_timeout' if isinstance(error,ChatRequestTimeout) else 'request_cancelled',

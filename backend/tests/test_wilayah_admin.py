@@ -179,3 +179,44 @@ def test_akun_tanpa_cabang_tidak_boleh_diubah_admin_cabang():
 
 def test_admin_perusahaan_boleh_mengubah_akun_lintas_cabang():
     assert _target(PoolTarget(["LCL_01", "LCL_CH_02"]), None)["username"] == "user_lcl"
+
+
+# --- akun lintas perusahaan (review 1.1) ---------------------------------------
+# Password, email, dan status aktif berlaku untuk seluruh akun. Admin perusahaan A yang bisa mengubahnya pada akun
+# yang juga bertugas di perusahaan B (atau admin platform/root) bisa mengambil alih akun itu.
+
+class PoolLingkup:
+    def __init__(self, **bendera):
+        self.baris = {"admin_root": False, "admin_platform": False, "peran_luar": False, "admin_luar": False,
+                      **bendera}
+        self.args = None
+
+    async def fetchrow(self, query, *args):
+        self.args = args
+        return self.baris
+
+
+def _lingkup(pool):
+    import asyncio  # noqa: PLC0415
+    from app.routers.admin.perusahaan import _pastikan_akun_hanya_di_perusahaan  # noqa: PLC0415
+    return asyncio.run(_pastikan_akun_hanya_di_perusahaan(pool, "LCL", 55))
+
+
+def test_akun_hanya_di_perusahaan_boleh_diubah():
+    pool = PoolLingkup()
+    assert _lingkup(pool) is None
+    assert pool.args == (55, "LCL")
+
+
+@pytest.mark.parametrize("bendera", ["admin_root", "admin_platform", "peran_luar", "admin_luar"])
+def test_akun_lintas_perusahaan_atau_admin_platform_ditolak(bendera):
+    with pytest.raises(HTTPException) as galat:
+        _lingkup(PoolLingkup(**{bendera: True}))
+    assert galat.value.status_code == 403
+
+
+def test_endpoint_password_dan_status_memanggil_pemeriksaan_lingkup():
+    import inspect  # noqa: PLC0415
+    from app.routers.admin import perusahaan  # noqa: PLC0415
+    assert "_pastikan_akun_hanya_di_perusahaan" in inspect.getsource(perusahaan.ubah_pengguna)
+    assert "_pastikan_akun_hanya_di_perusahaan" in inspect.getsource(perusahaan.status_pengguna)

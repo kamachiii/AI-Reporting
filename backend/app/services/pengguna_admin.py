@@ -100,13 +100,17 @@ async def hitung_admin_aktif(pool) -> int:
         "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = TRUE"))
 
 
-async def pastikan_bukan_admin_terakhir(pool, user_id: int, aksi: str) -> None:
-    """Cegah sistem kehilangan admin aktif terakhirnya."""
-    target = await pool.fetchrow(
-        "SELECT role, is_active FROM users WHERE id = $1", user_id)
-    if not target or target["role"] != "admin" or not target["is_active"]:
+async def pastikan_bukan_admin_terakhir(conn, user_id: int, aksi: str) -> None:
+    """Cegah sistem kehilangan admin aktif terakhirnya.
+
+    Wajib dipanggil di dalam transaksi yang sama dengan perubahan (conn, bukan pool). Baris admin aktif dikunci
+    FOR UPDATE sehingga dua admin yang saling menurunkan/menghapus bersamaan tidak sama-sama melihat "2 admin".
+    """
+    admin_aktif = [r["id"] for r in await conn.fetch(
+        "SELECT id FROM users WHERE role = 'admin' AND is_active = TRUE ORDER BY id FOR UPDATE")]
+    if user_id not in admin_aktif:
         return
-    if await hitung_admin_aktif(pool) <= 1:
+    if len(admin_aktif) <= 1:
         raise HTTPException(
             status_code=400,
             detail=f"Tidak dapat {aksi}: ini satu-satunya admin aktif.")
@@ -150,6 +154,8 @@ async def perbarui_pengguna(conn, user_id: int, *, email=None, role=None,
         n += 1
         set_.append(f"password_hash = ${n}")
         args.append(hash_password(password))
+        # Token lama (mungkin dicuri) mati saat password diganti (migrasi 047).
+        set_.append("token_version = token_version + 1")
     if not set_:
         return
     n += 1
@@ -162,7 +168,8 @@ async def perbarui_pengguna(conn, user_id: int, *, email=None, role=None,
 async def set_status_pengguna(conn_or_pool, user_id: int,
                               is_active: bool) -> None:
     await conn_or_pool.execute(
-        "UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP "
+        "UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP, "
+        "token_version = token_version + CASE WHEN $1 THEN 0 ELSE 1 END "
         "WHERE id = $2", is_active, user_id)
 
 

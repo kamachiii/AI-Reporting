@@ -118,7 +118,9 @@ async def quota_usage(pool, settings, now=None):
           COUNT(*) FILTER (WHERE (currency IS DISTINCT FROM 'USD' OR estimated_cost IS NULL) AND created_at >= $2 AND created_at < $3) AS cycle_unknown_cost_calls,
           COALESCE(SUM(estimated_cost) FILTER (WHERE currency='USD' AND estimated_cost IS NOT NULL AND created_at >= $4 AND created_at < $5),0)::numeric(30,8) AS monthly_cost_usd,
           COUNT(*) FILTER (WHERE (currency IS DISTINCT FROM 'USD' OR estimated_cost IS NULL) AND created_at >= $4 AND created_at < $5) AS monthly_unknown_cost_calls
-        FROM ai_usage_calls WHERE branch_code=$1
+        FROM ai_usage_calls
+        WHERE branch_code=$1 AND created_at >= LEAST($2::timestamptz,$4::timestamptz)
+          AND created_at < GREATEST($3::timestamptz,$5::timestamptz)
     ''', settings['branch_code'], cycle_start, cycle_end, month_start, month_end)
     values = dict(row or {})
     tokens = int(values.get('cycle_reported_tokens') or 0) + int(values.get('cycle_estimated_tokens') or 0)

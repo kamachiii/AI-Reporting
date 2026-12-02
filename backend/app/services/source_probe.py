@@ -5,6 +5,30 @@ from app.services.database_adapters import AdapterConnection, set_query_timeout
 from app.services.database_source import SourceConfig, validate_snapshot
 from app.services.tenant_pool import get_tenant_pool_manager
 
+# Review 1.19: verifier SQL menjaga baca-saja, tapi akun superuser atau berizin tulis tetap memperbesar dampak
+# bila ada celah. Probe PostgreSQL melaporkannya seperti jalur SQL Server (akun SELECT-only disarankan).
+_SQL_HAK_AKUN_PG = """
+SELECT r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls,
+       EXISTS (
+         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('r', 'p') AND n.nspname = ANY($1::text[])
+           AND (has_table_privilege(c.oid, 'INSERT') OR has_table_privilege(c.oid, 'UPDATE')
+                OR has_table_privilege(c.oid, 'DELETE') OR has_table_privilege(c.oid, 'TRUNCATE'))
+       ) AS bisa_tulis
+FROM pg_roles r WHERE r.rolname = current_user
+"""
+
+
+def alasan_hak_berlebih(baris) -> list[str]:
+    if not baris:
+        return []
+    alasan = [nama for kolom, nama in (('rolsuper', 'superuser'), ('rolcreaterole', 'createrole'),
+                                       ('rolcreatedb', 'createdb'), ('rolbypassrls', 'bypassrls'))
+              if baris[kolom]]
+    if baris['bisa_tulis']:
+        alasan.append('izin tulis tabel')
+    return alasan
+
 
 async def probe_source(row,*,schema_loaded=False):
     result={'status':'disconnected','message':'Koneksi belum berhasil','engine':row.get('db_engine','postgresql'),
@@ -19,10 +43,17 @@ async def probe_source(row,*,schema_loaded=False):
                 result['permissions_ready']=True
                 version=await conn.fetchval("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128))" if config.db_engine=='sqlserver' else 'SELECT version()')
                 result['server_version']=str(version)
+                if config.db_engine=='postgresql' and not isinstance(conn,AdapterConnection):
+                    alasan=alasan_hak_berlebih(await conn.fetchrow(_SQL_HAK_AKUN_PG,config.db_schemas or ['public']))
+                    if alasan:
+                        result.update(permissions_ready=False,account_requirement='select_only',permission_reason=alasan)
                 if isinstance(conn,AdapterConnection):await conn.explain_checked('SELECT 1 AS source_probe')
                 else:await conn.fetch('EXPLAIN (FORMAT JSON) SELECT 1 AS source_probe')
                 result['preflight_ready']=True
-            result['vanna_ready']=bool(schema_loaded)
+            result['vanna_ready']=bool(schema_loaded) and result['permissions_ready']
+            if result.get('account_requirement')=='select_only':
+                result['message']=('Koneksi berhasil; akun PostgreSQL memiliki hak berlebih ('+', '.join(result['permission_reason'])
+                                   +'). Gunakan akun SELECT-only untuk Vanna.')
     except Exception as error:
         # Driver bodies can contain connection strings. Return identity only.
         result['message']='Koneksi gagal' if result['status']=='disconnected' else 'Koneksi berhasil; persyaratan baca-saja/preflight belum terpenuhi'

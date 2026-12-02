@@ -18,6 +18,25 @@ class ChatCleanupError(RuntimeError):
     """Cancellation could not prove successful resource cleanup."""
 
 
+
+MARGIN_PEMBERSIHAN_DETIK = 5.0
+
+
+def sisa_waktu(bawaan: float, margin: float = MARGIN_PEMBERSIHAN_DETIK) -> float:
+    """Sisa anggaran permintaan untuk timeout di dalam (agent), dikurangi margin pembersihan.
+
+    Anggaran keseluruhan dimulai di router; muat skema/KB/riwayat dan antre semaphore sudah memakai sebagian.
+    Timeout dalam yang memakai anggaran PENUH tidak pernah sempat menyala sebelum pembatalan luar, sehingga
+    jalur timeout terstruktur (hasil parsial, SQL terakhir) tidak pernah terjadi. Tanpa tenggat terdaftar
+    (pemanggil non-router, mis. eval), `bawaan` dipakai.
+    """
+    import time
+    state = request_state.get()
+    tenggat = (state or {}).get('tenggat')
+    if not tenggat:
+        return bawaan
+    return max(1.0, min(bawaan, tenggat - time.monotonic() - margin))
+
 class ChatClientDisconnected(HTTPException):
     def __init__(self):
         super().__init__(499,'Permintaan dibatalkan karena koneksi klien terputus.')

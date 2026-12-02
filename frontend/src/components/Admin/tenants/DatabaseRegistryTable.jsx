@@ -161,7 +161,7 @@ export default function DatabaseRegistryTable({
                       ) : st.status === 'connected' ? (
                         <div className="space-y-1">
                           <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium"><CheckCircle size={13} /> Terhubung</span>
-                          <p className="text-xs text-muted">{st.vanna_ready ? 'Skema dan preflight siap' : st.permissions_ready === undefined ? 'Kesiapan belum tercatat' : !st.permissions_ready ? 'Izin baca perlu diperiksa' : !st.preflight_ready ? 'Preflight belum siap' : !st.schema_loaded ? 'Skema belum dimuat atau perlu diperbarui' : 'Kesiapan belum tercatat'}</p>
+                          <p className="text-xs text-muted">{st.vanna_ready ? 'Skema dan preflight siap' : st.permissions_ready === undefined ? 'Kesiapan belum tercatat' : st.account_requirement === 'select_only' ? 'Akun punya hak berlebih, pakai akun SELECT-only' : !st.permissions_ready ? 'Izin baca perlu diperiksa' : !st.preflight_ready ? 'Preflight belum siap' : !st.schema_loaded ? 'Skema belum dimuat atau perlu diperbarui' : 'Kesiapan belum tercatat'}</p>
                           {Array.isArray(st.readiness_issues) && st.readiness_issues.length > 0 && (
                             <ul className="max-w-xs list-disc space-y-0.5 pl-4 text-xs text-error" aria-label={`Rincian kesiapan ${c.name}`}>
                               {st.readiness_issues.map(issue => <li key={issue}>{issue}</li>)}

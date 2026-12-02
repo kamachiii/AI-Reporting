@@ -7,25 +7,24 @@ from decimal import Decimal
 from app.services.fanout_engine import _ekstrak_dua_periode, _format_rupiah_singkat, _is_column_qty, _is_column_money, _rank_money_column, _rank_qty_column
 
 
-async def _bukti_putaran_sebelumnya(core_pool, conversation_id):
+async def _bukti_putaran_sebelumnya(core_pool, conversation_id, user_id=None, branch_code=None):
     """Tab hasil putaran terakhir untuk VALIDASI server (bukan untuk prompt).
 
     SQL boleh sudah tersensor untuk non-admin; tahun pembanding diambil dari
     scope pertanyaan dan angkanya dari baris yang tersimpan.
     """
-    if not conversation_id:
+    # Pemilik wajib cocok di query: tanpa ini ID percakapan orang lain memuat baris hasilnya ke ringkasan.
+    if not conversation_id or user_id is None or not branch_code:
         return None
-    try:
-        row = await core_pool.fetchrow(
-            "SELECT content FROM messages WHERE conversation_id = $1 AND role = 'assistant' "
-            "ORDER BY id DESC LIMIT 1", conversation_id)
-    except Exception:
-        return None
+    row = await core_pool.fetchrow(
+        "SELECT m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.conversation_id = $1 AND c.user_id = $2 AND c.branch_code = $3 AND m.role = 'assistant' "
+        "ORDER BY m.id DESC LIMIT 1", conversation_id, user_id, branch_code)
     if not row:
         return None
     try:
         data = json.loads(row["content"] or "{}")
-    except Exception:
+    except (ValueError, TypeError):
         return None
     if not isinstance(data, dict) or data.get("source") == "memory":
         return None

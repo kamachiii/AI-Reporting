@@ -56,8 +56,11 @@ export const api = {
   previewTemplate: async (id,payload) => (await apiClient.post(`/chat/templates/${id}/preview`,payload)).data,
   listTemplateRuns: async (branchCode) => (await apiClient.get('/chat/template-runs',{params:{branch_code:branchCode}})).data,
   getTemplateRun: async (id) => (await apiClient.get(`/chat/template-runs/${id}`)).data,
-  executeTemplateItem: async (id,index) => withChatBudget(loadChatBudget,
-    async ({timeoutMs,signal}) => (await apiClient.post(`/chat/template-runs/${id}/items/${index}`,null,{timeout:timeoutMs,signal})).data),
+  // withChatBudget memanggil run(signal, timeoutMs): dulu argumen pertama didestrukturisasi sebagai objek
+  // sehingga axios tidak menerima timeout maupun signal, dan permintaan tidak bisa dibatalkan.
+  executeTemplateItem: async (id,index,signal) => withChatBudget(loadChatBudget,
+    async (requestSignal,timeoutMs) => (await apiClient.post(`/chat/template-runs/${id}/items/${index}`,null,{timeout:timeoutMs,signal:requestSignal})).data,
+    {signal}),
   // ==========================================
   // 1. AUTH
   // ==========================================

@@ -165,14 +165,15 @@ async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None
     versi = lama["versi"] + 1 if definisi_berubah else lama["versi"]
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute(
+            hasil_update = await conn.execute(
                 "UPDATE dataset SET nama = $2, deskripsi = $3, sumber_sql_from = $4, "
                 " filter_wajib = $5::jsonb, kolom_tanggal = $6, grain = $7, dimensi = $8::jsonb, "
                 " versi = $9, aktif = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP "
-                "WHERE id = $1",
+                "WHERE id = $1 AND versi = $12",
                 dataset_id, d["nama"], d["deskripsi"], d["sumber_sql_from"],
                 json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
-                json.dumps(d["dimensi"], ensure_ascii=False), versi, aktif, user_id)
+                json.dumps(d["dimensi"], ensure_ascii=False), versi, aktif, user_id, lama["versi"])
+            _pastikan_tidak_bentrok(hasil_update)
             turun = 0
             if definisi_berubah:
                 await _simpan_versi(conn, "dataset", dataset_id, versi, _definisi_dataset(d), user_id)
@@ -183,6 +184,12 @@ async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None
     hasil = await detail_dataset(pool, dataset_id)
     hasil["metrik_kembali_draf"] = turun
     return hasil
+
+
+def _pastikan_tidak_bentrok(status_update: str) -> None:
+    """UPDATE bersyarat versi lama: 0 baris berarti definisi sudah diubah admin lain sejak dibaca."""
+    if str(status_update).split()[-1] == "0":
+        raise KatalogBentrok("Definisi sudah diubah admin lain. Muat ulang lalu ulangi perubahan.")
 
 
 def _setara(a, b) -> bool:
@@ -255,16 +262,17 @@ async def ubah_metrik(pool, metrik_id: int, payload: dict, user_id: int | None) 
     aktif = lama["aktif"] if payload.get("aktif") is None else bool(payload["aktif"])
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute(
+            hasil_update = await conn.execute(
                 "UPDATE metrik SET nama = $2, sinonim = $3::jsonb, deskripsi = $4, ekspresi = $5, "
                 " aditif = $6, satuan = $7, versi = $8, aktif = $9, updated_by = $10, "
                 " updated_at = CURRENT_TIMESTAMP, "
                 " status = CASE WHEN $11 THEN 'draf' ELSE status END, "
                 " disahkan_oleh = CASE WHEN $11 THEN NULL ELSE disahkan_oleh END, "
                 " disahkan_pada = CASE WHEN $11 THEN NULL ELSE disahkan_pada END "
-                "WHERE id = $1",
+                "WHERE id = $1 AND versi = $12",
                 metrik_id, m["nama"], json.dumps(m["sinonim"], ensure_ascii=False), m["deskripsi"],
-                m["ekspresi"], m["aditif"], m["satuan"], versi, aktif, user_id, definisi_berubah)
+                m["ekspresi"], m["aditif"], m["satuan"], versi, aktif, user_id, definisi_berubah, lama["versi"])
+            _pastikan_tidak_bentrok(hasil_update)
             if berubah_apa_pun:
                 await _simpan_versi(conn, "metrik", metrik_id, versi, _definisi_metrik(m), user_id)
     hasil = await detail_metrik(pool, metrik_id)
@@ -273,14 +281,29 @@ async def ubah_metrik(pool, metrik_id: int, payload: dict, user_id: int | None) 
 
 
 async def sahkan_metrik(pool, metrik_id: int, user_id: int | None) -> dict:
-    m = await detail_metrik(pool, metrik_id)
-    if m["galat"]:
-        raise kd.DefinisiTidakValid(f"Metrik tidak dapat disahkan: {m['galat']}")
-    if not m["aktif"]:
-        raise KatalogBentrok("Metrik nonaktif tidak dapat disahkan.")
-    await pool.execute(
-        "UPDATE metrik SET status = 'disahkan', disahkan_oleh = $2, disahkan_pada = CURRENT_TIMESTAMP, "
-        " updated_by = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", metrik_id, user_id)
+    """Sahkan definisi metrik yang sedang berlaku.
+
+    Baris metrik (FOR UPDATE) dan datasetnya (FOR SHARE) dikunci selama validasi, sehingga suntingan yang
+    berjalan bersamaan menunggu dan status disahkan tidak menempel pada definisi yang belum diperiksa.
+    """
+    await _ambil_metrik(pool, metrik_id)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            terkunci = await conn.fetchrow(
+                "SELECT m.versi, d.versi AS versi_dataset FROM metrik m "
+                "JOIN dataset d ON d.id = m.dataset_id WHERE m.id = $1 FOR UPDATE OF m FOR SHARE OF d",
+                metrik_id)
+            if terkunci is None:
+                raise KatalogTidakAda("Metrik tidak ditemukan.")
+            m = await detail_metrik(conn, metrik_id)
+            if m["galat"]:
+                raise kd.DefinisiTidakValid(f"Metrik tidak dapat disahkan: {m['galat']}")
+            if not m["aktif"]:
+                raise KatalogBentrok("Metrik nonaktif tidak dapat disahkan.")
+            await conn.execute(
+                "UPDATE metrik SET status = 'disahkan', disahkan_oleh = $2, disahkan_pada = CURRENT_TIMESTAMP, "
+                " updated_by = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND versi = $3",
+                metrik_id, user_id, terkunci["versi"])
     return await detail_metrik(pool, metrik_id)
 
 

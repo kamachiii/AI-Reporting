@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import time
 import uuid
 from copy import deepcopy
@@ -55,7 +54,10 @@ KECUALI_JENIS = set(kb_context.JENIS_FEWSHOT) if TANPA_FEWSHOT else None
 DIR_HASIL = BACKEND / "poc_vanna" / "_artefak"
 
 # Gerbang #6 - parameter produksi (lihat query_verifier + executor F2.4)
-STATEMENT_TIMEOUT_MS = int(os.getenv("POC_STATEMENT_TIMEOUT_MS", "10000"))
+# Satu sumber dengan executor platform (`STATEMENT_TIMEOUT` di settings), bukan variabel POC terpisah.
+from app.core.config import settings as _settings  # noqa: E402
+from app.services.database_adapters import timeout_ms as _timeout_ms  # noqa: E402
+STATEMENT_TIMEOUT_MS = _timeout_ms(_settings.statement_timeout)
 OPSI_GATE6 = (
     f"-c statement_timeout={STATEMENT_TIMEOUT_MS} "
     "-c default_transaction_read_only=on"
@@ -76,6 +78,27 @@ RE_VIEW = re.compile(r"^(cari_|api_|vw_|view_)", re.I)
 # ---------------------------------------------------------------------------
 def query_meta(sql: str) -> bool:
     return bool(RE_META.search(sql or ""))
+
+
+def konfigurasi_llm(ai_config: dict | None) -> dict:
+    """Provider/model/base_url untuk agent.
+
+    Platform selalu mengirim `ai_config` hasil resolusi konfigurasi web (user > tenant > global): nilainya dipakai
+    apa adanya, tanpa cadangan dari variabel lingkungan atau default tertanam. Konfigurasi tanpa kunci atau model
+    adalah galat konfigurasi yang dilaporkan, bukan alasan diam-diam memakai kunci lain (dan bukan `sys.exit`,
+    yang di dalam request web mematikan worker). Cadangan `POC_LLM_*` hanya untuk harness POC (`ai_config=None`).
+    """
+    from app.services.query_planner import AIConfigError
+    if ai_config is not None:
+        if not ai_config.get("api_key") or not ai_config.get("model"):
+            raise AIConfigError("Konfigurasi AI untuk cabang ini belum lengkap (API key atau model kosong).")
+        return {"api_type": ai_config.get("api_type") or "openai", "model": ai_config["model"],
+                "api_key": ai_config["api_key"], "base_url": ai_config.get("base_url") or None}
+    api_key, model = os.getenv("POC_LLM_API_KEY", ""), os.getenv("POC_LLM_MODEL", "")
+    if not api_key or not model:
+        raise AIConfigError("Harness POC: set POC_LLM_API_KEY dan POC_LLM_MODEL (lihat poc_vanna/_jalankan_poc.ps1).")
+    return {"api_type": "openai", "model": model, "api_key": api_key,
+            "base_url": os.getenv("POC_LLM_BASE_URL") or None}
 
 
 async def panggil_llm_vanna_async_transport(service,request):
@@ -813,6 +836,7 @@ def bangun_agent(
     runtime_kb: list[dict] | None = None,
     conversation_store=None,
     role_scope_schema: dict | None = None,
+    katalog_runtime: dict | None = None,
 ):
     """Agent Vanna 2.0 + KB custom + verifier #1-#5 di transform_args + #6 di runner."""
     from vanna.core.agent.agent import Agent
@@ -837,6 +861,8 @@ def bangun_agent(
     )
     from app.services.vanna_context import definisi_untuk_klarifikasi
     conversation_records = conversation_records if conversation_records is not None else []
+    from app.services.katalog_runtime import perluas_rujukan, teks_prompt as teks_prompt_katalog
+    teks_katalog = teks_prompt_katalog(katalog_runtime or {})
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
     # the model's guessed cohort while an identical new chat asks the user.
@@ -992,7 +1018,7 @@ def bangun_agent(
             try:
                 from app.services.ai_usage import cap_output_tokens, usage_context
                 request = cap_output_tokens(request)
-                request=request.model_copy(update={'system_prompt':(request.system_prompt or '')+dialect_instruction(),'metadata':{
+                request=request.model_copy(update={'system_prompt':(request.system_prompt or '')+teks_katalog+dialect_instruction(),'metadata':{
                     **request.metadata,
                     'verified_result_available':hasil_final_tersedia(rekam,eksekusi),
                 }})
@@ -1127,6 +1153,16 @@ def bangun_agent(
             if not isinstance(sql, str) or not sql.strip():
                 return args
             await lapor_progres('Memeriksa keamanan dan ketepatan query...')
+            # Rujukan dataset katalog diganti subquery dataset (dengan filter wajib) sebelum verifier,
+            # sehingga yang diperiksa, dijalankan, dan diaudit adalah SQL fisik yang sebenarnya.
+            sql_model, katalog_dipakai = sql, []
+            if katalog_runtime:
+                sql, katalog_dipakai = perluas_rujukan(sql, katalog_runtime, current_dialect())
+                if katalog_dipakai:
+                    try:
+                        args.sql = sql
+                    except Exception:
+                        sql, katalog_dipakai = sql_model, []
 
             catatan = {
                 'attempt_id':'a_'+uuid.uuid4().hex,
@@ -1135,6 +1171,9 @@ def bangun_agent(
                 "meta": query_meta(sql),
                 'result_role':'supporting' if tool.name=='diagnose_previous_result' else getattr(args,'result_role',None),
             }
+            if katalog_dipakai:
+                catatan['sql_model'] = sql_model
+                catatan['katalog_dipakai'] = katalog_dipakai
             for executed in eksekusi:executed.pop('selected_for_answer',None)
             rekam.append(catatan)
             interpretation=getattr(args,'request_interpretation',None)
@@ -1326,21 +1365,7 @@ def bangun_agent(
             username = str(identity.get("username") or user_id)
             return User(id=user_id, username=username, group_memberships=["user"])
 
-    config_ai = ai_config or {}
-    api_key = config_ai.get("api_key") or os.getenv("POC_LLM_API_KEY", "")
-    if not api_key:
-        sys.exit(
-            "[FATAL] POC_LLM_API_KEY belum diset. Jalankan lewat "
-            "backend\\poc_vanna\\_jalankan_poc.ps1 (kredensial didekripsi dari "
-            "ai_configs). Jangan tulis key ke file."
-        )
-
-    llm = buat_layanan_llm_vanna(
-        api_type=config_ai.get("api_type") or "openai",
-        model=config_ai.get("model") or os.getenv("POC_LLM_MODEL", "glm-5.3-flash-promo"),
-        api_key=api_key,
-        base_url=config_ai.get("base_url") or os.getenv("POC_LLM_BASE_URL", "https://router.bynara.id/v1"),
-    )
+    llm = buat_layanan_llm_vanna(**konfigurasi_llm(ai_config))
     llm_terukur = LlmTerukur(llm)
 
     DIR_HASIL.mkdir(parents=True, exist_ok=True)
@@ -1403,7 +1428,7 @@ def bangun_agent(
                             await set_query_timeout(conn, STATEMENT_TIMEOUT_MS)
                             from app.services.chat_deadline import request_state
                             state=request_state.get()
-                            if state is not None:state['sql_executed']=True
+                            if state is not None:state['sql_executed']=True;state['sql_terakhir']=sql
                             sql_started=True
                             with source_stage('sql_data_ms'):
                                 records = await conn.fetch(sql)
@@ -1639,8 +1664,8 @@ ATURAN MENULIS RINGKASAN BERBASIS BUKTI:
             # permintaan menyentuh beberapa domain sekaligus.
             max_tool_iterations=int(os.getenv(
                 "POC_MAX_ITER", "8" if len((request_spec or {}).get('domains') or {}) > 1 else "6")),
-            temperature=float(config_ai.get("temperature") if config_ai.get("temperature") is not None
-                              else temperatur_demo()),
+            temperature=float((ai_config or {}).get("temperature")
+                              if (ai_config or {}).get("temperature") is not None else temperatur_demo()),
         ),
     )
     return agent
@@ -1673,6 +1698,7 @@ async def jalankan_satu(
     timeout_seconds: float | None = None,
     answer_checks_enabled: bool = True,
     conversation_store=None, sdk_conversation_id: str | None = None,
+    katalog_runtime: dict | None = None,
 ) -> dict:
     """Satu pertanyaan = satu Agent baru (paritas proses-per-pertanyaan)."""
     if tenant_pool is not None and not PAKAI_VERIFIER:
@@ -1719,7 +1745,7 @@ async def jalankan_satu(
                           conversation_records=conversation_records, catatan_anomali=catatan_anomali,
                           previous_result=previous_result, current_question=current_question,
                           runtime_kb=runtime_kb,conversation_store=conversation_store,
-                          role_scope_schema=role_scope_schema)
+                          role_scope_schema=role_scope_schema, katalog_runtime=katalog_runtime)
 
     teks: list[str] = []
     status = "OK"

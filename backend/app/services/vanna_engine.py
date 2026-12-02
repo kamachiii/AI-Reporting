@@ -5,11 +5,13 @@ memeriksa bentuk hasil; menyusun ringkasan yang hanya memakai angka dari hasil; 
 percakapan, konteks native dan audit. Helper tertutup ada di `vanna_audit`,
 `vanna_perbandingan`, `vanna_fanout_domain`, `vanna_prompt` (diekspor ulang di sini).
 """
+from app.services.chat_deadline import sisa_waktu
 from app.services.database_source import (
     source_for_chat,
     current_tenant_row,
     validate_snapshot,
     current_source,
+    current_dialect,
     source_fingerprint,
     tenant_dialect,
     source_metadata,
@@ -391,76 +393,75 @@ async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | No
     """
     if not conversation_id:
         return []
-    try:
-        rows = await core_pool.fetch(
-            "SELECT role, content FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2",
-            conversation_id, limit
-        )
-        if not rows:
-            return []
-        msgs = []
-        for r in reversed(rows):
-            role = r["role"]
-            raw_content = r["content"] or ""
-            if role == "user":
-                msgs.append({"role": "user", "text": raw_content.strip()})
-            elif role == "assistant":
-                text_to_show = raw_content
-                sql_prev = ""
-                kolom_prev: list[str] = []
-                query_context = ""
-                result_context = None
-                pending_clarification = None
-                conversation_kind = None
-                data = {}
-                try:
-                    data = json.loads(raw_content)
-                    if data.get("source") == "memory":
-                        msgs.append({"role": "assistant", "text":
-                            "Jawaban historis dari SQL Memory tidak digunakan sebagai bukti. "
-                            "Permintaan data membutuhkan query AI baru."})
-                        continue
-                    result_context = previous_result_context(data)
-                    query_context = str(data.get("query_context") or (data.get('request_context') or {}).get('resolved_question') or "")
-                    pending_clarification = data.get("pending_clarification")
-                    conversation_kind = data.get("conversation_kind")
-                    q = data.get("question", "")
-                    ringkasan = data.get("ringkasan", "")
-                    tabs = data.get("tabs", [])
-                    tab_info = ""
-                    if tabs:
-                        tab_titles = [t.get("title", "") for t in tabs if t.get("title")]
-                        tab_info = f" [Tabs: {', '.join(tab_titles)}]"
-                    if ringkasan:
-                        text_to_show = f"{ringkasan}{tab_info}"
-                    elif q:
-                        text_to_show = f"Menjawab '{q}'{tab_info}"
-                    sql_prev = str(data.get("sql") or "").strip()
-                    if isinstance(data.get("columns"), (list, tuple)):
-                        kolom_prev = [
-                            str(k).strip() for k in data["columns"] if str(k or "").strip()
-                        ]
-                except Exception:
-                    pass
-                entri = {"role": "assistant", "text": text_to_show[:800].strip()}
-                if pending_clarification:
-                    entri["pending_clarification"] = pending_clarification
-                if conversation_kind:
-                    entri["conversation_kind"] = conversation_kind
-                if result_context:
-                    entri["result_context"] = result_context
-                if query_context:
-                    entri["query_context"] = query_context
-                if isinstance(data.get('request_context'),dict):
-                    entri['request_context']=data['request_context']
-                if sql_prev:
-                    entri["sql"] = sql_prev[:_SQL_PREV_MEMORY_MAX_CHAR]
-                    entri["columns"] = kolom_prev[:_KOLOM_PREV_MAX]
-                msgs.append(entri)
-        return msgs
-    except Exception as e:
-        logger.debug("Gagal ambil riwayat percakapan terakhir: %s", e)
+    # Galat database TIDAK ditelan: riwayat yang gagal dimuat harus menjadi kegagalan teknis, bukan "tanpa konteks"
+    # (pertanyaan lanjutan akan diam-diam kehilangan cakupan warisan). Yang ditoleransi hanya isi pesan lama yang
+    # tidak bisa dibaca sebagai JSON.
+    rows = await core_pool.fetch(
+        "SELECT role, content FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2",
+        conversation_id, limit
+    )
+    if not rows:
         return []
+    msgs = []
+    for r in reversed(rows):
+        role = r["role"]
+        raw_content = r["content"] or ""
+        if role == "user":
+            msgs.append({"role": "user", "text": raw_content.strip()})
+        elif role == "assistant":
+            text_to_show = raw_content
+            sql_prev = ""
+            kolom_prev: list[str] = []
+            query_context = ""
+            result_context = None
+            pending_clarification = None
+            conversation_kind = None
+            data = {}
+            try:
+                data = json.loads(raw_content)
+                if data.get("source") == "memory":
+                    msgs.append({"role": "assistant", "text":
+                        "Jawaban historis dari SQL Memory tidak digunakan sebagai bukti. "
+                        "Permintaan data membutuhkan query AI baru."})
+                    continue
+                result_context = previous_result_context(data)
+                query_context = str(data.get("query_context") or (data.get('request_context') or {}).get('resolved_question') or "")
+                pending_clarification = data.get("pending_clarification")
+                conversation_kind = data.get("conversation_kind")
+                q = data.get("question", "")
+                ringkasan = data.get("ringkasan", "")
+                tabs = data.get("tabs", [])
+                tab_info = ""
+                if tabs:
+                    tab_titles = [t.get("title", "") for t in tabs if t.get("title")]
+                    tab_info = f" [Tabs: {', '.join(tab_titles)}]"
+                if ringkasan:
+                    text_to_show = f"{ringkasan}{tab_info}"
+                elif q:
+                    text_to_show = f"Menjawab '{q}'{tab_info}"
+                sql_prev = str(data.get("sql") or "").strip()
+                if isinstance(data.get("columns"), (list, tuple)):
+                    kolom_prev = [
+                        str(k).strip() for k in data["columns"] if str(k or "").strip()
+                    ]
+            except (ValueError, TypeError, AttributeError):
+                data = data if isinstance(data, dict) else {}  # pesan lama/teks biasa
+            entri = {"role": "assistant", "text": text_to_show[:800].strip()}
+            if pending_clarification:
+                entri["pending_clarification"] = pending_clarification
+            if conversation_kind:
+                entri["conversation_kind"] = conversation_kind
+            if result_context:
+                entri["result_context"] = result_context
+            if query_context:
+                entri["query_context"] = query_context
+            if isinstance(data.get('request_context'),dict):
+                entri['request_context']=data['request_context']
+            if sql_prev:
+                entri["sql"] = sql_prev[:_SQL_PREV_MEMORY_MAX_CHAR]
+                entri["columns"] = kolom_prev[:_KOLOM_PREV_MAX]
+            msgs.append(entri)
+    return msgs
 
 
 async def jalankan_mode_vanna(core_pool, tenant_pool_manager, user: dict,
@@ -1067,7 +1068,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         prior_result = latest_result_context(history)
         prior_evidence = prior_result
         if not (prior_evidence or {}).get('tabs'):
-            prior_evidence = await _bukti_putaran_sebelumnya(core_pool, conversation_id)
+            prior_evidence = await _bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)
         intent_question = _intent_vanna_dengan_riwayat(question, history)
         request_spec = request_context(question, intent_question)
         from app.services.chat_deadline import request_state
@@ -1111,6 +1112,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             kolom_efektif={t: {c.get('name') for c in (info.get('columns') or [])
                                if c.get('name')}
                            for t, info in _skema_efektif.items()})
+        # Katalog data resmi (fase 4): hanya bila diaktifkan, dan selalu dibatasi skema efektif role.
+        katalog_runtime = {}
+        if settings.katalog_runtime_enabled:
+            from app.services.katalog_runtime import muat_katalog_runtime
+            katalog_runtime = await muat_katalog_runtime(
+                core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect())
         from app.services.chat_deadline import track_request_context
         track_request_context(request_spec)
         rencana_fanout = _fanout_analitik_3s(intent_question)
@@ -1205,7 +1212,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             cfg_pool, domain["prompt"], idx, schema,
                             tenant_pool=pool_tenant, ai_config=ai_config,
                             principal=principal, kb_forbidden=kb_forbidden,
-                            kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds,
+                            kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds),
                             answer_checks_enabled=settings.vanna_answer_checks_enabled,
                             sql_contract=domain.get("_sql_contract"),
                             intent_question=(domain.get("_shape_question")
@@ -1214,6 +1221,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             runtime_kb=runtime_kb,
                             request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
                             role_scope_schema=full_schema if dibatasi_role else None,
+                            katalog_runtime=katalog_runtime,
                             **_native_agent_arguments(native_store,domain['id']),
                             skip_final_after_verified_sql=True)
                         hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
@@ -1552,13 +1560,14 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
                         principal=principal, kb_forbidden=kb_forbidden,
                         intent_question=intent_question,
-                        kb_tool_enabled=True, timeout_seconds=settings.chat_request_timeout_seconds, allow_conversation=True,
+                        kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds), allow_conversation=True,
                         answer_checks_enabled=settings.vanna_answer_checks_enabled,
                         allow_implicit_report_monthly=izinkan_bulanan_implisit,
                         previous_result=prior_result, current_question=question,
                         runtime_kb=runtime_kb,
                         request_spec=request_spec,
                         role_scope_schema=full_schema if dibatasi_role else None,
+                        katalog_runtime=katalog_runtime,
                         **_native_agent_arguments(native_store),
                         # Presenter menghitung komparasi dari baris kedua tahun.
                         # Tidak perlu round-trip provider untuk narasi angka yang sama.

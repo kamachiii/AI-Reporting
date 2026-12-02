@@ -10181,3 +10181,109 @@ ditambah `hari` dan `lainnya`.
 - Dataset awal (penjualan unit, faktur servis, dan lainnya) belum diisi. Definisi pembelian masih menunggu pemilik
   data.
 - Parser init_db 036 belum diperbaiki.
+
+## 3gf. Fase 4 arah dataset/metrik: katalog runtime di belakang flag (2026-12-02, belum di-commit)
+
+- `app/services/katalog_runtime.py` menyuntikkan metrik **disahkan** ke konteks agent hanya bila
+  `KATALOG_RUNTIME_ENABLED=true` (default kode False). Baris metrik berformat `` `{ekspresi} AS {kode}` `` dengan
+  sumber fisik dataset. Semua SQL tetap lewat verifier yang sama.
+- `scripts/semai_katalog_resmi.py` menyemai dataset + metrik dari `docs/METRIK-RESMI.md` sebagai draf. `--sahkan` adalah
+  keputusan admin.
+- Bukti:
+  - `tests/test_katalog_runtime.py`: 12 tes, inventaris kontrak `test_katalog_runtime: 12`.
+  - Angka SQL metrik dicocokkan dengan query baca-saja ke tenant lokal.
+  - Eval lengan A (flag off): 85-90%.
+- Batas: **lengan B (flag on) belum dijalankan** karena provider AI sedang diperbaiki. Flag tidak boleh dinyalakan
+  sebelum A/B golden set selesai. Celah katalog dari review (1.17) belum ditutup.
+
+## 3gg. Perbaikan review fase 1: keamanan dan bug (2026-12-02, belum di-commit)
+
+Sumber: gabungan temuan `/engineering:architecture`, `code-review`, `tech-debt`, `testing-strategy`. Pengguna
+menyetujui seluruh rencana beserta keputusan K1-K6.
+
+**Diperbaiki (akar masalah, lalu perbaikan).**
+- 1.1: admin perusahaan bisa mengganti password/email/status akun yang juga admin root, admin platform, atau memegang
+  peran di perusahaan lain. `perusahaan.py` kini memeriksa lingkup akun (403).
+- 1.2: `_bukti_putaran_sebelumnya` membaca percakapan tanpa memeriksa pemilik (IDOR). Query kini mensyaratkan
+  `c.user_id` dan `c.branch_code`.
+- 1.3: secret JWT placeholder dari `.env.example`/README lolos validasi. Ditambah `periksa_secret_jwt`: kosong,
+  penanda placeholder, kurang dari 32 karakter, atau kurang dari 12 karakter unik ditolak saat startup.
+- 1.4: agent memakai cadangan env POC (model/base_url tertanam) dan `sys.exit` bila konfigurasi kurang. Kini
+  `konfigurasi_llm` memakai konfigurasi web apa adanya atau melempar `AIConfigError`. Statement timeout satu sumber
+  dengan `settings`.
+- 1.5 (K1): memutus cabang menjalankan `DELETE FROM tenants`, sehingga KB, kuota, dan langganan hilang. Migrasi 044
+  menambah `diputus_pada/diputus_oleh`:
+  - putus = soft delete;
+  - sambung ulang memulihkan baris lama;
+  - `DELETE /admin/tenants/{kode}/permanen` khusus admin root, hanya untuk tenant yang sudah diputus, dan
+    mengembalikan ekspor baris;
+  - tenant diputus tidak dihitung sebagai pemakai bersama DB (jadi cabang lain tidak ikut diblokir), tidak muncul di
+    daftar tenant/kuota, dan tidak bisa diaktifkan lewat toggle status.
+  - **Snapshot rute ditambah satu rute** (alasan: hapus permanen tenant).
+- 1.6: `tenants.db_connection_id` tanpa FK. Migrasi 046 menambah FK `ON DELETE RESTRICT` beserta indeks. Balapan
+  hapus registry dipetakan ke 400.
+- 1.7: kueri kuota memindai seluruh riwayat `ai_usage_calls` cabang. WHERE kini dibatasi jendela siklus dan bulan
+  (EXPLAIN memakai `ai_usage_branch_day`).
+- 1.8: kolom kode/nomor dan string berawalan nol diformat sebagai angka ("001234" menjadi "1.234"). Ditambah
+  `utils/kolomKode.js`; kolom agregat dan uang tetap angka.
+- 1.9: `executeTemplateItem` men-destrukturisasi `run(signal, timeoutMs)` sebagai objek, sehingga axios tanpa timeout
+  dan tanpa signal. Diperbaiki; template berjalan dibatalkan saat komponen ditutup.
+- 1.10: riwayat percakapan dan bukti putaran menelan galat DB menjadi "kosong". Galat DB kini naik; hanya JSON lama
+  yang rusak yang dilewati.
+- 1.11: agent diberi timeout penuh, padahal anggaran luar lebih dulu habis, dan audit timeout tanpa SQL. Ditambah
+  `sisa_waktu` dari tenggat permintaan; audit timeout menyimpan `sql_terakhir`. Fanout multi-tab dengan hasil
+  parsial **belum** dikerjakan.
+- 1.12: kunci AI atau password DB tersimpan bisa diarahkan ke host baru tanpa diisi ulang. Kunci hanya dipakai
+  untuk tujuan yang sama. Mengubah host/port/engine wajib mengisi ulang password.
+- 1.13 (K2): opsi koneksi kosong membuat asyncpg memakai mode `prefer` (tanpa verifikasi, bisa turun ke plaintext).
+  `opsi_ssl_postgres` kini selalu diterapkan dengan default `verify`. Migrasi 045 memberi `disable` eksplisit hanya
+  untuk host lokal.
+- 1.14: login membocorkan keberadaan akun (urutan cek dan waktu bcrypt). Kini hash tiruan dipakai dan pesan 401
+  seragam; status nonaktif baru disebut setelah password benar.
+- 1.15: token lama tetap berlaku setelah password diganti. Migrasi 047 menambah `users.token_version` dan klaim `tv`
+  di JWT, diperiksa di 4 penjaga plus `/auth/me`. Versi naik saat ganti password atau penonaktifan.
+- 1.16, race condition:
+  - admin terakhir dikunci `FOR UPDATE` dalam transaksi yang sama dengan perubahan;
+  - delegasi dua tingkat mengunci baris user dan kini juga menolak admin root/platform diangkat jadi admin perusahaan
+    (arah ini sebelumnya tidak diperiksa);
+  - suntingan katalog bersyarat versi lama;
+  - pengesahan mengunci metrik + dataset selama validasi.
+- 1.18: Postgres dan Redis terbuka di semua antarmuka. Port kini diikat ke 127.0.0.1. Password Redis opt-in lewat
+  `REDIS_PASSWORD`.
+- 1.19: probe tidak mendeteksi akun superuser atau berizin tulis. Kini dilaporkan (`account_requirement=select_only`).
+  Sampel introspeksi mengutip nama tabel dengan escape.
+
+**Migrasi** 044-047 beserta rollback terpisah sudah diterapkan ke core lokal (`dms_pg`) dan dicatat di
+`_migrations`. Migrasi 046 diuji dua kali (idempotent), dan FK menolak hapus registry yang masih dipakai.
+
+**Bukti.**
+- Backend:
+  - compileall exit 0;
+  - suite penuh 3326 lulus, 11 skip;
+  - `pytest -m contract` 594 lulus;
+  - snapshot rute + inventaris 5 lulus.
+- Tes baru:
+  - `test_wilayah_admin` (tambahan), `test_cross_turn_comparison_summary` (tambahan);
+  - `test_secret_jwt`, `test_konfigurasi_llm_agen`, `test_riwayat_gagal_bukan_kosong`, `test_sisa_waktu_agen`;
+  - `test_kredensial_tujuan_tetap`, `test_login_tanpa_enumerasi`, `test_kuota_rentang_waktu`;
+  - `test_tenant_soft_delete`, `test_tls_default_verify`, `test_probe_hak_akun`, `test_token_version`;
+  - `test_katalog_balapan`, `test_admin_dua_tingkat` (tambahan).
+- Frontend: `npm test` 424 lulus (termasuk `kolomKode.test.js`). Lint 0 error, 4 warning lama di berkas yang tidak
+  disentuh. Build sukses.
+- Uji nyata lokal:
+  - token akun uji ditolak 401 di `/auth/me` dan `/chat/branches` setelah versinya dinaikkan (versi dipulihkan);
+  - pool ke id 17 tetap tersambung dengan `disable`;
+  - probe id 17 melaporkan superuser;
+  - SQL soft delete, FK, dan kunci katalog divalidasi dalam transaksi yang di-rollback;
+  - Redis dengan `REDIS_PASSWORD` menolak tanpa AUTH.
+
+**Batas dan tindak lanjut.**
+- **Koneksi remote id 20 dan 23 (opsi kosong) kini wajib verifikasi sertifikat.** Bila servernya tidak punya
+  sertifikat tepercaya, chat cabang itu gagal TLS sampai admin memilih Require, atau Verify dengan CA.
+- Container Docker belum dibuat ulang, jadi perubahan binding port berlaku setelah `docker compose up -d`.
+- Akun DB tenant lokal masih superuser (dilaporkan probe, tidak diubah).
+- CI Postgres (2.1) belum dibuat: integrasi diuji ke Postgres lokal, bukan di CI.
+- Belum dikerjakan:
+  - 1.17 (celah katalog runtime; butuh A/B LLM);
+  - fanout parsial 1.11;
+  - Fase 2-4.

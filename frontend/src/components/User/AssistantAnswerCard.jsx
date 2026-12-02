@@ -24,6 +24,7 @@ import UsageSummary from './UsageSummary';
 import PilihanKlarifikasi from './PilihanKlarifikasi';
 import { pilihanKlarifikasi } from '../../utils/pilihanKlarifikasi';
 import { precisionSensitive, formatExactNumber, formatNumericCell, compareExactNumbers } from '../../utils/exactNumbers';
+import { tampilSebagaiKode } from '../../utils/kolomKode';
 
 function formatDurasi(ms) {
   if (ms === null || ms === undefined) return null;
@@ -177,6 +178,7 @@ function formatTanggalWaktu(nilai) {
 /** Sel tabel: null/undefined tampil sebagai garis, tanggal/waktu, angka dan uang diformat id-ID rapi. */
 function formatSel(nilai, colName = '', kind = undefined) {
   if (nilai === null || nilai === undefined) return '—';
+  if (tampilSebagaiKode(nilai, colName, kind)) return String(nilai).trim();
   if (precisionSensitive(nilai)) return formatExactNumber(nilai);
   const period = formatPeriodLabel(nilai, colName);
   if (period !== null) return period;

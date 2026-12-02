@@ -41,6 +41,19 @@ def _tolak_tanpa_kredensial(credentials: HTTPAuthorizationCredentials | None) ->
         )
 
 
+def _tolak_versi_token_basi(payload: dict, row) -> None:
+    """401 bila klaim tv token tidak sama dengan users.token_version (migrasi 047).
+
+    Versi naik saat password diganti atau akun dinonaktifkan, jadi token lama mati seketika.
+    Token tanpa tv (terbit sebelum migrasi) dianggap versi 0.
+    """
+    if row is None:
+        return
+    if int(payload.get("tv") or 0) != int(row.get("token_version") or 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Sesi sudah tidak berlaku. Silakan login ulang.")
+
+
 def require_roles(*roles):
     """Factory guard generik (Fase C RBAC, Revisi v3): JWT -> verifikasi
     ulang ke DB (role + is_active segar, bukan klaim token basi) -> role
@@ -72,9 +85,10 @@ def require_roles(*roles):
         try:
             from app.core.database import get_core_pool
             pool = await get_core_pool()
-            row = await pool.fetchrow("SELECT role, is_active, username FROM users WHERE id = $1", user_id)
+            row = await pool.fetchrow("SELECT role, is_active, username, token_version FROM users WHERE id = $1", user_id)
         except Exception:
             raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
+        _tolak_versi_token_basi(payload, row)
         role_allowed = bool(row and row["role"] in diizinkan)
         if (row and not role_allowed and diizinkan == frozenset(_CHAT_ROLES)
                 and row["role"] not in {"admin", "user"}):
@@ -204,10 +218,11 @@ async def require_admin_role(credentials: HTTPAuthorizationCredentials | None = 
     try:
         from app.core.database import get_core_pool
         pool = await get_core_pool()
-        row = await pool.fetchrow("SELECT role, is_active FROM users WHERE id = $1", user_id)
+        row = await pool.fetchrow("SELECT role, is_active, token_version FROM users WHERE id = $1", user_id)
     except Exception:
         # DB bermasalah: jangan biarkan request lewat hanya berdasarkan klaim token
         raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
+    _tolak_versi_token_basi(payload, row)
     if not row or not row["is_active"] or row["role"] != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -283,7 +298,8 @@ async def require_platform_admin(credentials: HTTPAuthorizationCredentials | Non
             status_code=503,
             detail="Layanan verifikasi sedang tidak tersedia.")
     row = await pool.fetchrow(
-        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+        "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
+    _tolak_versi_token_basi(payload, row)
     if not row or not row["is_active"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -326,7 +342,8 @@ async def require_company_admin(credentials: HTTPAuthorizationCredentials | None
             status_code=503,
             detail="Layanan verifikasi sedang tidak tersedia.")
     row = await pool.fetchrow(
-        "SELECT id, username, role, is_active FROM users WHERE id = $1", user_id)
+        "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
+    _tolak_versi_token_basi(payload, row)
     if not row or not row["is_active"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

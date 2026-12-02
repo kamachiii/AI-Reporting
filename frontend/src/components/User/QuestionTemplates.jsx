@@ -31,8 +31,8 @@ export default function QuestionTemplates({ open, onClose, branchCode, busy, onB
   const [editorEpoch,setEditorEpoch]=useState(0);
   const [location,setLocation]=useState('initial');
   const saveGuard=useRef(false);
-  const active=useRef(true), stopped=useRef(false), submission=useRef(createSubmissionGuard());
-  useEffect(() => { active.current=true; return () => { active.current=false; stopped.current=true; onBusy(false); }; },[onBusy]);
+  const active=useRef(true), stopped=useRef(false), submission=useRef(createSubmissionGuard()), runAbort=useRef(null);
+  useEffect(() => { active.current=true; return () => { active.current=false; stopped.current=true; runAbort.current?.abort(); onBusy(false); }; },[onBusy]);
   useEffect(() => {
     if (!open) return;
     let valid=true;
@@ -74,18 +74,19 @@ export default function QuestionTemplates({ open, onClose, branchCode, busy, onB
   const payload=() => ({ branch_code:branchCode, variables:Object.fromEntries(templateVariables(draft.questions.join('\n')).map((key) => [key,variables[key] || ''])), settings:draft.settings });
   const execute=async (snapshot) => {
     setWorking(true); onBusy(true); stopped.current=false; setView('results');
+    const controller=new AbortController(); runAbort.current=controller;
     let current=snapshot;
     try {
       for (let index=0;index<current.items.length && !stopped.current;index++) {
         if (current.items[index].status !== 'pending') continue;
         current={ ...current, items:current.items.map((item,i) => i===index ? { ...item,status:'running' } : item) }; setRun(current);
-        const item=await api.executeTemplateItem(current.id,index);
+        const item=await api.executeTemplateItem(current.id,index,controller.signal);
         current={ ...current, items:current.items.map((old,i) => i===index ? item : old) };
         if (!active.current) return;
         setRun(current);
         if (item.status === 'failed' && item.http_status === 429) stopped.current=true;
       }
-    } finally { if (active.current) { setWorking(false); onBusy(false); await refresh(); onRefreshHistory?.(); } }
+    } finally { if (runAbort.current===controller) runAbort.current=null; if (active.current) { setWorking(false); onBusy(false); await refresh(); onRefreshHistory?.(); } }
   };
   const start=async () => {
     if (!submission.current.enter()) return;
