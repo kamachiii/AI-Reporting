@@ -51,6 +51,9 @@
 - Kontrak request v2 menyimpan domain, metrik/sumber/tanggal, periode, dimensi,
   filter/negasi, ranking dan rujukan hasil. Modifier mengubah bagian yang disebut;
   topik baru menghentikan pewarisan. Jangan membuat planner AI pengganti diam-diam.
+- Arah sistem (keputusan pengguna 2026-12-02): dataset terkurasi + metrik buatan admin sistem, lihat
+  `docs/RANCANGAN-DATASET-DAN-METRIK.md`. Admin mendefinisikan, aplikasi menerapkan, model memilih; SQL bebas
+  tetap tersedia dan semua SQL tetap lewat verifier yang sama. Ikuti urutan fase di dokumen itu.
 - Ambiguitas yang nyata diklarifikasi AI dengan pertanyaan spesifik. Kegagalan
   teknis dilaporkan sebagai kegagalan; jangan disamarkan menjadi klarifikasi/data kosong.
 
