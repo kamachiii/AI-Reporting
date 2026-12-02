@@ -30,7 +30,7 @@ class _StubPool:
 
 class TestKbMerger:
     def test_kb_vanna_tidak_mengirim_larangan_having_yang_usang(self):
-        from poc_vanna.kb_context import KB_SEMUA
+        from app.services.agen.kb_context import KB_SEMUA
 
         having = next(item for item in KB_SEMUA if item["id"] == "TER-06")
 

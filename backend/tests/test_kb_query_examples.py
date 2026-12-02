@@ -99,7 +99,7 @@ def test_review_metadata_reaches_runtime_context_without_expanding_schema():
 
 
 def test_generated_snapshot_does_not_retrieve_clone_statistics_as_current_facts():
-    from poc_vanna.kb_context import ambil_kb_relevan,KB_FAKTA
+    from app.services.agen.kb_context import ambil_kb_relevan,KB_FAKTA
     assert KB_FAKTA
     assert all(i.get('kb_review',{}).get('category')=='archived' for i in KB_FAKTA)
     assert not any(i['id'].startswith('FK-') for i in ambil_kb_relevan('berapa omzet servis 2025'))

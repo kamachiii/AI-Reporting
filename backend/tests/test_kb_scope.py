@@ -67,9 +67,3 @@ def test_schema_and_curated_sql_move_without_memory_replay():
     assert kb['catatan_kolom']['sales'].startswith('Table sales')
     assert kb['contoh_tanya']==[{'tanya':'total sales','sql_example':'SELECT SUM(amount) FROM sales'}]
     assert len(kb['knowledge_items'])==2
-
-def test_owned_fewshot_supports_ctes_without_inventing_physical_tables():
-    from app.services.fewshot_provider import _sql_relevan_dengan_skema
-    sql='WITH totals AS (SELECT COUNT(*) AS n FROM sales) SELECT n FROM totals'
-    assert _sql_relevan_dengan_skema(sql,{'sales'})
-    assert not _sql_relevan_dengan_skema(sql,{'other'})

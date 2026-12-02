@@ -8,8 +8,7 @@ from app.services.jawaban_natural import (
     kalimat_puncak, kalimat_rincian_bulanan, kalimat_satu_baris, kalimat_skalar,
     label_kolom, periode_kalimat)
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "poc_vanna"))
-from demo_config import (  # noqa: E402
+from app.services.agen.jawaban_agen import (  # noqa: E402
     jawaban_agregat_satu_baris, jawaban_agregat_scalar, jawaban_rincian_bulanan)
 
 

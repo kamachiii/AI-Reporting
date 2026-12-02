@@ -8,7 +8,6 @@ from app.services.vanna_pgvector import (
     cari_konteks_pgvector,
     latih_pertanyaan_sql,
 )
-from app.services.vanna_engine import ambil_konteks_vanna
 
 
 @pytest.mark.anyio
@@ -60,24 +59,6 @@ async def test_fallback_global_pgvector_mengecualikan_contoh_sql():
     assert fake_pool.fetch.await_count == 2
     fallback_query = fake_pool.fetch.call_args_list[1].args[0]
     assert "sql_example IS NULL" in fallback_query
-
-
-@pytest.mark.anyio
-async def test_fallback_teks_tidak_mengambil_contoh_sql():
-    fake_pool = AsyncMock()
-    fake_pool.fetch = AsyncMock(return_value=[
-        {"content": "Table untt_penjualan (nomor, hjakhir)"},
-        {"content": "Gunakan tanggal invoice untuk periode penjualan"},
-    ])
-
-    with patch("app.services.vanna_engine.cari_konteks_pgvector", side_effect=RuntimeError("pgvector down")):
-        ctx, _ = await ambil_konteks_vanna(fake_pool, "omzet penjualan", "TST_01")
-
-    assert "Table untt_penjualan" in ctx
-    assert "Gunakan tanggal invoice" in ctx
-    assert "Example SQL:" not in ctx
-    assert fake_pool.fetch.await_count == 1
-    assert "sql_example" not in fake_pool.fetch.call_args.args[0]
 
 
 @pytest.mark.anyio

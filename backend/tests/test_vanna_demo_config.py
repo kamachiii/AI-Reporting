@@ -1,6 +1,6 @@
 import pytest
 
-from poc_vanna.demo_config import (
+from app.services.agen.jawaban_agen import (
     bersihkan_hasil_query_kedaluwarsa,
     bersihkan_hasil_query_vanna,
     csv_aman, finalisasi_status_dan_jawaban, temperatur_demo, validasi_host_loopback,
@@ -421,7 +421,7 @@ def test_all_rejected_has_no_data_answer():
 
 
 def test_kb_servis_mengikat_scope_tabel_per_aturan_dan_filter_km():
-    from poc_vanna.kb_context import KB_SEMUA
+    from app.services.agen.kb_context import KB_SEMUA
 
     unit_entry = next(item for item in KB_SEMUA if item.get("id") == "AD-servis_bengkel-05")
     filter_km = next(item for item in KB_SEMUA if item.get("id") == "AD-servis_bengkel-06")
@@ -435,7 +435,7 @@ def test_kb_servis_mengikat_scope_tabel_per_aturan_dan_filter_km():
 
 
 def test_kb_vanna_menyelaraskan_omzet_faktur_dan_mapping_gr_bp():
-    from poc_vanna.kb_context import KB_SEMUA
+    from app.services.agen.kb_context import KB_SEMUA
 
     omzet = next(item for item in KB_SEMUA if item["id"] == "GL-03")
     gr_bp = next(item for item in KB_SEMUA if item["id"] == "GB-15")

@@ -10044,3 +10044,63 @@ batal 50%, **ranking 20%**; beberapa blok, daftar, kosong, master 100%.
 
 **Batas.** Satu model, satu tenant data uji, tiga putaran. Baseline ini menjadi pembanding fase 2 (refaktor tanpa
 ubah perilaku: harus berada dalam rentang ini) dan fase 4-5.
+
+## 3gd. Fase 2 arah dataset/metrik: refaktor tanpa ubah perilaku (2026-12-02)
+
+Tujuan: merapikan kode sebelum model data dataset/metrik (fase 3) tanpa mengubah jawaban.
+
+**Perubahan.**
+- Modul mati dihapus: `tier2_generator.py` (0 pengimpor) dan `fewshot_provider.py` (sisa SQL Memory, hanya dipakai
+  tes). Tes yang ikut terhapus hanya tes modul itu: `test_fewshot_provider.py` (4), 2 tes di
+  `test_cross_tenant_isolation.py`, 1 tes di `test_kb_scope.py`. Tidak ada yang terdaftar kontrak.
+- Agent Vanna pindah dari `poc_vanna` ke paket `app/services/agen/`: `vanna_agen.py` (bagian produksi 02d),
+  `jawaban_agen.py` (dulu `demo_config.py`), `kb_context.py`, `kb_injector_tool.py`. `vanna_engine._muat_agent_vanna_sdk`
+  kini impor biasa (bukan muat berkas lewat path). Harness eksperimen (verdict domain, ground truth, konfigurasi DB
+  clone, `main`) tetap di `poc_vanna/02d_generate_withkb_verifier.py` dan membungkus `jalankan_satu`; hasil platform
+  tidak lagi membawa `verdict_v1/v2` dan `jawaban` eksperimen yang tidak dibaca siapa pun. `demo_config.py`,
+  `kb_context.py`, `kb_injector_tool.py` di `poc_vanna` menjadi alias `sys.modules` ke modul baru supaya demo 9000
+  dan skrip lama tetap jalan. Generator `_gen_kb_context.py` menulis ke lokasi baru.
+- `vanna_engine.py` 8.588 -> 5.931 baris pada tahap ini (lihat penghapusan mesin lama di bawah). Kelompok helper yang tertutup (tidak memanggil nama yang di-patch tes)
+  dipindah ke `vanna_filter_batal`, `vanna_audit`, `vanna_perbandingan`, `vanna_fanout_domain`, `vanna_presentasi`,
+  `vanna_state_percakapan`, `vanna_prompt`, lalu diekspor ulang oleh engine. Fungsi yang di-patch tes beserta
+  pemanggilnya sengaja tetap di engine agar patch tidak diam-diam berhenti mengenai pemanggil. Impor tak terpakai
+  dan tiga simbol tanpa rujukan dihapus.
+
+**Bukti.** compileall app poc_vanna exit 0. `pytest -m contract` 531 lulus; route snapshot + inventaris kontrak
+5 lulus; suite penuh 3324 lulus, 11 skip (sebelumnya 3331: selisih 7 = tes modul yang dihapus). Harness 02d dan
+`run_demo` berhasil diimpor. Backend 8000 dimulai ulang dengan kode baru.
+
+**Eval pembanding belum sah.** Run #135-#137 (TST_01, tester01, `--ulang 3 --jeda 2`): semua kasus gagal karena
+provider membalas HTTP 429 "Insufficient credits" (48 langsung, 11 kasus lanjutan karena giliran awalnya gagal).
+Tidak ada galat kode. Ketiga run berstatus `tidak_sah` dan tidak masuk ringkasan. Pembanding terhadap baseline
+78-88% (3gc) wajib diulang setelah kredit provider diisi, sebelum fase 3.
+
+**Mesin lama dihapus (keputusan pengguna 2026-12-02: "Ya, hapus").** Jalur di `jalankan_mode_vanna` setelah cabang
+`_use_vanna_sdk` tidak terjangkau produksi: `chat.py` dan `eval_runner` selalu mengirim `_use_vanna_sdk=True`.
+`jalankan_mode_vanna` kini selalu meneruskan ke `jalankan_mode_vanna_sdk` (parameter `llm_call_fn` dan
+`inherited_topic` tetap diterima, tidak dipakai). Simbol yang tidak lagi terjangkau dari pintu produksi
+(`jalankan_mode_vanna`, `_ringkasan_vanna_sdk_aman`, `_sc_berperan`, `_simpan_konteks_gagal_vanna`,
+`buat_penjelasan_naratif`, `_muat_agent_vanna_sdk` dan simbol inti kontrak) dihapus berdasarkan analisis
+keterjangkauan AST: sekitar 4.000 baris, termasuk `tangani_kueri_*`, `rekonstruksi_kueri_kontekstual`,
+`ambil_konteks_vanna`, `_format_ringkasan_otomatis`, `pisahkan_intent_llm`. Modul `vanna_filter_batal`,
+`vanna_presentasi`, `vanna_state_percakapan` (pecahan tahap sebelumnya) dan `clarification_engine` ikut kosong/mati
+dan dihapus. `vanna_engine.py` kini 1.932 baris (awal fase 8.588).
+
+Temuan penting: penegakan filter batal/retur deterministik (HIGH-6) **hanya** ada di mesin lama. Jalur Vanna
+produksi tidak pernah menjalankannya; filter bergantung pada model dan KB (cocok dengan temuan 3gc: model menulis
+`batal = FALSE`). Penghapusan tidak mengubah perilaku, tetapi menegaskan bahwa filter wajib harus dipegang dataset
+(fase 3/4), bukan dihidupkan kembali di mesin lama.
+
+Tes jalur lama dihapus: berkas `test_high6_filter_batal_retur`, `test_dialogue_state_tracking`,
+`test_low5_tahun_berjalan`, `test_verifikasi_no_fabrication`, `test_clarification_engine`; fungsi tes yang merujuk
+simbol terhapus di `test_vanna_engine` (68 + 1 yang memanggil jalur lama tanpa tanda SDK),
+`test_conversational_unified_flow`, `test_canonical_result_contract`, `test_progressive_comparison`, `test_role_wiring`,
+`test_fanout_engine`, `test_kuantitas_high3` (perbandingan klasifikasi kolom kini fanout_engine vs result_normalizer),
+`test_report_exporter`, `test_vanna_pgvector`. **Inventaris kontrak diperbarui**:
+`test_progressive_comparison` 7 -> 3, karena empat tes yang hilang menguji `_deteksi_kueri_komparasi_periode`,
+`cek_apakah_minta_rincian_terpisah` (dua tes) dan `_format_ringkasan_otomatis`, yang hanya dipakai mesin lama;
+`test_gerbang_bagian_terpisah` 6 -> 9 hanya penyelarasan (tes bertambah sebelumnya). Alasan ini wajib dikutip di PR.
+
+**Bukti akhir.** compileall app poc_vanna scripts exit 0. `pytest -m contract` 527 lulus; route snapshot +
+inventaris 5 lulus; suite penuh 3163 lulus, 11 skip. Tidak ada rujukan tersisa ke simbol terhapus di app/scripts/
+poc_vanna. Backend 8000 dimulai ulang dan melayani `/docs`. Eval pembanding tetap menunggu kredit provider.

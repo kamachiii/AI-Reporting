@@ -22,7 +22,6 @@ from app.services.fanout_engine import (
     susun_tab_komparasi_divisi,
     _ekstrak_metrik_domain,
 )
-from app.services.vanna_engine import rekonstruksi_kueri_kontekstual
 
 
 class TestA_PreviewRowsNeverPolluteBusinessAggregate:
@@ -336,78 +335,6 @@ class TestC_SemanticScopeResolver4DimensionsAndFailClosed:
 
         scope_s1 = SemanticScopeResolver.resolve_from_query("performa semester 1 2024")
         assert scope_s1.period == "S1 2024"
-
-
-class TestD_SymmetricalPropagationOfDetailModifiers:
-    """Test D: Detail modifiers and temporal constraints are symmetrically propagated
-    across both branches in multiturn contextual query reconstruction.
-    """
-
-    def test_symmetrical_propagation_service_first(self):
-        """Base: 'service 20000km terhadap penjualan tahun 2024' -> both branches get 'rincian transaksi' & 'tahun 2024'."""
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps({"question": "perbandingan service 20000km terhadap penjualan tahun 2024", "rows": [[1]]})},
-            {"role": "user", "content": "perbandingan service 20000km terhadap penjualan tahun 2024"}
-        ])
-
-        q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
-            mock_pool, conversation_id=101, question="Berikan data rincinya"
-        ))
-
-        assert was_rewritten is True
-        assert "rincian transaksi service 20000km tahun 2024" in q_reconstructed
-        assert "rincian transaksi penjualan mobil tahun 2024" in q_reconstructed
-        assert "secara terpisah" in q_reconstructed
-
-    def test_symmetrical_propagation_sales_first(self):
-        """Base: 'penjualan mobil tahun 2024 terhadap service 20000km' -> both branches get 'rincian transaksi' & 'tahun 2024'."""
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps({"question": "perbandingan penjualan mobil tahun 2024 terhadap service 20000km", "rows": [[1]]})},
-            {"role": "user", "content": "perbandingan penjualan mobil tahun 2024 terhadap service 20000km"}
-        ])
-
-        q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
-            mock_pool, conversation_id=102, question="kasih lebih rinci"
-        ))
-
-        assert was_rewritten is True
-        assert "rincian transaksi penjualan mobil tahun 2024" in q_reconstructed
-        assert "rincian transaksi service 20000km tahun 2024" in q_reconstructed
-        assert "secara terpisah" in q_reconstructed
-
-    def test_symmetrical_propagation_with_dibandingkan_and_branch(self):
-        """Propagates detail modifiers and branch constraints symmetrically across 'dibandingkan'."""
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps({"question": "perbandingan service 20000km dibandingkan penjualan tahun 2024 cabang TST_01", "rows": [[1]]})},
-            {"role": "user", "content": "perbandingan service 20000km dibandingkan penjualan tahun 2024 cabang TST_01"}
-        ])
-
-        q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
-            mock_pool, conversation_id=104, question="Berikan data rincinya"
-        ))
-
-        assert was_rewritten is True
-        assert "rincian transaksi service 20000km tahun 2024 cabang TST_01" in q_reconstructed
-        assert "rincian transaksi penjualan mobil tahun 2024 cabang TST_01" in q_reconstructed
-        assert "secara terpisah" in q_reconstructed
-
-    def test_single_domain_detail_request(self):
-        """Non-comparison base query receives standard detail reconstruction."""
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps({"question": "total penjualan unit tahun 2024", "rows": [[1]]})},
-            {"role": "user", "content": "total penjualan unit tahun 2024"}
-        ])
-
-        q_reconstructed, was_rewritten = asyncio.run(rekonstruksi_kueri_kontekstual(
-            mock_pool, conversation_id=103, question="tampilkan rinciannya"
-        ))
-
-        assert was_rewritten is True
-        assert q_reconstructed == "tampilkan rincian transaksi total penjualan unit tahun 2024"
 
 
 class TestE_RawRowsPreservedForFactualDetailAndHighlights:
@@ -779,75 +706,6 @@ class TestActualDataPathIntegration_Gate2:
 class TestP1_MultiTurnContextCarryOverAndPreview:
     """P1 Verification: Multi-Turn Context Carry-Over, Scope Isolation, and Transparent Preview."""
 
-    def test_parent_canonical_metrics_extraction_on_drill_down(self):
-        """Extracts parent metrics when user asks for drill-down on previous comparison."""
-        from app.services.vanna_engine import _ekstrak_parent_canonical_metrics
-
-        parent_assistant_json = {
-            "question": "perbandingan service 20000km terhadap penjualan tahun 2024",
-            "active_tabs": [
-                {
-                    "id": "servis",
-                    "title": "Servis Bengkel",
-                    "columns": ["tahun", "total_pkb", "total_omzet"],
-                    "rows": [[2024, 981, 599257586.0]],
-                    "raw_records": [{"tahun": 2024, "total_pkb": 981, "total_omzet": 599257586.0}],
-                },
-                {
-                    "id": "penjualan",
-                    "title": "Penjualan Unit",
-                    "columns": ["tahun", "total_unit", "total_omzet"],
-                    "rows": [[2024, 952, 189924000000.0]],
-                    "raw_records": [{"tahun": 2024, "total_unit": 952, "total_omzet": 189924000000.0}],
-                }
-            ]
-        }
-
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps(parent_assistant_json)},
-            {"role": "user", "content": "perbandingan service 20000km terhadap penjualan tahun 2024"}
-        ])
-
-        # Turn 4 drill-down question
-        drill_down_q = "tampilkan rincian transaksi service 20000km dan rincian transaksi penjualan mobil tahun 2024 secara terpisah"
-        metrics = asyncio.run(_ekstrak_parent_canonical_metrics(mock_pool, conversation_id=888, current_question=drill_down_q))
-
-        assert metrics is not None
-        assert metrics["parent_question"] == "perbandingan service 20000km terhadap penjualan tahun 2024"
-        assert "servis" in metrics["domains"]
-        assert metrics["domains"]["servis"]["volume"] == 981
-        assert "penjualan" in metrics["domains"]
-        assert metrics["domains"]["penjualan"]["volume"] == 952
-
-    def test_parent_canonical_metrics_isolated_on_scope_change(self):
-        """Strict isolation: Returns None when child query changes branch, year, or scope."""
-        from app.services.vanna_engine import _ekstrak_parent_canonical_metrics
-
-        parent_assistant_json = {
-            "question": "perbandingan service 20000km terhadap penjualan tahun 2024",
-            "active_tabs": [
-                {
-                    "id": "servis",
-                    "title": "Servis Bengkel",
-                    "columns": ["tahun", "total_pkb"],
-                    "rows": [[2024, 981]],
-                    "raw_records": [{"tahun": 2024, "total_pkb": 981}],
-                }
-            ]
-        }
-
-        mock_pool = MagicMock()
-        mock_pool.fetch = AsyncMock(return_value=[
-            {"role": "assistant", "content": json.dumps(parent_assistant_json)},
-            {"role": "user", "content": "perbandingan service 20000km terhadap penjualan tahun 2024"}
-        ])
-
-        # Scope Changed to Jakarta!
-        scope_changed_q = "sekarang bagaimana kalau khusus cabang Jakarta?"
-        metrics = asyncio.run(_ekstrak_parent_canonical_metrics(mock_pool, conversation_id=889, current_question=scope_changed_q))
-
-        assert metrics is None, "Parent metrics must NOT leak when scope changes to another branch!"
 
     def test_drill_down_narration_uses_parent_canonical_ratio(self):
         """When 500 rows preview is returned for detail query, narration uses parent metrics to report 1.03x."""

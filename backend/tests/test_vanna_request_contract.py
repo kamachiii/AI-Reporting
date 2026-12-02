@@ -99,7 +99,7 @@ def test_independent_domain_periods_do_not_merge_in_contract():
 
 def test_monthly_purchase_summary_never_calls_purchase_value_revenue():
     module=vanna_engine._muat_agent_vanna_sdk()
-    from demo_config import jawaban_rincian_bulanan
+    from app.services.agen.jawaban_agen import jawaban_rincian_bulanan
     executions=[{'sql':purchase_sql(),'kolom':['bulan','jumlah','total_hpunit'],
                  'baris':[{'bulan':1,'jumlah':104,'total_hpunit':26636947500},
                           {'bulan':2,'jumlah':95,'total_hpunit':24437682300}], 'n_baris':2}]

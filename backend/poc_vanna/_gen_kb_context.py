@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = Path(__file__).resolve().parents[1]
-KELUARAN = Path(__file__).resolve().parent / "kb_context.py"
+KELUARAN = Path(__file__).resolve().parents[1] / "app" / "services" / "agen" / "kb_context.py"
 
 sys.path.insert(0, str(BACKEND))
 
@@ -653,11 +653,10 @@ Sumber (semua read-only, mesin custom tidak diubah):
   4. `inspect_kb.py` golden set              -> 8 query, dijalankan ulang di DB clone
   5. Verifikasi langsung ke DB clone `poc_vanna_tenant` (ground truth angka)
 
-Modul ini SENGAJA mandiri (hanya stdlib) supaya bisa diimpor dari skrip POC mandiri
-tanpa menarik dependensi `app` / asyncpg.
+Modul ini SENGAJA mandiri (hanya stdlib); lokasinya app/services/agen/ sejak fase 2.
 
 Pemakaian:
-    from kb_context import ambil_kb_relevan, susun_teks_kb
+    from app.services.agen.kb_context import ambil_kb_relevan, susun_teks_kb
     teks = susun_teks_kb(ambil_kb_relevan("berapa total penjualan 2025"))
 """
 

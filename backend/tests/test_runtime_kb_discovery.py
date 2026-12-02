@@ -32,8 +32,7 @@ def test_tool_pages_broad_column_discovery_without_truncating_schemas(monkeypatc
     # Mekanisme halaman diuji tanpa batas panggilan per permintaan
     # (batas itu diuji terpisah di test_batas_panggilan_kb_*).
     monkeypatch.setenv('VANNA_KB_TOOL_MAX_CALLS', '100')
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poc_vanna'))
-    from kb_injector_tool import KBInjectorArgs, KBInjectorTool
+    from app.services.agen.kb_injector_tool import KBInjectorArgs, KBInjectorTool
     async def run():
         tool = KBInjectorTool(runtime_items=corpus())
         seen = set()
@@ -126,8 +125,7 @@ def test_native_case_model_identity_hint_names_the_master_label():
 def test_batas_panggilan_kb_menghentikan_halaman_dan_meminta_keputusan(monkeypatch):
     """Audit 15112/15113: model membuka halaman skema terus sampai batas langkah."""
     monkeypatch.delenv('VANNA_KB_TOOL_MAX_CALLS', raising=False)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poc_vanna'))
-    from kb_injector_tool import KBInjectorArgs, KBInjectorTool, INSTRUKSI_BATAS_KB
+    from app.services.agen.kb_injector_tool import KBInjectorArgs, KBInjectorTool, INSTRUKSI_BATAS_KB
     async def run():
         catatan = []
         tool = KBInjectorTool(runtime_items=corpus(), catatan=catatan)

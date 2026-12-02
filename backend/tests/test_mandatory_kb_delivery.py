@@ -53,8 +53,7 @@ def test_distinct_plain_documents_with_same_title_prefix_are_not_discarded():
 
 
 def test_enhancer_and_tool_record_delivery_separately_and_do_not_duplicate_messages():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poc_vanna'))
-    from kb_injector_tool import KBInjectorEnhancer, KBInjectorTool, KBInjectorArgs
+    from app.services.agen.kb_injector_tool import KBInjectorEnhancer, KBInjectorTool, KBInjectorArgs
 
     async def run():
         runtime = runtime_kb_items({'tables': {}}, merged_kb)

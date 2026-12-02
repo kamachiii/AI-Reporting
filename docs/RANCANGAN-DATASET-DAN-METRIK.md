@@ -6,7 +6,7 @@
 ## 1. Masalah yang diselesaikan
 
 Saat ini definisi bisnis tersimpan sebagai teks bebas di beberapa tempat (`docs/METRIK-RESMI.md`, `tenants.knowledge_base`
-`knowledge_items` sekitar 2.400 item per tenant, `poc_vanna/kb_context.py` hasil generator, baris vektor). Model membaca
+`knowledge_items` sekitar 2.400 item per tenant, `app/services/agen/kb_context.py` hasil generator, baris vektor). Model membaca
 sebagian teks itu (dipilih lewat kecocokan kata), menafsirkannya, lalu menulis SQL. Aplikasi kemudian memeriksa ulang
 aturan yang sama dengan regex di `result_shape_guard.py`. Akibatnya:
 

@@ -5,8 +5,7 @@ Memastikan isolasi mutlak antar-tenant:
 2. User tidak bisa confirm/reject memory ID milik tenant lain (404 - tidak membocorkan eksistensi data).
 3. User tidak bisa membaca conversation history cabang lain (403).
 4. Operator normalization menjaga integritas komparasi (tidak ada collision > vs <).
-5. Schema-aware fewshot filter mencegah halusinasi tabel asing dari global KB.
-6. Penegakan daily_token_quota (429 saat habis, tapi memory HIT tetap jalan).
+5. Penegakan daily_token_quota (429 saat habis, tapi memory HIT tetap jalan).
 """
 import asyncio
 import json
@@ -20,10 +19,6 @@ from app.services.chat_pipeline import (
     KuotaTokenHabis,
     normalisasi_pertanyaan,
     _cek_kuota_token,
-)
-from app.services.fewshot_provider import (
-    _sql_relevan_dengan_skema,
-    ambil_fewshot_global,
 )
 from test_chat_api import (
     FakeCorePool,
@@ -62,42 +57,6 @@ class TestOperatorNormalization:
         norm_pct = normalisasi_pertanyaan("pertumbuhan 10%")
         assert "_plus_" in norm_plus
         assert "_pct_" in norm_pct
-
-
-class TestSchemaAwareFewshotFilter:
-    def test_sql_relevan_dengan_skema(self):
-        skema_dealer = {"penjualan", "kendaraan", "pelanggan"}
-        sql_cocok = "SELECT * FROM penjualan JOIN kendaraan ON penjualan.k_id = kendaraan.id"
-        sql_asing = "SELECT * FROM untt_pembelian WHERE total > 100"
-
-        assert _sql_relevan_dengan_skema(sql_cocok, skema_dealer) is True
-        assert _sql_relevan_dengan_skema(sql_asing, skema_dealer) is False
-
-    def test_ambil_fewshot_tenant_menyaring_tabel_dan_cabang_asing(self):
-        from app.services.fewshot_provider import ambil_fewshot
-        class _StubPool:
-            async def fetch(self, sql, *args):
-                assert 'FROM tenants' in sql and args==(3,)
-                return [{'branch_code':'JKT_01','knowledge_base':{'knowledge_items':[
-                    {
-                        'kind':'example','metadata':{'branch_code':'JKT_01'},
-                        "question": "pembelian part",
-                        "sql_example": "SELECT * FROM untt_pembelian WHERE part_id = 1"
-                    },
-                    {
-                        'kind':'example','metadata':{'branch_code':'JKT_01'},
-                        "question": "penjualan unit",
-                        "sql_example": "SELECT * FROM penjualan WHERE harga_deal > 0"
-                    },
-                    {'kind':'example','metadata':{'branch_code':'TST_03'},'question':'other tenant',
-                     'sql_example':'SELECT COUNT(*) FROM penjualan'}
-                ]}}]
-
-        pool = _StubPool()
-        # Tenant hanya memiliki tabel 'penjualan'
-        res = _run(ambil_fewshot(pool, tenant_id=3, max_total=2, schema_tables={"penjualan"}))
-        assert len(res) == 1
-        assert res[0]["pertanyaan"] == "penjualan unit"
 
 
 class TestCrossTenantApiGuards:

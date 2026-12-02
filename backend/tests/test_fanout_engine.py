@@ -201,7 +201,6 @@ def test_multi_query_preposisi_komparasi_terhadap_vs():
         assert len(ids) >= 2, (q, ids)
 
 
-
 def test_jumlah_baris_tidak_membuktikan_cutoff_tahun_berjalan():
     domain_results = [
         {
@@ -314,9 +313,6 @@ def test_susun_ringkasan_rincian_window_aggregation():
     assert "Total Omzet: Rp 189,92 Miliar" in summary
 
 
-
-
-
 def test_splitter_n_tiga_entitas_dan_cap():
     from app.services.fanout_engine import (
         cek_apakah_minta_multi_query, cocokkan_entitas_per_bagian,
@@ -347,26 +343,6 @@ def test_splitter_tanpa_duplikat_entitas():
         "tampilkan spk dan wo") is not None
     assert cek_apakah_minta_multi_query(
         "berapa total penjualan tahun 2025 dan lunas?") is None
-
-
-def test_tab_gagal_fanout_dicatat_bukan_dibuang():
-    """Insiden live: tab servis hilang diam-diam + ringkasan klaim seluruh.
-    Helper menjamin tiap tab gagal tercatat (id/title/error)."""
-    from app.services.vanna_engine import _tab_gagal_fanout
-    tabs = [
-        {"id": "sub_mobil", "title": "Unit", "row_count": 1,
-         "rows": [[1]], "error": None},
-        {"id": "sub_servis", "title": "Servis", "row_count": 0,
-         "rows": [], "error": "verifier menolak (gate x): y"},
-        {"id": "sub_part", "title": "Part", "rows": []},
-    ]
-    gagal = _tab_gagal_fanout(tabs)
-    assert [g["id"] for g in gagal] == ["sub_servis", "sub_part"]
-    assert gagal[0]["error"] == "verifier menolak (gate x): y"
-    assert gagal[1]["error"] == "tidak ada baris"
-    assert _tab_gagal_fanout([]) == []
-    semua_ok = [{"id": "a", "row_count": 2, "rows": [[1], [2]]}]
-    assert _tab_gagal_fanout(semua_ok) == []
 
 
 class TestTemporalConsistency:
@@ -965,13 +941,6 @@ class TestLayer2VerificationIntentFilter:
         assert _is_verification_question("yakin ini benar?") is True
         assert _is_verification_question("ini bener datanya?") is True
 
-    def test_fanout_and_multiquery_rejected_on_verification(self):
-        """Pertanyaan verifikasi tidak boleh memicu dekomposisi multi-tab atau fan-out SQL."""
-        from app.services.fanout_engine import cek_apakah_minta_multi_query, cek_apakah_perlu_fanout, cek_apakah_minta_rincian_terpisah
-        q_verif = "Apakah data perbandingan service 20000km terhadap penjualan tahun 2024 sudah benar?"
-        assert cek_apakah_minta_multi_query(q_verif) is None
-        assert cek_apakah_perlu_fanout(q_verif) is None
-        assert cek_apakah_minta_rincian_terpisah(q_verif) is None
 
     def test_agregasi_baris_time_series_uppercase_and_mixed_keys(self):
         """Memastikan agregasi time-series tahan terhadap kolom/kunci huruf kapital/TitleCase."""

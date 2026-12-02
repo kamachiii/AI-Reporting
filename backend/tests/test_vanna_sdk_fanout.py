@@ -282,7 +282,7 @@ def test_kontrak_analitik_tahunan_mewajibkan_breakdown_bulanan_tanpa_join_kartes
 
 
 def test_retrieval_kb_servis_memilih_definisi_tepat_tanpa_domain_lain():
-    from poc_vanna.kb_context import ambil_kb_relevan
+    from app.services.agen.kb_context import ambil_kb_relevan
 
     service_prompt = _fanout_analitik_3s("hasil analitik 2023")[1]["prompt"]
     items = ambil_kb_relevan(service_prompt)
@@ -305,7 +305,7 @@ def test_retrieval_kb_servis_memilih_definisi_tepat_tanpa_domain_lain():
 
 
 def test_retrieval_kb_mekanik_memuat_detail_faktur_master_dan_larangan_foreman():
-    from poc_vanna.kb_context import ambil_kb_relevan, susun_teks_kb
+    from app.services.agen.kb_context import ambil_kb_relevan, susun_teks_kb
 
     items = ambil_kb_relevan(
         "laporan jumlah servis per mekanik tahun 2025")
@@ -448,7 +448,7 @@ def test_perbandingan_beberapa_paket_servis_tidak_dibatasi_ke_20k():
 
 
 def test_kb_servis_multi_interval_mengganti_aturan_eksklusi_20k_yang_konflik():
-    from poc_vanna.kb_context import KB_SEMUA, ambil_kb_relevan
+    from app.services.agen.kb_context import KB_SEMUA, ambil_kb_relevan
 
     prompt_multi = _fanout_multi_domain_vanna(
         "bandingkan servis 20.000 km dan servis 120.000 km plus penjualan 2024"

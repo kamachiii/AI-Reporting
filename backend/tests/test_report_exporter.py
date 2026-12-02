@@ -433,28 +433,6 @@ def test_endpoint_export_excel_multi_tab_snapshot_never_failsoft_to_client(monke
         app.dependency_overrides.clear()
 
 
-def test_validasi_readonly_ast_vanna_rejects_cte_mutations():
-    """Keamanan AST: CTE yang memuat mutasi data (DELETE, UPDATE, INSERT) wajib ditolak keras."""
-    from app.services.vanna_engine import validasi_readonly_ast_vanna
-    from app.services.sql_guard import SqlGuardError
-    import pytest
-
-    malicious_ctes = [
-        "WITH deleted AS (DELETE FROM users RETURNING *) SELECT * FROM deleted",
-        "WITH updated AS (UPDATE users SET role = 'admin' RETURNING *) SELECT * FROM updated",
-        "WITH inserted AS (INSERT INTO users (id) VALUES (1) RETURNING *) SELECT * FROM inserted",
-        "WITH dropped AS (DROP TABLE users) SELECT 1",
-    ]
-
-    for q in malicious_ctes:
-        with pytest.raises(SqlGuardError):
-            validasi_readonly_ast_vanna(q)
-
-    # Valid read-only CTE harus lolos
-    valid_cte = "WITH summary AS (SELECT branch_code, SUM(hjakhir) AS total FROM untt_penjualan GROUP BY branch_code) SELECT * FROM summary"
-    validasi_readonly_ast_vanna(valid_cte)
-
-
 def test_endpoint_export_excel_with_query_id_resolution(monkeypatch):
     """Exact owned ID resolves persisted data; hidden SQL is not a new query."""
     from app.main import app

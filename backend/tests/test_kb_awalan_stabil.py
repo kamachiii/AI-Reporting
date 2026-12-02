@@ -9,8 +9,8 @@ import asyncio
 
 from app.services.conversation_intent import PENANDA_KB_DOMAIN, PENANDA_KB_KHAS
 from app.services.vanna_context import item_dasar_ids, retrieve_runtime_items
-from poc_vanna.kb_context import _baris_item, susun_teks_kb, susun_teks_kb_stabil
-from poc_vanna.kb_injector_tool import KBInjectorEnhancer
+from app.services.agen.kb_context import _baris_item, susun_teks_kb, susun_teks_kb_stabil
+from app.services.agen.kb_injector_tool import KBInjectorEnhancer
 
 PERTANYAAN = "Berapa total omzet penjualan unit tahun 2025?"
 

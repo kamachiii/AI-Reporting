@@ -10,7 +10,7 @@
 1. `docs/PROGRES-IMPLEMENTASI.md`: status fase terakhir, keputusan pengguna,
    bukti pengujian dan pekerjaan tertunda. Riwayat lama tidak selalu menggambarkan kode aktif.
 2. Kode aktif: `backend/app/routers/chat.py`, `backend/app/services/vanna_engine.py`,
-   `backend/app/services/vanna_context.py`, `backend/poc_vanna/02d_generate_withkb_verifier.py`.
+   `backend/app/services/vanna_context.py`, `backend/app/services/agen/vanna_agen.py`.
 3. `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB;
    `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis belum disahkan;
    `docs/CATATAN-KENDALA-DAN-PELAJARAN.md` sebelum mengubah prompt/tool/KB, gerbang SQL, atau penyaji jawaban
@@ -37,9 +37,13 @@
   antrean promosi KB. `chat_pipeline.py` tinggal helper bersama yang dipakai
   Vanna (resolver tenant, audit, percakapan, skema efektif, kuota token).
   Jangan menghidupkan kembali mesin lama atau menambah fallback non-Vanna.
-- SDK platform memuat implementasi bersama dari `poc_vanna`; folder itu masih
-  berisi modul yang digunakan platform. Jangan menghapusnya karena namanya POC.
-  Demo mandiri 9000 adalah jalur eksperimen opsional.
+- Agent Vanna platform ada di `app/services/agen/` (`vanna_agen`, `jawaban_agen`,
+  `kb_context`, `kb_injector_tool`; dipindah dari `poc_vanna` pada fase 2).
+  `vanna_engine` tinggal orkestrasi; helper tertutup ada di `vanna_audit`,
+  `vanna_perbandingan`, `vanna_fanout_domain`, `vanna_prompt` dan diekspor ulang oleh
+  engine supaya patch tes tetap mengenai nama lama. `jalankan_mode_vanna` selalu
+  meneruskan ke `jalankan_mode_vanna_sdk`; mesin lama di belakangnya sudah dihapus. `poc_vanna` tinggal harness/demo 9000 dan
+  generator KB; berkas lamanya alias ke modul baru.
 - Provider/model mengikuti konfigurasi web: user > tenant > global. Jangan
   mengganti provider/model untuk meluluskan pengujian tanpa izin pengguna.
 - SQL Memory & antrean promosi KB **dihapus** bersama tabel `sql_memory` dan
