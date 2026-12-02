@@ -578,24 +578,26 @@ export default function KategoriTab() {
             <div>
               <h3 className="text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
               <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Tanpa pemberian kategori, role kehilangan akses data (fail-closed).</p>
-              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                Cabang
-                <select
-                  value={cabangPratinjau}
-                  onChange={(event) => gantiCabangPratinjau(event.target.value)}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span>Cabang</span>
+                <PemilihData
+                  label="Cabang untuk pratinjau"
+                  judul="Pilih cabang untuk pratinjau"
+                  nilai={cabangPratinjau}
+                  cadangan="Semua cabang (tingkat perusahaan)"
                   disabled={sibuk}
-                  className="rounded-md border border-hairline bg-white px-2 py-1 text-xs text-ink"
-                  aria-label="Cabang untuk pratinjau"
-                >
-                  <option value="">Semua cabang (tingkat perusahaan)</option>
-                  {(pratinjau.cabang || []).map((c) => (
-                    <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
-                  ))}
-                </select>
+                  pilihan={[
+                    { value: '', label: 'Semua cabang (tingkat perusahaan)' },
+                    ...(pratinjau.cabang || []).map((c) => ({ value: c.code, label: c.name, hint: c.code })),
+                  ]}
+                  onPilih={(nilai) => gantiCabangPratinjau(nilai)}
+                  cariPlaceholder="Cari nama atau kode cabang"
+                  kelasTombol="py-1 text-xs"
+                />
                 {cabangPratinjau && (
                   <span className="text-[11px] text-warning">Angka di bawah hanya untuk cabang ini.</span>
                 )}
-              </label>
+              </div>
             </div>
             <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
           </div>

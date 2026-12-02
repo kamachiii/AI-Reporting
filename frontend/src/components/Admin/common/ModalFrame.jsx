@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 // Wadah modal bersama: latar menggelap dan panel menyusut/membesar halus.
 //
@@ -43,6 +44,11 @@ function lepasGulir() {
   }
 }
 
+// Tumpukan modal terbuka, yang terakhir di atas. Escape hanya menutup modal
+// teratas: tanpa ini pemilih data yang dibuka di atas formulir ikut menutup
+// formulirnya, karena semua modal mendengar keydown di window.
+const tumpukan = [];
+
 export default function ModalFrame({
   open,
   onClose,
@@ -57,6 +63,8 @@ export default function ModalFrame({
   const [aktif, setAktif] = useState(false);
   const timer = useRef(null);
   const frames = useRef([]);
+  const token = useRef(null);
+  if (token.current === null) token.current = {};
 
   useEffect(() => {
     const batal = () => frames.current.forEach(cancelAnimationFrame);
@@ -84,6 +92,16 @@ export default function ModalFrame({
     return lepasGulir;
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const milik = token.current;
+    tumpukan.push(milik);
+    return () => {
+      const i = tumpukan.lastIndexOf(milik);
+      if (i >= 0) tumpukan.splice(i, 1);
+    };
+  }, [open]);
+
   useEffect(() => () => {
     frames.current.forEach(cancelAnimationFrame);
     window.clearTimeout(timer.current);
@@ -92,18 +110,27 @@ export default function ModalFrame({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
-      if (event.key === 'Escape' && !sibuk) {
+      if (event.key !== 'Escape' || tumpukan[tumpukan.length - 1] !== token.current) return;
+      // preventDefault menandai Escape sudah dipakai: pintasan halaman
+      // (useAdminShortcuts, di document) melewati event yang defaultPrevented,
+      // jadi tidak ikut menutup formulir di bawah pemilih.
+      event.preventDefault();
+      if (!sibuk) {
         event.stopPropagation();
         onClose?.();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Fase capture: berjalan sebelum pendengar keydown di document.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, sibuk, onClose]);
 
   if (!tampil) return null;
 
-  return (
+  // Dirender lewat portal ke body: panel modal memakai transform untuk animasi,
+  // dan transform membuat elemen `fixed` di dalamnya (mis. pemilih data di dalam
+  // formulir) terkurung di kotak panel, bukan menutupi layar.
+  return createPortal(
     <div
       role="presentation"
       onClick={(event) => {
@@ -128,6 +155,7 @@ export default function ModalFrame({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

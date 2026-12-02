@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2, MapPin, Play } from 'lucide-react';
 import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
+import PemilihData from './common/PemilihData';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import {
   hasilPerKasus, kasusAktif, labelDurasi, pengujiRun, pengujiTersedia, pesanGalatEval, pesanKonfirmasiHapus,
@@ -15,7 +16,7 @@ import ModalJalankan from './evaluasi/ModalJalankan';
 import ModalKasus from './evaluasi/ModalKasus';
 import PanelRingkasan from './evaluasi/PanelRingkasan';
 import TabelRun from './evaluasi/TabelRun';
-import { FOKUS, KELAS_INPUT, TOMBOL_UTAMA } from './evaluasi/umum';
+import { FOKUS, TOMBOL_UTAMA } from './evaluasi/umum';
 import useTerakhir from '../../hooks/useTerakhir';
 
 const BATAS_AWAL = 20;
@@ -246,16 +247,22 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <label className="min-w-0 flex-1 text-xs text-muted sm:flex-none">
+        <div className="min-w-0 flex-1 text-xs text-muted sm:flex-none">
           <span className="mb-1 block">Cabang</span>
-          <select
-            value={kode} disabled={berjalan || formKotor} onChange={(e) => pilihCabang(e.target.value)}
+          <PemilihData
+            label="Cabang"
+            judul="Pilih cabang evaluasi"
+            nilai={kode}
+            cadangan="Pilih cabang"
+            disabled={berjalan || formKotor}
             title={formKotor ? 'Simpan atau batalkan form pertanyaan uji sebelum ganti cabang.' : undefined}
-            className={`${KELAS_INPUT} sm:min-w-48`}
-          >
-            {cabang.map((c) => <option key={c.branch_code} value={c.branch_code}>{c.branch_code}</option>)}
-          </select>
-        </label>
+            ikon={MapPin}
+            pilihan={cabang.map((c) => ({ value: c.branch_code, label: c.branch_code, hint: c.db_name_label }))}
+            onPilih={(nilai) => pilihCabang(nilai)}
+            cariPlaceholder="Cari kode atau nama cabang"
+            kelasTombol="min-h-10 w-full sm:min-w-48"
+          />
+        </div>
         <button type="button" onClick={() => setModalJalankan(true)} disabled={!bisaJalan} className={`${TOMBOL_UTAMA} shrink-0`}>
           {berjalan ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
           {berjalan ? 'Berjalan…' : 'Jalankan evaluasi'}

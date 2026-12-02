@@ -3,6 +3,7 @@ import { X, CheckCircle, XCircle, Eye, EyeOff, RefreshCw, Loader2, Info, Zap, Cp
 import ModalFrame from '../common/ModalFrame';
 import ModelPickerModal from './ModelPickerModal';
 import TargetPicker from './TargetPicker';
+import PemilihData from '../common/PemilihData';
 import { api } from '../../../services/api';
 import toast from 'react-hot-toast';
 import { formAwalAiConfig, kunciSesiAiConfig, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
@@ -155,7 +156,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
             <div className="grid grid-cols-2 gap-3">
               {[['input_per_million','Input biasa'],['cached_input_per_million','Input cache (opsional)'],['output_per_million','Output']].map(([key,label]) => <label key={key} className="text-xs">{label}<input aria-label={`Tarif ${label} per sejuta token`} type="number" min="0" max="1000000000" step="any" className="w-full border border-hairline rounded-md px-3 py-2 tabular-nums font-mono focus-visible:ring-1 focus-visible:ring-primary/40" value={pricing[key]} onChange={(e) => setPricing({ ...pricing, [key]:e.target.value })} /></label>)}
             </div>
-            <label className="block text-xs">Mata uang tarif manual<select aria-label="Mata uang tarif manual" className="block w-full border border-hairline rounded-md px-3 py-2 focus-visible:ring-1 focus-visible:ring-primary/40" value={pricing.currency} onChange={(e) => setPricing({ ...pricing, currency:e.target.value })}><option value="USD">USD</option><option value="IDR">IDR</option></select></label>
+            <div className="block text-xs"><span className="block">Mata uang tarif manual</span><PemilihData label="Mata uang tarif manual" judul="Pilih mata uang tarif" nilai={pricing.currency} cadangan="Pilih mata uang" pilihan={[{ value: 'USD', label: 'Dolar AS', hint: 'USD' }, { value: 'IDR', label: 'Rupiah', hint: 'IDR' }]} onPilih={(nilai) => setPricing({ ...pricing, currency: nilai })} cariPlaceholder="Cari mata uang" kelasTombol="w-full" /></div>
           </fieldset>
           {/* Scope */}
           <div>

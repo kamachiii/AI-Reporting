@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import {
-  X, Loader2, Database, Check, Plus, Server, Unlink
+  X, Loader2, Database, Check, Plus, Server, Unlink, MapPin
 } from 'lucide-react';
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
@@ -11,6 +11,7 @@ import { requireList, selectedConnectionReady } from '../../../utils/resourceSto
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 
 const EMPTY = [];
 
@@ -118,18 +119,20 @@ function ConnectDbContent({
           {/* PILIH CABANG (mode picker: branchCode tidak diberikan) */}
           {pickBranch && (
             <div className="mb-3">
-              <label className="block text-sm font-medium text-ink mb-1">Cabang (belum terhubung)</label>
-              <select
-                value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
-                className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas text-sm focus:ring-2 focus:ring-primary/30"
-              >
-                <option value="" disabled>Pilih cabang</option>
-                {branches.length === 0 && <option value="">Tidak ada cabang aktif yang belum terhubung</option>}
-                {branches.map((b) => (
-                  <option key={b.code} value={b.code}>{b.code}: {b.name}</option>
-                ))}
-              </select>
+              <p className="block text-sm font-medium text-ink mb-1">Cabang (belum terhubung)</p>
+              <PemilihData
+                label="Cabang (belum terhubung)"
+                judul="Pilih cabang yang belum terhubung"
+                nilai={selectedBranch}
+                cadangan={branches.length ? 'Pilih cabang' : 'Tidak ada cabang aktif yang belum terhubung'}
+                disabled={!branches.length}
+                ikon={MapPin}
+                pilihan={branches.map((b) => ({ value: b.code, label: b.name, hint: b.code }))}
+                onPilih={(nilai) => setSelectedBranch(nilai)}
+                cariPlaceholder="Cari nama atau kode cabang"
+                kosong="Tidak ada cabang aktif yang belum terhubung."
+                kelasTombol="w-full"
+              />
             </div>
           )}
 

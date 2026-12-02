@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Building2 } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 
 const KOSONG = { code: '', name: '', company_code: '', address: '', is_active: true };
 
@@ -16,8 +17,15 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
 
   const companyOptions = companies.filter(c => c.is_active || c.code === form.company_code);
 
+  const [galatPerusahaan, setGalatPerusahaan] = useState('');
+
   const handleSubmit = (e) => {
     e.preventDefault();
+    // Pemilih modal tidak ikut validasi `required` bawaan form, jadi dicek di sini.
+    if (!form.company_code) {
+      setGalatPerusahaan('Pilih perusahaan dulu.');
+      return;
+    }
     onSave(form);
   };
 
@@ -69,19 +77,23 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Perusahaan</label>
-                  <select
-                    required
-                    value={form.company_code}
-                    onChange={(e) => setForm({ ...form, company_code: e.target.value })}
-                    className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 disabled:bg-surface-soft disabled:text-muted"
+                  <p className="block text-sm font-medium text-ink mb-1">Perusahaan</p>
+                  <PemilihData
+                    label="Perusahaan"
+                    judul="Pilih perusahaan"
+                    nilai={form.company_code}
+                    cadangan="Pilih perusahaan"
                     disabled={!!branch}
-                  >
-                    <option value="">Pilih Perusahaan</option>
-                    {companyOptions.map(c => (
-                      <option key={c.code} value={c.code}>{c.code} - {c.name}{c.is_active ? '' : ' (perusahaan nonaktif)'}</option>
-                    ))}
-                  </select>
+                    ikon={Building2}
+                    pilihan={companyOptions.map(c => ({
+                      value: c.code, label: c.name, hint: c.code,
+                      keterangan: c.is_active ? '' : 'nonaktif',
+                    }))}
+                    onPilih={(nilai) => { setForm({ ...form, company_code: nilai }); setGalatPerusahaan(''); }}
+                    cariPlaceholder="Cari nama atau kode perusahaan"
+                    kelasTombol="w-full"
+                  />
+                  {galatPerusahaan && <p role="alert" className="text-xs text-error mt-1">{galatPerusahaan}</p>}
                   {branch && (
                     <p className="text-xs text-muted mt-1">Pindah perusahaan tidak bisa diubah.</p>
                   )}

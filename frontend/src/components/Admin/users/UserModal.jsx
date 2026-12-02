@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { X, Loader2, Eye, EyeOff } from 'lucide-react';
+import { X, Loader2, Eye, EyeOff, Building2 } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
+import PemilihData from '../common/PemilihData';
 import useTerakhir from '../../../hooks/useTerakhir';
 
 export default function UserModal({ isOpen, onClose, onSave, user, branches, roles = [], companies = [], isSaving }) {
@@ -24,6 +25,9 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
 
   const trapDialogTab = (event) => {
     if (event.key !== 'Tab') return;
+    // Pemilih data dirender lewat portal di luar dialog ini, tetapi keydown-nya
+    // tetap merambat lewat pohon React. Jangan tarik fokus keluar dari pemilih.
+    if (!dialogRef.current?.contains(event.target)) return;
     const focusable = Array.from(dialogRef.current?.querySelectorAll(
       'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
     ) || []).filter(element => element.getClientRects().length > 0);
@@ -292,15 +296,25 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
                   <fieldset key={`${assignment.company_code}-${index}`} className="min-w-0 space-y-3 rounded-md border border-hairline p-3">
                     <legend className="sr-only">Penugasan role perusahaan {company?.name || assignment.company_code}</legend>
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                      <label className="min-w-0 text-xs font-medium text-body">
-                        Perusahaan
-                        <select value={assignment.company_code} onChange={event => setCompanyRole(index, { company_code: event.target.value, branch_codes: [] })}
-                          className="mt-1 min-h-11 w-full rounded-md border border-hairline bg-white px-2.5 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
-                          {company && <option value={company.code}>{company.name} ({company.code})</option>}
-                          {activeCompanies.filter(item => !assignedCompanies.has(item.code) && item.code !== assignment.company_code).map(item =>
-                            <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
-                        </select>
-                      </label>
+                      <div className="min-w-0 text-xs font-medium text-body">
+                        <span className="block">Perusahaan</span>
+                        <PemilihData
+                          label="Perusahaan"
+                          judul="Pilih perusahaan"
+                          nilai={assignment.company_code}
+                          cadangan={company ? `${company.name} (${company.code})` : 'Pilih perusahaan'}
+                          ikon={Building2}
+                          pilihan={[
+                            ...(company ? [{ value: company.code, label: company.name, hint: company.code }] : []),
+                            ...activeCompanies
+                              .filter(item => !assignedCompanies.has(item.code) && item.code !== assignment.company_code)
+                              .map(item => ({ value: item.code, label: item.name, hint: item.code })),
+                          ]}
+                          onPilih={(nilai) => setCompanyRole(index, { company_code: nilai, branch_codes: [] })}
+                          cariPlaceholder="Cari nama atau kode perusahaan"
+                          kelasTombol="mt-1 min-h-11 w-full font-normal"
+                        />
+                      </div>
                       <label className="min-w-0 text-xs font-medium text-body">
                         Role
                         <select value={assignment.role} onChange={event => setCompanyRole(index, { role: event.target.value, branch_codes: [] })}

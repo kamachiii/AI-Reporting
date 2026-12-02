@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Database } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { pesanGalatApi } from '../../../utils/katalogData';
+import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
@@ -44,15 +46,23 @@ export default function KatalogDataTab() {
   return (
     <div className="space-y-4">
       <section className="flex flex-wrap items-end gap-4 rounded-lg border border-hairline bg-white px-4 py-3">
-        <label className="text-[11px] font-medium text-muted">Sumber data
-          <select value={sumberId} onChange={(e) => ganti('sumber', e.target.value)} disabled={!sumber}
-            className="mt-1 block min-h-10 w-72 max-w-full rounded-md border border-hairline bg-white px-2.5 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-            <option value="">{sumber ? 'Pilih sumber' : 'Memuat…'}</option>
-            {(sumber || []).map((s) => (
-              <option key={s.id} value={s.id}>{s.name} · {s.db_engine}</option>
-            ))}
-          </select>
-        </label>
+        <div className="text-[11px] font-medium text-muted">
+          <span className="mb-1 block">Sumber data</span>
+          <PemilihData
+            label="Sumber data"
+            judul="Pilih sumber data"
+            nilai={sumberId}
+            cadangan={sumber ? 'Pilih sumber' : 'Memuat…'}
+            disabled={!sumber}
+            ikon={Database}
+            pilihan={(sumber || []).map((s) => ({
+              value: String(s.id), label: s.name, hint: s.db_engine, keterangan: s.db_name,
+            }))}
+            onPilih={(nilai) => ganti('sumber', nilai)}
+            cariPlaceholder="Cari nama, engine, atau database"
+            kelasTombol="min-h-10 w-72 max-w-full"
+          />
+        </div>
         {aktif && (
           <div role="tablist" aria-label="Bagian katalog" className="flex rounded-md border border-hairline p-0.5">
             {BAGIAN.map((b) => (

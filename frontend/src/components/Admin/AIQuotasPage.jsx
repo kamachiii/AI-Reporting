@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeft, Building2, MapPin, RotateCcw } from 'lucide-r
 import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import PemilihBanyak from './common/PemilihBanyak';
+import PemilihData from './common/PemilihData';
 import RingkasanKuota from './kuota/RingkasanKuota';
 import RiwayatPemakaian from './kuota/RiwayatPemakaian';
 import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../utils/aiQuotaOverview';
@@ -454,12 +455,19 @@ export default function AIQuotasPage() {
                 <span className="mb-1.5 block text-sm font-medium text-body">Batas biaya bulanan (USD)</span>
                 <input type="number" inputMode="decimal" min="0.00000001" step="any" value={draft.monthlyCostQuota} onChange={event => setField('monthlyCostQuota', event.target.value)} placeholder="Tanpa batas" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
               </label>
-              <label className="block min-w-0">
+              <div className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Periode kuota token & biaya siklus</span>
-                <select value={draft.period} onChange={event => setField('period', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
-                  <option value="daily">Harian</option><option value="weekly">Mingguan</option><option value="monthly">Bulanan</option>
-                </select>
-              </label>
+                <PemilihData
+                  label="Periode kuota"
+                  judul="Pilih periode kuota"
+                  nilai={draft.period}
+                  cadangan="Pilih periode"
+                  pilihan={[{ value: 'daily', label: 'Harian' }, { value: 'weekly', label: 'Mingguan' }, { value: 'monthly', label: 'Bulanan' }]}
+                  onPilih={(nilai) => setField('period', nilai)}
+                  cariPlaceholder="Cari periode"
+                  kelasTombol="min-h-11 w-full"
+                />
+              </div>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Jam reset</span>
                 <input type="time" step="60" required value={draft.resetTime} onChange={event => setField('resetTime', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink focus-visible:ring-2 focus-visible:ring-primary/40" />

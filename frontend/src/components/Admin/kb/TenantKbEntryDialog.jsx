@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Plus, Trash2, ArrowRight } from 'lucide-react';
 import { entryValues } from '../../../utils/tenantKb';
 import TenantKbConfirm from './TenantKbConfirm';
+import PemilihData from '../common/PemilihData';
+
+const DIALEK_SQL = [['postgresql','PostgreSQL'],['mysql','MySQL'],['mariadb','MariaDB'],['sqlserver','SQL Server'],['clickhouse','ClickHouse']].map(([value,label])=>({value,label,hint:value}));
 
 const CONTENT={
   glossary:{title:'definisi',guide:'Definisi yang tidak ambigu',points:['Sebutkan sumber tabel/kolom yang digunakan.','Tuliskan rumus, dasar tanggal, filter, dan pengecualiannya.','Cantumkan acuan yang telah dikonfirmasi pemilik data.']},
@@ -97,7 +100,7 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
         {values.kind==='example' && field({label:'Pertanyaan contoh',name:'question',required:true,area:true,rows:2})}
         {field({label:'Isi dokumen / penjelasan',name:'content',required:true,area:true,rows:6,help:'Hanya masukkan aturan yang dapat dipertanggungjawabkan. Simpan draft bisnis yang belum disahkan di luar KB aktif.'})}
         {values.kind==='example' && <>
-          <label className="block space-y-1.5 text-sm font-medium">Dialek SQL<select value={values.db_engine} required onChange={e=>setValues(v=>({...v,db_engine:e.target.value}))} className="block w-full rounded-lg border border-hairline bg-white px-3 py-2.5 font-normal">{[['postgresql','PostgreSQL'],['mysql','MySQL'],['mariadb','MariaDB'],['sqlserver','SQL Server'],['clickhouse','ClickHouse']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <div className="block space-y-1.5 text-sm font-medium"><span className="block">Dialek SQL</span><PemilihData label="Dialek SQL" judul="Pilih dialek SQL" nilai={values.db_engine} cadangan="Pilih dialek" pilihan={DIALEK_SQL} onPilih={nilai=>setValues(v=>({...v,db_engine:nilai}))} cariPlaceholder="Cari dialek" kelasTombol="w-full py-2.5 font-normal" /></div>
           {field({label:'Contoh SQL',name:'sql_example',required:true,area:true,rows:8,mono:true,help:'Contoh referensi untuk AI; menyimpan tidak menjalankan query. Pemeriksaan struktur KB belum membuktikan SQL benar.'})}
         </>}
         {field({label:'Referensi sumber',name:'source_reference',help:'Opsional. Nama laporan/menu, pengesah, versi, atau tanggal berlaku.'})}
