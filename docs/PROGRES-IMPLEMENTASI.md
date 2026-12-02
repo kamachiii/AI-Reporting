@@ -10000,3 +10000,47 @@ harus mengetik ulang pilihannya.
 **Batas.** Hanya diuji dengan role user (tanpa hak SQL) dan satu model. Pilihan dari model tidak selalu memuat periode,
 jadi jawaban setelah klik dapat mencakup seluruh periode (model menyebutnya di narasi). Klarifikasi jalur lama
 (`source=clarification`, ClarificationCard) tidak diubah. `pending_clarification` tetap internal.
+
+## 3gc. Fase 1 arah dataset/metrik: eval berkategori dan baseline (2026-12-02)
+
+Keputusan pengguna: arah sistem dataset terkurasi + metrik buatan admin (`docs/RANCANGAN-DATASET-DAN-METRIK.md`).
+Fase 1 menyiapkan alat ukur sebelum arsitektur diubah.
+
+**Perubahan.** `eval_runner`: urutan baris hanya dinilai bila acuan memakai ORDER BY terluar; angka pecahan
+ditoleransi sampai dua desimal (angka bulat tetap persis); kasus `sql_harapan_blok` dinilai per blok.
+`eval_ringkasan` (baru): rentang lulus total/per kategori dan kasus goyah. `jalankan_eval --ulang N`.
+Migrasi 042 (`kategori`, `sql_harapan_blok`) diterapkan langsung ke core lokal (dua kali, idempotent) dan dicatat di
+`_migrations`, karena `init_db.py` berhenti di 036 (titik koma dalam literal komentar kolom, bug parser yang sudah
+diketahui). Temuan sampingan: 036 belum pernah diterapkan di lokal; 040/041 tidak tercatat di `_migrations` walau
+kolomnya dipakai. `scripts/semai_eval_berkategori.py`: kategori untuk 40 kasus lama, 21 kasus baru (aktif 59).
+
+**Batas penyusunan kasus.** Tabel master salesman/mekanik di luar whitelist tenant, jadi ranking memakai bulan/tahun.
+Kasus "bulan penjualan paling sedikit 2025" diganti 2024 karena Agustus dan November 2025 seri (21 unit). Pembelian
+tidak ditambah. Konflik ditemukan: `METRIK-RESMI.md` menyebut tanggal acuan pembelian `tanggal`, kasus pembelian
+lama memakai `tglinvoice` + `hpunit`; perlu keputusan pemilik data. Target 150 kasus belum tercapai.
+
+**Baseline (TST_01, tester01, Bynara deepseek-v4.1-flash, run #132-#134, jeda 2 dtk).**
+
+| Run | Lulus | Kesehatan |
+|---|---|---|
+| #132 | 50/59 (85%) | sah |
+| #133 | 52/59 (88%) | sah |
+| #134 | 46/59 (78%) | perhatian (2 gagal layanan AI) |
+
+Rentang 78-88%, rata-rata 84%. Waktu rata-rata 4,4-5,7 dtk, panggilan AI 1,3-1,5 per pertanyaan.
+Per kategori (rata-rata): angka 94%, tren 89%, lanjutan 94%, pembelian 93%, perbandingan 73%, klarifikasi 67%,
+batal 50%, **ranking 20%**; beberapa blok, daftar, kosong, master 100%.
+
+**Bacaan kegagalan (SQL dihasilkan dibaca langsung, run #133).**
+- Ranking "satu teratas" (#27, #38, #82): model mengembalikan seluruh deret terurut (`LIMIT 500`) dengan jawaban di
+  baris pertama; acuan satu baris. Angka benar, bentuk berbeda. Ini persis jenis "gerbang bentuk" yang perlu
+  diputuskan (fase 5): menerima deret terurut sebagai jawaban ranking, atau memaksa satu baris.
+- Positif palsu gerbang makna: #28 (`batal = TRUE` untuk pertanyaan tentang yang dibatalkan) dan #84 (Januari
+  2024 vs 2025 lewat `EXTRACT(MONTH) = 1 AND EXTRACT(YEAR) IN (...)`) ditolak verifier walau SQL benar.
+- Model memakai `batal = FALSE` alih-alih `NOT COALESCE(batal, false)`; baris dengan `batal` NULL akan hilang.
+  Angka pada data uji cocok, jadi kemungkinan tidak ada NULL di TST_01, tetapi ini risiko nyata pada data lain dan
+  alasan filter wajib dipegang dataset, bukan model.
+- Kasus goyah 11 (lihat JSON `backend/poc_vanna/_artefak/eval_ulang_TST_01_20261202_121841.json`, lokal).
+
+**Batas.** Satu model, satu tenant data uji, tiga putaran. Baseline ini menjadi pembanding fase 2 (refaktor tanpa
+ubah perilaku: harus berada dalam rentang ini) dan fase 4-5.
