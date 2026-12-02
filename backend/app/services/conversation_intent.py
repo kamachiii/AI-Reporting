@@ -398,12 +398,6 @@ def build_conversation_tool(records: list[dict], sql_attempts: list,
                     error="Permintaan ini sudah masuk jalur data. Perbaiki SQL melalui run_sql dan jawab dari hasil tervalidasi.",
                     metadata={'error_code':'conversation_after_sql_attempt'},
                 )
-            if args.kind == 'clarification' and not args.clarification_question:
-                # Tanpa pertanyaan, pengguna hanya menerima kalimat generik "Data apa yang ingin Anda lihat?".
-                reason=('Klarifikasi wajib menyertakan clarification_question (pertanyaan lengkap untuk pengguna, '
-                        'dengan bahasa bisnis) bersama missing_information.')
-                return ToolResult(success=False,error=reason,result_for_llm=reason,
-                                  metadata={'error_code':'clarification_without_question'})
             if args.request_interpretation is not None:
                 from app.services.vanna_request_state import apply_confirmed_interpretation,interpretation_source_error
                 error=interpretation_source_error(args.request_interpretation,effective_schema,kb_forbidden)

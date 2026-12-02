@@ -9905,7 +9905,7 @@ model, bukan hasil penyaring, dan belum ditangani.
 
 **Perubahan.** `conversation_intent.py`: instruksi klarifikasi berbahasa bisnis tanpa nama teknis, `dugaan`,
 `additional_result_ids`, `result_titles` pada kind selain data_answer dibuang (bukan ditolak), tool menolak
-klarifikasi tanpa pertanyaan. `vanna_engine.py`: `_dengan_pilihan` menambahkan daftar pilihan ke teks klarifikasi
+klarifikasi tanpa pertanyaan. [DICABUT, lihat 3fz] `vanna_engine.py`: `_dengan_pilihan` menambahkan daftar pilihan ke teks klarifikasi
 bila belum disebut. `narasi_publik.py` (3fx): cadangan sesuai konteks. Tes baru di `test_vanna_conversation.py`.
 
 **Pelajaran dari A/B.** Versi pertama instruksi memuat contoh berformat kode (`'vw_detailprofit'`, rumus) dan
@@ -9920,3 +9920,13 @@ dengan daftar pilihan). Golden set 33/38 (87%, sah; kasus laba kini lulus). Back
 ditolak gerbang beban (cost 340416 > budget 100000 pada vw_detailprofit); itu penjaga yang bekerja sesuai desain.
 Hasil dashboard profit pada data uji negatif (-18,2 Miliar); perlu pengesahan arti hpdpp. Opsi klarifikasi masih
 diturunkan ke teks, belum berupa tombol di antarmuka.
+
+## 3fz. Pemangkasan perbaikan klarifikasi laba (2026-12-02)
+
+Dari lima perbaikan 3fy, tiga perlu (cadangan penyaring tanpa kata "tabel", pilihan klarifikasi ikut tampil di
+teks, instruksi klarifikasi berbahasa bisnis versi pendek tanpa contoh kode) dan dua opsional. Keputusan:
+- Dicabut: penolakan klarifikasi tanpa `clarification_question` di tool. Bukti lemah: pada keluaran mentah yang
+  ditangkap model selalu mengirim pertanyaan; dugaan hanya dari audit, dan penolakan dapat menambah putaran model.
+- Dipertahankan: membuang `dugaan`/`additional_result_ids`/`result_titles` pada kind selain data_answer. Murah, tanpa
+  risiko, dan memperbaiki gangguan yang ditimbulkan tahap 3 (satu putaran provider terbuang).
+Tidak ada perubahan instruksi sistem pada langkah ini, jadi tidak memerlukan A/B ulang golden set.

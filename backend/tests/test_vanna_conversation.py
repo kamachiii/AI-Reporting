@@ -486,15 +486,6 @@ def test_progres_tanpa_callback_dan_callback_rusak_tidak_menggagalkan():
     asyncio.run(jalankan())
 
 
-def test_klarifikasi_tanpa_pertanyaan_ditolak_agar_model_menulis_ulang():
-    records = []
-    result = asyncio.run(build_conversation_tool(records, [], []).execute(
-        None, ConversationResponseArgs(kind="clarification")))
-    assert not result.success
-    assert result.metadata['error_code'] == 'clarification_without_question'
-    assert 'clarification_question' in result.error and records == []
-
-
 def test_field_pemilihan_hasil_pada_kind_lain_dibuang_bukan_ditolak():
     from app.services.conversation_intent import conversation_fields_to_ignore
     kirim = {'kind': 'clarification', 'clarification_question': 'Maksudnya yang mana?', 'missing_information': 'dasar',
