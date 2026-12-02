@@ -12,7 +12,10 @@
 2. Kode aktif: `backend/app/routers/chat.py`, `backend/app/services/vanna_engine.py`,
    `backend/app/services/vanna_context.py`, `backend/poc_vanna/02d_generate_withkb_verifier.py`.
 3. `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB;
-   `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis belum disahkan.
+   `docs/PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md` untuk definisi bisnis belum disahkan;
+   `docs/CATATAN-KENDALA-DAN-PELAJARAN.md` sebelum mengubah prompt/tool/KB, gerbang SQL, atau penyaji jawaban
+   (setiap perubahan instruksi sistem wajib di-A/B terhadap golden set; sumber glosarium runtime adalah
+   `tenants.knowledge_base`).
 4. `docs/README.md` adalah indeks. Handbook/desain dua-tier dan `docs/archive/`
    berguna sebagai referensi sejarah, bukan acuan runtime. Cocokkan setiap klaim
    dengan branch dan kode aktif sebelum mengikuti contoh lama. Jangan membaca

@@ -7,6 +7,7 @@ Tidak perlu membaca semua file. Mulai dari aturan proyek, status terbaru, lalu b
 - [`../AGENTS.md`](../AGENTS.md): urutan sumber kebenaran dan batas keselamatan.
 - [`PROGRES-IMPLEMENTASI.md`](PROGRES-IMPLEMENTASI.md): keputusan, hasil uji, dan pekerjaan. Baca bagian terbaru atau bagian yang relevan, bukan seluruh riwayat.
 - [`KB-GLOBAL-DAN-TENANT.md`](KB-GLOBAL-DAN-TENANT.md): pemisahan KB global dan KB tenant.
+- [`CATATAN-KENDALA-DAN-PELAJARAN.md`](CATATAN-KENDALA-DAN-PELAJARAN.md): kendala nyata, akar masalah, dan cara verifikasinya (alat, gerbang SQL, narasi, KB, model, frontend). Baca sebelum mengubah prompt, KB, gerbang, atau penyaji jawaban.
 - [`PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md`](PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md): definisi bisnis yang masih perlu pengesahan.
 
 ## Referensi sesuai topik
