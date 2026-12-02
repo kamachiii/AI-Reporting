@@ -107,7 +107,7 @@ function ThinkingIndicator({ teks }) {
 }
 
 const MessageBubble = memo(function MessageBubble({
-  message, branchCode, onAsk,
+  message, branchCode, onAsk, bolehPilih = false,
 }) {
   const [showDebug, setShowDebug] = useState(false);
   if (message.role === 'user') {
@@ -204,6 +204,7 @@ const MessageBubble = memo(function MessageBubble({
                 branchCode={branchCode}
                 createdAt={message.createdAt}
                 onAsk={onAsk}
+                onPilihKlarifikasi={bolehPilih ? onAsk : undefined}
               />
               <CatatanData temuan={message.answer?.temuan} />
             </>
@@ -679,12 +680,13 @@ export default function UserWorkspace({ user, onLogout }) {
 
               {historyCursor && <button type="button" onClick={loadOlder} disabled={loadingOlder || isProcessing || isLoadingHistory} className="text-xs text-primary border border-hairline rounded-md px-3 py-2">{loadingOlder?'Memuat pesan…':'Muat pesan sebelumnya'}</button>}
               {historyError && <div className="text-sm text-body border border-hairline p-3 rounded-md">Riwayat belum berhasil dimuat. <button type="button" className="text-primary underline" onClick={()=>activeConversationId?handleSelectConversation(activeConversationId):setHistoryReload(n=>n+1)}>Muat ulang riwayat</button></div>}
-              {messages.map((m) => (
+              {messages.map((m, i) => (
                 <MessageBubble
                   key={m.id}
                   message={m}
                   branchCode={branchCode}
-                        onAsk={askFromMessage}
+                  onAsk={askFromMessage}
+                  bolehPilih={i === messages.length - 1 && !isProcessing && !templateWorking}
                 />
               ))}
               {saranTerakhir.length > 0 && (

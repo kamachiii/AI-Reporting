@@ -518,13 +518,15 @@ def _blok_previous_query(conversation_history: list | str | None) -> str:
 def _dengan_pilihan(pertanyaan: str, opsi) -> str:
     """Pertanyaan klarifikasi beserta pilihannya bila pertanyaan belum menyebutnya.
 
-    Antarmuka hanya menampilkan teks jawaban, bukan daftar `clarification_options`, jadi pertanyaan umum
-    seperti "dasar yang mana?" tanpa pilihan tidak dapat dijawab pengguna.
+    Teks ini tetap memuat daftar agar riwayat dan klien lama dapat dibaca. Router chat melepasnya lagi
+    bila pilihan dikirim sebagai tombol (`pilihan_klarifikasi.terapkan_pilihan_publik`), jadi bentuk
+    akhiran harus sama dengan `akhiran_daftar`.
     """
-    daftar = [' '.join(str(o).split()) for o in (opsi or []) if str(o).strip()][:6]
+    from app.services.pilihan_klarifikasi import akhiran_daftar, daftar_pilihan
+    daftar = daftar_pilihan(opsi)
     if not daftar or any(o.casefold() in (pertanyaan or '').casefold() for o in daftar):
         return pertanyaan
-    return (pertanyaan or '').rstrip() + '\n\nPilihan:\n' + '\n'.join(f'{i}. {o}' for i, o in enumerate(daftar, 1))
+    return (pertanyaan or '').rstrip() + akhiran_daftar(daftar)
 
 
 def _grain_diminta_pertanyaan(question: str) -> tuple[str, str | None] | None:

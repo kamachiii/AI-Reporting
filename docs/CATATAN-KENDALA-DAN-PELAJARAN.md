@@ -86,8 +86,9 @@
   Untuk klarifikasi ini menghapus pertanyaannya. Perbaikan: instruksi klarifikasi berbahasa bisnis (versi pendek, tanpa
   contoh kode), pilihan klarifikasi ditambahkan ke teks (`_dengan_pilihan`), dan cadangan disesuaikan konteks
   (tanpa kata "tabel" bila tidak ada tabel). `pending_clarification` dan opsi masih membawa nama teknis; belum disaring.
-- **Frontend tidak menampilkan `clarification_options`** sama sekali (tidak ada pemakaian `pending_clarification`).
-  Pilihan hanya tampil karena ditambahkan ke teks. Tombol klik belum ada.
+- **Pilihan klarifikasi** (PROGRES 3gb): router mengirim `clarification_options` dan melepas daftar bernomor dari teks;
+  UI menampilkannya sebagai tombol pada pesan terakhir. Akhiran daftar di `_dengan_pilihan` harus tetap sama dengan
+  `pilihan_klarifikasi.akhiran_daftar`, kalau tidak daftar tampil dobel.
 - **Teks cadangan boilerplate** ("Query final lolos verifier...", "Hasil yang dipilih tersedia pada tabel") disembunyikan
   di UI blok oleh `ringkasanBermakna`; jangan menampilkannya sebagai narasi.
 
@@ -157,7 +158,7 @@
 ## 9. Yang belum selesai atau tidak pasti
 
 - Definisi laba unit belum disahkan pemilik bisnis; berlaku TST_01/TST_02 saja.
-- Pilihan klarifikasi belum berupa tombol; `pending_clarification` memuat nama teknis untuk role non-SQL.
+- `pending_clarification` (internal) memuat nama teknis; untuk role non-SQL pilihan bernama teknis tidak jadi tombol.
 - Tindak lanjut yang merujuk blok tertentu ("rincikan yang 2024 saja") belum didukung; konteks hasil sebelumnya hanya
   melihat hasil pertama. Perbandingan otomatis hanya untuk tepat dua hasil.
 - Golden set belum punya kasus beberapa blok atau analisis; bukti berasal dari uji API/UI dan tes unit.

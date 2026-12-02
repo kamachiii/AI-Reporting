@@ -327,6 +327,8 @@ def _mask_sql_if_needed(response: dict, user: dict) -> dict:
     response.pop("result_context", None)
     response.pop("request_context", None)
     attach_usage(response)
+    from app.services.pilihan_klarifikasi import terapkan_pilihan_publik
+    response = terapkan_pilihan_publik(response, sql_boleh_dilihat(user))
     response.pop("pending_clarification", None)
     if isinstance(response.get("tabs"), list):
         response["tabs"] = [{k: v for k, v in t.items() if k != "request_context"}

@@ -9965,3 +9965,38 @@ Backend 3316 lulus.
 
 **Batas.** Definisi belum disahkan pemilik bisnis; embedding vektor baris yang diubah belum dihitung ulang; berlaku
 untuk TST_01/TST_02 saja; kalimat deterministik kadang ditolak pemeriksa (1 dari 4 putaran) dan diganti teks cadangan.
+
+## 3gb. Pilihan klarifikasi menjadi tombol di UI (2026-12-02)
+
+**Masalah.** Model mengirim `clarification_options`, tetapi pilihan hanya tersimpan di `pending_clarification` yang dibuang
+router sebelum respons dikirim. Pengguna hanya melihat daftar bernomor di dalam teks (ditempel `_dengan_pilihan`, 3fy) dan
+harus mengetik ulang pilihannya.
+
+**Perubahan.**
+- `app/services/pilihan_klarifikasi.py` (baru, murni): `daftar_pilihan` (teks dirapikan, tanpa duplikat, maks 6, maks 160
+  karakter), `akhiran_daftar`, `tanpa_daftar_pilihan`, `terapkan_pilihan_publik`.
+- `app/routers/chat.py` `_mask_sql_if_needed`: respons `conversation_kind=clarification` mendapat field publik
+  `clarification_options` sebelum `pending_clarification` dibuang, dan daftar bernomor dilepas dari `ringkasan` bila sama
+  persis. Fungsi ini juga dipakai riwayat percakapan, stream dan templat, jadi klarifikasi tersimpan ikut mendapat pilihan.
+  Role tanpa hak SQL: bila satu pilihan memuat nama teknis (`_posisi_kode`), tidak ada tombol sama sekali dan teks disaring
+  seperti sebelumnya (daftar sebagian akan menyesatkan).
+- `vanna_engine._dengan_pilihan` memakai helper yang sama supaya akhiran yang ditempel dan yang dilepas identik.
+- Frontend: `utils/pilihanKlarifikasi.js`, `components/User/PilihanKlarifikasi.jsx`, dipasang di cabang percakapan
+  `AssistantAnswerCard`. Tombol aktif hanya pada pesan terakhir dan saat tidak memproses (`bolehPilih` di `UserWorkspace`);
+  klik mengirim teks pilihan sebagai pesan di percakapan yang sama. Klarifikasi lama tampil sebagai daftar biasa.
+  Tombol `min-h-10` di ponsel, fokus terlihat, grup berlabel.
+- Tidak ada perubahan instruksi sistem, prompt, KB atau gerbang SQL, jadi tidak memerlukan A/B golden set.
+
+**Bukti.**
+- Tes baru: `tests/test_pilihan_klarifikasi.py` (5), `frontend/tests/pilihanKlarifikasi.test.js` (3).
+- Backend penuh (compileall app poc_vanna, pytest tests/ -q): 3321 lulus, 11 dilewati, 0 gagal (termasuk tiga gerbang
+  wajib). Frontend npm test 411 lulus, lint berkas ubahan 0 warning, build lulus.
+- UI nyata (8000/5173 dimulai ulang dengan kode ini, tester01, TST_02, Bynara deepseek-v4.1-flash):
+  "Berapa nilainya?" menghasilkan klarifikasi dengan 5 tombol, teks tanpa daftar dobel; klik "Total omzet penjualan
+  unit" mengirim pesan itu, klarifikasi lama berubah menjadi daftar, model menjawab data (Rp 2.612.399.900.000,
+  13.093 unit, seluruh periode). Muat ulang riwayat menampilkan daftar dari server. Lebar 390 px: tanpa tumpahan
+  (scrollWidth 390), tombol tinggi 40 px. 0 galat konsol.
+
+**Batas.** Hanya diuji dengan role user (tanpa hak SQL) dan satu model. Pilihan dari model tidak selalu memuat periode,
+jadi jawaban setelah klik dapat mencakup seluruh periode (model menyebutnya di narasi). Klarifikasi jalur lama
+(`source=clarification`, ClarificationCard) tidak diubah. `pending_clarification` tetap internal.

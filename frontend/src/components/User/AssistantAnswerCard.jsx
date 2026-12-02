@@ -21,6 +21,8 @@ import { catatanFilterBatalRetur } from '../../utils/filterBatalRetur';
 import { barisTransparency } from '../../utils/konteksPresentasi';
 import toast from 'react-hot-toast';
 import UsageSummary from './UsageSummary';
+import PilihanKlarifikasi from './PilihanKlarifikasi';
+import { pilihanKlarifikasi } from '../../utils/pilihanKlarifikasi';
 import { precisionSensitive, formatExactNumber, formatNumericCell, compareExactNumbers } from '../../utils/exactNumbers';
 
 function formatDurasi(ms) {
@@ -852,6 +854,7 @@ export default function AssistantAnswerCard({
   question,
   branchCode,
   onAsk,
+  onPilihKlarifikasi,
 }) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
   const [chartType, setChartType] = useState(null); // explicit choice; multi-series time defaults to line
@@ -1175,6 +1178,7 @@ export default function AssistantAnswerCard({
         <UsageSummary usage={answer.usage} />
         {/* Narrative Text */}
         <MarkdownNarrativeContent content={textContent} />
+        <PilihanKlarifikasi pilihan={pilihanKlarifikasi(answer)} onPilih={onPilihKlarifikasi} />
 
         {/* Optional Collapsible Audited SQL Inspection */}
         {answer.sql && !String(answer.sql).includes('SQL tidak ditampilkan') && (
