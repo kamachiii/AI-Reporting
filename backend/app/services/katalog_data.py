@@ -1,0 +1,373 @@
+"""Penyimpanan katalog data buatan admin sistem: deskripsi objek, dataset, metrik (migrasi 043).
+
+Validasi definisi ada di `katalog_definisi` (murni). Modul ini mengatur versi, salinan
+definisi per versi (`katalog_versi`), dan pengesahan:
+- perubahan definisi dataset menaikkan versi dataset dan mengembalikan metrik yang sudah
+  disahkan di atasnya ke draf (angkanya bisa berubah, jadi pengesahan lama tidak berlaku);
+- perubahan definisi metrik (ekspresi, aditif, satuan) menaikkan versi dan mengembalikannya ke draf;
+- status tidak pernah naik otomatis: pengesahan hanya lewat `sahkan_metrik`.
+"""
+from __future__ import annotations
+
+import json
+
+from app.services import katalog_definisi as kd
+from app.services.database_source import ENGINES
+from app.services.kategori_pohon import katalog_tabel_sumber
+
+
+class KatalogTidakAda(LookupError):
+    pass
+
+
+class KatalogBentrok(ValueError):
+    pass
+
+
+_DEFINISI_DATASET = ("sumber_sql_from", "filter_wajib", "kolom_tanggal", "dimensi", "grain")
+_DEFINISI_METRIK = ("ekspresi", "aditif", "satuan")
+_KOLOM_DATASET = ("id", "db_connection_id", "kode", "nama", "deskripsi", "sumber_sql_from",
+                  "filter_wajib", "kolom_tanggal", "grain", "dimensi", "versi", "aktif",
+                  "created_at", "updated_at")
+_KOLOM_METRIK = ("id", "dataset_id", "kode", "nama", "sinonim", "deskripsi", "ekspresi", "aditif",
+                 "satuan", "status", "disahkan_oleh", "disahkan_pada", "versi", "aktif",
+                 "created_at", "updated_at")
+
+
+def _json(nilai):
+    if isinstance(nilai, str):
+        try:
+            return json.loads(nilai)
+        except ValueError:
+            return nilai
+    return nilai
+
+
+def _baris(row, kolom) -> dict:
+    hasil = {k: row[k] for k in kolom if k in row.keys()}
+    for k in ("filter_wajib", "dimensi", "sinonim"):
+        if k in hasil:
+            hasil[k] = _json(hasil[k])
+    for k in ("created_at", "updated_at", "disahkan_pada"):
+        if hasil.get(k) is not None:
+            hasil[k] = hasil[k].isoformat()
+    return hasil
+
+
+async def konteks_sumber(pool, db_connection_id: int) -> tuple[dict, str]:
+    """(katalog skema, dialek sqlglot) untuk satu sumber; gagal jelas bila belum ada snapshot."""
+    engine = await pool.fetchval(
+        "SELECT db_engine FROM db_connections WHERE id = $1 AND is_active = TRUE", db_connection_id)
+    if engine is None:
+        raise KatalogTidakAda("Sumber data tidak ditemukan atau tidak aktif.")
+    katalog = await katalog_tabel_sumber(pool, db_connection_id)
+    if not katalog:
+        raise kd.DefinisiTidakValid(
+            "Snapshot skema sumber ini belum ada; muat skema dari menu tenant terlebih dahulu.")
+    return katalog, ENGINES[engine]["dialect"]
+
+
+async def _simpan_versi(conn, entitas: str, entitas_id: int, versi: int, definisi: dict,
+                        user_id: int | None) -> None:
+    await conn.execute(
+        "INSERT INTO katalog_versi (entitas, entitas_id, versi, definisi, dibuat_oleh) "
+        "VALUES ($1, $2, $3, $4::jsonb, $5) ON CONFLICT (entitas, entitas_id, versi) DO NOTHING",
+        entitas, entitas_id, versi, json.dumps(definisi, ensure_ascii=False, default=str), user_id)
+
+
+def _definisi_dataset(d: dict) -> dict:
+    return {k: d.get(k) for k in ("kode", "nama", "deskripsi", *_DEFINISI_DATASET)}
+
+
+def _definisi_metrik(m: dict) -> dict:
+    return {k: m.get(k) for k in ("kode", "nama", "deskripsi", "sinonim", *_DEFINISI_METRIK)}
+
+
+# ---------------------------------------------------------------- dataset
+
+async def daftar_dataset(pool, db_connection_id: int) -> list[dict]:
+    baris = await pool.fetch(
+        f"SELECT {', '.join('d.' + k for k in _KOLOM_DATASET)}, "
+        "       count(m.id) AS jumlah_metrik, "
+        "       count(m.id) FILTER (WHERE m.status = 'disahkan') AS metrik_disahkan "
+        "FROM dataset d LEFT JOIN metrik m ON m.dataset_id = d.id "
+        "WHERE d.db_connection_id = $1 GROUP BY d.id ORDER BY d.kode", db_connection_id)
+    return [{**_baris(r, _KOLOM_DATASET), "jumlah_metrik": r["jumlah_metrik"],
+             "metrik_disahkan": r["metrik_disahkan"]} for r in baris]
+
+
+async def _ambil_dataset(conn, dataset_id: int) -> dict:
+    row = await conn.fetchrow(f"SELECT {', '.join(_KOLOM_DATASET)} FROM dataset WHERE id = $1", dataset_id)
+    if row is None:
+        raise KatalogTidakAda("Dataset tidak ditemukan.")
+    return _baris(row, _KOLOM_DATASET)
+
+
+async def detail_dataset(pool, dataset_id: int) -> dict:
+    """Dataset + kolom keluaran + SQL tersusun + metrik. Definisi lama yang kini tidak cocok
+    dengan katalog (mis. kolom dihapus dari sumber) ditandai `galat`, bukan disembunyikan."""
+    data = await _ambil_dataset(pool, dataset_id)
+    metrik = await pool.fetch(
+        f"SELECT {', '.join(_KOLOM_METRIK)} FROM metrik WHERE dataset_id = $1 ORDER BY kode", dataset_id)
+    data["metrik"] = [_baris(r, _KOLOM_METRIK) for r in metrik]
+    try:
+        katalog, dialect = await konteks_sumber(pool, data["db_connection_id"])
+        definisi = kd.periksa_dataset({**data, "kode": data["kode"]}, katalog, dialect)
+        data["kolom"] = [{"nama": k["nama"], "tabel": k["tabel"], "kolom": k["kolom"]}
+                         for k in definisi["_kolom"]]
+        data["sql"] = kd.susun_sql_dataset(definisi, dialect)
+        data["galat"] = None
+    except (kd.DefinisiTidakValid, KatalogTidakAda) as e:
+        data["kolom"], data["sql"], data["galat"] = [], None, str(e)
+    return data
+
+
+async def periksa_dataset(pool, db_connection_id: int, payload: dict) -> dict:
+    """Validasi tanpa menyimpan: kolom keluaran dan SQL tersusun untuk pratinjau admin."""
+    katalog, dialect = await konteks_sumber(pool, db_connection_id)
+    definisi = kd.periksa_dataset(payload, katalog, dialect)
+    return {"kolom": [{"nama": k["nama"], "tabel": k["tabel"], "kolom": k["kolom"]}
+                      for k in definisi["_kolom"]],
+            "sql": kd.susun_sql_dataset(definisi, dialect),
+            "filter_wajib": definisi["filter_wajib"], "dimensi": definisi["dimensi"],
+            "kolom_tanggal": definisi["kolom_tanggal"]}
+
+
+async def buat_dataset(pool, db_connection_id: int, payload: dict, user_id: int | None) -> dict:
+    katalog, dialect = await konteks_sumber(pool, db_connection_id)
+    d = kd.periksa_dataset(payload, katalog, dialect)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            ada = await conn.fetchval(
+                "SELECT 1 FROM dataset WHERE db_connection_id = $1 AND kode = $2",
+                db_connection_id, d["kode"])
+            if ada:
+                raise KatalogBentrok(f"Kode dataset '{d['kode']}' sudah dipakai di sumber ini.")
+            dataset_id = await conn.fetchval(
+                "INSERT INTO dataset (db_connection_id, kode, nama, deskripsi, sumber_sql_from, "
+                " filter_wajib, kolom_tanggal, grain, dimensi, created_by, updated_by) "
+                "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $10) RETURNING id",
+                db_connection_id, d["kode"], d["nama"], d["deskripsi"], d["sumber_sql_from"],
+                json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
+                json.dumps(d["dimensi"], ensure_ascii=False), user_id)
+            await _simpan_versi(conn, "dataset", dataset_id, 1, _definisi_dataset(d), user_id)
+    return await detail_dataset(pool, dataset_id)
+
+
+async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None) -> dict:
+    """Kode dataset tidak dapat diubah (dirujuk SQL bebas pada fase 4)."""
+    lama = await _ambil_dataset(pool, dataset_id)
+    katalog, dialect = await konteks_sumber(pool, lama["db_connection_id"])
+    gabung = {**lama, **{k: v for k, v in payload.items() if v is not None}, "kode": lama["kode"]}
+    d = kd.periksa_dataset(gabung, katalog, dialect)
+    definisi_berubah = any(not _setara(d.get(k), lama.get(k)) for k in _DEFINISI_DATASET)
+    aktif = lama["aktif"] if payload.get("aktif") is None else bool(payload["aktif"])
+    versi = lama["versi"] + 1 if definisi_berubah else lama["versi"]
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE dataset SET nama = $2, deskripsi = $3, sumber_sql_from = $4, "
+                " filter_wajib = $5::jsonb, kolom_tanggal = $6, grain = $7, dimensi = $8::jsonb, "
+                " versi = $9, aktif = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = $1",
+                dataset_id, d["nama"], d["deskripsi"], d["sumber_sql_from"],
+                json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
+                json.dumps(d["dimensi"], ensure_ascii=False), versi, aktif, user_id)
+            turun = 0
+            if definisi_berubah:
+                await _simpan_versi(conn, "dataset", dataset_id, versi, _definisi_dataset(d), user_id)
+                turun = int((await conn.execute(
+                    "UPDATE metrik SET status = 'draf', disahkan_oleh = NULL, disahkan_pada = NULL, "
+                    " updated_by = $2, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE dataset_id = $1 AND status = 'disahkan'", dataset_id, user_id)).split()[-1])
+    hasil = await detail_dataset(pool, dataset_id)
+    hasil["metrik_kembali_draf"] = turun
+    return hasil
+
+
+def _setara(a, b) -> bool:
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+async def hapus_dataset(pool, dataset_id: int) -> None:
+    await _ambil_dataset(pool, dataset_id)
+    jumlah = await pool.fetchval("SELECT count(*) FROM metrik WHERE dataset_id = $1", dataset_id)
+    if jumlah:
+        raise KatalogBentrok(
+            f"Dataset masih memiliki {jumlah} metrik. Hapus metriknya dulu, atau nonaktifkan dataset.")
+    await pool.execute("DELETE FROM dataset WHERE id = $1", dataset_id)
+
+
+# ---------------------------------------------------------------- metrik
+
+async def _ambil_metrik(conn, metrik_id: int) -> dict:
+    row = await conn.fetchrow(f"SELECT {', '.join(_KOLOM_METRIK)} FROM metrik WHERE id = $1", metrik_id)
+    if row is None:
+        raise KatalogTidakAda("Metrik tidak ditemukan.")
+    return _baris(row, _KOLOM_METRIK)
+
+
+async def _kolom_dataset(pool, dataset_id: int) -> tuple[dict, list[dict], str]:
+    data = await _ambil_dataset(pool, dataset_id)
+    katalog, dialect = await konteks_sumber(pool, data["db_connection_id"])
+    definisi = kd.periksa_dataset(data, katalog, dialect)
+    return definisi, definisi["_kolom"], dialect
+
+
+async def buat_metrik(pool, dataset_id: int, payload: dict, user_id: int | None) -> dict:
+    definisi, kolom, dialect = await _kolom_dataset(pool, dataset_id)
+    m = kd.periksa_metrik(payload, kolom, dialect)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if await conn.fetchval("SELECT 1 FROM metrik WHERE dataset_id = $1 AND kode = $2",
+                                   dataset_id, m["kode"]):
+                raise KatalogBentrok(f"Kode metrik '{m['kode']}' sudah dipakai di dataset ini.")
+            metrik_id = await conn.fetchval(
+                "INSERT INTO metrik (dataset_id, kode, nama, sinonim, deskripsi, ekspresi, aditif, "
+                " satuan, created_by, updated_by) "
+                "VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $9) RETURNING id",
+                dataset_id, m["kode"], m["nama"], json.dumps(m["sinonim"], ensure_ascii=False),
+                m["deskripsi"], m["ekspresi"], m["aditif"], m["satuan"], user_id)
+            await _simpan_versi(conn, "metrik", metrik_id, 1, _definisi_metrik(m), user_id)
+    return await detail_metrik(pool, metrik_id)
+
+
+async def detail_metrik(pool, metrik_id: int) -> dict:
+    m = await _ambil_metrik(pool, metrik_id)
+    try:
+        definisi, _, dialect = await _kolom_dataset(pool, m["dataset_id"])
+        m["sql"] = kd.susun_sql_metrik(kd.susun_sql_dataset(definisi, dialect), m, dialect)
+        m["galat"] = None
+    except (kd.DefinisiTidakValid, KatalogTidakAda) as e:
+        m["sql"], m["galat"] = None, str(e)
+    return m
+
+
+async def ubah_metrik(pool, metrik_id: int, payload: dict, user_id: int | None) -> dict:
+    lama = await _ambil_metrik(pool, metrik_id)
+    _, kolom, dialect = await _kolom_dataset(pool, lama["dataset_id"])
+    gabung = {**lama, **{k: v for k, v in payload.items() if v is not None}, "kode": lama["kode"]}
+    m = kd.periksa_metrik(gabung, kolom, dialect)
+    definisi_berubah = any(not _setara(m.get(k), lama.get(k)) for k in _DEFINISI_METRIK)
+    berubah_apa_pun = definisi_berubah or any(
+        not _setara(m.get(k), lama.get(k)) for k in ("nama", "deskripsi", "sinonim"))
+    versi = lama["versi"] + 1 if berubah_apa_pun else lama["versi"]
+    aktif = lama["aktif"] if payload.get("aktif") is None else bool(payload["aktif"])
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE metrik SET nama = $2, sinonim = $3::jsonb, deskripsi = $4, ekspresi = $5, "
+                " aditif = $6, satuan = $7, versi = $8, aktif = $9, updated_by = $10, "
+                " updated_at = CURRENT_TIMESTAMP, "
+                " status = CASE WHEN $11 THEN 'draf' ELSE status END, "
+                " disahkan_oleh = CASE WHEN $11 THEN NULL ELSE disahkan_oleh END, "
+                " disahkan_pada = CASE WHEN $11 THEN NULL ELSE disahkan_pada END "
+                "WHERE id = $1",
+                metrik_id, m["nama"], json.dumps(m["sinonim"], ensure_ascii=False), m["deskripsi"],
+                m["ekspresi"], m["aditif"], m["satuan"], versi, aktif, user_id, definisi_berubah)
+            if berubah_apa_pun:
+                await _simpan_versi(conn, "metrik", metrik_id, versi, _definisi_metrik(m), user_id)
+    hasil = await detail_metrik(pool, metrik_id)
+    hasil["kembali_draf"] = definisi_berubah and lama["status"] == "disahkan"
+    return hasil
+
+
+async def sahkan_metrik(pool, metrik_id: int, user_id: int | None) -> dict:
+    m = await detail_metrik(pool, metrik_id)
+    if m["galat"]:
+        raise kd.DefinisiTidakValid(f"Metrik tidak dapat disahkan: {m['galat']}")
+    if not m["aktif"]:
+        raise KatalogBentrok("Metrik nonaktif tidak dapat disahkan.")
+    await pool.execute(
+        "UPDATE metrik SET status = 'disahkan', disahkan_oleh = $2, disahkan_pada = CURRENT_TIMESTAMP, "
+        " updated_by = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", metrik_id, user_id)
+    return await detail_metrik(pool, metrik_id)
+
+
+async def cabut_pengesahan(pool, metrik_id: int, user_id: int | None) -> dict:
+    await _ambil_metrik(pool, metrik_id)
+    await pool.execute(
+        "UPDATE metrik SET status = 'draf', disahkan_oleh = NULL, disahkan_pada = NULL, "
+        " updated_by = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", metrik_id, user_id)
+    return await detail_metrik(pool, metrik_id)
+
+
+async def hapus_metrik(pool, metrik_id: int) -> None:
+    await _ambil_metrik(pool, metrik_id)
+    await pool.execute("DELETE FROM metrik WHERE id = $1", metrik_id)
+
+
+async def riwayat(pool, entitas: str, entitas_id: int) -> list[dict]:
+    if entitas not in {"dataset", "metrik"}:
+        raise KatalogTidakAda("Jenis riwayat tidak dikenal.")
+    baris = await pool.fetch(
+        "SELECT kv.versi, kv.definisi, kv.dibuat_pada, u.username AS dibuat_oleh "
+        "FROM katalog_versi kv LEFT JOIN users u ON u.id = kv.dibuat_oleh "
+        "WHERE kv.entitas = $1 AND kv.entitas_id = $2 ORDER BY kv.versi DESC", entitas, entitas_id)
+    return [{"versi": r["versi"], "definisi": _json(r["definisi"]),
+             "dibuat_pada": r["dibuat_pada"].isoformat(), "dibuat_oleh": r["dibuat_oleh"]}
+            for r in baris]
+
+
+# ---------------------------------------------------------------- deskripsi objek
+
+async def daftar_deskripsi(pool, db_connection_id: int, tabel: str | None = None) -> list[dict]:
+    nilai: list = [db_connection_id]
+    kondisi = "db_connection_id = $1"
+    if tabel:
+        nilai.append(tabel.strip().lower())
+        kondisi += " AND lower(objek_tabel) = $2"
+    baris = await pool.fetch(
+        "SELECT objek_tabel, objek_kolom, deskripsi, updated_at FROM objek_deskripsi "
+        f"WHERE {kondisi} ORDER BY lower(objek_tabel), lower(coalesce(objek_kolom, ''))", *nilai)
+    return [{"tabel": r["objek_tabel"], "kolom": r["objek_kolom"], "deskripsi": r["deskripsi"],
+             "updated_at": r["updated_at"].isoformat()} for r in baris]
+
+
+def _objek_kanonik(katalog: dict, tabel: str, kolom: str | None) -> tuple[str, str | None]:
+    info = katalog.get((tabel or "").strip().lower())
+    if info is None:
+        raise kd.DefinisiTidakValid(f"Tabel/view '{tabel}' tidak ada di katalog skema sumber ini.")
+    if kolom in (None, ""):
+        return info["nama"], None
+    asli = next((c for c in info["kolom"] if c.lower() == kolom.strip().lower()), None)
+    if asli is None:
+        raise kd.DefinisiTidakValid(f"Kolom '{kolom}' tidak ada di '{info['nama']}'.")
+    return info["nama"], asli
+
+
+async def simpan_deskripsi(pool, db_connection_id: int, tabel: str, kolom: str | None,
+                           deskripsi: str, user_id: int | None) -> dict:
+    katalog, _ = await konteks_sumber(pool, db_connection_id)
+    tabel, kolom = _objek_kanonik(katalog, tabel, kolom)
+    teks = (deskripsi or "").strip()
+    if not teks or len(teks) > 1000:
+        raise kd.DefinisiTidakValid("Deskripsi wajib diisi (maks 1000 karakter).")
+    await pool.execute(
+        "INSERT INTO objek_deskripsi (db_connection_id, objek_tabel, objek_kolom, deskripsi, updated_by) "
+        "VALUES ($1, $2, $3, $4, $5) "
+        "ON CONFLICT (db_connection_id, lower(objek_tabel), lower(coalesce(objek_kolom, ''))) "
+        "DO UPDATE SET deskripsi = EXCLUDED.deskripsi, updated_by = EXCLUDED.updated_by, "
+        " updated_at = CURRENT_TIMESTAMP",
+        db_connection_id, tabel, kolom, teks, user_id)
+    return {"tabel": tabel, "kolom": kolom, "deskripsi": teks}
+
+
+async def hapus_deskripsi(pool, db_connection_id: int, tabel: str, kolom: str | None) -> int:
+    hasil = await pool.execute(
+        "DELETE FROM objek_deskripsi WHERE db_connection_id = $1 AND lower(objek_tabel) = $2 "
+        "AND lower(coalesce(objek_kolom, '')) = $3",
+        db_connection_id, (tabel or "").strip().lower(), (kolom or "").strip().lower())
+    return int(hasil.split()[-1])
+
+
+async def objek_tabel(pool, db_connection_id: int, tabel: str) -> dict:
+    """Kolom satu tabel/view dari katalog + deskripsinya (untuk formulir admin)."""
+    katalog, _ = await konteks_sumber(pool, db_connection_id)
+    info = katalog.get((tabel or "").strip().lower())
+    if info is None:
+        raise KatalogTidakAda(f"Tabel/view '{tabel}' tidak ada di katalog skema sumber ini.")
+    deskripsi = {(d["kolom"] or "").lower(): d["deskripsi"]
+                 for d in await daftar_deskripsi(pool, db_connection_id, info["nama"])}
+    return {"tabel": info["nama"], "tipe": info["tipe"], "deskripsi": deskripsi.get(""),
+            "kolom": [{"nama": c, "deskripsi": deskripsi.get(c.lower())} for c in info["kolom"]]}

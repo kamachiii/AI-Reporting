@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare, FlaskConical } from 'lucide-react';
+import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare, FlaskConical, Library } from 'lucide-react';
 
 import CompanyBranchesTab from './CompanyBranchesTab';
 import TenantsTab from './TenantsTab';
@@ -12,6 +12,7 @@ import AIQuotasPage from './AIQuotasPage';
 import ErrorCenterTab from './ErrorCenterTab';
 import EvaluasiTab from './EvaluasiTab';
 import KategoriTab from './kategori/KategoriTab';
+import KatalogDataTab from './katalog/KatalogDataTab';
 import DelegasiTab from './kategori/DelegasiTab';
 import PenggunaTab from './PenggunaTab';
 import RolePerusahaanTab from './kategori/RolePerusahaanTab';
@@ -29,6 +30,7 @@ const IKON = {
   dashboard: LayoutDashboard, company: Building2, tenants: Database, kb: BookOpen,
   ai: Bot, 'ai-quotas': Gauge, users: Users, kategori: ShieldCheck,
   delegasi: UserCog, perusahaan: Briefcase, audit: FileText, errors: CircleAlert, eval: FlaskConical,
+  katalog: Library,
 };
 const TABS = TAB_ADMIN.map((tab) => ({ ...tab, icon: IKON[tab.id] || LayoutDashboard }));
 
@@ -38,7 +40,7 @@ const SLUG_ALIAS = { 'pengguna-cabang': 'pengguna' };
 
 const NAV_GROUPS = [
   { label: 'Ringkasan', items: ['dashboard'] },
-  { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb'] },
+  { label: 'Data & konfigurasi', items: ['company', 'tenants', 'kb', 'katalog'] },
   { label: 'Pengelolaan AI', items: ['ai', 'ai-quotas', 'eval'] },
   { label: 'Akses & kategori', items: ['users', 'kategori', 'delegasi', 'perusahaan'] },
   { label: 'Audit', items: ['audit', 'errors'] },
@@ -232,6 +234,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'errors': return <ErrorCenterTab />;
       case 'eval': return <EvaluasiTab onNavigationStateChange={rememberTabState} />;
       case 'kategori': return <KategoriTab />;
+      case 'katalog': return <KatalogDataTab />;
       case 'delegasi': return <DelegasiTab user={user} />;
       case 'perusahaan': return <RolePerusahaanTab user={user} onNavigationStateChange={rememberTabState} />;
       default: return <div>Tab tidak dikenal</div>;
@@ -338,7 +341,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className={['dashboard','audit','kb','ai-quotas','kategori','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
+          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
             {renderTabContent()}
           </div>
         </div>

@@ -23,6 +23,7 @@ export const TAB_ADMIN = [
   { id: 'company', path: 'perusahaan-cabang', label: 'Perusahaan & Cabang', desc: 'Kelola perusahaan dan cabang/dealer', akses: 'platform', subjek: 'perusahaan-cabang' },
   { id: 'tenants', path: 'database-tenant', label: 'Database & Tenant', desc: 'Registry database & relasi cabang', akses: 'platform', subjek: 'tenant' },
   { id: 'kb', path: 'basis-pengetahuan', label: 'Knowledge Base', desc: 'Glosarium & contoh SQL per cabang dan global', akses: 'platform', subjek: 'knowledge-base' },
+  { id: 'katalog', path: 'katalog-data', label: 'Katalog Data', desc: 'Deskripsi tabel/kolom, dataset, dan metrik yang disahkan untuk AI', akses: 'platform', subjek: 'katalog-data' },
   { id: 'ai', path: 'ai-config', label: 'Penyedia & Model AI', desc: 'Koneksi provider & pemilihan model AI', akses: 'platform', subjek: 'penyedia-ai' },
   { id: 'ai-quotas', path: 'kuota-ai', label: 'Kuota & Langganan AI', desc: 'Pemakaian, batas kuota, dan masa langganan AI per cabang', akses: 'platform', subjek: 'kuota-ai' },
   { id: 'users', path: 'pengguna', label: 'Pengguna', desc: 'Akun dan akses cabang sesuai cakupan Anda', akses: 'semua', subjek: 'pengguna' },

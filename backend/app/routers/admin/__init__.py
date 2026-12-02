@@ -24,6 +24,7 @@ from app.routers.admin.ai_metrics import router as ai_metrics_router
 from app.routers.admin.ai_quotas import router as ai_quotas_router
 from app.routers.admin.roles import router as roles_router
 from app.routers.admin.kategori import router as kategori_router
+from app.routers.admin.katalog import router as katalog_router
 from app.routers.admin.delegasi import router as delegasi_router
 from app.routers.admin.perusahaan import router as perusahaan_router
 
@@ -44,5 +45,6 @@ router.include_router(ai_metrics_router)
 router.include_router(ai_quotas_router)
 router.include_router(roles_router)
 router.include_router(kategori_router)
+router.include_router(katalog_router)
 router.include_router(delegasi_router)
 router.include_router(perusahaan_router)

@@ -42,7 +42,7 @@ aturan yang sama dengan regex di `result_shape_guard.py`. Akibatnya:
 
 Kategori tetap melayani hak akses role. Petunjuk AI diambil dari kategori + deskripsi objek, bukan dari kategori saja.
 
-## 4. Model data (usulan, belum dimigrasikan)
+## 4. Model data (dimigrasikan di 043, lihat PROGRES §3ge)
 
 ```
 objek_deskripsi(db_connection_id, objek_tabel, objek_kolom NULL, deskripsi, updated_by, updated_at)
@@ -63,6 +63,9 @@ metrik(id, dataset_id, kode, nama, sinonim JSONB, deskripsi,
 ```
 
 Perubahan dataset/metrik menaikkan versi; audit jawaban menyimpan id+versi yang dipakai.
+
+Implementasi 043 menambah tabel `katalog_versi` (salinan definisi per versi) dan satuan `hari`/`lainnya`. Perubahan
+definisi dataset atau ekspresi/aditif/satuan metrik mengembalikan metrik yang disahkan ke draf.
 
 ## 5. Cara AI membacanya
 

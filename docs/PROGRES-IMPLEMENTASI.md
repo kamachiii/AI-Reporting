@@ -10104,3 +10104,80 @@ simbol terhapus di `test_vanna_engine` (68 + 1 yang memanggil jalur lama tanpa t
 **Bukti akhir.** compileall app poc_vanna scripts exit 0. `pytest -m contract` 527 lulus; route snapshot +
 inventaris 5 lulus; suite penuh 3163 lulus, 11 skip. Tidak ada rujukan tersisa ke simbol terhapus di app/scripts/
 poc_vanna. Backend 8000 dimulai ulang dan melayani `/docs`. Eval pembanding tetap menunggu kredit provider.
+
+## 3ge. Fase 3 arah dataset/metrik: model data dan admin katalog (2026-12-02)
+
+Tujuan: admin sistem dapat mendefinisikan deskripsi objek, dataset, dan metrik (dengan pengesahan) per sumber.
+**Belum dipakai runtime chat**; prompt, tool, dan KB tidak berubah, jadi fase ini tidak memerlukan A/B. Pemakaian oleh
+AI (katalog di prompt, `hitung_metrik`, ekspansi rujukan dataset) adalah fase 4 dan wajib A/B golden set.
+
+**Migrasi 043** (`sql/migrations/043_katalog_data.sql`, rollback `043_katalog_data_rollback.sql`): tabel
+`objek_deskripsi` (unik per sumber + tabel + kolom tanpa beda huruf), `dataset` (kode unik per sumber, `filter_wajib`
+dan `dimensi` JSONB), `metrik` (status draf/disahkan dengan CHECK konsisten terhadap `disahkan_pada`, satuan tertutup),
+`katalog_versi` (salinan definisi tiap versi, tanpa FK agar riwayat tetap ada setelah hapus). Diterapkan di core lokal
+dengan logika split yang sama dengan init_db (init_db sendiri masih patah di 036), dicatat di `_migrations`, dan
+dijalankan dua kali tanpa galat (idempotent). Perbedaan dari usulan §4 rancangan: tabel `katalog_versi` ditambahkan, satuan
+ditambah `hari` dan `lainnya`.
+
+**Validasi definisi** (`app/services/katalog_definisi.py`, murni, sqlglot):
+- Sumber dataset hanya FROM + INNER/LEFT JOIN dengan syarat `kolom = kolom/literal` digabung AND. WHERE, subquery,
+  UNION, CTE, GROUP, USING, titik koma, komentar, tabel/kolom yang tidak ada di katalog skema, dan alias ganda ditolak.
+- Filter wajib terstruktur (`=`, `<>`, `in`, `not_in`, `is_null`, `is_not_null`, `bukan_benar`), nilai literal di-quote
+  oleh sqlglot. `bukan_benar` menjadi `COALESCE(x, FALSE) = FALSE` (postgres) / `COALESCE(x, 0) = 0`, jadi NULL
+  dihitung "tidak batal". Ini adalah tempat filter batal/retur (HIGH-6) yang hilang dari jalur Vanna (temuan 3gd).
+- Ekspresi metrik: satu ekspresi agregat atas kolom dataset tanpa awalan, daftar node yang diizinkan, tanpa window,
+  subquery, alias, fungsi tak dikenal, atau agregat bersarang. `aditif=True` ditolak bila ekspresi memuat AVG, MIN/MAX,
+  COUNT DISTINCT, perkalian agregat, atau pembagian dengan agregat.
+
+**Layanan dan API** (`katalog_data.py`, router `/admin/katalog`, admin platform saja, semua mutasi diaudit):
+- Mengubah sumber, filter, kolom tanggal, grain, atau dimensi dataset menaikkan versi dan mengembalikan metrik yang
+  sudah disahkan ke draf.
+- Mengubah ekspresi, aditif, atau satuan metrik mengembalikannya ke draf.
+- Pengesahan ditolak bila definisi tidak cocok lagi dengan katalog skema.
+- Dataset yang masih punya metrik tidak bisa dihapus.
+- Kode tetap setelah dibuat.
+- 17 rute baru tercatat di snapshot rute.
+
+**UI** tab "Katalog Data" (grup Data & konfigurasi, `components/Admin/katalog/`):
+- Bagian dataset & metrik:
+  - formulir dataset dengan baris filter dan dimensi;
+  - tombol Periksa yang menampilkan SQL tersusun dan kolom keluaran;
+  - detail dataset;
+  - metrik dengan Sahkan/Cabut dan SQL pratinjau per metrik;
+  - riwayat versi.
+- Bagian deskripsi objek: cari tabel dari katalog skema, lalu tulis deskripsi tabel dan kolom (kosongkan untuk
+  menghapus).
+- Helper payload murni ada di `utils/katalogData.js`.
+
+**Bukti.**
+- Backend:
+  - `tests/test_katalog_definisi.py`: 13 fungsi tes (53 kasus dengan parametrisasi), modul kontrak baru, **inventaris kontrak ditambah
+    `test_katalog_definisi: 13`** (alasan untuk PR: modul kontrak baru, tidak ada yang dilepas).
+  - `test_katalog_api.py` (router: akses, pemetaan galat 400/404/409, payload, audit).
+  - `test_katalog_data_integrasi.py` (integration, core lokal: versi, demosi, riwayat; benar-benar berjalan).
+  - compileall exit 0; `pytest -m contract` 580 lulus; route snapshot + inventaris 5 lulus; suite penuh 3227 lulus,
+    11 skip.
+- Frontend:
+  - `tests/katalogData.test.js`: 6 tes; `npm test` 417 lulus.
+  - `npm run build` sukses.
+  - `npm run lint` 0 error. Ada 4 warning lama di `AdminLayout.jsx:82` dan `RolePerusahaanTab.jsx`; tidak ada di
+    berkas baru atau yang diubah.
+- Browser 5173 (admin, TST_01 id 17), alur nyata ke core lokal:
+  - Dataset `untt_penjualan p LEFT JOIN untm_salesman s` diperiksa, menghasilkan 120 kolom, lalu dibuat.
+  - Metrik `AVG(hjakhir)` dengan aditif=ya ditolak dengan pesan yang benar.
+  - `SUM(hjakhir)` dibuat lalu disahkan (1/1).
+  - Filter `nomorbatal kosong` ditambahkan: dataset menjadi v2 dan metrik kembali ke draf (0/1).
+  - Riwayat menampilkan v2 dan v1.
+  - Deskripsi tabel + 1 kolom tersimpan.
+  - Audit `katalog-*` tercatat, termasuk percobaan yang ditolak.
+  - Layout 375 px tanpa gulir horizontal.
+  - Data uji dihapus; keempat tabel kembali kosong.
+
+**Batas.**
+- Katalog belum memengaruhi jawaban chat.
+- SQL pratinjau belum dijalankan ke tenant: belum ada bukti angka. Itu syarat fase 4.
+- Eval pembanding fase 2 (`--ulang 3`, baseline 78-88%) masih menunggu kredit provider dan wajib selesai sebelum
+  fase 4.
+- Dataset awal (penjualan unit, faktur servis, dan lainnya) belum diisi. Definisi pembelian masih menunggu pemilik
+  data.
+- Parser init_db 036 belum diperbaiki.

@@ -1,0 +1,310 @@
+"""Admin sistem: katalog data (deskripsi objek, dataset, metrik) per sumber (migrasi 043).
+
+Hanya admin platform. Admin mendefinisikan, aplikasi menerapkan (fase 4), model memilih.
+Definisi divalidasi terhadap katalog skema sumber; SQL hasilnya tetap lewat verifier saat dijalankan.
+"""
+import logging
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.core.database import get_core_pool
+from app.core.security import require_platform_admin
+from app.services import katalog_data as svc
+from app.services.katalog_definisi import DefinisiTidakValid
+from app.services.chat_pipeline import tulis_audit
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/admin/katalog", tags=["Admin - Katalog Data"])
+
+_GALAT = (svc.KatalogTidakAda, svc.KatalogBentrok, DefinisiTidakValid)
+
+
+def _http(e: Exception) -> HTTPException:
+    if isinstance(e, svc.KatalogTidakAda):
+        return HTTPException(status_code=404, detail=str(e))
+    if isinstance(e, svc.KatalogBentrok):
+        return HTTPException(status_code=409, detail=str(e))
+    return HTTPException(status_code=400, detail=str(e))
+
+
+async def _audit(pool, user, aksi: str, target: str,
+                 status: str = "success", detail: str | None = None) -> None:
+    try:
+        await tulis_audit(
+            pool, user_id=(user or {}).get("user_id"),
+            branch_code="GLOBAL", prompt_text=f"[{aksi}] {target}",
+            ai_json_filter={"category": "admin", "aksi": aksi},
+            generated_sql=None, execution_time_ms=None,
+            status=status, error_message=detail)
+    except Exception as e:
+        logger.error("audit %s gagal: %s", aksi, e)
+
+
+class FilterWajib(BaseModel):
+    kolom: str = Field(min_length=1, max_length=200)
+    operator: Literal["=", "<>", "in", "not_in", "is_null", "is_not_null", "bukan_benar"]
+    nilai: Any = None
+
+
+class Dimensi(BaseModel):
+    kolom: str = Field(min_length=1, max_length=200)
+    label: str = Field(default="", max_length=120)
+
+
+class DatasetBuat(BaseModel):
+    kode: str = Field(min_length=2, max_length=60)
+    nama: str = Field(min_length=1, max_length=160)
+    deskripsi: str = Field(default="", max_length=2000)
+    sumber_sql_from: str = Field(min_length=1, max_length=4000)
+    filter_wajib: list[FilterWajib] = Field(default_factory=list, max_length=20)
+    kolom_tanggal: str | None = Field(default=None, max_length=200)
+    grain: str = Field(min_length=1, max_length=300)
+    dimensi: list[Dimensi] = Field(default_factory=list, max_length=40)
+
+
+class DatasetUbah(BaseModel):
+    nama: str | None = Field(default=None, max_length=160)
+    deskripsi: str | None = Field(default=None, max_length=2000)
+    sumber_sql_from: str | None = Field(default=None, max_length=4000)
+    filter_wajib: list[FilterWajib] | None = Field(default=None, max_length=20)
+    kolom_tanggal: str | None = Field(default=None, max_length=200)
+    hapus_kolom_tanggal: bool = False
+    grain: str | None = Field(default=None, max_length=300)
+    dimensi: list[Dimensi] | None = Field(default=None, max_length=40)
+    aktif: bool | None = None
+
+
+class MetrikBuat(BaseModel):
+    kode: str = Field(min_length=2, max_length=60)
+    nama: str = Field(min_length=1, max_length=160)
+    sinonim: list[str] = Field(default_factory=list, max_length=20)
+    deskripsi: str = Field(default="", max_length=2000)
+    ekspresi: str = Field(min_length=1, max_length=2000)
+    aditif: bool
+    satuan: Literal["rupiah", "unit", "dokumen", "persen", "hari", "lainnya"]
+
+
+class MetrikUbah(BaseModel):
+    nama: str | None = Field(default=None, max_length=160)
+    sinonim: list[str] | None = Field(default=None, max_length=20)
+    deskripsi: str | None = Field(default=None, max_length=2000)
+    ekspresi: str | None = Field(default=None, max_length=2000)
+    aditif: bool | None = None
+    satuan: Literal["rupiah", "unit", "dokumen", "persen", "hari", "lainnya"] | None = None
+    aktif: bool | None = None
+
+
+class DeskripsiSimpan(BaseModel):
+    tabel: str = Field(min_length=1, max_length=160)
+    kolom: str | None = Field(default=None, max_length=160)
+    deskripsi: str = Field(min_length=1, max_length=1000)
+
+
+class DeskripsiHapus(BaseModel):
+    tabel: str = Field(min_length=1, max_length=160)
+    kolom: str | None = Field(default=None, max_length=160)
+
+
+def _dump_dataset(payload: BaseModel) -> dict:
+    data = payload.model_dump()
+    for kunci in ("filter_wajib", "dimensi"):
+        if data.get(kunci) is not None:
+            data[kunci] = [dict(x) for x in data[kunci]]
+    return data
+
+
+# ---------------------------------------------------------------- dataset
+
+@router.get("/sumber/{db_connection_id}/dataset")
+async def daftar_dataset(db_connection_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    return {"items": await svc.daftar_dataset(pool, db_connection_id)}
+
+
+@router.post("/sumber/{db_connection_id}/dataset/periksa")
+async def periksa_dataset(db_connection_id: int, payload: DatasetBuat,
+                          user=Depends(require_platform_admin)):
+    """Validasi tanpa menyimpan; mengembalikan kolom dataset dan SQL tersusun."""
+    pool = await get_core_pool()
+    try:
+        return await svc.periksa_dataset(pool, db_connection_id, _dump_dataset(payload))
+    except _GALAT as e:
+        raise _http(e)
+
+
+@router.post("/sumber/{db_connection_id}/dataset", status_code=201)
+async def buat_dataset(db_connection_id: int, payload: DatasetBuat,
+                       user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        hasil = await svc.buat_dataset(pool, db_connection_id, _dump_dataset(payload),
+                                       user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-dataset-create", payload.kode, "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-dataset-create", f"{hasil['kode']} v{hasil['versi']}")
+    return hasil
+
+
+@router.get("/dataset/{dataset_id}")
+async def detail_dataset(dataset_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        return await svc.detail_dataset(pool, dataset_id)
+    except _GALAT as e:
+        raise _http(e)
+
+
+@router.put("/dataset/{dataset_id}")
+async def ubah_dataset(dataset_id: int, payload: DatasetUbah,
+                       user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    data = _dump_dataset(payload)
+    if data.pop("hapus_kolom_tanggal"):
+        data["kolom_tanggal"] = ""
+    try:
+        hasil = await svc.ubah_dataset(pool, dataset_id, data, user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-dataset-update", str(dataset_id), "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-dataset-update",
+                 f"{hasil['kode']} v{hasil['versi']} metrik_kembali_draf={hasil['metrik_kembali_draf']}")
+    return hasil
+
+
+@router.delete("/dataset/{dataset_id}")
+async def hapus_dataset(dataset_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        await svc.hapus_dataset(pool, dataset_id)
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-dataset-delete", str(dataset_id), "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-dataset-delete", str(dataset_id))
+    return {"deleted": dataset_id}
+
+
+# ---------------------------------------------------------------- metrik
+
+@router.post("/dataset/{dataset_id}/metrik", status_code=201)
+async def buat_metrik(dataset_id: int, payload: MetrikBuat,
+                      user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        hasil = await svc.buat_metrik(pool, dataset_id, payload.model_dump(), user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-metrik-create", payload.kode, "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-metrik-create", f"{hasil['kode']} v{hasil['versi']}")
+    return hasil
+
+
+@router.get("/metrik/{metrik_id}")
+async def detail_metrik(metrik_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        return await svc.detail_metrik(pool, metrik_id)
+    except _GALAT as e:
+        raise _http(e)
+
+
+@router.put("/metrik/{metrik_id}")
+async def ubah_metrik(metrik_id: int, payload: MetrikUbah,
+                      user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        hasil = await svc.ubah_metrik(pool, metrik_id, payload.model_dump(), user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-metrik-update", str(metrik_id), "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-metrik-update",
+                 f"{hasil['kode']} v{hasil['versi']} kembali_draf={hasil['kembali_draf']}")
+    return hasil
+
+
+@router.post("/metrik/{metrik_id}/sahkan")
+async def sahkan_metrik(metrik_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        hasil = await svc.sahkan_metrik(pool, metrik_id, user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-metrik-sahkan", str(metrik_id), "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-metrik-sahkan", f"{hasil['kode']} v{hasil['versi']}")
+    return hasil
+
+
+@router.post("/metrik/{metrik_id}/cabut")
+async def cabut_pengesahan(metrik_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        hasil = await svc.cabut_pengesahan(pool, metrik_id, user.get("user_id"))
+    except _GALAT as e:
+        raise _http(e)
+    await _audit(pool, user, "katalog-metrik-cabut", f"{hasil['kode']} v{hasil['versi']}")
+    return hasil
+
+
+@router.delete("/metrik/{metrik_id}")
+async def hapus_metrik(metrik_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        await svc.hapus_metrik(pool, metrik_id)
+    except _GALAT as e:
+        raise _http(e)
+    await _audit(pool, user, "katalog-metrik-delete", str(metrik_id))
+    return {"deleted": metrik_id}
+
+
+@router.get("/{entitas}/{entitas_id}/riwayat")
+async def riwayat(entitas: Literal["dataset", "metrik"], entitas_id: int,
+                  user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    return {"items": await svc.riwayat(pool, entitas, entitas_id)}
+
+
+# ---------------------------------------------------------------- deskripsi objek
+
+@router.get("/sumber/{db_connection_id}/tabel")
+async def objek_tabel(db_connection_id: int, nama: str = Query(..., min_length=1, max_length=160),
+                      user=Depends(require_platform_admin)):
+    """Kolom satu tabel/view beserta deskripsinya (untuk formulir admin)."""
+    pool = await get_core_pool()
+    try:
+        return await svc.objek_tabel(pool, db_connection_id, nama)
+    except _GALAT as e:
+        raise _http(e)
+
+
+@router.get("/sumber/{db_connection_id}/deskripsi")
+async def daftar_deskripsi(db_connection_id: int, tabel: str | None = None,
+                           user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    return {"items": await svc.daftar_deskripsi(pool, db_connection_id, tabel)}
+
+
+@router.put("/sumber/{db_connection_id}/deskripsi")
+async def simpan_deskripsi(db_connection_id: int, payload: DeskripsiSimpan,
+                           user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    target = f"sumber={db_connection_id} {payload.tabel}.{payload.kolom or '*'}"
+    try:
+        hasil = await svc.simpan_deskripsi(pool, db_connection_id, payload.tabel, payload.kolom,
+                                           payload.deskripsi, user.get("user_id"))
+    except _GALAT as e:
+        await _audit(pool, user, "katalog-deskripsi-simpan", target, "error", str(e))
+        raise _http(e)
+    await _audit(pool, user, "katalog-deskripsi-simpan", target)
+    return hasil
+
+
+@router.delete("/sumber/{db_connection_id}/deskripsi")
+async def hapus_deskripsi(db_connection_id: int, payload: DeskripsiHapus,
+                          user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    jumlah = await svc.hapus_deskripsi(pool, db_connection_id, payload.tabel, payload.kolom)
+    await _audit(pool, user, "katalog-deskripsi-hapus",
+                 f"sumber={db_connection_id} {payload.tabel}.{payload.kolom or '*'} n={jumlah}")
+    return {"dihapus": jumlah}

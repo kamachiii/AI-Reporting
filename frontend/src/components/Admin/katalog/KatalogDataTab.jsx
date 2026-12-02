@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import { api } from '../../../services/api';
+import { pesanGalatApi } from '../../../utils/katalogData';
+import ResourceError from '../common/ResourceError';
+import DatasetPanel from './DatasetPanel';
+import DeskripsiPanel from './DeskripsiPanel';
+
+const BAGIAN = [
+  { id: 'dataset', label: 'Dataset & metrik' },
+  { id: 'deskripsi', label: 'Deskripsi objek' },
+];
+
+// Katalog data per sumber: deskripsi tabel/kolom, dataset terkurasi, dan metrik yang
+// disahkan admin sistem (RANCANGAN-DATASET-DAN-METRIK fase 3). Pada fase ini katalog
+// belum dipakai runtime chat; pemakaiannya oleh AI masuk fase 4.
+export default function KatalogDataTab() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sumber, setSumber] = useState(null);
+  const [galat, setGalat] = useState('');
+  const [muatUlang, setMuatUlang] = useState(0);
+  const sumberId = searchParams.get('sumber') || '';
+  const bagian = searchParams.get('bagian') === 'deskripsi' ? 'deskripsi' : 'dataset';
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api.getKategoriSumber(ctrl.signal)
+      .then((data) => { setSumber(Array.isArray(data?.items) ? data.items : []); setGalat(''); })
+      .catch((error) => {
+        if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Daftar sumber data gagal dimuat.'));
+      });
+    return () => ctrl.abort();
+  }, [muatUlang]);
+
+  const ganti = (kunci, nilai) => {
+    const berikut = new URLSearchParams(searchParams);
+    if (nilai) berikut.set(kunci, nilai); else berikut.delete(kunci);
+    setSearchParams(berikut, { replace: true });
+  };
+
+  const aktif = (sumber || []).find((s) => String(s.id) === sumberId);
+
+  return (
+    <div className="space-y-4">
+      <section className="flex flex-wrap items-end gap-4 rounded-lg border border-hairline bg-white px-4 py-3">
+        <label className="text-[11px] font-medium text-muted">Sumber data
+          <select value={sumberId} onChange={(e) => ganti('sumber', e.target.value)} disabled={!sumber}
+            className="mt-1 block min-h-10 w-72 max-w-full rounded-md border border-hairline bg-white px-2.5 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+            <option value="">{sumber ? 'Pilih sumber' : 'Memuat…'}</option>
+            {(sumber || []).map((s) => (
+              <option key={s.id} value={s.id}>{s.name} · {s.db_engine}</option>
+            ))}
+          </select>
+        </label>
+        {aktif && (
+          <div role="tablist" aria-label="Bagian katalog" className="flex rounded-md border border-hairline p-0.5">
+            {BAGIAN.map((b) => (
+              <button key={b.id} type="button" role="tab" aria-selected={bagian === b.id}
+                onClick={() => ganti('bagian', b.id === 'dataset' ? '' : b.id)}
+                className={`rounded px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${bagian === b.id ? 'bg-primary text-white' : 'text-muted hover:text-ink'}`}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="basis-full text-xs leading-relaxed text-muted lg:ml-auto lg:basis-auto lg:max-w-md">
+          Definisi di sini disimpan dan diberi versi, tetapi belum dipakai chat. AI mulai
+          memakainya pada fase berikutnya, setelah diuji terhadap golden set.
+        </p>
+      </section>
+
+      {galat && <ResourceError title="Sumber data gagal dimuat" description={galat} onRetry={() => setMuatUlang((v) => v + 1)} />}
+      {sumber && !aktif && !galat && (
+        <p className="rounded-lg border border-dashed border-hairline px-4 py-10 text-center text-xs text-muted">
+          {sumberId ? 'Sumber tidak ditemukan atau tidak aktif. Pilih sumber lain.' : 'Pilih sumber data untuk mengelola katalognya.'}
+        </p>
+      )}
+      {aktif && bagian === 'dataset' && <DatasetPanel key={aktif.id} sumberId={aktif.id} />}
+      {aktif && bagian === 'deskripsi' && <DeskripsiPanel key={aktif.id} sumberId={aktif.id} />}
+    </div>
+  );
+}

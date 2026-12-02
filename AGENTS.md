@@ -58,6 +58,9 @@
 - Arah sistem (keputusan pengguna 2026-12-02): dataset terkurasi + metrik buatan admin sistem, lihat
   `docs/RANCANGAN-DATASET-DAN-METRIK.md`. Admin mendefinisikan, aplikasi menerapkan, model memilih; SQL bebas
   tetap tersedia dan semua SQL tetap lewat verifier yang sama. Ikuti urutan fase di dokumen itu.
+  Fase 3 selesai (PROGRES §3ge): tabel `objek_deskripsi`/`dataset`/`metrik`/`katalog_versi` (migrasi 043),
+  validasi `katalog_definisi.py`, API `/admin/katalog`, tab admin "Katalog Data". Katalog belum dipakai chat;
+  pemakaian runtime (fase 4) wajib A/B golden set dan bukti angka cocok query baca-saja.
 - Ambiguitas yang nyata diklarifikasi AI dengan pertanyaan spesifik. Kegagalan
   teknis dilaporkan sebagai kegagalan; jangan disamarkan menjadi klarifikasi/data kosong.
 

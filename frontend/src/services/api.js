@@ -525,4 +525,25 @@ export const api = {
   buatPenggunaWilayah: async (payload) => (await apiClient.post('/admin/perusahaan/pengguna', payload)).data,
   ubahPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}`, payload)).data,
   setStatusPenggunaWilayah: async (id, payload) => (await apiClient.put(`/admin/perusahaan/pengguna/${id}/status`, payload)).data,
+
+  // ------------------------------------------
+  // 11. ADMIN: katalog data — deskripsi objek, dataset, metrik (migrasi 043)
+  // ------------------------------------------
+  getKatalogDataset: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/dataset`, { signal })).data,
+  periksaKatalogDataset: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/dataset/periksa`, payload)).data,
+  buatKatalogDataset: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/dataset`, payload)).data,
+  getKatalogDatasetDetail: async (id, signal) => (await apiClient.get(`/admin/katalog/dataset/${id}`, { signal })).data,
+  ubahKatalogDataset: async (id, payload) => (await apiClient.put(`/admin/katalog/dataset/${id}`, payload)).data,
+  hapusKatalogDataset: async (id) => (await apiClient.delete(`/admin/katalog/dataset/${id}`)).data,
+  buatKatalogMetrik: async (datasetId, payload) => (await apiClient.post(`/admin/katalog/dataset/${datasetId}/metrik`, payload)).data,
+  getKatalogMetrikDetail: async (id, signal) => (await apiClient.get(`/admin/katalog/metrik/${id}`, { signal })).data,
+  ubahKatalogMetrik: async (id, payload) => (await apiClient.put(`/admin/katalog/metrik/${id}`, payload)).data,
+  hapusKatalogMetrik: async (id) => (await apiClient.delete(`/admin/katalog/metrik/${id}`)).data,
+  sahkanKatalogMetrik: async (id) => (await apiClient.post(`/admin/katalog/metrik/${id}/sahkan`)).data,
+  cabutKatalogMetrik: async (id) => (await apiClient.post(`/admin/katalog/metrik/${id}/cabut`)).data,
+  getKatalogRiwayat: async (entitas, id, signal) => (await apiClient.get(`/admin/katalog/${entitas}/${id}/riwayat`, { signal })).data,
+  getKatalogTabel: async (sumberId, nama, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/tabel`, { params: { nama }, signal })).data,
+  getKatalogDeskripsi: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/deskripsi`, { signal })).data,
+  simpanKatalogDeskripsi: async (sumberId, payload) => (await apiClient.put(`/admin/katalog/sumber/${sumberId}/deskripsi`, payload)).data,
+  hapusKatalogDeskripsi: async (sumberId, payload) => (await apiClient.delete(`/admin/katalog/sumber/${sumberId}/deskripsi`, { data: payload })).data,
 };
