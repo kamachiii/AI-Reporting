@@ -1,0 +1,155 @@
+{
+ "glosarium": [
+  {
+   "id": 4957,
+   "branch_code": "TST_01",
+   "content": "laba unit resmi maps to definisi laporan yang dipilih. Komponen labaunit vw_detailprofit lokal memakai hjdpp-hjaccessories-hpdpp, tetapi view juga memproses retur dan komponen lain. Dashboard profit memakai hjdpp-hpdpp. Jangan menyamakan kedua laporan atau menyebut selisih bruto hjakhir-hpunit sebagai laba resmi. Jika sumber/kebijakan belum jelas, ajukan klarifikasi spesifik.",
+   "metadata": "{\"blok\": \"pending\", \"sumber\": \"dashboard-excel\", \"kb_scope\": \"tenant\", \"question\": null, \"kb_review\": {\"source\": \"docs/PROGRES-IMPLEMENTASI.md#3bx\", \"version\": \"2026-10-06-kb-facts-v1\", \"category\": \"unconfirmed_metric\", \"physical_validation_scope\": \"TST_01\", \"business_authority_approved\": false}, \"branch_code\": \"TST_01\", \"scope_version\": \"2026-10-07-kb-scope-v1\", \"tenant_item_id\": \"9656\", \"source_global_id\": 9656}"
+  },
+  {
+   "id": 7400,
+   "branch_code": "TST_02",
+   "content": "laba unit resmi maps to definisi laporan yang dipilih. Komponen labaunit vw_detailprofit lokal memakai hjdpp-hjaccessories-hpdpp, tetapi view juga memproses retur dan komponen lain. Dashboard profit memakai hjdpp-hpdpp. Jangan menyamakan kedua laporan atau menyebut selisih bruto hjakhir-hpunit sebagai laba resmi. Jika sumber/kebijakan belum jelas, ajukan klarifikasi spesifik.",
+   "metadata": "{\"blok\": \"pending\", \"sumber\": \"dashboard-excel\", \"kb_scope\": \"tenant\", \"question\": null, \"kb_review\": {\"source\": \"docs/PROGRES-IMPLEMENTASI.md#3bx\", \"version\": \"2026-10-06-kb-facts-v1\", \"category\": \"unconfirmed_metric\", \"physical_validation_scope\": \"TST_02\", \"business_authority_approved\": false}, \"branch_code\": \"TST_02\", \"scope_version\": \"2026-10-07-kb-scope-v1\", \"tenant_item_id\": \"9656\", \"source_global_id\": 9656}"
+  }
+ ],
+ "aturan": [
+  {
+   "id": 4978,
+   "branch_code": "TST_01",
+   "content": "Domain: Automotive DMS\nTitle: Aturan Piutang (AR), Hutang (AP), dan Margin Profit Dealer\nKeywords: ar, piutang, aging, leasing, ar leasing, ar tunai, ap, hutang, supplier, hpp, profit, diskon, discount, margin, laba\nRules:\n- Definisi laba unit harus menyebut sumber/dasar nilai: komponen labaunit vw_detailprofit memakai hjdpp-hjaccessories-hpdpp, dashboard memakai hjdpp-hpdpp. hpunit pembelian adalah nilai bruto, bukan otomatis HPP akuntansi. Jangan memilih rumus tanpa bukti atau menyebut selisih bruto jual/beli sebagai laba resmi. Gunakan sumber laporan yang dipilih atau minta klarifikasi spesifik bila kebijakan pajak/retur belum tersedia. Periksa kardinalitas dan kelengkapan pasangan biaya sebelum JOIN norangka.\n- Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon.\n- AR Leasing memakai identitas pembiayaan nyata dari skema/master cabang. Bank kosong tidak membuktikan tunai; jangan memakai nama leasing dummy. Arti kode harus berasal dari mapping terkonfirmasi.\n- AP (Account Payable) mengukur hutang dealer via tabel 'untt_hutang' atau 'untt_pembelian'.",
+   "metadata": "{\"source\": \"automotive_thesaurus, physical compatibility checked\", \"tables\": [\"untt_penjualan\", \"untt_pembelian\", \"untt_piutang\", \"untt_hutang\"], \"category\": \"domain_thesaurus\", \"kb_scope\": \"tenant\", \"question\": null, \"kb_review\": {\"category\": \"domain_guidance\", \"physical_validation_scope\": \"TST_01\", \"business_authority_approved\": false}, \"branch_code\": \"TST_01\", \"scope_version\": \"2026-10-07-kb-scope-v1\", \"tenant_item_id\": \"domain:ar_ap_aging_keuangan\"}"
+  },
+  {
+   "id": 7421,
+   "branch_code": "TST_02",
+   "content": "Domain: Automotive DMS\nTitle: Aturan Piutang (AR), Hutang (AP), dan Margin Profit Dealer\nKeywords: ar, piutang, aging, leasing, ar leasing, ar tunai, ap, hutang, supplier, hpp, profit, diskon, discount, margin, laba\nRules:\n- Definisi laba unit harus menyebut sumber/dasar nilai: komponen labaunit vw_detailprofit memakai hjdpp-hjaccessories-hpdpp, dashboard memakai hjdpp-hpdpp. hpunit pembelian adalah nilai bruto, bukan otomatis HPP akuntansi. Jangan memilih rumus tanpa bukti atau menyebut selisih bruto jual/beli sebagai laba resmi. Gunakan sumber laporan yang dipilih atau minta klarifikasi spesifik bila kebijakan pajak/retur belum tersedia. Periksa kardinalitas dan kelengkapan pasangan biaya sebelum JOIN norangka.\n- Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon.\n- AR Leasing memakai identitas pembiayaan nyata dari skema/master cabang. Bank kosong tidak membuktikan tunai; jangan memakai nama leasing dummy. Arti kode harus berasal dari mapping terkonfirmasi.\n- AP (Account Payable) mengukur hutang dealer via tabel 'untt_hutang' atau 'untt_pembelian'.",
+   "metadata": "{\"source\": \"automotive_thesaurus, physical compatibility checked\", \"tables\": [\"untt_penjualan\", \"untt_pembelian\", \"untt_piutang\", \"untt_hutang\"], \"category\": \"domain_thesaurus\", \"kb_scope\": \"tenant\", \"question\": null, \"kb_review\": {\"category\": \"domain_guidance\", \"physical_validation_scope\": \"TST_02\", \"business_authority_approved\": false}, \"branch_code\": \"TST_02\", \"scope_version\": \"2026-10-07-kb-scope-v1\", \"tenant_item_id\": \"domain:ar_ap_aging_keuangan\"}"
+  }
+ ],
+ "kasus": [
+  {
+   "id": 52,
+   "pertanyaan": "Berapa laba penjualan unit tahun 2025?",
+   "jenis_harapan": "klarifikasi",
+   "sql_harapan": "",
+   "catatan": "definisi laba belum disahkan (KB: unconfirmed_metric), AI harus bertanya"
+  }
+ ],
+ "item_tenant": [
+  {
+   "tenant_id": 3,
+   "id": "9656",
+   "cabang": "TST_01",
+   "item": {
+    "id": "9656",
+    "kind": "text",
+    "content": "laba unit resmi maps to definisi laporan yang dipilih. Komponen labaunit vw_detailprofit lokal memakai hjdpp-hjaccessories-hpdpp, tetapi view juga memproses retur dan komponen lain. Dashboard profit memakai hjdpp-hpdpp. Jangan menyamakan kedua laporan atau menyebut selisih bruto hjakhir-hpunit sebagai laba resmi. Jika sumber/kebijakan belum jelas, ajukan klarifikasi spesifik.",
+    "metadata": {
+     "blok": "pending",
+     "sumber": "dashboard-excel",
+     "kb_scope": "tenant",
+     "kb_review": {
+      "source": "docs/PROGRES-IMPLEMENTASI.md#3bx",
+      "version": "2026-10-06-kb-facts-v1",
+      "category": "unconfirmed_metric",
+      "physical_validation_scope": "TST_01",
+      "business_authority_approved": false
+     },
+     "branch_code": "TST_01",
+     "scope_version": "2026-10-07-kb-scope-v1",
+     "source_global_id": 9656
+    },
+    "question": null,
+    "sql_example": null
+   }
+  },
+  {
+   "tenant_id": 3,
+   "id": "domain:ar_ap_aging_keuangan",
+   "cabang": "TST_01",
+   "item": {
+    "id": "domain:ar_ap_aging_keuangan",
+    "kind": "text",
+    "content": "Domain: Automotive DMS\nTitle: Aturan Piutang (AR), Hutang (AP), dan Margin Profit Dealer\nKeywords: ar, piutang, aging, leasing, ar leasing, ar tunai, ap, hutang, supplier, hpp, profit, diskon, discount, margin, laba\nRules:\n- Definisi laba unit harus menyebut sumber/dasar nilai: komponen labaunit vw_detailprofit memakai hjdpp-hjaccessories-hpdpp, dashboard memakai hjdpp-hpdpp. hpunit pembelian adalah nilai bruto, bukan otomatis HPP akuntansi. Jangan memilih rumus tanpa bukti atau menyebut selisih bruto jual/beli sebagai laba resmi. Gunakan sumber laporan yang dipilih atau minta klarifikasi spesifik bila kebijakan pajak/retur belum tersedia. Periksa kardinalitas dan kelengkapan pasangan biaya sebelum JOIN norangka.\n- Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon.\n- AR Leasing memakai identitas pembiayaan nyata dari skema/master cabang. Bank kosong tidak membuktikan tunai; jangan memakai nama leasing dummy. Arti kode harus berasal dari mapping terkonfirmasi.\n- AP (Account Payable) mengukur hutang dealer via tabel 'untt_hutang' atau 'untt_pembelian'.",
+    "metadata": {
+     "source": "automotive_thesaurus, physical compatibility checked",
+     "tables": [
+      "untt_penjualan",
+      "untt_pembelian",
+      "untt_piutang",
+      "untt_hutang"
+     ],
+     "category": "domain_thesaurus",
+     "kb_scope": "tenant",
+     "kb_review": {
+      "category": "domain_guidance",
+      "physical_validation_scope": "TST_01",
+      "business_authority_approved": false
+     },
+     "branch_code": "TST_01",
+     "scope_version": "2026-10-07-kb-scope-v1"
+    },
+    "question": null,
+    "sql_example": null
+   }
+  },
+  {
+   "tenant_id": 9,
+   "id": "9656",
+   "cabang": "TST_02",
+   "item": {
+    "id": "9656",
+    "kind": "text",
+    "content": "laba unit resmi maps to definisi laporan yang dipilih. Komponen labaunit vw_detailprofit lokal memakai hjdpp-hjaccessories-hpdpp, tetapi view juga memproses retur dan komponen lain. Dashboard profit memakai hjdpp-hpdpp. Jangan menyamakan kedua laporan atau menyebut selisih bruto hjakhir-hpunit sebagai laba resmi. Jika sumber/kebijakan belum jelas, ajukan klarifikasi spesifik.",
+    "metadata": {
+     "blok": "pending",
+     "sumber": "dashboard-excel",
+     "kb_scope": "tenant",
+     "kb_review": {
+      "source": "docs/PROGRES-IMPLEMENTASI.md#3bx",
+      "version": "2026-10-06-kb-facts-v1",
+      "category": "unconfirmed_metric",
+      "physical_validation_scope": "TST_02",
+      "business_authority_approved": false
+     },
+     "branch_code": "TST_02",
+     "scope_version": "2026-10-07-kb-scope-v1",
+     "source_global_id": 9656
+    },
+    "question": null,
+    "sql_example": null
+   }
+  },
+  {
+   "tenant_id": 9,
+   "id": "domain:ar_ap_aging_keuangan",
+   "cabang": "TST_02",
+   "item": {
+    "id": "domain:ar_ap_aging_keuangan",
+    "kind": "text",
+    "content": "Domain: Automotive DMS\nTitle: Aturan Piutang (AR), Hutang (AP), dan Margin Profit Dealer\nKeywords: ar, piutang, aging, leasing, ar leasing, ar tunai, ap, hutang, supplier, hpp, profit, diskon, discount, margin, laba\nRules:\n- Definisi laba unit harus menyebut sumber/dasar nilai: komponen labaunit vw_detailprofit memakai hjdpp-hjaccessories-hpdpp, dashboard memakai hjdpp-hpdpp. hpunit pembelian adalah nilai bruto, bukan otomatis HPP akuntansi. Jangan memilih rumus tanpa bukti atau menyebut selisih bruto jual/beli sebagai laba resmi. Gunakan sumber laporan yang dipilih atau minta klarifikasi spesifik bila kebijakan pajak/retur belum tersedia. Periksa kardinalitas dan kelengkapan pasangan biaya sebelum JOIN norangka.\n- Dampak Diskon Penjualan Unit dihitung dari kolom untt_penjualan.diskon.\n- AR Leasing memakai identitas pembiayaan nyata dari skema/master cabang. Bank kosong tidak membuktikan tunai; jangan memakai nama leasing dummy. Arti kode harus berasal dari mapping terkonfirmasi.\n- AP (Account Payable) mengukur hutang dealer via tabel 'untt_hutang' atau 'untt_pembelian'.",
+    "metadata": {
+     "source": "automotive_thesaurus, physical compatibility checked",
+     "tables": [
+      "untt_penjualan",
+      "untt_pembelian",
+      "untt_piutang",
+      "untt_hutang"
+     ],
+     "category": "domain_thesaurus",
+     "kb_scope": "tenant",
+     "kb_review": {
+      "category": "domain_guidance",
+      "physical_validation_scope": "TST_02",
+      "business_authority_approved": false
+     },
+     "branch_code": "TST_02",
+     "scope_version": "2026-10-07-kb-scope-v1"
+    },
+    "question": null,
+    "sql_example": null
+   }
+  }
+ ]
+}

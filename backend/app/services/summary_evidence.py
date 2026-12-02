@@ -76,7 +76,35 @@ def _sql_period_years(sql):
         for lower,upper in constraint.intervals:
             if lower is not None and upper is not None and lower<upper:
                 years.update(range(date.fromordinal(lower).year,date.fromordinal(upper-1).year+1))
+    years.update(_tahun_dari_kolom_tahun(sql))
     return sorted(years)
+
+
+def _tahun_dari_kolom_tahun(sql):
+    """Tahun dari filter persamaan pada kolom tahun milik view (thn/tahun/year = 2025).
+
+    View laporan seperti vw_detailprofit menyediakan kolom tahun sebagai kunci kelompok; filter
+    `thn = 2025` membuktikan periode sama kuatnya dengan rentang tanggal. Hanya persamaan pada
+    literal tahun yang dihitung, tanpa OR atau IN, agar tidak membuktikan lebih dari yang dibatasi.
+    """
+    import sqlglot
+    from sqlglot import exp
+    try:
+        pohon = parse_analysis(sql, read=current_dialect())
+    except Exception:
+        return set()
+    if pohon is None or any(pohon.find_all(exp.Or)):
+        return set()
+    tahun = set()
+    for persamaan in pohon.find_all(exp.EQ):
+        kiri, kanan = persamaan.this, persamaan.expression
+        if isinstance(kiri, exp.Literal):
+            kiri, kanan = kanan, kiri
+        if (isinstance(kiri, exp.Column) and kiri.name.casefold() in {'thn', 'tahun', 'year'}
+                and isinstance(kanan, exp.Literal) and not kanan.is_string
+                and re.fullmatch(r'20\d{2}', str(kanan.this))):
+            tahun.add(int(kanan.this))
+    return tahun
 
 
 def _period_membership(sql, columns, rows, metadata):

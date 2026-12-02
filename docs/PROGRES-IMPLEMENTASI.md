@@ -9930,3 +9930,38 @@ teks, instruksi klarifikasi berbahasa bisnis versi pendek tanpa contoh kode) dan
 - Dipertahankan: membuang `dugaan`/`additional_result_ids`/`result_titles` pada kind selain data_answer. Murah, tanpa
   risiko, dan memperbaiki gangguan yang ditimbulkan tahap 3 (satu putaran provider terbuang).
 Tidak ada perubahan instruksi sistem pada langkah ini, jadi tidak memerlukan A/B ulang golden set.
+
+## 3ga. Definisi laba unit ditetapkan sebagai default sementara (2026-12-02)
+
+**Latar.** Pengguna mendelegasikan keputusan definisi laba ("gw gapaham"). Pertanyaan "Berapa laba penjualan unit
+tahun 2025?" selalu berakhir klarifikasi (kasus eval 52 mengharapkan klarifikasi) karena KB menandai dua definisi
+sebagai belum disahkan.
+
+**Penyelidikan (baca-saja, TST_01).** vw_detailprofit memuat labaunit = (hjdpp - hjaccessories) - hpdpp dan kolom
+totalretur terpisah; `SUM(labaunit)+SUM(totalretur)` = laba penjualan valid pada 11 dari 12 tahun (2015 selisih Rp 4,16
+juta); 1 dari 13.094 unit tanpa harga pokok; aksesori bernilai 0 pada 2025 sehingga definisi dashboard memberi angka
+sama; laba 2021-2025 negatif karena harga pokok rata-rata melebihi harga jual (data uji).
+
+**Keputusan (asisten, atas delegasi pengguna).** Default sementara: `SUM(labaunit)+SUM(totalretur)` dari
+vw_detailprofit, dijawab langsung dengan dasar disebut; `business_authority_approved` TETAP false. Diterapkan lewat
+`scripts/tetapkan_definisi_laba.py` (dry-run bawaan, rollback ke `sql/rollback_definisi_laba.json`) pada sumber KB
+yang sebenarnya dibaca model: `tenants.knowledge_base.knowledge_items` (id 9656 dan aturan domain:ar_ap_aging_keuangan,
+tenant 3 dan 9) serta baris `tenant_vector_kb` (4957, 7400, 4978, 7421); kasus eval 52 diubah dari klarifikasi menjadi
+data (`... WHERE thn = 2025`). Pelajaran: baris vektor bukan sumber glosarium runtime; sumber tertera pada label
+"Sumber:" di prompt.
+
+**Perbaikan pendukung.**
+- Arahan awal memakai filter `tanggal` ternyata keliru: tanggal pada view berupa max(), estimasi cost 350.271 melewati
+  budget 100.000 dan memicu putaran ulang 31-77 detik. Dikembalikan ke `thn`/`bln` (kolom kelompok, murah).
+- `presenter.angka_melanggar` peka tanda: "-18.224.340.792" atau "minus/rugi 18.224.340.792" cocok dengan nilai negatif di
+  data; angka polos tidak; tanda minus eksplisit pada angka yang di data positif kini ditolak (sebelumnya lolos).
+- `summary_evidence._sql_period_years` menerima filter persamaan pada kolom tahun view (`thn = 2025`, tanpa OR/IN) sebagai
+  bukti periode, sehingga tahun pada kalimat jawaban tidak ditolak.
+- Tes baru: `test_presenter.py` (2), `test_summary_evidence.py` (1).
+
+**Bukti.** Lewat REST sebagai tester01: 4/4 putaran menjawab data (3 dengan kalimat terverifikasi "Tahun 2025: laba unit
+-18.224.340.792", 1 dengan teks cadangan jujur), tanpa klarifikasi. Golden set 35/38 (92%, sah), kasus laba lulus.
+Backend 3316 lulus.
+
+**Batas.** Definisi belum disahkan pemilik bisnis; embedding vektor baris yang diubah belum dihitung ulang; berlaku
+untuk TST_01/TST_02 saja; kalimat deterministik kadang ditolak pemeriksa (1 dari 4 putaran) dan diganti teks cadangan.

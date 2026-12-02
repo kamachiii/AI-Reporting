@@ -78,3 +78,19 @@ Catatan: piutang lunas ditandai `tgllunas` terisi. Jangan mengurangi dengan
 definisi di atas. Bila definisi berubah, perbarui `KASUS` di skrip itu juga,
 lalu jalankan `scripts/jalankan_eval.py` untuk melihat dampaknya pada akurasi,
 waktu, dan jumlah panggilan AI.
+
+## Laba unit (default sementara, ditetapkan 2026-12-02)
+
+| Metrik | Sumber nilai | Periode | Status |
+|---|---|---|---|
+| Laba unit | `SUM(labaunit) + SUM(totalretur)` pada `vw_detailprofit` (harga jual DPP dikurangi aksesori dikurangi harga pokok DPP unit; retur dikembalikan lewat `totalretur`) | kolom `thn` dan `bln` milik view, **bukan** `tanggal` (berupa `max()`, estimasi cost melewati budget) | **default sementara, belum disahkan pemilik bisnis** |
+
+Dasar penetapan (database lokal TST_01, baca-saja): `vw_detailprofit` adalah laporan laba unit DMS;
+`SUM(labaunit)+SUM(totalretur)` sama dengan laba penjualan non-batal non-retur pada 11 dari 12 tahun
+(2015 selisih Rp 4,16 juta pada satu baris retur); hanya 1 dari 13.094 unit terjual tanpa harga pokok;
+rumus "dashboard profit" (`hjdpp - hpdpp`) berbeda hanya oleh aksesori, yang bernilai 0 pada 2025.
+Laba bisa negatif: pada data uji TST_01 laba 2021-2025 negatif karena harga pokok rata-rata (Rp 175,9 juta)
+melebihi harga jual DPP rata-rata (Rp 165,0 juta); itu keadaan data, bukan galat.
+Sistem menjawab langsung dan menyebut dasarnya; rumus dashboard hanya dipakai bila pengguna menyebutnya.
+Pemilik bisnis tetap perlu mengesahkan. Penerapan dan pengembalian: `backend/scripts/tetapkan_definisi_laba.py`
+(`--kembalikan sql/rollback_definisi_laba.json`).

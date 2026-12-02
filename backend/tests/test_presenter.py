@@ -271,3 +271,25 @@ class TestBuatRingkasan:
         assert "TOTAL BARIS: 25" in catatan[0]["user"]
 
 
+
+
+def test_angka_negatif_pada_data_cocok_hanya_bila_narasi_menandainya_negatif():
+    from app.services.presenter import angka_melanggar
+    diizinkan = [-18224340792.0, 1.0]
+    # tanda minus atau kata kerugian menunjukkan narasi memang menyebut nilai negatif itu
+    assert angka_melanggar('Laba unit: -18.224.340.792.', diizinkan) == []
+    assert angka_melanggar('Laba unit minus 18.224.340.792.', diizinkan) == []
+    assert angka_melanggar('Rugi sebesar 18.224.340.792.', diizinkan) == []
+    # angka polos tanpa tanda atau kata kerugian bukan nilai negatif: tetap dianggap salah
+    assert angka_melanggar('Laba unit 18.224.340.792.', diizinkan) == [18224340792.0]
+    assert angka_melanggar('Laba unit sebesar 18.224.340.792 naik.', diizinkan) == [18224340792.0]
+
+
+def test_tanda_minus_tidak_membuat_angka_positif_data_salah_cocok_dan_tidak_membuka_angka_lain():
+    from app.services.presenter import angka_melanggar
+    # tanda minus pada angka yang di data positif: nilai -50 tidak ada di data
+    assert angka_melanggar('Selisih -50.', [50.0]) == [50.0]
+    # nilai negatif yang diizinkan tidak membuka angka lain
+    assert angka_melanggar('Laba -18.224.340.792 dan 999.', [-18224340792.0]) == [999.0]
+    # rentang tahun bukan angka negatif
+    assert angka_melanggar('Periode 2023-2024.', [2023.0, 2024.0]) == []

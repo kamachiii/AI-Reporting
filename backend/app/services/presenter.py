@@ -63,6 +63,7 @@ _FENCE_RE = re.compile(r"```[a-zA-Z]*\s*(.*?)\s*```", re.DOTALL)
 #   2. desimal koma/titik  \d+[.,]\d+  -> "3,5", "3.14"
 #   3. integer  \d+  -> "12", "15%"
 _GRUP_RIBUAN, _GRUP_DESIMAL, _GRUP_INT = "ribu", "des", "int"
+_KATA_NEGATIF = re.compile(r"(?:rugi|minus|negatif|defisit|kerugian)[^.;,\n]{0,20}$", re.IGNORECASE)
 _ANGKA_RE = re.compile(
     r"(?P<" + _GRUP_RIBUAN + r">\d{1,3}(?:\.\d{3})+(?:,\d+)?)"
     r"|(?P<" + _GRUP_DESIMAL + r">\d+[.,]\d+)"
@@ -137,8 +138,25 @@ def angka_melanggar(ringkasan, angka_diizinkan) -> list[float]:
             diizinkan.append(float(a))
         except (TypeError, ValueError):
             continue
-    return [n for n in ekstrak_angka(ringkasan or "")
-            if not any(_angka_sama(n, b) for b in diizinkan)]
+    teks = str(ringkasan or "")
+    negatif = [b for b in diizinkan if b < 0]
+    melanggar: list[float] = []
+    for m in _ANGKA_RE.finditer(teks):
+        n = ekstrak_angka(m.group(0))[0]
+        # Data bernilai negatif (mis. laba rugi). Ekstraksi mengabaikan tanda, jadi tanda dibaca dari teks:
+        # "-18.224" atau "minus/rugi 18.224" boleh cocok dengan nilai negatif di data, "18.224" polos tidak.
+        awal = m.start()
+        bertanda = awal > 0 and teks[awal - 1] in "-\u2212" and (awal == 1 or not teks[awal - 2].isalnum())
+        konteks = teks[max(0, awal - 30):awal]
+        berkata_rugi = bool(_KATA_NEGATIF.search(konteks))
+        if bertanda:
+            # Tanda minus eksplisit: hanya nilai negatif di data yang cocok.
+            if any(_angka_sama(-n, b) for b in negatif):
+                continue
+        elif any(_angka_sama(n, b) for b in diizinkan) or (berkata_rugi and any(_angka_sama(-n, b) for b in negatif)):
+            continue
+        melanggar.append(n)
+    return melanggar
 
 
 def angka_lolos(ringkasan, angka_diizinkan) -> bool:
