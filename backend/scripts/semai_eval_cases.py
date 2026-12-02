@@ -343,9 +343,9 @@ KASUS_LANJUTAN: list[tuple[str, list[str], str, str, str]] = [
     (
         "Berapa laba penjualan unit tahun 2025?",
         [],
-        "klarifikasi",
-        "",
-        "definisi laba belum disahkan (KB: unconfirmed_metric), AI harus bertanya",
+        "data",
+        "SELECT SUM(labaunit) + SUM(totalretur) AS laba_unit FROM vw_detailprofit WHERE thn = 2025",
+        "default sementara laba unit (PROGRES 3ga, belum disahkan pemilik); sebelumnya klarifikasi",
     ),
     (
         "Berapa total piutang yang belum lunas?",

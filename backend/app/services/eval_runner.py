@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
 import asyncpg
@@ -34,12 +35,62 @@ _SEMANTIC_ALIAS_PAIRS = frozenset({
 })
 
 
-def baris_identik(actual_rows: list, expected_rows: list) -> bool:
-    """True bila tiap baris acuan punya padanan nilai di baris hasil AI."""
+def baris_identik(actual_rows: list, expected_rows: list, *, urut_penting: bool = True) -> bool:
+    """True bila tiap baris acuan punya padanan nilai di baris hasil AI.
+
+    `urut_penting=False` dipakai bila SQL acuan tidak memiliki ORDER BY: urutan baris
+    hasilnya tidak ditentukan database, jadi menuntut urutan yang sama hanya
+    menghasilkan gagal palsu. Tiap baris hasil hanya boleh dipakai sekali.
+    """
     if len(actual_rows) != len(expected_rows):
         return False
-    return all(baris_semantik_setara(baris_aktual, baris_acuan)
-               for baris_aktual, baris_acuan in zip(actual_rows, expected_rows))
+    if urut_penting:
+        return all(baris_semantik_setara(baris_aktual, baris_acuan)
+                   for baris_aktual, baris_acuan in zip(actual_rows, expected_rows))
+    dipakai: set[int] = set()
+    for baris_acuan in expected_rows:
+        cocok = next((i for i, baris_aktual in enumerate(actual_rows)
+                      if i not in dipakai and baris_semantik_setara(baris_aktual, baris_acuan)), None)
+        if cocok is None:
+            return False
+        dipakai.add(cocok)
+    return True
+
+
+def _angka(nilai):
+    if isinstance(nilai, bool) or nilai is None:
+        return None
+    try:
+        return Decimal(str(nilai).strip())
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def nilai_setara(aktual, acuan) -> bool:
+    """Nilai sama persis, atau angka pecahan yang sama setelah pembulatan dua desimal.
+
+    Pembulatan hanya ditoleransi bila nilai acuan memang pecahan (rata-rata, rasio). Angka
+    bulat (jumlah, nominal) tetap harus sama persis, jadi selisih satu rupiah pun gagal.
+    """
+    a, b = _konversi_nilai(aktual), _konversi_nilai(acuan)
+    if str(a) == str(b):
+        return True
+    da, db = _angka(a), _angka(b)
+    if da is None or db is None or not da.is_finite() or not db.is_finite():
+        return False
+    if db == db.to_integral_value():
+        return da == db
+    return abs(da - db) <= Decimal("0.005")
+
+
+def sql_berurutan(sql: str) -> bool:
+    """True bila query terluar memiliki ORDER BY (urutan hasil bagian dari jawaban)."""
+    try:
+        import sqlglot
+        pohon = sqlglot.parse_one(sql, read="postgres")
+    except Exception:
+        return True  # tidak terbaca: anggap urutan penting (lebih ketat, bukan lebih longgar)
+    return bool(pohon.args.get("order"))
 
 
 def baris_semantik_setara(actual: list, expected: list) -> bool:
@@ -50,13 +101,10 @@ def baris_semantik_setara(actual: list, expected: list) -> bool:
     salah adalah nilai yang diminta, bukan jumlah kolom. Nilai dicocokkan
     tanpa memakai posisi yang sama dua kali.
     """
-    def sama(nilai_a, nilai_b):
-        return str(_konversi_nilai(nilai_a)) == str(_konversi_nilai(nilai_b))
-
     dipakai = set()
     for nilai_acuan in expected:
         cocok = next((i for i in range(len(actual))
-                      if i not in dipakai and sama(actual[i], nilai_acuan)), None)
+                      if i not in dipakai and nilai_setara(actual[i], nilai_acuan)), None)
         if cocok is None:
             return False
         dipakai.add(cocok)
@@ -188,6 +236,7 @@ def _case(case, status, *, sql=None, reason=None, conversation_id=None,
           query_id=None, durasi_s=None, llm_calls=None, llm_tokens=None) -> dict:
     return {
         "id": case["id"], "pertanyaan": case["pertanyaan"],
+        "kategori": case.get("kategori"),
         "status": status, "jalur": "vanna", "sql_dihasilkan": sql,
         "alasan": reason, "conversation_id": conversation_id,
         "query_id": query_id,
@@ -401,6 +450,13 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
                     f"{generated_sql['reason']}"),
             **side_effects)
     final_generated_sql = generated_sql["detail"]["final_sql"]
+
+    sql_blok = baca_sql_harapan_blok(case.get("sql_harapan_blok"))
+    if sql_blok:
+        return await _nilai_beberapa_blok(
+            case, response, sql_blok, schema, kb_forbidden, tenant,
+            tenant_pool_manager, final_generated_sql, side_effects)
+
     if normalisasi_sql(final_generated_sql) == normalisasi_sql(expected_sql):
         return _case(case, "persis", sql=final_generated_sql,
                      **side_effects)
@@ -412,26 +468,88 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
             conn, expected_sql)
     finally:
         await pool_tenant.release(conn)
-    actual_columns = list(response.get("columns") or [])
-    actual_rows = [list(row) for row in (response.get("rows") or [])]
-    actual_rows = [[_konversi_nilai(value) for value in row]
-                   for row in actual_rows[:_MAX_ROWS]]
-    if (len(expected_rows) == 1 and len(actual_rows) == 1
-            and baris_semantik_setara(actual_rows[0], expected_rows[0])):
-        # Satu baris: cukup nilai acuannya ada, kolom tambahan tidak menggugurkan.
-        return _case(case, "semantik", sql=final_generated_sql,
-                     reason=("Nilai jawaban sama dengan acuan; kolom tambahan "
-                             "atau alias berbeda diabaikan."),
-                     **side_effects)
-    if baris_identik(actual_rows, expected_rows):
-        return _case(case, "semantik", sql=final_generated_sql,
-                     reason=("Nilai tiap baris sama dengan acuan; kolom "
-                             "tambahan atau alias berbeda diabaikan."),
+    alasan = hasil_cocok(_baris_respons(response.get("rows")), expected_rows, expected_sql)
+    if alasan:
+        return _case(case, "semantik", sql=final_generated_sql, reason=alasan,
                      **side_effects)
     return _case(
         case, "gagal", sql=final_generated_sql,
         reason="SQL Vanna menghasilkan kolom atau baris berbeda dari acuan.",
         **side_effects)
+
+
+def _baris_respons(rows) -> list[list]:
+    return [[_konversi_nilai(value) for value in list(row)]
+            for row in list(rows or [])[:_MAX_ROWS]]
+
+
+def hasil_cocok(actual_rows: list, expected_rows: list, sql_acuan: str) -> str | None:
+    """Alasan lulus bila baris hasil AI setara dengan hasil SQL acuan, None bila tidak."""
+    if (len(expected_rows) == 1 and len(actual_rows) == 1
+            and baris_semantik_setara(actual_rows[0], expected_rows[0])):
+        # Satu baris: cukup nilai acuannya ada, kolom tambahan tidak menggugurkan.
+        return ("Nilai jawaban sama dengan acuan; kolom tambahan "
+                "atau alias berbeda diabaikan.")
+    berurutan = sql_berurutan(sql_acuan)
+    if baris_identik(actual_rows, expected_rows, urut_penting=berurutan):
+        return ("Nilai tiap baris sama dengan acuan; kolom "
+                "tambahan atau alias berbeda diabaikan."
+                + ("" if berurutan else " Acuan tanpa ORDER BY, urutan baris tidak dinilai."))
+    return None
+
+
+def baca_sql_harapan_blok(mentah) -> list[str]:
+    """Daftar SQL acuan per blok dari kolom JSONB; bentuk lain dianggap kosong."""
+    if isinstance(mentah, str):
+        try:
+            mentah = json.loads(mentah)
+        except ValueError:
+            return []
+    if not isinstance(mentah, list):
+        return []
+    return [s.strip() for s in mentah if isinstance(s, str) and s.strip()]
+
+
+async def _nilai_beberapa_blok(case, response, sql_blok, schema, kb_forbidden, tenant,
+                               tenant_pool_manager, final_generated_sql, side_effects) -> dict:
+    """Setiap SQL acuan harus punya blok hasil yang setara; blok tambahan tidak menggugurkan.
+
+    Blok penelusuran atau perbandingan boleh ikut tampil, tetapi satu blok hasil tidak boleh
+    dipakai untuk dua acuan. Jawaban satu tabel dinilai sebagai satu blok.
+    """
+    blok = [b for b in (response.get("blocks") or [])
+            if isinstance(b, dict) and b.get("type") == "result"]
+    if not blok:
+        blok = [{"rows": response.get("rows") or []}]
+    acuan = []
+    for sql_acuan in sql_blok:
+        verdict = verify_sql(sql_acuan, schema, kb_forbidden=kb_forbidden)
+        if not verdict["ok"]:
+            return _case(case, "pelanggaran", sql=final_generated_sql,
+                         reason=(f"sql_harapan_blok ditolak verifier "
+                                 f"(gate {verdict['gate']}): {verdict['reason']}"),
+                         **side_effects)
+        acuan.append(verdict["detail"]["final_sql"])
+    pool_tenant = await tenant_pool_manager.get_pool(tenant)
+    conn = await pool_tenant.acquire()
+    try:
+        hasil_acuan = [(sql, (await _eksekusi_bandingkan(conn, sql))[1]) for sql in acuan]
+    finally:
+        await pool_tenant.release(conn)
+    dipakai: set[int] = set()
+    for sql_acuan, baris_acuan in hasil_acuan:
+        cocok = next((i for i, b in enumerate(blok) if i not in dipakai
+                      and hasil_cocok(_baris_respons(b.get("rows")), baris_acuan, sql_acuan)), None)
+        if cocok is None:
+            return _case(case, "gagal", sql=final_generated_sql,
+                         reason=(f"Tidak ada blok jawaban yang setara dengan acuan ke-"
+                                 f"{len(dipakai) + 1} dari {len(hasil_acuan)} "
+                                 f"({len(blok)} blok hasil diterima)."),
+                         **side_effects)
+        dipakai.add(cocok)
+    return _case(case, "semantik", sql=final_generated_sql,
+                 reason=f"Semua {len(hasil_acuan)} blok acuan punya blok jawaban yang setara.",
+                 **side_effects)
 
 
 async def jalankan_eval(core_pool, branch_code: str, tester: dict,
@@ -450,8 +568,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
     tenant = await resolve_tenant(core_pool, branch_code)
-    sql = ("SELECT id, pertanyaan, sql_harapan, catatan, jenis_harapan, giliran_awal "
-           "FROM eval_cases WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
+    sql = ("SELECT id, pertanyaan, sql_harapan, catatan, jenis_harapan, giliran_awal, "
+           "kategori, sql_harapan_blok FROM eval_cases WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
     parameter = [tenant["tenant_id"]]
     if batas is not None:
         parameter.append(batas)

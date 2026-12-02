@@ -1,0 +1,132 @@
+"""Penilaian eval yang adil: urutan baris, pembulatan, beberapa blok, dan ringkasan pengulangan."""
+import asyncio
+
+from app.services import eval_runner
+from app.services.eval_ringkasan import ringkas_ulangan
+from app.services.eval_runner import (
+    baca_sql_harapan_blok, baris_identik, hasil_cocok, nilai_setara, sql_berurutan,
+)
+
+
+def test_angka_bulat_harus_persis_pecahan_boleh_dibulatkan_dua_desimal():
+    assert nilai_setara(1000, "1000")
+    assert not nilai_setara(1001, 1000)
+    assert nilai_setara("152345678.12", "152345678.1234")
+    assert not nilai_setara("152345678.13", "152345678.1234")
+    assert not nilai_setara("abc", 1)
+    assert not nilai_setara(None, 0)
+    assert not nilai_setara(True, 1)
+
+
+def test_urutan_baris_hanya_dinilai_bila_acuan_berurutan():
+    acuan = [["A", 1], ["B", 2]]
+    terbalik = [["B", 2], ["A", 1]]
+    assert not baris_identik(terbalik, acuan)
+    assert baris_identik(terbalik, acuan, urut_penting=False)
+    assert not baris_identik([["A", 1], ["A", 1]], acuan, urut_penting=False)
+
+
+def test_sql_berurutan_hanya_order_by_terluar():
+    assert sql_berurutan("SELECT a FROM t ORDER BY a")
+    assert not sql_berurutan("SELECT a FROM (SELECT a FROM t ORDER BY a) x")
+    assert not sql_berurutan("SELECT a, COUNT(*) FROM t GROUP BY a")
+    assert sql_berurutan("ini bukan sql ((")
+
+
+def test_hasil_cocok_tanpa_order_by_menerima_urutan_lain():
+    assert hasil_cocok([["B", 2], ["A", 1]], [["A", 1], ["B", 2]], "SELECT x, y FROM t GROUP BY x, y")
+    assert hasil_cocok([["B", 2], ["A", 1]], [["A", 1], ["B", 2]], "SELECT x, y FROM t ORDER BY x") is None
+    assert hasil_cocok([[5, "tambahan"]], [[5]], "SELECT SUM(x) FROM t")
+
+
+def test_baca_sql_harapan_blok():
+    assert baca_sql_harapan_blok('["SELECT 1", " ", 3, "SELECT 2"]') == ["SELECT 1", "SELECT 2"]
+    assert baca_sql_harapan_blok(["SELECT 1"]) == ["SELECT 1"]
+    assert baca_sql_harapan_blok("bukan json") == []
+    assert baca_sql_harapan_blok(None) == []
+    assert baca_sql_harapan_blok({"a": 1}) == []
+
+
+class _Conn:
+    def __init__(self, hasil_per_sql):
+        self.hasil_per_sql = hasil_per_sql
+
+
+class _Pool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def acquire(self):
+        return self.conn
+
+    async def release(self, conn):
+        return None
+
+
+class _Manager:
+    def __init__(self, conn):
+        self.pool = _Pool(conn)
+
+    async def get_pool(self, tenant):
+        return self.pool
+
+
+def _jalankan_blok(monkeypatch, blok, hasil_acuan):
+    monkeypatch.setattr(eval_runner, "verify_sql",
+                        lambda sql, schema, kb_forbidden=None: {"ok": True, "detail": {"final_sql": sql}})
+
+    async def eksekusi(conn, sql):
+        return ["kolom"], conn.hasil_per_sql[sql]
+
+    monkeypatch.setattr(eval_runner, "_eksekusi_bandingkan", eksekusi)
+    case = {"id": 9, "pertanyaan": "bandingkan 2023 dan 2024", "kategori": "perbandingan"}
+    response = {"blocks": blok, "rows": []}
+    return asyncio.run(eval_runner._nilai_beberapa_blok(
+        case, response, list(hasil_acuan), {}, set(), {}, _Manager(_Conn(hasil_acuan)), "SELECT 1", {}))
+
+
+def test_beberapa_blok_lulus_bila_tiap_acuan_punya_blok_setara(monkeypatch):
+    blok = [
+        {"type": "result", "rows": [[2024, 952]]},
+        {"type": "comparison", "rows": [["selisih", -80]]},
+        {"type": "result", "rows": [[2023, 1032]]},
+    ]
+    hasil = _jalankan_blok(monkeypatch, blok, {"SELECT 2023": [[2023, 1032]], "SELECT 2024": [[2024, 952]]})
+    assert hasil["status"] == "semantik"
+    assert hasil["kategori"] == "perbandingan"
+
+
+def test_beberapa_blok_gagal_bila_satu_acuan_tidak_ada(monkeypatch):
+    blok = [{"type": "result", "rows": [[2023, 1032]]}]
+    hasil = _jalankan_blok(monkeypatch, blok, {"SELECT 2023": [[2023, 1032]], "SELECT 2024": [[2024, 952]]})
+    assert hasil["status"] == "gagal"
+    assert "acuan ke-2 dari 2" in hasil["alasan"]
+
+
+def test_satu_blok_tidak_boleh_dipakai_untuk_dua_acuan(monkeypatch):
+    blok = [{"type": "result", "rows": [[7]]}]
+    hasil = _jalankan_blok(monkeypatch, blok, {"SELECT a": [[7]], "SELECT b": [[7]]})
+    assert hasil["status"] == "gagal"
+
+
+def test_ringkas_ulangan_rentang_kategori_dan_kasus_goyah():
+    p1 = [{"id": 1, "kategori": "angka", "status": "semantik"},
+          {"id": 2, "kategori": "ranking", "status": "gagal", "alasan": "urutan beda"},
+          {"id": 3, "status": "persis"}]
+    p2 = [{"id": 1, "kategori": "angka", "status": "persis"},
+          {"id": 2, "kategori": "ranking", "status": "semantik"},
+          {"id": 3, "status": "gagal"}]
+    r = ringkas_ulangan([p1, p2, []])
+    assert r["putaran"] == 2
+    assert r["total"]["min"] == round(2 / 3, 4) and r["total"]["maks"] == round(2 / 3, 4)
+    assert r["kategori"]["angka"]["rata"] == 1.0
+    assert r["kategori"]["ranking"]["per_putaran"] == [0.0, 1.0]
+    assert "tanpa_kategori" in r["kategori"]
+    assert r["goyah"] == [2, 3]
+    kasus2 = next(c for c in r["kasus"] if c["id"] == 2)
+    assert kasus2["lulus"] == 1 and kasus2["jalan"] == 2 and kasus2["alasan_gagal"] == ["urutan beda"]
+
+
+def test_ringkas_ulangan_kosong():
+    r = ringkas_ulangan([])
+    assert r["putaran"] == 0 and r["total"]["min"] is None and r["goyah"] == []
