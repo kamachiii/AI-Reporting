@@ -378,5 +378,8 @@ def test_agen_memanggil_gerbang_pada_sql_model_dan_engine_mengirim_skema_penuh()
     agen = inspect.getsource(vanna_agen.bangun_agent)
     assert "periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect())" in agen
     assert "'gate':'katalog'" in agen
-    engine = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    # Review 4.1: pemuatan katalog pindah ke tahap `_muat_konteks_runtime`; fungsi utama tetap memanggilnya.
+    engine = inspect.getsource(vanna_engine._muat_konteks_runtime)
     assert "skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None)" in engine
+    utama = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    assert "_muat_konteks_runtime(\n            core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden, dibatasi_role)" in utama

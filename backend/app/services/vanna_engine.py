@@ -1125,6 +1125,36 @@ async def _jawab_dimensi_mekanik_kosong(core_pool, user, branch_code, conversati
     return response
 
 
+async def _muat_konteks_runtime(core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden,
+                                dibatasi_role) -> tuple[list, dict]:
+    """Tahap 3 (review 4.1): KB runtime (KB tenant + peta kategori) dan katalog data resmi bila aktif.
+
+    Semua dibatasi skema efektif role. Mengembalikan (runtime_kb, katalog_runtime).
+    """
+    runtime_kb = runtime_kb_items(schema, merged_kb, full_schema=full_schema,
+                                  forbidden=kb_forbidden)
+    # Peta topik bisnis -> tabel/kolom dari katalog kategori (hanya objek
+    # yang lolos izin role). Membantu AI memilih tabel dan kolom;
+    # gagal = tanpa tambahan.
+    from app.services.kategori_akses import item_kategori_untuk_ai
+    _skema_efektif = schema.get('tables') or {}
+    runtime_kb += await item_kategori_untuk_ai(
+        core_pool, db_connection_id=tenant.get('db_connection_id'),
+        tabel_efektif=_skema_efektif.keys(),
+        kolom_efektif={t: {c.get('name') for c in (info.get('columns') or [])
+                           if c.get('name')}
+                       for t, info in _skema_efektif.items()})
+    # Katalog data resmi (fase 4): hanya bila diaktifkan, dan selalu dibatasi skema efektif role.
+    katalog_runtime = {}
+    if settings.katalog_runtime_enabled:
+        from app.services.katalog_runtime import muat_katalog_runtime
+        # Review 1.17 (CR-H7): nama kolom dataset dihitung dari skema penuh sumber; role hanya memangkas.
+        katalog_runtime = await muat_katalog_runtime(
+            core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect(),
+            skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None))
+    return runtime_kb, katalog_runtime
+
+
 class _PermintaanTersusun:
     """Keluaran tahap 2 (review 4.1). Diisi bertahap: bila tahap gagal di tengah, permintaan terakhir tetap ada."""
 
@@ -1222,27 +1252,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
             request_spec = st.request_spec
         intent_question, prior_result = st.intent_question, st.prior_result
-        runtime_kb = runtime_kb_items(schema, merged_kb, full_schema=full_schema,
-                                      forbidden=kb_forbidden)
-        # Peta topik bisnis -> tabel/kolom dari katalog kategori (hanya objek
-        # yang lolos izin role). Membantu AI memilih tabel dan kolom;
-        # gagal = tanpa tambahan.
-        from app.services.kategori_akses import item_kategori_untuk_ai
-        _skema_efektif = schema.get('tables') or {}
-        runtime_kb += await item_kategori_untuk_ai(
-            core_pool, db_connection_id=tenant.get('db_connection_id'),
-            tabel_efektif=_skema_efektif.keys(),
-            kolom_efektif={t: {c.get('name') for c in (info.get('columns') or [])
-                               if c.get('name')}
-                           for t, info in _skema_efektif.items()})
-        # Katalog data resmi (fase 4): hanya bila diaktifkan, dan selalu dibatasi skema efektif role.
-        katalog_runtime = {}
-        if settings.katalog_runtime_enabled:
-            from app.services.katalog_runtime import muat_katalog_runtime
-            # Review 1.17 (CR-H7): nama kolom dataset dihitung dari skema penuh sumber; role hanya memangkas.
-            katalog_runtime = await muat_katalog_runtime(
-                core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect(),
-                skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None))
+        runtime_kb, katalog_runtime = await _muat_konteks_runtime(
+            core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden, dibatasi_role)
         from app.services.chat_deadline import track_request_context
         track_request_context(request_spec)
         rencana_fanout = _fanout_analitik_3s(intent_question)

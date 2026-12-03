@@ -728,3 +728,21 @@ snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); 
 
 **Batas.** Seperti §3hi: belum ada A/B golden set dengan provider hidup. Tahap berikutnya: muatan KB runtime dan
 katalog (perlu memindah satu tes pemeriksa sumber `test_katalog_runtime` dengan alasan tertulis), lalu fanout per tab.
+
+## 3hk. Perbaikan review fase 4, batch 29: 4.1 tahap 3, muatan KB runtime dan katalog keluar dari `_jalankan_mode_vanna_sdk` (2026-12-03)
+
+**Perubahan.**
+- `_muat_konteks_runtime` berisi KB runtime tenant (`runtime_kb_items`), peta kategori untuk AI
+  (`item_kategori_untuk_ai`, dibatasi tabel/kolom skema efektif role), dan katalog data resmi bila
+  `KATALOG_RUNTIME_ENABLED` aktif (skema penuh hanya untuk menghitung nama kolom, role tetap memangkas). Isinya
+  dipindah apa adanya dan mengembalikan `(runtime_kb, katalog_runtime)`. Kedua nilai tidak dipakai penangan
+  galat, jadi jalur galat tidak berubah.
+- Tes pemeriksa sumber `test_katalog_runtime` diarahkan ke `_muat_konteks_runtime`. Alasannya, kode katalog pindah
+  ke sana. Tes itu juga memastikan fungsi utama tetap memanggil tahap tersebut dengan argumen yang sama.
+- `_jalankan_mode_vanna_sdk` turun dari 864 ke 845 baris (969 sebelum 4.1).
+
+**Bukti.** Tes rekaman pipeline 25 lulus (6 skip disengaja); `pytest tests/` 3755 lulus (16 skip lama); `-m contract` 829 lulus;
+snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Belum ada A/B golden set dengan provider hidup (lihat §3hi). Tahap berikutnya: fanout per tab
+(`_panggil_agent_tab`/`jalankan_tab` dan perakitan hasil tab), bagian terbesar fungsi ini.
