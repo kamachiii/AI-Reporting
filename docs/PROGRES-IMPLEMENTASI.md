@@ -10902,3 +10902,67 @@ untuk jalur tunggal sudah dikerjakan; fanout parsial belum).
 - Jalur timeout dibuktikan dengan agent palsu; timeout provider sungguhan tidak dipicu secara hidup.
 - Margin 10 detik adalah perkiraan (penyusunan respons dan penulisan audit lokal jauh di bawah 1 detik), belum diukur
   di bawah beban produksi.
+
+## 3gs. Perbaikan review batch 11: 1.17 celah katalog runtime sebelum flag dinyalakan (2026-12-03)
+
+Batch 10 di-commit sebagai `10a8cd3`. Flag `KATALOG_RUNTIME_ENABLED` tetap default false. Perubahan ini syarat
+sebelum flag boleh dinyalakan, dan baru berpengaruh saat katalog dimuat.
+
+**Akar masalah dan perbaikan.**
+- **CR-H7, kolom per role salah tempel.**
+  - Akar masalah: nama kolom dataset dihitung ulang dari skema role. Bila role tidak melihat `p.kode`, maka `s.kode`
+    mendapat nama `kode`, sehingga filter wajib dan metrik menempel ke kolom yang salah tanpa galat.
+  - Perbaikan: `muat_katalog_runtime(..., skema_penuh=)` memvalidasi definisi terhadap skema penuh sumber, jadi nama
+    kolom stabil untuk semua role. `_batasi_ke_role` lalu memproyeksikan hanya kolom yang terlihat role.
+  - Dataset dibuang utuh bila tabel sumbernya, atau kolom yang dipakai definisi (filter wajib, kolom tanggal, dimensi,
+    kondisi JOIN), tidak terlihat.
+  - Engine mengirim `full_schema` bila role dibatasi. Kunci cache memuat sidik kedua skema.
+- **CR-H8, filter wajib bisa dilewati lewat tabel fisik.**
+  - Perbaikan: gerbang `periksa_tabel_sumber` dijalankan pada SQL tulisan model (sebelum perluasan) di
+    `transform_args`, dengan gate `katalog`. Gerbang menolak bila SQL membaca kolom metrik dataset dari tabel sumbernya
+    tanpa semua filter wajib sebagai konjungsi WHERE/ON. Alias tabel diabaikan; nama berskema dan CTE yang membaca
+    tabel sumber tetap dihitung.
+  - Penulisan filter lain yang setara (mis. `batal = FALSE`, yang membuang NULL) ditolak. Pesan penolakan
+    mengarahkan model ke `FROM <kode_dataset>`.
+  - Kolom non-metrik dari tabel yang sama (mis. `COUNT(nomor)` bila `nomor` bukan kolom metrik dataset itu) tidak
+    ditolak.
+- **CR-H8, gagal muat diam-diam.** Status muat (`dimuat`/`kosong`/`gagal_muat` beserta jenis galat, jumlah dataset,
+  dan asal cache) disimpan di state permintaan. `tulis_audit` menambahkannya ke setiap audit permintaan itu.
+- **CR-M9.**
+  - Prompt kini mendaftar kolom dataset (maks 60), termasuk kolom berawalan alias seperti `s_kode`.
+  - `perluas_rujukan` mempertahankan node alias utuh, termasuk quote dan daftar kolom `d(a, b)`.
+  - Identifier ber-quote (`"penjualan_unit_valid"`) dianggap objek fisik dan tidak diperluas.
+
+Gerbang baru hanya aktif bila katalog dimuat (flag on). Tidak ada perubahan prompt, tool, atau gerbang pada jalur
+flag off yang dipakai sekarang. A/B golden set lengan B (flag on) tetap wajib sebelum flag dinyalakan (3.14).
+
+**Bukti.**
+- `test_katalog_runtime.py` (kontrak, 18 -> 40), satu tes per kasus:
+  - nama kolom stabil saat kolom bentrok tersembunyi;
+  - filter pada kolom bentrok yang tersembunyi membuang dataset (dulu menempel ke `s.kode`);
+  - kolom JOIN, tanggal, atau dimensi tersembunyi membuang dataset;
+  - 5 bentuk bypass ditolak, termasuk `SELECT SUM(hjakhir) FROM untt_penjualan`, nama berskema, CTE, dan
+    `batal = FALSE`;
+  - 5 bentuk sah diizinkan (lewat dataset, filter lengkap, kolom bukan metrik, tabel lain, SQL rusak diserahkan ke
+    verifier);
+  - daftar kolom dan batasnya di prompt; alias kolom dan quote alias dipertahankan; identifier ber-quote tidak
+    diperluas;
+  - status gagal/berhasil/cache tercatat dan masuk audit;
+  - agen memanggil gerbang pada SQL model, dan engine mengirim skema penuh.
+- Angka katalog vs acuan diulang terhadap tenant lokal TST_01 (sumber 17, transaksi baca-saja, katalog nyata 4 dataset
+  dan 9 metrik disahkan). Query acuan ditulis tangan mengikuti `METRIK-RESMI.md`.
+  - **9/9 identik**, mis. omzet penjualan 2,61239990E+12, unit terjual 13.093, nilai faktur servis 133.929.093.948,
+    WO 138.055, sisa piutang 2.843.312.907.
+  - Semua 9 bypass tabel fisik ditolak gerbang, dan versi dengan filter lengkap lolos.
+  - Tanpa gerbang angka salah, mis. omzet 2,80232390E+12 (+7%), unit 14.045, sisa piutang 256.658.063.737 (90 kali
+    lipat karena piutang lunas ikut terhitung).
+- Backend:
+  - compileall exit 0; suite penuh 3673 lulus, 10 skip;
+  - `pytest -m contract` 784 lulus (+22);
+  - snapshot rute, inventaris kontrak (`test_katalog_runtime` 18 -> 40), dan matriks otorisasi 154 lulus.
+- Uji hidup setelah restart (flag mengikuti `.env` lokal): dua giliran 350 lalu 952, sama dengan sebelumnya.
+
+**Batas.**
+- Lengan B A/B golden set (flag on) belum dijalankan; itu bagian 3.14.
+- Gerbang memeriksa kesamaan sintaksis filter, bukan kesetaraan logika. Penulisan setara yang berbeda ditolak (aman,
+  tetapi bisa menambah satu putaran model).

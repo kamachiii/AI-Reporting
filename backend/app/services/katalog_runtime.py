@@ -10,6 +10,14 @@ Tiga tugas, semuanya deterministik:
    hasil perluasan tetap melewati verifier yang sama dengan SQL bebas.
 
 Tanpa rujukan dataset, SQL dikembalikan apa adanya (tidak di-render ulang oleh sqlglot).
+4. `periksa_tabel_sumber` (review 1.17, CR-H8): gerbang untuk SQL yang membaca tabel fisik sumber dataset. Bila kolom
+   metrik dataset dibaca dari tabel itu tanpa semua filter wajibnya, SQL ditolak dan model diarahkan ke kode
+   dataset. Tanpa gerbang ini filter batal/retur bisa dilewati cukup dengan `FROM untt_penjualan`.
+
+Nama kolom dataset dihitung dari skema PENUH sumber, bukan skema role (review 1.17, CR-H7). Dengan skema role, kolom
+bentrok yang tidak terlihat membuat nama lain bergeser (`s.kode` menjadi `kode`), sehingga filter dan metrik menempel
+ke kolom yang salah tanpa galat. Role hanya menentukan kolom mana yang diproyeksikan; dataset yang memakai kolom
+tak terlihat (filter, tanggal, dimensi, kondisi JOIN) dilewati utuh.
 """
 from __future__ import annotations
 
@@ -28,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 MAKS_DATASET_PROMPT = 20
 MAKS_METRIK_PER_DATASET = 15
+MAKS_KOLOM_PROMPT = 60
 # Batas total teks katalog di system prompt. Dataset yang melewati batas tidak dimuat dan disebut jumlahnya,
 # supaya katalog besar tidak menggusur skema efektif dan instruksi lain dari konteks model.
 MAKS_KARAKTER_PROMPT = 12000
@@ -64,25 +73,90 @@ def katalog_dari_skema(skema_tabel: dict) -> dict:
     return hasil
 
 
-async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: dict, dialect: str) -> dict:
-    """{kode_dataset: {...definisi siap pakai...}}. Gagal baca = katalog kosong (chat tetap jalan)."""
+def _catat_status(status: dict) -> None:
+    """Status muat katalog untuk audit permintaan ini (dibaca `chat_pipeline.tulis_audit`)."""
+    from app.services.chat_deadline import request_state
+    state = request_state.get()
+    if state is not None:
+        state["katalog_runtime"] = status
+
+
+def _terlihat(skema_role: dict) -> dict[str, set[str]]:
+    return {t: {c.lower() for c in info["kolom"]} for t, info in skema_role.items()}
+
+
+def _kolom_dipakai_dataset(definisi: dict) -> set[str]:
+    """Nama kolom dataset yang dipakai definisi itu sendiri: filter wajib, tanggal, dan dimensi."""
+    dipakai = {f["kolom"] for f in definisi["filter_wajib"]} | {d["kolom"] for d in definisi["dimensi"]}
+    if definisi.get("kolom_tanggal"):
+        dipakai.add(definisi["kolom_tanggal"])
+    return dipakai
+
+
+def _kolom_join_fisik(definisi: dict, dialect: str) -> set[tuple[str, str]]:
+    """(tabel, kolom) fisik di kondisi JOIN sumber dataset."""
+    sumber = definisi["_sumber"]
+    pohon = sqlglot.parse_one(f"SELECT 1 FROM {sumber['sql']}", read=dialect)
+    hasil = set()
+    for join in pohon.args.get("joins") or []:
+        kondisi = join.args.get("on")
+        if kondisi is None:
+            continue
+        for kolom in kondisi.find_all(exp.Column):
+            t, asli = kd._resolusi_kolom_sumber(kolom, sumber["tabel"])
+            hasil.add((t["nama"].lower(), asli.lower()))
+    return hasil
+
+
+def _batasi_ke_role(definisi: dict, terlihat: dict[str, set[str]], dialect: str) -> dict:
+    """Proyeksikan kolom yang terlihat role. Kolom yang dipakai definisi harus terlihat; kalau tidak, tolak utuh."""
+    def tampak(tabel: str, kolom: str) -> bool:
+        return kolom.lower() in terlihat.get(tabel.lower(), set())
+
+    for t in definisi["_sumber"]["tabel"]:
+        if t["nama"].lower() not in terlihat:
+            raise kd.DefinisiTidakValid(f"Tabel sumber '{t['nama']}' di luar izin role.")
+    per_nama = {k["nama"]: k for k in definisi["_kolom"]}
+    for nama in _kolom_dipakai_dataset(definisi):
+        k = per_nama[nama]
+        if not tampak(k["tabel"], k["kolom"]):
+            raise kd.DefinisiTidakValid(f"Kolom '{nama}' yang dipakai dataset di luar izin role.")
+    for tabel, kolom in _kolom_join_fisik(definisi, dialect):
+        if not tampak(tabel, kolom):
+            raise kd.DefinisiTidakValid(f"Kolom JOIN '{tabel}.{kolom}' di luar izin role.")
+    return {**definisi, "_kolom": [k for k in definisi["_kolom"] if tampak(k["tabel"], k["kolom"])]}
+
+
+async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: dict, dialect: str,
+                               skema_penuh: dict | None = None) -> dict:
+    """{kode_dataset: {...definisi siap pakai...}}.
+
+    `skema_tabel` adalah skema efektif role; `skema_penuh` skema sumber tanpa pembatasan role (None = sama dengan
+    skema efektif, mis. role tanpa pembatasan). Gagal baca = katalog kosong supaya chat tetap jalan, tetapi
+    kegagalannya dicatat ke audit permintaan (review 1.17), bukan disamarkan.
+    """
     if not db_connection_id or not skema_tabel:
         return {}
     katalog_skema = katalog_dari_skema(skema_tabel)
+    katalog_penuh = katalog_dari_skema(skema_penuh) if skema_penuh else katalog_skema
     try:
         if not await pool.fetchval("SELECT to_regclass('public.dataset') IS NOT NULL"):
             return {}
         tanda = await pool.fetchrow(_SQL_TANDA_KATALOG, db_connection_id)
-        kunci = (db_connection_id, dialect, _sidik_skema(katalog_skema),
+        kunci = (db_connection_id, dialect, _sidik_skema(katalog_skema), _sidik_skema(katalog_penuh),
                  tuple(str(tanda[k]) for k in ("jumlah_dataset", "ubah_dataset", "jumlah_metrik", "ubah_metrik")))
         if kunci in _cache_katalog:
             _cache_katalog.move_to_end(kunci)
-            return deepcopy(_cache_katalog[kunci])
+            hasil = deepcopy(_cache_katalog[kunci])
+            _catat_status({"status": "dimuat", "db_connection_id": db_connection_id, "dataset": len(hasil),
+                           "cache": True})
+            return hasil
         baris_ds = await pool.fetch(
             "SELECT id, kode, nama, deskripsi, sumber_sql_from, filter_wajib, kolom_tanggal, grain, dimensi, versi "
             "FROM dataset WHERE db_connection_id = $1 AND aktif ORDER BY kode", db_connection_id)
         if not baris_ds:
             _simpan_cache(kunci, {})
+            _catat_status({"status": "kosong", "db_connection_id": db_connection_id})
             return {}
         baris_m = await pool.fetch(
             "SELECT id, dataset_id, kode, nama, sinonim, deskripsi, ekspresi, aditif, satuan, versi "
@@ -90,6 +164,7 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
             [r["id"] for r in baris_ds])
     except Exception as e:  # katalog adalah tambahan; kegagalan baca dicatat, bukan disamarkan
         logger.warning("Katalog runtime gagal dimuat untuk sumber %s: %s", db_connection_id, type(e).__name__)
+        _catat_status({"status": "gagal_muat", "db_connection_id": db_connection_id, "galat": type(e).__name__})
         return {}
 
     from app.services.katalog_data import _json
@@ -97,6 +172,7 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
     for m in baris_m:
         metrik_per_ds.setdefault(m["dataset_id"], []).append(m)
 
+    terlihat = _terlihat(katalog_skema)
     hasil = {}
     for d in baris_ds:
         mentah = metrik_per_ds.get(d["id"]) or []
@@ -106,7 +182,7 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
         data["filter_wajib"] = _json(d["filter_wajib"]) or []
         data["dimensi"] = _json(d["dimensi"]) or []
         try:
-            definisi = kd.periksa_dataset(data, katalog_skema, dialect)
+            definisi = _batasi_ke_role(kd.periksa_dataset(data, katalog_penuh, dialect), terlihat, dialect)
             sql = kd.susun_sql_dataset(definisi, dialect)
         except kd.DefinisiTidakValid as e:
             logger.info("Dataset %s dilewati untuk skema efektif ini: %s", d["kode"], e)
@@ -130,8 +206,11 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
             "kolom_tanggal": definisi.get("kolom_tanggal"), "dimensi": definisi["dimensi"],
             "filter_wajib": definisi["filter_wajib"], "kolom": [k["nama"] for k in definisi["_kolom"]],
             "sumber": " ".join(str(d["sumber_sql_from"] or "").split()), "sql": sql, "metrik": metrik,
+            "tabel_sumber": [t["nama"].lower() for t in definisi["_sumber"]["tabel"]],
+            "kolom_fisik": {k["nama"]: k["kolom"].lower() for k in definisi["_kolom"]},
         }
     _simpan_cache(kunci, hasil)
+    _catat_status({"status": "dimuat", "db_connection_id": db_connection_id, "dataset": len(hasil)})
     return hasil
 
 
@@ -188,6 +267,11 @@ def teks_prompt(katalog: dict) -> str:
         if d["filter_wajib"]:
             info.append("sudah difilter: " + "; ".join(_teks_filter(f) for f in d["filter_wajib"]))
         blok.append(f"* {d['kode']}: {d['nama']}. " + ". ".join(info) + ".")
+        if d.get("kolom"):
+            # Review 1.17 (CR-M9): kolom bentrok diberi awalan alias (mis. s_kode); tanpa daftar ini model menebak.
+            kolom = d["kolom"][:MAKS_KOLOM_PROMPT]
+            sisa = len(d["kolom"]) - len(kolom)
+            blok.append("  kolom: " + ", ".join(kolom) + (f" (+{sisa} lainnya)" if sisa > 0 else ""))
         if d.get("deskripsi"):
             blok.append(f"  {d['deskripsi'][:300]}")
         for m in d["metrik"][:MAKS_METRIK_PER_DATASET]:
@@ -208,7 +292,8 @@ def perluas_rujukan(sql: str, katalog: dict, dialect: str) -> tuple[str, list[di
     """Ganti rujukan tabel bernama kode dataset dengan subquery dataset.
 
     Mengembalikan (sql, dataset_dipakai). Tanpa rujukan: SQL asli utuh. Nama yang juga dipakai sebagai CTE,
-    atau ditulis dengan skema/katalog (`public.x`), dianggap tabel fisik dan tidak disentuh.
+    ditulis dengan skema/katalog (`public.x`), atau ber-quote (`"x"`, identifier persis), dianggap objek fisik dan
+    tidak disentuh. Alias pengguna dipertahankan utuh, termasuk quote dan daftar kolomnya (`d(a, b)`).
     """
     if not katalog or not sql or not sql.strip():
         return sql, []
@@ -223,14 +308,87 @@ def perluas_rujukan(sql: str, katalog: dict, dialect: str) -> tuple[str, list[di
     dipakai: dict[str, dict] = {}
     for t in list(pohon.find_all(exp.Table)):
         nama = (t.name or "").lower()
-        if nama not in kode or nama in nama_cte or t.args.get("db") or t.args.get("catalog"):
+        if (nama not in kode or nama in nama_cte or t.args.get("db") or t.args.get("catalog")
+                or getattr(t.this, "quoted", False)):
             continue
         ds = katalog[nama]
-        alias = t.alias or t.name
-        sub = exp.Subquery(this=sqlglot.parse_one(ds["sql"], read=dialect),
-                           alias=exp.TableAlias(this=exp.to_identifier(alias)))
+        alias = t.args.get("alias")
+        alias = alias.copy() if alias is not None else exp.TableAlias(this=exp.to_identifier(t.name))
+        sub = exp.Subquery(this=sqlglot.parse_one(ds["sql"], read=dialect), alias=alias)
         t.replace(sub)
         dipakai[nama] = {"dataset_id": ds["id"], "kode": nama, "versi": ds["versi"]}
     if not dipakai:
         return sql, []
     return pohon.sql(dialect=dialect), list(dipakai.values())
+
+
+def _ternormalisasi(node: exp.Expression, dialect: str) -> str:
+    salin = node.copy()
+    for kolom in salin.find_all(exp.Column):
+        kolom.set("table", None)
+    return " ".join(salin.sql(dialect=dialect).lower().split())
+
+
+def _konjungsi(node):
+    if node is None:
+        return
+    if isinstance(node, exp.Paren):
+        yield from _konjungsi(node.this)
+    elif isinstance(node, exp.And):
+        yield from _konjungsi(node.left)
+        yield from _konjungsi(node.right)
+    else:
+        yield node
+
+
+def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
+    """Alasan penolakan bila SQL membaca kolom metrik dari tabel sumber dataset tanpa semua filter wajibnya.
+
+    Dipanggil pada SQL tulisan model (sebelum perluasan dataset). Rujukan lewat kode dataset tidak dihitung karena
+    filternya sudah ditempel `perluas_rujukan`. Filter dianggap ada bila kondisinya muncul utuh sebagai salah satu
+    konjungsi WHERE/ON (alias tabel diabaikan). Penulisan lain yang setara ditolak; jalan yang benar adalah
+    `FROM <kode_dataset>`.
+    """
+    if not katalog or not sql or not sql.strip():
+        return None
+    try:
+        pohon = sqlglot.parse_one(sql, read=dialect)
+    except sqlglot.errors.ParseError:
+        return None  # verifier menolak SQL yang tidak terbaca
+    if pohon is None:
+        return None
+    nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
+    tabel_fisik = set()
+    for t in pohon.find_all(exp.Table):
+        nama = (t.name or "").lower()
+        rujukan_dataset = nama in katalog and not t.args.get("db") and not getattr(t.this, "quoted", False)
+        if nama and nama not in nama_cte and not rujukan_dataset:
+            tabel_fisik.add(nama)
+    kolom_dibaca = {(c.name or "").lower() for c in pohon.find_all(exp.Column)}
+    konjungsi = None
+    for kode, ds in katalog.items():
+        sumber = set(ds.get("tabel_sumber") or [])
+        if not ds.get("filter_wajib") or not tabel_fisik & sumber:
+            continue
+        fisik = ds.get("kolom_fisik") or {}
+        kolom_metrik = set()
+        for m in ds["metrik"]:
+            for kolom in sqlglot.parse_one(f"SELECT {m['ekspresi']}", read=dialect).find_all(exp.Column):
+                kolom_metrik.add(fisik.get(kolom.name.lower(), kolom.name.lower()))
+        if not kolom_metrik & kolom_dibaca:
+            continue
+        if konjungsi is None:
+            konjungsi = set()
+            for node in pohon.find_all(exp.Where, exp.Join):
+                kondisi = node.this if isinstance(node, exp.Where) else node.args.get("on")
+                konjungsi |= {_ternormalisasi(k, dialect) for k in _konjungsi(kondisi)}
+        hilang = []
+        for f in ds["filter_wajib"]:
+            kondisi = kd._kondisi_filter({**f, "kolom": fisik.get(f["kolom"], f["kolom"])}, dialect)
+            if _ternormalisasi(kondisi, dialect) not in konjungsi:
+                hilang.append(_teks_filter(f))
+        if hilang:
+            return (f"Tabel {', '.join(sorted(tabel_fisik & sumber))} adalah sumber dataset resmi {kode}; kolom "
+                    f"metriknya wajib dibaca lewat `FROM {kode}` supaya filter wajib ({'; '.join(hilang)}) "
+                    "tidak terlewat.")
+    return None

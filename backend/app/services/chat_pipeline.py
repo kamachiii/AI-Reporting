@@ -259,6 +259,11 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
     from app.services.database_source import current_tenant_row, source_metadata
     if current_tenant_row() is not None:
         ai_json_filter={**(ai_json_filter or {}),'database_source':source_metadata()}
+    # Review 1.17: status muat katalog runtime (termasuk gagal muat) ikut setiap audit permintaan ini.
+    from app.services.chat_deadline import request_state
+    status_katalog = (request_state.get() or {}).get('katalog_runtime')
+    if status_katalog and 'katalog_runtime' not in (ai_json_filter or {}):
+        ai_json_filter={**(ai_json_filter or {}),'katalog_runtime':status_katalog}
     json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
     insert_sql = (
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "

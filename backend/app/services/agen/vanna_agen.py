@@ -862,7 +862,8 @@ def bangun_agent(
     )
     from app.services.vanna_context import definisi_untuk_klarifikasi
     conversation_records = conversation_records if conversation_records is not None else []
-    from app.services.katalog_runtime import perluas_rujukan, teks_prompt as teks_prompt_katalog
+    from app.services.katalog_runtime import (
+        perluas_rujukan, periksa_tabel_sumber, teks_prompt as teks_prompt_katalog)
     teks_katalog = teks_prompt_katalog(katalog_runtime or {})
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
@@ -1182,6 +1183,12 @@ def bangun_agent(
             if source_error:
                 catatan.update({'ok':False,'gate':'arguments','reason':source_error})
                 return ToolRejection(reason=source_error)
+            # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib lewat kode dataset (atau
+            # memuat semua filter wajib), supaya filter batal/retur tidak bisa dilewati.
+            alasan_katalog = periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) if katalog_runtime else None
+            if alasan_katalog:
+                catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
+                return ToolRejection(reason=alasan_katalog)
             supporting=catatan['result_role']=='supporting'
             working_spec=deepcopy(penghubung.request_spec or {}) if supporting else penghubung.request_spec
             pending=None

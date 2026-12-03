@@ -225,3 +225,158 @@ def test_gagal_membaca_tanda_versi_tidak_menyimpan_cache():
             raise RuntimeError("koneksi putus")
     assert asyncio.run(kr.muat_katalog_runtime(PoolRusak([_ds()], [_m()]), 17, SKEMA, "postgres")) == {}
     assert not kr._cache_katalog
+
+
+# ---------------------------------------------------------------------------
+# Review 1.17: celah katalog sebelum flag dinyalakan (CR-H7, CR-H8, CR-M9).
+# ---------------------------------------------------------------------------
+SKEMA_BENTROK = {
+    "untt_penjualan": {"columns": [{"name": n} for n in
+                                   ("nomor", "kode", "tanggal", "hjakhir", "batal", "retur", "kode_salesman")]},
+    "untm_salesman": {"columns": [{"name": "kode"}, {"name": "nama"}]},
+}
+
+
+def _skema_tanpa(tabel, kolom):
+    salin = {t: {"columns": [dict(c) for c in info["columns"]]} for t, info in SKEMA_BENTROK.items()}
+    salin[tabel]["columns"] = [c for c in salin[tabel]["columns"] if c["name"] != kolom]
+    return salin
+
+
+def _ds_join(**ubah):
+    return _ds(sumber_sql_from="untt_penjualan p JOIN untm_salesman s ON s.kode = p.kode_salesman", **ubah)
+
+
+def _muat_role(dataset, metrik, skema_role, skema_penuh=SKEMA_BENTROK):
+    return asyncio.run(kr.muat_katalog_runtime(PoolPalsu(dataset, metrik), 17, skema_role, "postgres",
+                                               skema_penuh=skema_penuh))
+
+
+def test_nama_kolom_dataset_tidak_bergeser_saat_role_tidak_melihat_kolom_bentrok():
+    # Skema penuh: p.kode -> "kode", s.kode -> "s_kode". Role tidak melihat p.kode (tidak dipakai definisi).
+    # Dulu nama dihitung dari skema role sehingga s.kode menjadi "kode". Kini nama tetap, kolom tersembunyi dibuang.
+    d = _muat_role([_ds_join()], [_m()], _skema_tanpa("untt_penjualan", "kode"))["penjualan_unit_valid"]
+    assert "s_kode" in d["kolom"] and "kode" not in d["kolom"]
+    assert "s.kode AS s_kode" in d["sql"] and "p.kode AS kode" not in d["sql"]
+
+
+def test_filter_pada_kolom_bentrok_yang_tidak_terlihat_role_membuang_dataset_utuh():
+    # Filter wajib memakai "kode" (= p.kode). Dulu, tanpa p.kode, "kode" menempel ke s.kode tanpa galat.
+    ds = _ds_join(filter_wajib='[{"kolom": "kode", "operator": "is_not_null"}]')
+    assert _muat_role([ds], [_m()], _skema_tanpa("untt_penjualan", "kode")) == {}
+    assert "penjualan_unit_valid" in _muat_role([ds], [_m()], SKEMA_BENTROK)
+
+
+def test_kolom_join_tidak_terlihat_role_membuang_dataset_utuh():
+    assert _muat_role([_ds_join()], [_m()], _skema_tanpa("untm_salesman", "kode")) == {}
+
+
+def test_kolom_tanggal_atau_dimensi_tidak_terlihat_membuang_dataset_utuh():
+    assert _muat_role([_ds_join()], [_m()], _skema_tanpa("untt_penjualan", "tanggal")) == {}
+    assert _muat_role([_ds_join()], [_m()], _skema_tanpa("untt_penjualan", "kode_salesman")) == {}
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT SUM(hjakhir) FROM untt_penjualan",
+    "SELECT SUM(p.hjakhir) AS omzet FROM untt_penjualan p WHERE p.tanggal >= '2025-01-01'",
+    "SELECT SUM(hjakhir) FROM public.untt_penjualan WHERE COALESCE(batal, FALSE) = FALSE",
+    "WITH x AS (SELECT hjakhir FROM untt_penjualan) SELECT SUM(hjakhir) FROM x",
+    "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE batal = FALSE AND retur = FALSE",
+])
+def test_gerbang_menolak_kolom_metrik_dari_tabel_sumber_tanpa_filter_wajib(katalog, sql):
+    alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
+    assert alasan and "FROM penjualan_unit_valid" in alasan and "untt_penjualan" in alasan
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT SUM(d.hjakhir) FROM penjualan_unit_valid d",
+    "SELECT SUM(p.hjakhir) FROM untt_penjualan p "
+    "WHERE COALESCE(p.batal, FALSE) = FALSE AND (COALESCE(p.retur, FALSE) = FALSE) AND p.tanggal >= '2025-01-01'",
+    "SELECT COUNT(nomor) FROM untt_penjualan",
+    "SELECT nama FROM untm_salesman",
+    "SELECT FROM untt_penjualan WHERE (",
+])
+def test_gerbang_mengizinkan_lewat_dataset_filter_lengkap_atau_bukan_kolom_metrik(katalog, sql):
+    assert kr.periksa_tabel_sumber(sql, katalog, "postgres") is None
+
+
+def test_gerbang_tidak_aktif_tanpa_katalog():
+    assert kr.periksa_tabel_sumber("SELECT SUM(hjakhir) FROM untt_penjualan", {}, "postgres") is None
+
+
+def test_teks_prompt_mendaftar_kolom_dataset_termasuk_kolom_berawalan_alias():
+    kat = _muat_role([_ds_join()], [_m()], SKEMA_BENTROK)
+    teks = kr.teks_prompt(kat)
+    assert "  kolom: nomor, kode, tanggal, hjakhir, batal, retur, kode_salesman, s_kode, nama" in teks
+
+
+def test_teks_prompt_membatasi_jumlah_kolom(monkeypatch):
+    monkeypatch.setattr(kr, "MAKS_KOLOM_PROMPT", 3)
+    teks = kr.teks_prompt(_muat([_ds()], [_m()]))
+    assert "  kolom: nomor, tanggal, hjakhir (+3 lainnya)" in teks
+
+
+def test_alias_kolom_dan_quote_alias_dipertahankan(katalog):
+    baru, dipakai = kr.perluas_rujukan(
+        "SELECT a FROM penjualan_unit_valid AS d(a, b, c, e, f, g)", katalog, "postgres")
+    assert dipakai and baru.endswith(") AS d(a, b, c, e, f, g)")
+    baru, _ = kr.perluas_rujukan('SELECT "D".hjakhir FROM penjualan_unit_valid AS "D"', katalog, "postgres")
+    assert baru.endswith(') AS "D"')
+
+
+def test_identifier_berquote_tidak_diperluas(katalog):
+    sql = 'SELECT 1 FROM "penjualan_unit_valid"'
+    assert kr.perluas_rujukan(sql, katalog, "postgres") == (sql, [])
+
+
+def test_gagal_muat_dicatat_ke_state_dan_audit_permintaan():
+    from unittest.mock import AsyncMock
+
+    from app.services import chat_pipeline
+    from app.services.chat_deadline import request_state
+
+    class PoolRusak(PoolPalsu):
+        async def fetchrow(self, sql, *a):
+            raise RuntimeError("koneksi putus")
+
+    state = {}
+    token = request_state.set(state)
+    try:
+        assert asyncio.run(kr.muat_katalog_runtime(PoolRusak([_ds()], [_m()]), 17, SKEMA, "postgres")) == {}
+        assert state["katalog_runtime"] == {"status": "gagal_muat", "db_connection_id": 17, "galat": "RuntimeError"}
+        pool = type("P", (), {"execute": AsyncMock(), "fetchval": AsyncMock(return_value=5)})()
+        asyncio.run(chat_pipeline.tulis_audit(pool, user_id=1, branch_code="TST_01", prompt_text="q",
+                                              ai_json_filter={"mode": "uji"}, generated_sql=None,
+                                              execution_time_ms=1, status="success", error_message=None))
+        import json
+        tersimpan = json.loads(pool.execute.await_args.args[4])
+        assert tersimpan["katalog_runtime"]["status"] == "gagal_muat" and tersimpan["mode"] == "uji"
+    finally:
+        request_state.reset(token)
+
+
+def test_muat_berhasil_dan_dari_cache_mencatat_status():
+    from app.services.chat_deadline import request_state
+
+    state = {}
+    token = request_state.set(state)
+    try:
+        _muat([_ds()], [_m()])
+        assert state["katalog_runtime"] == {"status": "dimuat", "db_connection_id": 17, "dataset": 1}
+        _muat([_ds()], [_m()])
+        assert state["katalog_runtime"]["cache"] is True
+    finally:
+        request_state.reset(token)
+
+
+def test_agen_memanggil_gerbang_pada_sql_model_dan_engine_mengirim_skema_penuh():
+    import inspect
+
+    from app.services import vanna_engine
+    from app.services.agen import vanna_agen
+
+    agen = inspect.getsource(vanna_agen.bangun_agent)
+    assert "periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect())" in agen
+    assert "'gate':'katalog'" in agen
+    engine = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    assert "skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None)" in engine

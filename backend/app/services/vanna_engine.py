@@ -1157,8 +1157,10 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         katalog_runtime = {}
         if settings.katalog_runtime_enabled:
             from app.services.katalog_runtime import muat_katalog_runtime
+            # Review 1.17 (CR-H7): nama kolom dataset dihitung dari skema penuh sumber; role hanya memangkas.
             katalog_runtime = await muat_katalog_runtime(
-                core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect())
+                core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect(),
+                skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None))
         from app.services.chat_deadline import track_request_context
         track_request_context(request_spec)
         rencana_fanout = _fanout_analitik_3s(intent_question)
