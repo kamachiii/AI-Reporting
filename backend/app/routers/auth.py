@@ -9,6 +9,7 @@ import logging
 from app.core.config import settings
 from app.core.database import get_core_pool
 from app.core.security import _klaim_token_terverifikasi, oauth2_scheme, verify_password
+from app.services import akun_login_data  # SQL akun (review 4.3)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -164,10 +165,7 @@ async def login(req: LoginRequest, request: Request):
         logger.error(f"Database connection failed: {e}")
         raise HTTPException(status_code=500, detail="Database connection error")
 
-    user = await pool.fetchrow(
-        "SELECT id, username, password_hash, role, is_active, token_version FROM users WHERE username = $1",
-        req.username
-    )
+    user = await akun_login_data.ambil_akun_login(pool, req.username)
     # bcrypt selalu dijalankan (hash tiruan untuk username tak dikenal) dan status nonaktif baru disebut
     # setelah password benar: waktu respons dan pesan tidak membocorkan username mana yang terdaftar/aktif.
     password_benar = verify_password(req.password, user["password_hash"] if user else _hash_tiruan())
@@ -202,24 +200,9 @@ async def login(req: LoginRequest, request: Request):
 
     try:
         if role_perms and role_perms["allowed_branches_mode"] == "all":
-            rows = await pool.fetch(
-                "SELECT DISTINCT target.code FROM user_branches ub "
-                "JOIN branches anchor ON anchor.code = ub.branches_code "
-                "JOIN companies c ON c.code = anchor.company_code "
-                "JOIN branches target ON target.company_code = c.code "
-                "JOIN companies target_company ON target_company.code = target.company_code "
-                "WHERE ub.user_id = $1 AND anchor.is_active = true "
-                "AND c.is_active = true AND target.is_active = true "
-                "AND target_company.is_active = true", user["id"])
+            allowed_branches = await akun_login_data.cabang_seluruh_perusahaan(pool, user["id"])
         else:
-            rows = await pool.fetch("""
-                SELECT b.code FROM user_branches ub
-                JOIN branches b ON ub.branches_code = b.code
-                JOIN companies c ON c.code = b.company_code
-                WHERE ub.user_id = $1 AND b.is_active = true
-                  AND c.is_active = true
-            """, user["id"])
-        allowed_branches = [row["code"] for row in rows]
+            allowed_branches = await akun_login_data.cabang_penugasan(pool, user["id"])
         from app.services.user_company_scope import (
             CompanyRoleScopeUnavailable, resolve_company_role_scope,
         )
@@ -288,8 +271,7 @@ async def me(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme))
     """
     payload, user_id = _klaim_token_terverifikasi(credentials)
     pool = await get_core_pool()
-    user = await pool.fetchrow(
-        "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
+    user = await akun_login_data.ambil_akun_sesi(pool, user_id)
     if not user or not user["is_active"]:
         raise HTTPException(status_code=401, detail="Akun tidak aktif atau tidak ditemukan.")
     if int(payload.get("tv") or 0) != int(user.get("token_version") or 0):

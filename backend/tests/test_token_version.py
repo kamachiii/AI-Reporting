@@ -31,8 +31,12 @@ def test_semua_penjaga_dan_auth_me_memeriksa_versi():
     assert src.count('token_version FROM users WHERE id = $1') == 4
     me = inspect.getsource(auth)
     assert '"tv": int(user.get("token_version") or 0)' in me
-    assert 'is_active, token_version FROM users WHERE username = $1' in me
-    assert 'is_active, token_version FROM users WHERE id = $1' in me
+    # Review 4.3: SQL akun login dan /me pindah ke service akun_login_data.
+    from app.services import akun_login_data
+    sql_akun = inspect.getsource(akun_login_data)
+    assert 'is_active, token_version FROM users WHERE username = $1' in sql_akun
+    assert 'is_active, token_version FROM users WHERE id = $1' in sql_akun
+    assert 'akun_login_data.ambil_akun_login(' in me and 'akun_login_data.ambil_akun_sesi(' in me
 
 
 @pytest.mark.anyio

@@ -552,3 +552,25 @@ integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih. SQL tersusun ya
 `try` dan tes yang mengganti internal router (`_resolve_tenant_atau_404`, `jalankan_eval`, `_VARIAN_KOLOM_RUN`).
 Sisa 118 SQL di 10 router: `roles` 21, `tenants` 20, `delegasi` 13, `chat_templates` 13, `ai_configs` 12,
 `global_kb` 10, `perusahaan` 9, `chat` 9, `eval` 7, `auth` 4.
+
+## 3he. Perbaikan review fase 4, batch 23: 4.3 cicilan C, global_kb, perusahaan, eval, dan auth tanpa SQL langsung (2026-12-03)
+
+**Perubahan.** 30 SQL dari empat router dipindah apa adanya:
+- `admin/global_kb` (10) ke `app/services/kb_global_data.py` (statistik, daftar berfilter, buat/ambil/ubah/hapus; 404
+  dan 422 cakupan global lewat galat domain). Pemeriksaan cakupan saat membuat item tetap di router.
+- `admin/perusahaan` (9) ke `app/services/perusahaan_admin_data.py`, `admin/eval` (7) ke `app/services/eval_data.py`,
+  `auth` (4) ke `app/services/akun_login_data.py`. Ketiganya modul query tipis: keputusan wewenang (wilayah admin,
+  403/404 dan pesannya), validasi kasus golden set, verifier SQL acuan, audit, bcrypt, batas percobaan login, dan
+  token tetap di router supaya aturan keamanan terbaca bersama endpoint-nya. Transaksi buat/ubah akun pintu
+  perusahaan pindah ke service. Nama lama `_SQL_LINGKUP_AKUN` dan `_KOLOM_CASE` tetap ada sebagai alias.
+- Pemindai: empat modul masuk `SERVICE_PINDAHAN`; `DINAMIS_TERUJI` dikunci ulang (`admin/global_kb.py` 2 dan
+  `admin/eval.py` 2 menjadi `services/kb_global_data.py` 2 dan `services/eval_data.py` 2). Tes varian kolom run eval
+  kini mengganti `eval_data.VARIAN_KOLOM_RUN` (alasan: konstantanya pindah). `test_token_version` memeriksa SQL
+  token_version di `akun_login_data` dan bahwa login serta /me memakainya.
+
+**Bukti.** `pytest tests/` 3737 lulus (16 skip lama); `-m contract` 816 lulus; snapshot rute dan inventaris hijau;
+integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih. SQL tersusun yang di-PREPARE tetap 204; tes login
+(enumerasi, gerbang perusahaan aktif, batas laju, token version) hijau tanpa diubah kecuali yang disebut.
+
+**Batas.** Tanpa uji HTTP langsung (lihat §3hc). Sisa 88 SQL di 6 router: `roles` 21, `tenants` 20, `delegasi` 13,
+`chat_templates` 13, `ai_configs` 12, `chat` 9.

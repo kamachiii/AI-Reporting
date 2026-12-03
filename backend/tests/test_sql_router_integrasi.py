@@ -46,6 +46,10 @@ SERVICE_PINDAHAN = (
     "knowledge_base.py",
     "audit_log_data.py",
     "kuota_ai_data.py",
+    "kb_global_data.py",
+    "perusahaan_admin_data.py",
+    "eval_data.py",
+    "akun_login_data.py",
 )
 
 # Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
@@ -58,15 +62,15 @@ SQL_ROUTER_MAKS = {
     "admin/db_status.py": 0,
     "admin/delegasi.py": 13,
     "admin/errors.py": 0,
-    "admin/eval.py": 7,
-    "admin/global_kb.py": 10,
+    "admin/eval.py": 0,
+    "admin/global_kb.py": 0,
     "admin/kategori.py": 0,
     "admin/knowledge_base.py": 0,
-    "admin/perusahaan.py": 9,
+    "admin/perusahaan.py": 0,
     "admin/roles.py": 21,
     "admin/tenants.py": 20,
     "admin/users.py": 0,
-    "auth.py": 4,
+    "auth.py": 0,
     "chat.py": 9,
     "chat_templates.py": 13,
 }
@@ -74,10 +78,10 @@ SQL_ROUTER_MAKS = {
 # Berkas -> jumlah f-string SQL dengan sisipan runtime yang dieksekusi tes `test_sql_dinamis_*` lewat endpoint.
 DINAMIS_TERUJI = {
     "admin/delegasi.py": 1,
-    "admin/eval.py": 2,
-    "admin/global_kb.py": 2,
     "services/admin_error_incidents.py": 2,
     "services/audit_log_data.py": 2,
+    "services/eval_data.py": 2,
+    "services/kb_global_data.py": 2,
     "services/kuota_ai_data.py": 1,
     "services/pengguna_admin.py": 1,
 }
@@ -299,7 +303,9 @@ def test_sql_dinamis_eval_runs_setiap_varian_kolom(monkeypatch, varian):
     from app.routers.admin import eval as modul
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
-    monkeypatch.setattr(modul, "_VARIAN_KOLOM_RUN", (modul._VARIAN_KOLOM_RUN[varian],))
+    # Review 4.3: varian kolom pindah ke service eval_data.
+    from app.services import eval_data
+    monkeypatch.setattr(eval_data, "VARIAN_KOLOM_RUN", (eval_data.VARIAN_KOLOM_RUN[varian],))
 
     async def uji(conn):
         _pasang_pool(monkeypatch, conn)

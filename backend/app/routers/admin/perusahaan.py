@@ -16,6 +16,7 @@ from app.core.database import get_core_pool
 from app.core.security import require_company_admin
 from app.services import kategori_akses as svc
 from app.services import pengguna_admin as psvc
+from app.services import perusahaan_admin_data as data
 from app.services.glosarium_perusahaan import muat_glosarium, simpan_glosarium
 from app.services.knowledge_base import validasi_glosarium
 from app.services.admin_audit import catat_admin
@@ -92,13 +93,7 @@ class PenggunaStatus(BaseModel):
 async def ringkasan(user=Depends(require_company_admin)):
     """Perusahaan yang dikelola + statistik ringkas (tanpa detail objek)."""
     pool = await get_core_pool()
-    baris = await pool.fetch(
-        "SELECT c.code, c.name, "
-        "  (SELECT count(*) FROM branches b "
-        "   WHERE b.company_code = c.code AND b.is_active) AS cabang, "
-        "  (SELECT count(*) FROM role_registry r "
-        "   WHERE r.company_code = c.code AND r.is_active) AS role_lokal "
-        "FROM companies c WHERE c.is_active ORDER BY c.name")
+    baris = await data.ringkasan_perusahaan(pool)
     scope = user.get("companies")
     items = [dict(row) for row in baris
              if scope is None or row["code"] in scope]
@@ -127,10 +122,7 @@ async def daftar_cabang(company_code: str,
     """Cabang yang boleh diatur admin ini (bukan seluruh cabang perusahaan)."""
     wilayah = pastikan_wilayah(user, company_code)
     pool = await get_core_pool()
-    baris = await pool.fetch(
-        "SELECT code, name, address, is_active FROM branches "
-        "WHERE company_code = $1 AND ($2::text[] IS NULL OR code = ANY($2)) "
-        "ORDER BY name", company_code, wilayah)
+    baris = await data.cabang_dalam_wilayah(pool, company_code, wilayah)
     return {"items": [dict(row) for row in baris],
             "wilayah": wilayah,  # None = seluruh cabang perusahaan
             "admin_cabang": bool(wilayah)}
@@ -142,17 +134,8 @@ async def daftar_pengguna(company_code: str, branch_code: str | None = None,
     """Pengguna yang punya role di perusahaan ini, disaring ke wilayah admin."""
     wilayah = sempitkan(user, company_code, [branch_code] if branch_code else None)
     pool = await get_core_pool()
-    # `branch_codes` yang dikembalikan HARUS sudah diiris ke wilayah pemanggil.
-    # Tanpa irisan ini, admin cabang LCL_01 tetap melihat bahwa seseorang juga
-    # bertugas di LCL_CH_01 — barisnya tersaring, isinya bocor.
-    baris = await pool.fetch(
-        "SELECT u.id, u.username, u.role, u.is_active, ucr.role AS role_bisnis, "
-        "       CASE WHEN $2::text[] IS NULL THEN ucr.branch_codes "
-        "            ELSE ARRAY(SELECT b FROM unnest(ucr.branch_codes) b "
-        "                       WHERE b = ANY($2)) END AS branch_codes "
-        "FROM user_company_roles ucr JOIN users u ON u.id = ucr.user_id "
-        "WHERE ucr.company_code = $1 AND ($2::text[] IS NULL OR ucr.branch_codes && $2) "
-        "ORDER BY u.username", company_code, wilayah)
+    # branch_codes diiris ke wilayah pemanggil di query (lihat perusahaan_admin_data).
+    baris = await data.pengguna_dalam_wilayah(pool, company_code, wilayah)
     return {"items": [dict(row) for row in baris], "wilayah": wilayah}
 
 
@@ -211,10 +194,7 @@ async def atur_grant_role(role: str, payload: GrantKategori,
     if payload.branch_code:
         # Isolasi antar cabang: admin cabang hanya boleh menulis cabangnya.
         pastikan_cabang_tertulis(user, payload.company_code, [payload.branch_code])
-        cabang = await pool.fetchval(
-            "SELECT 1 FROM branches WHERE code = $1 AND company_code = $2 "
-            "AND is_active = TRUE", payload.branch_code, payload.company_code)
-        if not cabang:
+        if not await data.cabang_aktif_di_perusahaan(pool, payload.branch_code, payload.company_code):
             raise HTTPException(
                 status_code=404,
                 detail=f"Cabang '{payload.branch_code}' tidak ada di perusahaan ini.")
@@ -276,10 +256,7 @@ async def _pengguna_dalam_wilayah(pool, company_code: str, user_id: int,
     di `user_company_roles` berlaku untuk seluruh perusahaan — mengubahnya di
     sini berarti mengubah cabang lain juga.
     """
-    baris = await pool.fetchrow(
-        "SELECT u.id, u.username, u.is_active, ucr.branch_codes "
-        "FROM users u JOIN user_company_roles ucr ON ucr.user_id = u.id "
-        "WHERE u.id = $1 AND ucr.company_code = $2", user_id, company_code)
+    baris = await data.penugasan_pengguna(pool, user_id, company_code)
     if not baris:
         raise HTTPException(
             status_code=404,
@@ -293,14 +270,7 @@ async def _pengguna_dalam_wilayah(pool, company_code: str, user_id: int,
     return baris
 
 
-_SQL_LINGKUP_AKUN = (
-    "SELECT u.role = 'admin' AS admin_root, "
-    "EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id AND pa.is_active) AS admin_platform, "
-    "EXISTS (SELECT 1 FROM user_company_roles r WHERE r.user_id = u.id AND r.company_code <> $2) "
-    "  AS peran_luar, "
-    "EXISTS (SELECT 1 FROM company_admin_assignments ca WHERE ca.user_id = u.id "
-    "        AND ca.company_code <> $2 AND ca.is_active) AS admin_luar "
-    "FROM users u WHERE u.id = $1")
+_SQL_LINGKUP_AKUN = data.SQL_LINGKUP_AKUN  # nama lama
 
 
 async def _pastikan_akun_hanya_di_perusahaan(pool, company_code: str, user_id: int) -> None:
@@ -310,7 +280,7 @@ async def _pastikan_akun_hanya_di_perusahaan(pool, company_code: str, user_id: i
     bertugas di perusahaan lain, admin platform, atau admin root hanya boleh diubah admin platform; kalau
     tidak, admin perusahaan A bisa mengambil alih akun perusahaan B atau menaikkan diri ke admin platform.
     """
-    baris = await pool.fetchrow(_SQL_LINGKUP_AKUN, user_id, company_code)
+    baris = await data.lingkup_akun(pool, user_id, company_code)
     if not baris:
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
     if any(baris[k] for k in ("admin_root", "admin_platform", "peran_luar", "admin_luar")):
@@ -339,21 +309,9 @@ async def buat_pengguna(payload: PenggunaBuat,
     await _role_boleh(pool, payload.company_code, payload.role)
     psvc.periksa_sandi(payload.password, wajib=True)
 
-    from app.services.user_company_scope import (  # noqa: PLC0415
-        replace_company_role_assignments,
-    )
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            # Akun di pintu perusahaan selalu bertipe `user`; role bisnisnya
-            # hidup di user_company_roles, bukan di users.role.
-            user_id = await psvc.sisipkan_pengguna(
-                conn, username=payload.username, password=payload.password,
-                email=payload.email, role="user", branch_codes=[])
-            await replace_company_role_assignments(conn, pool, user_id, [{
-                "company_code": payload.company_code,
-                "role": payload.role,
-                "branch_codes": cabang,
-            }])
+    user_id = await data.buat_akun(
+        pool, username=payload.username, password=payload.password, email=payload.email,
+        company_code=payload.company_code, role=payload.role, cabang=cabang)
     await _audit(pool, user, "pengguna-create",
                  f"{payload.company_code}:{payload.username} "
                  f"role={payload.role} cabang={','.join(cabang) or 'semua'}")
@@ -389,17 +347,8 @@ async def ubah_pengguna(user_id: int, payload: PenggunaUbah,
         await _role_boleh(pool, payload.company_code, payload.role)
     psvc.periksa_sandi(payload.password, wajib=False)
 
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            await psvc.perbarui_pengguna(
-                conn, user_id, email=payload.email, password=payload.password)
-            if payload.role is not None or cabang is not None:
-                await conn.execute(
-                    "UPDATE user_company_roles SET "
-                    "role = COALESCE($3, role), "
-                    "branch_codes = COALESCE($4::text[], branch_codes) "
-                    "WHERE user_id = $1 AND company_code = $2",
-                    user_id, payload.company_code, payload.role, cabang)
+    await data.ubah_akun(pool, user_id, payload.company_code, email=payload.email,
+                         password=payload.password, role=payload.role, cabang=cabang)
     await _audit(pool, user, "pengguna-update",
                  f"{payload.company_code}:{target['username']} "
                  f"role={payload.role or '-'} cabang={','.join(cabang) if cabang else '-'}")
@@ -420,11 +369,7 @@ async def status_pengguna(user_id: int, payload: PenggunaStatus,
     await _pastikan_akun_hanya_di_perusahaan(pool, payload.company_code, user_id)
     if not payload.is_active:
         # Jangan sampai admin perusahaan mengunci satu-satunya jalan masuk.
-        sisa = await pool.fetchval(
-            "SELECT count(*) FROM users u "
-            "JOIN company_admin_assignments ca ON ca.user_id = u.id "
-            "WHERE ca.company_code = $1 AND ca.is_active AND u.is_active "
-            "AND u.id <> $2", payload.company_code, user_id)
+        sisa = await data.sisa_admin_aktif_lain(pool, payload.company_code, user_id)
         if sisa == 0:
             raise HTTPException(
                 status_code=400,
@@ -442,9 +387,7 @@ class GlosariumKirim(BaseModel):
 
 async def _pastikan_perusahaan_ada(pool, company_code: str) -> None:
     """404 bila kodenya tidak dikenal; tanpa ini salah ketik tampak seperti kosong."""
-    ada = await pool.fetchval(
-        "SELECT 1 FROM companies WHERE code = $1 AND is_active", company_code)
-    if not ada:
+    if not await data.perusahaan_aktif_ada(pool, company_code):
         raise HTTPException(status_code=404,
                             detail=f"Perusahaan '{company_code}' tidak ditemukan.")
 

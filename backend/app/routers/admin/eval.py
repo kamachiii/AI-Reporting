@@ -19,18 +19,19 @@ Eksekusi eval + riwayat (tabel `eval_runs`, migration 010):
 
 Semua endpoint di-guard `require_admin_role` (pola router admin lain) dan
 ter-audit via tulis_audit (sukses maupun penolakan — pola tenants.py).
+Query eval_cases/eval_runs ada di `app.services.eval_data` (review 4.3).
 """
 import asyncio
 import json
 import logging
 from typing import Literal
 
-import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
+from app.services import eval_data
 from app.services.chat_pipeline import TenantTidakAda, resolve_tenant, \
     tulis_audit
 from app.services.eval_runner import (
@@ -74,8 +75,7 @@ class EvalCaseUpdate(BaseModel):
     giliran_awal: list[str] | None = None
 
 
-_KOLOM_CASE = ("id, pertanyaan, sql_harapan, catatan, aktif, "
-               "jenis_harapan, giliran_awal, created_at, updated_at")
+_KOLOM_CASE = eval_data.KOLOM_CASE  # nama lama
 
 
 def _giliran_dari_baris(mentah) -> list[str]:
@@ -133,9 +133,7 @@ async def get_eval_cases(branch_code: str,
     """Daftar pertanyaan emas (golden set) milik tenant cabang ini."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
-    rows = await pool.fetch(
-        f"SELECT {_KOLOM_CASE} FROM eval_cases WHERE tenant_id = $1 "
-        "ORDER BY id", tenant["tenant_id"])
+    rows = await eval_data.daftar_kasus(pool, tenant["tenant_id"])
     return [_case_response(r) for r in rows]
 
 
@@ -244,11 +242,8 @@ async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
         # Kasus penolakan bergantung pada izin akun penguji: akun berizin luas berhak menjawab
         # dengan data, sehingga kasusnya baru bermakna dengan akun terbatas. Nonaktif bawaan.
         aktif = payload.aktif if payload.aktif is not None else jenis != "penolakan"
-        row = await pool.fetchrow(
-            f"INSERT INTO eval_cases (tenant_id, pertanyaan, sql_harapan, catatan, "
-            f"jenis_harapan, giliran_awal, aktif) "
-            f"VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) RETURNING {_KOLOM_CASE}",
-            tenant["tenant_id"], pertanyaan, sql_harapan, payload.catatan, jenis,
+        row = await eval_data.sisipkan_kasus(
+            pool, tenant["tenant_id"], pertanyaan, sql_harapan, payload.catatan, jenis,
             json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None, aktif)
         await _audit(pool, user, branch_code, "case-create", "success",
                      extra={"eval_case_id": row["id"], "pertanyaan": pertanyaan,
@@ -274,9 +269,7 @@ async def update_eval_case(branch_code: str, case_id: int,
     try:
         pool = await get_core_pool()
         tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        lama = await pool.fetchrow(
-            f"SELECT {_KOLOM_CASE} FROM eval_cases WHERE id = $1 "
-            "AND tenant_id = $2", case_id, tenant["tenant_id"])
+        lama = await eval_data.ambil_kasus(pool, case_id, tenant["tenant_id"])
         if not lama:
             raise HTTPException(
                 status_code=404,
@@ -330,15 +323,11 @@ async def update_eval_case(branch_code: str, case_id: int,
             pertanyaan != (lama["pertanyaan"] or "").strip()
             or sql_harapan != (lama["sql_harapan"] or "").strip()
             or giliran_awal != _giliran_dari_baris(lama["giliran_awal"]))
-        row = await pool.fetchrow(
-            f"UPDATE eval_cases SET pertanyaan = $2, sql_harapan = $3, "
-            f"catatan = $4, aktif = $5, giliran_awal = $7::jsonb, "
-            f"updated_at = CASE WHEN $8::boolean THEN CURRENT_TIMESTAMP ELSE updated_at END "
-            f"WHERE id = $1 AND tenant_id = $6 RETURNING {_KOLOM_CASE}",
-            case_id, pertanyaan, sql_harapan, catatan, aktif,
-            tenant["tenant_id"],
-            json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None,
-            isi_berubah)
+        row = await eval_data.perbarui_kasus(
+            pool, case_id, tenant["tenant_id"], pertanyaan=pertanyaan, sql_harapan=sql_harapan,
+            catatan=catatan, aktif=aktif,
+            giliran_json=json.dumps(giliran_awal, ensure_ascii=False) if giliran_awal else None,
+            isi_berubah=isi_berubah)
         if not row:
             raise HTTPException(
                 status_code=404,
@@ -366,12 +355,8 @@ async def delete_eval_case(branch_code: str, case_id: int,
     """Hapus pertanyaan emas dari golden set."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
-    # RETURNING supaya audit menyimpan pertanyaan yang dihapus: setelah baris hilang,
-    # hanya ID yang tersisa dan tindakan yang tidak bisa dibatalkan ini tidak terlacak.
-    row = await pool.fetchrow(
-        "DELETE FROM eval_cases WHERE id = $1 AND tenant_id = $2 "
-        "RETURNING id, pertanyaan, jenis_harapan",
-        case_id, tenant["tenant_id"])
+    # Baris yang dihapus dikembalikan supaya audit menyimpan pertanyaannya.
+    row = await eval_data.hapus_kasus(pool, case_id, tenant["tenant_id"])
     if not row:
         raise HTTPException(
             status_code=404,
@@ -480,12 +465,6 @@ async def run_eval(branch_code: str,
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-# Kolom tambahan eval_runs dari migrasi 040 (kesehatan) dan 041 (penguji), dari yang terlengkap.
-# Migrasi yang belum diterapkan tidak boleh membuat riwayat run gagal dimuat.
-_VARIAN_KOLOM_RUN = (", kesehatan, penguji, status, rencana_total, alasan_berhenti, diperbarui_at",
-                     ", kesehatan, penguji", ", kesehatan", "")
-
-
 def _status_run(r) -> dict:
     """Status job (migrasi 050). Run lama tanpa kolom ini dianggap selesai."""
     return {
@@ -496,16 +475,6 @@ def _status_run(r) -> dict:
     }
 
 
-async def _ambil_dengan_varian(jalankan):
-    """Jalankan query dengan kolom terlengkap yang ada; `jalankan(tambahan)` mengembalikan awaitable."""
-    for indeks, tambahan in enumerate(_VARIAN_KOLOM_RUN):
-        try:
-            return await jalankan(tambahan)
-        except asyncpg.UndefinedColumnError:
-            if indeks == len(_VARIAN_KOLOM_RUN) - 1:
-                raise
-
-
 @router.get("/tenants/{branch_code}/eval-runs")
 async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
                         le=50),
@@ -513,12 +482,7 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
     """Riwayat evaluasi; run tanpa engine tercatat berasal dari runner legacy."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
-    rows = await _ambil_dengan_varian(lambda tambahan: pool.fetch(
-        "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-        f"dijalankan_oleh, created_at, engine{tambahan} FROM eval_runs "
-        "WHERE tenant_id = $1 "
-        "ORDER BY created_at DESC, id DESC LIMIT $2",
-        tenant["tenant_id"], limit))
+    rows = await eval_data.daftar_run(pool, tenant["tenant_id"], limit)
     return [{
         "id": r["id"], "total": r["total"], "lulus": r["lulus"],
         # None = run lama yang belum dinilai (sebelum migrasi 040).
@@ -578,10 +542,7 @@ async def get_eval_run_detail(branch_code: str, run_id: int,
     """Rincian satu run: ringkasan dan hasil tiap kasus (tanpa SQL yang dihasilkan AI)."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
-    r = await _ambil_dengan_varian(lambda tambahan: pool.fetchrow(
-        "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
-        f"created_at, engine, detail{tambahan} FROM eval_runs "
-        "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"]))
+    r = await eval_data.ambil_run(pool, run_id, tenant["tenant_id"])
     if not r:
         raise HTTPException(
             status_code=404,
