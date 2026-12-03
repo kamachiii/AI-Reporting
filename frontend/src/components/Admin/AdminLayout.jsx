@@ -1,21 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare, FlaskConical, Library } from 'lucide-react';
 
-import CompanyBranchesTab from './CompanyBranchesTab';
-import TenantsTab from './TenantsTab';
-import KnowledgeBaseTab from './KnowledgeBaseTab';
-import AIConfigTab from './AIConfigTab';
-import AuditLogTab from './AuditLogTab';
-import AdminDashboard from './AdminDashboard';
-import AIQuotasPage from './AIQuotasPage';
-import ErrorCenterTab from './ErrorCenterTab';
-import EvaluasiTab from './EvaluasiTab';
-import KategoriTab from './kategori/KategoriTab';
-import KatalogDataTab from './katalog/KatalogDataTab';
-import DelegasiTab from './kategori/DelegasiTab';
-import PenggunaTab from './PenggunaTab';
-import RolePerusahaanTab from './kategori/RolePerusahaanTab';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import { shouldBlockNavigation, adaYangBelumDisimpan, ingatKeadaanNavigasi, keadaanNavigasi, lupakanKeadaanNavigasi } from '../../utils/adminNavigationGuard';
@@ -23,6 +9,23 @@ import { bolehChat, bolehTab, labelTingkat } from '../../utils/aksesAdmin';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import { TAB_ADMIN } from '../../utils/tabAdmin';
+import SkeletonTable from './common/SkeletonTable';
+
+// Tiap tab dimuat saat dibuka: panel admin tidak lagi mengunduh semua tab (dan recharts) sekaligus.
+const CompanyBranchesTab = lazy(() => import('./CompanyBranchesTab'));
+const TenantsTab = lazy(() => import('./TenantsTab'));
+const KnowledgeBaseTab = lazy(() => import('./KnowledgeBaseTab'));
+const AIConfigTab = lazy(() => import('./AIConfigTab'));
+const AuditLogTab = lazy(() => import('./AuditLogTab'));
+const AdminDashboard = lazy(() => import('./AdminDashboard'));
+const AIQuotasPage = lazy(() => import('./AIQuotasPage'));
+const ErrorCenterTab = lazy(() => import('./ErrorCenterTab'));
+const EvaluasiTab = lazy(() => import('./EvaluasiTab'));
+const KategoriTab = lazy(() => import('./kategori/KategoriTab'));
+const KatalogDataTab = lazy(() => import('./katalog/KatalogDataTab'));
+const DelegasiTab = lazy(() => import('./kategori/DelegasiTab'));
+const PenggunaTab = lazy(() => import('./PenggunaTab'));
+const RolePerusahaanTab = lazy(() => import('./kategori/RolePerusahaanTab'));
 
 // Tab resmi + ikon. Daftar dan aturan aksesnya ada di utils/tabAdmin.js supaya
 // rute (App.jsx) dan menu memakai sumber yang sama; ikon hanya dipetakan di sini.
@@ -342,7 +345,7 @@ export default function AdminLayout({ user, onLogout }) {
           </header>
 
           <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
-            {renderTabContent()}
+            <Suspense fallback={<SkeletonTable rows={6} columns={4} />}>{renderTabContent()}</Suspense>
           </div>
         </div>
       </main>

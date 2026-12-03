@@ -394,6 +394,11 @@ export default function UserWorkspace({ user, onLogout }) {
   };
 
   const handleDeleteConversation = async (convId) => {
+    // Jawaban yang sedang berjalan akan menulis ke percakapan ini: hapus setelah selesai atau dibatalkan.
+    if (isProcessing && activeConversationId === convId) {
+      toast.error('Tunggu jawaban selesai atau batalkan dulu sebelum menghapus percakapan ini.');
+      return;
+    }
     try {
       await api.deleteConversation(convId);
       toast.success('Percakapan dihapus.');
@@ -408,6 +413,10 @@ export default function UserWorkspace({ user, onLogout }) {
 
   const handleClearAllConversations = async () => {
     if (!branchCode) return;
+    if (isProcessing) {
+      toast.error('Tunggu jawaban selesai atau batalkan dulu sebelum menghapus semua riwayat.');
+      return;
+    }
     try {
       await api.clearAllConversations(branchCode);
       toast.success('Semua riwayat percakapan dihapus.');

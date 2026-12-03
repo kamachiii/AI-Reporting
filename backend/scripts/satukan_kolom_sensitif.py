@@ -32,9 +32,10 @@ KOLOM = ("SELECT ko.id, ko.objek_tabel, k.kode FROM kategori_objek ko "
          "ORDER BY k.kode, ko.objek_tabel")
 
 
-def dsn() -> str:
-    return (f"postgresql://{settings.core_db_user}:{settings.core_db_password}"
-            f"@{settings.core_db_host}:{settings.core_db_port}/{settings.core_db_name}")
+def opsi_koneksi() -> dict:
+    # Kata kunci, bukan DSN: password ber-@ / % / : tetap tersambung.
+    from app.core.database import opsi_koneksi_core
+    return opsi_koneksi_core()
 
 
 async def rencana(conn):
@@ -63,7 +64,7 @@ async def main() -> None:
     parser.add_argument("--terapkan", action="store_true")
     parser.add_argument("--kembalikan", action="store_true")
     arg = parser.parse_args()
-    conn = await asyncpg.connect(dsn())
+    conn = await asyncpg.connect(**opsi_koneksi())
     try:
         if arg.kembalikan:
             ada = await conn.fetchval("SELECT to_regclass('kategori_objek_bak_038')")

@@ -147,3 +147,18 @@ def test_teks_prompt_memuat_metrik_filter_dan_kosong_bila_tanpa_katalog(katalog)
     # request_interpretation divalidasi terhadap skema fisik: prompt menyebut sumber fisik dan melarang kode dataset.
     assert "sumber fisik: untt_penjualan p" in teks and "request_interpretation tetap memakai tabel/kolom fisik" in teks
     assert kr.teks_prompt({}) == ""
+
+
+def test_teks_prompt_dibatasi_total_karakter_dan_menyebut_dataset_terlewat(katalog, monkeypatch):
+    satu = next(iter(katalog.values()))
+    banyak = {f"ds_{i}": {**satu, "kode": f"ds_{i}", "deskripsi": "x" * 300} for i in range(12)}
+    utuh = kr.teks_prompt(banyak)
+    monkeypatch.setattr(kr, "MAKS_KARAKTER_PROMPT", len(utuh) // 2)
+    teks = kr.teks_prompt(banyak)
+    assert len(teks) <= len(utuh) // 2 + 200
+    assert "* ds_0:" in teks and "* ds_11:" not in teks
+    terlewat = sum(1 for i in range(12) if f"* ds_{i}:" not in teks)
+    assert f"{terlewat} dataset lain tidak dimuat" in teks
+    # Di bawah batas, prompt tidak berubah: tidak ada catatan terlewat.
+    monkeypatch.setattr(kr, "MAKS_KARAKTER_PROMPT", 10 ** 6)
+    assert kr.teks_prompt(banyak) == utuh and "tidak dimuat" not in utuh

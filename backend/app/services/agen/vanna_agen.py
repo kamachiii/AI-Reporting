@@ -57,6 +57,7 @@ DIR_HASIL = BACKEND / "poc_vanna" / "_artefak"
 # Satu sumber dengan executor platform (`STATEMENT_TIMEOUT` di settings), bukan variabel POC terpisah.
 from app.core.config import settings as _settings  # noqa: E402
 from app.services.database_adapters import timeout_ms as _timeout_ms  # noqa: E402
+from app.services.batas_hasil import MAX_LIMIT
 STATEMENT_TIMEOUT_MS = _timeout_ms(_settings.statement_timeout)
 OPSI_GATE6 = (
     f"-c statement_timeout={STATEMENT_TIMEOUT_MS} "
@@ -637,7 +638,7 @@ class PenghubungVerifier:
             self._conn = await self._conn_baru()
         return self._conn
 
-    async def verifikasi(self, sql: str, max_rows: int = 500, *, diagnostic_tab: dict | None = None) -> dict:
+    async def verifikasi(self, sql: str, max_rows: int = MAX_LIMIT, *, diagnostic_tab: dict | None = None) -> dict:
         from app.services.query_verifier import verify_query
 
         self.dipanggil += 1

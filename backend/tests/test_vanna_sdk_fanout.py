@@ -1349,21 +1349,29 @@ def test_verifier_mengembalikan_koneksi_pool_segera_setelah_preflight(monkeypatc
 
 
 def test_panggilan_llm_vanna_sinkron_tidak_memblokir_event_loop():
-    import time
+    import threading
 
     agent_module = vanna_engine._muat_agent_vanna_sdk()
+    mulai, lepas = threading.Event(), threading.Event()
 
     class LlmSinkronDiDalamCoroutine:
         async def send_request(self, request):
-            time.sleep(0.1)
+            # Blok sinkron yang hanya lepas atas perintah tes: tidak bergantung pada durasi sleep.
+            mulai.set()
+            assert lepas.wait(5), "tes tidak melepas panggilan"
             return request
 
     async def skenario():
         task = asyncio.create_task(
             agent_module.panggil_llm_vanna_nonblocking(
                 LlmSinkronDiDalamCoroutine(), "response"))
-        await asyncio.sleep(0.01)
-        assert not task.done(), "panggilan sync harus berjalan di worker thread"
+        # Event loop tetap berjalan selama panggilan sinkron tertahan: berarti ia ada di worker thread.
+        for _ in range(5000):
+            if mulai.is_set():
+                break
+            await asyncio.sleep(0.001)
+        assert mulai.is_set() and not task.done(), "panggilan sync harus berjalan di worker thread"
+        lepas.set()
         return await task
 
     assert asyncio.run(skenario()) == "response"

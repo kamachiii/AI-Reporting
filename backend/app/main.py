@@ -32,11 +32,18 @@ async def lifespan(app: FastAPI):
 
 _REDOC_JS_URL = "https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"
 
+def opsi_dokumentasi(aktif: bool) -> dict:
+    """URL dokumentasi API. Tertutup kecuali API_DOCS_ENABLED=true (lihat config)."""
+    if aktif:
+        return {"docs_url": "/docs", "openapi_url": "/openapi.json", "redoc_url": None}
+    return {"docs_url": None, "openapi_url": None, "redoc_url": None}
+
+
 app = FastAPI(
     title="DMS AI Platform API",
     version="1.0.0",
     lifespan=lifespan,
-    redoc_url=None,
+    **opsi_dokumentasi(settings.api_docs_enabled),
 )
 
 _default_origins = [
@@ -66,7 +73,6 @@ app.include_router(admin.router)
 app.include_router(chat.router)
 app.include_router(chat_templates.router)
 
-@app.get("/redoc", include_in_schema=False)
 async def redoc_html(request: Request) -> HTMLResponse:
     """Halaman ReDoc dengan bundle @2 (lihat _REDOC_JS_URL).
 
@@ -79,6 +85,10 @@ async def redoc_html(request: Request) -> HTMLResponse:
         title=f"{app.title} - ReDoc",
         redoc_js_url=_REDOC_JS_URL,
     )
+
+
+if settings.api_docs_enabled:
+    app.add_api_route("/redoc", redoc_html, methods=["GET"], include_in_schema=False)
 
 
 @app.get("/health", include_in_schema=False)

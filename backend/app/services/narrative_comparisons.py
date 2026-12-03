@@ -6,12 +6,13 @@ from sqlglot import exp
 from sqlglot.errors import ParseError
 
 from app.services.sql_analysis import parse_analysis
+from app.services.batas_hasil import MAX_LIMIT
 
 
 def _quantity_periods(sql, columns, rows, row_count, complete):
     from app.services.summary_evidence import build_summary_evidence
 
-    if complete is False or row_count != len(rows) or not 0 < row_count < 500:
+    if complete is False or row_count != len(rows) or not 0 < row_count < MAX_LIMIT:
         return None
     try:
         tree = parse_analysis(sql)
@@ -116,7 +117,7 @@ def _merge_previous_buckets(scope, previous_tabs):
         if not isinstance(tab, dict) or tab.get('error'):
             continue
         rows = list(tab.get('rows') or [])
-        if len(rows) > 500:
+        if len(rows) > MAX_LIMIT:
             continue
         facts = _quantity_periods(tab.get('sql') or '', list(tab.get('columns') or []),
                                   rows, tab.get('row_count', len(rows)), True)
@@ -144,7 +145,7 @@ def previous_result_evidence(previous_result):
         if not isinstance(tab, dict) or tab.get('error'):
             continue
         rows = list(tab.get('rows') or [])
-        if len(rows) > 500:
+        if len(rows) > MAX_LIMIT:
             continue
         for row in rows:
             for value in row:

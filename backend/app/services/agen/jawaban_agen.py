@@ -8,6 +8,7 @@ import re
 import socket
 import time
 from pathlib import Path
+from app.services.batas_hasil import MAX_LIMIT
 
 
 def _format_angka_id(value) -> str | None:
@@ -228,7 +229,7 @@ def jawaban_rincian_bulanan(
 
     columns = [str(column) for column in (hasil.get("kolom") or [])]
     rows = hasil.get("baris") or []
-    if (hasil.get("n_baris") != len(rows) or not 2 <= len(rows) < 500
+    if (hasil.get("n_baris") != len(rows) or not 2 <= len(rows) < MAX_LIMIT
             or not columns):
         return None
 

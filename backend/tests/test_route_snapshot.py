@@ -58,6 +58,10 @@ _PREFIX_TERLARANG = (
     "/chat/reject-memory",
     "/admin/memories",
     "/admin/promosi",
+    # Fase 2.9 (keputusan K3, 2026-12-02): "latih AI" pgvector palsu. Vektor disimpan ke tenant_vector_kb
+    # tetapi tidak ada jalur runtime Vanna yang membacanya, dan sentence_transformers tidak ada di requirements.
+    "/chat/train",
+    "/admin/vanna/",
 )
 
 
@@ -140,9 +144,9 @@ def test_rute_mesin_memori_lama_tidak_kembali():
     muncul = sorted((m, p) for m, p in sekarang
                     if any(p.startswith(pref) for pref in _PREFIX_TERLARANG))
     assert not muncul, (
-        f"Rute mesin memori lama hidup lagi: {muncul}. "
-        "Migrasi 032 menghapus sql_memory/promosi_kb; menghidupkan kembali "
-        "memerlukan keputusan produk dan migrasi baru.")
+        f"Rute mesin lama hidup lagi: {muncul}. "
+        "Migrasi 032 menghapus sql_memory/promosi_kb dan fase 2.9 menghapus latih pgvector; "
+        "menghidupkan kembali memerlukan keputusan produk.")
 
 
 # Ikut subset cepat: perubahan rute harus ketahuan sebelum commit.

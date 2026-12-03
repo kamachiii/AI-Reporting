@@ -126,11 +126,6 @@ POST /admin/users
 DELETE /admin/users/{user_id}
 PUT /admin/users/{user_id}
 PUT /admin/users/{user_id}/status
-GET /admin/vanna/items
-DELETE /admin/vanna/items/{item_id}
-POST /admin/vanna/sync-global
-POST /admin/vanna/sync-thesaurus
-POST /admin/vanna/train
 POST /auth/login
 GET /auth/me
 GET /chat/branches
@@ -153,6 +148,5 @@ DELETE /chat/templates/{template_id}
 PUT /chat/templates/{template_id}
 POST /chat/templates/{template_id}/preview
 POST /chat/templates/{template_id}/runs
-POST /chat/train
 GET /chat/usage
 GET /health

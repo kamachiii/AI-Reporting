@@ -63,6 +63,7 @@ from app.services.result_shape_guard import (
     unavailable_result_dimensions,
     validate_vanna_result_shape,
 )
+from app.services.batas_hasil import MAX_LIMIT  # noqa: E402
 from app.services.vanna_audit import (  # noqa: E402,F401  (re-ekspor; fase 2)
     _pesan_dimensi_data_tidak_tersedia,
     _ringkas_alasan_penolakan_verifier,
@@ -587,11 +588,11 @@ def _ringkasan_vanna_sdk_aman(question: str, ringkasan: str,
         diagnostics.update(version=1, agent_summary=ringkasan or "",
                            row_count=row_count, decision="replaced",
                            reason="empty_result" if row_count == 0 and not rows and not parsial
-                           else "preview_limit" if row_count >= 500 else "pending")
+                           else "preview_limit" if row_count >= MAX_LIMIT else "pending")
     if not _evidence_only and row_count == 0 and not rows and not parsial:
         return (f"Tidak ada baris yang cocok untuk permintaan: {question.strip()[:300]}. "
                 "Hasil kosong tidak membuktikan adanya transaksi bernilai nol.")
-    if not _evidence_only and row_count >= 500:
+    if not _evidence_only and row_count >= MAX_LIMIT:
         return (f"Menampilkan pratinjau {row_count} baris sesuai batas tampilan, bukan keseluruhan data. "
                 "Jumlah atau nominal dalam pratinjau tidak boleh dianggap total seluruh transaksi.")
     ranked_scope_note = ''
@@ -1334,7 +1335,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                     "row_count": (int(hasil_tab.get("sql_final_n_baris") or 0)
                                   if valid and not dimension_warning else 0),
                     "truncated": bool(valid and not dimension_warning and
-                                      int(hasil_tab.get("sql_final_n_baris") or 0) >= 500),
+                                      int(hasil_tab.get("sql_final_n_baris") or 0) >= MAX_LIMIT),
                     **({'answer_completion':hasil_tab['answer_completion'],'is_partial':True} if incomplete_answer else {}),
                     'failure':hasil_tab.get('failure') if not valid or incomplete_answer or status_tab=='PARTIAL' else None,
                     **({'is_partial':True} if status_tab=='PARTIAL' and hasil_tab.get('failure') else {}),
@@ -1712,7 +1713,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             rows = []
             row_count = 0
             parsial = True
-        truncated = row_count >= 500
+        truncated = row_count >= MAX_LIMIT
         summary_diagnostics = {}
         ringkasan = dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
             intent_question, _bersihkan_emoji_teks(hasil.get("jawaban_teks") or ""),
@@ -1803,7 +1804,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 # Penelusuran sebab yang lolos verifikasi ikut tampil (maksimal 3), tanpa menunggu model memilihnya.
                 for bukti in (hasil.get('supporting_results') or [])[:3]:
                     kolom_b = [str(c) for c in (bukti.get('columns') or [])]
-                    if not kolom_b or not bukti.get('result_id') or int(bukti.get('row_count') or 0) >= 500:
+                    if not kolom_b or not bukti.get('result_id') or int(bukti.get('row_count') or 0) >= MAX_LIMIT:
                         continue
                     blok_masuk.append({
                         'result_id': bukti['result_id'], 'title': None, 'penelusuran': True, 'sql': bukti.get('sql'),

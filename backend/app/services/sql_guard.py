@@ -47,6 +47,7 @@ from sqlglot.errors import ParseError
 from sqlglot.optimizer.scope import Scope, build_scope
 from app.services.database_source import current_dialect, current_source, schema_dialect, source_from_schema
 from app.services.native_sql_dialect import parser_dialect, render_dialect
+from app.services.batas_hasil import MAX_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +61,8 @@ _DANGEROUS_FUNCTIONS = {
     "pg_cancel_backend",
 }
 
-MAX_LIMIT = 500
 MAX_EXPORT_LIMIT = 100_001  # 100.000 baris + satu baris sentinel untuk deteksi potong
-DEFAULT_LIMIT = 500
+DEFAULT_LIMIT = MAX_LIMIT
 
 
 class SqlGuardError(ValueError):

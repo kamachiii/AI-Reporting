@@ -1,6 +1,6 @@
 # Rencana admin dua tingkat dan akses berbasis kategori
 
-**Status:** rancangan untuk dibahas; belum diimplementasikan.
+**Status:** sudah diimplementasikan (migrasi 033, 035, 036). Dokumen ini rancangan awal; perilaku aktual ada di `TINGKAT-ADMIN.md` dan kode.
 
 **Diperbarui:** 2026-11-06
 

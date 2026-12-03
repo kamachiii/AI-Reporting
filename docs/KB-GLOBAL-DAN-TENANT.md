@@ -66,10 +66,10 @@ menjadi definisi jawaban.
 
 ## Pengaman penerapan dan pemeliharaan
 
-- `partition_kb_scope.py`: defaultpreview, backup sebelum perubahan, seluruh
-  mutasi dalam satu transaksi di core localhost5433. Data tenant hanya dibaca
-  lewat tenant_pool dalam READ ONLY. Apply ulang0perubahan. Perubahan owner
-  setelah migrasi tidak direset oleh jalur already-applied.
+- `partition_kb_scope.py` (skrip sekali jalan yang sudah diterapkan; dihapus pada fase 2.9
+  bersama salinan vektor pgvector, lihat riwayat Git): preview default, backup sebelum
+  perubahan, seluruh mutasi dalam satu transaksi di core lokal. Data tenant hanya dibaca
+  lewat tenant_pool dalam READ ONLY.
 - Bagian KB lama dan semua kontrol akses dipertahankan. Global dan tenant
   tidak menjadi sumber SQL Memory. Contoh custom pipeline kini dibaca menurut
   tenant_id serta schema, termasuk CTE yang sah; tidak mencari SQL di Global.

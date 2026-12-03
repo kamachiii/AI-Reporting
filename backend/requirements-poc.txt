@@ -1,0 +1,3 @@
+# Driver untuk skrip POC lama (poc_vanna/02*, 03*) yang memakai Vanna PostgresRunner. Bukan dependensi platform.
+-r requirements.txt
+psycopg2-binary==2.9.13

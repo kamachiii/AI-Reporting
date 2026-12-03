@@ -1,18 +1,15 @@
 """Script Seeding & Sinkronisasi Knowledge Base 3S (Global KB vs Tenant KB).
 
+Langkah vektorisasi ke tenant_vector_kb dihapus (fase 2.9): tidak ada jalur runtime yang membacanya.
+
 1. Menambahkan 8 Golden Few-Shot Dealership Templates ke global_knowledge_base.
-2. Vektorisasi 8 Golden Templates ke tenant_vector_kb (branch_code = 'GLOBAL').
-3. Vektorisasi seluruh aturan Automotive Domain Thesaurus ke tenant_vector_kb.
-4. Memperbarui knowledge_base JSONB pada tabel tenants untuk TST_01 (Allowlist 12 tabel, catatan kolom, relasi, glossary).
+2. Memperbarui knowledge_base JSONB pada tabel tenants untuk TST_01 (Allowlist 12 tabel, catatan kolom, relasi, glossary).
 """
 import asyncio
 import json
 import logging
-import time
 import asyncpg
 from app.core.config import settings
-from app.services.automotive_thesaurus import ambil_semua_aturan_thesaurus
-from app.services.vanna_pgvector import hitung_embedding, injeksi_thesaurus_ke_pgvector, simpan_vektor_item
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -271,39 +268,6 @@ async def seed_global_kb(conn):
     await conn.execute('UPDATE tenants SET knowledge_base=$1::jsonb,updated_at=CURRENT_TIMESTAMP WHERE branch_code=$2',json.dumps(kb),'TST_01')
 
 
-async def vectorize_golden_templates(conn):
-    logger.info("=== 2. VEKTORISASI 8 GOLDEN TEMPLATES KE tenant_vector_kb (GLOBAL) ===")
-    for item in GOLDEN_TEMPLATES:
-        q = item["question"]
-        sql = item["sql"].strip()
-        text_to_embed = f"Question: {q}\nSQL: {sql}"
-        
-        vec = await hitung_embedding(text_to_embed, provider="local")
-        v_id = await simpan_vektor_item(
-            conn,
-            branch_code="TST_01",
-            item_type="sql_example",
-            content=sql,
-            embedding=vec,
-            metadata={
-                **review_metadata('query_example'),
-                "question": q,
-                "category": item["category"],
-                "title": item["title"],
-                "tables": item["tables"],
-                "trained_at": time.time()
-                ,"kb_scope":"tenant","branch_code":"TST_01"
-            }
-        )
-        logger.info("Vektor tersimpan: [%d] for question '%s'", v_id, q)
-
-
-async def vectorize_thesaurus(conn):
-    logger.info("=== 3. VEKTORISASI ATURAN AUTOMOTIVE THESAURUS KE tenant_vector_kb (GLOBAL) ===")
-    count = await injeksi_thesaurus_ke_pgvector(conn, embedding_provider="local")
-    logger.info("Total aturan thesaurus tervektorisasi: %d", count)
-
-
 async def update_tenant_kb_tst01(conn):
     logger.info("=== 4. MEMPERBARUI TENANT KB UNTUK TST_01 PADA TABEL tenants ===")
     row = await conn.fetchrow('SELECT knowledge_base,schema_config_json FROM tenants WHERE branch_code=$1','TST_01')
@@ -338,8 +302,6 @@ async def main():
     try:
         await update_tenant_kb_tst01(conn)
         await seed_global_kb(conn)
-        await vectorize_golden_templates(conn)
-        await vectorize_thesaurus(conn)
         logger.info("=== SEMUA PROSES SEEDING & SINKRONISASI KB 3S SELESAI DENGAN SUKSES! ===")
     finally:
         await conn.close()

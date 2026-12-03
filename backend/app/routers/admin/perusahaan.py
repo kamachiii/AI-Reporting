@@ -16,9 +16,9 @@ from app.core.database import get_core_pool
 from app.core.security import require_company_admin
 from app.services import kategori_akses as svc
 from app.services import pengguna_admin as psvc
-from app.services.chat_pipeline import tulis_audit
 from app.services.glosarium_perusahaan import muat_glosarium, simpan_glosarium
 from app.services.knowledge_base import validasi_glosarium
+from app.services.admin_audit import catat_admin
 from app.services.wilayah_admin import (
     pastikan_cabang_tertulis, pastikan_wilayah, sempitkan,
     validasi_cabang_perusahaan, wilayah_admin,
@@ -43,17 +43,8 @@ def _pastikan_perusahaan(user, company_code: str) -> None:
     pastikan_wilayah(user, company_code)
 
 
-async def _audit(pool, user, aksi: str, target: str,
-                 status: str = "success", detail: str | None = None) -> None:
-    try:
-        await tulis_audit(
-            pool, user_id=(user or {}).get("user_id"),
-            branch_code="GLOBAL", prompt_text=f"[{aksi}] {target}",
-            ai_json_filter={"category": "admin", "aksi": aksi},
-            generated_sql=None, execution_time_ms=None,
-            status=status, error_message=detail)
-    except Exception as e:
-        logger.error("audit %s gagal: %s", aksi, e)
+# Satu helper audit admin untuk semua router (review 2.5).
+_audit = catat_admin
 
 
 class RoleBuat(BaseModel):

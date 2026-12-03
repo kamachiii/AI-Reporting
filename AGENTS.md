@@ -7,8 +7,9 @@
 
 ## 1. Urutan baca dan acuan
 
-1. `docs/PROGRES-IMPLEMENTASI.md`: status fase terakhir, keputusan pengguna,
-   bukti pengujian dan pekerjaan tertunda. Riwayat lama tidak selalu menggambarkan kode aktif.
+1. `docs/STATUS.md`: ringkasan satu halaman (fase, flag, yang tertunda). Rincian, keputusan pengguna dan bukti
+   pengujian ada di `docs/PROGRES-IMPLEMENTASI.md`: buka hanya bagian yang disebut STATUS, bukan seluruh berkas.
+   Riwayat lama tidak selalu menggambarkan kode aktif.
 2. Kode aktif: `backend/app/routers/chat.py`, `backend/app/services/vanna_engine.py`,
    `backend/app/services/vanna_context.py`, `backend/app/services/agen/vanna_agen.py`.
 3. `docs/KB-GLOBAL-DAN-TENANT.md` untuk pemisahan KB;
@@ -97,8 +98,9 @@
 
 ## 4. Runtime dan konfigurasi
 
-- Satu environment: `backend/.venv/Scripts/python.exe`, manifest
-  `backend/requirements.txt`. `.venv-vanna` lama diarsipkan di luar repo.
+- Satu environment: `backend/.venv/Scripts/python.exe`, manifest produksi
+  `backend/requirements.txt`, tes `requirements-dev.txt`, lock `constraints.txt`
+  (`pip install -r requirements-dev.txt -c constraints.txt`). `.venv-vanna` lama diarsipkan di luar repo.
 - `CHAT_REQUEST_TIMEOUT_SECONDS`: budget seluruh permintaan, default 300,
   rentang 1–600 detik. `/chat/runtime-config` terautentikasi memberi budget
   backend dan grace client 30 detik untuk REST/SSE. Timeout membatalkan pekerjaan

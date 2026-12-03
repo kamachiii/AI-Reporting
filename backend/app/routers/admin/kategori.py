@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import kategori_akses as svc
-from app.services.chat_pipeline import tulis_audit
+from app.services.admin_audit import catat_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/kategori", tags=["Admin - Kategori Akses"])
@@ -29,17 +29,8 @@ def _http(e: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(e))
 
 
-async def _audit(pool, user, aksi: str, target: str,
-                 status: str = "success", detail: str | None = None) -> None:
-    try:
-        await tulis_audit(
-            pool, user_id=(user or {}).get("user_id"),
-            branch_code="GLOBAL", prompt_text=f"[{aksi}] {target}",
-            ai_json_filter={"category": "admin", "aksi": aksi},
-            generated_sql=None, execution_time_ms=None,
-            status=status, error_message=detail)
-    except Exception as e:
-        logger.error("audit %s gagal: %s", aksi, e)
+# Satu helper audit admin untuk semua router (review 2.5).
+_audit = catat_admin
 
 
 class KategoriBuat(BaseModel):

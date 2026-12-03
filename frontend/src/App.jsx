@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
 import { api } from './services/api';
+import { hapusSesi, profilTanpaToken } from './utils/sesi';
 import { bolehChat, bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
 import { TAB_ADMIN } from './utils/tabAdmin';
 const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
@@ -18,7 +19,12 @@ function App() {
   const [user,setUser]=useState(()=>{
     const token=localStorage.getItem('access_token'),stored=localStorage.getItem('user_data');
     if (!token || !stored) return null;
-    try {return JSON.parse(stored);} catch {localStorage.removeItem('access_token');localStorage.removeItem('user_data');return null;}
+    try {
+      // Sesi lama menyimpan salinan token di user_data: buang salinan itu saat aplikasi dimuat.
+      const profil=profilTanpaToken(JSON.parse(stored));
+      localStorage.setItem('user_data',JSON.stringify(profil));
+      return profil;
+    } catch {hapusSesi(localStorage);return null;}
   });
   useEffect(()=>{
     if(sessionStorage.getItem('session_expired')) {sessionStorage.removeItem('session_expired');toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');}
@@ -50,8 +56,7 @@ function App() {
   const beranda = tabPertama(user, TAB_ADMIN)?.path || 'dashboard';
 
   const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user_data');
+    hapusSesi(localStorage);
     setUser(null);
     toast('Anda telah logout.');
   };

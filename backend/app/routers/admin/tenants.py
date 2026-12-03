@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, require_platform_admin
 
-from app.services.admin_audit import audit_admin
+from app.services.admin_audit import audit_admin, catat_admin_wajib
 
 
 logger = logging.getLogger(__name__)
@@ -334,6 +334,8 @@ async def delete_tenant_permanen(branch_code: str, user: dict = Depends(require_
                 raise HTTPException(status_code=400,
                                     detail="Putuskan koneksi cabang dulu sebelum menghapus permanen.")
             await conn.execute("DELETE FROM tenants WHERE branch_code = $1", branch_code)
+            # Hapus permanen tanpa jejak tidak boleh terjadi: audit gagal = penghapusan dibatalkan.
+            await catat_admin_wajib(conn, user, "tenant-delete-permanent-commit", branch_code, branch=branch_code)
         ekspor = {k: v for k, v in dict(row).items() if k != "schema_config_json"}
         return {"message": f"Tenant cabang {branch_code} dihapus permanen.",
                 "ekspor": jsonable_encoder(ekspor)}

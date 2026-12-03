@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from app.services.supporting_evidence import SupportingAnswer
+from app.services.batas_hasil import MAX_LIMIT
 
 
 def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False):
@@ -110,7 +111,7 @@ def previous_result_context(answer: dict) -> dict | None:
         rows = list(tab.get("rows") or [])
         if not columns:
             continue
-        complete = (tab.get("row_count", len(rows)) == len(rows) and len(rows) <= 500
+        complete = (tab.get("row_count", len(rows)) == len(rows) and len(rows) <= MAX_LIMIT
                     and not (tab.get("truncated") or answer.get("truncated")))
         zero_counts,count_columns,population_columns = _zero_count_evidence(sql, columns, rows, complete,include_columns=True)
         all_counts_zero=bool(population_columns and set(zero_counts)==set(count_columns))
@@ -141,7 +142,7 @@ def previous_result_context(answer: dict) -> dict | None:
                      or answer.get("question") or "",
             "scope_metadata":public_result_scope(request,sql),
             "sql": sql, "columns": columns,
-            "rows": rows[:500], "row_count": tab.get("row_count", len(rows)),
+            "rows": rows[:MAX_LIMIT], "row_count": tab.get("row_count", len(rows)),
             "sample_complete": complete,
             **({'answer_completion':dict(completion)} if completion else {}),
             "zero_count_columns": zero_counts,
@@ -395,7 +396,7 @@ def _explanation_numeric_evidence(tab):
         complete=bool(tab.get('sample_complete') and not tab.get('truncated') and
                       1<len(rows)<=20 and month_idx is not None and
                       len({str(r[month_idx]) for r in rows})==len(rows) and not tree.find(exp.Window) and
-                      all(not str(l.expression.this).isdigit() or int(l.expression.this)>=500 for l in tree.find_all(exp.Limit)))
+                      all(not str(l.expression.this).isdigit() or int(l.expression.this)>=MAX_LIMIT for l in tree.find_all(exp.Limit)))
         for i,column in enumerate(columns):
             nodes=list(lineage(str(column),tree,dialect=current_dialect()).walk())
             expressions=[n.expression for n in nodes if not isinstance(n.expression,exp.Table)]
@@ -873,7 +874,7 @@ def build_previous_result_tools(context, question, records, attempts, executions
                 diagnostic_context=previous_result_context({'source':'vanna','query_id':context.get('query_id'),'query_context':context.get('question'),
                     'tabs':[{'id':target['id'],'title':target['title'],'query_context':target['scope'],'sql':result['sql'],
                              'columns':result['kolom'],'rows':[[r.get(c) for c in result['kolom']] for r in result['baris']],
-                             'row_count':result['n_baris'],'truncated':result['n_baris']>=500}]})
+                             'row_count':result['n_baris'],'truncated':result['n_baris']>=MAX_LIMIT}]})
                 from copy import deepcopy
                 active_context=deepcopy(context)
                 active_target=next(t for t in active_context['tabs'] if t['id']==target['id'])

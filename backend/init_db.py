@@ -24,6 +24,45 @@ def _is_comment_only(stmt: str) -> bool:
     return all(line == "" or line.startswith("--") for line in lines)
 
 
+def pecah_sql(sql: str) -> list[str]:
+    """Pecah skrip SQL per titik koma di tingkat atas.
+
+    Titik koma di dalam literal '...', identifier "...", komentar -- dan /* */, serta dollar-quote
+    ($$...$$ atau $tag$...$tag$) tidak memecah statement. Dulu split(";") biasa memotong literal komentar
+    migrasi 036 sehingga instalasi baru dari nol gagal.
+    """
+    hasil, awal, i, n = [], 0, 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c == "'" or c == '"':
+            i += 1
+            while i < n:
+                if sql[i] == c:
+                    if i + 1 < n and sql[i + 1] == c:  # kutip ganda = escape
+                        i += 2
+                        continue
+                    break
+                i += 1
+        elif sql.startswith("--", i):
+            akhir = sql.find("\n", i)
+            i = n if akhir < 0 else akhir
+        elif sql.startswith("/*", i):
+            akhir = sql.find("*/", i + 2)
+            i = n if akhir < 0 else akhir + 1
+        elif c == "$":
+            m = re.match(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$", sql[i:])
+            if m:
+                tag = m.group(0)
+                akhir = sql.find(tag, i + len(tag))
+                i = n if akhir < 0 else akhir + len(tag) - 1
+        elif c == ";":
+            hasil.append(sql[awal:i].strip())
+            awal = i + 1
+        i += 1
+    hasil.append(sql[awal:].strip())
+    return [stmt for stmt in hasil if stmt and not _is_comment_only(stmt)]
+
+
 def _read_sql_file(path: str, *, normalize_newlines: bool = False) -> str:
     with open(path, "r", encoding="utf-8") as file:
         contents = file.read()
@@ -84,9 +123,7 @@ async def run_migrations(conn):
         print(f"  applying migration: {fname} ...")
         try:
             async with conn.transaction():
-                for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
-                    if _is_comment_only(stmt):
-                        continue  # asyncpg bug pada statement tanpa hasil
+                for stmt in pecah_sql(sql):
                     await conn.execute(stmt)
                 await conn.execute(
                     "INSERT INTO _migrations (filename) VALUES ($1)", fname
@@ -161,7 +198,10 @@ def _bootstrap_passwords() -> tuple[str, str]:
 
 
 async def init_db():
-    dsn = f"postgresql://{os.getenv('CORE_DB_USER')}:{os.getenv('CORE_DB_PASSWORD')}@{os.getenv('CORE_DB_HOST')}:{os.getenv('CORE_DB_PORT')}/{os.getenv('CORE_DB_NAME')}"
+    # Kata kunci, bukan DSN: password ber-@ / % / : tetap tersambung.
+    opsi_koneksi = {"host": os.getenv('CORE_DB_HOST'), "port": int(os.getenv('CORE_DB_PORT', '5432')),
+                    "user": os.getenv('CORE_DB_USER'), "password": os.getenv('CORE_DB_PASSWORD'),
+                    "database": os.getenv('CORE_DB_NAME'), "timeout": 10}
 
     # 0. Auto-backup (jaring penyelamat) — dump database SEBELUM menyentuh apa pun.
     #    Insiden 2026-08-31: DDL lama DROP-CREATE semua tabel di DB live tanpa backup.
@@ -189,13 +229,13 @@ async def init_db():
 
     _enforce_backup_policy(backup_succeeded, backup_dir)
 
-    conn = await asyncpg.connect(dsn)
+    conn = await asyncpg.connect(**opsi_koneksi)
     try:
         # 1. Baca file DDL dasar (hapus karakter CR agar kompatibel Windows)
         ddl_path = os.path.join(os.path.dirname(__file__), "sql", "1_SCHEMA_BASE.sql")
         if os.path.exists(ddl_path):
             ddl = (await asyncio.to_thread(_read_sql_file, ddl_path)).replace("\r", "")
-            statements = [stmt.strip() for stmt in ddl.split(";") if stmt.strip()]
+            statements = pecah_sql(ddl)
             for stmt in statements:
                 await conn.execute(stmt)
             print("[OK] Database schema created/ensured (tanpa menghapus data).")

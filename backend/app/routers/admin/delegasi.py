@@ -12,23 +12,14 @@ from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
-from app.services.chat_pipeline import tulis_audit
+from app.services.admin_audit import catat_admin, catat_admin_wajib
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Delegasi"])
 
 
-async def _audit(pool, user, aksi: str, target: str,
-                 status: str = "success", detail: str | None = None) -> None:
-    try:
-        await tulis_audit(
-            pool, user_id=(user or {}).get("user_id"),
-            branch_code="GLOBAL", prompt_text=f"[{aksi}] {target}",
-            ai_json_filter={"category": "admin", "aksi": aksi},
-            generated_sql=None, execution_time_ms=None,
-            status=status, error_message=detail)
-    except Exception as e:
-        logger.error("audit %s gagal: %s", aksi, e)
+# Satu helper audit admin untuk semua router (review 2.5).
+_audit = catat_admin
 
 
 class PlatformAdminBuat(BaseModel):
@@ -98,8 +89,8 @@ async def angkat_platform_admin(payload: PlatformAdminBuat,
             "ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, "
             "granted_by = EXCLUDED.granted_by, updated_at = now()",
             payload.user_id, user.get("user_id"))
-    await _audit(pool, user, "platform-admin-bootstrap",
-                 f"target_user_id={payload.user_id} username={target['username']}")
+        await catat_admin_wajib(conn, user, "platform-admin-bootstrap",
+                                f"target_user_id={payload.user_id} username={target['username']}")
     return {"user_id": payload.user_id, "username": target["username"],
             "is_active": True}
 
@@ -115,11 +106,12 @@ async def cabut_platform_admin(user_id: int, user=Depends(require_platform_admin
         "SELECT id, username FROM users WHERE id = $1", user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
-    await pool.execute(
-        "UPDATE platform_admins SET is_active = FALSE, updated_at = now() "
-        "WHERE user_id = $1", user_id)
-    await _audit(pool, user, "platform-admin-revoked",
-                 f"target_user_id={user_id} username={target['username']}")
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "UPDATE platform_admins SET is_active = FALSE, updated_at = now() "
+            "WHERE user_id = $1", user_id)
+        await catat_admin_wajib(conn, user, "platform-admin-revoked",
+                                f"target_user_id={user_id} username={target['username']}")
     return {"user_id": user_id, "is_active": False}
 
 
@@ -184,7 +176,7 @@ async def angkat_company_admin(payload: CompanyAdminBuat,
             "granted_by_user_id = EXCLUDED.granted_by_user_id, "
             "branch_codes = EXCLUDED.branch_codes, updated_at = now()",
             payload.user_id, payload.company_code, user.get("user_id"), wilayah)
-    await _audit(pool, user, "company-admin-granted",
+        await catat_admin_wajib(conn, user, "company-admin-granted",
                  f"target_user_id={payload.user_id} username={target['username']} "
                  f"company_code={payload.company_code} "
                  f"wilayah={','.join(wilayah) or 'seluruh perusahaan'}")
@@ -201,11 +193,12 @@ async def cabut_company_admin(user_id: int, company_code: str,
         "SELECT id, username FROM users WHERE id = $1", user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
-    await pool.execute(
-        "UPDATE company_admin_assignments SET is_active = FALSE, "
-        "updated_at = now() WHERE user_id = $1 AND company_code = $2",
-        user_id, company_code)
-    await _audit(pool, user, "company-admin-revoked",
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "UPDATE company_admin_assignments SET is_active = FALSE, "
+            "updated_at = now() WHERE user_id = $1 AND company_code = $2",
+            user_id, company_code)
+        await catat_admin_wajib(conn, user, "company-admin-revoked",
                  f"target_user_id={user_id} username={target['username']} "
                  f"company_code={company_code}")
     return {"user_id": user_id, "company_code": company_code, "is_active": False}

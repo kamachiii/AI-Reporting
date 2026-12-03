@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     core_db_name: str = os.getenv("CORE_DB_NAME", "ai-dms")
     core_db_user: str = os.getenv("CORE_DB_USER", "postgres")
     core_db_password: str = os.getenv("CORE_DB_PASSWORD", "postgres")
+    # Batas waktu (detik) koneksi core: sambung dan per perintah. Kueri core yang wajar selesai jauh di bawah ini.
+    core_db_connect_timeout: float = float(os.getenv("CORE_DB_CONNECT_TIMEOUT", "10"))
+    core_db_command_timeout: float = float(os.getenv("CORE_DB_COMMAND_TIMEOUT", "60"))
 
     # Redis
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
@@ -54,6 +57,9 @@ class Settings(BaseSettings):
     # Fase 4 katalog data: dataset/metrik disahkan masuk prompt dan rujukan dataset diperluas sebelum
     # verifier. Default mati sampai A/B golden set membuktikan tidak ada penurunan.
     katalog_runtime_enabled: bool = False
+    # /docs, /redoc dan /openapi.json. Default tertutup supaya server production tidak membuka peta API.
+    # Aktifkan di lokal lewat API_DOCS_ENABLED=true.
+    api_docs_enabled: bool = False
     # Jawaban deterministik (skalar, satu baris, rincian bulanan, fanout) dihitung dari
     # baris SQL terverifikasi. Tanpa konteks native ia melewati panggilan AI kedua
     # (narasi). Pada konteks native ia selalu dilewati sejak commit c43a2cb (13 Okt),

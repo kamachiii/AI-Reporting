@@ -82,11 +82,20 @@ async def test_hapus_permanen_khusus_admin_root():
 
 
 class _Conn:
-    def __init__(self, row):
-        self.row, self.dieksekusi = row, []
+    def __init__(self, row, audit_gagal=False):
+        self.row, self.dieksekusi, self.audit, self.audit_gagal = row, [], [], audit_gagal
 
     async def fetchrow(self, *a):
         return self.row
+
+    async def fetchval(self, sql, *a):
+        # Audit wajib (review 2.5) menulis lewat koneksi yang sama dengan penghapusan.
+        if 'INSERT INTO audit_logs' in sql:
+            if self.audit_gagal:
+                raise RuntimeError('audit_logs tidak bisa ditulis')
+            self.audit.append(a)
+            return 1
+        return None
 
     async def execute(self, sql, *a):
         self.dieksekusi.append(sql)
@@ -123,6 +132,7 @@ async def test_hapus_permanen_mengembalikan_ekspor():
     with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))):
         hasil = await _panggil(tenants.delete_tenant_permanen, 'TST_01', user={'is_root_admin': True})
     assert conn.dieksekusi == ['DELETE FROM tenants WHERE branch_code = $1']
+    assert conn.audit and '[tenant-delete-permanent-commit] TST_01' in conn.audit[0]
     assert hasil['ekspor']['knowledge_base'] == {'glosarium': []}
     assert 'schema_config_json' not in hasil['ekspor']
 
@@ -168,3 +178,13 @@ def test_migrasi_fk_registry_idempotent_dan_restrict():
     assert 'DROP CONSTRAINT IF EXISTS fk_tenants_db_connection' in badan
     assert 'ON DELETE RESTRICT' in badan
     assert ';' not in '\n'.join(b for b in sql.splitlines() if b.lstrip().startswith('--'))
+
+
+
+@pytest.mark.anyio
+async def test_hapus_permanen_dibatalkan_bila_audit_gagal():
+    conn = _Conn({'branch_code': 'TST_01', 'diputus_pada': '2026-12-01'}, audit_gagal=True)
+    with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))),             pytest.raises(HTTPException) as e:
+        await _panggil(tenants.delete_tenant_permanen, 'TST_01', user={'is_root_admin': True})
+    # Galat audit menggagalkan transaksi (500), bukan diam-diam sukses tanpa jejak.
+    assert e.value.status_code == 500

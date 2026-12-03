@@ -1,0 +1,4 @@
+# Dependensi pengembangan dan CI (review 2.7): produksi tidak membawa pytest.
+-r requirements.txt
+pytest==9.2.0  # naik 12 Nov 2026: advisory tmpdir (fix >=9.0.3)
+pytest-cov==7.1.0

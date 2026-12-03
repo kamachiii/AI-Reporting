@@ -1,0 +1,33 @@
+# Status singkat
+
+Ringkasan satu halaman. Rincian, bukti, dan riwayat ada di `PROGRES-IMPLEMENTASI.md` (cari nomor bagian yang
+disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase selesai.
+
+**Diperbarui:** 2026-12-02
+
+## Arsitektur aktif
+
+- Chat selalu lewat Agent Vanna (`app/services/agen/`). Mesin Tier 1/Tier 2, SQL Memory, antrean promosi KB
+  (migrasi 032), dan latih pgvector (fase 2.9) sudah dihapus.
+- Arah sistem: dataset terkurasi + metrik buatan admin (`RANCANGAN-DATASET-DAN-METRIK.md`). Katalog data
+  (fase 3, PROGRES §3ge) selesai. Pemakaian di chat (fase 4, §3gf) ada di belakang `KATALOG_RUNTIME_ENABLED=false`
+  sampai A/B golden set membuktikan tidak ada penurunan.
+
+## Rencana perbaikan review (disetujui 2026-12-02, keputusan K1-K6)
+
+| Fase | Status | PROGRES |
+|---|---|---|
+| 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.11 fanout parsial, 1.17 (butuh A/B LLM) | §3gg |
+| 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, di-commit | §3gh |
+| 3. Refactor dan cakupan tes | Belum dimulai | - |
+| 4. Bertahap | Belum dimulai | - |
+
+## Flag yang perlu diketahui
+
+- `KATALOG_RUNTIME_ENABLED` (default false), `API_DOCS_ENABLED` (default false, lokal isi true),
+  `VANNA_ANSWER_CHECKS_ENABLED` (default true), `VANNA_NATIVE_CONTEXT_ENABLED` (default false, lokal true).
+
+## Menunggu
+
+- Provider AI pulih untuk: A/B lengan B katalog runtime, celah 1.17, A/B 3.2 dan 3.14.
+- CI baru (job integrasi PostgreSQL dan siklus migrasi) belum pernah jalan di GitHub karena belum di-push.

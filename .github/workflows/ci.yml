@@ -29,6 +29,10 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      - name: Unit tests (node --test)
+        working-directory: frontend
+        run: npm test
+
       - name: Production build
         working-directory: frontend
         run: npm run build
@@ -49,7 +53,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install -r requirements-dev.txt -c constraints.txt
 
       - name: Create placeholder .env (config validation expects real values)
         run: |
@@ -58,7 +62,8 @@ jobs:
           echo "CORE_DB_NAME=ci-placeholder" >> .env
           echo "CORE_DB_USER=postgres" >> .env
           echo "CORE_DB_PASSWORD=postgres" >> .env
-          echo "JWT_SECRET_KEY=ci_placeholder_secret_key_0123456789abcdef" >> .env
+          # Secret acak per run: nilai placeholder ditolak periksa_secret_jwt saat startup.
+          python -c "import secrets; print('JWT_SECRET_KEY='+secrets.token_urlsafe(48))" >> .env
           python -c "from cryptography.fernet import Fernet; print('FERNET_KEY='+Fernet.generate_key().decode())" >> .env
 
       - name: Compile all Python files
@@ -85,3 +90,61 @@ jobs:
         # Integration tests require a core/tenant fixture, absent in this job.
         # Unit tests fail if an unmocked connection is attempted.
         run: python -m pytest tests/ -q -m "not integration"
+
+  backend-integration:
+    name: Backend integration (PostgreSQL nyata)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ai-dms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CORE_DB_HOST: localhost
+      CORE_DB_PORT: "5432"
+      CORE_DB_NAME: ai-dms
+      CORE_DB_USER: postgres
+      CORE_DB_PASSWORD: postgres
+      # Database sekali pakai: init_db tidak perlu pg_dump sebelum migrasi.
+      ALLOW_DB_MIGRATION_WITHOUT_BACKUP: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -c constraints.txt
+
+      - name: Create .env (secret acak per run)
+        run: |
+          python -c "import secrets; print('JWT_SECRET_KEY='+secrets.token_urlsafe(48))" >> .env
+          python -c "from cryptography.fernet import Fernet; print('FERNET_KEY='+Fernet.generate_key().decode())" >> .env
+
+      - name: Skema dasar + semua migrasi dari nol (dua kali, harus idempotent)
+        run: |
+          export BOOTSTRAP_ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
+          export BOOTSTRAP_USER_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
+          python init_db.py
+          python init_db.py
+
+      - name: Siklus migrasi naik -> turun -> naik (semua rollback)
+        run: python scripts/uji_siklus_migrasi.py ai-dms
+
+      - name: Integration tests
+        run: python -m pytest tests/ -q -m integration -rs

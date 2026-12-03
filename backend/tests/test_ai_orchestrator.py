@@ -52,8 +52,18 @@ def test_gateway_500_keeps_original_detail(mock_gateway):
     assert "quota" in str(exc.value.detail).lower() or "tidak tersedia" in str(exc.value.detail).lower()
 
 
-def test_gateway_unreachable_specific_message():
-    """Gateway tidak bisa dihubungi -> pesan spesifik timeout/koneksi."""
+def test_gateway_unreachable_specific_message(monkeypatch):
+    """Gateway tidak bisa dihubungi -> pesan spesifik timeout/koneksi.
+
+    Galat koneksi disimulasikan langsung: koneksi ke port tertutup di Windows menunggu ~2 detik
+    sebelum ditolak, sehingga tes lambat dan bergantung pada jaringan lokal.
+    """
+    import httpx
+
+    async def tolak(self, url, *args, **kwargs):
+        raise httpx.ConnectError("Connection refused", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", tolak)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(generate_json_filter("test", {}, _cfg("http://127.0.0.1:18999/v1")))
     assert exc.value.status_code == 503

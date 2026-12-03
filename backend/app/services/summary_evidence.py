@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 from app.services.presenter import kumpulkan_angka_diizinkan
 from app.services.result_semantics import result_column_metadata
+from app.services.batas_hasil import MAX_LIMIT
 
 OBSERVATION_MEANING = (
     'answer_completion.answer_complete=false berarti data query tersedia tetapi '
@@ -514,9 +515,9 @@ def build_summary_evidence(sql, columns, rows, row_count, *, complete=None):
     from app.services.previous_result_context import _additive_group_totals
 
     metadata = result_column_metadata(sql, columns) if sql else {}
-    complete = row_count == len(rows) and row_count < 500 and complete is not False
+    complete = row_count == len(rows) and row_count < MAX_LIMIT and complete is not False
     tab = {'sql': sql, 'columns': columns, 'rows': rows, 'row_count': row_count,
-           'sample_complete': complete, 'truncated': row_count >= 500}
+           'sample_complete': complete, 'truncated': row_count >= MAX_LIMIT}
     totals = _additive_group_totals(tab) if sql else []
     time_indexes=[i for i,c in enumerate(columns) if metadata.get(c,{}).get('period_unit') in {'year','month'}]
     monthly = _grouped_totals(columns,rows,metadata,totals,time_indexes) if complete and any(
@@ -962,7 +963,7 @@ def result_context_for_agent(sql, columns, records, row_count, *, max_chars=2400
     return json.dumps({
         'row_count': row_count, 'columns': columns, 'rows_in_context': len(selected),
         'context_complete': len(selected) == row_count,
-        'display_truncated': row_count >= 500,
+        'display_truncated': row_count >= MAX_LIMIT,
         'rows': selected, 'group_totals': evidence['group_totals'],
         'monthly_totals':evidence['monthly_totals'],
         'dimension_totals':evidence['dimension_totals'],

@@ -1,5 +1,6 @@
 """Select owned, current Agent results by declared role/reference, never SQL meaning."""
 import re
+from app.services.batas_hasil import MAX_LIMIT
 
 RESULT_SELECTION_INSTRUCTION = '''
 Setiap run_sql mengembalikan result_id milik permintaan ini. result_role=answer
@@ -197,7 +198,7 @@ def supporting_result_evidence(attempts, results):
         count=result.get('n_baris')
         if not columns or type(count) is not int or count<0:continue
         evidence.append(deepcopy({'result_id':identifier,'result_role':'supporting','sql':sql,
-            'columns':columns,'rows':rows,'row_count':count,'truncated':count>=500,
-            'sample_complete':len(rows)==count and count<500,
+            'columns':columns,'rows':rows,'row_count':count,'truncated':count>=MAX_LIMIT,
+            'sample_complete':len(rows)==count and count<MAX_LIMIT,
             'request_context':result.get('request_context') or {}}))
     return evidence

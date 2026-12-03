@@ -14,6 +14,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import re
 from decimal import Decimal
 from app.models.result_contract import MetricValue, CanonicalResultContract
+from app.services.batas_hasil import MAX_LIMIT
 
 
 def _is_col_money(col_name: str) -> bool:
@@ -245,7 +246,7 @@ class ResultNormalizer:
             full_count = item.get("total_full_count")
             full_money = item.get("total_full_money")
             is_truncated_flag = item.get("truncated", False)
-            preview_limit = item.get("preview_limit", 500)
+            preview_limit = item.get("preview_limit", MAX_LIMIT)
             branch = item.get("branch") or default_branch or "CURRENT_TENANT"
             period = item.get("period")
             explicit_vol = item.get("volume", item.get("total_transaksi"))
@@ -257,7 +258,7 @@ class ResultNormalizer:
             full_count = None
             full_money = None
             is_truncated_flag = False
-            preview_limit = 500
+            preview_limit = MAX_LIMIT
             branch = default_branch or "CURRENT_TENANT"
             period = None
             explicit_vol = None

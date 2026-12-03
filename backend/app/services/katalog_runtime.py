@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 MAKS_DATASET_PROMPT = 20
 MAKS_METRIK_PER_DATASET = 15
+# Batas total teks katalog di system prompt. Dataset yang melewati batas tidak dimuat dan disebut jumlahnya,
+# supaya katalog besar tidak menggusur skema efektif dan instruksi lain dari konteks model.
+MAKS_KARAKTER_PROMPT = 12000
 
 
 def katalog_dari_skema(skema_tabel: dict) -> dict:
@@ -129,7 +132,10 @@ def teks_prompt(katalog: dict) -> str:
         "dataset; kode dataset hanya untuk SQL.",
         "- Topik di luar katalog: tulis SQL biasa dari skema efektif seperti biasa.",
     ]
-    for d in list(katalog.values())[:MAKS_DATASET_PROMPT]:
+    panjang = sum(len(b) + 1 for b in baris)
+    daftar = list(katalog.values())[:MAKS_DATASET_PROMPT]
+    for urutan, d in enumerate(daftar):
+        blok = []
         info = [f"satu baris = {d['grain']}"]
         if d.get("sumber"):
             info.append(f"sumber fisik: {d['sumber']}")
@@ -140,13 +146,20 @@ def teks_prompt(katalog: dict) -> str:
                 f"{x['kolom']} ({x['label']})" if x.get("label") else x["kolom"] for x in d["dimensi"]))
         if d["filter_wajib"]:
             info.append("sudah difilter: " + "; ".join(_teks_filter(f) for f in d["filter_wajib"]))
-        baris.append(f"* {d['kode']}: {d['nama']}. " + ". ".join(info) + ".")
+        blok.append(f"* {d['kode']}: {d['nama']}. " + ". ".join(info) + ".")
         if d.get("deskripsi"):
-            baris.append(f"  {d['deskripsi'][:300]}")
+            blok.append(f"  {d['deskripsi'][:300]}")
         for m in d["metrik"][:MAKS_METRIK_PER_DATASET]:
             sinonim = f"; sinonim: {', '.join(m['sinonim'])}" if m.get("sinonim") else ""
-            baris.append(f"  - {m['nama']}: `{m['ekspresi']} AS {m['kode']}` "
-                         f"[{m['satuan']}, {'aditif' if m['aditif'] else 'tidak aditif'}{sinonim}]")
+            blok.append(f"  - {m['nama']}: `{m['ekspresi']} AS {m['kode']}` "
+                        f"[{m['satuan']}, {'aditif' if m['aditif'] else 'tidak aditif'}{sinonim}]")
+        tambahan = sum(len(b) + 1 for b in blok)
+        if panjang + tambahan > MAKS_KARAKTER_PROMPT:
+            baris.append(f"- {len(daftar) - urutan} dataset lain tidak dimuat karena batas panjang katalog; "
+                         "untuk topik itu tulis SQL dari skema efektif.")
+            break
+        baris.extend(blok)
+        panjang += tambahan
     return "\n".join(baris) + "\n"
 
 

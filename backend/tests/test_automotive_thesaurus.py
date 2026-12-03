@@ -1,5 +1,4 @@
 """Test suite untuk Smart Automotive Domain Thesaurus & Semantic RAG Injection."""
-from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.services.automotive_thesaurus import (
@@ -7,10 +6,6 @@ from app.services.automotive_thesaurus import (
     susun_instruksi_domain,
     ambil_semua_aturan_thesaurus,
     AUTOMOTIVE_DOMAIN_RULES,
-)
-from app.services.vanna_pgvector import (
-    cari_konteks_pgvector,
-    injeksi_thesaurus_ke_pgvector,
 )
 
 
@@ -64,39 +59,6 @@ def test_ambil_semua_aturan_thesaurus():
         assert "Domain: Automotive DMS" in entry["content"]
         assert "Rules:" in entry["content"]
         assert isinstance(entry["tables"], list)
-
-
-@pytest.mark.anyio
-async def test_cari_konteks_pgvector_menyertakan_aturan_domain():
-    """Menguji apakah pencarian pgvector menyertakan domain guidelines secara otomatis."""
-    mock_pool = MagicMock()
-    mock_pool.fetch = AsyncMock(return_value=[
-        {"content": "Table untt_penjualan (nomor varchar, hjakhir numeric)", "item_type": "ddl"}
-    ])
-    mock_pool.fetchrow = AsyncMock(return_value=None)
-
-    with patch("app.services.vanna_pgvector.hitung_embedding", AsyncMock(return_value=[0.1] * 384)):
-        context, tables = await cari_konteks_pgvector(mock_pool, "TST_01", "berapa omzet tahun 2025?")
-
-        assert "=== DOMAIN BUSINESS RULES & SCHEMA CONVENTIONS (AUTOMOTIVE DMS) ===" in context
-        assert "untt_penjualan" in tables
-
-
-@pytest.mark.anyio
-async def test_injeksi_thesaurus_ke_pgvector():
-    """Menguji fungsi vektorisasi massal aturan kamus otomotif ke database core."""
-    mock_pool = MagicMock()
-    mock_pool.execute = AsyncMock()
-    mock_pool.fetchrow = AsyncMock(return_value={"id": 999})
-    mock_pool.fetch=AsyncMock(return_value=[{'branch_code':'TST_01','schema_config_json':{}},
-                                          {'branch_code':'TST_03','schema_config_json':{}}])
-
-    with patch("app.services.vanna_pgvector.hitung_embedding", AsyncMock(return_value=[0.1] * 384)), \
-         patch('app.services.kb_scope.item_applies',return_value=True):
-        count = await injeksi_thesaurus_ke_pgvector(mock_pool)
-        assert count == 2*len(AUTOMOTIVE_DOMAIN_RULES)
-        assert mock_pool.fetchrow.call_count == count
-        assert {c.args[1] for c in mock_pool.fetchrow.call_args_list}=={'TST_01','TST_03'}
 
 
 # ---------------------------------------------------------------------------

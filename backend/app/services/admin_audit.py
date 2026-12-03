@@ -63,6 +63,27 @@ async def _catat(pool, user, branch: str, aksi: str, target: str,
         logger.error("audit %s gagal: %s", aksi, e)
 
 
+async def catat_admin(pool, user, aksi: str, target: str, status: str = "success",
+                      detail: str | None = None, *, branch: str = "GLOBAL") -> None:
+    """Audit admin best-effort: kegagalan audit dicatat ke log dan tidak menggagalkan operasi.
+
+    Satu helper untuk semua router admin (dulu lima salinan _audit identik).
+    """
+    await _catat(pool, user, branch, aksi, target, status, detail)
+
+
+async def catat_admin_wajib(conn, user, aksi: str, target: str, *, branch: str = "GLOBAL") -> None:
+    """Audit aksi istimewa di dalam transaksi pemanggil. Galat audit DINAIKKAN.
+
+    Dipakai untuk pengangkatan/pencabutan admin dan hapus permanen: bila audit tidak bisa ditulis, transaksi
+    ikut dibatalkan sehingga tidak ada aksi istimewa tanpa jejak.
+    """
+    await tulis_audit(
+        conn, user_id=(user or {}).get("user_id"), branch_code=branch,
+        prompt_text=f"[{aksi}] {target}", ai_json_filter={"category": "admin", "aksi": aksi},
+        generated_sql=None, execution_time_ms=None, status="success", error_message=None, atomic_id=True)
+
+
 def audit_admin(aksi: str, target: str = "?", branch: str | None = None):
     """Dekorator audit untuk endpoint admin. Lihat docstring modul."""
     def deco(fn):

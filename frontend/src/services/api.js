@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { DEFAULT_CHAT_BUDGET, withChatBudget } from '../utils/chatRequestBudget';
 import { buildExportPayload } from '../utils/exportPayload';
+import { buatParserSse } from '../utils/sseParser';
+import { akhiriSesiKedaluwarsa } from '../utils/sesi';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
@@ -32,12 +34,7 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     const isLoginCall = error.config?.url?.includes('/auth/login');
-    if (error.response?.status === 401 && !isLoginCall) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('user_data');
-      sessionStorage.setItem('session_expired', '1');
-      window.location.reload();
-    }
+    if (error.response?.status === 401 && !isLoginCall) akhiriSesiKedaluwarsa();
     return Promise.reject(error);
   }
 );
@@ -81,11 +78,11 @@ export const api = {
     return response.data;
   },
   updateCompany: async (code, data) => {
-    const response = await apiClient.put(`/admin/companies/${code}`, data);
+    const response = await apiClient.put(`/admin/companies/${encodeURIComponent(code)}`, data);
     return response.data;
   },
   deleteCompany: async (code) => {
-    const response = await apiClient.delete(`/admin/companies/${code}`);
+    const response = await apiClient.delete(`/admin/companies/${encodeURIComponent(code)}`);
     return response.data;
   },
 
@@ -102,11 +99,11 @@ export const api = {
     return response.data;
   },
   updateBranch: async (code, data) => {
-    const response = await apiClient.put(`/admin/branches/${code}`, data);
+    const response = await apiClient.put(`/admin/branches/${encodeURIComponent(code)}`, data);
     return response.data;
   },
   deleteBranch: async (code) => {
-    const response = await apiClient.delete(`/admin/branches/${code}`);
+    const response = await apiClient.delete(`/admin/branches/${encodeURIComponent(code)}`);
     return response.data;
   },
 
@@ -148,27 +145,27 @@ export const api = {
     return response.data;
   },
   updateTenantDb: async (branchCode, dbConnectionId) => {
-    const response = await apiClient.put(`/admin/tenants/${branchCode}`, { branch_code: branchCode, db_connection_id: dbConnectionId });
+    const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}`, { branch_code: branchCode, db_connection_id: dbConnectionId });
     return response.data;
   },
   setTenantStatus: async (branchCode, isActive) => {
-    const response = await apiClient.put(`/admin/tenants/${branchCode}/status`, { is_active: isActive });
+    const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/status`, { is_active: isActive });
     return response.data;
   },
   deleteTenant: async (branchCode) => {
-    const response = await apiClient.delete(`/admin/tenants/${branchCode}`);
+    const response = await apiClient.delete(`/admin/tenants/${encodeURIComponent(branchCode)}`);
     return response.data;
   },
   setBranchStatus: async (code, isActive) => {
-    const response = await apiClient.put(`/admin/branches/${code}/status`, { is_active: isActive });
+    const response = await apiClient.put(`/admin/branches/${encodeURIComponent(code)}/status`, { is_active: isActive });
     return response.data;
   },
   testTenantConnection: async (branch_code, data) => {
-    const response = await apiClient.post(`/admin/tenants/${branch_code}/test-connection`, data || {});
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branch_code)}/test-connection`, data || {});
     return response.data;
   },
   refreshTenantSchema: async (branch_code) => {
-    const response = await apiClient.post(`/admin/tenants/${branch_code}/refresh-schema`);
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branch_code)}/refresh-schema`);
     return response.data; 
   },
   getTenantKnowledgeBase: async (branchCode, signal) => {
@@ -340,6 +337,8 @@ export const api = {
       body: JSON.stringify(payload),
       signal: requestSignal,
     });
+    // fetch tidak melewati interceptor axios: 401 di stream harus mengakhiri sesi dengan cara yang sama.
+    if (resp.status === 401) akhiriSesiKedaluwarsa();
     if (!resp.ok || !resp.body) {
       let detail = `stream HTTP ${resp.status}`;
       try {
@@ -354,37 +353,37 @@ export const api = {
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
-    let buf = '';
+    const parser = buatParserSse();
     let final = null;
+    const prosesEvent = (data) => {
+      const ev = JSON.parse(data);
+      if (ev.jenis === 'selesai') {
+        final = ev.jawaban;
+      } else if (ev.jenis === 'galat') {
+        throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id, usage:ev.usage } } };
+      } else if (onEvent) {
+        onEvent(ev);
+      }
+    };
     try { for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const parts = buf.split('\n\n');
-      buf = parts.pop();
-      for (const p of parts) {
-        const line = p.split('\n').find((l) => l.startsWith('data: '));
-        if (!line) continue;
-        const ev = JSON.parse(line.slice(6));
-        if (ev.jenis === 'selesai') {
-          final = ev.jawaban;
-        } else if (ev.jenis === 'galat') {
-            throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id, usage:ev.usage } } };
-        } else if (onEvent) {
-          onEvent(ev);
-        }
+      if (done) {
+        parser.dorong(decoder.decode()).forEach(prosesEvent);
+        parser.akhiri().forEach(prosesEvent);
+        break;
       }
+      parser.dorong(decoder.decode(value, { stream: true })).forEach(prosesEvent);
     } } finally { await reader.cancel().catch(()=>{}); }
     if (!final) throw new Error('stream berakhir tanpa jawaban akhir');
     return final;
     },{signal});
   },
    getConversationMessages: async (conversationId, beforeId = null) => {
-      const response = await apiClient.get(`/chat/conversations/${conversationId}`, { params: beforeId ? {before_id:beforeId} : {} });
+      const response = await apiClient.get(`/chat/conversations/${encodeURIComponent(conversationId)}`, { params: beforeId ? {before_id:beforeId} : {} });
     return response.data;
   },
   deleteConversation: async (conversationId) => {
-    const response = await apiClient.delete(`/chat/conversations/${conversationId}`);
+    const response = await apiClient.delete(`/chat/conversations/${encodeURIComponent(conversationId)}`);
     return response.data;
   },
   clearAllConversations: async (branchCode) => {
@@ -512,10 +511,10 @@ export const api = {
   setModeSumber: async (id, mode) => (await apiClient.put(`/admin/kategori/sumber/${id}/mode`, { mode })).data,
   getPlatformAdmins: async (signal) => (await apiClient.get('/admin/platform-admins', { signal })).data,
   angkatPlatformAdmin: async (userId) => (await apiClient.post('/admin/platform-admins', { user_id: userId })).data,
-  cabutPlatformAdmin: async (userId) => (await apiClient.delete(`/admin/platform-admins/${userId}`)).data,
+  cabutPlatformAdmin: async (userId) => (await apiClient.delete(`/admin/platform-admins/${encodeURIComponent(userId)}`)).data,
   getCompanyAdmins: async (params, signal) => (await apiClient.get('/admin/company-admins', { params, signal })).data,
   angkatCompanyAdmin: async (userId, companyCode) => (await apiClient.post('/admin/company-admins', { user_id: userId, company_code: companyCode })).data,
-  cabutCompanyAdmin: async (userId, companyCode) => (await apiClient.delete(`/admin/company-admins/${userId}/${encodeURIComponent(companyCode)}`)).data,
+  cabutCompanyAdmin: async (userId, companyCode) => (await apiClient.delete(`/admin/company-admins/${encodeURIComponent(userId)}/${encodeURIComponent(companyCode)}`)).data,
   getPerusahaanRingkasan: async (signal) => (await apiClient.get('/admin/perusahaan/ringkasan', { signal })).data,
   getKatalogKategori: async (signal) => (await apiClient.get('/admin/perusahaan/katalog-kategori', { signal })).data,
   getPerusahaanCabang: async (company, signal) => (await apiClient.get('/admin/perusahaan/cabang', { params: { company_code: company }, signal })).data,

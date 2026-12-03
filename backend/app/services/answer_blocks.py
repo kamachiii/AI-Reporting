@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Callable
+from app.services.batas_hasil import MAX_LIMIT
 
 MAKS_BLOK_HASIL = 6
 _UKURAN_RINGKAS = 24
@@ -361,14 +362,14 @@ def susun_blok(hasil: list[dict], konversi: Callable, metadata_kolom: Callable,
         judul = (_judul_penelusuran(kolom, baris, metadata) if h.get('penelusuran') and not h.get('title')
                  else _judul_bersih(h.get('title'), nomor))
         item = {'id': f'b{nomor}', 'result_id': h.get('result_id'), 'kolom': kolom, 'baris': baris, 'title': judul,
-                'terpotong': n >= 500,
+                'terpotong': n >= MAX_LIMIT,
                 'request_context': h.get('request_context') or {}, 'column_metadata': metadata}
         item['label'] = _label_periode(item, nomor)
         item_blok.append(item)
         blok.append({
             'id': item['id'], 'type': 'result', 'result_id': h.get('result_id'), 'title': judul,
             'columns': kolom, 'rows': [[konversi(r.get(c)) for c in kolom] for r in baris],
-            'row_count': n, 'truncated': n >= 500, 'sql': h.get('sql'),
+            'row_count': n, 'truncated': n >= MAX_LIMIT, 'sql': h.get('sql'),
             'column_metadata': metadata, 'ringkasan': _narasi_hasil(judul, kolom, baris, metadata),
         })
         blok.extend(_blok_temuan(temuan, item, len(blok) + 1))

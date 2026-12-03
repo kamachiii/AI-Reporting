@@ -10182,7 +10182,7 @@ ditambah `hari` dan `lainnya`.
   data.
 - Parser init_db 036 belum diperbaiki.
 
-## 3gf. Fase 4 arah dataset/metrik: katalog runtime di belakang flag (2026-12-02, belum di-commit)
+## 3gf. Fase 4 arah dataset/metrik: katalog runtime di belakang flag (2026-12-02, commit 828dbc6)
 
 - `app/services/katalog_runtime.py` menyuntikkan metrik **disahkan** ke konteks agent hanya bila
   `KATALOG_RUNTIME_ENABLED=true` (default kode False). Baris metrik berformat `` `{ekspresi} AS {kode}` `` dengan
@@ -10196,7 +10196,7 @@ ditambah `hari` dan `lainnya`.
 - Batas: **lengan B (flag on) belum dijalankan** karena provider AI sedang diperbaiki. Flag tidak boleh dinyalakan
   sebelum A/B golden set selesai. Celah katalog dari review (1.17) belum ditutup.
 
-## 3gg. Perbaikan review fase 1: keamanan dan bug (2026-12-02, belum di-commit)
+## 3gg. Perbaikan review fase 1: keamanan dan bug (2026-12-02, commit 828dbc6)
 
 Sumber: gabungan temuan `/engineering:architecture`, `code-review`, `tech-debt`, `testing-strategy`. Pengguna
 menyetujui seluruh rencana beserta keputusan K1-K6.
@@ -10287,3 +10287,89 @@ menyetujui seluruh rencana beserta keputusan K1-K6.
   - 1.17 (celah katalog runtime; butuh A/B LLM);
   - fanout parsial 1.11;
   - Fase 2-4.
+
+## 3gh. Perbaikan review fase 2: fondasi CI, migrasi, konfigurasi, frontend, docs (2026-12-02)
+
+Lanjutan rencana yang disetujui (§3gg). Status ringkas kini ada di `docs/STATUS.md`.
+
+**Dikerjakan (akar masalah, lalu perbaikan).**
+- 2.1: CI tidak menjalankan tes integrasi maupun `npm test`. Ditambah:
+  - job `backend-integration` (service `pgvector/pgvector:pg15`, `init_db` dua kali, `pytest -m integration`);
+  - langkah `npm test`;
+  - secret JWT acak per run (placeholder lama ditolak `periksa_secret_jwt`);
+  - instal dari `requirements-dev.txt -c constraints.txt`.
+  `init_db` dari nol gagal di migrasi 036 karena parser memecah titik koma di dalam literal. Diganti `pecah_sql`,
+  yang memahami kutip, identifier, komentar, dan dollar quoting. Ditambah `test_init_db_pecah_sql` dan
+  `test_fase1_integrasi` (8 tes dalam transaksi yang di-rollback).
+- 2.2: riwayat chat dan audit tanpa indeks. Migrasi 048 menambah 5 indeks; EXPLAIN memakai indeks itu.
+- 2.3: pool core tanpa timeout, dan DSN rusak bila password memuat `@`/`%`. `opsi_koneksi_core()` kini memakai
+  argumen terpisah dengan `CORE_DB_CONNECT_TIMEOUT`/`CORE_DB_COMMAND_TIMEOUT`.
+- 2.4: angka 500 tersebar di jalur hasil. Satu sumber: `batas_hasil.MAX_LIMIT = settings.query_row_cap`.
+- 2.5: enam salinan `_audit`, dan tindakan istimewa tetap jalan walau audit gagal. Kini `catat_admin` (best-effort)
+  dan `catat_admin_wajib` (dalam transaksi, gagal berarti aksi batal) untuk delegasi dan hapus permanen tenant.
+- 2.6: `.env.example` tidak sinkron dengan `settings`. Disinkronkan dan dijaga `test_env_example_sinkron`. Flag
+  runtime dipatok di fixture autouse.
+- 2.7: `pytest` dan `psycopg2` ada di requirements produksi. Dipisah menjadi `requirements.txt`,
+  `requirements-dev.txt` (+ pytest-cov), `requirements-poc.txt`, dan `constraints.txt`.
+- 2.8: migrasi 001-004, 034, dan 035 tanpa rollback. Rollback ditulis jujur:
+  - 001: akun nonaktif kembali bisa login;
+  - 002: gagal bila ada log dengan user terhapus;
+  - 003: kredensial disalin balik dari registry;
+  - 004: bagian data tidak bisa dibalik;
+  - 034: tanpa aksi;
+  - 035: baris `tolak` dihapus.
+  Ditambah `scripts/uji_siklus_migrasi.py` (naik, turun semua, naik; hanya DB lokal yang disebut eksplisit) dan
+  `test_migrasi_punya_rollback`. CI menjalankan siklus itu.
+- 2.9 (K3): "latih AI" menyimpan vektor ke `tenant_vector_kb`, tetapi tidak ada jalur runtime yang membacanya, dan
+  `sentence_transformers` tidak ada di requirements. Dihapus:
+  - `vanna_pgvector.py`, `routers/admin/vanna_training.py`, dan `POST /chat/train`;
+  - skrip sekali jalan `partition_kb_scope.py` dan `review_kb_examples.py`;
+  - langkah vektor di `seed_kb_3s.py`;
+  - tes terkait.
+  **Snapshot rute berkurang 6 rute** (alasan K3). Prefix `/chat/train` dan `/admin/vanna/` ditambahkan ke daftar
+  rute yang tidak boleh kembali. Tabel `tenant_vector_kb` dan migrasi 013 dibiarkan (tidak menghapus data).
+- 2.10: Readme masih memuat SQL Memory, latih pgvector, password `admin123`, 10 tabel, dan struktur lama. Bagian
+  itu ditulis ulang dari kode. Indeks docs punya 4 tautan ke berkas yang tidak ada; diperbaiki dan dokumen aktif
+  yang belum terdaftar ditambahkan. Ditambah `docs/STATUS.md`; AGENTS kini menunjuk ke sana.
+- 2.11: frontend:
+  - 401 di stream `fetch` tidak mengakhiri sesi (tidak lewat interceptor axios);
+  - 401 paralel memuat ulang berkali-kali;
+  - parser SSE hanya mengenal LF dan baris `data: ` pertama;
+  - path tanpa `encodeURIComponent`;
+  - token disalin ke `user_data`;
+  - percakapan aktif bisa dihapus saat jawaban masih berjalan.
+  Ditambah `utils/sesi.js` (sekali muat ulang) dan `utils/sseParser.js` (CRLF/CR, banyak baris `data`, flush akhir).
+  Sesi lama dibersihkan dari salinan token saat aplikasi dimuat. Hapus percakapan aktif atau hapus semua ditolak
+  selama memproses.
+- 2.12: semua tab admin ikut di chunk `AdminLayout` (684 kB). Tab kini `lazy`; `AdminLayout` 16 kB, dan recharts
+  hanya dimuat bersama tab yang memakainya.
+- 2.13: `/docs`, `/redoc`, dan `/openapi.json` selalu terbuka. Kini tertutup kecuali `API_DOCS_ENABLED=true`
+  (default kode false, `.env.example` true untuk lokal). Prompt katalog diberi batas total
+  `MAKS_KARAKTER_PROMPT=12000` dengan catatan jumlah dataset yang tidak dimuat. Di bawah batas, prompt identik
+  dengan sebelumnya, dan katalog runtime masih di belakang flag mati, jadi A/B golden set belum diperlukan.
+- 2.14: tes gateway tak terjangkau benar-benar menyambung ke port tertutup (~2,6 detik di Windows), dan tes worker
+  thread bergantung pada durasi `sleep(0.1)`. Diganti galat koneksi tiruan dan `threading.Event`. 10 run berturut
+  tes waktu: 50 lulus setiap kali.
+
+**Migrasi** 048 diterapkan ke `ai-dms` dan `ci_uji`. Siklus naik-turun-naik 47 migrasi lulus dua kali di `ci_uji`.
+
+**Bukti.**
+- Backend:
+  - compileall exit 0; impor 130 modul;
+  - `pytest -m contract` 595 lulus;
+  - suite penuh 3423 lulus, 10 skip;
+  - integrasi di `ci_uji` 9 lulus, 12 skip (butuh DB tenant).
+- Frontend: `npm test` 435 lulus. Lint 0 error, 4 warning lama (`AdminLayout.jsx:85`, `RolePerusahaanTab.jsx`) di
+  baris yang tidak disentuh. Build sukses.
+- Uji nyata lokal (backend dimulai ulang):
+  - `/docs`, `/openapi.json`, `/redoc`, `/chat/train`, `/admin/vanna/items` 404; `/health` 200;
+  - login akun uji: `user_data` tanpa `access_token`;
+  - token dirusak lalu bertanya: sesi diakhiri dengan pesan "Sesi kamu sudah berakhir". 401 tertangkap di
+    `/chat/runtime-config` sebelum stream, jadi penjaga 401 di dalam stream baru terbukti lewat kode.
+
+**Batas dan tindak lanjut.**
+- CI baru belum pernah jalan di GitHub (belum di-push).
+- `backend/.env` lokal tidak diubah. Swagger lokal perlu `API_DOCS_ENABLED=true`.
+- 2.9 hanya menghapus fitur latih; penyisiran kode mati lain belum dilakukan.
+- Rollback 002/004 tidak dapat membalik data; rollback 003 menghapus kolom registry tambahan.
+- Belum dikerjakan: fase 3 dan 4, serta tertunda dari fase 1 (1.11 fanout parsial, 1.17).

@@ -29,6 +29,7 @@ from app.services.query_failure import failure,from_tenant_exception
 from app.services.sql_guard import MAX_EXPORT_LIMIT, verify_sql
 from app.services.database_source import current_source, schema_dialect
 from app.services.sql_parameters import offline_parameter_sql, _petakan_sql_eksekusi
+from app.services.batas_hasil import MAX_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ def _tolak_explain(reason: str, *, code='preflight_unavailable', identity=None, 
 @schema_dialect
 async def verify_query(sql: str, schema_config: dict, tenant_conn_factory,
                        kb_forbidden=None, budget: dict | None = None,
-                       max_rows: int = 500, *, params=None) -> dict:
+                       max_rows: int = MAX_LIMIT, *, params=None) -> dict:
     """Jalankan gerbang #1–#4 (offline) lalu #5 (EXPLAIN pre-flight).
 
     Args:

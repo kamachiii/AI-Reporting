@@ -13,6 +13,7 @@ import re
 
 import sqlglot
 from sqlglot import exp
+from app.services.batas_hasil import MAX_LIMIT
 
 
 _DIMENSION_GROUPS = {
@@ -1262,9 +1263,9 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
                 "record, bukan hanya COUNT/SUM atau satu total")
     if record_rows_requested and _requested_record_count(question) is None:
         limit = _query_literal_limit(tree)
-        if limit is not None and limit < 500:
+        if limit is not None and limit < MAX_LIMIT:
             return ("daftar/rincian tanpa jumlah baris eksplisit tidak boleh "
-                    "dipotong dengan LIMIT di bawah batas sistem 500")
+                    f"dipotong dengan LIMIT di bawah batas sistem {MAX_LIMIT}")
 
     if comparison_years and not all(
         _comparison_projection_is_separated(tree, branch, comparison_years)
@@ -2106,7 +2107,7 @@ def unrequested_result_limit_error(sql: str, question: str, rows: list) -> str |
         value = limit.expression if limit is not None else None
         if isinstance(value,exp.Literal) and str(value.this).isdigit():
             count = int(value.this)
-            if 0 < count < 500 and len(rows) == count:
+            if 0 < count < MAX_LIMIT and len(rows) == count:
                 return (f'LIMIT global {count} terisi penuh dan tidak diminta pengguna. '
                         'Rincian entitas per bulan belum terbukti lengkap. Gunakan cap tampilan standar '
                         '500 dan ungkapkan truncation, atau ranking di dalam setiap bulan, bukan '

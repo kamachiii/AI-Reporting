@@ -396,3 +396,15 @@ def test_pengguna_biasa_boleh_diangkat_admin_perusahaan(client_delegasi, monkeyp
     resp = client.post("/admin/company-admins", json={"user_id": 5, "company_code": "TST"})
     assert resp.status_code == 201
     assert any("INSERT INTO company_admin_assignments" in q for q, _ in pool.executed)
+
+
+def test_angkat_platform_admin_gagal_bila_audit_gagal(client_delegasi):
+    # Review 2.5: aksi istimewa dan auditnya satu transaksi. Audit gagal = pengangkatan tidak berlaku.
+    client, pool = client_delegasi
+    pool.on_fetchrow("FROM users", {"id": 5, "username": "budi", "role": "user", "is_active": True})
+
+    def gagal(*a):
+        raise RuntimeError("audit_logs penuh")
+    pool.on_fetchval("INSERT INTO audit_logs", gagal)
+    with pytest.raises(RuntimeError):
+        client.post("/admin/platform-admins", json={"user_id": 5})

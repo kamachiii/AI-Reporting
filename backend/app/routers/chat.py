@@ -33,7 +33,7 @@ from app.services.ai_usage import UsageSession, usage_context, attach_usage
 from app.services.ai_entitlements import AIEntitlementError, check_ai_entitlement
 from app.core.config import settings
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role, require_user_role
+from app.core.security import require_user_role
 from app.services.chat_pipeline import (
     KuotaTokenHabis, SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
     resolve_tenant)
@@ -922,14 +922,6 @@ async def chat_export_excel(payload: ChatExportExcelRequest,
             detail="Gagal mengekspor laporan Excel. Silakan coba lagi.")
 
 
-class ChatTrainRequest(BaseModel):
-    branch_code: str = Field(min_length=1, max_length=50)
-    question: str = Field(min_length=1, max_length=2000)
-    sql: str = Field(min_length=1)
-
-
-
-
 def _bingkai_sse(data: dict) -> str:
     if data.get('jenis')=='galat' and data.get('failure'):
         from app.services.query_failure import http_status
@@ -1067,54 +1059,4 @@ async def chat_query_stream(payload: ChatQueryRequest,
                 await asyncio.gather(tugas,return_exceptions=True)
 
     return StreamingResponse(aliran(), media_type="text/event-stream")
-
-@router.post("/train")
-async def chat_train(payload: ChatTrainRequest,
-                     admin: dict = Depends(require_admin_role)):
-    """Latih AI seketika (admin-only): simpan contoh kueri -> SQL ke pgvector.
-
-    CRITICAL-2 (audit 2026-09-21): endpoint ini dulu dapat dipanggil role
-    'user' dan menyimpan SQL APA PUN tanpa verifikasi, sehingga
-    `DROP TABLE glbm_cabang` / `SELECT pg_read_file('/etc/passwd')` masuk ke
-    tenant_vector_kb sebagai `sql_example` — lalu terambil sebagai konteks
-    few-shot/RAG untuk seluruh cabang (vektor serangan, lihat
-    PERANCANGAN-REVISI-v3.md §10 PoC K1b).
-
-    Dua lapis perbaikan:
-    1. Guard diubah dari `require_user_role` -> `require_admin_role`
-       (role 'user' & role bisnis kini ditolak 403).
-    2. `latih_pertanyaan_sql` WAJIB lolos verifier #1-#4 + whitelist tabel
-       tenant sebelum menyimpan apa pun (fail-closed).
-    """
-    try:
-        from app.services.vanna_pgvector import (
-            LatihSqlDitolak, ambil_skema_untuk_latih, latih_pertanyaan_sql)
-    except ImportError as e:
-        logger.error("chat_train dependency unavailable: %s", type(e).__name__)
-        raise HTTPException(status_code=503, detail="Fitur pelatihan AI sedang tidak tersedia.") from e
-
-    core_pool = await get_core_pool()
-    try:
-        sc, kb_forbidden = await ambil_skema_untuk_latih(
-            core_pool, payload.branch_code)
-        result = await latih_pertanyaan_sql(
-            core_pool,
-            branch_code=payload.branch_code,
-            question=payload.question,
-            sql=payload.sql,
-            schema_config=sc,
-            kb_forbidden=kb_forbidden,
-        )
-        return result
-    except LatihSqlDitolak as e:
-        # Penolakan keamanan -> 422 beralasan (paritas gerbang verifier lain)
-        raise HTTPException(status_code=422, detail={
-            "message": "Contoh SQL ditolak verifikasi keamanan",
-            "gate": e.gate,
-            "reason": e.reason,
-        })
-    except Exception as e:
-        # Pesan internal tidak dibocorkan ke klien.
-        logger.error("chat_train error: %s", e)
-        raise HTTPException(status_code=500, detail="Gagal melatih AI.")
 

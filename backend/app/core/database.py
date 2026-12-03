@@ -11,6 +11,19 @@ logger = logging.getLogger(__name__)
 core_pool = None
 redis_client = None
 
+def opsi_koneksi_core() -> dict:
+    """Argumen koneksi core sebagai kata kunci, bukan DSN.
+
+    DSN f-string rusak bila password memuat @, :, / atau %, dan pool tanpa timeout membuat kueri macet
+    menahan worker selamanya. Kini ada batas waktu sambung dan batas waktu per perintah.
+    """
+    return {
+        "host": settings.core_db_host, "port": settings.core_db_port, "user": settings.core_db_user,
+        "password": settings.core_db_password, "database": settings.core_db_name,
+        "timeout": settings.core_db_connect_timeout, "command_timeout": settings.core_db_command_timeout,
+    }
+
+
 async def get_core_pool():
     global core_pool
     is_stale = False
@@ -19,12 +32,12 @@ async def get_core_pool():
         if getattr(core_pool, "_closed", False) or (loop and loop.is_closed()):
             is_stale = True
     if core_pool is None or is_stale:
-        dsn = f"postgresql://{settings.core_db_user}:{settings.core_db_password}@{settings.core_db_host}:{settings.core_db_port}/{settings.core_db_name}"
         try:
-            core_pool = await asyncpg.create_pool(dsn, min_size=1, max_size=10)
+            core_pool = await asyncpg.create_pool(**opsi_koneksi_core(), min_size=1, max_size=10)
             logger.info("Core database pool created.")
         except Exception as e:
-            logger.error(f"Failed to create core database pool: {e}")
+            # Pesan driver bisa memuat parameter koneksi: catat tipenya saja.
+            logger.error("Failed to create core database pool: %s", type(e).__name__)
             raise
     return core_pool
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bot } from 'lucide-react';
 import { api } from '../services/api';
 import { notify } from '../utils/notification';
+import { profilTanpaToken, simpanSesi } from '../utils/sesi';
 
 export default function LoginModal({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -16,10 +17,9 @@ export default function LoginModal({ onLoginSuccess }) {
 
     try {
       const data = await api.login(username, password);
-      localStorage.setItem('access_token', data.access_token);
-      localStorage.setItem('user_data', JSON.stringify(data));
+      simpanSesi(localStorage, data);
       notify.success(`Selamat datang, ${data.username}!`);
-      onLoginSuccess(data);
+      onLoginSuccess(profilTanpaToken(data));
     } catch (err) {
       const msg = err.response?.data?.detail || 'Login gagal. Periksa username & password.';
       setError(msg);
