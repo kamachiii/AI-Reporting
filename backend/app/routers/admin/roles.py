@@ -130,7 +130,7 @@ async def create_role(payload: RoleCreate,
     return {"role": role, "label": payload.label.strip(),
             "description": payload.description.strip(), "active": True,
             "requires_source_mapping": True,
-            "message": "Role dibuat tanpa batasan tabel. Batasi akses lewat mode allow atau deny."}
+            "message": "Role dibuat tanpa akses data. Atur akses per sumber database atau beri kategori."}
 
 
 def _parse_catalog(snapshot) -> list[dict]:
@@ -227,7 +227,9 @@ async def get_role_source(role: str, db_connection_id: int,
     return {
         "role": role, "source": source,
         "mode": await mode_sumber(pool, db_connection_id),
-        "permission_mode": mapping["permission_mode"] if mapping else "unrestricted",
+        # K4: tanpa aturan untuk sumber ini role tidak mendapat data (bukan semua tabel).
+        "is_mapped": bool(mapping),
+        "permission_mode": mapping["permission_mode"] if mapping else None,
         "allowed_tables": list(mapping["allowed_tables"] or []) if mapping else [],
         "denied_tables": list(mapping["denied_tables"] or []) if mapping else [],
         "denied_columns": list(mapping["denied_columns"] or []) if mapping else [],
@@ -312,7 +314,8 @@ async def update_role_source(role: str, db_connection_id: int,
         "VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (role, db_connection_id) "
         "DO UPDATE SET permission_mode = EXCLUDED.permission_mode, "
         "allowed_tables = EXCLUDED.allowed_tables, denied_tables = EXCLUDED.denied_tables, "
-        "denied_columns = EXCLUDED.denied_columns, updated_at = CURRENT_TIMESTAMP",
+        "denied_columns = EXCLUDED.denied_columns, diisi_migrasi_049 = FALSE, "
+        "updated_at = CURRENT_TIMESTAMP",
         role, db_connection_id, permission_mode, allowed,
         denied_tables, denied)
     await _audit(pool, user, "role-source-update", f"{role}:{db_connection_id}", "success")

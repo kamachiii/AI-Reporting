@@ -196,6 +196,45 @@ async def test_sc_berperan_role_rusak_fail_closed():
                 {"user_id": 1, "username": "t", "role": "sales_manager"})
 
 
+_TANPA_ATURAN_SUMBER = {
+    "permission_mode": "allow", "allowed_tables": [], "denied_tables": [],
+    "denied_columns": [], "allowed_branches_mode": "own", "mapping_missing": True,
+}
+
+
+@pytest.mark.anyio
+async def test_sc_berperan_role_baru_tanpa_aturan_sumber_ditolak():
+    """Review 3.19 (K4): role kustom tanpa aturan untuk sumber mode lama tidak bisa query."""
+    from app.services.role_guard import RolePermissionUnavailable
+    from app.services.vanna_engine import _sc_berperan
+    with patch("app.services.vanna_engine.muat_kb_gabungan",
+               return_value={"tabel_dilarang": []}),          patch("app.services.vanna_engine.ambil_izin_role",
+               return_value=dict(_TANPA_ATURAN_SUMBER)):
+        with pytest.raises(RolePermissionUnavailable) as galat:
+            await _sc_berperan(
+                AsyncMock(), _tenant_dua_tabel(),
+                {"user_id": 1, "username": "t", "role": "regional_analyst"})
+    assert galat.value.reason_code == "source_mapping_missing"
+
+
+@pytest.mark.anyio
+async def test_sc_berperan_role_tanpa_aturan_sumber_tetap_dapat_akses_lewat_kategori():
+    """Sumber mode kategori: pemberian kategori tetap berlaku walau aturan role per sumber belum ada."""
+    from app.services.kategori_grant import gabung_izin_kategori
+    from app.services.vanna_engine import _sc_berperan
+
+    async def lewat_kategori(pool, *, role, db_connection_id, branch_code, izin_lama, nama_tabel_skema):
+        return gabung_izin_kategori({"allowed_tables": ["srvt_wo"], "denied_columns": []},
+                                    izin_lama, nama_tabel_skema)
+    with patch("app.services.vanna_engine.muat_kb_gabungan",
+               return_value={"tabel_dilarang": []}),          patch("app.services.vanna_engine.ambil_izin_role",
+               return_value=dict(_TANPA_ATURAN_SUMBER)),          patch("app.services.kategori_akses.izin_efektif_sumber", side_effect=lewat_kategori):
+        sc, _, dibatasi, _, _ = await _sc_berperan(
+            AsyncMock(), _tenant_dua_tabel(),
+            {"user_id": 1, "username": "t", "role": "regional_analyst"})
+    assert set(sc["tables"]) == {"srvt_wo"} and dibatasi is True
+
+
 # --- login branches-all ------------------------------------------------------
 
 

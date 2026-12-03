@@ -38,18 +38,17 @@ def client_user(monkeypatch):
     }
     monkeypatch.setattr("app.routers.chat.get_core_pool",
                         AsyncMock(return_value=object()))
+    # Review 3.16: explain memuat jawaban tersimpan milik sendiri lewat query_id.
+    monkeypatch.setattr("app.services.export_snapshot.load_owned_answer", AsyncMock(return_value=(
+        {"generated_sql": "SELECT 1", "prompt_text": "penjualan 2025"},
+        {"query_id": 11, "question": "penjualan 2025", "rows": [{"a": 1}]})))
     client = TestClient(app, raise_server_exceptions=False)
     yield client
     app.dependency_overrides.clear()
 
 
 def _panggil_explain(client):
-    return client.post("/chat/explain", json={
-        "branch_code": "TST_01",
-        "question": "penjualan 2025",
-        "sql": "SELECT 1;",
-        "rows": [{"a": 1}],
-    })
+    return client.post("/chat/explain", json={"branch_code": "TST_01", "query_id": 11})
 
 
 def test_explain_error_tidak_bocor_ke_respons_dan_masuk_log(client_user, caplog):

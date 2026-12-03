@@ -694,10 +694,39 @@ async def chat_history(branch_code: str = Query(min_length=1, max_length=50),
 
 
 class ChatExplainRequest(BaseModel):
+    """Review 3.16: penjelasan hanya untuk hasil tersimpan milik pengguna sendiri.
+
+    Pertanyaan, SQL, dan baris diambil dari jawaban tersimpan (`query_id`), bukan dari klien.
+    Field lama (`question`, `sql`, `rows`) dari klien lama diabaikan oleh model ini.
+    """
     branch_code: str = Field(min_length=1, max_length=50)
-    question: str = Field(default="Analisis data transaksi", max_length=2000)
-    sql: str = Field(default="", max_length=10000)
-    rows: list = Field(default_factory=list)
+    query_id: int = Field(gt=0)
+    conversation_id: int | None = Field(default=None, gt=0)
+    tab_id: str | None = Field(default=None, max_length=200)
+
+
+def _bahan_penjelasan(audit: dict, answer: dict, tab_id: str | None) -> tuple[str, str, list]:
+    """Pertanyaan, SQL, dan baris dari jawaban tersimpan. Tab/blok dipilih lewat id persis."""
+    from app.services.export_snapshot import MISSING_SNAPSHOT
+    question = (answer.get("question") or audit.get("prompt_text") or "").strip() or "Analisis data transaksi"
+    tabs = (answer.get("tabs") if isinstance(answer.get("tabs"), list)
+            else answer.get("blocks") if isinstance(answer.get("blocks"), list) else [])
+    sumber = answer
+    if tab_id is not None:
+        cocok = [t for t in tabs if isinstance(t, dict) and str(t.get("id")) == tab_id]
+        if len(cocok) != 1:
+            raise HTTPException(422, detail="Rujukan tab tidak sesuai dengan hasil tersimpan laporan ini.")
+        sumber = cocok[0]
+        label = sumber.get("title") or sumber.get("label")
+        if label and label.lower() not in question.lower():
+            question = f"{question} ({label})"
+    elif tabs:
+        raise HTTPException(422, detail="Pilih bagian laporan yang ingin dijelaskan.")
+    rows = sumber.get("rows")
+    if not isinstance(rows, list):
+        raise HTTPException(409, detail=MISSING_SNAPSHOT)
+    sql = (sumber.get("sql") or (audit.get("generated_sql") if sumber is answer else "") or "").strip() or "-- query"
+    return question, sql, rows
 
 
 async def _chat_explain_impl(payload: ChatExplainRequest,
@@ -712,12 +741,16 @@ async def _chat_explain_impl(payload: ChatExplainRequest,
             detail=f"Cabang '{payload.branch_code}' bukan penugasan Anda.")
 
     core_pool = await get_core_pool()
-    q = (payload.question or "").strip() or "Analisis data transaksi"
-    sql_text = (payload.sql or "").strip() or "-- query"
+    from app.services.export_snapshot import load_owned_answer
+    # Milik orang lain / cabang lain -> 404 dari load_owned_answer, tanpa memanggil model.
+    audit, answer = await load_owned_answer(
+        core_pool, payload.query_id, user["user_id"], payload.branch_code,
+        conversation_id=payload.conversation_id)
+    q, sql_text, rows = _bahan_penjelasan(dict(audit), answer, payload.tab_id)
     try:
         from app.services.vanna_engine import buat_penjelasan_naratif
         narasi = await buat_penjelasan_naratif(
-            core_pool, user, payload.branch_code, q, sql_text, payload.rows
+            core_pool, user, payload.branch_code, q, sql_text, rows
         )
         return {"narasi": narasi}
     except AIEntitlementError as e:

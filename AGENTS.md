@@ -124,9 +124,8 @@
   Kepemilikan diperiksa pada tiap akses, lease mencegah proses paralel menimpa
   konteks. Klarifikasi tetap aktif saat pemeriksa makna SQL off. Lihat PROGRES §3cm
   untuk bukti serta batas pengujian, termasuk tampilan dua tabel yang belum selesai.
-- Migrasi idempotent dengan rollback terpisah. Parser init_db saat ini masih
-  split berdasarkan titik koma: hindari titik koma pada komentar sampai parser
-  diperbaiki. Jangan menjalankan init_db pada setiap startup/cleanup.
+- Migrasi idempotent dengan rollback terpisah. init_db mencatat checksum tiap migrasi: jangan mengubah
+  migrasi yang sudah diterapkan, buat migrasi baru. Jangan menjalankan init_db pada setiap startup/cleanup.
 
 ## 5. Cara menjalankan lokal (PowerShell)
 

@@ -1,14 +1,15 @@
 {
   "modules": {
     "test_calendar_summary_evidence": 13,
+    "test_chat_explain_milik_sendiri": 4,
     "test_clickhouse_demo_narrative_comparisons": 22,
     "test_comparison_policy_examples": 5,
     "test_comparison_value_choices": 19,
     "test_contract_inventory": 2,
-    "test_cross_turn_comparison_summary": 15,
+    "test_cross_turn_comparison_summary": 17,
     "test_gerbang_bagian_terpisah": 9,
     "test_katalog_definisi": 13,
-    "test_katalog_runtime": 12,
+    "test_katalog_runtime": 13,
     "test_kategori_akses": 6,
     "test_multidomain_year_comparison": 5,
     "test_progressive_comparison": 3,

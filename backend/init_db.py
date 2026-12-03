@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -92,11 +93,25 @@ def _write_database_backup(dump_cmd: list[str], dump_path: str, env: dict[str, s
                 pass
 
 
+class MigrasiBerubah(RuntimeError):
+    """Migrasi yang sudah diterapkan isinya berubah di repo."""
+
+
+def checksum_migrasi(sql: str) -> str:
+    """SHA-256 isi migrasi dengan akhir baris dinormalkan (checkout Windows CRLF = Linux LF)."""
+    teks = sql.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(teks.encode("utf-8")).hexdigest()
+
+
 async def run_migrations(conn):
     """
     Jalankan semua file .sql di sql/migrations/ secara terurut.
     Idempotent: file dengan nama yang sama tidak dijalankan dua kali
     (dilacak lewat tabel _migrations).
+
+    Review 3.1: setiap migrasi menyimpan checksum isinya. Migrasi yang sudah diterapkan lalu
+    diubah di repo ditolak (MigrasiBerubah) sebelum migrasi apa pun dijalankan: perubahan skema
+    wajib lewat migrasi baru. Catatan lama tanpa checksum diisi dengan isi berkas saat ini.
     """
     await conn.execute("""
         CREATE TABLE IF NOT EXISTS _migrations (
@@ -104,30 +119,46 @@ async def run_migrations(conn):
             applied_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         )
     """)
-    applied = {r["filename"] for r in await conn.fetch("SELECT filename FROM _migrations")}
+    await conn.execute("ALTER TABLE _migrations ADD COLUMN IF NOT EXISTS checksum VARCHAR(64)")
+    applied = {r["filename"]: r["checksum"]
+               for r in await conn.fetch("SELECT filename, checksum FROM _migrations")}
 
     if not os.path.isdir(MIGRATIONS_DIR):
         return
 
-    for fname in sorted(os.listdir(MIGRATIONS_DIR)):
-        if not fname.endswith(".sql") or fname in applied:
-            continue
-        # File *_rollback.sql hanya dokumentasi rollback manual — TIDAK boleh
-        # ter-apply otomatis, isinya justru membatalkan migration induknya
-        # (mis. 005_knowledge_base_rollback.sql drop kolom buatan 005).
-        if fname.endswith("_rollback.sql"):
-            continue
-        path = os.path.join(MIGRATIONS_DIR, fname)
-        sql = await asyncio.to_thread(_read_sql_file, path, normalize_newlines=True)
+    # File *_rollback.sql hanya dokumentasi rollback manual — TIDAK boleh
+    # ter-apply otomatis, isinya justru membatalkan migration induknya
+    # (mis. 005_knowledge_base_rollback.sql drop kolom buatan 005).
+    berkas = [f for f in sorted(os.listdir(MIGRATIONS_DIR))
+              if f.endswith(".sql") and not f.endswith("_rollback.sql")]
+    isi = {}
+    for fname in berkas:
+        isi[fname] = await asyncio.to_thread(
+            _read_sql_file, os.path.join(MIGRATIONS_DIR, fname), normalize_newlines=True)
 
+    berubah = [f for f in berkas if applied.get(f) and applied[f] != checksum_migrasi(isi[f])]
+    if berubah:
+        raise MigrasiBerubah(
+            "Migrasi yang sudah diterapkan berubah isinya: " + ", ".join(berubah)
+            + ". Kembalikan isi berkasnya dan buat migrasi baru untuk perubahan skema.")
+    tanpa_checksum = [f for f in berkas if f in applied and applied[f] is None]
+    for fname in tanpa_checksum:
+        await conn.execute("UPDATE _migrations SET checksum = $2 WHERE filename = $1",
+                           fname, checksum_migrasi(isi[fname]))
+    if tanpa_checksum:
+        print(f"  [INFO] checksum dicatat untuk {len(tanpa_checksum)} migrasi lama.")
+
+    for fname in berkas:
+        if fname in applied:
+            continue
         print(f"  applying migration: {fname} ...")
         try:
             async with conn.transaction():
-                for stmt in pecah_sql(sql):
+                for stmt in pecah_sql(isi[fname]):
                     await conn.execute(stmt)
                 await conn.execute(
-                    "INSERT INTO _migrations (filename) VALUES ($1)", fname
-                )
+                    "INSERT INTO _migrations (filename, checksum) VALUES ($1, $2)",
+                    fname, checksum_migrasi(isi[fname]))
         except asyncpg.PostgresError as error:
             print(f"  [ERROR] migration {fname} gagal: {error}")
             raise
@@ -236,8 +267,10 @@ async def init_db():
         if os.path.exists(ddl_path):
             ddl = (await asyncio.to_thread(_read_sql_file, ddl_path)).replace("\r", "")
             statements = pecah_sql(ddl)
-            for stmt in statements:
-                await conn.execute(stmt)
+            # Review 3.1: skema dasar atomik, gagal di tengah tidak meninggalkan skema setengah jadi.
+            async with conn.transaction():
+                for stmt in statements:
+                    await conn.execute(stmt)
             print("[OK] Database schema created/ensured (tanpa menghapus data).")
         else:
             print("[ERROR] 1_SCHEMA_BASE.sql tidak ditemukan di backend/sql/")

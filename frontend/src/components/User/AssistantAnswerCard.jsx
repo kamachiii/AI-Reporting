@@ -950,19 +950,14 @@ export default function AssistantAnswerCard({
   }, [grafikConfig, userTabPreference]);
 
   const handleExplain = async () => {
-    if (loadingExplain || !branchCode) return;
+    if (loadingExplain || !branchCode || !answer.query_id) return;
     setLoadingExplain(true);
     try {
-      const baseQ = (question || answer.question || 'Analisis data transaksi').trim() || 'Analisis data transaksi';
-      const tabLabel = isMultiTab && currentTab ? (currentTab.label || currentTab.tab || '') : '';
-      const qText = tabLabel && !baseQ.toLowerCase().includes(tabLabel.toLowerCase())
-        ? `${baseQ} (${tabLabel})`
-        : baseQ;
       const res = await api.explainChat({
         branchCode,
-        question: qText,
-        sql: activeSql || '-- query',
-        rows: activeRows || [],
+        queryId: answer.query_id,
+        conversationId: answer.conversation_id,
+        tabId: isMultiTab && currentTab ? currentTab.id : null,
       });
       setPenjelasan(res.narasi);
     } catch (err) {

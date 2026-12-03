@@ -6,6 +6,7 @@ Tidak perlu membaca semua file. Mulai dari aturan proyek, status terbaru, lalu b
 
 - [`../AGENTS.md`](../AGENTS.md): urutan sumber kebenaran dan batas keselamatan.
 - [`STATUS.md`](STATUS.md): ringkasan satu halaman. Mulai dari sini.
+- [`RENCANA-PERBAIKAN-REVIEW.md`](RENCANA-PERBAIKAN-REVIEW.md): rencana perbaikan hasil review (fase 1-4, keputusan K1-K6).
 - [`PROGRES-IMPLEMENTASI.md`](PROGRES-IMPLEMENTASI.md): keputusan, hasil uji, dan pekerjaan. Baca bagian terbaru atau bagian yang relevan, bukan seluruh riwayat.
 - [`KB-GLOBAL-DAN-TENANT.md`](KB-GLOBAL-DAN-TENANT.md): pemisahan KB global dan KB tenant.
 - [`CATATAN-KENDALA-DAN-PELAJARAN.md`](CATATAN-KENDALA-DAN-PELAJARAN.md): kendala nyata, akar masalah, dan cara verifikasinya (alat, gerbang SQL, narasi, KB, model, frontend). Baca sebelum mengubah prompt, KB, gerbang, atau penyaji jawaban.

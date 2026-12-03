@@ -101,9 +101,13 @@ async def test_custom_role_wajib_mapping_database_eksplisit():
     pending = await ambil_izin_role(pool, "regional_analyst")
     assert pending["mapping_pending"] is True
     assert pending["allowed_tables"] == []
-    unrestricted = await ambil_izin_role(pool, "regional_analyst", 13)
-    assert unrestricted["permission_mode"] == "unrestricted"
-    assert unrestricted["allowed_tables"] == []
+    # K4 (2026-12-02): tanpa aturan sumber -> default tolak, bukan unrestricted.
+    tanpa_aturan = await ambil_izin_role(pool, "regional_analyst", 13)
+    assert tanpa_aturan["mapping_missing"] is True
+    assert tanpa_aturan["permission_mode"] == "allow"
+    assert tanpa_aturan["allowed_tables"] == []
+    with pytest.raises(RoleDitolak):
+        komposisikan_izin([], [], tanpa_aturan, {"sales_header": ["id"]})
     permission = await ambil_izin_role(pool, "regional_analyst", 12)
     assert permission["allowed_tables"] == ["sales_header"]
     assert permission["denied_columns"] == ["sales_header.cost"]

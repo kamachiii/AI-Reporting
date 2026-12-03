@@ -73,7 +73,7 @@ class TenantPoolManager:
     def __init__(self, *, max_pools: int = DEFAULT_MAX_POOLS,
                  pool_max_size: int = DEFAULT_POOL_MAX_SIZE,
                  idle_timeout_seconds: float = DEFAULT_IDLE_TIMEOUT_SECONDS,
-                 connector=None):
+                 connector=None, batas_tunggu_tutup_detik: float = 5.0):
         if max_pools < 1:
             raise ValueError("max_pools minimal 1")
         self._max_pools = max_pools
@@ -83,6 +83,9 @@ class TenantPoolManager:
         # OrderedDict: urutan = LRU (paling akhir = paling baru dipakai)
         self._pools: OrderedDict[int, dict] = OrderedDict()
         self._lock = asyncio.Lock()
+        self._kunci_buat: dict[Any, asyncio.Lock] = {}
+        self._penutupan_latar: set[asyncio.Future] = set()
+        self._batas_tunggu_tutup = batas_tunggu_tutup_detik
 
     # ------------------------------------------------------------------
     # API utama
@@ -114,38 +117,62 @@ class TenantPoolManager:
         if row.get("is_active", True) is False:
             raise TenantPoolError(f"db_connection {cid} tidak aktif")
 
-        async with self._lock:
-            entri = self._pools.get(cid)
-            fingerprint = source_fingerprint({**row,'db_password':self._dekripsi_password(row)})
-            if entri is not None and entri.get('fingerprint') != fingerprint:
-                await entri['pool'].close()
-                del self._pools[cid]
-                entri = None
-            if entri is not None:
-                # Cache hit: perbarui posisi LRU + waktu pakai.
-                entri["terakhir"] = time.monotonic()
-                self._pools.move_to_end(cid)
-                await self._tutup_idle_lama()
-                return entri["pool"]
+        fingerprint = source_fingerprint({**row, 'db_password': self._dekripsi_password(row)})
+        # Review 3.8: lock global hanya menjaga dict cache. Membuat pool (koneksi jaringan) dan
+        # menutup pool (menunggu koneksi dikembalikan) berjalan di luar lock global, supaya
+        # tenant yang lambat atau koneksinya bocor tidak memblokir get_pool tenant lain.
+        tutup: list = []
+        try:
+            async with self._lock:
+                pool = self._ambil_cache(cid, fingerprint, tutup)
+                if pool is not None:
+                    return pool
+                kunci = self._kunci_buat.setdefault(cid, asyncio.Lock())
+            async with kunci:  # satu pembuatan per sumber, sumber lain tetap jalan
+                async with self._lock:
+                    pool = self._ambil_cache(cid, fingerprint, tutup)
+                    if pool is not None:
+                        return pool
+                pool = await self._buat_pool(row, cid)
+                async with self._lock:
+                    lama = self._pools.pop(cid, None)
+                    if lama is not None:
+                        tutup.append((cid, lama))
+                    self._pools[cid] = {"pool": pool, "terakhir": time.monotonic(), 'fingerprint': fingerprint}
+                    logger.info("tenant_pool: pool dibuat untuk db_connection %s (total %d)",
+                                cid, len(self._pools))
+                    tutup.extend(self._ambil_lru())
+                    tutup.extend(self._ambil_idle(kecuali=cid))
+                return pool
+        finally:
+            if tutup:
+                await self._tutup(tutup)
 
-            pool = await self._buat_pool(row, cid)
-            self._pools[cid] = {"pool": pool, "terakhir": time.monotonic(), 'fingerprint':fingerprint}
-            logger.info("tenant_pool: pool dibuat untuk db_connection %s (total %d)",
-                        cid, len(self._pools))
-            await self._evict_lru()
-            await self._tutup_idle_lama()
-            return pool
+    def _ambil_cache(self, cid, fingerprint, tutup: list):
+        """Cache hit -> pool (posisi LRU diperbarui). Wajib dipanggil di bawah lock global."""
+        entri = self._pools.get(cid)
+        if entri is not None and entri.get('fingerprint') != fingerprint:
+            tutup.append((cid, self._pools.pop(cid)))
+            entri = None
+        tutup.extend(self._ambil_idle(kecuali=cid))
+        if entri is None:
+            return None
+        entri["terakhir"] = time.monotonic()
+        self._pools.move_to_end(cid)
+        return entri["pool"]
 
     async def close_all(self) -> None:
         """Tutup SEMUA pool (dipanggil saat shutdown app / rotasi kredensial)."""
         async with self._lock:
-            for cid, entri in self._pools.items():
-                try:
-                    await entri["pool"].close()
-                except Exception as e:  # jangan gagalkan sisa penutupan
-                    logger.warning("tenant_pool: gagal menutup pool %s: %s", cid, e)
+            semua = list(self._pools.items())
             self._pools.clear()
-            logger.info("tenant_pool: semua pool ditutup")
+        await asyncio.gather(*(self._tutup([item]) for item in semua))
+        if self._penutupan_latar:
+            # Shutdown/rotasi tidak boleh menggantung selamanya karena satu koneksi bocor.
+            _, sisa = await asyncio.wait(set(self._penutupan_latar), timeout=self._batas_tunggu_tutup)
+            if sisa:
+                logger.warning("tenant_pool: %d pool masih menunggu koneksi dikembalikan saat close_all", len(sisa))
+        logger.info("tenant_pool: semua pool ditutup")
 
     @property
     def jumlah_pool(self) -> int:
@@ -196,28 +223,47 @@ class TenantPoolManager:
             raise TenantPoolError(
                 "kredensial tidak dapat didekripsi (periksa FERNET_KEY)") from e
 
-    async def _evict_lru(self) -> None:
-        """Buang pool paling lama tidak dipakai sampai jumlah <= max_pools."""
+    def _ambil_lru(self) -> list:
+        """Keluarkan pool paling lama tak dipakai sampai jumlah <= max_pools (di bawah lock)."""
+        keluar = []
         while len(self._pools) > self._max_pools:
             cid_lama, entri = self._pools.popitem(last=False)
             logger.info("tenant_pool: LRU evict db_connection %s", cid_lama)
-            try:
-                await entri["pool"].close()
-            except Exception as e:
-                logger.warning("tenant_pool: gagal menutup pool %s (evict): %s",
-                               cid_lama, e)
+            keluar.append((cid_lama, entri))
+        return keluar
 
-    async def _tutup_idle_lama(self) -> None:
-        """Tutup pool yang melebihi idle timeout (lazy sweep, tanpa timer)."""
+    def _ambil_idle(self, kecuali=None) -> list:
+        """Keluarkan pool yang melebihi idle timeout (lazy sweep, di bawah lock)."""
         now = time.monotonic()
+        keluar = []
         for cid in [cid for cid, e in self._pools.items()
-                    if now - e["terakhir"] > self._idle_timeout]:
-            entri = self._pools.pop(cid)
+                    if cid != kecuali and now - e["terakhir"] > self._idle_timeout]:
             logger.info("tenant_pool: idle timeout, tutup db_connection %s", cid)
+            keluar.append((cid, self._pools.pop(cid)))
+        return keluar
+
+    async def _tutup(self, daftar: list) -> None:
+        """Tutup pool yang sudah dikeluarkan dari cache, di luar lock global.
+
+        Penutupan normal selesai cepat dan ditunggu. Bila sebuah pool masih menunggu koneksi
+        dikembalikan lebih lama dari batas, permintaan ini berhenti menunggu dan penutupan
+        diteruskan di latar (tidak diputus paksa: query yang masih jalan tetap selesai).
+        """
+        for cid, entri in daftar:
+            tugas = asyncio.ensure_future(self._tutup_satu(cid, entri["pool"]))
+            self._penutupan_latar.add(tugas)
+            tugas.add_done_callback(self._penutupan_latar.discard)
             try:
-                await entri["pool"].close()
-            except Exception as e:
-                logger.warning("tenant_pool: gagal menutup pool %s (idle): %s", cid, e)
+                await asyncio.wait_for(asyncio.shield(tugas), self._batas_tunggu_tutup)
+            except asyncio.TimeoutError:
+                logger.warning("tenant_pool: penutupan pool %s masih menunggu koneksi, diteruskan di latar", cid)
+
+    @staticmethod
+    async def _tutup_satu(cid, pool) -> None:
+        try:
+            await pool.close()
+        except Exception as e:  # jangan gagalkan sisa penutupan
+            logger.warning("tenant_pool: gagal menutup pool %s: %s", cid, type(e).__name__)
 
 
 # ----------------------------------------------------------------------

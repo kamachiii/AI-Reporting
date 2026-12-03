@@ -9,12 +9,12 @@ Keputusan terikat:
 - 'user' legacy / role tak dikenal -> None (tanpa restriksi role bisnis,
   paritas perilaku lama; KB tetap berlaku).
 - Permission mode: 'unrestricted' (semua tabel), 'allow' (hanya daftar),
-  'deny' (semua kecuali daftar). Role tanpa aturan allowlist memakai
-  'unrestricted' sesuai keputusan pemilik 2026-11-05.
+  'deny' (semua kecuali daftar). 'unrestricted' hanya bila admin memilihnya.
 - Baris izin role hilang, gagal dibaca, atau invalid ->
   RolePermissionUnavailable; pemanggil harus menghentikan permintaan dan
-  mencatat masalah untuk admin. Custom role tanpa aturan per sumber tetap
-  unrestricted, bukan error, karena belum dikonfigurasi.
+  mencatat masalah untuk admin. Custom role tanpa aturan per sumber default
+  tolak (keputusan K4 2026-12-02, menggantikan keputusan 2026-11-05) dengan
+  alasan `source_mapping_missing`, kecuali sumber ber-mode kategori.
 - Mode allow tanpa tabel, atau scope yang tidak menyisakan tabel ->
   RoleDitolak (fail-closed keras: lebih baik error nyaring daripada akses
   penuh diam-diam).
@@ -88,11 +88,17 @@ async def ambil_izin_role(core_pool, role: str, db_connection_id: int | None = N
             if source_row:
                 row = {**row, **source_row}
             elif row.get("requires_source_mapping"):
-                # Custom roles with no source rule are unrestricted. Built-in
-                # roles retain their existing default policy for that source.
-                row = {**row, "permission_mode": "unrestricted",
-                       "allowed_tables": [], "denied_tables": [],
-                       "denied_columns": []}
+                # Review 3.19 (keputusan K4): role kustom tanpa aturan untuk
+                # sumber ini default tolak. Tanda `mapping_missing` dibiarkan
+                # sampai komposisi supaya sumber ber-mode kategori tetap bisa
+                # memberi akses lewat pemberian kategori. Bentuk allow-kosong
+                # membuat komposisi apa pun gagal tertutup (RoleDitolak).
+                return {
+                    "permission_mode": "allow", "allowed_tables": [],
+                    "denied_tables": [], "denied_columns": [],
+                    "allowed_branches_mode": row["allowed_branches_mode"],
+                    "mapping_missing": True,
+                }
     except RolePermissionUnavailable:
         raise
     except Exception as error:

@@ -135,3 +135,64 @@ class TestTenantPoolManager:
         with pytest.raises(TenantPoolError) as exc:
             _run(mgr.get_pool(_row(1)))
         assert "gagal membuat pool" in str(exc.value)
+
+
+class PoolMacet(FakePoolObj):
+    """close() menunggu selamanya, seperti pool dengan koneksi yang tidak pernah dikembalikan."""
+
+    def __init__(self, label):
+        super().__init__(label)
+        self.mulai_tutup = asyncio.Event()
+
+    async def close(self):
+        self.mulai_tutup.set()
+        await asyncio.Event().wait()
+
+
+@pytest.mark.skipif(not HAS_POOL, reason="tenant_pool belum ada")
+class TestLockGlobalTidakMemblokir:
+    """Review 3.8: koneksi bocor atau sumber lambat di satu tenant tidak memblokir tenant lain."""
+
+    def test_pool_lama_yang_macet_ditutup_tidak_memblokir_tenant_lain(self):
+        async def uji():
+            macet = PoolMacet("macet")
+            biasa = []
+
+            async def connector(**kw):
+                if kw["database"] == "db-1" and not biasa:
+                    biasa.append(macet)
+                    return macet
+                pool = FakePoolObj(kw["database"])
+                biasa.append(pool)
+                return pool
+            mgr = TenantPoolManager(connector=connector, batas_tunggu_tutup_detik=0.05)
+            await mgr.get_pool(_row(1))
+            pool2 = await mgr.get_pool(_row(2))
+            # Rotasi kredensial tenant 1: pool lama harus ditutup, tetapi close()-nya macet.
+            rotasi = asyncio.create_task(mgr.get_pool(_row(1, db_username="u_baru")))
+            await asyncio.wait_for(macet.mulai_tutup.wait(), 1)
+            assert await asyncio.wait_for(mgr.get_pool(_row(2)), 0.5) is pool2
+            baru = await asyncio.wait_for(rotasi, 1)  # pemicu berhenti menunggu, penutupan lanjut di latar
+            assert baru is not macet and mgr.jumlah_pool == 2
+            await asyncio.wait_for(mgr.close_all(), 1)  # shutdown tidak menggantung
+        _run(uji())
+
+    def test_sumber_lambat_dibuat_tidak_memblokir_cache_hit_tenant_lain(self):
+        async def uji():
+            lepas = asyncio.Event()
+            dibuat = []
+
+            async def connector(**kw):
+                if kw["database"] == "db-1":
+                    await lepas.wait()
+                dibuat.append(kw["database"])
+                return FakePoolObj(kw["database"])
+            mgr = TenantPoolManager(connector=connector)
+            pool2 = await mgr.get_pool(_row(2))
+            lambat = [asyncio.create_task(mgr.get_pool(_row(1))) for _ in range(3)]
+            await asyncio.sleep(0)
+            assert await asyncio.wait_for(mgr.get_pool(_row(2)), 0.5) is pool2
+            lepas.set()
+            hasil = await asyncio.gather(*lambat)
+            assert len({id(p) for p in hasil}) == 1 and dibuat.count("db-1") == 1  # dibuat sekali
+        _run(uji())

@@ -3,7 +3,7 @@
 Ringkasan satu halaman. Rincian, bukti, dan riwayat ada di `PROGRES-IMPLEMENTASI.md` (cari nomor bagian yang
 disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase selesai.
 
-**Diperbarui:** 2026-12-02
+**Diperbarui:** 2026-12-03
 
 ## Arsitektur aktif
 
@@ -13,13 +13,13 @@ disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase
   (fase 3, PROGRES §3ge) selesai. Pemakaian di chat (fase 4, §3gf) ada di belakang `KATALOG_RUNTIME_ENABLED=false`
   sampai A/B golden set membuktikan tidak ada penurunan.
 
-## Rencana perbaikan review (disetujui 2026-12-02, keputusan K1-K6)
+## Rencana perbaikan review (disetujui 2026-12-02, keputusan K1-K6, `RENCANA-PERBAIKAN-REVIEW.md`)
 
 | Fase | Status | PROGRES |
 |---|---|---|
 | 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.11 fanout parsial, 1.17 (butuh A/B LLM) | §3gg |
-| 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, di-commit | §3gh |
-| 3. Refactor dan cakupan tes | Belum dimulai | - |
+| 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, commit `dce5672` | §3gh |
+| 3. Refactor menengah | Berjalan: 3.1, 3.8, 3.16, 3.18, 3.19 selesai (batch 1 di-commit) | §3gi |
 | 4. Bertahap | Belum dimulai | - |
 
 ## Flag yang perlu diketahui

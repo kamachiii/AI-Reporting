@@ -200,6 +200,9 @@ async def _sc_berperan(core_pool, tenant, user):
         core_pool, role=role, db_connection_id=tenant.get("db_connection_id"),
         branch_code=tenant.get("branch_code"), izin_lama=role_perms,
         nama_tabel_skema=schema_tables)
+    if (role_perms or {}).get("mapping_missing"):
+        # Sumber mode lama tanpa aturan role untuk sumber ini: default tolak (K4).
+        raise RolePermissionUnavailable(role, "source_mapping_missing")
     try:
         diizinkan, dikecualikan, _ = komposisikan_izin(
             [], [],
@@ -974,8 +977,13 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
         return response
     except Exception as exc:
         exc.conversation_id=owned
-        await store.patch_state({'last_failure':getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question),
-                                 'last_operation':{'question':question,'kind':'technical_failure'}})
+        from app.services.vanna_conversation_store import NativeContextConflict
+        try:
+            await store.patch_state({'last_failure':getattr(exc,'failure_evidence',None) or _failure_evidence(exc,question),
+                                     'last_operation':{'question':question,'kind':'technical_failure'}})
+        except NativeContextConflict:
+            # Lease sudah habis: galat asli tetap dilaporkan, konteks milik permintaan lain tidak ditimpa.
+            logger.warning('Native context failure state not saved, lease expired conversation=%s',owned)
         raise
 
 

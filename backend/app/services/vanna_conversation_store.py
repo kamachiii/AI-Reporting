@@ -47,6 +47,7 @@ class CoreConversationStore(ConversationStore):
         self.last_error=None
         self.failure_context=None
         self.lease_token=str(uuid4())
+        self.lease_held=False
 
     @storage_operation
     async def acquire_lease(self,seconds=630):
@@ -59,12 +60,14 @@ class CoreConversationStore(ConversationStore):
             self.app_id,self.user_id,self.branch,self.stream,self.lease_token,float(seconds))
         if token!=self.lease_token:
             raise NativeContextConflict('Chat ini masih memproses permintaan sebelumnya. Konteksnya tidak ditimpa.')
+        self.lease_held=True
 
     @storage_operation
     async def release_lease(self):
         await self.pool.execute('UPDATE vanna_conversation_states s SET processing_token=NULL,processing_until=NULL '
             'FROM conversations c WHERE s.conversation_id=c.id AND c.id=$1 AND c.user_id=$2 AND c.branch_code=$3 '
             'AND s.stream_key=$4 AND s.processing_token=$5',self.app_id,self.user_id,self.branch,self.stream,self.lease_token)
+        self.lease_held=False
 
     async def _authorize(self,sdk_id=None,user=None):
         if sdk_id is not None and sdk_id!=self.sdk_id:raise PermissionError('Percakapan tidak tersedia.')
@@ -87,10 +90,21 @@ class CoreConversationStore(ConversationStore):
     @storage_operation
     async def patch_state(self,patch):
         await self._authorize()
+        state=json.dumps(patch,ensure_ascii=False,default=str)
+        if self.lease_held:
+            # Review 3.18: pemegang lease hanya boleh menulis selama lease masih miliknya dan belum kedaluwarsa.
+            # Lease yang habis bisa sudah diambil permintaan lain; tulisan lama tidak boleh menimpa konteksnya.
+            ok=await self.pool.fetchval('UPDATE vanna_conversation_states s SET state=s.state || $6::jsonb,updated_at=now() '
+                'FROM conversations c WHERE s.conversation_id=c.id AND c.id=$1 AND c.user_id=$2 AND c.branch_code=$3 '
+                'AND s.stream_key=$4 AND s.processing_token=$5 AND s.processing_until>now() RETURNING 1',
+                self.app_id,self.user_id,self.branch,self.stream,self.lease_token,state)
+            if not ok:
+                raise NativeContextConflict('Waktu pemrosesan chat ini sudah habis. Konteks tidak ditimpa.')
+            return
         await self.pool.execute('INSERT INTO vanna_conversation_states(conversation_id,stream_key,state) '
             'SELECT c.id,$4,$5::jsonb FROM conversations c WHERE c.id=$1 AND c.user_id=$2 AND c.branch_code=$3 '
             'ON CONFLICT(conversation_id,stream_key) DO UPDATE SET state=vanna_conversation_states.state || EXCLUDED.state,updated_at=now()',
-            self.app_id,self.user_id,self.branch,self.stream,json.dumps(patch,ensure_ascii=False,default=str))
+            self.app_id,self.user_id,self.branch,self.stream,state)
 
     @storage_operation
     async def create_conversation(self,conversation_id,user,initial_message):

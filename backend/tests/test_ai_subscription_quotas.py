@@ -208,7 +208,7 @@ def test_blocked_rest_chat_and_sse_do_not_start_provider(monkeypatch):
         client = TestClient(app)
         chat = client.post('/chat/query', json={'branch_code': 'TST', 'question': 'total', 'mode': 'vanna'})
         stream = client.post('/chat/query-stream', json={'branch_code': 'TST', 'question': 'total', 'mode': 'vanna'})
-        explain = client.post('/chat/explain', json={'branch_code': 'TST', 'question': 'total', 'sql': 'SELECT 1', 'rows': []})
+        explain = client.post('/chat/explain', json={'branch_code': 'TST', 'query_id': 1})
         for response in (chat, stream, explain):
             assert response.status_code == 403
             assert response.json()['failure']['code'] == 'ai_subscription_expired'

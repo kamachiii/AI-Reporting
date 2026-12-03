@@ -40,3 +40,10 @@ def test_setiap_migrasi_terpecah_tanpa_literal_terbuka(berkas):
     for stmt in pecah_sql(berkas.read_text(encoding="utf-8").replace("\r\n", "\n")):
         tanpa_komentar = "\n".join(b for b in stmt.splitlines() if not b.lstrip().startswith("--"))
         assert tanpa_komentar.count("'") % 2 == 0, (berkas.name, stmt[:120])
+
+
+def test_checksum_migrasi_sama_untuk_crlf_dan_lf_tetapi_beda_untuk_isi():
+    """Review 3.1: checkout Windows (CRLF) dan CI Linux (LF) menghasilkan checksum yang sama."""
+    from init_db import checksum_migrasi
+    assert checksum_migrasi("SELECT 1;\r\nSELECT 2;\r\n") == checksum_migrasi("SELECT 1;\nSELECT 2;\n")
+    assert checksum_migrasi("SELECT 1;\n") != checksum_migrasi("SELECT 2;\n")

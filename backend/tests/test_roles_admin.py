@@ -309,3 +309,31 @@ def test_cakupan_role_tidak_dikenal_404(client_admin):
     assert client.put("/admin/roles/superhero/cakupan", json={
         "allowed_branches_mode": "own", "denied_columns": [],
     }).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_role_tanpa_aturan_sumber_tidak_dilaporkan_semua_tabel(monkeypatch):
+    """Review 3.19 (K4): sumber tanpa aturan role dilaporkan belum diatur, bukan 'unrestricted'."""
+    class SourcePool:
+        async def fetchrow(self, query, *args):
+            if "FROM db_connections" in query:
+                return {"id": 8, "name": "Dealer Demo", "db_name": "dealer_demo"}
+            return None
+
+        async def fetchval(self, query, *args):
+            if "schema_config_json" in query:
+                return {"tables": {"sales_header": {"columns": [{"name": "id"}]}}}
+            if "role_registry" in query:
+                return 1
+            if "sumber_kategori_aktif" in query:
+                return None
+            return None
+
+    pool = SourcePool()
+
+    async def _pool():
+        return pool
+    monkeypatch.setattr(roles_router, "get_core_pool", _pool)
+    result = await roles_router.get_role_source("branch_analyst", 8, {"user_id": 7})
+    assert result["is_mapped"] is False
+    assert result["permission_mode"] is None

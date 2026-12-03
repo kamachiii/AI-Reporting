@@ -254,6 +254,50 @@ async def test_lease_release_requires_its_own_token():
     assert 'processing_token=$5' in pool.execute.call_args.args[0]
 
 
+@pytest.mark.anyio
+async def test_patch_state_with_expired_or_taken_lease_is_rejected_without_write():
+    # Review 3.18: lease habis (atau sudah diambil permintaan lain) -> tulisan ditolak, tidak ada INSERT/upsert.
+    pool=SimpleNamespace(fetchval=AsyncMock(side_effect=lambda sql,*a:42 if sql.startswith('SELECT id') else None),
+                         execute=AsyncMock())
+    store=CoreConversationStore(pool,42,7,'TST_01');store.lease_held=True
+    with pytest.raises(NativeContextConflict,match='sudah habis'):await store.patch_state({'active_request':{'x':1}})
+    sql,*args=pool.fetchval.call_args.args
+    assert sql.startswith('UPDATE') and 'processing_token=$5' in sql and 'processing_until>now()' in sql
+    assert tuple(args[:5])==(42,7,'TST_01','main',store.lease_token)
+    pool.execute.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_patch_state_with_live_lease_writes_and_release_returns_to_free_write():
+    calls=[]
+    async def fetchval(sql,*a):
+        calls.append(sql)
+        if sql.startswith('SELECT id'):return 42
+        if sql.startswith('INSERT'):return a[4]
+        return 1
+    pool=SimpleNamespace(fetchval=fetchval,execute=AsyncMock())
+    store=CoreConversationStore(pool,42,7,'TST_01')
+    await store.acquire_lease(330)
+    assert store.lease_held
+    await store.patch_state({'active_request':{'x':1}})
+    assert calls[-1].startswith('UPDATE') and pool.execute.call_count==0
+    await store.release_lease()
+    assert not store.lease_held
+    await store.patch_state({'period':'2024'})
+    assert pool.execute.call_args.args[0].startswith('INSERT')
+
+
+@pytest.mark.anyio
+async def test_native_failure_keeps_original_error_when_lease_expired(monkeypatch):
+    import app.services.vanna_engine as engine
+    store=SimpleNamespace(load_state=AsyncMock(return_value={'source_identity':None}),
+                          patch_state=AsyncMock(side_effect=[None,NativeContextConflict('Waktu pemrosesan chat ini sudah habis.')]))
+    monkeypatch.setattr(engine,'_jalankan_mode_vanna_sdk',AsyncMock(side_effect=RuntimeError('provider mati')))
+    monkeypatch.setattr('app.services.database_source.source_metadata',lambda:{})
+    with pytest.raises(RuntimeError,match='provider mati'):
+        await engine._proses_native_chat(SimpleNamespace(),None,{'user_id':7},'penjualan 2024','TST_01',42,None,store,[])
+
+
 def test_answered_cohort_can_change_previous_shared_choice():
     old=request_context('10 model terlaris penjualan 2024 vs 2025 gabungan dengan OTHER')
     now=request_context('masing masing per tahun',old['resolved_question']+'; masing masing per tahun')

@@ -10373,3 +10373,44 @@ Lanjutan rencana yang disetujui (§3gg). Status ringkas kini ada di `docs/STATUS
 - 2.9 hanya menghapus fitur latih; penyisiran kode mati lain belum dilakukan.
 - Rollback 002/004 tidak dapat membalik data; rollback 003 menghapus kolom registry tambahan.
 - Belum dikerjakan: fase 3 dan 4, serta tertunda dari fase 1 (1.11 fanout parsial, 1.17).
+
+## 3gi. Perbaikan review fase 3, batch 1: 3.18, 3.19, 3.16, 3.8, 3.1 (2026-12-03)
+
+Fase 2 di-commit sebagai `dce5672`. Rencana lengkap disimpan di `RENCANA-PERBAIKAN-REVIEW.md`.
+
+- 3.18 `CoreConversationStore.patch_state`: setelah `acquire_lease`, tulisan hanya diterima bila token lease masih
+  milik permintaan ini dan `processing_until > now()` (UPDATE bersyarat). Lease habis atau sudah diambil permintaan
+  lain -> `NativeContextConflict`, konteks tidak ditimpa. Store tanpa lease (stream domain, tes) tetap memakai jalur
+  lama. Di `_proses_native_chat`, kegagalan mencatat `last_failure` karena lease habis tidak lagi menutupi galat asli.
+- 3.19 (K4): role kustom tanpa aturan untuk sumber mode lama default tolak (`source_mapping_missing`), menggantikan
+  keputusan 2026-11-05 "belum diatur = semua tabel". Sumber mode kategori tetap memberi akses lewat pemberian
+  kategori. Migrasi 049 mengisi aturan eksplisit `unrestricted` untuk setiap pasangan role kustom x sumber yang sudah
+  ada (ditandai `diisi_migrasi_049`, rollback hanya menghapus baris itu), jadi akses role lama tidak berubah. Role
+  baru dan sumber baru setelah 049 tidak diisi otomatis: admin harus memberi aturan atau kategori. `GET
+  /admin/roles/{role}/sources/{id}` melaporkan `is_mapped` dan `permission_mode: null` bila belum diatur. Tes kontrak
+  `test_custom_role_wajib_mapping_database_eksplisit` diubah sengaja mengikuti K4 (bukan dihapus).
+- 3.16 `/chat/explain`: wajib `query_id` (opsional `conversation_id`, `tab_id`). Pertanyaan, SQL, dan baris diambil
+  dari jawaban tersimpan lewat `load_owned_answer` (cek pemilik dan cabang, sama dengan ekspor Excel). `question`,
+  `sql`, `rows` dari klien diabaikan. Milik orang lain -> 404 tanpa memanggil model. Frontend mengirim `query_id`.
+  Catatan: `allow_explain` selalu false di engine saat ini, jadi tombol tidak tampil; perubahan terutama menutup API.
+- 3.8 `tenant_pool`: lock global hanya menjaga dict cache. Pembuatan pool memakai lock per sumber, penutupan pool
+  di luar lock dengan batas tunggu 5 detik (lalu diteruskan di latar tanpa memutus query). `close_all` juga dibatasi.
+  Dua tes regresi gagal pada kode lama dan lulus pada kode baru.
+- 3.1 `init_db.run_migrations`: kolom `_migrations.checksum` (SHA-256, akhir baris dinormalkan). Migrasi yang sudah
+  diterapkan lalu diubah -> `MigrasiBerubah` sebelum migrasi lain jalan. Catatan lama tanpa checksum diisi. Skema
+  dasar dijalankan dalam satu transaksi.
+
+**Migrasi lokal.** `init_db` di `ai-dms` (backup otomatis di `backend/backups/`) mencatat checksum 43 migrasi lama dan
+menerapkan 036, 037, 040, 041 yang ternyata belum pernah diterapkan di core lokal, plus 049. `ci_uji` juga diperbarui.
+
+**Bukti.**
+- Backend: compileall exit 0; suite penuh 3440 lulus, 11 skip; `pytest -m contract` 599 lulus; snapshot rute dan
+  inventaris kontrak hijau (inventaris: modul kontrak baru `test_chat_explain_milik_sendiri`, hitungan naik saja).
+- Integrasi di `ci_uji`: 12 lulus, 12 skip (`tests/test_fase3_integrasi.py`: lease nyata, role default tolak, checksum).
+- Database baru dari nol (`ci_baru`, dihapus setelahnya): `init_db` dua kali tanpa langkah manual, 48/48 migrasi
+  bercatatan checksum, siklus naik-turun-naik lulus.
+- Frontend: `npm test` 435 lulus, lint 0 error (4 warning lama), build sukses.
+- Backend lokal boot setelah migrasi: `/health` 200, `/docs` 404, `/chat/explain` tanpa token 403.
+
+**Batas.** Belum ada uji klik di UI untuk 3.16 (tombol tidak tampil) maupun pembuatan role baru lewat UI. Sisa fase 3:
+3.3-3.7, 3.9-3.13, 3.15, 3.17, 3.20. Menunggu provider: 3.2 (A/B), 3.13 (butuh 1.17), 3.14.

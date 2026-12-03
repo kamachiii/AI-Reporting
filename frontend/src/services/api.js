@@ -392,12 +392,13 @@ export const api = {
     });
     return response.data;
   },
-  explainChat: async ({ branchCode, question, sql, rows }) => {
+  // Server mengambil pertanyaan, SQL, dan baris dari jawaban tersimpan milik pengguna (query_id).
+  explainChat: async ({ branchCode, queryId, conversationId, tabId }) => {
     const response = await apiClient.post('/chat/explain', {
       branch_code: branchCode,
-      question,
-      sql,
-      rows,
+      query_id: queryId,
+      conversation_id: conversationId ?? null,
+      tab_id: tabId != null ? String(tabId) : null,
     });
     return response.data;
   },
