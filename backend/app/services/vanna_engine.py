@@ -1258,6 +1258,189 @@ def _rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec, pri
     return tab
 
 
+def _gabung_tab_fanout(fanout_tabs, rencana_fanout, question, intent_question, request_spec,
+                       jenis_fanout, mulai) -> dict | None:
+    """Tahap 4b (review 4.1): gabungan tab fanout menjadi satu respons.
+
+    None = semua tab ditolak cakupan role (fungsi utama menjawab penolakan). Tanpa tab berdata, galat yang
+    sama dengan sebelumnya dinaikkan (akses provider, provider tidak tersedia, argumen tool, skema, verifier).
+    """
+    from app.services.answer_completion import incomplete_current_data, INCOMPLETE_ANSWER_NOTICE
+    scope_only_tabs = [t for t in fanout_tabs
+                       if _penolakan_hanya_scope_role(t["_hasil_agent"])]
+    scope_omitted_tabs = [t for t in fanout_tabs
+                          if _punya_penolakan_scope_role(t["_hasil_agent"])]
+    # An executed monthly query with no matching rows is a valid empty
+    # report, not a security failure. Keep its tab and actual scope.
+    tabs_with_data = [t for t in fanout_tabs if t["_query_valid"]]
+    tab_failures = [
+        _kegagalan_tab_fanout_untuk_audit(t)
+        for t in fanout_tabs if t not in tabs_with_data or incomplete_current_data(t) or t.get('is_partial')
+    ]
+    tab_gagal = [{"id": t["id"], "title": t["title"],
+                  "error": t["error"] or "tidak ada baris"}
+                 for t in fanout_tabs
+                 if t not in tabs_with_data and t not in scope_only_tabs]
+    if not tabs_with_data:
+        if len(scope_only_tabs) == len(fanout_tabs) and fanout_tabs:
+            # Semua tab ditolak cakupan role: fungsi utama menjawab penolakan.
+            return None
+        if any(t["_hasil_agent"].get("provider_access_denied")
+               for t in fanout_tabs):
+            raise AIConfigError(
+                "Akses provider AI ditolak. Minta admin memeriksa izin akun API.")
+        if any(t["_hasil_agent"].get("provider_unavailable")
+               for t in fanout_tabs):
+            raise AIProviderUnavailableError(
+                "Layanan AI sedang mengalami gangguan sementara. "
+                "Silakan coba lagi beberapa saat.")
+        if all((t.get('failure') or {}).get('cause')=='invalid_tool_arguments' for t in fanout_tabs):
+            from app.services.query_failure import failure as make_failure
+            identity=make_failure('generation_failure','tool_arguments','tool_protocol',sql_executed=False,
+                cause='invalid_tool_arguments',parts=[{'id':t['id'],'title':t['title'],'failure':t['failure']} for t in fanout_tabs])
+            error=VannaOutputError(identity['safe_reason']);error.failure_info=identity
+            raise error
+        identitas_skema = _identitas_tabel_di_luar_skema(
+            [t["_hasil_agent"] for t in fanout_tabs])
+        if identitas_skema:
+            error = SqlGuardError(identitas_skema["safe_reason"])
+            error.failure_info = identitas_skema
+            raise error
+        raise SqlGuardError("Semua laporan fanout ditolak verifier atau tidak menghasilkan data.")
+    tab_default = tabs_with_data[0]
+    parsial = (len(tabs_with_data) != len(rencana_fanout)
+        or any(incomplete_current_data(t) for t in tabs_with_data)
+        or bool(scope_omitted_tabs)
+        or any(t["_hasil_agent"].get("status") == "PARTIAL"
+            and (not t.get("_cakupan_metrik_lengkap") or t.get('failure'))
+            for t in tabs_with_data))
+    failure_tabs = [t for t in fanout_tabs
+                    if (not t["_query_valid"] or incomplete_current_data(t)
+                        or t.get("is_partial"))
+                    and t not in scope_only_tabs]
+    from app.services.query_failure import failure as make_failure
+    partial_failure=(make_failure('partial_result','fanout','vanna',sql_executed=True,
+        **({'cause':'narrative_incomplete'} if not tab_gagal and any(incomplete_current_data(t) for t in tabs_with_data) else {}),
+        parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')}
+               for t in failure_tabs]) if parsial and failure_tabs else None)
+    fanout_ms = int((time.monotonic() - mulai) * 1000)
+    ringkasan = _bersihkan_emoji_teks(
+        susun_ringkasan_eksekutif_multi([t for t in tabs_with_data if not incomplete_current_data(t)], question)
+        if any(not incomplete_current_data(t) for t in tabs_with_data) else INCOMPLETE_ANSWER_NOTICE)
+    for pending_tab in tabs_with_data:
+        if incomplete_current_data(pending_tab):ringkasan+=' '+pending_tab['title']+': '+INCOMPLETE_ANSWER_NOTICE
+    for empty_tab in tabs_with_data:
+        if not empty_tab["rows"]:
+            ringkasan += f" {empty_tab['title']}: tidak ada data untuk cakupan ini."
+    if scope_omitted_tabs:
+        ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+    if tab_gagal:
+        detail_gagal = "; ".join(f"{t['title']}: {t['error']}" for t in tab_gagal)
+        ringkasan += f" Catatan: {len(tab_gagal)} bagian tidak tampil ({detail_gagal})."
+    verifier = {
+        "aktif": True,
+        "jumlah_dicek": sum(int(t["_hasil_agent"].get("jumlah_sql_dicek_verifier") or 0)
+                            for t in fanout_tabs),
+        "lolos": sum(int(t["_hasil_agent"].get("jumlah_lolos_verifier") or 0)
+                     for t in fanout_tabs),
+        "ditolak": sum(int(t["_hasil_agent"].get("jumlah_ditolak_verifier") or 0)
+                       for t in fanout_tabs),
+    }
+    response = {
+        'failure':partial_failure,
+        "source": "vanna", "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
+        "sql": tab_default["sql"], "params": [],
+        "columns": tab_default["columns"], "rows": tab_default["rows"],
+        "row_count": tab_default["row_count"],
+        "truncated": tab_default["truncated"],
+        "is_truncated": tab_default["truncated"],
+        "duration_ms": fanout_ms,
+        "question": question, "query_context": intent_question,"request_context":request_spec,
+        "ringkasan": ringkasan, "saran": [],
+        "metode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
+                   else "vanna_sdk_fanout_multi_domain"),
+        "allow_explain": False,
+        "is_comparison": bool(jenis_fanout == "multi_domain"
+                              and cek_apakah_perlu_komparasi(question)),
+        "comparison_meta": None,
+        "is_multi_tab": True, "tabs": [
+            {k: v for k, v in t.items()
+             if not k.startswith("_") and k != "prompt"}
+            for t in tabs_with_data
+        ], "tab_gagal": tab_gagal, "verifier": verifier,
+    }
+    if parsial:
+        response["is_partial"] = True
+        response["partial_reason"] = (
+            partial_failure['safe_reason'] if partial_failure else
+            "Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+            if scope_omitted_tabs else None)
+    return {"response": response, "tabs_with_data": tabs_with_data,
+            "scope_omitted_tabs": scope_omitted_tabs, "tab_failures": tab_failures,
+            "partial_failure": partial_failure, "parsial": parsial, "fanout_ms": fanout_ms}
+
+
+async def _simpan_jawaban_fanout(core_pool, user, question, branch_code, conversation_id, ai_config,
+                                 jenis_fanout, request_spec, fanout_tabs, verifier_trace, gabungan, sql,
+                                 durasi_ms) -> dict:
+    """Tahap 4b (review 4.1): simpan percakapan, audit fanout, dan konteks pendukung jawaban fanout."""
+    response = gabungan["response"]
+    tabs_with_data = gabungan["tabs_with_data"]
+    scope_omitted_tabs = gabungan["scope_omitted_tabs"]
+    tab_failures = gabungan["tab_failures"]
+    partial_failure = gabungan["partial_failure"]
+    parsial = gabungan["parsial"]
+    conv_id = await ambil_atau_buat_conversation(
+        core_pool, user["user_id"], branch_code, question,
+        conversation_id=conversation_id)
+    response["conversation_id"] = conv_id
+    await simpan_pesan(core_pool, conv_id, "user", question)
+    audit_id = await tulis_audit(
+        core_pool, user_id=user["user_id"], branch_code=branch_code,
+        prompt_text=question,
+        ai_json_filter={"provider": ai_config.get("provider"),
+                        "model": ai_config.get("model"),
+                        "category": "data_query",
+                        "mode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
+                                 else "vanna_sdk_fanout_multi_domain"),
+                        "tabs_sql": {t["id"]: t["sql"] for t in tabs_with_data},
+                        "request_context": request_spec,
+                        "tab_request_context": {t["id"]: t["request_context"] for t in fanout_tabs},
+                        'tab_result_selection':{t['id']:{'selected_result_id':t['_hasil_agent'].get('selected_result_id'),
+                            'results':t['_hasil_agent'].get('result_catalog',[])} for t in fanout_tabs},
+                        "answer_checks_enabled": settings.vanna_answer_checks_enabled,
+                        "tab_summary_validation": {t['id']: t['_summary_validation'] for t in fanout_tabs},
+                        "tab_retry": {t["id"]: t["_hasil_agent"].get("_retry")
+                                      for t in fanout_tabs
+                                      if t["_hasil_agent"].get("_retry")},
+                        "tab_answer_completion": {t['id']:t['answer_completion'] for t in fanout_tabs if t.get('answer_completion')},
+                        "tab_kb_source": {t["id"]: t["_hasil_agent"].get("kb_source") for t in fanout_tabs},
+                        "tab_kb_ids": {t["id"]: t["_hasil_agent"].get("kb_ids") or [] for t in fanout_tabs},
+                        "verifier_trace": verifier_trace,
+                        "tab_sql_attempts": {
+                            t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
+                            for t in fanout_tabs},
+                        "tab_stage_timing": {
+                            t["id"]: _waktu_tahap_audit_aman(t["_hasil_agent"])
+                            for t in fanout_tabs
+                        },
+                        "tab_failures": tab_failures,
+                        "role_scope_omitted_tabs": [t["id"] for t in scope_omitted_tabs],
+                        'failure':partial_failure},
+        generated_sql=sql, execution_time_ms=durasi_ms,
+        status="error" if parsial else "success",
+        error_message=("Hasil parsial: sebagian tab tidak memiliki hasil tervalidasi."
+                       if parsial else None), atomic_id=True)
+    if audit_id:
+        response["query_id"] = audit_id
+    from app.services.supporting_evidence import attach_supporting_context
+    attach_supporting_context(response,{t['id']:t['_hasil_agent'].get('supporting_results',[])
+        for t in tabs_with_data})
+    await simpan_pesan(core_pool, conv_id, "assistant",
+                       json.dumps(response, ensure_ascii=False, default=str))
+    return response
+
+
 async def _muat_konteks_runtime(core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden,
                                 dibatasi_role) -> tuple[list, dict]:
     """Tahap 3 (review 4.1): KB runtime (KB tenant + peta kategori) dan katalog data resmi bila aktif.
@@ -1510,171 +1693,22 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             fanout_attempts = {
                 t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
                 for t in fanout_tabs}
-            scope_only_tabs = [t for t in fanout_tabs
-                               if _penolakan_hanya_scope_role(t["_hasil_agent"])]
-            scope_omitted_tabs = [t for t in fanout_tabs
-                                  if _punya_penolakan_scope_role(t["_hasil_agent"])]
-            # An executed monthly query with no matching rows is a valid empty
-            # report, not a security failure. Keep its tab and actual scope.
-            tabs_with_data = [t for t in fanout_tabs if t["_query_valid"]]
-            tab_failures = [
-                _kegagalan_tab_fanout_untuk_audit(t)
-                for t in fanout_tabs if t not in tabs_with_data or incomplete_current_data(t) or t.get('is_partial')
-            ]
-            tab_gagal = [{"id": t["id"], "title": t["title"],
-                          "error": t["error"] or "tidak ada baris"}
-                         for t in fanout_tabs
-                         if t not in tabs_with_data and t not in scope_only_tabs]
-            if not tabs_with_data:
-                if len(scope_only_tabs) == len(fanout_tabs) and fanout_tabs:
-                    return await _simpan_percakapan_vanna_sdk(
-                        core_pool, user, question, branch_code, conversation_id,
-                        "refusal", mulai, origin="role_scope",
-                        ai_config=ai_config,
-                        clarification={"message": REFUSAL_REPLIES["outside_permissions"],
-                                       "refusal_reason": "outside_permissions"},
-                        request_spec=request_spec)
-                if any(t["_hasil_agent"].get("provider_access_denied")
-                       for t in fanout_tabs):
-                    raise AIConfigError(
-                        "Akses provider AI ditolak. Minta admin memeriksa izin akun API.")
-                if any(t["_hasil_agent"].get("provider_unavailable")
-                       for t in fanout_tabs):
-                    raise AIProviderUnavailableError(
-                        "Layanan AI sedang mengalami gangguan sementara. "
-                        "Silakan coba lagi beberapa saat.")
-                if all((t.get('failure') or {}).get('cause')=='invalid_tool_arguments' for t in fanout_tabs):
-                    from app.services.query_failure import failure as make_failure
-                    identity=make_failure('generation_failure','tool_arguments','tool_protocol',sql_executed=False,
-                        cause='invalid_tool_arguments',parts=[{'id':t['id'],'title':t['title'],'failure':t['failure']} for t in fanout_tabs])
-                    error=VannaOutputError(identity['safe_reason']);error.failure_info=identity
-                    raise error
-                identitas_skema = _identitas_tabel_di_luar_skema(
-                    [t["_hasil_agent"] for t in fanout_tabs])
-                if identitas_skema:
-                    error = SqlGuardError(identitas_skema["safe_reason"])
-                    error.failure_info = identitas_skema
-                    raise error
-                raise SqlGuardError("Semua laporan fanout ditolak verifier atau tidak menghasilkan data.")
-            tab_default = tabs_with_data[0]
-            parsial = (len(tabs_with_data) != len(rencana_fanout)
-                or any(incomplete_current_data(t) for t in tabs_with_data)
-                or bool(scope_omitted_tabs)
-                or any(t["_hasil_agent"].get("status") == "PARTIAL"
-                    and (not t.get("_cakupan_metrik_lengkap") or t.get('failure'))
-                    for t in tabs_with_data))
-            failure_tabs = [t for t in fanout_tabs
-                            if (not t["_query_valid"] or incomplete_current_data(t)
-                                or t.get("is_partial"))
-                            and t not in scope_only_tabs]
-            from app.services.query_failure import failure as make_failure
-            partial_failure=(make_failure('partial_result','fanout','vanna',sql_executed=True,
-                **({'cause':'narrative_incomplete'} if not tab_gagal and any(incomplete_current_data(t) for t in tabs_with_data) else {}),
-                parts=[{'id':t['id'],'title':t['title'],'failure':t.get('failure') or make_failure('generation_failure','agent','vanna')}
-                       for t in failure_tabs]) if parsial and failure_tabs else None)
-            fanout_ms = int((time.monotonic() - mulai) * 1000)
-            ringkasan = _bersihkan_emoji_teks(
-                susun_ringkasan_eksekutif_multi([t for t in tabs_with_data if not incomplete_current_data(t)], question)
-                if any(not incomplete_current_data(t) for t in tabs_with_data) else INCOMPLETE_ANSWER_NOTICE)
-            for pending_tab in tabs_with_data:
-                if incomplete_current_data(pending_tab):ringkasan+=' '+pending_tab['title']+': '+INCOMPLETE_ANSWER_NOTICE
-            for empty_tab in tabs_with_data:
-                if not empty_tab["rows"]:
-                    ringkasan += f" {empty_tab['title']}: tidak ada data untuk cakupan ini."
-            if scope_omitted_tabs:
-                ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
-            if tab_gagal:
-                detail_gagal = "; ".join(f"{t['title']}: {t['error']}" for t in tab_gagal)
-                ringkasan += f" Catatan: {len(tab_gagal)} bagian tidak tampil ({detail_gagal})."
-            verifier = {
-                "aktif": True,
-                "jumlah_dicek": sum(int(t["_hasil_agent"].get("jumlah_sql_dicek_verifier") or 0)
-                                    for t in fanout_tabs),
-                "lolos": sum(int(t["_hasil_agent"].get("jumlah_lolos_verifier") or 0)
-                             for t in fanout_tabs),
-                "ditolak": sum(int(t["_hasil_agent"].get("jumlah_ditolak_verifier") or 0)
-                               for t in fanout_tabs),
-            }
-            response = {
-                'failure':partial_failure,
-                "source": "vanna", "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
-                "sql": tab_default["sql"], "params": [],
-                "columns": tab_default["columns"], "rows": tab_default["rows"],
-                "row_count": tab_default["row_count"],
-                "truncated": tab_default["truncated"],
-                "is_truncated": tab_default["truncated"],
-                "duration_ms": fanout_ms,
-                "question": question, "query_context": intent_question,"request_context":request_spec,
-                "ringkasan": ringkasan, "saran": [],
-                "metode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
-                           else "vanna_sdk_fanout_multi_domain"),
-                "allow_explain": False,
-                "is_comparison": bool(jenis_fanout == "multi_domain"
-                                      and cek_apakah_perlu_komparasi(question)),
-                "comparison_meta": None,
-                "is_multi_tab": True, "tabs": [
-                    {k: v for k, v in t.items()
-                     if not k.startswith("_") and k != "prompt"}
-                    for t in tabs_with_data
-                ], "tab_gagal": tab_gagal, "verifier": verifier,
-            }
-            if parsial:
-                response["is_partial"] = True
-                response["partial_reason"] = (
-                    partial_failure['safe_reason'] if partial_failure else
-                    "Bagian yang memerlukan data di luar hak akses role tidak disertakan."
-                    if scope_omitted_tabs else None)
-            sql = tab_default["sql"]
-            durasi_ms = fanout_ms
-            conv_id = await ambil_atau_buat_conversation(
-                core_pool, user["user_id"], branch_code, question,
-                conversation_id=conversation_id)
-            response["conversation_id"] = conv_id
-            await simpan_pesan(core_pool, conv_id, "user", question)
-            audit_id = await tulis_audit(
-                core_pool, user_id=user["user_id"], branch_code=branch_code,
-                prompt_text=question,
-                ai_json_filter={"provider": ai_config.get("provider"),
-                                "model": ai_config.get("model"),
-                                "category": "data_query",
-                                "mode": ("vanna_sdk_fanout_3s" if jenis_fanout == "3s"
-                                         else "vanna_sdk_fanout_multi_domain"),
-                                "tabs_sql": {t["id"]: t["sql"] for t in tabs_with_data},
-                                "request_context": request_spec,
-                                "tab_request_context": {t["id"]: t["request_context"] for t in fanout_tabs},
-                                'tab_result_selection':{t['id']:{'selected_result_id':t['_hasil_agent'].get('selected_result_id'),
-                                    'results':t['_hasil_agent'].get('result_catalog',[])} for t in fanout_tabs},
-                                "answer_checks_enabled": settings.vanna_answer_checks_enabled,
-                                "tab_summary_validation": {t['id']: t['_summary_validation'] for t in fanout_tabs},
-                                "tab_retry": {t["id"]: t["_hasil_agent"].get("_retry")
-                                              for t in fanout_tabs
-                                              if t["_hasil_agent"].get("_retry")},
-                                "tab_answer_completion": {t['id']:t['answer_completion'] for t in fanout_tabs if t.get('answer_completion')},
-                                "tab_kb_source": {t["id"]: t["_hasil_agent"].get("kb_source") for t in fanout_tabs},
-                                "tab_kb_ids": {t["id"]: t["_hasil_agent"].get("kb_ids") or [] for t in fanout_tabs},
-                                "verifier_trace": verifier_trace,
-                                "tab_sql_attempts": {
-                                    t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
-                                    for t in fanout_tabs},
-                                "tab_stage_timing": {
-                                    t["id"]: _waktu_tahap_audit_aman(t["_hasil_agent"])
-                                    for t in fanout_tabs
-                                },
-                                "tab_failures": tab_failures,
-                                "role_scope_omitted_tabs": [t["id"] for t in scope_omitted_tabs],
-                                'failure':partial_failure},
-                generated_sql=sql, execution_time_ms=durasi_ms,
-                status="error" if parsial else "success",
-                error_message=("Hasil parsial: sebagian tab tidak memiliki hasil tervalidasi."
-                               if parsial else None), atomic_id=True)
-            if audit_id:
-                response["query_id"] = audit_id
-            from app.services.supporting_evidence import attach_supporting_context
-            attach_supporting_context(response,{t['id']:t['_hasil_agent'].get('supporting_results',[])
-                for t in tabs_with_data})
-            await simpan_pesan(core_pool, conv_id, "assistant",
-                               json.dumps(response, ensure_ascii=False, default=str))
-            return response
+            gabungan = _gabung_tab_fanout(fanout_tabs, rencana_fanout, question, intent_question,
+                                          request_spec, jenis_fanout, mulai)
+            if gabungan is None:
+                return await _simpan_percakapan_vanna_sdk(
+                    core_pool, user, question, branch_code, conversation_id,
+                    "refusal", mulai, origin="role_scope",
+                    ai_config=ai_config,
+                    clarification={"message": REFUSAL_REPLIES["outside_permissions"],
+                                   "refusal_reason": "outside_permissions"},
+                    request_spec=request_spec)
+            # Penangan galat memakai `sql`: diisi sebelum penyimpanan seperti sebelumnya.
+            sql = gabungan["response"]["sql"]
+            durasi_ms = gabungan["fanout_ms"]
+            return await _simpan_jawaban_fanout(
+                core_pool, user, question, branch_code, conversation_id, ai_config, jenis_fanout,
+                request_spec, fanout_tabs, verifier_trace, gabungan, sql, durasi_ms)
         else:
             izinkan_bulanan_implisit = _izinkan_bulanan_implisit(request_spec)
 

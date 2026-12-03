@@ -772,3 +772,30 @@ inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersi
 **Batas.** Rekaman pipeline 3.13 tidak memuat kasus fanout, jadi kesetaraan jalur fanout bersandar pada tes fanout
 dengan Agent tiruan, bukan rekaman model. A/B golden set dengan provider hidup belum dijalankan. Cicilan 4b
 berikutnya: penggabungan hasil tab (tab gagal, parsial, ringkasan eksekutif, respons, dan audit fanout).
+
+## 3hm. Perbaikan review fase 4, batch 31: 4.1 tahap 4b, penggabungan dan penyimpanan hasil fanout keluar dari `_jalankan_mode_vanna_sdk` (2026-12-03)
+
+**Perubahan.**
+- `_gabung_tab_fanout(fanout_tabs, rencana_fanout, question, intent_question, request_spec, jenis_fanout, mulai)`
+  (sinkron) menyusun tab cakupan role, tab berdata, kegagalan tab, status parsial, `partial_failure`, ringkasan
+  eksekutif, blok verifier, dan respons. Tanpa tab berdata, galat yang sama dinaikkan dengan urutan sama (akses
+  provider, provider tidak tersedia, argumen tool, identitas skema, verifier). Bila semua tab ditolak cakupan role,
+  fungsi ini mengembalikan None dan fungsi utama tetap menjawab penolakan `role_scope` seperti sebelumnya.
+- `_simpan_jawaban_fanout(...)` (async) menyimpan percakapan, pesan pengguna, audit fanout (isi `ai_json_filter`
+  tidak berubah), konteks pendukung, lalu pesan asisten.
+- Kesetaraan jalur galat: `merge_projected_source_choices`, `verifier_trace`, dan `fanout_attempts` tetap diisi di
+  fungsi utama sebelum penggabungan; `sql` dan `durasi_ms` diisi di fungsi utama sebelum penyimpanan, jadi penangan
+  galat mengaudit nilai yang sama.
+- Pemeriksaan otomatis memastikan semua nama global di kedua fungsi baru dan fungsi utama (setelah membuka
+  dekorator) ada di modul.
+- `_jalankan_mode_vanna_sdk` turun dari 729 ke 581 baris (969 sebelum 4.1).
+- `tests/test_vanna_tahap_engine.py` mendapat tiga kasus: semua tab ditolak scope role mengembalikan None, galat
+  tanpa data tetap sama, dan urutan pengisian `sql` sebelum penyimpanan di fungsi utama.
+
+**Bukti.** `tests/test_vanna_sdk_fanout.py` (64 kasus fanout dengan Agent tiruan) dan tes pemeriksa sumber terkait
+lulus (110). `pytest tests/` 3760 lulus (16 skip lama); `-m contract` 829 lulus; snapshot rute dan inventaris hijau;
+integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Rekaman pipeline 3.13 tidak memuat kasus fanout, jadi kesetaraan fanout bersandar pada tes dengan Agent
+tiruan. A/B golden set dengan provider hidup belum dijalankan. Tahap berikutnya 4.1: jalur Agent tunggal non-fanout
+dan `bangun_agent`.

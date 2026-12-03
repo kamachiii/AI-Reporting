@@ -63,3 +63,31 @@ def test_rakit_tab_timeout_dan_provider_memakai_pesan_masing_masing():
     assert engine._rakit_tab_fanout(_domain(), {}, "TIMEOUT_QUEUE", "q", spec, None)["error"] == "waktu query habis"
     tab = engine._rakit_tab_fanout(_domain(), {"provider_unavailable": True}, "ERROR", "q", spec, None)
     assert tab["error"].startswith("Layanan AI sementara tidak tersedia")
+
+
+def _tab_kosong(tab_id, hasil=None, **lain):
+    return {"id": tab_id, "title": tab_id.title(), "_hasil_agent": hasil or {}, "_query_valid": False,
+            "error": "", "rows": [], **lain}
+
+
+def test_gabung_semua_tab_ditolak_scope_role_mengembalikan_none(monkeypatch):
+    monkeypatch.setattr(engine, "_penolakan_hanya_scope_role", lambda hasil: True)
+    monkeypatch.setattr(engine, "_punya_penolakan_scope_role", lambda hasil: True)
+    tabs = [_tab_kosong("penjualan"), _tab_kosong("servis")]
+    assert engine._gabung_tab_fanout(tabs, tabs, "q", "q", {}, "domain", 0.0) is None
+
+
+def test_gabung_tanpa_data_menaikkan_galat_yang_sama():
+    tabs = [_tab_kosong("penjualan", {"provider_unavailable": True}), _tab_kosong("servis")]
+    with pytest.raises(engine.AIProviderUnavailableError):
+        engine._gabung_tab_fanout(tabs, tabs, "q", "q", {}, "domain", 0.0)
+    tabs = [_tab_kosong("penjualan"), _tab_kosong("servis")]
+    with pytest.raises(engine.SqlGuardError, match="Semua laporan fanout"):
+        engine._gabung_tab_fanout(tabs, tabs, "q", "q", {}, "domain", 0.0)
+
+
+def test_fungsi_utama_mengisi_sql_sebelum_menyimpan_jawaban_fanout():
+    src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    awal = src.index("gabungan = _gabung_tab_fanout(")
+    assert src.index('sql = gabungan["response"]["sql"]', awal) < src.index("await _simpan_jawaban_fanout(", awal)
+    assert src.index("verifier_trace = {", 0) < awal and src.index("fanout_attempts = {", 0) < awal
