@@ -1,5 +1,6 @@
 """Shared evidence for the Agent's result context and numeric summary check."""
 from app.services.sql_analysis import parse_analysis
+from app.services.sqlglot_kompat import fungsi_peringkat
 from app.services.database_source import current_dialect
 import json
 import re
@@ -243,12 +244,10 @@ def _rank_positions(sql, columns, rows, metadata, complete):
         ranked=next((c.this for c in ctes if c.alias_or_name.casefold()==source.this.name.casefold()),None)
         if not isinstance(ranked,exp.Select):return []
         windows=[p for p in ranked.expressions if isinstance(p,exp.Alias)
-                 and isinstance(p.this,exp.Window) and (isinstance(p.this.this,exp.RowNumber)
-                 or isinstance(p.this.this,exp.Anonymous) and p.this.this.name.upper() in {'RANK','DENSE_RANK'}
-                 and not p.this.this.expressions)]
+                 and isinstance(p.this,exp.Window) and fungsi_peringkat(p.this.this)]
         if len(windows)!=1:return []
         position=windows[0];window=position.this
-        function='row_number' if isinstance(window.this,exp.RowNumber) else window.this.name.lower()
+        function=fungsi_peringkat(window.this)
         # A computed replacement of an ordered column is a different measure.
         projected=set()
         for projection in ranked.expressions:
@@ -850,7 +849,7 @@ def remove_supported_filter_codes(narrative,sql):
                         pairs.add((left.name.casefold(),str(value.this)))
         for _,source in scope.selected_sources.values():
             if isinstance(source,Scope):visit(source)
-        for child in scope.subquery_scopes+scope.union_scopes:visit(child)
+        for child in scope.subquery_scopes+scope.set_operation_scopes:visit(child)
     try:visit(build_scope(parse_analysis(sql,read=current_dialect())))
     except Exception:return narrative,[]
     matches=[]

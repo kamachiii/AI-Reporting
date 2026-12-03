@@ -832,7 +832,7 @@ class _KonteksSkema:
         expands them using the full live table rather than schema_config_json.
         """
         for select_node in self.tree.find_all(exp.Select):
-            frm = select_node.args.get("from")
+            frm = select_node.args.get("from_")
             nodes = ([frm.this] if frm is not None and frm.this is not None else [])
             nodes.extend(join.this for join in select_node.args.get("joins") or [])
             source_nodes = [(node, self._sumber_dari_node(node)) for node in nodes]
@@ -895,7 +895,7 @@ class _KonteksSkema:
         key = id(select_node)
         if key not in self._scope_sumber:
             sumber = []
-            frm = select_node.args.get("from")
+            frm = select_node.args.get("from_")
             if frm is not None and frm.this is not None:
                 s = self._sumber_dari_node(frm.this)
                 if s:
@@ -913,7 +913,7 @@ class _KonteksSkema:
         key = id(select_node)
         if key not in self._scope_alias:
             hasil: dict[str, tuple] = {}
-            frm = select_node.args.get("from")
+            frm = select_node.args.get("from_")
             node_sumber = []
             if frm is not None and frm.this is not None:
                 node_sumber.append(frm.this)
@@ -1253,6 +1253,17 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
             continue
         if tipe in _ACTIVE_PROFILE.get('engine_functions',{}).get(current_source().db_engine,[]):
             continue
+        # sqlglot 30 memberi kelas tersendiri pada beberapa fungsi yang di sqlglot 26 masih Anonymous
+        # (RANK, DENSE_RANK, REPLACE). Kelas itu diperlakukan sebagai fungsi anonim bernama sama, jadi profil
+        # tetap menilai nama yang sama dan aturannya (mis. RANK tanpa argumen) tetap berlaku. Fungsi bernama
+        # di luar daftar anonim tetap ditolak.
+        if (isinstance(n, exp.Func) and not isinstance(n, exp.Anonymous)
+                and _nama_fungsi_bertipe(n) in _FUNGSI_ANONIM_WHITELIST):
+            nama = _nama_fungsi_bertipe(n)
+            if nama in {'rank', 'dense_rank'} and (n.expressions
+                    or not isinstance(n.parent, exp.Window) or n.parent.this is not n):
+                return f'{nama} harus tanpa argumen dan langsung memakai OVER (profil v{PROFILE_VERSION})'
+            continue
         if isinstance(n, exp.Anonymous):
             nama = n.name.lower()
             if current_source().db_engine == 'clickhouse' and nama in {
@@ -1269,6 +1280,16 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
             return f"fungsi di luar profil (v{PROFILE_VERSION}): {nama}"
         return f"konstruksi di luar profil (v{PROFILE_VERSION}): {tipe}"
     return None
+
+
+_FUNGSI_BERTIPE_SQLGLOT30 = frozenset({"Rank", "DenseRank", "Replace"})
+
+
+def _nama_fungsi_bertipe(node) -> str | None:
+    """Nama SQL fungsi bertipe yang dulu Anonymous; None untuk kelas lain (tetap dinilai lewat nama kelas)."""
+    if type(node).__name__ not in _FUNGSI_BERTIPE_SQLGLOT30:
+        return None
+    return node.sql_name().lower()
 
 
 def _sumber_maksimal_satu_baris(node, ctx) -> bool:
@@ -1302,9 +1323,9 @@ def _sisi_join(j):
     sel = j.find_ancestor(exp.Select)
     joins = sel.args.get("joins") or []
     idx = next((i for i, jj in enumerate(joins) if jj is j), None)
-    if idx is None or sel.args.get("from") is None:
+    if idx is None or sel.args.get("from_") is None:
         return None, j.this
-    kiri = sel.args["from"].this if idx == 0 else joins[idx - 1].this
+    kiri = sel.args["from_"].this if idx == 0 else joins[idx - 1].this
     return kiri, j.this
 
 

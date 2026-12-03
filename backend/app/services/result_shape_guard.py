@@ -510,7 +510,7 @@ def _projection_matches_dimension(
             # Calendar aliases can pass through several grouping CTEs. The
             # value's full lineage supplies proof, rather than its final label.
             try:
-                from sqlglot.lineage import lineage
+                from app.services.sqlglot_kompat import lineage
                 from app.services.result_semantics import _value_lineage
                 root=select.root();sources={cte.alias:cte.this for cte in root.find_all(exp.CTE)}
                 # An unrelated ORDER BY reference must not turn a proven year
@@ -532,7 +532,7 @@ def _projection_matches_dimension(
                     source_name = next(iter(physical_tables.values()))
                 scope = select
                 while scope is not None:
-                    with_clause = scope.args.get("with")
+                    with_clause = scope.args.get("with_")
                     if isinstance(with_clause, exp.With):
                         for cte in with_clause.expressions:
                             if cte.alias_or_name.lower() != source_name:
@@ -859,7 +859,7 @@ def _has_comparison_period_scope(tree: exp.Expression,
 
 def _conditional_measure_years(tree, select, projection):
     """Trace year-filtered measures through CTEs, not their display aliases."""
-    from sqlglot.lineage import lineage
+    from app.services.sqlglot_kompat import lineage
     try:
         sources={cte.alias:cte.this for cte in tree.find_all(exp.CTE)}
         nodes=list(lineage(projection.alias_or_name,select,sources=sources,dialect=current_dialect()).walk())
@@ -945,8 +945,8 @@ def _comparison_projection_is_separated(
     from sqlglot.optimizer.scope import build_scope
     root=build_scope(tree)
     for scope in root.traverse() if root else []:
-        if not scope.union_scopes:continue
-        for branch_scope in scope.union_scopes:
+        if not scope.set_operation_scopes:continue
+        for branch_scope in scope.set_operation_scopes:
             branch=branch_scope.expression
             if not isinstance(branch,exp.Select):continue
             label=next((str((p.this if isinstance(p,exp.Alias) else p).this)
@@ -1358,7 +1358,7 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
         for _node,source in scope.selected_sources.values():
             if isinstance(source,Scope):visit(source)
         for source in scope.subquery_scopes:visit(source)
-        for source in scope.union_scopes:visit(source)
+        for source in scope.set_operation_scopes:visit(source)
     visit(root)
     def physical(scope,column,visited=None):
         visited=visited or set()
@@ -1507,7 +1507,7 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
             elif isinstance(source,exp.Table) and source.name.lower() in policy:
                 facts[(id(scope),alias.lower())]=source.name.lower()
         for child in scope.subquery_scopes:visit(child)
-        for child in scope.union_scopes:visit(child)
+        for child in scope.set_operation_scopes:visit(child)
     visit(root)
     def ref(scope,node,path=None):
         path=path or set()
@@ -1611,7 +1611,7 @@ def _flag_diminta_positif(question: str, flag: str) -> bool:
 
 
 def _is_ranking_function(node):
-    return isinstance(node,exp.RowNumber) or isinstance(node,exp.Anonymous) and node.name.upper() in {'RANK','DENSE_RANK'}
+    return isinstance(node,exp.RowNumber) or isinstance(node,exp.Anonymous) and node.name.upper() in {'RANK','DENSE_RANK'}         or type(node).__name__ in {'Rank','DenseRank'}
 
 
 def _ranking_cohort_error(root, spec, count):
@@ -1619,7 +1619,7 @@ def _ranking_cohort_error(root, spec, count):
     cohort=(spec.get('ranking') or {}).get('cohort')
     if cohort not in {'shared','per_period'} or not count:return None
     if len(spec.get('periods') or [])<2 and not set(spec.get('dimensions') or []) & {'month','week','quarter','day'}:return None
-    from sqlglot.lineage import lineage
+    from app.services.sqlglot_kompat import lineage
     from sqlglot.optimizer.scope import Scope
     from app.services.result_semantics import _value_lineage
     sources={cte.alias:cte.this for cte in root.expression.find_all(exp.CTE)}
@@ -1766,7 +1766,7 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
         # ukuran yang dipakai cocok. Menolak di sini akan mengulang bug lama:
         # query benar ditolak berulang karena pemeriksaan tanpa pembanding.
         if basis and orders and expected and _user_asked_for_measure(spec):
-            from sqlglot.lineage import lineage
+            from app.services.sqlglot_kompat import lineage
             sources={cte.alias:cte.this for cte in root.expression.find_all(exp.CTE)}
             def matches(scope,expression):
                 expressions=[expression]
@@ -1859,7 +1859,7 @@ def validate_vanna_result_shape(
                 seen=seen|{id(scope)}
                 for _node,source in scope.selected_sources.values():
                     if isinstance(source,exp.Table) or isinstance(source,Scope) and has_source(source,seen):return True
-                return (any(has_source(s,seen) for s in scope.union_scopes)
+                return (any(has_source(s,seen) for s in scope.set_operation_scopes)
                         or any(has_source(s,seen) for s in scope.subquery_scopes
                                if not s.expression.find_ancestor(exp.Where)))
             if not has_source(build_scope(parsed),set()):
@@ -2144,7 +2144,7 @@ def service_package_result_error(sql: str, question: str, columns: list,
     if len(requested) < 2:
         return None
     try:
-        from sqlglot.lineage import lineage
+        from app.services.sqlglot_kompat import lineage
         tree = parse_analysis(sql, read=current_dialect())
         indexes = []
         measured = set()

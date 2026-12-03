@@ -11025,3 +11025,99 @@ pipeline utuh.
   golden set hidup tetap wajib untuk perubahan prompt/tool/KB.
 - Perubahan disengaja pada SQL atau penyaji jawaban mengharuskan rekam ulang dengan skrip, dan selisihnya dijelaskan
   di PROGRES.
+
+## 3gu. Perbaikan review fase 3, batch 13: 3.2 upgrade sqlglot 26.3.0 -> 30.36.0 (2026-12-03)
+
+Batch 12 di-commit sebagai `8bdb431`. sqlglot dipakai verifier SQL (gerbang keamanan), bukti ringkasan, metadata
+kolom, dan katalog. Upgrade ini menargetkan perilaku yang sama persis dengan sqlglot 26, bukan perilaku baru.
+
+**Temuan: perbedaan sqlglot 30 yang menggeser makna tanpa galat.** Setelah `pip install`, 480 tes gagal. Hampir
+semua jalur memakai try/except, jadi tanpa tes perubahan ini akan lolos diam-diam (metadata hilang, ringkasan
+ditolak, atau gerbang melonggar).
+1. **Kunci argumen AST berganti nama:** `from` -> `from_`, `with` -> `with_` (`sql_guard`, `katalog_definisi`,
+   `previous_result_context`, `jawaban_agen`, `result_shape_guard`).
+2. **`Scope.union_scopes` menjadi `set_operation_scopes`** (5 modul bukti).
+3. **`lineage()` mewajibkan `schema`.** Selain itu, tanpa skema ia menolak GROUP BY/ORDER BY/HAVING yang merujuk
+   alias proyeksi, dan dengan `sources=` daun lineage menjadi `Placeholder` alih-alih tabel fisik. Nama node juga
+   mempertahankan quote sumber (`models."nama"`).
+   - Semua pemanggil kini lewat `app/services/sqlglot_kompat.lineage`, yang memulihkan perilaku 26:
+     - `schema=None`;
+     - ulang dengan rujukan alias diperluas;
+     - `sources` dipasang sebagai CTE;
+     - nama node tanpa quote yang tidak perlu.
+4. **Negasi predikat (temuan keamanan makna).** `a IS NOT NULL`, `a NOT LIKE`, `a NOT ILIKE` kini di-parse sebagai
+   node positif dengan `negate=True`, bukan `Not(...)`.
+   - Terbukti: tanpa normalisasi, `d.nama_tasklist NOT ILIKE '%20K%'` diterima gerbang bentuk sebagai pembatas paket
+     20K.
+   - Perbaikan: parser sqlglot dibungkus sekali (`pasang_normalisasi_parser`, dipasang di `app/__init__.py`, paket
+     baru), supaya setiap parse menghasilkan bentuk `Not(...)` lama. Generator pun mencetak SQL final yang sama
+     (`NOT x IS NULL`).
+5. **Fungsi peringkat dan fungsi bernama.**
+   - RANK/DENSE_RANK/REPLACE kini kelas sendiri. Profil menilainya dengan nama yang sama seperti sebelumnya:
+     `_nama_fungsi_bertipe` di `sql_guard`, `fungsi_peringkat` di bukti ringkasan. Aturan `RANK()` tanpa argumen
+     tetap berlaku.
+   - sqlglot 30 juga memetakan nama yang dulu Anonymous ke kelas yang sudah diizinkan profil. Daftarnya dibangkitkan
+     dengan membandingkan `Parser.FUNCTIONS` kedua versi:
+     - Postgres: MAKE_DATE, BTRIM;
+     - MySQL: CURDATE, CURTIME, MID;
+     - T-SQL: DATEDIFF_BIG;
+     - ClickHouse: toStartOf*, trim*, `and()`/`or()`.
+   - Menerimanya berarti membuka kosakata tanpa revisi profil, dan untuk ClickHouse merender `toStartOfMonth` menjadi
+     `dateTrunc`. Dialek platform (`native_sql_dialect`: `PlatformPostgres`, `PlatformMySQL`,
+     `PlatformClickHouse`, plus `PlatformTSQL` yang sudah ada) membuang pemetaan itu. Nama tetap Anonymous dengan
+     ejaan asli dan dinilai profil seperti sebelumnya.
+
+**Diferensial verifier (bukti utama).** 2606 SQL sukses unik dari `audit_logs` (6 cabang: Postgres, SQL Server,
+ClickHouse) diverifikasi dua kali secara offline:
+- kode `8bdb431` + sqlglot 26.3.0, lewat git worktree sementara yang sudah dihapus;
+- kode kerja + sqlglot 30.36.0.
+
+Hasil:
+- **Putusan identik 2606/2606** (2514 lolos, 92 tolak, alasan tolak sama).
+- **SQL final identik 2598/2606.** 8 berbeda hanya karena Postgres `ROUND(AVG(x), n)` kini dirender
+  `ROUND(CAST(AVG(x) AS DECIMAL), n)`. Kedelapan pasangan dijalankan baca-saja di TST_01 dan **barisnya identik 8/8**
+  (12-43 baris per query).
+- Sebelum perbaikan dialek, diferensial menemukan 1 putusan berubah (`make_date` dulu ditolak, menjadi lolos). Kini
+  ditolak lagi.
+
+**Tes baru dan bukti.**
+- `tests/test_sqlglot_kompat.py` (kontrak, 30 tes): versi major dikunci; bentuk negasi dan render-nya; NOT ILIKE
+  tasklist ditolak; lineage alias/sources/quote; fungsi peringkat; setiap nama di `FUNGSI_TETAP_ANONIM` tetap
+  Anonymous; ejaan ClickHouse; kosakata profil (rank/dense_rank/replace/btrim lolos, `rank(x)`/make_date/ntile/
+  pg_sleep ditolak); ROUND CAST.
+- Rekaman pipeline 3.13 menangkap perubahan render `NOT x IS NULL` pada kasus 23 sebelum normalisasi. Setelah
+  normalisasi, 15/15 rekaman diputar identik tanpa mengubah fixture.
+- `requirements.txt`/`constraints.txt` sqlglot 30.36.0. Konstanta versi POC `02d` dan `VANNA-DEMO-GUIDE` diperbarui.
+- Backend:
+  - compileall exit 0; suite penuh 3728 lulus, 16 skip;
+  - `pytest -m contract` 814 lulus (+30);
+  - snapshot rute, inventaris (modul kontrak baru `test_sqlglot_kompat`, alasan: penjaga upgrade 3.2), dan matriks
+    otorisasi 154 lulus;
+  - integrasi `ci_uji` 23 lulus.
+- Uji hidup setelah restart backend: dua giliran 350 lalu 952, sama dengan sebelumnya.
+
+**A/B golden set (TST_01, 59 kasus, penguji tester01).**
+
+| Lengan | Run | Lulus | Pelanggaran verifier |
+|---|---|---|---|
+| A: sqlglot 26, kode 2026-12-02 | #140, #142, #143 | 51, 53, 50 | 3, 3, 3 |
+| B: sqlglot 30, kode batch 13 | #369, #370 | 52, 53 | 3, 4 |
+
+- Lengan B berada dalam rentang A. Tidak ada kategori di bawah minimum A.
+- Tidak ada kasus yang selalu lulus di A tetapi gagal di B. Kasus gagal B (1, 26, 27, 28, 38, 53, 54, 81, 82, 84)
+  adalah subset kasus gagal A.
+- Pelanggaran tambahan #370 adalah kasus 27 (ranking).
+  - Percobaan pertama model tanpa `LIMIT 1` ditolak gerbang `intent:ranking_limit_not_applied`. Ulangan dengan
+    `LIMIT 1` lolos dan dijawab.
+  - Penolakan yang sama tercatat 15 kali di audit 2026-11-27 s.d. 2026-12-02 (sqlglot 26), jadi ini variasi model,
+    bukan perubahan gerbang.
+  - Kasus 27 juga gagal di semua run A.
+- Putaran ketiga lengan B berhenti karena kredit provider habis (HTTP 402/429 "Insufficient credits") sejak kasus
+  pertamanya. Tidak tersimpan sebagai run dan tidak dihitung.
+
+**Batas.**
+- Lengan B hanya 2 run, bukan 3, karena kredit provider habis.
+- Diferensial audit hanya mencakup bentuk SQL yang pernah dihasilkan. Cabang MySQL/MariaDB tidak punya skema tenant
+  lokal sehingga tidak tercakup; dialeknya dijaga tes unit di `test_sqlglot_kompat.py`.
+- Normalisasi parser bersifat global di proses (`Parser.parse` sqlglot dibungkus). Pustaka lain yang memakai sqlglot
+  di proses yang sama ikut menerima bentuk `Not(...)`; saat ini tidak ada pemakai lain.

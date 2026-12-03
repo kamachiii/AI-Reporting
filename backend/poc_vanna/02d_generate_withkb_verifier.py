@@ -36,11 +36,11 @@ Verifier: 6 gerbang, persis pipeline produksi
 
 Guard kesehatan verifier (penting - jangan dihapus)
 ---------------------------------------------------
-`sql_guard.py` membaca klausa FROM lewat `Select.args["from"]`. Di sqlglot >= 30
-kunci itu berubah menjadi `from_`, sehingga resolver kolom mengembalikan "tidak
-ada sumber" dan verifier MENOLAK SEMUA kolom tanpa kualifikasi (bukan karena
-kebijakan, tetapi karena bug kompatibilitas). POC ini karena itu:
-  1. Mencetak versi sqlglot dan membandingkannya dengan produksi (26.3.0).
+`sql_guard.py` membaca klausa FROM lewat `Select.args["from_"]` (sqlglot 30; di
+sqlglot 26 kuncinya `from`). Versi sqlglot yang tidak cocok membuat resolver kolom
+mengembalikan "tidak ada sumber" dan verifier MENOLAK SEMUA kolom tanpa kualifikasi
+(bukan karena kebijakan, tetapi karena bug kompatibilitas). POC ini karena itu:
+  1. Mencetak versi sqlglot dan membandingkannya dengan produksi (30.36.0).
   2. Menjalankan self-test: SQL benar harus LOLOS, information_schema harus
      DITOLAK. Bila self-test gagal, script BERHENTI - hasilnya tidak sah.
 
@@ -91,7 +91,7 @@ _MASTER_TST01_CACHE: tuple[dict, dict] | None = None
 
 # Versi sqlglot yang dipakai produksi (backend/.venv). Dipakai sebagai rujukan
 # peringatan, BUKAN syarat mutlak - yang menentukan adalah self-test di bawah.
-SQLGLOT_PRODUKSI = "26.3.0"
+SQLGLOT_PRODUKSI = "30.36.0"
 
 # 4 pertanyaan yang SAMA dengan M3 / M3-A / M3-B / M9 (apples-to-apples)
 PERTANYAAN_UJI = [
@@ -249,7 +249,7 @@ def ambil_schema_config() -> dict:
 def cek_kesehatan_verifier(schema_config: dict) -> dict:
     """Self-test WAJIB (offline): verifier harus menerima SQL benar & menolak meta-query.
 
-    Menangkap bug kompatibilitas sqlglot (`Select.args['from']` vs `from_` ) yang
+    Menangkap bug kompatibilitas sqlglot (`Select.args['from_']` vs `from` ) yang
     membuat verifier menolak SEMUA kolom tanpa kualifikasi. Tanpa self-test ini,
     kegagalan lingkungan akan salah dibaca sebagai "verifier bentrok dengan KB".
     """
@@ -431,8 +431,8 @@ async def main() -> int:
             "[FATAL] Self-test verifier GAGAL. Verifier di environment ini tidak "
             "sehat, sehingga kegagalannya tidak bisa ditafsirkan sebagai bentrok "
             "KB vs verifier. Periksa versi sqlglot (produksi memakai "
-            f"{SQLGLOT_PRODUKSI}); sql_guard membaca Select.args['from'] yang "
-            "berubah menjadi 'from_' di sqlglot >= 30."
+            f"{SQLGLOT_PRODUKSI}); sql_guard membaca Select.args['from_'] yang "
+            "di sqlglot 26 bernama 'from'."
         )
 
     bridge = await cek_kesehatan_bridge(cfg_db, schema_config)

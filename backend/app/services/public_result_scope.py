@@ -138,7 +138,7 @@ def _source_domain(sql):
             if isinstance(source,Scope):visit(source)
             elif isinstance(source,exp.Table) and source.name.casefold() in mapping:
                 found.add(mapping[source.name.casefold()])
-        for child in scope.union_scopes:visit(child)
+        for child in scope.set_operation_scopes:visit(child)
     try:visit(build_scope(parse_analysis(sql,read=current_dialect())))
     except Exception:return None
     return next(iter(found)) if len(found)==1 else None

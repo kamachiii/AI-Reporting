@@ -92,7 +92,7 @@ yang dipakai adalah `02d` — logika KB-nya identik dengan `02c`.
 
 ```
 vanna[openai]==2.0.2
-sqlglot==26.3.0
+sqlglot==30.36.0
 psycopg2-binary==2.9.13
 ```
 
@@ -561,7 +561,7 @@ perlu dicatat sebelum dipakai sebagai hasil final terhadap commit `master` terte
 | `[FATAL] POC_LLM_API_KEY belum ada` | Dijalankan tanpa launcher. Pakai `_jalankan_demo.ps1` (dekripsi dari `ai_configs`). |
 | `[FATAL] POC_VERIFIER=0 ditolak` | Demo wajib verifier aktif. Hapus `POC_VERIFIER=0`. |
 | `[FATAL] target wajib 'poc_vanna_tenant'` / host atau port ditolak | `.env.poc` harus menunjuk clone lokal `poc_vanna_tenant` di loopback port 5432. |
-| `[FATAL] Self-test verifier GAGAL` | Cek `sqlglot==26.3.0` di `backend/.venv` (`pip install "sqlglot==26.3.0"`). Lihat §14.3 POC-VANNA-HASIL. |
+| `[FATAL] Self-test verifier GAGAL` | Cek `sqlglot==30.36.0` di `backend/.venv` (`pip install "sqlglot==30.36.0"`). Lihat §14.3 POC-VANNA-HASIL. |
 | `[FATAL] Jembatan verifier gerbang #5 gagal` | `asyncpg` tidak ada / target yang dipilih tidak bisa dihubungi / `schema_config_json` TST_01 kosong (butuh core DB 5433). |
 | `[FATAL] KB ... 0 item` | `POC_PAKAI_KB=1` tapi retrieval kosong — `kb_context.py` bermasalah. |
 | `401` padahal sandi benar | `-User`/`-Password` launcher beda dengan yang dipakai client. |

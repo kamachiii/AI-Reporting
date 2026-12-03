@@ -34,7 +34,7 @@ def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False)
                 target=target.expressions[0] if len(target.expressions)==1 else None
             if isinstance(target,(exp.Star,exp.Literal)):return True
             if isinstance(target,exp.Column) and target.name.casefold()=='nomor':
-                base=current_scope.expression.args.get('from')
+                base=current_scope.expression.args.get('from_')
                 table=base.this if base else None
                 return bool(isinstance(table,exp.Table) and table.name.casefold() in
                     {'srvt_wo','srvt_faktur','untt_penjualan','untt_pembelian'} and
@@ -357,7 +357,7 @@ def _explanation_numeric_evidence(tab):
     try:
         import sqlglot
         from sqlglot import exp
-        from sqlglot.lineage import lineage
+        from app.services.sqlglot_kompat import lineage
         from decimal import Decimal
         tree=parse_analysis(tab.get('sql') or '',read=current_dialect())
         cte_sources={cte.alias:cte.this for cte in tree.find_all(exp.CTE)}
@@ -775,7 +775,7 @@ def diagnostic_scope_error(sql: str, tab: dict) -> str | None:
                     and not subquery.expression.args.get('having'))
                 if is_row_where and not always_one_row:
                     visit(subquery)
-            for branch in scope.union_scopes:
+            for branch in scope.set_operation_scopes:
                 visit(branch)
 
         visit(build_scope(tree))

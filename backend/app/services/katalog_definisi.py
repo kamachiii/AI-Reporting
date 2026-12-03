@@ -92,7 +92,7 @@ def periksa_sumber(sumber_sql_from: str, katalog: dict, dialect: str) -> dict:
     if not isinstance(pohon, exp.Select):
         raise DefinisiTidakValid("Sumber dataset harus berupa daftar FROM/JOIN.")
     lebih = [k for k, v in pohon.args.items()
-             if v and k not in {"expressions", "from", "joins", "kind"}]
+             if v and k not in {"expressions", "from_", "joins", "kind"}]
     if lebih:
         raise DefinisiTidakValid(
             "Sumber dataset hanya boleh FROM dan JOIN; filter ditulis di bagian filter wajib "
@@ -100,7 +100,7 @@ def periksa_sumber(sumber_sql_from: str, katalog: dict, dialect: str) -> dict:
     if any(pohon.find_all(exp.Subquery, exp.Union, exp.CTE, exp.Lateral, exp.Unnest)):
         raise DefinisiTidakValid("Sumber dataset tidak boleh memuat subquery, UNION, CTE, atau LATERAL.")
 
-    sumber = [pohon.args["from"].this] + [j.this for j in pohon.args.get("joins") or []]
+    sumber = [pohon.args["from_"].this] + [j.this for j in pohon.args.get("joins") or []]
     tabel: list[dict] = []
     alias_dipakai: set[str] = set()
     for node in sumber:
@@ -344,7 +344,7 @@ def periksa_metrik(data: dict, kolom: list[dict], dialect: str) -> dict:
     pohon = _parse(f"SELECT {teks} FROM {ALIAS_DATASET}", dialect, "Ekspresi metrik tidak dapat dibaca")
     if not isinstance(pohon, exp.Select) or len(pohon.expressions) != 1:
         raise DefinisiTidakValid("Ekspresi metrik harus tepat satu ekspresi.")
-    lebih = [k for k, v in pohon.args.items() if v and k not in {"expressions", "from", "kind"}]
+    lebih = [k for k, v in pohon.args.items() if v and k not in {"expressions", "from_", "kind"}]
     if lebih:
         raise DefinisiTidakValid("Ekspresi metrik tidak boleh memuat klausa SQL lain.")
     ekspresi = pohon.expressions[0]

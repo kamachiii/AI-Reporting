@@ -204,14 +204,14 @@ def sql_calendar_constraints(sql):
         seen.add(id(scope));scopes.append(scope)
         for _,source in scope.selected_sources.values():
             if isinstance(source,Scope):collect(source)
-        for source in scope.union_scopes:collect(source)
+        for source in scope.set_operation_scopes:collect(source)
     def narrowed(where):
         return any(str(e.this).upper()!='YEAR' for e in where.find_all(exp.Extract)) or any(
             literal.is_string and re.match(r'^\d{4}-\d{2}-\d{2}',str(literal.this)) for literal in where.find_all(exp.Literal))
     def visit(scope):
         if scope is None:return {}
-        if scope.union_scopes:
-            children=[visit(child) for child in scope.union_scopes]
+        if scope.set_operation_scopes:
+            children=[visit(child) for child in scope.set_operation_scopes]
             result=children[0]
             # EXCEPT's right arm is excluded evidence, not a positive period.
             if isinstance(scope.expression,exp.Except):return result

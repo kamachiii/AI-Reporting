@@ -36,7 +36,7 @@ def test_named_derived_star_does_not_reintroduce_a_hidden_physical_column():
     verdict=verify_sql('WITH c(x) AS (SELECT * FROM sales) SELECT x FROM c',schema)
     assert verdict['ok']
     statement = sqlglot.parse_one(verdict['detail']['final_sql'], read='postgres')
-    projected = statement.args['with'].expressions[0].this.expressions
+    projected = statement.args['with_'].expressions[0].this.expressions
     assert [(column.table, column.name) for column in projected] == [('sales', 'id')]
 
 

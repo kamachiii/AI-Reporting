@@ -25,6 +25,7 @@
     "test_sql_guard_named_cte": 4,
     "test_sql_guard_profile_v10": 5,
     "test_sql_router_integrasi": 6,
+    "test_sqlglot_kompat": 13,
     "test_summary_calendar_and_clauses": 11,
     "test_summary_filter_codes": 8,
     "test_summary_format_boundaries": 9,
