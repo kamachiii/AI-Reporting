@@ -9,9 +9,10 @@ SQL yang dapat disusun:
 - literal string biasa (termasuk gabungan literal yang berdampingan);
 - f-string yang semua sisipannya konstanta string tingkat modul (mis. `_KOLOM_CASE`).
 
-F-string yang menyisipkan nilai runtime (klausa WHERE/SET dinamis) belum tercakup. Jumlahnya per berkas dikunci
-`BATAS_DINAMIS`, jadi hanya boleh turun; tujuan 3.6 adalah 100% dengan memindah klausa itu ke bentuk yang dapat
-diperiksa atau menguji bentuk dasarnya secara eksplisit.
+F-string yang menyisipkan nilai runtime (klausa WHERE/SET/ORDER dinamis) tidak dapat di-PREPARE langsung. Semuanya
+dijalankan lewat endpoint aslinya dengan setiap kombinasi klausa (tes `test_sql_dinamis_*` di bawah). `DINAMIS_TERUJI`
+mencatat jumlah per berkas yang sudah tercakup tes itu; SQL dinamis baru di router menggagalkan kontrak sampai tes
+endpointnya ditambahkan dan angkanya diperbarui. Dengan dua jalur ini seluruh SQL router dieksekusi tes integrasi.
 """
 from __future__ import annotations
 
@@ -26,11 +27,11 @@ ROUTER = AKAR / "app" / "routers"
 _KATA_SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\s", re.I)
 _STATUS_PERINTAH = re.compile(r"^(INSERT|UPDATE|DELETE|SELECT)( \d+)+$")
 
-# Berkas -> jumlah f-string SQL dengan sisipan runtime (belum dapat di-PREPARE). Hanya boleh turun.
 # SQL router tersusun saat 3.6 dimulai (2026-12-03). Hanya boleh naik.
 LANTAI_TERSUSUN = 165
 
-BATAS_DINAMIS = {
+# Berkas -> jumlah f-string SQL dengan sisipan runtime yang dieksekusi tes `test_sql_dinamis_*` lewat endpoint.
+DINAMIS_TERUJI = {
     "admin/ai_quotas.py": 1,
     "admin/audit_logs.py": 2,
     "admin/delegasi.py": 1,
@@ -101,14 +102,13 @@ def kumpulkan_sql_router():
 
 
 @pytest.mark.contract
-def test_sql_router_dinamis_tidak_bertambah():
+def test_setiap_sql_router_dinamis_punya_tes_endpoint():
     tersusun, dinamis = kumpulkan_sql_router()
     assert len(tersusun) >= LANTAI_TERSUSUN, "Pengumpul SQL router kehilangan query; periksa pola pemindaian."
-    naik = {f: n for f, n in dinamis.items() if n > BATAS_DINAMIS.get(f, 0)}
-    assert not naik, (f"F-string SQL dengan sisipan runtime bertambah: {naik}. Susun dari konstanta modul atau "
-                      "tambahkan tes integrasi bentuk dasarnya.")
-    turun = {f: n for f, n in BATAS_DINAMIS.items() if dinamis.get(f, 0) < n}
-    assert not turun, f"Jumlah SQL dinamis turun, perketat BATAS_DINAMIS: {turun} (sekarang {dinamis})."
+    assert dinamis == DINAMIS_TERUJI, (
+        f"SQL dinamis router {dinamis} berbeda dari yang diuji {DINAMIS_TERUJI}. SQL dinamis baru: susun dari "
+        "konstanta modul atau tambahkan tes `test_sql_dinamis_*` yang menjalankan endpointnya, lalu perbarui "
+        "DINAMIS_TERUJI. SQL dinamis yang hilang: kurangi angkanya.")
 
 
 @pytest.mark.integration
@@ -132,3 +132,146 @@ def test_semua_sql_router_tersusun_lolos_prepare_di_skema_core():
 
     gagal = _jalan(uji)
     assert not gagal, "SQL router tidak cocok dengan skema core:\n" + "\n".join(gagal)
+
+
+# ---------------------------------------------------------------------------
+# SQL dinamis: diuji lewat endpoint asli dengan semua kombinasi klausa, pada transaksi yang di-rollback.
+# ---------------------------------------------------------------------------
+class _PoolTransaksi:
+    """Pool palsu yang meneruskan semua query ke satu koneksi nyata di dalam transaksi uji."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, nama):
+        return getattr(self._conn, nama)
+
+    def acquire(self):
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def _ambil():
+            yield self._conn
+        return _ambil()
+
+
+def _pasang_pool(monkeypatch, conn):
+    """Ganti get_core_pool di setiap modul app yang mengimpornya agar router memakai koneksi uji."""
+    import sys
+
+    pool = _PoolTransaksi(conn)
+
+    async def _pool():
+        return pool
+    for nama, modul in list(sys.modules.items()):
+        if nama.startswith("app.") and hasattr(modul, "get_core_pool"):
+            monkeypatch.setattr(modul, "get_core_pool", _pool)
+    return pool
+
+
+_ADMIN = {"user_id": None, "username": "uji_sql_router", "role": "admin", "allowed_branches": ["*"]}
+
+
+async def _admin(conn):
+    import uuid
+    uid = await conn.fetchval("INSERT INTO users (username, password_hash, role) VALUES ($1, 'x', 'admin') RETURNING id",
+                              f"ujisql{uuid.uuid4().hex[:8]}")
+    return {**_ADMIN, "user_id": uid, "sub": str(uid)}
+
+
+@pytest.mark.integration
+def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
+    from app.routers.admin import audit_logs as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
+        dasar = dict(page=1, per_page=10, status=None, result_status=None, period=None, category=None,
+                     provider=None, q=None, branch_code=None, branch_codes=None, company_code=None,
+                     date_from=None, date_to=None, sort_by="created_at", sort_dir="desc", user=_ADMIN)
+        variasi = [
+            {},
+            dict(status=["success"], result_status=["error"], category=["data_query"], provider=["openai"],
+                 q="uji", branch_code=cabang, date_from="2026-01-01", date_to="2026-12-31"),
+            dict(company_code=perusahaan, branch_codes=[cabang], period="month"),
+            dict(period="custom", date_from="2026-01-01", date_to="2026-02-01"),
+            dict(period="all"),
+        ]
+        variasi += [dict(sort_by=k, sort_dir=a) for k in ("created_at", "user_name", "branch_code",
+                    "execution_time_ms", "status", "ai_provider", "log_category") for a in ("asc", "desc")]
+        for v in variasi:
+            hasil = await modul.get_audit_logs(**{**dasar, **v})
+            assert "total" in hasil or "items" in hasil or isinstance(hasil, dict), v
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_errors_delegasi_global_kb(monkeypatch):
+    from app.routers.admin import delegasi, errors, global_kb
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
+        for status in ("open", "acknowledged", "resolved", "all"):
+            await errors.list_incidents(status=status, limit=5, offset=0, user=_ADMIN)
+        for kode in (None, perusahaan):
+            await delegasi.daftar_company_admin(company_code=kode, user=_ADMIN)
+        for kind, q in ((None, None), ("glossary", None), (None, "uji"), ("glossary", "uji")):
+            await global_kb.list_global_kb_items(kind=kind, q=q, limit=5, offset=0, user=_ADMIN)
+    _jalan(uji)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("varian", range(4))
+def test_sql_dinamis_eval_runs_setiap_varian_kolom(monkeypatch, varian):
+    from app.routers.admin import eval as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    monkeypatch.setattr(modul, "_VARIAN_KOLOM_RUN", (modul._VARIAN_KOLOM_RUN[varian],))
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        tenant = await conn.fetchval("SELECT id FROM tenants WHERE branch_code=$1", cabang)
+        run = await conn.fetchval(
+            "INSERT INTO eval_runs (tenant_id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, detail) "
+            "VALUES ($1, 1, 1, 0, 100, 'uji', '[]') RETURNING id", tenant)
+        daftar = await modul.get_eval_runs(cabang, limit=5, user=_ADMIN)
+        assert [r["id"] for r in daftar] == [run]
+        assert (await modul.get_eval_run_detail(cabang, run, user=_ADMIN))["id"] == run
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_update_kuota_semua_kolom(monkeypatch):
+    from datetime import UTC, datetime, time
+    from decimal import Decimal
+
+    from app.routers.admin import ai_quotas as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def harga_ada(*_):
+        return True
+    monkeypatch.setattr(modul, "_harga_usd_tersedia", harga_ada)
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        admin = await _admin(conn)
+        payload = modul.QuotaUpdate(
+            daily_token_quota=50_000, daily_cost_quota_usd=Decimal("1.5"), monthly_cost_quota_usd=Decimal("30"),
+            quota_period="monthly", quota_reset_time=time(1, 30), quota_timezone="Asia/Jakarta",
+            subscription_starts_at=datetime(2026, 1, 1, tzinfo=UTC), subscription_ends_at=datetime(2027, 1, 1, tzinfo=UTC),
+            subscription_grace_days=3, subscription_suspended=False)
+        await modul.update_ai_quota(cabang, payload, user=admin)
+        baris = await conn.fetchrow("SELECT daily_token_quota, monthly_cost_quota_usd, quota_period FROM tenants "
+                                    "WHERE branch_code=$1", cabang)
+        assert (baris["daily_token_quota"], baris["monthly_cost_quota_usd"], baris["quota_period"]) == \
+            (50_000, Decimal("30"), "monthly")
+        await modul.update_ai_quota(cabang, modul.QuotaUpdate(quota_period="daily"), user=admin)
+        assert await conn.fetchval("SELECT quota_period FROM tenants WHERE branch_code=$1", cabang) == "daily"
+    _jalan(uji)

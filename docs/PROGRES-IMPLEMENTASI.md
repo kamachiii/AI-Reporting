@@ -10812,3 +10812,41 @@ Batch 7 di-commit sebagai `c90f4c5`.
 - Konektor MySQL, SQL Server, dan ClickHouse (pyodbc, clickhouse-connect naik) tidak diuji terhadap server nyata
   karena tidak tersedia lokal.
 - 3.6 belum mencakup SQL di `app/services` yang dipanggil router, dan 10 f-string dinamis di atas.
+
+## 3gq. Perbaikan review fase 3, batch 9: 3.6 cicilan 2, seluruh SQL router dieksekusi tes integrasi (2026-12-03)
+
+Batch 8 di-commit sebagai `65cb436`.
+
+**Akar masalah.** Setelah cicilan 1, 10 f-string SQL router dengan sisipan runtime belum tercakup. Semuanya
+klausa WHERE/SET/ORDER/LIMIT yang disusun dari filter, jadi tidak bisa di-PREPARE tanpa nilai runtime.
+
+**Perubahan (hanya tes, tanpa perubahan kode aplikasi).**
+- `tests/test_sql_router_integrasi.py` menjalankan endpoint asli dengan setiap kombinasi klausa pada core
+  PostgreSQL, di transaksi yang di-rollback:
+  - `get_core_pool` di modul app diganti pool yang meneruskan query ke koneksi uji (termasuk `acquire()`), jadi
+    decorator audit admin ikut menulis ke transaksi yang sama;
+  - audit_logs: tanpa filter; semua filter sekaligus (status, status hasil, kategori, provider, q, cabang,
+    rentang tanggal); perusahaan + daftar cabang + periode bulan; periode custom; periode all; 7 kolom urut x
+    naik/turun;
+  - errors (4 status), delegasi (dengan dan tanpa perusahaan), global_kb (4 kombinasi kind/q);
+  - eval runs: daftar dan rincian untuk setiap varian kolom `_VARIAN_KOLOM_RUN` (4 varian, termasuk jalur
+    fallback instalasi lama), dengan run yang benar-benar dibaca kembali;
+  - ai_quotas: UPDATE semua 10 kolom (termasuk cast `::numeric` USD; pemeriksa harga di-stub) lalu UPDATE satu
+    kolom, nilai dibaca kembali dari tabel.
+- Kontrak `test_setiap_sql_router_dinamis_punya_tes_endpoint` menggantikan batas "hanya boleh turun":
+  `DINAMIS_TERUJI` harus sama persis dengan f-string dinamis yang ditemukan. SQL dinamis baru di router menggagalkan
+  kontrak sampai tes endpointnya ditambahkan.
+- Cakupan SQL router: 165 di-PREPARE + 10 dijalankan lewat endpoint = 175 dari 175.
+
+**Bukti.**
+- Uji mutasi sementara (dikembalikan dengan `git checkout`, berkas bersih sebelumnya): mengganti kolom urut
+  global_kb menjadi `updated_atx` dan kolom urut audit `al.branch_codex` membuat 2 tes gagal dengan
+  `UndefinedColumnError`.
+- Backend: suite penuh 3647 lulus, 10 skip (termasuk integrasi pada core lokal); `pytest -m contract` 762 lulus;
+  snapshot rute, inventaris kontrak (`test_sql_router_integrasi` 2 -> 6), dan matriks otorisasi 154 lulus;
+  integrasi `ci_uji` 23 lulus (+7), 12 skip seperti sebelumnya.
+
+**Batas.**
+- Router lain yang memanggil SQL di `app/services` belum tercakup (lanjut di 4.3, lapisan service router).
+- Endpoint dipanggil langsung sebagai fungsi, jadi validasi Query FastAPI tidak ikut. Hanya SQL yang diuji di
+  sini; validasi parameter dicakup tes router yang ada.
