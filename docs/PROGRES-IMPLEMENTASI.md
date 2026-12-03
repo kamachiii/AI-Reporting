@@ -10755,3 +10755,60 @@ tidak mengubah status run lama.
   lanjutan 11, kategori lain 1-6 kasus. Kasus baru membutuhkan jawaban acuan yang disahkan pengguna (definisi
   bisnis), jadi tidak ditambahkan sepihak.
 - Tampilan modal belum dilihat langsung di browser (login lokal memakai password dari `.env` yang tidak dibuka).
+
+## 3gp. Perbaikan review fase 3, batch 8: 3.3 upgrade dependency, 3.6 SQL router diuji di skema nyata (2026-12-03)
+
+Batch 7 di-commit sebagai `c90f4c5`.
+
+**3.3 upgrade dependency (TD-11).**
+- Naik (minor/patch, tanpa perubahan kode aplikasi):
+  - openai 3.20.0 -> 3.62.2, anthropic 2.11.0 -> 2.16.0;
+  - uvicorn 0.34.0 -> 0.55.0, fastapi 0.162.5 -> 0.165.0 (starlette tetap 1.10.0);
+  - pydantic 2.10.6 -> 2.14.4 (pydantic_core 2.50.5), pydantic-settings 2.8.1 -> 2.16.3;
+  - httpx 0.28.1 -> 0.29.0, asyncpg 0.30.0 -> 0.32.0, cryptography 50.0.2 -> 51.0.0, bcrypt 5.0.0 -> 5.1.0;
+  - pyodbc 5.5.0, clickhouse-connect 1.14.0, email-validator 2.4.0, python-dotenv 1.2.4.
+- Ditunda, dengan catatan di `requirements.txt`:
+  - sqlglot 26 -> 30 (major): mengubah parser yang dipakai verifier SQL, jadi butuh regresi gerbang tersendiri
+    (dan A/B bila hasil verifier berubah);
+  - redis 5 -> 8 (major): perlu uji batas laju Redis tersendiri.
+- `constraints.txt` dibuat ulang dari `pip freeze`. Selisihnya hanya 15 paket di atas, tanpa paket transitif baru.
+  `pip check` bersih.
+- Backend lokal sempat mengunci DLL lama (folder `~syncpg`, `~ryptography`, dan lain-lain di site-packages).
+  Server dihentikan, folder sisa itu dihapus, versi baru diverifikasi lewat impor.
+
+**3.6 SQL router di skema core nyata (TS-L1), cicilan pertama.**
+- Akar masalah: tes router memakai pool palsu pencocok string, jadi kolom/tabel yang salah tetap lulus.
+- `tests/test_sql_router_integrasi.py` mengumpulkan SQL `app/routers` lewat AST:
+  - literal string;
+  - f-string yang sisipannya hanya konstanta string modul (mis. `_KOLOM_CASE`);
+  - docstring, potongan f-string, dan status perintah ("UPDATE 0") disaring.
+- Tes integrasi: setiap SQL tersusun di-PREPARE pada core PostgreSQL. PostgreSQL mengurai, mencocokkan tabel/kolom,
+  dan menyimpulkan tipe parameter tanpa menjalankan query. Transaksi selalu di-rollback.
+- Cakupan saat ini: 165 dari 175 SQL router (94%) tersusun dan semuanya lolos di `ci_uji`.
+  - Sisa 10 f-string menyisipkan klausa runtime: ai_quotas 1, audit_logs 2, delegasi 1, errors 2, eval 2,
+    global_kb 2.
+- Tes kontrak (ratchet) mengunci lantai 165 SQL tersusun dan `BATAS_DINAMIS` per berkas. Jumlah dinamis hanya
+  boleh turun, dan bila turun batasnya wajib diperketat.
+- Sebelum batas dipasang, pemindaian membuktikan pemeriksa menangkap galat nyata: potongan f-string yang belum
+  lengkap ditolak PostgreSQL dengan `UndefinedColumnError` atau `PostgresSyntaxError`.
+
+**Bukti.**
+- Backend:
+  - compileall exit 0;
+  - suite penuh 3640 lulus, 10 skip (jumlah warning sama dengan sebelum upgrade, 2004);
+  - `pytest -m contract` 762 lulus (+1);
+  - snapshot rute, inventaris kontrak (modul baru `test_sql_router_integrasi`), dan matriks otorisasi 154 lulus;
+  - integrasi `ci_uji` 16 lulus (+1), 12 skip (fixture audit gitignored dan tenant TST_01 tidak dijangkau dari
+    `ci_uji`, sama seperti sebelumnya).
+- Uji hidup setelah upgrade (backend dimulai ulang, user_jkt, TST_01, provider hidup):
+  - REST dua giliran: "Berapa jumlah unit terjual tahun 2025?" menjawab 350 (10,7 detik), lanjutan
+    "kalau tahun 2024?" menjawab 952 (6,1 detik). Hasil identik dengan uji 3.17 sebelum upgrade;
+  - state native tersimpan dengan periode 2024, metrik unit;
+  - SSE `/chat/query-stream`: 200 `text/event-stream`, data memuat 350.
+
+**Batas.**
+- Hanya provider yang dikonfigurasi lokal yang diuji hidup. Jalur `anthropic_llm` dengan SDK 2.16 hanya dibuktikan
+  oleh tes unit.
+- Konektor MySQL, SQL Server, dan ClickHouse (pyodbc, clickhouse-connect naik) tidak diuji terhadap server nyata
+  karena tidak tersedia lokal.
+- 3.6 belum mencakup SQL di `app/services` yang dipanggil router, dan 10 f-string dinamis di atas.
