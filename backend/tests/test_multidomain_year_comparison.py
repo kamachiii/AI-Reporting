@@ -2,7 +2,7 @@
 import pytest
 
 from app.services.request_semantics import domain_specs
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
 
 

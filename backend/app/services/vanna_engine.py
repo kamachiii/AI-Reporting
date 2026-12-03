@@ -64,7 +64,10 @@ from app.services.result_shape_guard import (
     validate_vanna_result_shape,
 )
 from app.services.batas_hasil import MAX_LIMIT  # noqa: E402
-from app.services.vanna_audit import (  # noqa: E402,F401  (re-ekspor; fase 2)
+# Helper dipindah dari engine pada fase 2. Nama di bawah dipakai engine sendiri, jadi patch tes pada
+# `vanna_engine.<nama>` mengenai panggilan engine. Tes yang memanggil helper langsung mengimpor dari modul
+# pendefinisinya (review 3.12, dijaga test_impor_helper_vanna).
+from app.services.vanna_audit import (  # noqa: E402
     _pesan_dimensi_data_tidak_tersedia,
     _ringkas_alasan_penolakan_verifier,
     _jejak_verifier_aman,
@@ -82,21 +85,19 @@ from app.services.vanna_audit import (  # noqa: E402,F401  (re-ekspor; fase 2)
     _tab_perlu_diulang,
     _refresh_recorded_sql_failure,
 )
-from app.services.vanna_perbandingan import (  # noqa: E402,F401  (re-ekspor; fase 2)
+from app.services.vanna_perbandingan import (  # noqa: E402
     _ringkasan_komparasi_tahunan,
-    _satu_nilai,
-    _total_seluruh_baris,
     _selisih_antar_putaran,
     _arah_perbandingan_salah,
     _bukti_putaran_sebelumnya,
 )
-from app.services.vanna_fanout_domain import (  # noqa: E402,F401  (re-ekspor; fase 2)
+from app.services.vanna_fanout_domain import (  # noqa: E402
     _fanout_analitik_3s,
     _fanout_multi_domain_vanna,
     _intent_vanna_dengan_riwayat,
     _prompt_vanna_dengan_riwayat,
 )
-from app.services.vanna_prompt import (  # noqa: E402,F401  (re-ekspor; fase 2)
+from app.services.vanna_prompt import (  # noqa: E402
     _SQL_PREV_MEMORY_MAX_CHAR,
     _KOLOM_PREV_MAX,
     _dengan_pilihan,

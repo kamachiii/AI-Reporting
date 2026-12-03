@@ -1,11 +1,12 @@
 import { memo } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
-import { nilaiBerjenis, uangSingkat, angkaID } from '../../../utils/formatBlok';
+import { nilaiBerjenis, angkaID } from '../../../utils/formatBlok';
+import { nominalRingkas } from '../../../utils/formatAngka';
 
 const WARNA = ['#9e4f35', '#2a6f66'];
 
 function sumbuY(kind) {
-  return (nilai) => (kind === 'money' ? uangSingkat(nilai).replace('Rp ', '') : angkaID(nilai, 0));
+  return (nilai) => (kind === 'money' ? nominalRingkas(nilai) : angkaID(nilai, 0));
 }
 
 /** Batang sederhana: satu atau dua seri per kelompok. Tinggi tetap supaya blok berdampingan rapi. */

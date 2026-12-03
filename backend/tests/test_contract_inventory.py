@@ -30,9 +30,10 @@ PENANDA = "pytest.mark.contract"
 # dihapus/di-rename, kontrak tiga kasus di modul lain ikut hilang makna.
 SIMBOL_INTI = (
     ("app.services.vanna_engine", "_ringkasan_vanna_sdk_aman"),
-    ("app.services.vanna_engine", "_selisih_antar_putaran"),
-    ("app.services.vanna_engine", "_total_seluruh_baris"),
-    ("app.services.vanna_engine", "_bukti_putaran_sebelumnya"),
+    # Diperiksa di modul pendefinisinya, bukan lewat re-ekspor engine (review 3.12).
+    ("app.services.vanna_perbandingan", "_selisih_antar_putaran"),
+    ("app.services.vanna_perbandingan", "_total_seluruh_baris"),
+    ("app.services.vanna_perbandingan", "_bukti_putaran_sebelumnya"),
     ("app.services.summary_evidence", "build_summary_evidence"),
     ("app.services.narrative_comparisons", "previous_result_evidence"),
     ("app.services.sql_guard", "validate_readonly_query"),

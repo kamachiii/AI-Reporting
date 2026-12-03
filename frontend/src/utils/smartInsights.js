@@ -10,6 +10,7 @@
 
 import { isMonthColumn, isYearColumn, periodSortKey, periodLabelForRow, MONTH_NAMES } from './periodLabels.js';
 import { precisionSensitive } from './exactNumbers.js';
+import { angkaID, nominalRingkas } from './formatAngka.js';
 import { boundedPeriodPhrase } from './periodScope.js';
 
 const IDENTIFIER_KEYWORDS = [
@@ -104,26 +105,9 @@ function formatAngkaAtauUang(num, colName = '', kind = null) {
   const isId = isIdentifierColumn(colName);
   const isUang = kind === 'money' || (kind !== 'quantity' && !isKuantitas && !isId && (isKolomUang(colName) || Math.abs(num) >= 1000000));
   
-  const absNum = Math.abs(num);
-
-  if (isUang) {
-    let formatted;
-    if (absNum >= 1000000000000) {
-      const valStr = (absNum / 1000000000000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-      formatted = `${valStr} Triliun`;
-    } else if (absNum >= 1000000000) {
-      const valStr = (absNum / 1000000000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-      formatted = `${valStr} Miliar`;
-    } else if (absNum >= 1000000) {
-      const valStr = (absNum / 1000000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
-      formatted = `${valStr} Juta`;
-    } else {
-      formatted = new Intl.NumberFormat('id-ID').format(Math.round(absNum));
-    }
-    return `${num < 0 ? '-Rp ' : 'Rp '}${formatted}`;
-  }
-
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(num);
+  // Angka yang sama dengan blok/KPI (formatAngka); kalimat ringkasan memakai satuan panjang.
+  if (isUang) return nominalRingkas(num, { uang: true, gaya: 'panjang' });
+  return angkaID(num, 2);
 }
 
 /**

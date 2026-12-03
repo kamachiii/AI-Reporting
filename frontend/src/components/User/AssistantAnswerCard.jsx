@@ -25,6 +25,7 @@ import PilihanKlarifikasi from './PilihanKlarifikasi';
 import { pilihanKlarifikasi } from '../../utils/pilihanKlarifikasi';
 import { precisionSensitive, formatExactNumber, formatNumericCell, compareExactNumbers } from '../../utils/exactNumbers';
 import { tampilSebagaiKode } from '../../utils/kolomKode';
+import { nominalRingkas } from '../../utils/formatAngka';
 
 function formatDurasi(ms) {
   if (ms === null || ms === undefined) return null;
@@ -215,26 +216,11 @@ function formatSel(nilai, colName = '', kind = undefined) {
   return String(nilai);
 }
 
-/** Formatter sumbu Y ringkas standar eksekutif (cth: 500 rb, 1,2 jt, 69,8 M, 10 T). */
+/** Formatter sumbu Y ringkas (cth: 500 rb, 1,25 jt, 69,8 M, 10 T). */
 function formatCompactAxis(val, isUang = false) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return '0';
-  const num = Math.abs(Number(val));
-  const prefix = val < 0 ? '-' : '';
-  const currency = isUang ? 'Rp ' : '';
-
-  if (num >= 1_000_000_000_000) {
-    return `${currency}${prefix}${(num / 1_000_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} T`;
-  }
-  if (num >= 1_000_000_000) {
-    return `${currency}${prefix}${(num / 1_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} M`;
-  }
-  if (num >= 1_000_000) {
-    return `${currency}${prefix}${(num / 1_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`;
-  }
-  if (num >= 1_000) {
-    return `${currency}${prefix}${(num / 1_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} rb`;
-  }
-  return `${currency}${prefix}${num.toLocaleString('id-ID')}`;
+  // Angka sama dengan blok/KPI (formatAngka); "rb" hanya di sumbu karena labelnya sempit.
+  return nominalRingkas(val, { uang: isUang, ribuan: true });
 }
 
 const BAR_COLORS = ['#9e4f35', '#2e6f77', '#d97706', '#475569', '#059669', '#7c3aed'];

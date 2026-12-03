@@ -1,5 +1,5 @@
 from app.services.vanna_context import request_context
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 
 
 def test_fanout_schema_hint_does_not_authorize_unrequested_metrics():

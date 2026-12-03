@@ -178,7 +178,7 @@ def test_empty_sibling_does_not_allow_claiming_both_tabs_empty():
 
 def test_zero_hint_does_not_redirect_an_explicit_sales_question_to_empty_service():
     from app.services.previous_result_context import has_known_zero_reference
-    from app.services.vanna_engine import _prompt_vanna_dengan_riwayat
+    from app.services.vanna_fanout_domain import _prompt_vanna_dengan_riwayat
     context=explanation_context()
     context['question']='servis 15K vs penjualan 2024 per bulan'
     assert not has_known_zero_reference('kenapa penjualan nol?',context)

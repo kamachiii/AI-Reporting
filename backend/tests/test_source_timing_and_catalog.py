@@ -36,7 +36,7 @@ def test_source_timing_isolated_between_tasks_and_nested_requests():
 
 
 def test_source_stage_survives_errors_and_audit_keeps_only_numeric_metrics():
-    from app.services.vanna_engine import _waktu_tahap_audit_aman
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
     values={}
     with pytest.raises(RuntimeError),source_timing(values),source_stage('sql_data_ms'):
         raise RuntimeError('fixture')

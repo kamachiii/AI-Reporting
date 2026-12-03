@@ -10586,3 +10586,60 @@ Batch 3 di-commit sebagai `8d01278`.
 - Fokus modal belum dicoba tangan di browser: login lokal memakai password bootstrap dari `.env` yang tidak dibuka,
   dan memasang token sesi ke browser ditolak izin. Tidak ada jsdom/vitest di frontend, jadi tes fokus menguji logika
   murni dan pemasangannya, bukan perilaku DOM penuh.
+
+## 3gm. Perbaikan review fase 3, batch 5: 3.10 formatter angka, 3.12 impor helper Vanna (2026-12-03)
+
+Batch 4 di-commit sebagai `437bd0d`.
+
+**3.10 satu formatter angka ringkas (CR-H10, TD-14).**
+- Akar masalah: tiga rumus angka ringkas di satu kartu jawaban, sehingga nilai yang sama tampil berbeda.
+  - Sumbu grafik (`formatCompactAxis`): 1 desimal, "Rp -1,2 jt".
+  - Blok/KPI (`uangSingkat`): 2 desimal, "Rp -1,23 jt".
+  - Ringkasan otomatis (`smartInsights`): `toFixed` tanpa pemisah ribuan, "-Rp 1,23 Juta".
+- `src/utils/formatAngka.js` (`angkaID`, `nominalRingkas`) menjadi satu sumber:
+  - bagian angka selalu maksimal 2 desimal format id-ID, minus sebelum "Rp" (sama dengan sel tabel);
+  - satuan dipilih dari nilai mentah dan naik satu tingkat bila pembulatan mencapai 1.000 (999.995.000 menjadi
+    "1 M", 996.000.000 tetap "996 jt");
+  - gaya satuan pendek (jt, M, T) untuk blok, KPI, dan sumbu; panjang (Juta, Miliar, Triliun) untuk kalimat
+    ringkasan, sesuai pembersih teks ringkasan yang sudah menulis satuan panjang;
+  - "rb" hanya untuk label sumbu.
+- Dipakai oleh `formatBlok.uangSingkat`/`angkaID` (re-ekspor agar pemanggil tidak berubah), `smartInsights`,
+  sumbu `AssistantAnswerCard`, dan sumbu `GrafikBlok`.
+- Sel tabel tetap memakai angka utuh (`exactNumbers.formatNumericCell`) karena sel adalah bukti, bukan label.
+- Perubahan tampilan yang disengaja:
+  - minus uang di blok/KPI menjadi "-Rp 2,5 jt" (dulu "Rp -2,5 jt");
+  - sumbu grafik memakai 2 desimal (dulu 1).
+  - Tidak ada perubahan prompt, KB, atau angka data, jadi tidak perlu A/B golden set.
+- Tes `formatAngka.test.js` (6):
+  - lima nilai uang (termasuk batas 999.995.000 dan triliun): angka identik di blok, ringkasan, dan sumbu;
+  - gaya satuan, batas satuan, tanda minus, dan nilai di bawah satu juta;
+  - pemeriksaan sumber bahwa ketiga pemakai tidak lagi menyimpan rumus sendiri.
+
+**3.12 tes tidak lagi bergantung pada re-ekspor engine (TD-10).**
+- Temuan: dari 30 nama helper yang diimpor engine, 28 dipakai engine sendiri, jadi patch tes pada
+  `vanna_engine.<nama>` sah (patch di tempat pemakaian). Tidak ada modul helper yang mencari nama lewat engine saat
+  runtime.
+  - Masalahnya ada di 34 impor tes `from app.services.vanna_engine import <helper>` untuk memanggil helper langsung,
+    dan dua re-ekspor murni (`_satu_nilai`, `_total_seluruh_baris`) yang hanya hidup karena `SIMBOL_INTI`
+    inventaris kontrak menunjuk engine.
+- Perubahan:
+  - impor di 23 berkas tes dipindah ke modul pendefinisinya dengan skrip AST (objek fungsinya sama, perilaku
+    tes tidak berubah);
+  - dua re-ekspor murni dihapus;
+  - komentar "re-ekspor" di engine diganti penjelasan bahwa nama itu dipakai engine;
+  - `noqa F401` dilepas karena semua nama terpakai.
+- `SIMBOL_INTI` di `test_contract_inventory.py` kini memeriksa `_selisih_antar_putaran`, `_total_seluruh_baris`,
+  dan `_bukti_putaran_sebelumnya` di `vanna_perbandingan` (modul pendefinisi). Alasan: gerbang tetap sama ketat
+  (simbol wajib ada dan callable) tetapi tidak lagi memaksa engine menyimpan re-ekspor.
+- Tes kontrak baru `test_impor_helper_vanna.py` (2):
+  - tidak ada impor helper lewat engine di `tests/`, `app/`, maupun `scripts/` (pada `HEAD` sebelumnya terdeteksi 34);
+  - engine tidak menyimpan re-ekspor murni.
+- `poc_vanna`: impor tes yang tersisa hanya `_gen_kb_context` (generator KB yang memang tinggal di `poc_vanna`)
+  dan tes konfigurasi demo, jadi tidak diubah.
+
+**Bukti.**
+- Backend: compileall exit 0; suite penuh 3615 lulus, 10 skip; `pytest -m contract` 756 lulus (+2); snapshot rute, inventaris kontrak (modul baru `test_impor_helper_vanna`), dan matriks otorisasi 154 lulus.
+- Frontend: `npm test` 449 lulus (+6), lint 0 galat dan 4 peringatan lama, build berhasil.
+
+**Batas.** Tampilan angka belum dilihat langsung di browser (login lokal memakai password bootstrap dari `.env`
+yang tidak dibuka). Kesamaan angka dibuktikan tes util atas fungsi yang dipakai komponen.

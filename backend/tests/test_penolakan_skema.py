@@ -5,7 +5,7 @@ Temuan eval lanjutan (audit 15441): pertanyaan salesman untuk akun terbatas bera
 gerbang whitelist (tabel tidak ada di skema efektif akun).
 """
 from app.services.query_failure import failure, public_failure, safe_reason
-from app.services.vanna_engine import _identitas_tabel_di_luar_skema
+from app.services.vanna_audit import _identitas_tabel_di_luar_skema
 
 
 def _ditolak(gate="whitelist", code="access_denied", meta=False):

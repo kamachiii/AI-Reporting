@@ -1,6 +1,6 @@
 import pytest
 from app.services.database_source import source_scope
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 from app.services.result_shape_guard import _requested_service_intervals
 
 QUESTION=('Tampilkan dua laporan bulanan tahun 2024: penjualan valid dan kunjungan servis '

@@ -1,4 +1,4 @@
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 from app.services.vanna_context import request_context
 
 

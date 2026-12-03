@@ -505,7 +505,7 @@ def test_instruksi_klarifikasi_meminta_bahasa_bisnis_tanpa_nama_teknis():
 
 
 def test_pilihan_klarifikasi_ikut_tampil_bila_belum_disebut_pada_pertanyaan():
-    from app.services.vanna_engine import _dengan_pilihan
+    from app.services.vanna_prompt import _dengan_pilihan
     opsi = ['Laporan detail profit (aksesori dikurangkan)', 'Dashboard profit (tanpa pengurangan aksesori)']
     teks = _dengan_pilihan('Laba dihitung dengan dasar yang mana?', opsi)
     assert teks.startswith('Laba dihitung dengan dasar yang mana?')
@@ -513,7 +513,7 @@ def test_pilihan_klarifikasi_ikut_tampil_bila_belum_disebut_pada_pertanyaan():
 
 
 def test_pilihan_tidak_diulang_bila_sudah_ada_pada_pertanyaan_atau_kosong():
-    from app.services.vanna_engine import _dengan_pilihan
+    from app.services.vanna_prompt import _dengan_pilihan
     q = 'Pilih: Laporan detail profit (aksesori dikurangkan) atau dashboard?'
     assert _dengan_pilihan(q, ['Laporan detail profit (aksesori dikurangkan)', 'Dashboard']) == q
     assert _dengan_pilihan('Yang mana?', None) == 'Yang mana?'

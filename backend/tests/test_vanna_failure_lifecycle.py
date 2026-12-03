@@ -106,7 +106,7 @@ def test_sdk_exception_outside_provider_is_preserved_without_raw_message(monkeyp
     checker.assert_not_awaited()
 
 def test_audit_call_evidence_keeps_shape_and_drops_payload_and_unknown_values():
-    from app.services.vanna_engine import _waktu_tahap_audit_aman
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
     raw={'index':1,'duration_ms':10,'phase':'initial','outcome':'error',
          'failure_stage':'provider','exception_type':'APIConnectionError',
          'has_content':False,'tool_call_count':0,'finish_reason':'unknown',
@@ -131,7 +131,7 @@ def test_failed_usage_write_does_not_replace_original_provider_exception(monkeyp
     import httpx
     from openai import APIConnectionError
     from app.services.ai_usage import usage_context
-    from app.services.vanna_engine import _waktu_tahap_audit_aman
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
     meter=SimpleNamespace(begin_call=AsyncMock(return_value={}),
                           complete_call=AsyncMock(side_effect=RuntimeError('private ledger error')))
     token=usage_context.set(meter)
@@ -172,7 +172,7 @@ def test_provider_error_does_not_promote_missing_metadata_failed_or_unclean_data
 
 
 def test_official_agent_serializes_verified_sql_for_success_and_execution_failure(monkeypatch):
-    from app.services.vanna_engine import _percobaan_sql_untuk_audit
+    from app.services.vanna_audit import _percobaan_sql_untuk_audit
     for query_error in [False, True]:
         result, _, conn, _ = run_agent(monkeypatch, query_error=query_error)
         attempt = result['verdict_per_sql'][0]
@@ -183,7 +183,7 @@ def test_official_agent_serializes_verified_sql_for_success_and_execution_failur
 
 
 def test_preflight_rejection_and_identical_retry_preserve_final_sql_without_execution(monkeypatch):
-    from app.services.vanna_engine import _percobaan_sql_untuk_audit
+    from app.services.vanna_audit import _percobaan_sql_untuk_audit
     result, checker, conn, _ = run_agent(monkeypatch, repeated=True)
     assert len(result['verdict_per_sql']) == 2
     assert result['verdict_per_sql'][1]['duplicate_rejection']

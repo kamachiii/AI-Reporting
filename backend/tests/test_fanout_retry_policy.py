@@ -1,5 +1,5 @@
 """Kebijakan retry tab fanout: hanya kegagalan generasi tanpa SQL."""
-from app.services.vanna_engine import _tab_perlu_diulang
+from app.services.vanna_audit import _tab_perlu_diulang
 
 
 def test_generation_failure_without_sql_is_retried():
@@ -45,7 +45,7 @@ def test_provider_failure_after_sql_is_retried():
 
 
 def test_single_path_helper_only_retries_before_sql():
-    from app.services.vanna_engine import _kegagalan_generasi_tanpa_sql
+    from app.services.vanna_audit import _kegagalan_generasi_tanpa_sql
     assert _kegagalan_generasi_tanpa_sql({
         "status": "ERROR", "jumlah_sql_dieksekusi": 0,
         "failure": {"code": "generation_failure", "cause": "invalid_tool_arguments"}})

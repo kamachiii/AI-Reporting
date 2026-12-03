@@ -51,7 +51,7 @@ def test_too_deep_json_is_a_safe_protocol_error_not_an_uncaught_decoder_exceptio
 
 
 def test_protocol_audit_keeps_safe_identity_without_raw_arguments():
-    from app.services.vanna_engine import _waktu_tahap_audit_aman
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
     audit=_waktu_tahap_audit_aman({'durasi_tahap':{'tool_rejections':[{'tool':'run_sql','kind':'arguments',
         'reason':'JSON invalid','argument_error':{'code':'invalid_json','position':3,'length':4,'_raw':'private payload'}}]}})
     assert audit['tool_rejections'][0]['argument_error']=={'code':'invalid_json','position':3,'length':4}

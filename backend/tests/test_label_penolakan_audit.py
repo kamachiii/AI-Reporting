@@ -6,7 +6,7 @@ tetap: tanpa literal atau data pengguna.
 """
 import pytest
 
-from app.services.vanna_engine import _ringkas_alasan_penolakan_verifier
+from app.services.vanna_audit import _ringkas_alasan_penolakan_verifier
 
 
 @pytest.mark.parametrize("reason,harapan", [

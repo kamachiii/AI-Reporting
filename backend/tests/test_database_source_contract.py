@@ -19,7 +19,7 @@ def test_source_audit_records_profile_versions():
 
 
 def test_admin_audit_keeps_original_and_final_sql_separately():
-    from app.services.vanna_engine import _percobaan_sql_untuk_audit
+    from app.services.vanna_audit import _percobaan_sql_untuk_audit
     result=_percobaan_sql_untuk_audit({'verdict_per_sql':[{'sql':'SELECT n FROM t','sql_final_verifier':'SELECT TOP 500 n FROM t','ok':True}]})
     assert result[0]['sql']=='SELECT n FROM t' and result[0]['final_sql']=='SELECT TOP 500 n FROM t'
 

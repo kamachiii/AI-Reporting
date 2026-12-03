@@ -5,14 +5,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.services import vanna_engine
-from app.services.vanna_engine import (
-    _fanout_analitik_3s,
-    _fanout_multi_domain_vanna,
-    _ringkasan_vanna_sdk_aman,
-    _ringkas_alasan_penolakan_verifier,
-    _jejak_verifier_aman,
-    _waktu_tahap_audit_aman,
-)
+from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
+from app.services.vanna_fanout_domain import _fanout_analitik_3s, _fanout_multi_domain_vanna
+from app.services.vanna_audit import _ringkas_alasan_penolakan_verifier, _jejak_verifier_aman, _waktu_tahap_audit_aman
 from app.routers.chat import SQL_DISEMBUNYIKAN, _sql_body_asing
 from app.services.fanout_engine import susun_ringkasan_eksekutif_multi
 

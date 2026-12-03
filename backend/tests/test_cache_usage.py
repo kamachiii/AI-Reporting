@@ -37,7 +37,8 @@ def anyio_backend():return "asyncio"
 @pytest.mark.anyio
 @pytest.mark.parametrize('raw,expected',[({'cached_tokens':70},70),({'prompt_tokens_details':{'cached_tokens':70}},70),({'cached_tokens':0},0),({},None),({'cached_tokens':101},None)])
 async def test_official_transport_preserves_cache_and_safe_audit(monkeypatch,raw,expected):
-    from app.services.vanna_engine import _muat_agent_vanna_sdk, _waktu_tahap_audit_aman
+    from app.services.vanna_engine import _muat_agent_vanna_sdk
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
     module=_muat_agent_vanna_sdk()
     client=AsyncMock()
     client.__aenter__.return_value=client

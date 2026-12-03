@@ -1,7 +1,7 @@
 """Pilihan klarifikasi dikirim sebagai `clarification_options` agar antarmuka menampilkan tombol."""
 from app.routers.chat import _mask_sql_if_needed
 from app.services.pilihan_klarifikasi import daftar_pilihan, tanpa_daftar_pilihan
-from app.services.vanna_engine import _dengan_pilihan
+from app.services.vanna_prompt import _dengan_pilihan
 
 PERTANYAAN = 'Laba dihitung dengan dasar yang mana?'
 OPSI = ['Laporan detail laba per unit', 'Rumus dashboard laba']

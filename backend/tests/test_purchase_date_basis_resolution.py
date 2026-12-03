@@ -5,7 +5,7 @@ import pytest
 from app.services.request_semantics import purchase_date_column
 from app.services.vanna_context import request_context
 from app.services.vanna_request_state import RequestInterpretation,apply_interpretation,inherit_request
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 from app.services.result_shape_guard import purchase_semantics_error
 
 QUESTION='Total pembelian dealer valid Februari 2024 berdasarkan tanggal posting, bukan invoice. Kolom jumlah_unit,nilai_pembelian.'

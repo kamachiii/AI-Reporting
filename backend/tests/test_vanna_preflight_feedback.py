@@ -2,7 +2,8 @@
 import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from app.services.vanna_engine import _failure_evidence,SqlGuardError
+from app.services.vanna_engine import SqlGuardError
+from app.services.vanna_audit import _failure_evidence
 from app.services.conversation_intent import CONVERSATION_ROUTING_INSTRUCTION
 from app.services.query_failure import failure
 
@@ -54,7 +55,7 @@ def test_kb_argument_feedback_names_required_input_without_filling_it_from_other
 
 @pytest.mark.anyio
 async def test_legacy_failure_refresh_reads_only_its_owner_and_branch_audit():
-    from app.services.vanna_engine import _refresh_recorded_sql_failure
+    from app.services.vanna_audit import _refresh_recorded_sql_failure
     failure={'stage':'sql_check','audit_id':11813,'executed_queries':0,'safe_reason':'old','question':'2024'}
     core=SimpleNamespace(fetchval=AsyncMock(return_value={'sql_attempts':[
         {'ok':False,'gate':'explain','reason':'estimasi cost 118881 melebihi budget 100000'}]}))
@@ -69,7 +70,7 @@ async def test_legacy_failure_refresh_reads_only_its_owner_and_branch_audit():
 @pytest.mark.anyio
 @pytest.mark.parametrize('extra',[{'failure_code':'estimated_cost'},{'executed_queries':1},{'audit_id':None}])
 async def test_new_partial_or_unlinked_failure_does_not_read_arbitrary_audit(extra):
-    from app.services.vanna_engine import _refresh_recorded_sql_failure
+    from app.services.vanna_audit import _refresh_recorded_sql_failure
     failure={'stage':'sql_check','audit_id':11813,'executed_queries':0,**extra}
     core=SimpleNamespace(fetchval=AsyncMock())
     assert await _refresh_recorded_sql_failure(core,{'user_id':7},'TST_01',failure) is failure

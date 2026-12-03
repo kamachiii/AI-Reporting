@@ -221,7 +221,7 @@ def test_explanation_package_paraphrase_is_not_a_fabricated_statistic():
     assert explanation_error(ctx,args.model_copy(update={'explanation':args.explanation.replace('15.000','20.000')}))
     assert explanation_error(ctx,args.model_copy(update={'explanation':'Ada 15000 kunjungan servis 15K pada 2024.'}))
 def test_comparison_summary_uses_chronological_direction_even_when_new_year_is_first():
-    from app.services.vanna_engine import _ringkasan_komparasi_tahunan
+    from app.services.vanna_perbandingan import _ringkasan_komparasi_tahunan
     summary = _ringkasan_komparasi_tahunan(
         'bandingkan 2024; penjualan 2023 vs 2024',
         ['tahun', 'jumlah_unit', 'omzet'],

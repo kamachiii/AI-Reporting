@@ -9,7 +9,7 @@ import pytest
 from app.services.result_shape_guard import (
     requested_annual_monthly_contract, validate_vanna_result_shape)
 from app.services.vanna_context import request_context
-from app.services.vanna_engine import _izinkan_bulanan_implisit
+from app.services.vanna_prompt import _izinkan_bulanan_implisit
 from app.services.vanna_request_state import inherit_request
 
 TOTAL_2024 = ("SELECT COUNT(DISTINCT nomor) AS unit_terjual FROM untt_penjualan "

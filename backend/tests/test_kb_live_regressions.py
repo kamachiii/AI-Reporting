@@ -1,4 +1,4 @@
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 from app.services.result_shape_guard import validate_vanna_result_shape
 from app.services.request_semantics import domain_specs
 

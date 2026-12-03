@@ -1,6 +1,6 @@
 from app.services.vanna_context import request_context
 from app.services.vanna_request_state import apply_interpretation,RequestInterpretation
-from app.services.vanna_engine import _fanout_multi_domain_vanna
+from app.services.vanna_fanout_domain import _fanout_multi_domain_vanna
 
 
 def test_fanout_uses_each_disjoint_range_in_prompt_and_title_without_filling_gap():

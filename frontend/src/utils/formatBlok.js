@@ -1,22 +1,18 @@
 // Format dan pemetaan data untuk blok jawaban. Murni, diuji tanpa DOM.
 
+import { angkaID, nominalRingkas } from './formatAngka.js';
+
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const NAMA_WAKTU = new Set(['bulan', 'month', 'tahun', 'year', 'thn', 'periode', 'period', 'tanggal', 'tgl', 'date']);
 const TAHUN_BULAN = /^(20\d{2})-(0[1-9]|1[0-2])(?:-\d{2})?(?:[ T].*)?$/;
 
-export function angkaID(nilai, maksPecahan = 2) {
-  const n = Number(nilai);
-  if (!Number.isFinite(n)) return '—';
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: maksPecahan }).format(n);
-}
+export { angkaID };
 
-/** Rupiah ringkas: Rp 205,88 M untuk miliar. Di bawah satu juta ditulis utuh. */
+/** Rupiah ringkas: Rp 205,88 M untuk miliar. Di bawah satu juta ditulis utuh. Lihat formatAngka. */
 export function uangSingkat(nilai) {
   const n = Number(nilai);
   if (!Number.isFinite(n)) return '—';
-  const besar = Math.abs(n);
-  const satuan = besar >= 1e12 ? [1e12, 'T'] : besar >= 1e9 ? [1e9, 'M'] : besar >= 1e6 ? [1e6, 'jt'] : null;
-  return satuan ? `Rp ${angkaID(n / satuan[0], 2)} ${satuan[1]}` : `Rp ${angkaID(n, 0)}`;
+  return nominalRingkas(n, { uang: true });
 }
 
 export function nilaiBerjenis(nilai, kind, ringkas = false) {
