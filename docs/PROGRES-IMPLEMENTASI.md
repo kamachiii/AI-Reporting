@@ -10518,3 +10518,71 @@ tengah run membuang semua kasus yang sudah dijawab. Dua admin juga bisa menjalan
 - Run yang terhenti tidak dilanjutkan otomatis; admin menjalankan run baru.
 - UI polling belum dilihat langsung di browser: login lokal memakai password bootstrap dari `.env` yang tidak dibuka.
   Alurnya dicakup lint, tes util, dan uji API nyata di atas.
+
+## 3gl. Perbaikan review fase 3, batch 4: 3.15 galat terpusat, 3.11 fokus modal admin (2026-12-03)
+
+Batch 3 di-commit sebagai `8d01278`.
+
+**3.15 galat tak terduga ditangani terpusat (TD-16).**
+- Akar masalah:
+  - 43 handler router admin membungkus badannya dengan `except Exception: logger.error(f"...{e}"); raise
+    HTTPException(500, "Internal server error")`.
+  - Lognya tanpa traceback, bentuknya diulang di sembilan berkas, dan handler tanpa `except HTTPException: raise`
+    mengubah 404/400 yang dilempar di dalam try menjadi 500.
+- `app/core/galat_terpusat.py` (`GalatTerpusatMiddleware`), middleware ASGI murni:
+  - galat yang lolos dicatat sekali dengan traceback, metode, dan path;
+  - klien menerima 500 `{"detail": "Internal server error"}`, tanpa isi galat;
+  - dipasang di dalam `CORSMiddleware`, jadi respons 500 tetap membawa header CORS (handler `Exception` bawaan
+    Starlette berjalan di luar CORS, sehingga browser melihat galat CORS);
+  - bila respons sudah mulai dikirim (stream SSE), galat diteruskan apa adanya.
+- 43 blok dilepas dengan skrip berbasis AST, hanya yang badannya sekadar logger lalu raise 500 dengan detail persis
+  itu. `git diff -w` hanya berisi penghapusan (`try:`, `except HTTPException: raise`, handler generik); badan
+  handler hanya di-dedent.
+  - Berkas: `ai_configs`, `companies`, `db_connections`, `eval`, `global_kb`, `knowledge_base`, `roles`,
+    `tenants`, dan `users` di `app/routers/admin/`.
+- Sengaja tidak diubah:
+  - handler yang bekerja dulu, misalnya memetakan duplikat menjadi 400 atau menulis audit kegagalan (tiga di `eval.py`);
+  - handler dengan pesan khusus ("Gagal memuat perusahaan");
+  - jalur chat, yang punya payload kegagalan sendiri.
+- Dua tes disesuaikan, tanpa mengurangi yang dijaga. Audit gagal tetap menggagalkan aksi; galatnya kini menjadi
+  500 seragam lewat middleware (`test_admin_dua_tingkat`) atau diteruskan dari handler (`test_tenant_soft_delete`).
+- Tes kontrak baru `test_galat_terpusat.py` (5):
+  - 500 seragam dengan header CORS, tanpa isi galat;
+  - `HTTPException` tetap milik FastAPI;
+  - galat setelah respons mulai tidak ditimpa;
+  - urutan middleware di app utama;
+  - ratchet AST: pola lama tidak boleh kembali di `app/routers` (terbukti mendeteksi 7 blok di versi lama
+    `companies.py`).
+- Inventaris kontrak diperbarui karena modul kontrak baru (jumlah naik).
+
+**3.11 fokus modal admin (CR-M19).**
+- Akar masalah: `ModalFrame` (dipakai 24 modal admin, termasuk dialog konfirmasi) tidak mengelola fokus. Tab
+  keluar ke halaman di belakang dialog, dan setelah ditutup fokus hilang ke body.
+- `src/utils/fokusModal.js` berisi logika murni: elemen fokus terlihat, fokus awal (`data-autofocus`/`autofocus`,
+  elemen pertama, lalu panel), tujuan Tab/Shift+Tab, dan syarat pengembalian fokus.
+- `ModalFrame`:
+  - mencatat pemicu saat dibuka;
+  - memindahkan fokus ke dialog setelah panel terpasang, tanpa merebut fokus dari anak yang memakai autoFocus;
+  - mengurung Tab hanya di modal teratas (pemilih data di atas formulir tetap benar);
+  - mengembalikan fokus ke pemicu saat ditutup atau dilepas, bila pemicu masih terpasang dan fokus belum pindah ke
+    luar dialog;
+  - panel diberi `tabIndex={-1}`.
+- Tes `fokusModal.test.js` (5): kurungan Tab dua arah, fokus awal, pengembalian fokus, penyaringan elemen tidak
+  terlihat, dan pemasangan di `ModalFrame`.
+
+**Bukti.**
+- Backend:
+  - compileall exit 0;
+  - suite penuh 3613 lulus, 10 skip;
+  - `pytest -m contract` 754 lulus (+5);
+  - snapshot rute, inventaris kontrak, dan matriks otorisasi 154 lulus (rute tidak berubah).
+- Uji nyata lokal (backend dimulai ulang): 14 GET admin yang handlernya di-dedent menjawab 200 (ai-configs,
+  branches, branches-with-tenants, companies, db-connections, global-kb items/stats, roles, roles/sources,
+  tenants, users, eval-runs, eval-cases, knowledge-base cabang TST_01).
+- Frontend: `npm test` 443 lulus (+5), lint 0 galat dan 4 peringatan lama, build berhasil.
+
+**Batas.**
+- Respons 500 nyata tidak dipicu di server lokal (butuh merusak dependensi); dicakup tes app dengan CORS sungguhan.
+- Fokus modal belum dicoba tangan di browser: login lokal memakai password bootstrap dari `.env` yang tidak dibuka,
+  dan memasang token sesi ke browser ditolak izin. Tidak ada jsdom/vitest di frontend, jadi tes fokus menguji logika
+  murni dan pemasangannya, bukan perilaku DOM penuh.

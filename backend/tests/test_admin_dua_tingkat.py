@@ -406,5 +406,7 @@ def test_angkat_platform_admin_gagal_bila_audit_gagal(client_delegasi):
     def gagal(*a):
         raise RuntimeError("audit_logs penuh")
     pool.on_fetchval("INSERT INTO audit_logs", gagal)
-    with pytest.raises(RuntimeError):
-        client.post("/admin/platform-admins", json={"user_id": 5})
+    # Review 3.15: galat diteruskan ke middleware galat terpusat -> 500 seragam tanpa isi galat.
+    resp = client.post("/admin/platform-admins", json={"user_id": 5})
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Internal server error"}

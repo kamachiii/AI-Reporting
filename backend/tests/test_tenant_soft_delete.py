@@ -184,7 +184,7 @@ def test_migrasi_fk_registry_idempotent_dan_restrict():
 @pytest.mark.anyio
 async def test_hapus_permanen_dibatalkan_bila_audit_gagal():
     conn = _Conn({'branch_code': 'TST_01', 'diputus_pada': '2026-12-01'}, audit_gagal=True)
-    with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))),             pytest.raises(HTTPException) as e:
+    with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))),             pytest.raises(RuntimeError, match='audit_logs'):
         await _panggil(tenants.delete_tenant_permanen, 'TST_01', user={'is_root_admin': True})
-    # Galat audit menggagalkan transaksi (500), bukan diam-diam sukses tanpa jejak.
-    assert e.value.status_code == 500
+    # Galat audit menggagalkan transaksi, bukan diam-diam sukses tanpa jejak. Sejak review 3.15 galatnya
+    # diteruskan ke middleware galat terpusat yang menjawab 500 seragam (test_galat_terpusat).

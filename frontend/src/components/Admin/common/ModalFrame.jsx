@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { bolehKembalikanFokus, elemenFokus, fokusAwal, tujuanTab } from '../../../utils/fokusModal';
 
 // Wadah modal bersama: latar menggelap dan panel menyusut/membesar halus.
 //
@@ -65,6 +66,10 @@ export default function ModalFrame({
   const frames = useRef([]);
   const token = useRef(null);
   if (token.current === null) token.current = {};
+  const panel = useRef(null);
+  const pemicu = useRef(null);
+  // Panel baru terpasang setelah effect pembuka berjalan, jadi dibaca saat dibutuhkan, bukan disalin di awal.
+  const panelSekarang = useCallback(() => panel.current, []);
 
   useEffect(() => {
     const batal = () => frames.current.forEach(cancelAnimationFrame);
@@ -92,6 +97,27 @@ export default function ModalFrame({
     return lepasGulir;
   }, [open]);
 
+  // Fokus (review 3.11): pemicu dicatat saat dibuka dan menerima fokus lagi saat ditutup atau dilepas.
+  useEffect(() => {
+    if (!open) return undefined;
+    pemicu.current = document.activeElement;
+    return () => {
+      const asal = pemicu.current;
+      pemicu.current = null;
+      if (bolehKembalikanFokus(asal, document.activeElement, panelSekarang(), document.body)) {
+        asal.focus({ preventScroll: true });
+      }
+    };
+  }, [open, panelSekarang]);
+
+  // Fokus masuk ke dialog setelah panel terpasang. Elemen anak yang memakai autoFocus sudah lebih dulu
+  // memegang fokus dan tidak direbut.
+  useEffect(() => {
+    if (!open || !tampil || !panel.current) return;
+    if (panel.current.contains(document.activeElement)) return;
+    fokusAwal(panel.current)?.focus({ preventScroll: true });
+  }, [open, tampil]);
+
   useEffect(() => {
     if (!open) return undefined;
     const milik = token.current;
@@ -110,7 +136,17 @@ export default function ModalFrame({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
-      if (event.key !== 'Escape' || tumpukan[tumpukan.length - 1] !== token.current) return;
+      if (tumpukan[tumpukan.length - 1] !== token.current) return;
+      if (event.key === 'Tab' && panel.current) {
+        // Tab dan Shift+Tab berputar di dalam dialog teratas.
+        const tujuan = tujuanTab(elemenFokus(panel.current), document.activeElement, event.shiftKey);
+        if (tujuan) {
+          event.preventDefault();
+          (tujuan === 'panel' ? panel.current : tujuan).focus();
+        }
+        return;
+      }
+      if (event.key !== 'Escape') return;
       // preventDefault menandai Escape sudah dipakai: pintasan halaman
       // (useAdminShortcuts, di document) melewati event yang defaultPrevented,
       // jadi tidak ikut menutup formulir di bawah pemilih.
@@ -143,10 +179,12 @@ export default function ModalFrame({
       }}
     >
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelId}
-        className={`w-full min-w-0 max-w-full ${panelClassName}`}
+        tabIndex={-1}
+        className={`w-full min-w-0 max-w-full outline-none ${panelClassName}`}
         style={{
           opacity: aktif ? 1 : 0,
           transform: aktif ? 'scale(1)' : 'scale(0.96)',

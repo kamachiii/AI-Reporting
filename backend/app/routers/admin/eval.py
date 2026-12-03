@@ -131,18 +131,12 @@ async def _resolve_tenant_atau_404(pool, branch_code: str) -> dict:
 async def get_eval_cases(branch_code: str,
                          user: dict = Depends(require_admin_role)):
     """Daftar pertanyaan emas (golden set) milik tenant cabang ini."""
-    try:
-        pool = await get_core_pool()
-        tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        rows = await pool.fetch(
-            f"SELECT {_KOLOM_CASE} FROM eval_cases WHERE tenant_id = $1 "
-            "ORDER BY id", tenant["tenant_id"])
-        return [_case_response(r) for r in rows]
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching eval cases {branch_code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    tenant = await _resolve_tenant_atau_404(pool, branch_code)
+    rows = await pool.fetch(
+        f"SELECT {_KOLOM_CASE} FROM eval_cases WHERE tenant_id = $1 "
+        "ORDER BY id", tenant["tenant_id"])
+    return [_case_response(r) for r in rows]
 
 
 def _tolak_bentuk(alasan: str) -> HTTPException:
@@ -223,9 +217,6 @@ async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
         raise
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        logger.error("Error preview eval %s: %s", branch_code, type(e).__name__)
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/tenants/{branch_code}/eval-cases")
@@ -373,31 +364,25 @@ async def update_eval_case(branch_code: str, case_id: int,
 async def delete_eval_case(branch_code: str, case_id: int,
                            user: dict = Depends(require_admin_role)):
     """Hapus pertanyaan emas dari golden set."""
-    try:
-        pool = await get_core_pool()
-        tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        # RETURNING supaya audit menyimpan pertanyaan yang dihapus: setelah baris hilang,
-        # hanya ID yang tersisa dan tindakan yang tidak bisa dibatalkan ini tidak terlacak.
-        row = await pool.fetchrow(
-            "DELETE FROM eval_cases WHERE id = $1 AND tenant_id = $2 "
-            "RETURNING id, pertanyaan, jenis_harapan",
-            case_id, tenant["tenant_id"])
-        if not row:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Eval case #{case_id} tidak ditemukan untuk cabang "
-                       f"'{branch_code}'.")
-        await _audit(pool, user, branch_code, "case-delete", "success",
-                     extra={"eval_case_id": case_id,
-                            "pertanyaan": row["pertanyaan"],
-                            "jenis_harapan": row["jenis_harapan"]})
-        return {"message": f"Eval case #{case_id} dihapus",
-                "id": case_id}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error deleting eval case {case_id}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    tenant = await _resolve_tenant_atau_404(pool, branch_code)
+    # RETURNING supaya audit menyimpan pertanyaan yang dihapus: setelah baris hilang,
+    # hanya ID yang tersisa dan tindakan yang tidak bisa dibatalkan ini tidak terlacak.
+    row = await pool.fetchrow(
+        "DELETE FROM eval_cases WHERE id = $1 AND tenant_id = $2 "
+        "RETURNING id, pertanyaan, jenis_harapan",
+        case_id, tenant["tenant_id"])
+    if not row:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Eval case #{case_id} tidak ditemukan untuk cabang "
+                   f"'{branch_code}'.")
+    await _audit(pool, user, branch_code, "case-delete", "success",
+                 extra={"eval_case_id": case_id,
+                        "pertanyaan": row["pertanyaan"],
+                        "jenis_harapan": row["jenis_harapan"]})
+    return {"message": f"Eval case #{case_id} dihapus",
+            "id": case_id}
 
 
 # ===========================================================================
@@ -526,33 +511,27 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
                         le=50),
                         user: dict = Depends(require_admin_role)):
     """Riwayat evaluasi; run tanpa engine tercatat berasal dari runner legacy."""
-    try:
-        pool = await get_core_pool()
-        tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        rows = await _ambil_dengan_varian(lambda tambahan: pool.fetch(
-            "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
-            f"dijalankan_oleh, created_at, engine{tambahan} FROM eval_runs "
-            "WHERE tenant_id = $1 "
-            "ORDER BY created_at DESC, id DESC LIMIT $2",
-            tenant["tenant_id"], limit))
-        return [{
-            "id": r["id"], "total": r["total"], "lulus": r["lulus"],
-            # None = run lama yang belum dinilai (sebelum migrasi 040).
-            "kesehatan": r.get("kesehatan"),
-            # None = run lama tanpa catatan penguji (sebelum migrasi 041): pakai dijalankan_oleh.
-            "penguji": r.get("penguji"),
-            "pelanggaran_verifier": r["pelanggaran_verifier"],
-            "pass_rate": float(r["pass_rate"]),
-            "dijalankan_oleh": r["dijalankan_oleh"],
-            "engine": r.get("engine") or "legacy",
-            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
-            **_status_run(r),
-        } for r in rows]
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching eval runs {branch_code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    tenant = await _resolve_tenant_atau_404(pool, branch_code)
+    rows = await _ambil_dengan_varian(lambda tambahan: pool.fetch(
+        "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, "
+        f"dijalankan_oleh, created_at, engine{tambahan} FROM eval_runs "
+        "WHERE tenant_id = $1 "
+        "ORDER BY created_at DESC, id DESC LIMIT $2",
+        tenant["tenant_id"], limit))
+    return [{
+        "id": r["id"], "total": r["total"], "lulus": r["lulus"],
+        # None = run lama yang belum dinilai (sebelum migrasi 040).
+        "kesehatan": r.get("kesehatan"),
+        # None = run lama tanpa catatan penguji (sebelum migrasi 041): pakai dijalankan_oleh.
+        "penguji": r.get("penguji"),
+        "pelanggaran_verifier": r["pelanggaran_verifier"],
+        "pass_rate": float(r["pass_rate"]),
+        "dijalankan_oleh": r["dijalankan_oleh"],
+        "engine": r.get("engine") or "legacy",
+        "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+        **_status_run(r),
+    } for r in rows]
 
 
 # Kunci hasil per kasus yang boleh keluar lewat rincian run. SQL yang dihasilkan AI sengaja tidak
@@ -584,31 +563,25 @@ def _rincian_kasus(mentah) -> list[dict]:
 async def get_eval_run_detail(branch_code: str, run_id: int,
                               user: dict = Depends(require_admin_role)):
     """Rincian satu run: ringkasan dan hasil tiap kasus (tanpa SQL yang dihasilkan AI)."""
-    try:
-        pool = await get_core_pool()
-        tenant = await _resolve_tenant_atau_404(pool, branch_code)
-        r = await _ambil_dengan_varian(lambda tambahan: pool.fetchrow(
-            "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
-            f"created_at, engine, detail{tambahan} FROM eval_runs "
-            "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"]))
-        if not r:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Run #{run_id} tidak ditemukan untuk cabang '{branch_code}'.")
-        return {
-            "id": r["id"], "total": r["total"], "lulus": r["lulus"],
-            "kesehatan": r.get("kesehatan"),
-            "penguji": r.get("penguji"),
-            "pelanggaran_verifier": r["pelanggaran_verifier"],
-            "pass_rate": float(r["pass_rate"]),
-            "dijalankan_oleh": r["dijalankan_oleh"],
-            "engine": r.get("engine") or "legacy",
-            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
-            **_status_run(r),
-            "detail": _rincian_kasus(r["detail"]),
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching eval run {run_id} {branch_code}: {type(e).__name__}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    tenant = await _resolve_tenant_atau_404(pool, branch_code)
+    r = await _ambil_dengan_varian(lambda tambahan: pool.fetchrow(
+        "SELECT id, total, lulus, pelanggaran_verifier, pass_rate, dijalankan_oleh, "
+        f"created_at, engine, detail{tambahan} FROM eval_runs "
+        "WHERE id = $1 AND tenant_id = $2", run_id, tenant["tenant_id"]))
+    if not r:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Run #{run_id} tidak ditemukan untuk cabang '{branch_code}'.")
+    return {
+        "id": r["id"], "total": r["total"], "lulus": r["lulus"],
+        "kesehatan": r.get("kesehatan"),
+        "penguji": r.get("penguji"),
+        "pelanggaran_verifier": r["pelanggaran_verifier"],
+        "pass_rate": float(r["pass_rate"]),
+        "dijalankan_oleh": r["dijalankan_oleh"],
+        "engine": r.get("engine") or "legacy",
+        "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+        **_status_run(r),
+        "detail": _rincian_kasus(r["detail"]),
+    }

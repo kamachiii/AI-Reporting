@@ -79,20 +79,16 @@ def _baris(row) -> dict:
 @router.get("")
 async def list_roles(user: dict = Depends(require_admin_role)):
     """Daftar role yang memiliki konfigurasi izin."""
-    try:
-        pool = await get_core_pool()
-        rows = await pool.fetch(
-            "SELECT p.role, p.permission_mode, p.allowed_tables, p.denied_tables, p.denied_columns, "
-            "p.allowed_branches_mode, p.updated_at, r.label, r.description, "
-            "r.requires_source_mapping, "
-            "(SELECT COUNT(*) FROM role_source_permissions sp "
-            "JOIN db_connections dc ON dc.id = sp.db_connection_id "
-            "WHERE sp.role = p.role AND dc.is_active = TRUE) AS mapped_source_count "
-            "FROM role_permissions p LEFT JOIN role_registry r ON r.role = p.role "
-            "WHERE r.is_active IS DISTINCT FROM FALSE ORDER BY p.role")
-    except Exception as e:
-        logger.error("Error listing roles: %s", e)
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    rows = await pool.fetch(
+        "SELECT p.role, p.permission_mode, p.allowed_tables, p.denied_tables, p.denied_columns, "
+        "p.allowed_branches_mode, p.updated_at, r.label, r.description, "
+        "r.requires_source_mapping, "
+        "(SELECT COUNT(*) FROM role_source_permissions sp "
+        "JOIN db_connections dc ON dc.id = sp.db_connection_id "
+        "WHERE sp.role = p.role AND dc.is_active = TRUE) AS mapped_source_count "
+        "FROM role_permissions p LEFT JOIN role_registry r ON r.role = p.role "
+        "WHERE r.is_active IS DISTINCT FROM FALSE ORDER BY p.role")
     return {"items": [_baris(r) for r in rows]}
 
 
@@ -103,30 +99,24 @@ async def create_role(payload: RoleCreate,
     role = payload.role
     if role in {"admin", "user"}:
         raise HTTPException(status_code=400, detail="Nama role tersebut dicadangkan.")
-    try:
-        pool = await get_core_pool()
-        exists = await pool.fetchval(
-            "SELECT 1 FROM role_registry WHERE role = $1", role)
-        if exists:
-            raise HTTPException(status_code=409, detail="Role sudah terdaftar.")
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                await conn.execute(
-                    "INSERT INTO role_registry "
-                    "(role, label, description, requires_source_mapping) "
-                    "VALUES ($1, $2, $3, TRUE)", role, payload.label.strip(),
-                    payload.description.strip())
-                await conn.execute(
-                    "INSERT INTO role_permissions "
-                    "(role, permission_mode, allowed_tables, denied_tables, "
-                    "denied_columns, allowed_branches_mode) "
-                    "VALUES ($1, 'unrestricted', '{}', '{}', '{}', 'own')", role)
-        await _audit(pool, user, "role-create", role, "success")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Error creating role %s: %s", role, type(e).__name__)
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    exists = await pool.fetchval(
+        "SELECT 1 FROM role_registry WHERE role = $1", role)
+    if exists:
+        raise HTTPException(status_code=409, detail="Role sudah terdaftar.")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO role_registry "
+                "(role, label, description, requires_source_mapping) "
+                "VALUES ($1, $2, $3, TRUE)", role, payload.label.strip(),
+                payload.description.strip())
+            await conn.execute(
+                "INSERT INTO role_permissions "
+                "(role, permission_mode, allowed_tables, denied_tables, "
+                "denied_columns, allowed_branches_mode) "
+                "VALUES ($1, 'unrestricted', '{}', '{}', '{}', 'own')", role)
+    await _audit(pool, user, "role-create", role, "success")
     return {"role": role, "label": payload.label.strip(),
             "description": payload.description.strip(), "active": True,
             "requires_source_mapping": True,
@@ -359,31 +349,25 @@ async def update_role(role: str, payload: RoleUpdate,
     if payload.allowed_branches_mode not in ("own", "all"):
         raise HTTPException(status_code=400,
                             detail="allowed_branches_mode harus 'own'/'all'.")
-    try:
-        pool = await get_core_pool()
-        ada = await pool.fetchval(
-            "SELECT 1 FROM role_permissions WHERE role = $1", role)
-        if not ada:
-            await _audit(pool, user, "role-update", role,
-                         "error", "Role tidak ditemukan")
-            raise HTTPException(status_code=404,
-                                detail=f"Role '{role}' tidak ditemukan.")
-        await pool.execute(
-            "UPDATE role_permissions SET permission_mode = $1, allowed_tables = $2, "
-            "denied_tables = $3, denied_columns = $4, allowed_branches_mode = $5, "
-            "updated_at = CURRENT_TIMESTAMP WHERE role = $6",
-            payload.permission_mode, allowed, denied_tables, denied,
-            payload.allowed_branches_mode, role)
-        await _audit(pool, user, "role-update", role, "success")
-        row = await pool.fetchrow(
-            "SELECT role, permission_mode, allowed_tables, denied_tables, denied_columns, "
-            "allowed_branches_mode, updated_at FROM role_permissions "
-            "WHERE role = $1", role)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Error updating role %s: %s", role, e)
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    ada = await pool.fetchval(
+        "SELECT 1 FROM role_permissions WHERE role = $1", role)
+    if not ada:
+        await _audit(pool, user, "role-update", role,
+                     "error", "Role tidak ditemukan")
+        raise HTTPException(status_code=404,
+                            detail=f"Role '{role}' tidak ditemukan.")
+    await pool.execute(
+        "UPDATE role_permissions SET permission_mode = $1, allowed_tables = $2, "
+        "denied_tables = $3, denied_columns = $4, allowed_branches_mode = $5, "
+        "updated_at = CURRENT_TIMESTAMP WHERE role = $6",
+        payload.permission_mode, allowed, denied_tables, denied,
+        payload.allowed_branches_mode, role)
+    await _audit(pool, user, "role-update", role, "success")
+    row = await pool.fetchrow(
+        "SELECT role, permission_mode, allowed_tables, denied_tables, denied_columns, "
+        "allowed_branches_mode, updated_at FROM role_permissions "
+        "WHERE role = $1", role)
     return _baris(row)
 
 def _validasi_kolom_terlarang(denied: list[str]) -> list[str]:

@@ -50,34 +50,30 @@ async def get_db_engines(user: dict = Depends(require_admin_role)):
 @router.get("/db-connections")
 async def get_db_connections(user: dict = Depends(require_admin_role)):
     """Daftar semua database terdaftar (tanpa password)."""
-    try:
-        pool = await get_core_pool()
-        rows = await pool.fetch("""
-            SELECT dc.id, dc.name, dc.db_host, dc.db_port, dc.db_name,
-                   dc.db_username, dc.is_active, dc.db_engine, dc.db_schemas,
-                   dc.connection_options, dc.source_revision,
-                   COUNT(t.branch_code) AS used_by
-            FROM db_connections dc
-            LEFT JOIN tenants t ON t.db_connection_id = dc.id AND t.diputus_pada IS NULL
-            GROUP BY dc.id
-            ORDER BY dc.name
-        """)
-        return [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "db_host": r["db_host"],
-                "db_port": r["db_port"],
-                "db_name": r["db_name"],
-                "db_username": r["db_username"],
-                "is_active": r["is_active"],
-                "used_by": int(r["used_by"]),
-                **{key:r[key] for key in ('db_engine','db_schemas','connection_options','source_revision')},
-            } for r in rows
-        ]
-    except Exception as e:
-        logger.error(f"Error fetching db connections: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    rows = await pool.fetch("""
+        SELECT dc.id, dc.name, dc.db_host, dc.db_port, dc.db_name,
+               dc.db_username, dc.is_active, dc.db_engine, dc.db_schemas,
+               dc.connection_options, dc.source_revision,
+               COUNT(t.branch_code) AS used_by
+        FROM db_connections dc
+        LEFT JOIN tenants t ON t.db_connection_id = dc.id AND t.diputus_pada IS NULL
+        GROUP BY dc.id
+        ORDER BY dc.name
+    """)
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "db_host": r["db_host"],
+            "db_port": r["db_port"],
+            "db_name": r["db_name"],
+            "db_username": r["db_username"],
+            "is_active": r["is_active"],
+            "used_by": int(r["used_by"]),
+            **{key:r[key] for key in ('db_engine','db_schemas','connection_options','source_revision')},
+        } for r in rows
+    ]
 
 
 @router.post("/db-connections")
@@ -103,9 +99,6 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
         return {"message": f"Database '{payload.name}' berhasil didaftarkan", "id": new_id}
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail=f"Nama database '{payload.name}' sudah digunakan")
-    except Exception as e:
-        logger.error(f"Error creating db connection: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.put("/db-connections/{conn_id}")
@@ -148,9 +141,6 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
         raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.')
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail=f"Nama database '{payload.name}' sudah digunakan")
-    except Exception as e:
-        logger.error(f"Error updating db connection {conn_id}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.put("/db-connections/{conn_id}/status")
@@ -159,31 +149,25 @@ async def set_db_connection_status(
         conn_id: int, payload: DbConnectionStatusUpdate,
         user: dict = Depends(require_admin_role)):
     """Toggle registry availability without probing or removing mappings."""
-    try:
-        pool = await get_core_pool()
-        row = await pool.fetchrow(
-            "UPDATE db_connections SET is_active = $1 WHERE id = $2 "
-            "RETURNING id, name, is_active",
-            payload.is_active, conn_id)
-        if not row:
-            raise HTTPException(status_code=404, detail="Database tidak ditemukan")
-        used_by = await pool.fetchval(
-            "SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1 AND diputus_pada IS NULL", conn_id)
-        return {
-            "id": row["id"],
-            "name": row["name"],
-            "is_active": row["is_active"],
-            "used_by": int(used_by or 0),
-            "message": (
-                f"Database '{row['name']}' berhasil "
-                f"{'diaktifkan' if payload.is_active else 'dinonaktifkan'}; "
-                "pemetaan tenant tetap tersimpan."),
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Error setting db connection status %s: %s", conn_id, e)
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    row = await pool.fetchrow(
+        "UPDATE db_connections SET is_active = $1 WHERE id = $2 "
+        "RETURNING id, name, is_active",
+        payload.is_active, conn_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Database tidak ditemukan")
+    used_by = await pool.fetchval(
+        "SELECT COUNT(*) FROM tenants WHERE db_connection_id = $1 AND diputus_pada IS NULL", conn_id)
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "is_active": row["is_active"],
+        "used_by": int(used_by or 0),
+        "message": (
+            f"Database '{row['name']}' berhasil "
+            f"{'diaktifkan' if payload.is_active else 'dinonaktifkan'}; "
+            "pemetaan tenant tetap tersimpan."),
+    }
 
 
 @router.delete("/db-connections/{conn_id}")
@@ -219,9 +203,6 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
     except asyncpg.exceptions.ForeignKeyViolationError:
         # FK migrasi 046: tenant dibuat bersamaan dengan penghapusan ini.
         raise HTTPException(status_code=400, detail="Tidak dapat menghapus: database ini masih dipakai cabang.")
-    except Exception as e:
-        logger.error(f"Error deleting db connection {conn_id}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/db-connections/{conn_id}/test-connection")

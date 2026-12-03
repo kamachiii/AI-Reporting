@@ -255,9 +255,6 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
         raise
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada")
-    except Exception as e:
-        logger.error(f"Error creating AI config: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/ai-configs/{config_id}")
 @audit_admin("ai-config-update", target="config_id")
@@ -306,20 +303,13 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
         raise
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada")
-    except Exception as e:
-        logger.error(f"Error updating AI config {config_id}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.delete("/ai-configs/{config_id}")
 @audit_admin("ai-config-delete", target="config_id")
 async def delete_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
-    try:
-        pool = await get_core_pool()
-        await pool.execute("DELETE FROM ai_configs WHERE id = $1", config_id)
-        return {"message": "Konfigurasi berhasil dihapus"}
-    except Exception as e:
-        logger.error(f"Error deleting AI config: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    await pool.execute("DELETE FROM ai_configs WHERE id = $1", config_id)
+    return {"message": "Konfigurasi berhasil dihapus"}
 
 @router.post("/ai-configs/{config_id}/test")
 @audit_admin("ai-config-test", target="config_id")

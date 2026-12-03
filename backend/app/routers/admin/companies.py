@@ -56,9 +56,6 @@ async def create_company(payload: CompanyCreate, user: dict = Depends(require_ad
         return {"message": "Perusahaan berhasil ditambahkan"}
     except asyncpg.exceptions.UniqueViolationError:
         raise HTTPException(status_code=400, detail="Kode perusahaan sudah digunakan")
-    except Exception as e:
-        logger.error(f"Error creating company: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/companies/{code}")
 @audit_admin("company-update", target="code")
@@ -67,23 +64,17 @@ async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends
 
     Branch status is independent and is never changed by this operation.
     """
-    try:
-        pool = await get_core_pool()
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                exists = await conn.fetchval("SELECT 1 FROM companies WHERE code=$1", code)
-                if not exists:
-                    raise HTTPException(status_code=404, detail="Perusahaan tidak ditemukan")
-                await conn.execute(
-                    "UPDATE companies SET name=$1, address=$2, is_active=$3 WHERE code=$4",
-                    payload.name, payload.address, payload.is_active, code
-                )
-        return {"message": "Perusahaan berhasil diperbarui"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error updating company: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            exists = await conn.fetchval("SELECT 1 FROM companies WHERE code=$1", code)
+            if not exists:
+                raise HTTPException(status_code=404, detail="Perusahaan tidak ditemukan")
+            await conn.execute(
+                "UPDATE companies SET name=$1, address=$2, is_active=$3 WHERE code=$4",
+                payload.name, payload.address, payload.is_active, code
+            )
+    return {"message": "Perusahaan berhasil diperbarui"}
 
 @router.delete("/companies/{code}")
 @audit_admin("company-delete", target="code")
@@ -92,36 +83,30 @@ async def delete_company(code: str, user: dict = Depends(require_admin_role)):
     Hapus perusahaan + seluruh cabangnya secara transaksional.
     Menolak jika masih ada tenant terpasang pada cabang manapun.
     """
-    try:
-        pool = await get_core_pool()
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                exists = await conn.fetchval("SELECT 1 FROM companies WHERE code=$1", code)
-                if not exists:
-                    raise HTTPException(status_code=404, detail="Perusahaan tidak ditemukan")
-                tenant_count = await conn.fetchval("""
-                    SELECT COUNT(*) FROM tenants t
-                    JOIN branches b ON t.branch_code = b.code
-                    WHERE b.company_code = $1
-                """, code)
-                if tenant_count and int(tenant_count) > 0:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Tidak dapat menghapus: {tenant_count} konfigurasi database (tenant) masih terhubung. Putuskan tenant, lalu admin root menghapus permanen."
-                    )
-                await conn.execute("""
-                    DELETE FROM user_branches WHERE branches_code IN (
-                        SELECT code FROM branches WHERE company_code = $1
-                    )
-                """, code)
-                await conn.execute("DELETE FROM branches WHERE company_code = $1", code)
-                await conn.execute("DELETE FROM companies WHERE code = $1", code)
-        return {"message": "Perusahaan berhasil dihapus"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error deleting company: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            exists = await conn.fetchval("SELECT 1 FROM companies WHERE code=$1", code)
+            if not exists:
+                raise HTTPException(status_code=404, detail="Perusahaan tidak ditemukan")
+            tenant_count = await conn.fetchval("""
+                SELECT COUNT(*) FROM tenants t
+                JOIN branches b ON t.branch_code = b.code
+                WHERE b.company_code = $1
+            """, code)
+            if tenant_count and int(tenant_count) > 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Tidak dapat menghapus: {tenant_count} konfigurasi database (tenant) masih terhubung. Putuskan tenant, lalu admin root menghapus permanen."
+                )
+            await conn.execute("""
+                DELETE FROM user_branches WHERE branches_code IN (
+                    SELECT code FROM branches WHERE company_code = $1
+                )
+            """, code)
+            await conn.execute("DELETE FROM branches WHERE company_code = $1", code)
+            await conn.execute("DELETE FROM companies WHERE code = $1", code)
+    return {"message": "Perusahaan berhasil dihapus"}
 
 @router.get("/branches")
 async def get_branches(user: dict = Depends(require_admin_role)):
@@ -167,73 +152,52 @@ async def create_branch(payload: BranchCreate, user: dict = Depends(require_admi
         raise HTTPException(status_code=400, detail="Kode cabang sudah digunakan")
     except asyncpg.exceptions.ForeignKeyViolationError:
         raise HTTPException(status_code=400, detail=f"Perusahaan '{payload.company_code}' tidak ditemukan")
-    except Exception as e:
-        logger.error(f"Error creating branch: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
 
 @router.put("/branches/{code}")
 @audit_admin("branch-update", target="code")
 async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(require_admin_role)):
-    try:
-        pool = await get_core_pool()
-        exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
-        if not exists:
-            raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
-        if not payload.is_active:
-            from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
-            await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
-        await pool.execute("UPDATE branches SET name=$1, address=$2, is_active=$3 WHERE code=$4", payload.name, payload.address, payload.is_active, code)
-        return {"message": "Cabang berhasil diperbarui"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error updating branch {code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
+    if not payload.is_active:
+        from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+        await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
+    await pool.execute("UPDATE branches SET name=$1, address=$2, is_active=$3 WHERE code=$4", payload.name, payload.address, payload.is_active, code)
+    return {"message": "Cabang berhasil diperbarui"}
 
 @router.put("/branches/{code}/status")
 @audit_admin("branch-status", target="code")
 async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict = Depends(require_admin_role)):
     """Aktifkan/nonaktifkan satu cabang tanpa menyentuh data lainnya."""
-    try:
-        pool = await get_core_pool()
-        exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
-        if not exists:
-            raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
-        if not payload.is_active:
-            from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
-            await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
-        await pool.execute(
-            "UPDATE branches SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE code = $2",
-            payload.is_active, code)
-        return {"message": f"Cabang {code} berhasil {'diaktifkan' if payload.is_active else 'dinonaktifkan'}"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error setting branch status {code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    exists = await pool.fetchval("SELECT 1 FROM branches WHERE code = $1", code)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
+    if not payload.is_active:
+        from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+        await pastikan_cabang_tidak_dipakai(pool, code, "dinonaktifkan")
+    await pool.execute(
+        "UPDATE branches SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE code = $2",
+        payload.is_active, code)
+    return {"message": f"Cabang {code} berhasil {'diaktifkan' if payload.is_active else 'dinonaktifkan'}"}
 
 @router.delete("/branches/{code}")
 @audit_admin("branch-delete", target="code")
 async def delete_branch(code: str, user: dict = Depends(require_admin_role)):
-    try:
-        pool = await get_core_pool()
-        tenant_exists = await pool.fetchval("SELECT 1 FROM tenants WHERE branch_code = $1", code)
-        if tenant_exists:
-            raise HTTPException(
-                status_code=400,
-                detail="Tidak dapat menghapus: cabang masih punya tenant (termasuk yang diputus). Admin root perlu menghapus permanen tenant itu dulu."
-            )
-        # role_kategori.branch_code memakai ON DELETE CASCADE: tanpa penjaga ini
-        # pemberian dan pencabutan kategori cabang itu terhapus tanpa jejak.
-        from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
-        await pastikan_cabang_tidak_dipakai(pool, code, "dihapus")
-        await pool.execute("DELETE FROM branches WHERE code=$1", code)
-        return {"message": "Cabang berhasil dihapus"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error deleting branch {code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    tenant_exists = await pool.fetchval("SELECT 1 FROM tenants WHERE branch_code = $1", code)
+    if tenant_exists:
+        raise HTTPException(
+            status_code=400,
+            detail="Tidak dapat menghapus: cabang masih punya tenant (termasuk yang diputus). Admin root perlu menghapus permanen tenant itu dulu."
+        )
+    # role_kategori.branch_code memakai ON DELETE CASCADE: tanpa penjaga ini
+    # pemberian dan pencabutan kategori cabang itu terhapus tanpa jejak.
+    from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai  # noqa: PLC0415
+    await pastikan_cabang_tidak_dipakai(pool, code, "dihapus")
+    await pool.execute("DELETE FROM branches WHERE code=$1", code)
+    return {"message": "Cabang berhasil dihapus"}
 
 @router.get("/branches-with-tenants")
 async def get_branches_with_tenants(user: dict = Depends(require_admin_role)):

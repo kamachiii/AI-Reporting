@@ -67,24 +67,18 @@ def _validate_for_branch(payload: dict, branch_code: str):
 @router.get("/tenants/{branch_code}/knowledge-base")
 async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admin_role)):
     """KB saat ini milik tenant (atau struktur kosong bila belum diisi) + metadata."""
-    try:
-        pool = await get_core_pool()
-        row = await _get_tenant_row(pool, branch_code)
-        kb = parse_stored_kb(row["knowledge_base"])
-        updated_at = row["updated_at"]
-        return {
-            "branch_code": branch_code,
-            "knowledge_base": kb,
-            # updated_at menyatu dengan perubahan DB tenant lain — bila kolom
-            # belum pernah disentuh, tetap tampil sebagai waktu update terakhir.
-            "updated_at": updated_at.isoformat() if updated_at else None,
-            "sumber": "tersimpan" if row["knowledge_base"] is not None else "default",
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching knowledge base {branch_code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    pool = await get_core_pool()
+    row = await _get_tenant_row(pool, branch_code)
+    kb = parse_stored_kb(row["knowledge_base"])
+    updated_at = row["updated_at"]
+    return {
+        "branch_code": branch_code,
+        "knowledge_base": kb,
+        # updated_at menyatu dengan perubahan DB tenant lain — bila kolom
+        # belum pernah disentuh, tetap tampil sebagai waktu update terakhir.
+        "updated_at": updated_at.isoformat() if updated_at else None,
+        "sumber": "tersimpan" if row["knowledge_base"] is not None else "default",
+    }
 
 
 @router.put("/tenants/{branch_code}/knowledge-base")
@@ -98,33 +92,27 @@ async def put_knowledge_base(branch_code: str, payload: dict,
             "message": "Knowledge base tidak valid",
             "errors": errors,
         })
-    try:
-        pool = await get_core_pool()
-        old_row = await _get_tenant_row(pool, branch_code)
-        lama = parse_stored_kb(old_row["knowledge_base"])
+    pool = await get_core_pool()
+    old_row = await _get_tenant_row(pool, branch_code)
+    lama = parse_stored_kb(old_row["knowledge_base"])
 
-        await pool.execute(
-            "UPDATE tenants SET knowledge_base = $2::jsonb, "
-            "updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
-            branch_code, json.dumps(clean))
+    await pool.execute(
+        "UPDATE tenants SET knowledge_base = $2::jsonb, "
+        "updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
+        branch_code, json.dumps(clean))
 
-        # Ringkasan perubahan: bagian mana yang berisi + jumlah entri lama -> baru.
-        ringkas_lama, ringkas_baru = _ringkas_kb(lama), _ringkas_kb(clean)
-        sections_berubah = [k for k in ringkas_baru if ringkas_lama[k] != ringkas_baru[k]]
-        return {
-            "message": f"Knowledge base cabang {branch_code} berhasil disimpan",
-            "knowledge_base": clean,
-            "perubahan": {
-                "sections_berubah": sections_berubah,
-                "sebelum": ringkas_lama,
-                "sesudah": ringkas_baru,
-            },
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error saving knowledge base {branch_code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+    # Ringkasan perubahan: bagian mana yang berisi + jumlah entri lama -> baru.
+    ringkas_lama, ringkas_baru = _ringkas_kb(lama), _ringkas_kb(clean)
+    sections_berubah = [k for k in ringkas_baru if ringkas_lama[k] != ringkas_baru[k]]
+    return {
+        "message": f"Knowledge base cabang {branch_code} berhasil disimpan",
+        "knowledge_base": clean,
+        "perubahan": {
+            "sections_berubah": sections_berubah,
+            "sebelum": ringkas_lama,
+            "sesudah": ringkas_baru,
+        },
+    }
 
 
 @router.post("/tenants/{branch_code}/knowledge-base/validate")

@@ -9,6 +9,7 @@ from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.core.database import close_core_pool, get_core_pool, get_redis
+from app.core.galat_terpusat import GalatTerpusatMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.routers import admin, auth, chat, chat_templates
 from app.services.tenant_pool import get_tenant_pool_manager
@@ -55,6 +56,9 @@ _default_origins = [
 if settings.cors_origins:
     _extra = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
     _default_origins = list(dict.fromkeys(_default_origins + _extra))
+
+# Dipasang sebelum CORS supaya berada di dalamnya: respons 500 tetap membawa header CORS (review 3.15).
+app.add_middleware(GalatTerpusatMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
