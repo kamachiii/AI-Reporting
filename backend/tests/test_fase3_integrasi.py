@@ -162,3 +162,24 @@ def test_eval_run_satu_berjalan_per_cabang_dan_kasus_tersimpan_di_db_nyata():
         lama = await conn.fetchrow("SELECT status, kesehatan, total FROM eval_runs WHERE id=$1", run_id)
         assert baru != run_id and tuple(lama) == ("terhenti", "tidak_sah", 1)
     _jalan(uji)
+
+
+def test_state_cache_selama_lease_sama_dengan_hasil_gabung_postgres():
+    """Review 3.17: state dibaca sekali per lease; salinan lokal harus identik dengan `state || patch` di DB."""
+    import datetime as dt
+    import json as _json
+
+    async def uji(conn):
+        percakapan, user_id, cabang = await _percakapan(conn)
+        store = CoreConversationStore(conn, percakapan, user_id, cabang)
+        await store.acquire_lease(330)
+        await store.patch_state({"active_request": {"periods": ["2024"], "ranking": {"n": 5}}, "hapus": 1})
+        await store.load_state()  # mengisi cache
+        await store.patch_state({"active_request": {"periods": ["2025"]}, "hapus": None,
+                                 "last_operation": {"kind": "processing", "at": dt.date(2026, 12, 3)}})
+        lokal = await store.load_state()
+        di_db = await conn.fetchval("SELECT state FROM vanna_conversation_states WHERE conversation_id=$1",
+                                    percakapan)
+        assert lokal == _json.loads(di_db)
+        await store.release_lease()
+    _jalan(uji)

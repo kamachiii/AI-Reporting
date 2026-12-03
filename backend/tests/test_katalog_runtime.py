@@ -24,11 +24,16 @@ SKEMA = {
 
 
 class PoolPalsu:
-    def __init__(self, dataset, metrik):
-        self.dataset, self.metrik, self.kueri = dataset, metrik, []
+    def __init__(self, dataset, metrik, ubah="t1"):
+        self.dataset, self.metrik, self.kueri, self.ubah = dataset, metrik, [], ubah
 
     async def fetchval(self, sql, *a):
         return True
+
+    async def fetchrow(self, sql, *a):
+        # Tanda versi katalog (review 3.17): jumlah baris dan waktu ubah terakhir.
+        return {"jumlah_dataset": len(self.dataset), "ubah_dataset": self.ubah,
+                "jumlah_metrik": len(self.metrik), "ubah_metrik": self.ubah}
 
     async def fetch(self, sql, *a):
         self.kueri.append(sql)
@@ -36,6 +41,13 @@ class PoolPalsu:
             return self.dataset
         ids = set(a[0])
         return [m for m in self.metrik if m["dataset_id"] in ids]
+
+
+@pytest.fixture(autouse=True)
+def cache_bersih():
+    kr.kosongkan_cache_katalog()
+    yield
+    kr.kosongkan_cache_katalog()
 
 
 def _ds(**ubah):
@@ -162,3 +174,54 @@ def test_teks_prompt_dibatasi_total_karakter_dan_menyebut_dataset_terlewat(katal
     # Di bawah batas, prompt tidak berubah: tidak ada catatan terlewat.
     monkeypatch.setattr(kr, "MAKS_KARAKTER_PROMPT", 10 ** 6)
     assert kr.teks_prompt(banyak) == utuh and "tidak dimuat" not in utuh
+
+
+# --- Review 3.17: cache katalog per versi ---------------------------------------------------------------------
+
+def _hitung_fetch(pool):
+    return sum(1 for q in pool.kueri)
+
+
+def test_katalog_sama_dibaca_dari_cache_tanpa_query_dan_validasi_ulang():
+    pool = PoolPalsu([_ds()], [_m()])
+    pertama = asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))
+    kedua = asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))
+    assert pertama == kedua and _hitung_fetch(pool) == 2  # dataset + metrik hanya sekali
+    kedua["penjualan_unit_valid"]["metrik"].clear()  # salinan: pemanggil tidak bisa merusak cache
+    assert asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))["penjualan_unit_valid"]["metrik"]
+
+
+def test_perubahan_katalog_admin_langsung_berlaku():
+    pool = PoolPalsu([_ds()], [_m()])
+    asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))
+    pool.metrik, pool.ubah = [_m(ekspresi="SUM(hjakhir) / 2")], "t2"  # admin mengubah metrik
+    kat = asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))
+    assert kat["penjualan_unit_valid"]["metrik"][0]["ekspresi"] == "SUM(hjakhir) / 2"
+    pool.dataset, pool.metrik = [], []  # admin menghapus dataset: jumlah berubah
+    assert asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres")) == {}
+
+
+def test_skema_efektif_berbeda_tidak_berbagi_cache():
+    pool = PoolPalsu([_ds()], [_m()])
+    assert asyncio.run(kr.muat_katalog_runtime(pool, 17, SKEMA, "postgres"))
+    tanpa_retur = {"untt_penjualan": {"columns": [{"name": n} for n in ("nomor", "tanggal", "hjakhir", "batal",
+                                                                        "kode_salesman")]}}
+    assert asyncio.run(kr.muat_katalog_runtime(pool, 17, tanpa_retur, "postgres")) == {}
+    assert asyncio.run(kr.muat_katalog_runtime(pool, 18, SKEMA, "postgres"))  # sumber lain dihitung sendiri
+    assert _hitung_fetch(pool) == 6
+
+
+def test_cache_katalog_dibatasi(monkeypatch):
+    monkeypatch.setattr(kr, "MAKS_CACHE_KATALOG", 2)
+    pool = PoolPalsu([_ds()], [_m()])
+    for sumber in (1, 2, 3):
+        asyncio.run(kr.muat_katalog_runtime(pool, sumber, SKEMA, "postgres"))
+    assert len(kr._cache_katalog) == 2
+
+
+def test_gagal_membaca_tanda_versi_tidak_menyimpan_cache():
+    class PoolRusak(PoolPalsu):
+        async def fetchrow(self, sql, *a):
+            raise RuntimeError("koneksi putus")
+    assert asyncio.run(kr.muat_katalog_runtime(PoolRusak([_ds()], [_m()]), 17, SKEMA, "postgres")) == {}
+    assert not kr._cache_katalog

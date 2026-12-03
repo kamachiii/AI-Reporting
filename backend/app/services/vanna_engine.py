@@ -18,6 +18,7 @@ from app.services.database_source import (
 )
 import asyncio
 import json
+from copy import deepcopy
 import logging
 import re
 import time
@@ -939,7 +940,8 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
             await store.patch_state({**({'source_identity':identity} if identity.get('fingerprint') else {}),
                 'last_operation':{'kind':'processing','question':question}})
             response=await _jalankan_mode_vanna_sdk(core_pool,tenant_pool_manager,user,question,
-                                                   branch_code,owned,lapor,native_store=store)
+                                                   branch_code,owned,lapor,native_store=store,
+                                                   riwayat_awal=history)
         if local_reply or pure_social_kind(question):
             from vanna.core.storage import Conversation,Message
             from vanna.core.user import User
@@ -990,11 +992,29 @@ async def _proses_native_chat(core_pool,tenant_pool_manager,user,question,branch
         raise
 
 
+async def _riwayat_milik(core_pool, user, branch_code, conversation_id, native_store, riwayat_awal):
+    """Kepemilikan percakapan dan 12 pesan terakhir untuk jalur SDK.
+
+    Review 3.17: jalur native sudah memeriksa kepemilikan (lease mengikat user dan cabang) lalu memuat 12 pesan
+    terakhir, dan belum ada pesan baru yang ditulis sejak itu. Riwayat itu dipakai ulang (salinan, karena jalur
+    SDK menyisipkan entri). Tanpa lease yang dipegang untuk percakapan yang sama, keduanya dibaca dari database.
+    """
+    if (riwayat_awal is not None and native_store is not None and getattr(native_store, "lease_held", False)
+            and getattr(native_store, "app_id", None) == conversation_id):
+        return conversation_id, deepcopy(riwayat_awal)
+    owned_id = await core_pool.fetchval(
+        "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 AND branch_code = $3",
+        conversation_id, user["user_id"], branch_code)
+    if not owned_id:
+        return owned_id, []
+    return owned_id, await ambil_riwayat_percakapan_terakhir(core_pool, owned_id, limit=12)
+
+
 @source_for_chat
 async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
                                   conversation_id: int | None = None,
-                                  lapor=None, native_store=None) -> dict:
+                                  lapor=None, native_store=None, riwayat_awal=None) -> dict:
     """Jalankan Agent resmi Vanna di jalur chat existing dan pool tenant app.
 
     Autentikasi, otorisasi cabang, history, dan audit tetap
@@ -1029,12 +1049,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         history = []
         owned_id = None
         if conversation_id:
-            owned_id = await core_pool.fetchval(
-                "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 AND branch_code = $3",
-                conversation_id, user["user_id"], branch_code)
+            owned_id, history = await _riwayat_milik(core_pool, user, branch_code, conversation_id,
+                                                     native_store, riwayat_awal)
             if owned_id:
-                history = await ambil_riwayat_percakapan_terakhir(
-                    core_pool, owned_id, limit=12)
                 # The active semantic frame is independent of the raw-message
                 # prompt window. Only an already authorized conversation is read.
                 frame = await core_pool.fetchrow(
@@ -1097,7 +1114,6 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             native_store.prompt_state=native_state
             discussion=asks_to_explain_result(question,prior_result) and bool(prior_result or native_store.failure_context)
             if discussion and native_state.get('active_request'):
-                from copy import deepcopy
                 request_spec=deepcopy(native_state['active_request'])
                 request_spec['original_question']=question
             else:

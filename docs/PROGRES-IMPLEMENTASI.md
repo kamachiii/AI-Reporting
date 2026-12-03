@@ -10643,3 +10643,74 @@ Batch 4 di-commit sebagai `437bd0d`.
 
 **Batas.** Tampilan angka belum dilihat langsung di browser (login lokal memakai password bootstrap dari `.env`
 yang tidak dibuka). Kesamaan angka dibuktikan tes util atas fungsi yang dipakai komponen.
+
+## 3gn. Perbaikan review fase 3, batch 6: 3.17 riwayat dan state dimuat sekali, cache katalog per versi (2026-12-03)
+
+Batch 5 di-commit sebagai `9ec3f2f`.
+
+**Akar masalah (CR-M10).** Satu permintaan chat native membaca hal yang sama berulang kali:
+- kepemilikan percakapan dua kali;
+- 12 pesan terakhir dua kali (pembungkus native, lalu jalur SDK);
+- `store.load_state()` tiga kali, masing-masing dua query (otorisasi + baris), dengan `patch_state` di antaranya;
+- katalog runtime (bila flag aktif) dibaca dan divalidasi ulang dengan sqlglot di setiap permintaan.
+
+**Perubahan.**
+- `CoreConversationStore`:
+  - selama lease dipegang, state dibaca sekali lalu disimpan di `_state_cache`. Lease menjamin permintaan lain
+    tidak menulis stream ini.
+  - `patch_state` yang berhasil menerapkan patch ke salinan itu dengan aturan yang sama dengan `state || patch`
+    PostgreSQL (gabung tingkat atas, nilai melewati serialisasi JSON yang sama, jadi tanggal menjadi teks seperti
+    di DB).
+  - Salinan dikembalikan dengan deepcopy. Cache dibuang saat lease diambil, dilepas, atau patch ditolak karena
+    lease habis.
+  - Tanpa lease, state selalu dibaca dari DB seperti sebelumnya.
+- `vanna_engine`:
+  - jalur native meneruskan riwayat yang sudah dimuat ke jalur SDK (`riwayat_awal`).
+  - `_riwayat_milik` memakainya (salinan, karena jalur SDK menyisipkan entri) hanya bila store memegang lease
+    untuk percakapan yang sama; selain itu kepemilikan dan riwayat dibaca dari DB.
+  - Belum ada pesan yang ditulis di antara dua titik baca itu (pesan pengguna disimpan kemudian di jalur SDK),
+    jadi isinya identik.
+- Temuan saat mengerjakan: helper baru sempat tersisip di bawah dekorator `@source_for_chat` sehingga dekorator
+  pindah dari `_jalankan_mode_vanna_sdk`. Suite lama tidak menangkapnya. Diperbaiki, dan kini dijaga tes
+  `test_helper_riwayat_tidak_mengambil_dekorator_sumber_jalur_sdk`.
+- `katalog_runtime.muat_katalog_runtime`:
+  - hasil validasi disimpan per (sumber, dialek, sidik skema efektif, tanda versi katalog), LRU 64 entri;
+  - tanda versi dibaca tiap permintaan dengan satu query (jumlah dan `updated_at` terakhir dataset/metrik
+    sumber itu). Semua UPDATE dataset/metrik di `katalog_data.py` menyetel `updated_at` dan DELETE mengubah
+    jumlah, jadi perubahan admin langsung berlaku;
+  - skema efektif per role masuk kunci, jadi role berbeda tidak berbagi hasil;
+  - galat baca tidak disimpan ke cache.
+
+**Hitungan query core per permintaan chat native** (dihitung dari kode): berkurang 6, yaitu riwayat 1,
+kepemilikan 1, dan dua `load_state` x 2 query. Katalog runtime (flag aktif): 3 query + validasi sqlglot menjadi
+2 query tanpa validasi saat versi sama, dan 4 query saat katalog berubah.
+
+**Bukti.**
+- Tes `test_muat_sekali.py` (11):
+  - state dibaca sekali selama lease dan sama dengan hasil serialisasi DB setelah patch (termasuk tanggal);
+  - salinan tidak bisa mengubah cache;
+  - tanpa lease dan setelah lease dilepas state dibaca ulang;
+  - lease habis membuang cache;
+  - riwayat native dipakai ulang tanpa query kepemilikan/riwayat;
+  - tanpa lease, lease tidak dipegang, atau percakapan berbeda, riwayat dibaca dari DB;
+  - percakapan bukan milik pengguna tidak memuat riwayat;
+  - jalur native meneruskan riwayat ke jalur SDK;
+  - dekorator tetap di jalur SDK.
+- `test_katalog_runtime.py` (kontrak, 13 menjadi 18):
+  - versi sama dibaca dari cache tanpa query dataset/metrik;
+  - perubahan dan penghapusan admin langsung berlaku;
+  - skema efektif dan sumber berbeda tidak berbagi;
+  - cache dibatasi;
+  - galat tanda versi tidak disimpan.
+- Integrasi `ci_uji`: setelah beberapa patch (nested, null, tanggal), salinan lokal identik dengan kolom state
+  hasil `state || patch` PostgreSQL. Integrasi fase 3: 6 lulus.
+- Uji nyata lokal (backend dimulai ulang, user_jkt, TST_01, provider hidup, konteks native aktif):
+  - "Berapa jumlah unit terjual tahun 2025?" menjawab 350;
+  - lanjutan "kalau tahun 2024?" di percakapan yang sama menjawab 952;
+  - SQL audit kedua giliran identik kecuali rentang tahun (`COUNT(DISTINCT nomor)`, batal/retur FALSE);
+  - state tersimpan berisi `active_request` periode 2024 dengan metrik unit dan `last_operation` data.
+- Backend: compileall exit 0; suite penuh 3632 lulus, 10 skip; `pytest -m contract` 761 lulus (+5); snapshot rute, inventaris kontrak (`test_katalog_runtime` 13 -> 18), dan matriks otorisasi 154 lulus.
+
+**Batas.**
+- Pengurangan query dihitung dari kode dan dibuktikan tes palsu, bukan diukur dengan pg_stat_statements.
+- Cache katalog bersifat per proses (setiap worker membangun sendiri, tanda versi tetap diperiksa tiap permintaan).

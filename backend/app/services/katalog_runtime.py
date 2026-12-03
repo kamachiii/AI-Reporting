@@ -13,7 +13,11 @@ Tanpa rujukan dataset, SQL dikembalikan apa adanya (tidak di-render ulang oleh s
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+from collections import OrderedDict
+from copy import deepcopy
 
 import sqlglot
 from sqlglot import exp
@@ -27,6 +31,28 @@ MAKS_METRIK_PER_DATASET = 15
 # Batas total teks katalog di system prompt. Dataset yang melewati batas tidak dimuat dan disebut jumlahnya,
 # supaya katalog besar tidak menggusur skema efektif dan instruksi lain dari konteks model.
 MAKS_KARAKTER_PROMPT = 12000
+
+# Review 3.17: hasil validasi katalog disimpan per (sumber, dialek, skema efektif, tanda versi katalog). Tanda
+# versi dibaca tiap permintaan (satu query ringan), jadi perubahan admin langsung berlaku tanpa menunggu kedaluwarsa.
+# Setiap UPDATE dataset/metrik menyetel updated_at dan setiap DELETE mengubah jumlah baris (katalog_data.py).
+MAKS_CACHE_KATALOG = 64
+_cache_katalog: OrderedDict = OrderedDict()
+
+_SQL_TANDA_KATALOG = (
+    "SELECT (SELECT count(*) FROM dataset WHERE db_connection_id = $1) AS jumlah_dataset, "
+    "(SELECT max(updated_at) FROM dataset WHERE db_connection_id = $1) AS ubah_dataset, "
+    "(SELECT count(*) FROM metrik m JOIN dataset d ON d.id = m.dataset_id WHERE d.db_connection_id = $1) "
+    "AS jumlah_metrik, "
+    "(SELECT max(m.updated_at) FROM metrik m JOIN dataset d ON d.id = m.dataset_id "
+    "WHERE d.db_connection_id = $1) AS ubah_metrik")
+
+
+def _sidik_skema(katalog_skema: dict) -> str:
+    return hashlib.sha256(json.dumps(katalog_skema, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def kosongkan_cache_katalog() -> None:
+    _cache_katalog.clear()
 
 
 def katalog_dari_skema(skema_tabel: dict) -> dict:
@@ -42,13 +68,21 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
     """{kode_dataset: {...definisi siap pakai...}}. Gagal baca = katalog kosong (chat tetap jalan)."""
     if not db_connection_id or not skema_tabel:
         return {}
+    katalog_skema = katalog_dari_skema(skema_tabel)
     try:
         if not await pool.fetchval("SELECT to_regclass('public.dataset') IS NOT NULL"):
             return {}
+        tanda = await pool.fetchrow(_SQL_TANDA_KATALOG, db_connection_id)
+        kunci = (db_connection_id, dialect, _sidik_skema(katalog_skema),
+                 tuple(str(tanda[k]) for k in ("jumlah_dataset", "ubah_dataset", "jumlah_metrik", "ubah_metrik")))
+        if kunci in _cache_katalog:
+            _cache_katalog.move_to_end(kunci)
+            return deepcopy(_cache_katalog[kunci])
         baris_ds = await pool.fetch(
             "SELECT id, kode, nama, deskripsi, sumber_sql_from, filter_wajib, kolom_tanggal, grain, dimensi, versi "
             "FROM dataset WHERE db_connection_id = $1 AND aktif ORDER BY kode", db_connection_id)
         if not baris_ds:
+            _simpan_cache(kunci, {})
             return {}
         baris_m = await pool.fetch(
             "SELECT id, dataset_id, kode, nama, sinonim, deskripsi, ekspresi, aditif, satuan, versi "
@@ -59,7 +93,6 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
         return {}
 
     from app.services.katalog_data import _json
-    katalog_skema = katalog_dari_skema(skema_tabel)
     metrik_per_ds: dict[int, list] = {}
     for m in baris_m:
         metrik_per_ds.setdefault(m["dataset_id"], []).append(m)
@@ -98,7 +131,15 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
             "filter_wajib": definisi["filter_wajib"], "kolom": [k["nama"] for k in definisi["_kolom"]],
             "sumber": " ".join(str(d["sumber_sql_from"] or "").split()), "sql": sql, "metrik": metrik,
         }
+    _simpan_cache(kunci, hasil)
     return hasil
+
+
+def _simpan_cache(kunci, hasil: dict) -> None:
+    _cache_katalog[kunci] = deepcopy(hasil)
+    _cache_katalog.move_to_end(kunci)
+    while len(_cache_katalog) > MAKS_CACHE_KATALOG:
+        _cache_katalog.popitem(last=False)
 
 
 def _teks_filter(f: dict) -> str:

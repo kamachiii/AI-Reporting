@@ -19,7 +19,7 @@ disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase
 |---|---|---|
 | 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.11 fanout parsial, 1.17 (butuh A/B LLM) | §3gg |
 | 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, commit `dce5672` | §3gh |
-| 3. Refactor menengah | Berjalan: batch 1 (3.1, 3.8, 3.16, 3.18, 3.19) commit `777ab25`; batch 2 (3.4, 3.5, 3.9) commit `125f305`; batch 3 (3.7, migrasi 050) commit `8d01278`; batch 4 (3.15, 3.11) commit `437bd0d`; batch 5 (3.10 formatter angka, 3.12 impor helper Vanna) | §3gi–§3gm |
+| 3. Refactor menengah | Berjalan: batch 1 (3.1, 3.8, 3.16, 3.18, 3.19) commit `777ab25`; batch 2 (3.4, 3.5, 3.9) commit `125f305`; batch 3 (3.7, migrasi 050) commit `8d01278`; batch 4 (3.15, 3.11) commit `437bd0d`; batch 5 (3.10, 3.12) commit `9ec3f2f`; batch 6 (3.17 muat sekali, cache katalog) | §3gi–§3gn |
 | 4. Bertahap | Belum dimulai | - |
 
 ## Flag yang perlu diketahui

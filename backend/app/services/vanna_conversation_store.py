@@ -48,6 +48,10 @@ class CoreConversationStore(ConversationStore):
         self.failure_context=None
         self.lease_token=str(uuid4())
         self.lease_held=False
+        # Review 3.17: selama lease dipegang, permintaan lain tidak boleh menulis state stream ini, jadi state
+        # cukup dibaca sekali per permintaan. Tulisan sendiri diterapkan ke salinan ini dengan aturan yang sama
+        # dengan `state || patch` di PostgreSQL (gabung tingkat atas, nilai lewat serialisasi JSON yang sama).
+        self._state_cache=None
 
     @storage_operation
     async def acquire_lease(self,seconds=630):
@@ -61,6 +65,7 @@ class CoreConversationStore(ConversationStore):
         if token!=self.lease_token:
             raise NativeContextConflict('Chat ini masih memproses permintaan sebelumnya. Konteksnya tidak ditimpa.')
         self.lease_held=True
+        self._state_cache=None
 
     @storage_operation
     async def release_lease(self):
@@ -68,6 +73,7 @@ class CoreConversationStore(ConversationStore):
             'FROM conversations c WHERE s.conversation_id=c.id AND c.id=$1 AND c.user_id=$2 AND c.branch_code=$3 '
             'AND s.stream_key=$4 AND s.processing_token=$5',self.app_id,self.user_id,self.branch,self.stream,self.lease_token)
         self.lease_held=False
+        self._state_cache=None
 
     async def _authorize(self,sdk_id=None,user=None):
         if sdk_id is not None and sdk_id!=self.sdk_id:raise PermissionError('Percakapan tidak tersedia.')
@@ -83,9 +89,14 @@ class CoreConversationStore(ConversationStore):
 
     @storage_operation
     async def load_state(self):
+        if self.lease_held and self._state_cache is not None:
+            return deepcopy(self._state_cache)
         await self._authorize()
         row=await self._row()
-        return _object(row['state']) if row else {}
+        state=_object(row['state']) if row else {}
+        if self.lease_held:
+            self._state_cache=deepcopy(state)
+        return state
 
     @storage_operation
     async def patch_state(self,patch):
@@ -99,7 +110,10 @@ class CoreConversationStore(ConversationStore):
                 'AND s.stream_key=$4 AND s.processing_token=$5 AND s.processing_until>now() RETURNING 1',
                 self.app_id,self.user_id,self.branch,self.stream,self.lease_token,state)
             if not ok:
+                self._state_cache=None
                 raise NativeContextConflict('Waktu pemrosesan chat ini sudah habis. Konteks tidak ditimpa.')
+            if self._state_cache is not None:
+                self._state_cache.update(json.loads(state))
             return
         await self.pool.execute('INSERT INTO vanna_conversation_states(conversation_id,stream_key,state) '
             'SELECT c.id,$4,$5::jsonb FROM conversations c WHERE c.id=$1 AND c.user_id=$2 AND c.branch_code=$3 '
