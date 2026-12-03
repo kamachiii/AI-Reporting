@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source=fs.readFileSync(new URL('../src/components/User/AssistantAnswerCard.jsx',import.meta.url),'utf8');
-const body=source.slice(source.indexOf('function bersihkanRingkasan('),source.indexOf('\n/**',source.indexOf('function bersihkanRingkasan(')));
+// Review 4.4: bersihkanRingkasan dipindah ke jawaban/formatJawaban.js.
+const source=fs.readFileSync(new URL('../src/components/User/jawaban/formatJawaban.js',import.meta.url),'utf8');
+const awal=source.indexOf('function bersihkanRingkasan(');
+const akhir=source.slice(awal).search(/\r?\n\}\r?\n/);
+const body=source.slice(awal,awal+akhir)+'\n}';
 const clean=vm.runInNewContext(body+';bersihkanRingkasan',{
   isKolomUang:label=>/selisih|omzet|nominal/i.test(label),
   parseAngkaLokal:value=>Number(value.replaceAll('.','').replace(',','.')),

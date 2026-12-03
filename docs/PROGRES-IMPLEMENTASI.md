@@ -400,3 +400,41 @@ jadi atribut SVG Recharts menerima token. `npm test` 450 lulus, lint 0 error dan
 
 **Batas.** Grafik dashboard admin dan chat tidak dibuka dalam sesi login (hanya halaman login dan pemeriksaan gaya
 terhitung). Hex tersisa hanya di `src/index.css` sebagai definisi token. 4.9 selesai.
+
+## 3gz. Perbaikan review fase 4, batch 18: 4.4 cicilan A, AssistantAnswerCard dipecah (2026-12-03)
+
+Batch 15-17 (4.9) di-commit sebagai `d205494`, `567c139`, `2e77d41`.
+
+**Masalah.** `AssistantAnswerCard.jsx` 1.700 baris: pemformat, parser markdown, grafik, KPI, catatan presentasi, tabel
+dan komponen utama dalam satu berkas.
+
+**Perubahan.** Kode dipindah apa adanya ke `src/components/User/jawaban/`; berkas utama tinggal 574 baris.
+- `formatJawaban.js` (JS murni): `formatDurasi`, `formatHeaderKolom`, `bersihkanRingkasan`, `formatTanggalWaktu`,
+  `formatSel`, `formatCompactAxis` beserta kamus label.
+- `NarasiMarkdown.jsx`: parser markdown, `MarkdownNarrativeContent`, `FormattedExecutiveAnalysis`.
+- `GrafikHasil.jsx`: blok grafik, `SilentChartErrorBoundary`, tooltip, `ChartViewport`, palet batang. Recharts tetap di
+  balik `lazy(() => import('../AnalyticsChart'))`; chunk awal tetap 377 KB.
+- `KpiMetricBanner.jsx`, `CatatanPresentasi.jsx` (`CatatanFilterBatalRetur`, `KonteksPresentasi`).
+- `useTabelHasil.js` (state pencarian/urutan/halaman + turunan) dan `TabelHasil.jsx` (markup tabel, paginasi,
+  tombol ekspor/salin). State sengaja tetap dipegang induk lewat hook: kalau dipindah ke `TabelHasil`, beralih ke mode
+  grafik akan me-unmount tabel dan mereset pencarian/urutan.
+- Satu-satunya perubahan teks: `currentTab.column_metadata || answer.column_metadata` di blok grafik menjadi prop
+  `columnMetadata` dengan nilai yang sama.
+- Tes sumber-teks diarahkan ke berkas baru: `chartLoading` (batas lazy kini di `GrafikHasil.jsx`, kartu tetap tanpa
+  impor recharts), `formatAngka`, `summaryText`; komentar lokasi di tiga tes lain diperbarui.
+- `frontend/scripts/renderSetara.mjs`: render SSR (Vite `ssrLoadModule` + `react-dom/static`, tanpa dependency baru)
+  kartu jawaban untuk sampel jawaban nyata; dipakai sebelum/sesudah refaktor.
+
+**Bukti.**
+- Render setara: 150 jawaban asisten nyata dari `messages` core DB lokal (dibaca read-only, tidak di-commit), dipilih
+  beragam (status, multi-tab, blok, parsial, klarifikasi). Markup sebelum (dua kali, stabil) dan sesudah identik byte per
+  byte (1.204.313 karakter, 0 galat).
+- Interaksi: versi lama (salinan sementara dari HEAD) dan baru dirender berdampingan di dev server untuk 4 jawaban besar
+  (38-500 baris). Setelah urut naik, urut turun, halaman 2, pencarian, mode grafik, kembali ke tabel, DOM keduanya sama di
+  tiap langkah, dan pencarian bertahan setelah beralih grafik/tabel. Berkas sementara dihapus.
+- `npm test` 450 lulus, lint 0 error dan 4 warning lama (berkas baru tanpa warning), build sukses; recharts tetap di
+  chunk `BarChart`/`LineChart` terpisah.
+
+**Batas.** Tidak diuji dalam sesi login (tidak ada kredensial uji di repo); tombol jelaskan/ekspor yang memanggil API
+tidak diklik. Sampel lokal tidak memuat jawaban multi-tab dengan >25 baris, jadi perpindahan tab domain hanya dicek di
+render awal.

@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 test('answer charts are a lazy boundary, not a static Recharts dependency', () => {
+  // Review 4.4: blok grafik dipindah ke jawaban/GrafikHasil.jsx; kartu jawaban hanya merendernya.
   const answer = readFileSync(new URL('../src/components/User/AssistantAnswerCard.jsx', import.meta.url), 'utf8');
+  const grafik = readFileSync(new URL('../src/components/User/jawaban/GrafikHasil.jsx', import.meta.url), 'utf8');
   assert.doesNotMatch(answer, /from ['"]recharts['"]/);
-  assert.match(answer, /lazy\(\(\) => import\('\.\/AnalyticsChart'\)\)/);
-  assert.match(answer, /<ChartViewport[\s\S]*<Suspense[\s\S]*<AnalyticsChart/);
+  assert.doesNotMatch(grafik, /from ['"]recharts['"]/);
+  assert.match(answer, /<GrafikHasil /);
+  assert.match(grafik, /lazy\(\(\) => import\('\.\.\/AnalyticsChart'\)\)/);
+  assert.match(grafik, /<ChartViewport[\s\S]*<Suspense[\s\S]*<AnalyticsChart/);
 });
 
 // Dashboard penjualan milik workspace pengguna sudah dihapus. Kalau ia kembali,

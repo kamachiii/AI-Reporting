@@ -6,7 +6,7 @@
  * Dijalankan dengan test runner bawaan Node (tanpa dependency baru):
  *   cd frontend && npm test
  *
- * Catatan: komponen `<KonteksPresentasi>` hidup di AssistantAnswerCard.jsx
+ * Catatan: komponen `<KonteksPresentasi>` hidup di User/jawaban/CatatanPresentasi.jsx
  * (JSX) sehingga tidak diimpor `node --test`; yang diuji di sini adalah
  * kontrak data yang dirender komponen tersebut lewat
  * `src/utils/konteksPresentasi.js`.

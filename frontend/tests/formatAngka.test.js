@@ -57,8 +57,10 @@ test('di bawah satu juta: uang bulat, angka lain maksimal 2 desimal, tanpa satua
 });
 
 test('tidak ada lagi rumus ringkas tersendiri di kartu jawaban, grafik blok, dan ringkasan', () => {
-  const kartu = readFileSync(join(AKAR, 'components/User/AssistantAnswerCard.jsx'), 'utf8');
-  const sumbu = kartu.slice(kartu.indexOf('function formatCompactAxis'), kartu.indexOf('const BAR_COLORS'));
+  // Review 4.4: pemformat kartu jawaban dipindah ke jawaban/formatJawaban.js (formatCompactAxis fungsi terakhir).
+  const kartu = readFileSync(join(AKAR, 'components/User/jawaban/formatJawaban.js'), 'utf8');
+  assert.ok(kartu.includes('function formatCompactAxis'));
+  const sumbu = kartu.slice(kartu.indexOf('function formatCompactAxis'));
   assert.match(sumbu, /nominalRingkas\(/);
   assert.doesNotMatch(sumbu, /1_000_000/);
   const insight = readFileSync(join(AKAR, 'utils/smartInsights.js'), 'utf8');

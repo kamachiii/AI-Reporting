@@ -5,7 +5,7 @@
  *   cd frontend && npm test        # = node --test tests/
  *
  * Catatan: label kartu ("Dinamika Tren"/"Baru"/"Status Performa") hidup di
- * AssistantAnswerCard.jsx (JSX) sehingga tidak diuji di sini — yang diuji
+ * User/jawaban/KpiMetricBanner.jsx (JSX) sehingga tidak diuji di sini — yang diuji
  * adalah kontrak data `hitungSmartInsights` yang menggerakkannya.
  */
 import test from 'node:test';

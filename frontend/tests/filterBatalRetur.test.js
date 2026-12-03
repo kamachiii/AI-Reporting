@@ -5,7 +5,7 @@
  *   cd frontend && npm test
  *
  * Catatan: komponen `<CatatanFilterBatalRetur>` hidup di
- * AssistantAnswerCard.jsx (JSX) sehingga tidak diimpor `node --test`; yang
+ * User/jawaban/CatatanPresentasi.jsx (JSX) sehingga tidak diimpor `node --test`; yang
  * diuji di sini adalah kontrak data yang dirender komponen tersebut — status
  * `answer.filter_batal_retur` dari backend -> teks + level catatan.
  */
