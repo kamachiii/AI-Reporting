@@ -466,3 +466,27 @@ yang berubah tempat.
 **Batas.** Data mock sintetis, bukan respons backend: membuat token admin lokal untuk menangkap respons nyata ditolak
 pengaman sesi, jadi tidak dilakukan. Uji ini membandingkan versi lama dan baru dengan masukan yang sama, bukan
 ketepatan data.
+
+## 3hb. Perbaikan review fase 4, batch 20: 4.4 cicilan C, KategoriTab dipecah (2026-12-03)
+
+**Masalah.** `KategoriTab.jsx` 962 baris: katalog pohon, sumber data, pratinjau aktivasi, panel pemetaan, dua modal.
+
+**Perubahan.** Cara yang sama dengan §3ha: JSX dipindah apa adanya, state dan handler tetap di induk (kini 450 baris).
+- `KategoriKatalog.jsx` (beserta `NodePohon`, yang hanya dipakai di sana), `KategoriSumberData.jsx`,
+  `KategoriPratinjauAktivasi.jsx`, `KategoriPemetaanPanel.jsx`, `KategoriTambahModal.jsx`, `KategoriUbahModal.jsx`.
+- `tests/tabSubjek.test.js`: peta tab `kategori` memuat berkas baru.
+
+**Bukti.**
+- Render setara di dev server dengan `api` di-mock (pohon 3 tingkat, 2 sumber, katalog 130 objek berhalaman, objek
+  terpetakan, pratinjau aktivasi). Skenario 19 langkah: cari dan bersihkan pohon, buka/isi/batal modal tambah, ubah nama
+  dan simpan, buka sumber data, kelola pemetaan, pilih 3 objek, halaman berikutnya, cari objek, tab terpetakan, lepas,
+  tutup panel, pratinjau aktivasi, hapus node. Markup tab, markup modal, dan log panggilan API sama di setiap langkah;
+  run lama/baru diulang bergantian dan versi lama konsisten dengan dirinya sendiri.
+- Catatan uji: panel browser tersembunyi menahan `requestAnimationFrame` yang dipakai `ModalFrame`, sehingga snapshot
+  modal sempat tidak deterministik (versi lama pun berbeda antar-run). Selama uji, rAF di halaman diganti `setTimeout`
+  16 ms untuk kedua versi; setelah itu semua langkah deterministik. Berkas sementara dihapus.
+- `npm test` 450 lulus, lint 0 error dan 4 warning lama, build sukses.
+
+**Batas.** Data mock sintetis (lihat §3ha). Alur yang memanggil `notify`/unduh pratinjau tidak dicek isi berkasnya.
+4.4 selesai untuk tiga komponen yang disebut rencana; komponen lain di atas 400 baris (`UserWorkspace`,
+`GlobalKbManager`, `AIQuotasPage`) belum termasuk.

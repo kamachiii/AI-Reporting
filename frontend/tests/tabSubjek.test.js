@@ -134,7 +134,10 @@ const KOMPONEN = {
   ai: ['AIConfigTab.jsx', 'ai'],
   'ai-quotas': ['AIQuotasPage.jsx'],
   users: ['PenggunaTab.jsx', 'UsersTab.jsx', 'users', 'wilayah'],
-  kategori: ['kategori/KategoriTab.jsx'],
+  // Review 4.4: bagian tab dipecah ke berkas Kategori*.jsx; semuanya ikut diperiksa.
+  kategori: ['kategori/KategoriTab.jsx', 'kategori/KategoriKatalog.jsx', 'kategori/KategoriSumberData.jsx',
+    'kategori/KategoriPratinjauAktivasi.jsx', 'kategori/KategoriPemetaanPanel.jsx', 'kategori/KategoriTambahModal.jsx',
+    'kategori/KategoriUbahModal.jsx'],
   delegasi: ['kategori/DelegasiTab.jsx'],
   // Review 4.4: bagian tab dipecah ke berkas RolePerusahaan*.jsx; semuanya ikut diperiksa.
   perusahaan: ['kategori/RolePerusahaanTab.jsx', 'kategori/RolePerusahaanDaftar.jsx', 'kategori/RolePerusahaanHakPanel.jsx',
