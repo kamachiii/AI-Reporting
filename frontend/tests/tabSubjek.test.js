@@ -136,7 +136,9 @@ const KOMPONEN = {
   users: ['PenggunaTab.jsx', 'UsersTab.jsx', 'users', 'wilayah'],
   kategori: ['kategori/KategoriTab.jsx'],
   delegasi: ['kategori/DelegasiTab.jsx'],
-  perusahaan: ['kategori/RolePerusahaanTab.jsx'],
+  // Review 4.4: bagian tab dipecah ke berkas RolePerusahaan*.jsx; semuanya ikut diperiksa.
+  perusahaan: ['kategori/RolePerusahaanTab.jsx', 'kategori/RolePerusahaanDaftar.jsx', 'kategori/RolePerusahaanHakPanel.jsx',
+    'kategori/RolePerusahaanSimpanModal.jsx', 'kategori/RolePerusahaanBuatModal.jsx', 'kategori/RolePerusahaanSetelanModal.jsx'],
   audit: ['AuditLogTab.jsx', 'audit'],
   errors: ['ErrorCenterTab.jsx'],
 };

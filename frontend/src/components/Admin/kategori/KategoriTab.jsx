@@ -14,8 +14,7 @@ import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
-
-const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
+import { LABEL_BADGE } from './gayaKategori';
 
 function ratakan(nodes, depth = 0) {
   return nodes.flatMap((node) => [

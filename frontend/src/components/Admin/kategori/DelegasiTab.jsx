@@ -10,8 +10,7 @@ import ResourceError from '../common/ResourceError';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
 import { inisial, warnaAvatar } from '../../../utils/inisial';
-
-const LABEL_BADGE = 'inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium';
+import { LABEL_BADGE } from './gayaKategori';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;

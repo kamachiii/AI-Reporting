@@ -438,3 +438,31 @@ dan komponen utama dalam satu berkas.
 **Batas.** Tidak diuji dalam sesi login (tidak ada kredensial uji di repo); tombol jelaskan/ekspor yang memanggil API
 tidak diklik. Sampel lokal tidak memuat jawaban multi-tab dengan >25 baris, jadi perpindahan tab domain hanya dicek di
 render awal.
+
+## 3ha. Perbaikan review fase 4, batch 19: 4.4 cicilan B, RolePerusahaanTab dipecah (2026-12-03)
+
+**Masalah.** `RolePerusahaanTab.jsx` 1.032 baris dalam satu komponen: daftar role, panel hak kategori, dan tiga modal.
+
+**Perubahan.** JSX dipindah apa adanya ke komponen di direktori yang sama; state, efek, dan handler tetap di induk
+(induk kini 598 baris). Props tiap komponen = identifier bebas blok itu (dari `no-undef` ESLint), jadi tidak ada logika
+yang berubah tempat.
+- `RolePerusahaanDaftar.jsx` (daftar role), `RolePerusahaanHakPanel.jsx` (panel hak kategori; `renderKategoriNode`
+  tetap fungsi induk dan diteruskan sebagai prop), `RolePerusahaanSimpanModal.jsx`, `RolePerusahaanBuatModal.jsx`,
+  `RolePerusahaanSetelanModal.jsx`.
+- `kategori/gayaKategori.js`: `LABEL_BADGE` yang sebelumnya disalin di `RolePerusahaanTab`, `KategoriTab`, dan
+  `DelegasiTab` kini satu konstanta.
+- `tests/tabSubjek.test.js`: peta tab `perusahaan` memuat berkas baru supaya pemeriksaan endpoint per tab tetap
+  mencakup seluruh bagian tab.
+
+**Bukti.**
+- Render setara di dev server: versi HEAD (salinan sementara) dan versi baru dirender bergantian dengan objek `api`
+  di-mock (perusahaan, pohon kategori 3 tingkat, 3 role, 2 cabang, grant per cabang). Skenario 13 langkah: muat awal,
+  pilih role, centang node, buka modal simpan, simpan, buka modal buat role dan isi, batal, cari, buka dan tutup modal
+  setelan cakupan, buka pemilih cabang. Di tiap langkah markup tab, markup modal di portal, dan log panggilan API sama
+  persis; diulang dua kali dengan urutan berganti, dan versi lama konsisten dengan dirinya sendiri. Berkas sementara
+  dihapus.
+- `npm test` 450 lulus, lint 0 error dan 4 warning lama, build sukses.
+
+**Batas.** Data mock sintetis, bukan respons backend: membuat token admin lokal untuk menangkap respons nyata ditolak
+pengaman sesi, jadi tidak dilakukan. Uji ini membandingkan versi lama dan baru dengan masukan yang sama, bukan
+ketepatan data.
