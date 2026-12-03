@@ -696,3 +696,32 @@ def teks_glosarium_untuk_prompt(kb: dict | None, question: str,
         return ""
     return "GLOSARIUM OPERASIONAL DEALER (definisi resmi, wajib dipakai):\n" + "\n".join(baris)
 
+
+# ---------------------------------------------------------------------------
+# Penyimpanan KB tenant untuk router admin/knowledge_base (review 4.3). Pool diterima dari router.
+# ---------------------------------------------------------------------------
+async def ambil_baris_kb_tenant(pool, branch_code: str):
+    """Baris KB tenant; galat 404 yang membedakan cabang tidak ada dan cabang belum jadi tenant.
+
+    Cabang aktif/nonaktif tidak dibedakan: KB tetap bisa dilihat/diubah untuk cabang nonaktif.
+    """
+    from app.services.galat_domain import TidakDitemukan
+
+    row = await pool.fetchrow(
+        "SELECT knowledge_base, updated_at FROM tenants WHERE branch_code = $1", branch_code)
+    if row:
+        return row
+    branch_exists = await pool.fetchval(
+        "SELECT 1 FROM branches WHERE code = $1", branch_code)
+    if not branch_exists:
+        raise TidakDitemukan(f"Cabang '{branch_code}' tidak ditemukan.")
+    raise TidakDitemukan(
+        f"Cabang '{branch_code}' belum terhubung database (belum jadi tenant) — "
+        "hubungkan database dulu di menu Koneksi.")
+
+
+async def simpan_kb_tenant(pool, branch_code: str, kb: dict) -> None:
+    await pool.execute(
+        "UPDATE tenants SET knowledge_base = $2::jsonb, "
+        "updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
+        branch_code, json.dumps(kb))

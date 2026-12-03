@@ -5,6 +5,7 @@ import logging
 import re
 
 from app.services.audit_reporting import audit_result_status
+from app.services.galat_domain import TidakDitemukan
 
 logger = logging.getLogger(__name__)
 
@@ -159,3 +160,62 @@ async def record_admin_error_incident(pool, *, status, ai_json_filter,
         fields["role"], fields["summary"], audit_id,
     )
     return True
+
+
+# ---------------------------------------------------------------------------
+# Kotak masuk admin (`/admin/errors`), dipindah dari router (review 4.3, TD-17). Pool diterima dari router.
+# ---------------------------------------------------------------------------
+async def ringkasan_insiden(pool) -> dict:
+    row = await pool.fetchrow("""SELECT
+        COUNT(*) FILTER (WHERE status = 'open')::int AS open_count,
+        (SELECT id FROM admin_error_incidents ORDER BY last_seen_at DESC, id DESC LIMIT 1) AS latest_id,
+        (SELECT occurrence_count FROM admin_error_incidents ORDER BY last_seen_at DESC, id DESC LIMIT 1) AS latest_count,
+        (SELECT last_seen_at FROM admin_error_incidents ORDER BY last_seen_at DESC, id DESC LIMIT 1) AS latest_seen_at
+        FROM admin_error_incidents""")
+    latest = None
+    if row["latest_id"] is not None:
+        latest = {
+            "id": row["latest_id"],
+            "occurrence_count": row["latest_count"],
+            "last_seen_at": row["latest_seen_at"].isoformat(),
+        }
+    return {"open_count": row["open_count"], "latest_activity": latest}
+
+
+async def daftar_insiden(pool, status: str, limit: int, offset: int) -> dict:
+    where = "" if status == "all" else "WHERE status = $1"
+    args = () if status == "all" else (status,)
+    count = await pool.fetchval(
+        f"SELECT COUNT(*) FROM admin_error_incidents {where}", *args)
+    rows = await pool.fetch(
+        f"""SELECT id, category, code, cause_type, reason_code, branch_code,
+                   role, summary, first_seen_at, last_seen_at,
+                   occurrence_count, status, acknowledged_by, acknowledged_at,
+                   resolved_by, resolved_at, last_audit_id
+            FROM admin_error_incidents {where}
+            ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,
+                     last_seen_at DESC, id DESC
+            LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}""",
+        *args, limit, offset,
+    )
+    return {"data": [dict(row) for row in rows], "total": count,
+            "limit": limit, "offset": offset, "status": status}
+
+
+async def ubah_status_insiden(pool, incident_id: int, status: str, actor_id) -> dict:
+    row = await pool.fetchrow("""UPDATE admin_error_incidents SET
+        status = $2::varchar,
+        acknowledged_by = CASE WHEN $2::varchar = 'acknowledged' THEN COALESCE(acknowledged_by, $3)
+                               WHEN $2::varchar = 'open' THEN NULL ELSE acknowledged_by END,
+        acknowledged_at = CASE WHEN $2::varchar = 'acknowledged' THEN COALESCE(acknowledged_at, CURRENT_TIMESTAMP)
+                               WHEN $2::varchar = 'open' THEN NULL ELSE acknowledged_at END,
+        resolved_by = CASE WHEN $2::varchar = 'resolved' THEN $3
+                           WHEN $2::varchar = 'open' THEN NULL ELSE resolved_by END,
+        resolved_at = CASE WHEN $2::varchar = 'resolved' THEN CURRENT_TIMESTAMP
+                           WHEN $2::varchar = 'open' THEN NULL ELSE resolved_at END
+        WHERE id = $1
+        RETURNING id, status, category, branch_code, role, last_audit_id""",
+        incident_id, status, actor_id)
+    if row is None:
+        raise TidakDitemukan("Insiden tidak ditemukan.")
+    return dict(row)

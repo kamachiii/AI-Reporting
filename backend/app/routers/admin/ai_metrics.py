@@ -105,7 +105,7 @@ async def get_dashboard(period: str=Query('month',pattern='^(today|month|year|al
                         offset: int=Query(0,ge=0),
                         user: dict=Depends(require_company_admin)):
     from app.services.admin_dashboard import dashboard_report
-    from app.services.admin_report_scope import report_bounds,resolve_branches
+    from app.services.admin_report_scope import report_bounds,resolve_branches,tenant_ada
     bounds=report_bounds(period,date_from,date_to)
     company=_perusahaan_mengikat(user,company_code)
     diminta=sorted(set((branch_codes or [])+([branch_code] if branch_code else [])))
@@ -122,7 +122,7 @@ async def get_dashboard(period: str=Query('month',pattern='^(today|month|year|al
                                             branch_codes=selected,company_code=company,
                                             branch_selection=pilihan)
                 return _saring_pilihan(user,data)
-            if branch_code is not None and not await connection.fetchval('SELECT 1 FROM tenants WHERE branch_code=$1',branch_code):
+            if branch_code is not None and not await tenant_ada(connection,branch_code):
                 raise HTTPException(404,'Cabang tidak tersedia.')
             selected=_iris_wilayah(user,None,None)
             data=await dashboard_report(connection,period,branch_code,offset=offset,branch_codes=selected)

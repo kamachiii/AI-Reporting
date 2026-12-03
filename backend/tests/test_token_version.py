@@ -84,7 +84,8 @@ async def test_admin_lain_masih_ada_atau_target_bukan_admin_lolos():
 
 
 def test_router_user_memeriksa_admin_terakhir_di_dalam_transaksi():
-    from app.routers.admin import users
-    for fungsi in (users.set_user_status, users.delete_user, users.update_user):
+    # Review 4.3: transaksi pintu admin sistem dipindah dari router ke service pengguna_admin.
+    from app.services import pengguna_admin as users
+    for fungsi in (users.ubah_status_akun, users.hapus_akun, users.ubah_pengguna):
         src = inspect.getsource(inspect.unwrap(fungsi))
         assert 'pastikan_bukan_admin_terakhir(conn,' in src and 'pastikan_bukan_admin_terakhir(pool,' not in src

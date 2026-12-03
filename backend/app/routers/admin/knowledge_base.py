@@ -3,16 +3,16 @@
 KB adalah lapisan semantik per tenant (docs/PERANCANGAN-PIPELINE-AI.md §3)
 yang disimpan di kolom JSONB tenants.knowledge_base. Validasi bentuk data
 didelegasikan penuh ke app/services/knowledge_base.py; endpoint ini hanya
-mengatur akses + penyimpanan (UPDATE parameterized).
+mengatur akses; SQL penyimpanan ada di service yang sama (review 4.3).
 """
-import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.database import get_core_pool
+from app.core.galat_http import galat_http
 from app.core.security import require_admin_role
-from app.services.knowledge_base import validate_kb, parse_stored_kb
+from app.services.knowledge_base import ambil_baris_kb_tenant, parse_stored_kb, simpan_kb_tenant, validate_kb
 from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
@@ -21,22 +21,8 @@ router = APIRouter(prefix="/admin", tags=["Admin - Knowledge Base"])
 
 async def _get_tenant_row(pool, branch_code: str):
     """Ambil baris tenant; 404 dengan pesan jelas bila cabang/belum terhubung."""
-    row = await pool.fetchrow(
-        "SELECT knowledge_base, updated_at FROM tenants WHERE branch_code = $1", branch_code)
-    if row:
-        return row
-    # Bedakan pesan: cabang tak ada vs cabang ada tapi belum jadi tenant.
-    branch_exists = await pool.fetchval(
-        "SELECT 1 FROM branches WHERE code = $1", branch_code)
-    if not branch_exists:
-        raise HTTPException(status_code=404,
-                            detail=f"Cabang '{branch_code}' tidak ditemukan.")
-    raise HTTPException(
-        status_code=404,
-        detail=f"Cabang '{branch_code}' belum terhubung database (belum jadi tenant) — "
-               "hubungkan database dulu di menu Koneksi.")
-    # Catatan: cabang aktif/nonaktif tidak dibedakan di sini — KB tetap bisa
-    # dilihat/diubah untuk cabang nonaktif (tak berpengaruh ke DB tenant).
+    with galat_http():
+        return await ambil_baris_kb_tenant(pool, branch_code)
 
 
 def _ringkas_kb(kb: dict) -> dict:
@@ -96,10 +82,7 @@ async def put_knowledge_base(branch_code: str, payload: dict,
     old_row = await _get_tenant_row(pool, branch_code)
     lama = parse_stored_kb(old_row["knowledge_base"])
 
-    await pool.execute(
-        "UPDATE tenants SET knowledge_base = $2::jsonb, "
-        "updated_at = CURRENT_TIMESTAMP WHERE branch_code = $1",
-        branch_code, json.dumps(clean))
+    await simpan_kb_tenant(pool, branch_code, clean)
 
     # Ringkasan perubahan: bagian mana yang berisi + jumlah entri lama -> baru.
     ringkas_lama, ringkas_baru = _ringkas_kb(lama), _ringkas_kb(clean)

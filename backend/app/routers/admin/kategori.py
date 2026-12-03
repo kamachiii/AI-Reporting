@@ -139,12 +139,7 @@ async def hapus_kategori(kategori_id: int, user=Depends(require_platform_admin))
 async def daftar_sumber(user=Depends(require_platform_admin)):
     """Sumber data aktif: mode izin + ringkasan pemetaan (tanpa kredensial)."""
     pool = await get_core_pool()
-    baris = await pool.fetch(
-        "SELECT dc.id, dc.name, dc.db_engine, dc.db_name, "
-        "       coalesce(s.mode, 'lama') AS mode, s.activated_at "
-        "FROM db_connections dc "
-        "LEFT JOIN sumber_kategori_aktif s ON s.db_connection_id = dc.id "
-        "WHERE dc.is_active = TRUE ORDER BY dc.id")
+    baris = await svc.daftar_sumber_aktif(pool)
     items = []
     for row in baris:
         item = dict(row)
@@ -253,10 +248,7 @@ async def pratinjau_aktivasi(db_connection_id: int,
     pool = await get_core_pool()
     skema = await svc.skema_tabel_sumber(pool, db_connection_id)
     if branch_code:
-        ada = await pool.fetchval(
-            "SELECT 1 FROM branches WHERE code = $1 AND is_active = TRUE",
-            branch_code)
-        if not ada:
+        if not await svc.cabang_aktif_ada(pool, branch_code):
             raise HTTPException(status_code=404, detail="Cabang tidak ditemukan")
     hasil = await svc.pratinjau_aktivasi(
         pool, db_connection_id=db_connection_id, skema_tabel=skema,

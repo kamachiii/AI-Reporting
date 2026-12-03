@@ -13,6 +13,10 @@ F-string yang menyisipkan nilai runtime (klausa WHERE/SET/ORDER dinamis) tidak d
 dijalankan lewat endpoint aslinya dengan setiap kombinasi klausa (tes `test_sql_dinamis_*` di bawah). `DINAMIS_TERUJI`
 mencatat jumlah per berkas yang sudah tercakup tes itu; SQL dinamis baru di router menggagalkan kontrak sampai tes
 endpointnya ditambahkan dan angkanya diperbarui. Dengan dua jalur ini seluruh SQL router dieksekusi tes integrasi.
+
+Review 4.3 (TD-17) memindah SQL router ke modul service. Modul itu didaftarkan di `SERVICE_PINDAHAN` dan dipindai
+dengan cara yang sama (kunci `services/<berkas>`), jadi cakupan PREPARE tidak hilang. `SQL_ROUTER_MAKS` adalah
+ratchet: jumlah SQL per berkas router hanya boleh turun; router baru tanpa entri tidak boleh berisi SQL.
 """
 from __future__ import annotations
 
@@ -24,20 +28,56 @@ import pytest
 
 AKAR = Path(__file__).resolve().parents[1]
 ROUTER = AKAR / "app" / "routers"
+SERVICE = AKAR / "app" / "services"
 _KATA_SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\s", re.I)
 _STATUS_PERINTAH = re.compile(r"^(INSERT|UPDATE|DELETE|SELECT)( \d+)+$")
 
 # SQL router tersusun saat 3.6 dimulai (2026-12-03). Hanya boleh naik.
 LANTAI_TERSUSUN = 165
 
+# Modul service yang menerima SQL pindahan dari router (review 4.3). Dipindai bersama router.
+SERVICE_PINDAHAN = (
+    "perusahaan_cabang_data.py",
+    "registry_database_data.py",
+    "pengguna_admin.py",
+    "admin_error_incidents.py",
+    "admin_report_scope.py",
+    "kategori_grant.py",
+    "knowledge_base.py",
+)
+
+# Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
+SQL_ROUTER_MAKS = {
+    "admin/ai_configs.py": 12,
+    "admin/ai_metrics.py": 0,
+    "admin/ai_quotas.py": 5,
+    "admin/audit_logs.py": 7,
+    "admin/db_connections.py": 0,
+    "admin/db_status.py": 0,
+    "admin/delegasi.py": 13,
+    "admin/errors.py": 0,
+    "admin/eval.py": 7,
+    "admin/global_kb.py": 10,
+    "admin/kategori.py": 0,
+    "admin/knowledge_base.py": 0,
+    "admin/perusahaan.py": 9,
+    "admin/roles.py": 21,
+    "admin/tenants.py": 20,
+    "admin/users.py": 0,
+    "auth.py": 4,
+    "chat.py": 9,
+    "chat_templates.py": 13,
+}
+
 # Berkas -> jumlah f-string SQL dengan sisipan runtime yang dieksekusi tes `test_sql_dinamis_*` lewat endpoint.
 DINAMIS_TERUJI = {
     "admin/ai_quotas.py": 1,
     "admin/audit_logs.py": 2,
     "admin/delegasi.py": 1,
-    "admin/errors.py": 2,
     "admin/eval.py": 2,
     "admin/global_kb.py": 2,
+    "services/admin_error_incidents.py": 2,
+    "services/pengguna_admin.py": 1,
 }
 
 
@@ -77,8 +117,9 @@ def _susun_fstring(node: ast.JoinedStr, konstanta: dict[str, str]) -> str | None
 def kumpulkan_sql_router():
     """Kembalikan (tersusun, dinamis): tersusun = [(berkas, baris, sql)], dinamis = {berkas: jumlah}."""
     tersusun, dinamis = [], {}
-    for path in sorted(ROUTER.rglob("*.py")):
-        relatif = path.relative_to(ROUTER).as_posix()
+    berkas = [(p, p.relative_to(ROUTER).as_posix()) for p in sorted(ROUTER.rglob("*.py"))]
+    berkas += [(SERVICE / n, f"services/{n}") for n in SERVICE_PINDAHAN]
+    for path, relatif in berkas:
         pohon = ast.parse(path.read_text(encoding="utf-8"))
         konstanta, docstring = _konstanta_modul(pohon), _docstring(pohon)
         bagian_fstring = set()
@@ -109,6 +150,31 @@ def test_setiap_sql_router_dinamis_punya_tes_endpoint():
         f"SQL dinamis router {dinamis} berbeda dari yang diuji {DINAMIS_TERUJI}. SQL dinamis baru: susun dari "
         "konstanta modul atau tambahkan tes `test_sql_dinamis_*` yang menjalankan endpointnya, lalu perbarui "
         "DINAMIS_TERUJI. SQL dinamis yang hilang: kurangi angkanya.")
+
+
+def _jumlah_per_berkas() -> dict[str, int]:
+    tersusun, dinamis = kumpulkan_sql_router()
+    hasil = dict(dinamis)
+    for berkas, _, _ in tersusun:
+        hasil[berkas] = hasil.get(berkas, 0) + 1
+    return hasil
+
+
+@pytest.mark.contract
+def test_sql_di_router_hanya_boleh_berkurang():
+    jumlah = {k: v for k, v in _jumlah_per_berkas().items() if not k.startswith("services/")}
+    naik = {k: (v, SQL_ROUTER_MAKS.get(k, 0)) for k, v in jumlah.items() if v > SQL_ROUTER_MAKS.get(k, 0)}
+    assert not naik, (
+        f"SQL langsung di router bertambah {naik} (jumlah, batas). Taruh query di modul service dan daftarkan "
+        "modulnya di SERVICE_PINDAHAN (review 4.3).")
+
+
+@pytest.mark.contract
+def test_service_pindahan_ada_dan_berisi_sql():
+    jumlah = _jumlah_per_berkas()
+    for n in SERVICE_PINDAHAN:
+        assert (SERVICE / n).is_file(), n
+        assert jumlah.get(f"services/{n}", 0) > 0, f"{n} terdaftar tapi tidak berisi SQL yang terpindai"
 
 
 @pytest.mark.integration
@@ -274,4 +340,22 @@ def test_sql_dinamis_update_kuota_semua_kolom(monkeypatch):
             (50_000, Decimal("30"), "monthly")
         await modul.update_ai_quota(cabang, modul.QuotaUpdate(quota_period="daily"), user=admin)
         assert await conn.fetchval("SELECT quota_period FROM tenants WHERE branch_code=$1", cabang) == "daily"
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_perbarui_pengguna_semua_kolom():
+    """Review 4.3: `pengguna_admin` kini dipindai; UPDATE dinamisnya dijalankan dengan setiap kombinasi kolom."""
+    from itertools import product
+
+    from app.services import pengguna_admin
+    from tests.test_fase1_integrasi import _jalan
+
+    async def uji(conn):
+        admin = await _admin(conn)
+        uid = admin["user_id"]
+        for email, role, sandi in product((None, "uji@contoh.id"), (None, "user"), (None, "Rahasia-uji-12345")):
+            await pengguna_admin.perbarui_pengguna(conn, uid, email=email, role=role, password=sandi)
+        baris = await conn.fetchrow("SELECT email, role, token_version FROM users WHERE id=$1", uid)
+        assert (baris["email"], baris["role"]) == ("uji@contoh.id", "user") and baris["token_version"] >= 4
     _jalan(uji)

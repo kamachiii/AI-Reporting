@@ -36,6 +36,8 @@ from app.services.kategori_pohon import (  # noqa: F401
 from app.services.kategori_grant import (  # noqa: F401
     ambil_izin_kategori,
     buat_role_perusahaan,
+    cabang_aktif_ada,
+    daftar_sumber_aktif,
     gabung_izin_kategori,
     izin_efektif_sumber,
     muat_grant_role,

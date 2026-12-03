@@ -71,7 +71,8 @@ class TestUpdateBranchWithoutRole:
         # Verifikasi statis: current_role di-assign SEBELUM blok demote, di luar if.
         import re
         from pathlib import Path
-        src = (Path(__file__).resolve().parents[1] / 'app/routers/admin/users.py').read_text(encoding='utf-8')
+        # Review 4.3: alur update dipindah dari router ke service pengguna_admin.
+        src = (Path(__file__).resolve().parents[1] / 'app/services/pengguna_admin.py').read_text(encoding='utf-8')
         m = re.search(r"current_role = await conn\.fetchval", src)
         assert m, "current_role assignment hilang"
         line_start = src[:m.start()].rfind("\n")

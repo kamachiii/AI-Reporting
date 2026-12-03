@@ -490,3 +490,43 @@ ketepatan data.
 **Batas.** Data mock sintetis (lihat §3ha). Alur yang memanggil `notify`/unduh pratinjau tidak dicek isi berkasnya.
 4.4 selesai untuk tiga komponen yang disebut rencana; komponen lain di atas 400 baris (`UserWorkspace`,
 `GlobalKbManager`, `AIQuotasPage`) belum termasuk.
+
+## 3hc. Perbaikan review fase 4, batch 21: 4.3 cicilan A, SQL delapan router dipindah ke service (2026-12-03)
+
+**Masalah.** Router admin menjalankan SQL dan transaksi sendiri (TD-17): 175 SQL di 21 berkas router, dengan
+`HTTPException` dilempar dari dalam transaksi. Aturan data tersebar dan tidak bisa dipakai ulang tanpa lewat HTTP.
+
+**Perubahan.** Delapan router terkecil kini tanpa SQL langsung (45 SQL dipindah apa adanya, termasuk transaksi):
+`companies` (19), `db_connections` (10), `users` (5), `errors` (4), `knowledge_base` (3), `kategori` (2),
+`db_status` (1), `ai_metrics` (1).
+- Pola: router tetap mengambil pool (`get_core_pool` milik router, yang dipatch tes) dan meneruskannya ke service.
+  Service menolak dengan galat domain `app/services/galat_domain.py` (`TidakDitemukan` 404, `PermintaanDitolak` 400,
+  `Bentrok` 409, `TidakValid` 422). Router memetakannya lewat `app/core/galat_http.galat_http()` menjadi
+  `HTTPException` dengan status dan detail yang sama persis. Galat lain tidak disentuh.
+- Service baru: `perusahaan_cabang_data.py`, `registry_database_data.py` (juga `merge_connection_source`, diekspor
+  ulang router). Fungsi baru di service yang ada: `pengguna_admin` (alur buat/ubah/status/hapus pintu admin sistem),
+  `admin_error_incidents` (ringkasan, daftar, ubah status), `knowledge_base` (baca/simpan KB tenant),
+  `kategori_grant` (sumber aktif, cek cabang aktif; diekspor `kategori_akses`), `admin_report_scope` (`tenant_ada`).
+- Enkripsi password registry tetap di router (tes mengganti `encrypt_credential` milik router); service menerima nilai
+  terenkripsi atau None. Audit admin (`audit_admin`, `tulis_audit`) tetap di router.
+- `tests/test_sql_router_integrasi.py`: modul tujuan didaftarkan di `SERVICE_PINDAHAN` dan dipindai seperti router,
+  jadi SQL yang pindah tetap di-PREPARE (tersusun naik 165 ke 204 karena SQL lama di modul itu ikut terpindai). Dua
+  kontrak baru: `SQL_ROUTER_MAKS` (ratchet, jumlah SQL per router hanya boleh turun; router baru harus 0) dan modul
+  terdaftar wajib ada dan berisi SQL. `DINAMIS_TERUJI` dikunci ulang: `admin/errors.py` 2 menjadi
+  `services/admin_error_incidents.py` 2, plus `services/pengguna_admin.py` 1 dengan tes baru
+  `test_sql_dinamis_perbarui_pengguna_semua_kolom` (8 kombinasi email/role/sandi).
+- Tes statis yang membaca sumber router diarahkan ke fungsi service (alasan: kodenya pindah, isi pemeriksaan sama):
+  `test_role_scope_validation` (current_role selalu diambil di badan transaksi), `test_token_version` (admin terakhir
+  dicek dengan `conn` di dalam transaksi), `test_tenant_soft_delete` (registry mengabaikan tenant diputus).
+- `tests/test_galat_domain.py`: pemetaan status/detail, galat lain diteruskan, penolakan di dalam transaksi service
+  tetap 404 dengan pesan lama dan tidak menulis apa pun.
+
+**Bukti.** `pytest tests/` 3731 lulus (16 skip lama); `-m contract` 816 lulus; snapshot rute dan inventaris kontrak
+hijau; integrasi `CORE_DB_NAME=ci_uji` 24 lulus (12 skip: fixture audit gitignored, tenant TST_01 tak terjangkau);
+`compileall` bersih. Rute tidak berubah.
+
+**Batas.** Tidak ada uji HTTP langsung ke backend lokal (membuat token admin ditolak, lihat §3ha); bukti lewat tes unit
+dengan pool palsu dan PREPARE/eksekusi integrasi di skema core. Sisa 130 SQL di 12 router: `roles` 21, `tenants` 20,
+`delegasi` 13, `chat_templates` 13, `ai_configs` 12, `global_kb` 10, `perusahaan` 9, `chat` 9, `audit_logs` 7,
+`eval` 7, `ai_quotas` 5, `auth` 4. `pengguna_admin` dan beberapa service lama masih melempar `HTTPException`
+langsung; diseragamkan saat routernya dipindah.

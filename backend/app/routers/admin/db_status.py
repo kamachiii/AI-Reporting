@@ -12,6 +12,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role, decrypt_credential
+from app.services import registry_database_data
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +35,7 @@ async def _tes_semua_koneksi():
     """
     try:
         pool = await get_core_pool()
-        rows = await pool.fetch(
-            "SELECT dc.*, (SELECT jsonb_agg(t.schema_config_json) FROM tenants t WHERE t.db_connection_id=dc.id) AS schema_snapshots FROM db_connections dc"
-        )
+        rows = await registry_database_data.daftar_untuk_probe(pool)
         if not rows:
             return {}
 

@@ -19,9 +19,11 @@ aturan ketiga.
 """
 import logging
 
+import asyncpg
 from fastapi import HTTPException
 
 from app.core.security import hash_password
+from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
 from app.services.role_guard import CHAT_ROLES
 
 logger = logging.getLogger(__name__)
@@ -182,3 +184,138 @@ async def ambil_pengguna(pool, user_id: int):
     return await pool.fetchrow(
         "SELECT id, username, email, role, is_active FROM users WHERE id = $1",
         user_id)
+
+
+# ---------------------------------------------------------------------------
+# Alur pintu admin sistem (`/admin/users`), dipindah dari router (review 4.3, TD-17). Pool diterima dari router.
+# ---------------------------------------------------------------------------
+async def daftar_pengguna(pool) -> list[dict]:
+    """Daftar semua user + cabang dan penugasan role perusahaannya."""
+    rows = await pool.fetch("""
+        SELECT u.id, u.username, u.email, u.role, u.is_active,
+               COALESCE(ARRAY_AGG(b.code ORDER BY b.code)
+                   FILTER (WHERE b.code IS NOT NULL), '{}') AS branches
+        FROM users u
+        LEFT JOIN user_branches ub ON ub.user_id = u.id
+        LEFT JOIN branches b ON b.code = ub.branches_code
+        GROUP BY u.id ORDER BY u.id
+    """)
+    assignment_rows = await pool.fetch("""
+        SELECT ucr.user_id, ucr.company_code, ucr.role, ucr.branch_codes,
+               c.name AS company_name, rp.allowed_branches_mode
+        FROM user_company_roles ucr
+        JOIN companies c ON c.code = ucr.company_code
+        LEFT JOIN role_permissions rp ON rp.role = ucr.role
+        ORDER BY ucr.company_code
+    """)
+    configured_rows = await pool.fetch(
+        "SELECT user_id FROM user_company_role_settings WHERE configured = TRUE")
+    configured_ids = {row["user_id"] for row in configured_rows}
+    assignments = {}
+    for assignment in assignment_rows:
+        assignments.setdefault(assignment["user_id"], []).append({
+            "company_code": assignment["company_code"],
+            "company_name": assignment["company_name"],
+            "role": assignment["role"],
+            "allowed_branches_mode": assignment["allowed_branches_mode"] or "own",
+            "branch_codes": list(assignment["branch_codes"] or []),
+        })
+    return [
+        {
+            "id": r["id"], "username": r["username"], "email": r["email"],
+            "role": r["role"], "is_active": r["is_active"],
+            "branches": r["branches"],
+            "company_roles": assignments.get(r["id"], []),
+            "company_roles_configured": r["id"] in configured_ids,
+        } for r in rows
+    ]
+
+
+async def validasi_role_dan_cabang(pool, role: str, branch_codes: list[str]) -> None:
+    await validasi_role(pool, role)
+    await pastikan_admin_tidak_bercabang(role, branch_codes)
+    await validasi_cabang(pool, branch_codes)
+
+
+async def buat_pengguna(pool, *, username: str, password: str, email, role: str,
+                        branch_codes: list[str], company_roles: list[dict] | None) -> int:
+    await validasi_role_dan_cabang(pool, role, branch_codes)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            new_id = await sisipkan_pengguna(
+                conn, username=username, password=password,
+                email=email, role=role,
+                branch_codes=branch_codes)
+            if company_roles is not None:
+                from app.services.user_company_scope import replace_company_role_assignments
+                await replace_company_role_assignments(conn, pool, new_id, company_roles)
+    return new_id
+
+
+async def ubah_pengguna(pool, user_id: int, *, email=None, role=None, password=None,
+                        branch_codes: list[str] | None = None,
+                        company_roles: list[dict] | None = None) -> str:
+    """Perbarui akun lewat pintu admin sistem; kembalikan username target."""
+    try:
+        target = await ambil_pengguna(pool, user_id)
+        if not target:
+            raise TidakDitemukan("User tidak ditemukan")
+
+        # Validasi input yang dikirim
+        new_role = role
+        if new_role is not None:
+            await validasi_role(pool, new_role)
+
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                # current_role dibutuhkan JUGA oleh safety-net branch (baris bawah)
+                # saat payload tanpa role — ambil SELALU, bukan hanya saat demote.
+                current_role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+                # Demote admin terakhir (ke role APAPUN non-admin)? Tolak.
+                if new_role is not None and new_role != "admin":
+                    if current_role == "admin":
+                        await pastikan_bukan_admin_terakhir(conn, user_id, "mengubah role")
+
+                await perbarui_pengguna(
+                    conn, user_id, email=email, role=new_role,
+                    password=password)
+
+                if company_roles is not None:
+                    from app.services.user_company_scope import replace_company_role_assignments
+                    await replace_company_role_assignments(conn, pool, user_id, company_roles)
+
+                if branch_codes is not None:
+                    if (new_role or "user") == "admin" or (new_role is None and current_role == "admin"):
+                        # Safety net promote/demote: admin tidak menyimpan cabang
+                        await conn.execute("DELETE FROM user_branches WHERE user_id = $1", user_id)
+                    else:
+                        await validasi_role_dan_cabang(pool, new_role or "user", branch_codes)
+                        await ganti_cabang_pengguna(conn, user_id, branch_codes)
+        return target["username"]
+    except asyncpg.UniqueViolationError as e:
+        raise PermintaanDitolak("Email sudah digunakan user lain") from e
+
+
+async def ubah_status_akun(pool, user_id: int, is_active: bool) -> str:
+    """Aktifkan/nonaktifkan user; kembalikan username target."""
+    target = await ambil_pengguna(pool, user_id)
+    if not target:
+        raise TidakDitemukan("User tidak ditemukan")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if not is_active:
+                await pastikan_bukan_admin_terakhir(conn, user_id, "menonaktifkan")
+            await set_status_pengguna(conn, user_id, is_active)
+    return target["username"]
+
+
+async def hapus_akun(pool, user_id: int) -> str:
+    """Hapus user permanen (bukan admin aktif terakhir); kembalikan username target."""
+    target = await ambil_pengguna(pool, user_id)
+    if not target:
+        raise TidakDitemukan("User tidak ditemukan")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await pastikan_bukan_admin_terakhir(conn, user_id, "menghapus")
+            await hapus_pengguna(conn, user_id)
+    return target["username"]

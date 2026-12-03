@@ -37,3 +37,8 @@ async def resolve_branches(connection, company_code=None, branch_codes=None, bra
     if any(code not in available for code in selected):
         raise HTTPException(400, 'Cabang tidak tersedia atau bukan bagian perusahaan yang dipilih.')
     return selected if selected else sorted(available)
+
+
+async def tenant_ada(connection, branch_code) -> bool:
+    """Dipindah dari router admin/ai_metrics (review 4.3)."""
+    return bool(await connection.fetchval('SELECT 1 FROM tenants WHERE branch_code=$1',branch_code))

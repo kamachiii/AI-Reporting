@@ -457,3 +457,20 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
         "cabang_terdampak": sum(len(i["per_cabang"]) for i in items),
         "branch_code": branch_code,
     }, "cabang": [dict(r) for r in cabang_rows[:200]]}
+
+
+# Dipindah dari router admin/kategori (review 4.3).
+async def daftar_sumber_aktif(pool) -> list:
+    """Sumber data aktif dengan mode izinnya (tanpa kredensial)."""
+    return await pool.fetch(
+        "SELECT dc.id, dc.name, dc.db_engine, dc.db_name, "
+        "       coalesce(s.mode, 'lama') AS mode, s.activated_at "
+        "FROM db_connections dc "
+        "LEFT JOIN sumber_kategori_aktif s ON s.db_connection_id = dc.id "
+        "WHERE dc.is_active = TRUE ORDER BY dc.id")
+
+
+async def cabang_aktif_ada(pool, branch_code: str) -> bool:
+    return bool(await pool.fetchval(
+        "SELECT 1 FROM branches WHERE code = $1 AND is_active = TRUE",
+        branch_code))
