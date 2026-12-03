@@ -1125,6 +1125,139 @@ async def _jawab_dimensi_mekanik_kosong(core_pool, user, branch_code, conversati
     return response
 
 
+def _log_tab_fanout(domain_id, hasil_tab) -> None:
+    """Tahap 4a (review 4.1): telemetri satu tab fanout (waktu tahap, token, penolakan verifier)."""
+    durasi_tahap = hasil_tab.get("durasi_tahap") or {}
+    logger.info(
+        "Vanna fanout tab=%s total_s=%s provider_s=%s "
+        "provider_calls=%s provider_bypassed_calls=%s "
+        "final_synthesis_bypassed=%s verifier_s=%s verifier_calls=%s "
+        "offline_s=%s acquire_s=%s explain_s=%s "
+        "sql_s=%s sql_calls=%s verifier_rejections=%s "
+        "verifier_rejection_gates=%s verifier_rejection_causes=%s "
+        "provider_call_s=%s token_usage=%s kb_chars=%s max_iterations=%s "
+        "iterations_reached=%s",
+        domain_id, _detik_log(durasi_tahap.get("total_ms")),
+        _detik_log(durasi_tahap.get("llm_ms")),
+        durasi_tahap.get("llm_calls"),
+        durasi_tahap.get("llm_bypassed_calls"),
+        durasi_tahap.get("final_synthesis_bypassed"),
+        _detik_log(durasi_tahap.get("verifier_ms")),
+        durasi_tahap.get("verifier_calls"),
+        _detik_log(durasi_tahap.get("verifier_offline_ms")),
+        _detik_log(durasi_tahap.get("verifier_acquire_ms")),
+        _detik_log(durasi_tahap.get("verifier_explain_ms")),
+        _detik_log(durasi_tahap.get("sql_ms")),
+        durasi_tahap.get("sql_calls"),
+        hasil_tab.get("jumlah_ditolak_verifier"),
+        hasil_tab.get("gate_penolakan"),
+        _ringkas_alasan_penolakan_verifier(
+            hasil_tab.get("sql_ditolak") or []),
+        _daftar_detik_log(durasi_tahap.get("llm_per_call_ms")),
+        {
+            "prompt": durasi_tahap.get("llm_prompt_tokens"),
+            "completion": durasi_tahap.get("llm_completion_tokens"),
+            "total": durasi_tahap.get("llm_total_tokens"),
+            "per_call": durasi_tahap.get("llm_per_call_usage"),
+        },
+        hasil_tab.get("kb_panjang_prompt"),
+        hasil_tab.get("max_tool_iterations"),
+        hasil_tab.get("batas_iterasi_tercapai"),
+    )
+
+
+def _rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec, prior_evidence) -> dict:
+    """Tahap 4a (review 4.1): hasil Agent satu tab menjadi tab jawaban.
+
+    Validitas (status, SQL lolos verifier dan dieksekusi, cakupan metrik), baris, dimensi data kosong,
+    cakupan periode, pesan galat, dan ringkasan. `domain['title']` diberi periode seperti sebelumnya.
+    """
+    from app.services.answer_completion import incomplete_current_data, INCOMPLETE_ANSWER_NOTICE
+    sql_tab = hasil_tab.get("sql_final") or ""
+    expected_cols = {
+        canonical_month_column(kolom)
+        for kolom in domain.get("_expected_columns") or []
+    }
+    returned_cols = {
+        canonical_month_column(kolom)
+        for kolom in hasil_tab.get("sql_final_kolom") or []
+    }
+    cakupan_metrik_lengkap = bool(expected_cols) and expected_cols.issubset(
+        returned_cols)
+    incomplete_answer=incomplete_current_data(hasil_tab)
+    valid = ((status_tab in {"OK", "PARTIAL"} or incomplete_answer) and sql_tab
+             and int(hasil_tab.get("jumlah_lolos_verifier") or 0) > 0
+             and int(hasil_tab.get("jumlah_sql_dieksekusi") or 0) > 0
+             and (not settings.vanna_answer_checks_enabled
+                  or not expected_cols or cakupan_metrik_lengkap))
+    cols = list(hasil_tab.get("sql_final_kolom") or []) if valid else []
+    recs = (hasil_tab.get("sql_final_baris") or []) if valid else []
+    tab_rows = [[_konversi_nilai(rec.get(col)) for col in cols]
+                for rec in recs]
+    unavailable_dimensions = (
+        unavailable_result_dimensions(
+            sql_tab, domain.get("_shape_question")
+            or domain.get("focus") or question, cols, recs)
+        if valid and settings.vanna_answer_checks_enabled else []
+    )
+    dimension_warning = (
+        _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
+        if unavailable_dimensions else None
+    )
+    if dimension_warning:
+        tab_rows = []
+    from app.services.period_scope import normalize_context_periods,period_title,scope_range_instruction
+    tab_request=normalize_context_periods(hasil_tab.get('request_context') or project_request_context(
+        request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question))
+    selected_scope=next(iter((tab_request.get('domains') or {}).values()),{})
+    domain['title']=period_title(domain['title'],selected_scope)
+    final_query_context=domain.get('_shape_question') or domain.get('focus') or question
+    exact_scope=scope_range_instruction(selected_scope)
+    if exact_scope:final_query_context+='; '+exact_scope
+    summary_diagnostics = {}
+    tab = {
+        **domain, "label": domain["title"], "sql": sql_tab,
+        "query_context": final_query_context,
+        "request_context": tab_request,
+        "columns": cols, "rows": tab_rows,
+        "column_metadata": result_column_metadata(sql_tab, cols,
+            request_spec=tab_request) if valid else {},
+        "row_count": (int(hasil_tab.get("sql_final_n_baris") or 0)
+                      if valid and not dimension_warning else 0),
+        "truncated": bool(valid and not dimension_warning and
+                          int(hasil_tab.get("sql_final_n_baris") or 0) >= MAX_LIMIT),
+        **({'answer_completion':hasil_tab['answer_completion'],'is_partial':True} if incomplete_answer else {}),
+        'failure':hasil_tab.get('failure') if not valid or incomplete_answer or status_tab=='PARTIAL' else None,
+        **({'is_partial':True} if status_tab=='PARTIAL' and hasil_tab.get('failure') else {}),
+        "error": dimension_warning or (None if valid else (hasil_tab.get('failure',{}).get('safe_reason') if isinstance(hasil_tab.get('failure'),dict) else None) or (
+            ("waktu query habis" if status_tab.startswith("TIMEOUT")
+             else "Layanan AI sementara tidak tersedia. Coba lagi beberapa saat."
+             if hasil_tab.get("provider_unavailable")
+             else "Akses layanan AI ditolak. Minta admin memeriksa izin akun API."
+             if hasil_tab.get("provider_access_denied")
+             else "query tidak lolos verifikasi atau gagal dijalankan")
+            )),
+        "ringkasan": INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
+            domain["prompt"],
+            _bersihkan_emoji_teks(hasil_tab.get("jawaban_teks") or ""),
+            tab_rows, int(hasil_tab.get("sql_final_n_baris") or 0),
+            status_tab == "PARTIAL" and not cakupan_metrik_lengkap,
+            columns=cols,column_metadata=result_column_metadata(sql_tab,cols),
+            request_spec=tab_request,
+            sql=sql_tab,
+            supporting_answers=hasil_tab.get('supporting_answers'),
+            previous_result=prior_evidence,
+            diagnostics=summary_diagnostics)
+            if valid and not dimension_warning else "",
+        "_cakupan_metrik_lengkap": cakupan_metrik_lengkap,
+        "_dimensi_data_tidak_tersedia": unavailable_dimensions,
+        "_hasil_agent": hasil_tab,
+        "_summary_validation": summary_diagnostics,
+        "_query_valid": bool(valid and not dimension_warning),
+    }
+    return tab
+
+
 async def _muat_konteks_runtime(core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden,
                                 dibatasi_role) -> tuple[list, dict]:
     """Tahap 3 (review 4.1): KB runtime (KB tenant + peta kategori) dan katalog data resmi bila aktif.
@@ -1355,125 +1488,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                         hasil_tab = ulang
                         hasil_tab["_retry"] = {"attempted": 1, "recovered": True}
                 status_tab = str(hasil_tab.get("status", "ERROR"))
-                durasi_tahap = hasil_tab.get("durasi_tahap") or {}
-                logger.info(
-                    "Vanna fanout tab=%s total_s=%s provider_s=%s "
-                    "provider_calls=%s provider_bypassed_calls=%s "
-                    "final_synthesis_bypassed=%s verifier_s=%s verifier_calls=%s "
-                    "offline_s=%s acquire_s=%s explain_s=%s "
-                    "sql_s=%s sql_calls=%s verifier_rejections=%s "
-                    "verifier_rejection_gates=%s verifier_rejection_causes=%s "
-                    "provider_call_s=%s token_usage=%s kb_chars=%s max_iterations=%s "
-                    "iterations_reached=%s",
-                    domain["id"], _detik_log(durasi_tahap.get("total_ms")),
-                    _detik_log(durasi_tahap.get("llm_ms")),
-                    durasi_tahap.get("llm_calls"),
-                    durasi_tahap.get("llm_bypassed_calls"),
-                    durasi_tahap.get("final_synthesis_bypassed"),
-                    _detik_log(durasi_tahap.get("verifier_ms")),
-                    durasi_tahap.get("verifier_calls"),
-                    _detik_log(durasi_tahap.get("verifier_offline_ms")),
-                    _detik_log(durasi_tahap.get("verifier_acquire_ms")),
-                    _detik_log(durasi_tahap.get("verifier_explain_ms")),
-                    _detik_log(durasi_tahap.get("sql_ms")),
-                    durasi_tahap.get("sql_calls"),
-                    hasil_tab.get("jumlah_ditolak_verifier"),
-                    hasil_tab.get("gate_penolakan"),
-                    _ringkas_alasan_penolakan_verifier(
-                        hasil_tab.get("sql_ditolak") or []),
-                    _daftar_detik_log(durasi_tahap.get("llm_per_call_ms")),
-                    {
-                        "prompt": durasi_tahap.get("llm_prompt_tokens"),
-                        "completion": durasi_tahap.get("llm_completion_tokens"),
-                        "total": durasi_tahap.get("llm_total_tokens"),
-                        "per_call": durasi_tahap.get("llm_per_call_usage"),
-                    },
-                    hasil_tab.get("kb_panjang_prompt"),
-                    hasil_tab.get("max_tool_iterations"),
-                    hasil_tab.get("batas_iterasi_tercapai"),
-                )
-                sql_tab = hasil_tab.get("sql_final") or ""
-                expected_cols = {
-                    canonical_month_column(kolom)
-                    for kolom in domain.get("_expected_columns") or []
-                }
-                returned_cols = {
-                    canonical_month_column(kolom)
-                    for kolom in hasil_tab.get("sql_final_kolom") or []
-                }
-                cakupan_metrik_lengkap = bool(expected_cols) and expected_cols.issubset(
-                    returned_cols)
-                incomplete_answer=incomplete_current_data(hasil_tab)
-                valid = ((status_tab in {"OK", "PARTIAL"} or incomplete_answer) and sql_tab
-                         and int(hasil_tab.get("jumlah_lolos_verifier") or 0) > 0
-                         and int(hasil_tab.get("jumlah_sql_dieksekusi") or 0) > 0
-                         and (not settings.vanna_answer_checks_enabled
-                              or not expected_cols or cakupan_metrik_lengkap))
-                cols = list(hasil_tab.get("sql_final_kolom") or []) if valid else []
-                recs = (hasil_tab.get("sql_final_baris") or []) if valid else []
-                tab_rows = [[_konversi_nilai(rec.get(col)) for col in cols]
-                            for rec in recs]
-                unavailable_dimensions = (
-                    unavailable_result_dimensions(
-                        sql_tab, domain.get("_shape_question")
-                        or domain.get("focus") or question, cols, recs)
-                    if valid and settings.vanna_answer_checks_enabled else []
-                )
-                dimension_warning = (
-                    _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
-                    if unavailable_dimensions else None
-                )
-                if dimension_warning:
-                    tab_rows = []
-                from app.services.period_scope import normalize_context_periods,period_title,scope_range_instruction
-                tab_request=normalize_context_periods(hasil_tab.get('request_context') or project_request_context(
-                    request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question))
-                selected_scope=next(iter((tab_request.get('domains') or {}).values()),{})
-                domain['title']=period_title(domain['title'],selected_scope)
-                final_query_context=domain.get('_shape_question') or domain.get('focus') or question
-                exact_scope=scope_range_instruction(selected_scope)
-                if exact_scope:final_query_context+='; '+exact_scope
-                summary_diagnostics = {}
-                tab = {
-                    **domain, "label": domain["title"], "sql": sql_tab,
-                    "query_context": final_query_context,
-                    "request_context": tab_request,
-                    "columns": cols, "rows": tab_rows,
-                    "column_metadata": result_column_metadata(sql_tab, cols,
-                        request_spec=tab_request) if valid else {},
-                    "row_count": (int(hasil_tab.get("sql_final_n_baris") or 0)
-                                  if valid and not dimension_warning else 0),
-                    "truncated": bool(valid and not dimension_warning and
-                                      int(hasil_tab.get("sql_final_n_baris") or 0) >= MAX_LIMIT),
-                    **({'answer_completion':hasil_tab['answer_completion'],'is_partial':True} if incomplete_answer else {}),
-                    'failure':hasil_tab.get('failure') if not valid or incomplete_answer or status_tab=='PARTIAL' else None,
-                    **({'is_partial':True} if status_tab=='PARTIAL' and hasil_tab.get('failure') else {}),
-                    "error": dimension_warning or (None if valid else (hasil_tab.get('failure',{}).get('safe_reason') if isinstance(hasil_tab.get('failure'),dict) else None) or (
-                        ("waktu query habis" if status_tab.startswith("TIMEOUT")
-                         else "Layanan AI sementara tidak tersedia. Coba lagi beberapa saat."
-                         if hasil_tab.get("provider_unavailable")
-                         else "Akses layanan AI ditolak. Minta admin memeriksa izin akun API."
-                         if hasil_tab.get("provider_access_denied")
-                         else "query tidak lolos verifikasi atau gagal dijalankan")
-                        )),
-                    "ringkasan": INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
-                        domain["prompt"],
-                        _bersihkan_emoji_teks(hasil_tab.get("jawaban_teks") or ""),
-                        tab_rows, int(hasil_tab.get("sql_final_n_baris") or 0),
-                        status_tab == "PARTIAL" and not cakupan_metrik_lengkap,
-                        columns=cols,column_metadata=result_column_metadata(sql_tab,cols),
-                        request_spec=tab_request,
-                        sql=sql_tab,
-                        supporting_answers=hasil_tab.get('supporting_answers'),
-                        previous_result=prior_evidence,
-                        diagnostics=summary_diagnostics)
-                        if valid and not dimension_warning else "",
-                    "_cakupan_metrik_lengkap": cakupan_metrik_lengkap,
-                    "_dimensi_data_tidak_tersedia": unavailable_dimensions,
-                    "_hasil_agent": hasil_tab,
-                    "_summary_validation": summary_diagnostics,
-                    "_query_valid": bool(valid and not dimension_warning),
-                }
+                _log_tab_fanout(domain["id"], hasil_tab)
+                tab = _rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec,
+                                        prior_evidence)
                 if lapor:
                     await lapor({"jenis": "tab", "id": domain["id"],
                                  "judul": domain["title"],

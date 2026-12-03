@@ -746,3 +746,29 @@ snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); 
 
 **Batas.** Belum ada A/B golden set dengan provider hidup (lihat §3hi). Tahap berikutnya: fanout per tab
 (`_panggil_agent_tab`/`jalankan_tab` dan perakitan hasil tab), bagian terbesar fungsi ini.
+
+## 3hl. Perbaikan review fase 4, batch 30: 4.1 tahap 4a, telemetri dan perakitan tab fanout keluar dari `jalankan_tab` (2026-12-03)
+
+**Perubahan.**
+- `_log_tab_fanout(domain_id, hasil_tab)` berisi log telemetri satu tab (waktu tahap, panggilan provider, token,
+  penolakan verifier).
+- `_rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec, prior_evidence)` mengubah hasil Agent
+  satu tab menjadi tab jawaban: validitas (status, SQL lolos verifier dan dieksekusi, cakupan metrik), baris,
+  dimensi data kosong, cakupan periode (`domain['title']` tetap diberi periode), pesan galat, dan ringkasan.
+- Keduanya sinkron dan dipindah apa adanya. Nilai yang dulu dibaca closure dari fungsi utama kini menjadi argumen.
+  Impor lokal `incomplete_current_data`/`INCOMPLETE_ANSWER_NOTICE` ikut dibawa.
+- `jalankan_tab`, pemanggilan Agent, dan ulangan sekali tetap di fungsi utama karena dijaga tes pemeriksa sumber
+  (tenggat fanout, urutan kuota sebelum `jalankan_tab`).
+- Pemeriksaan otomatis memastikan semua nama global di enam fungsi tahap 4.1 ada di modul (tidak ada nama hilang
+  akibat pemindahan dari closure).
+- `_jalankan_mode_vanna_sdk` turun dari 845 ke 729 baris (969 sebelum 4.1).
+- `tests/test_vanna_tahap_engine.py` mendapat dua kasus perakitan tab (gagal biasa, timeout, provider tidak
+  tersedia).
+
+**Bukti.** `tests/test_vanna_sdk_fanout.py` (64 kasus fanout end-to-end dengan Agent tiruan) lulus. Tes rekaman
+pipeline 25 lulus (6 skip disengaja). `pytest tests/` 3757 lulus (16 skip lama); `-m contract` 829 lulus; snapshot rute dan
+inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Rekaman pipeline 3.13 tidak memuat kasus fanout, jadi kesetaraan jalur fanout bersandar pada tes fanout
+dengan Agent tiruan, bukan rekaman model. A/B golden set dengan provider hidup belum dijalankan. Cicilan 4b
+berikutnya: penggabungan hasil tab (tab gagal, parsial, ringkasan eksekutif, respons, dan audit fanout).
