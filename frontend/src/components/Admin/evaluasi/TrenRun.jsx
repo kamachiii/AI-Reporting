@@ -33,8 +33,8 @@ export default function TrenRun({ data }) {
       >
         <defs>
           <pattern id="garis-redam" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="5" height="5" fill="#f1ece5" />
-            <line x1="0" y1="0" x2="0" y2="5" stroke="#d9d2c8" strokeWidth="2" />
+            <rect width="5" height="5" fill="var(--color-chart-faded-fill)" />
+            <line x1="0" y1="0" x2="0" y2="5" stroke="var(--color-chart-faded-line)" strokeWidth="2" />
           </pattern>
         </defs>
         {[0, 50, 100].map((nilai) => (
@@ -52,14 +52,14 @@ export default function TrenRun({ data }) {
               <title>{`Run #${b.id}: ${b.teksLulus} lulus (${b.persen}%), ${b.kesehatan.label}${b.lengkap ? '' : ', run sebagian'}`}</title>
               {!b.lengkap ? (
                 <>
-                  <line x1={pusat} x2={pusat} y1={y(b.persen)} y2={y(0)} stroke="#d9d2c8" strokeWidth="1" strokeDasharray="2 3" />
-                  <circle cx={pusat} cy={y(b.persen)} r="3.5" fill="#faf9f5" stroke="#a89f93" strokeWidth="1.5" />
+                  <line x1={pusat} x2={pusat} y1={y(b.persen)} y2={y(0)} stroke="var(--color-chart-faded-line)" strokeWidth="1" strokeDasharray="2 3" />
+                  <circle cx={pusat} cy={y(b.persen)} r="3.5" fill="var(--color-canvas)" stroke="var(--color-chart-faded-point)" strokeWidth="1.5" />
                 </>
               ) : (
               <rect
                 x={x} y={y(b.persen)} width={lebarBatang} height={tinggi} rx="1.5"
                 className={b.dipercaya ? 'fill-primary' : ''} fill={b.dipercaya ? undefined : 'url(#garis-redam)'}
-                stroke={b.dipercaya ? undefined : '#d9d2c8'} strokeWidth={b.dipercaya ? undefined : 1}
+                stroke={b.dipercaya ? undefined : 'var(--color-chart-faded-line)'} strokeWidth={b.dipercaya ? undefined : 1}
               />
               )}
               {b.dipercaya && (
@@ -84,11 +84,11 @@ export default function TrenRun({ data }) {
       <figcaption className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block size-2.5 rounded-sm bg-primary" />Run sah: akurasi dapat dibaca</span>
         <span className="inline-flex items-center gap-1.5">
-          <svg aria-hidden="true" width="10" height="10"><rect width="10" height="10" rx="1.5" fill="url(#garis-redam)" stroke="#d9d2c8" /></svg>
+          <svg aria-hidden="true" width="10" height="10"><rect width="10" height="10" rx="1.5" fill="url(#garis-redam)" stroke="var(--color-chart-faded-line)" /></svg>
           Tercemar atau belum dinilai
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="#faf9f5" stroke="#a89f93" strokeWidth="1.5" /></svg>
+          <svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--color-canvas)" stroke="var(--color-chart-faded-point)" strokeWidth="1.5" /></svg>
           Run sebagian (batas kasus)
         </span>
       </figcaption>

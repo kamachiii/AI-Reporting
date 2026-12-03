@@ -223,7 +223,7 @@ function formatCompactAxis(val, isUang = false) {
   return nominalRingkas(val, { uang: isUang, ribuan: true });
 }
 
-const BAR_COLORS = ['#9e4f35', '#2e6f77', '#d97706', '#475569', '#059669', '#7c3aed'];
+const BAR_COLORS = ['var(--color-bar-1)', 'var(--color-bar-2)', 'var(--color-bar-3)', 'var(--color-bar-4)', 'var(--color-bar-5)', 'var(--color-bar-6)'];
 
 /** Silent Error Boundary: Cegah error runtime chart agar tidak merusak UI user. */
 class SilentChartErrorBoundary extends Component {
@@ -1531,7 +1531,7 @@ export default function AssistantAnswerCard({
                           scope="col"
                           aria-sort={isSorted ? sortDir==='asc' ? 'ascending' : 'descending' : 'none'}
                           className={`p-0 whitespace-nowrap ${
-                            j === 0 ? 'sticky left-0 bg-surface-card z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.08)]' : ''
+                            j === 0 ? 'sticky left-0 bg-surface-card z-10 shadow-[1px_0_0_0_color-mix(in_srgb,var(--color-scrim)_8%,transparent)]' : ''
                           } ${isNum ? 'text-right' : 'text-left'}`}
                         >
                           <button type="button" onClick={() => handleSort(col)}
@@ -1577,7 +1577,7 @@ export default function AssistantAnswerCard({
                                 key={j}
                                 className={`px-3 py-2 whitespace-nowrap ${
                                   j === 0
-                                    ? 'sticky left-0 bg-canvas group-hover:bg-surface-card z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.08)] text-ink font-medium'
+                                    ? 'sticky left-0 bg-canvas group-hover:bg-surface-card z-10 shadow-[1px_0_0_0_color-mix(in_srgb,var(--color-scrim)_8%,transparent)] text-ink font-medium'
                                     : isNum
                                       ? 'text-right font-mono tabular-nums text-ink'
                                       : isDateOrTime

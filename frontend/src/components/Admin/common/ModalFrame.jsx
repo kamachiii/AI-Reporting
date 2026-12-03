@@ -174,7 +174,7 @@ export default function ModalFrame({
       }}
       className={`fixed inset-0 flex items-center justify-center p-4 ${zClass}`}
       style={{
-        backgroundColor: `rgba(0, 0, 0, ${aktif ? 0.5 : 0})`,
+        backgroundColor: `color-mix(in srgb, var(--color-scrim) ${aktif ? 50 : 0}%, transparent)`,
         transition: `background-color ${DURASI}ms ease`,
       }}
     >

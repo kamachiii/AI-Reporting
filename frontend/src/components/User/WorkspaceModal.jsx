@@ -30,7 +30,7 @@ export default function WorkspaceModal({ open, onClose, title, subtitle, eyebrow
       if (event.target !== dialog.current) return;
       const rect = dialog.current.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
-    }} className={`dialog-animasi m-auto ${narrow ? 'w-[min(34rem,calc(100%-1.5rem))]' : 'w-[min(66rem,calc(100%-1.5rem))]'} ${fullHeight ? 'h-[90dvh]' : ''} max-h-[90dvh] open:flex open:flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas p-0 text-ink shadow-[0_12px_48px_rgba(20,20,19,0.16)] backdrop:bg-ink/35`}>
+    }} className={`dialog-animasi m-auto ${narrow ? 'w-[min(34rem,calc(100%-1.5rem))]' : 'w-[min(66rem,calc(100%-1.5rem))]'} ${fullHeight ? 'h-[90dvh]' : ''} max-h-[90dvh] open:flex open:flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas p-0 text-ink shadow-[0_12px_48px_color-mix(in_srgb,var(--color-ink)_16%,transparent)] backdrop:bg-ink/35`}>
     <header className={`flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 sm:px-8 ${compact ? 'py-3 sm:py-4' : 'py-5 sm:py-6'}`}>
       <div className="min-w-0">
         {eyebrow && !compact && <p className="mb-2 text-[10px] font-medium uppercase tracking-[0.18em] text-primary">{eyebrow}</p>}

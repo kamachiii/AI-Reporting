@@ -3,7 +3,7 @@ import { Search, SlidersHorizontal } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { DEFAULT_VISIBLE_ENTITIES, MAX_VISIBLE_ENTITIES, selectPeriodSeries } from '../../utils/periodSeries';
 
-const SERIES_COLORS = ['#b35b3e','#237c72','#456ba0','#92537e','#8b7132','#426a4c','#b45663','#596a79','#936648','#6455a0','#278390','#79713f','#a24a86','#497f9a','#677441','#9b554b','#555d80','#8a6040','#467c66','#84657e'];
+const SERIES_COLORS = ['var(--color-series-1)','var(--color-series-2)','var(--color-series-3)','var(--color-series-4)','var(--color-series-5)','var(--color-series-6)','var(--color-series-7)','var(--color-series-8)','var(--color-series-9)','var(--color-series-10)','var(--color-series-11)','var(--color-series-12)','var(--color-series-13)','var(--color-series-14)','var(--color-series-15)','var(--color-series-16)','var(--color-series-17)','var(--color-series-18)','var(--color-series-19)','var(--color-series-20)'];
 
 function PeriodTooltip({ active, label, config, formatValue }) {
   if (!active) return null;
@@ -47,9 +47,9 @@ export default function PeriodSeriesChart({ config, type, formatAxis, formatValu
     {selected.length ? <>
       <div className="h-72 min-w-0 sm:h-80" data-testid="period-chart-plot">
         <ResponsiveContainer width="100%" height="100%"><Chart data={shown.chartData} margin={{top:10,right:8,left:0,bottom:5}}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8"/>
-          <XAxis dataKey={shown.categoryCol} interval="preserveStartEnd" minTickGap={20} tick={{fontSize:10,fill:'#636159'}} tickLine={false} tickFormatter={value=>String(value).replace(/^(\S+) (\d{4})$/,(_,month,year)=>`${month.slice(0,3)} ${year}`)}/>
-          <YAxis yAxisId="primary" width={48} tick={{fontSize:10,fill:'#636159'}} tickFormatter={value=>formatAxis(value,shown.hasCurrencyCol&&!shown.mixedUnits)}/>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-hairline)"/>
+          <XAxis dataKey={shown.categoryCol} interval="preserveStartEnd" minTickGap={20} tick={{fontSize:10,fill:'var(--color-muted)'}} tickLine={false} tickFormatter={value=>String(value).replace(/^(\S+) (\d{4})$/,(_,month,year)=>`${month.slice(0,3)} ${year}`)}/>
+          <YAxis yAxisId="primary" width={48} tick={{fontSize:10,fill:'var(--color-muted)'}} tickFormatter={value=>formatAxis(value,shown.hasCurrencyCol&&!shown.mixedUnits)}/>
           {shown.mixedUnits&&<YAxis yAxisId="money" orientation="right" width={62} tickFormatter={value=>formatAxis(value,true)}/>}
           <Tooltip filterNull={false} content={<PeriodTooltip config={shown} formatValue={formatValue}/>}/>
           {shown.series.map(series=>{

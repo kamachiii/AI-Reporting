@@ -373,3 +373,30 @@ dan 4 warning lama, build sukses.
 
 **Belum.** Cicilan C: hex/rgba di JS (grafik, `utils/auditDiagnosis.js`, `utils/evaluasi.js`, `katalog/gaya.js`,
 `evaluasi/umum.js`) dan nilai arbitrer `[#...]` di kelas.
+
+## 3gy. Perbaikan review fase 4, batch 17: 4.9 cicilan C, hex/rgba di grafik dan JS diganti token (2026-12-03)
+
+**Masalah.** Grafik Recharts, utils dan beberapa kelas arbitrer masih menanam hex/rgba (`#e6dfd8`, `#636159`,
+`#eee9e3`, palet seri 20 warna, palet batang 6 warna, bayangan `rgba(0,0,0,...)`, scrim modal).
+
+**Perubahan.**
+- `src/index.css` `@theme`: `--color-scrim` (#000), `--color-chart-*` (grid, coral, sage, stone, ochre, brick,
+  faded-fill/line/point), `--color-switch-off(-line)`, `--color-bar-1..6`, `--color-series-1..20`. Nilai sama dengan
+  hex lama.
+- Komponen memakai `var(--color-...)`: hex yang sama dengan token lama dipetakan ke token itu (`#e6dfd8` hairline,
+  `#636159` muted, `#faf9f5` canvas, `#9e4f35` primary, `#2a6f66` accent-teal, `#fff` surface).
+  Berkas: `AdminDashboard`, `DashboardCharts`, `RiwayatPemakaian`, `TrenRun`, `DaftarKasus`, `AnalyticsChart`,
+  `AssistantAnswerCard`, `PeriodSeriesChart`, `GrafikBlok`, `WorkspaceModal`, `ModalFrame`, `utils/adminDashboard.js`.
+- Alfa memakai `color-mix(in srgb, var(--color-...) N%, transparent)`, setara `rgba` lama: bayangan, kursor grafik
+  (primary 6%), scrim `ModalFrame` (alfa 0/50% tetap mengikuti `aktif`, transisi warna tetap jalan).
+- `tenantKb.css`, `dbConnection.css`: bayangan `rgb(20 20 19 / N%)` menjadi `color-mix` dengan `--color-ink`.
+- `tests/animasiModal.test.js`: pola teks sumber scrim disesuaikan ke bentuk token; maksud tes (latar menggelap
+  bertahap dari `aktif`) tidak berubah.
+
+**Bukti.** `grep -rnoE "#[0-9a-fA-F]{3,8}\b|rgba?\(" frontend/src --include=*.jsx --include=*.js` kosong;
+`bg-white`/`text-white` nol sejak §3gw; CSS komponen tanpa hex/`white`. Di browser lokal, `<rect fill="var(--color-series-3)">`
+dihitung `rgb(69, 107, 160)` (= `#456ba0`) dan `color-mix(... var(--color-primary) 6% ...)` menjadi primary alfa 0,06,
+jadi atribut SVG Recharts menerima token. `npm test` 450 lulus, lint 0 error dan 4 warning lama, build sukses.
+
+**Batas.** Grafik dashboard admin dan chat tidak dibuka dalam sesi login (hanya halaman login dan pemeriksaan gaya
+terhitung). Hex tersisa hanya di `src/index.css` sebagai definisi token. 4.9 selesai.

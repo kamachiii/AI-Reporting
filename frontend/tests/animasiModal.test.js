@@ -97,5 +97,6 @@ test('modalFrame memakai transisi masuk dan keluar, bukan animasi sekali jalan',
   assert.match(isi, /setTimeout\(/, 'modal harus dilepas lewat pewaktu');
   assert.match(isi, /transition: `opacity/, 'panel harus punya transisi opasitas');
   assert.match(isi, /scale\(0\.96\)/, 'panel harus menyusut saat keluar');
-  assert.match(isi, /backgroundColor: `rgba\(0, 0, 0, \$\{aktif/, 'latar harus menggelap bertahap');
+  // Review 4.9: warna scrim dari token tema; alfa tetap mengikuti `aktif` sehingga transisi warna latar berjalan.
+  assert.match(isi, /backgroundColor: `color-mix\(in srgb, var\(--color-scrim\) \$\{aktif \? 50 : 0\}%, transparent\)`/, 'latar harus menggelap bertahap');
 });

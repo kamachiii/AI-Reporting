@@ -11,7 +11,7 @@ import {
 import { formatQuotaUSD } from '../../../utils/aiQuotaFormat';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 
-const tooltipStyle = { border: '1px solid #e6dfd8', borderRadius: 8, fontSize: 12, backgroundColor: '#fff' };
+const tooltipStyle = { border: '1px solid var(--color-hairline)', borderRadius: 8, fontSize: 12, backgroundColor: 'var(--color-surface)' };
 const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
 const tombol = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40';
 
@@ -144,12 +144,12 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                   <div className="mt-2 h-56 w-full min-w-0" role="img" aria-label="Grafik token provider dan perkiraan menurut waktu">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={garis} margin={{ top: 12, right: 8, left: -12, bottom: 0 }}>
-                        <CartesianGrid vertical={false} stroke="#eee9e3" />
+                        <CartesianGrid vertical={false} stroke="var(--color-chart-grid)" />
                         <XAxis dataKey="label" fontSize={10} tickLine={false} axisLine={false} minTickGap={24} />
                         <YAxis fontSize={10} tickLine={false} axisLine={false} tickFormatter={kompak} />
                         <Tooltip contentStyle={tooltipStyle} formatter={(nilai, nama) => [dashboardNumber(nilai), nama === 'reported_tokens' ? 'Token provider' : 'Perkiraan']} />
-                        <Bar dataKey="reported_tokens" stackId="token" fill="#cc785c" maxBarSize={42} isAnimationActive={false} />
-                        <Bar dataKey="estimated_tokens" stackId="token" fill="#7d7872" maxBarSize={42} isAnimationActive={false} />
+                        <Bar dataKey="reported_tokens" stackId="token" fill="var(--color-chart-coral)" maxBarSize={42} isAnimationActive={false} />
+                        <Bar dataKey="estimated_tokens" stackId="token" fill="var(--color-chart-stone)" maxBarSize={42} isAnimationActive={false} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -163,11 +163,11 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                   <div className="mt-2 h-56 w-full min-w-0" role="img" aria-label="Grafik estimasi biaya menurut waktu">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={biaya.baris} margin={{ top: 12, right: 12, left: -8, bottom: 0 }}>
-                        <CartesianGrid vertical={false} stroke="#eee9e3" />
+                        <CartesianGrid vertical={false} stroke="var(--color-chart-grid)" />
                         <XAxis dataKey="label" fontSize={10} tickLine={false} axisLine={false} minTickGap={24} />
                         <YAxis fontSize={10} tickLine={false} axisLine={false} tickFormatter={(nilai) => new Intl.NumberFormat('id-ID', { maximumSignificantDigits: 3 }).format(nilai)} />
                         <Tooltip contentStyle={tooltipStyle} formatter={(nilai, _nama, item) => [`${biaya.mataUang === 'USD' ? formatQuotaUSD(item.payload.estimated_cost) : item.payload.estimated_cost}${item.payload.unpriced_calls ? ' (sebagian)' : ''}`, 'Estimasi biaya']} />
-                        <Line dataKey="nilai" stroke="#477a6c" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+                        <Line dataKey="nilai" stroke="var(--color-chart-sage)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>

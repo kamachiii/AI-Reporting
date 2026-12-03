@@ -9,9 +9,9 @@ function AnalyticsChart({ config, type, columnMetadata, formatAxis, formatValue,
   const labelX = aturanLabelSumbuX(config.chartData?.length || 0);
   return <ResponsiveContainer width="100%" height="100%">
     <Chart data={config.chartData} margin={{ top: 10, right: 15, left: 10, bottom: 5 }}>
-      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e6dfd8" />
-      <XAxis dataKey={config.categoryCol} tick={{ fontSize: 11, fill: '#636159' }} tickLine={{ stroke: '#e6dfd8' }} {...labelX} />
-      <YAxis yAxisId="primary" width={85} tickMargin={6} tick={{ fontSize: 11, fill: '#636159' }} tickLine={{ stroke: '#e6dfd8' }} tickFormatter={value => formatAxis(value, config.hasCurrencyCol && !config.mixedUnits)} />
+      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-hairline)" />
+      <XAxis dataKey={config.categoryCol} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickLine={{ stroke: 'var(--color-hairline)' }} {...labelX} />
+      <YAxis yAxisId="primary" width={85} tickMargin={6} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickLine={{ stroke: 'var(--color-hairline)' }} tickFormatter={value => formatAxis(value, config.hasCurrencyCol && !config.mixedUnits)} />
       {config.mixedUnits && <YAxis yAxisId="money" orientation="right" width={85} tickFormatter={value => formatAxis(value, true)} />}
       <Tooltip content={tooltip} />
       <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
@@ -23,7 +23,7 @@ function AnalyticsChart({ config, type, columnMetadata, formatAxis, formatValue,
           yAxisId: config.mixedUnits && config.moneyCols.includes(col) ? 'money' : 'primary',
         };
         return type === 'line'
-          ? <Line key={col} {...shared} type="monotone" stroke={colors[index % colors.length]} strokeWidth={2.5} dot={{ r: 3.5, strokeWidth: 1.5, fill: '#faf9f5' }} activeDot={{ r: 6 }} />
+          ? <Line key={col} {...shared} type="monotone" stroke={colors[index % colors.length]} strokeWidth={2.5} dot={{ r: 3.5, strokeWidth: 1.5, fill: 'var(--color-canvas)' }} activeDot={{ r: 6 }} />
           : <Bar key={col} {...shared} fill={colors[index % colors.length]} radius={[3, 3, 0, 0]} maxBarSize={44} />;
       })}
     </Chart>
