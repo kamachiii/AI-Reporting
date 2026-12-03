@@ -34,9 +34,9 @@ def test_tidak_ada_salinan_helper_audit_di_router_admin():
 
 
 def test_aksi_istimewa_memakai_audit_wajib():
-    # Review 4.3: transaksi delegasi (dan audit wajibnya) pindah ke service delegasi_admin.
-    from app.routers.admin import tenants
+    # Review 4.3: transaksi delegasi dan hapus permanen tenant (dan audit wajibnya) pindah ke service.
     from app.services import delegasi_admin as delegasi
+    from app.services import tenant_admin_data
     for fungsi in (delegasi.angkat_platform_admin, delegasi.cabut_platform_admin,
-                   delegasi.angkat_company_admin, delegasi.cabut_company_admin, tenants.delete_tenant_permanen):
+                   delegasi.angkat_company_admin, delegasi.cabut_company_admin, tenant_admin_data.hapus_permanen):
         assert "catat_admin_wajib(conn" in inspect.getsource(inspect.unwrap(fungsi)), fungsi.__name__

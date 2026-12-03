@@ -595,3 +595,24 @@ integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih. SQL tersusun ya
 integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
 
 **Batas.** Tanpa uji HTTP langsung (lihat §3hc). Sisa 50 SQL di 3 router: `roles` 21, `tenants` 20, `chat` 9.
+
+## 3hg. Perbaikan review fase 4, batch 25: 4.3 cicilan E, chat, tenants, dan roles tanpa SQL langsung; 4.3 selesai (2026-12-03)
+
+**Perubahan.** Sisa 50 SQL dari tiga router dipindah apa adanya, sehingga seluruh router di `app/routers` kini tanpa
+SQL langsung (ratchet `SQL_ROUTER_MAKS` 0 untuk semua berkas):
+- `chat` (9) ke `app/services/percakapan_data.py`: riwayat percakapan (selalu dibatasi `user_id` pemilik) dan daftar
+  cabang chat. Pemeriksaan cabang penugasan dan pesan HTTP tetap di router; `_SQL_CABANG_CHAT` tetap sebagai alias.
+- `admin/tenants` (20) ke `app/services/tenant_admin_data.py`. Hapus permanen (kunci FOR UPDATE, DELETE, audit wajib
+  satu transaksi) pindah utuh dengan galat domain 404/400 berpesan sama; pemeriksaan admin root, validasi lapisan
+  akses, introspeksi skema, dan batas waktu 4 detik tetap di router. `_SQL_SAMBUNG_ULANG` tetap sebagai alias.
+- `admin/roles` (21) ke `app/services/role_admin_data.py`, modul query tipis (pembuatan role dua INSERT satu
+  transaksi ikut pindah). Validasi pola tabel/kolom, katalog skema, dan audit tetap di router.
+- Tes yang memeriksa sumber diarahkan ke kode pindahan dengan alasan tertulis: `test_tenant_soft_delete` (filter
+  `diputus_pada IS NULL` di `daftar_tenant`/`lapisan_akses`), `test_admin_audit_helper` (audit wajib di
+  `tenant_admin_data.hapus_permanen`). Pemindai: tiga modul baru di `SERVICE_PINDAHAN`.
+
+**Bukti.** `pytest tests/` 3738 lulus (16 skip lama); `-m contract` 816 lulus; snapshot rute dan inventaris hijau;
+integrasi `ci_uji` 24 lulus (12 skip lama), termasuk PREPARE seluruh SQL pindahan; `compileall` bersih.
+
+**Batas.** Tanpa uji HTTP langsung (lihat §3hc). 4.3 selesai menurut kriteria rencana (router tanpa SQL langsung, tes
+integrasi hijau); service masih berupa modul query per router, belum lapisan domain bersama.

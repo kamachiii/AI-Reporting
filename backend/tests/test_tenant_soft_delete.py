@@ -144,10 +144,10 @@ def test_tenant_diputus_tidak_dihitung_sebagai_pemakai_bersama():
 
 
 def test_daftar_kuota_status_dan_registry_mengabaikan_tenant_diputus():
-    assert 'WHERE t.diputus_pada IS NULL' in inspect.getsource(tenants.get_tenants)
-    assert 't.diputus_pada IS NULL' in inspect.getsource(tenants.set_tenant_status)
-    # Review 4.3: SQL registry dipindah ke service.
-    from app.services import registry_database_data
+    # Review 4.3: SQL tenant dan registry dipindah ke service.
+    from app.services import registry_database_data, tenant_admin_data
+    assert 'WHERE t.diputus_pada IS NULL' in inspect.getsource(tenant_admin_data.daftar_tenant)
+    assert 't.diputus_pada IS NULL' in inspect.getsource(tenant_admin_data.lapisan_akses)
     assert 'diputus_pada IS NULL' in inspect.getsource(registry_database_data.daftar_koneksi)
 
 

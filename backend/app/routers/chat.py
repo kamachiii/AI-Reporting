@@ -33,6 +33,7 @@ from app.services.ai_usage import UsageSession, usage_context, attach_usage
 from app.services.ai_entitlements import AIEntitlementError, check_ai_entitlement
 from app.core.config import settings
 from app.core.database import get_core_pool
+from app.services import percakapan_data
 from app.core.security import require_user_role
 from app.services.chat_pipeline import (
     KuotaTokenHabis, SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
@@ -510,16 +511,8 @@ async def chat_runtime_config(user: dict = Depends(require_user_role)):
             'native_context_enabled':settings.vanna_native_context_enabled}
 
 
-_SQL_CABANG_CHAT = (
-    "SELECT b.code, b.name, b.company_code, c.name AS company_name, "
-    "       dc.db_engine, "
-    "       (t.id IS NOT NULL AND t.is_active AND dc.is_active) AS connected "
-    "FROM branches b "
-    "JOIN companies c ON c.code = b.company_code "
-    "LEFT JOIN tenants t ON t.branch_code = b.code "
-    "LEFT JOIN db_connections dc ON dc.id = t.db_connection_id "
-    "WHERE b.code = ANY($1::text[]) "
-    "ORDER BY c.name, b.name, b.code")
+# SQL riwayat percakapan dan daftar cabang chat ada di service percakapan_data (review 4.3).
+_SQL_CABANG_CHAT = percakapan_data.SQL_CABANG_CHAT  # nama lama
 
 
 @router.get('/branches')
@@ -535,7 +528,7 @@ async def chat_branches(user: dict = Depends(require_user_role)):
     if not allowed:
         return {'branches': []}
     core_pool = await get_core_pool()
-    rows = await core_pool.fetch(_SQL_CABANG_CHAT, allowed)
+    rows = await percakapan_data.cabang_chat(core_pool, allowed)
     roles = user.get('branch_roles') if isinstance(user.get('branch_roles'), dict) else {}
     return {'branches': [{
         'code': r['code'], 'name': r['name'],
@@ -575,15 +568,7 @@ async def list_conversations(branch_code: str = Query(min_length=1, max_length=5
             detail=f"Cabang '{branch_code}' bukan penugasan Anda.")
 
     core_pool = await get_core_pool()
-    rows = await core_pool.fetch("""
-        SELECT c.id, c.title, c.created_at, c.updated_at, COUNT(m.id) as message_count
-        FROM conversations c
-        LEFT JOIN messages m ON m.conversation_id = c.id
-        WHERE c.user_id = $1 AND c.branch_code = $2
-        GROUP BY c.id
-        ORDER BY c.updated_at DESC, c.id DESC
-        LIMIT 100
-    """, user["user_id"], branch_code)
+    rows = await percakapan_data.daftar_percakapan(core_pool, user["user_id"], branch_code)
 
     return [
         {
@@ -603,10 +588,7 @@ async def get_conversation_messages(conversation_id: int,
                                     user: dict = Depends(require_user_role)):
     """Ambil pesan spesifik dari satu sesi percakapan."""
     core_pool = await get_core_pool()
-    conv = await core_pool.fetchrow(
-        "SELECT id, branch_code, title, created_at FROM conversations WHERE id = $1 AND user_id = $2",
-        conversation_id, user["user_id"]
-    )
+    conv = await percakapan_data.ambil_percakapan(core_pool, conversation_id, user["user_id"])
     if not conv:
         raise HTTPException(status_code=404, detail="Percakapan tidak ditemukan.")
 
@@ -614,10 +596,7 @@ async def get_conversation_messages(conversation_id: int,
     if conv["branch_code"] not in allowed:
         raise HTTPException(status_code=403, detail="Akses cabang ditolak.")
 
-    rows = await core_pool.fetch(
-        "SELECT id, role, content, created_at FROM messages "
-        "WHERE conversation_id = $1 AND ($2::bigint IS NULL OR id < $2) ORDER BY id DESC LIMIT 51", conversation_id, before_id
-    )
+    rows = await percakapan_data.pesan_halaman(core_pool, conversation_id, before_id)
     has_more=len(rows)>50
     rows=list(reversed(rows[:50]))
     messages = [
@@ -645,10 +624,7 @@ async def delete_conversation(conversation_id: int,
                               user: dict = Depends(require_user_role)):
     """Hapus satu sesi percakapan beserta seluruh pesannya."""
     core_pool = await get_core_pool()
-    conv = await core_pool.fetchrow(
-        "SELECT id, branch_code FROM conversations WHERE id = $1 AND user_id = $2",
-        conversation_id, user["user_id"]
-    )
+    conv = await percakapan_data.cabang_percakapan(core_pool, conversation_id, user["user_id"])
     if not conv:
         raise HTTPException(status_code=404, detail="Percakapan tidak ditemukan.")
 
@@ -656,7 +632,7 @@ async def delete_conversation(conversation_id: int,
     if conv["branch_code"] not in allowed:
         raise HTTPException(status_code=403, detail="Akses cabang ditolak.")
 
-    await core_pool.execute("DELETE FROM conversations WHERE id = $1", conversation_id)
+    await percakapan_data.hapus_percakapan(core_pool, conversation_id)
     return {"ok": True, "deleted_id": conversation_id}
 
 
@@ -669,10 +645,7 @@ async def delete_all_conversations(branch_code: str = Query(min_length=1, max_le
         raise HTTPException(status_code=403, detail=f"Cabang '{branch_code}' bukan penugasan Anda.")
 
     core_pool = await get_core_pool()
-    await core_pool.execute(
-        "DELETE FROM conversations WHERE user_id = $1 AND branch_code = $2",
-        user["user_id"], branch_code
-    )
+    await percakapan_data.hapus_semua_percakapan(core_pool, user["user_id"], branch_code)
     return {"ok": True, "message": f"Seluruh riwayat chat di cabang '{branch_code}' berhasil dihapus."}
 
 
@@ -687,15 +660,11 @@ async def chat_history(branch_code: str = Query(min_length=1, max_length=50),
             detail=f"Cabang '{branch_code}' bukan penugasan Anda.")
 
     core_pool = await get_core_pool()
-    conv_id = await core_pool.fetchval(
-        "SELECT id FROM conversations WHERE user_id = $1 AND branch_code = $2 "
-        "ORDER BY updated_at DESC, id DESC LIMIT 1", user["user_id"], branch_code)
+    conv_id = await percakapan_data.percakapan_terakhir(core_pool, user["user_id"], branch_code)
     if conv_id is None:
         return {"conversation_id": None, "messages": []}
 
-    rows = await core_pool.fetch(
-        "SELECT role, content, created_at FROM messages "
-        "WHERE conversation_id = $1 ORDER BY id DESC LIMIT 50", conv_id)
+    rows = await percakapan_data.pesan_terakhir(core_pool, conv_id)
     messages = [
         {"role": r["role"], "content": _public_message_content(r["role"], r["content"], user),
          "created_at": r["created_at"].isoformat()}

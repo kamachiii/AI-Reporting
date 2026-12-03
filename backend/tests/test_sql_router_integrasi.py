@@ -53,6 +53,9 @@ SERVICE_PINDAHAN = (
     "template_data.py",
     "ai_config_data.py",
     "delegasi_admin.py",
+    "percakapan_data.py",
+    "tenant_admin_data.py",
+    "role_admin_data.py",
 )
 
 # Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
@@ -70,11 +73,11 @@ SQL_ROUTER_MAKS = {
     "admin/kategori.py": 0,
     "admin/knowledge_base.py": 0,
     "admin/perusahaan.py": 0,
-    "admin/roles.py": 21,
-    "admin/tenants.py": 20,
+    "admin/roles.py": 0,
+    "admin/tenants.py": 0,
     "admin/users.py": 0,
     "auth.py": 0,
-    "chat.py": 9,
+    "chat.py": 0,
     "chat_templates.py": 0,
 }
 

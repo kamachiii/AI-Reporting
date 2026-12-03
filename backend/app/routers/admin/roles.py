@@ -3,7 +3,7 @@
 Melihat/mengubah `role_permissions` (migrasi 017): allowed_tables,
 denied_columns, allowed_branches_mode per 7 role bisnis. Perubahan
 berlaku seketika untuk chat berikutnya (izin dibaca per request, tanpa
-restart). Tercatat di audit.
+restart). Tercatat di audit. SQL ada di `app.services.role_admin_data` (review 4.3); validasi dan audit di sini.
 """
 import json
 import logging
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
+from app.services import role_admin_data as data
 from app.services.kategori_pohon import mode_sumber
 from app.services.admin_audit import catat_admin
 
@@ -80,15 +81,7 @@ def _baris(row) -> dict:
 async def list_roles(user: dict = Depends(require_admin_role)):
     """Daftar role yang memiliki konfigurasi izin."""
     pool = await get_core_pool()
-    rows = await pool.fetch(
-        "SELECT p.role, p.permission_mode, p.allowed_tables, p.denied_tables, p.denied_columns, "
-        "p.allowed_branches_mode, p.updated_at, r.label, r.description, "
-        "r.requires_source_mapping, "
-        "(SELECT COUNT(*) FROM role_source_permissions sp "
-        "JOIN db_connections dc ON dc.id = sp.db_connection_id "
-        "WHERE sp.role = p.role AND dc.is_active = TRUE) AS mapped_source_count "
-        "FROM role_permissions p LEFT JOIN role_registry r ON r.role = p.role "
-        "WHERE r.is_active IS DISTINCT FROM FALSE ORDER BY p.role")
+    rows = await data.daftar_role(pool)
     return {"items": [_baris(r) for r in rows]}
 
 
@@ -100,22 +93,10 @@ async def create_role(payload: RoleCreate,
     if role in {"admin", "user"}:
         raise HTTPException(status_code=400, detail="Nama role tersebut dicadangkan.")
     pool = await get_core_pool()
-    exists = await pool.fetchval(
-        "SELECT 1 FROM role_registry WHERE role = $1", role)
+    exists = await data.role_terdaftar(pool, role)
     if exists:
         raise HTTPException(status_code=409, detail="Role sudah terdaftar.")
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            await conn.execute(
-                "INSERT INTO role_registry "
-                "(role, label, description, requires_source_mapping) "
-                "VALUES ($1, $2, $3, TRUE)", role, payload.label.strip(),
-                payload.description.strip())
-            await conn.execute(
-                "INSERT INTO role_permissions "
-                "(role, permission_mode, allowed_tables, denied_tables, "
-                "denied_columns, allowed_branches_mode) "
-                "VALUES ($1, 'unrestricted', '{}', '{}', '{}', 'own')", role)
+    await data.buat_role(pool, role, payload.label.strip(), payload.description.strip())
     await _audit(pool, user, "role-create", role, "success")
     return {"role": role, "label": payload.label.strip(),
             "description": payload.description.strip(), "active": True,
@@ -148,14 +129,10 @@ def _parse_catalog(snapshot) -> list[dict]:
 
 
 async def _source_catalog(pool, db_connection_id: int) -> dict | None:
-    source = await pool.fetchrow(
-        "SELECT id, name, db_name FROM db_connections "
-        "WHERE id = $1 AND is_active = TRUE", db_connection_id)
+    source = await data.sumber_aktif(pool, db_connection_id)
     if not source:
         return None
-    snapshot = await pool.fetchval(
-        "SELECT schema_config_json FROM tenants WHERE db_connection_id = $1 "
-        "AND is_active = TRUE ORDER BY updated_at DESC LIMIT 1", db_connection_id)
+    snapshot = await data.snapshot_skema_sumber(pool, db_connection_id)
     tables = _parse_catalog(snapshot)
     return {"id": source["id"], "name": source["name"],
             "db_name": source["db_name"], "tables": tables,
@@ -166,11 +143,7 @@ async def _source_catalog(pool, db_connection_id: int) -> dict | None:
 async def list_role_sources(user: dict = Depends(require_admin_role)):
     """List active data sources with the saved schema catalog, never credentials."""
     pool = await get_core_pool()
-    rows = await pool.fetch(
-        "SELECT dc.id, COALESCE(ska.mode, 'lama') AS mode "
-        "FROM db_connections dc LEFT JOIN sumber_kategori_aktif ska "
-        "ON ska.db_connection_id = dc.id "
-        "WHERE dc.is_active = TRUE ORDER BY dc.name")
+    rows = await data.daftar_sumber(pool)
     items = []
     for row in rows:
         source = await _source_catalog(pool, row["id"])
@@ -185,19 +158,10 @@ async def list_role_sources(user: dict = Depends(require_admin_role)):
 async def list_role_source_mappings(role: str,
                                    user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
-    registered = await pool.fetchval(
-        "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
+    registered = await data.role_aktif(pool, role)
     if not registered:
         raise HTTPException(status_code=404, detail="Role tidak ditemukan.")
-    rows = await pool.fetch(
-        "SELECT dc.id, dc.name, dc.db_name, "
-        "(rp.db_connection_id IS NOT NULL) AS is_mapped, "
-        "COALESCE(ska.mode, 'lama') AS mode "
-        "FROM db_connections dc "
-        "LEFT JOIN role_source_permissions rp "
-        "ON rp.db_connection_id = dc.id AND rp.role = $1 "
-        "LEFT JOIN sumber_kategori_aktif ska ON ska.db_connection_id = dc.id "
-        "WHERE dc.is_active = TRUE ORDER BY dc.name", role)
+    rows = await data.pemetaan_sumber_role(pool, role)
     return {"items": [dict(row) for row in rows]}
 
 
@@ -205,15 +169,11 @@ async def list_role_source_mappings(role: str,
 async def get_role_source(role: str, db_connection_id: int,
                           user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
-    registered = await pool.fetchval(
-        "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
+    registered = await data.role_aktif(pool, role)
     source = await _source_catalog(pool, db_connection_id)
     if not registered or not source:
         raise HTTPException(status_code=404, detail="Role atau sumber database tidak ditemukan.")
-    mapping = await pool.fetchrow(
-        "SELECT permission_mode, allowed_tables, denied_tables, denied_columns, updated_at "
-        "FROM role_source_permissions WHERE role = $1 AND db_connection_id = $2",
-        role, db_connection_id)
+    mapping = await data.izin_sumber(pool, role, db_connection_id)
     return {
         "role": role, "source": source,
         "mode": await mode_sumber(pool, db_connection_id),
@@ -250,10 +210,7 @@ async def update_role_source(role: str, db_connection_id: int,
         # Yang masih disimpan di sini hanya kolom yang selalu ditutup; nilai
         # tabel lama dipertahankan apa adanya supaya tidak ada perubahan izin
         # yang tidak diminta.
-        lama = await pool.fetchrow(
-            "SELECT permission_mode, allowed_tables, denied_tables "
-            "FROM role_source_permissions WHERE role = $1 AND db_connection_id = $2",
-            role, db_connection_id)
+        lama = await data.izin_tabel_sumber(pool, role, db_connection_id)
         permission_mode = lama["permission_mode"] if lama else "unrestricted"
         allowed = list(lama["allowed_tables"] or []) if lama else []
         denied_tables = list(lama["denied_tables"] or []) if lama else []
@@ -291,23 +248,12 @@ async def update_role_source(role: str, db_connection_id: int,
                 raise HTTPException(status_code=400, detail="Kolom dibatasi tidak ditemukan pada sumber.")
         else:
             raise HTTPException(status_code=400, detail="Pola kolom tidak valid.")
-    role_row = await pool.fetchval(
-        "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE", role)
-    source_row = await pool.fetchval(
-        "SELECT 1 FROM db_connections WHERE id = $1 AND is_active = TRUE",
-        db_connection_id)
+    role_row = await data.role_aktif(pool, role)
+    source_row = await data.sumber_ada(pool, db_connection_id)
     if not role_row or not source_row:
         raise HTTPException(status_code=404, detail="Role atau sumber database tidak ditemukan.")
-    await pool.execute(
-        "INSERT INTO role_source_permissions "
-        "(role, db_connection_id, permission_mode, allowed_tables, denied_tables, denied_columns) "
-        "VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (role, db_connection_id) "
-        "DO UPDATE SET permission_mode = EXCLUDED.permission_mode, "
-        "allowed_tables = EXCLUDED.allowed_tables, denied_tables = EXCLUDED.denied_tables, "
-        "denied_columns = EXCLUDED.denied_columns, diisi_migrasi_049 = FALSE, "
-        "updated_at = CURRENT_TIMESTAMP",
-        role, db_connection_id, permission_mode, allowed,
-        denied_tables, denied)
+    await data.simpan_izin_sumber(pool, role, db_connection_id, permission_mode, allowed,
+                                  denied_tables, denied)
     await _audit(pool, user, "role-source-update", f"{role}:{db_connection_id}", "success")
     return {"role": role, "db_connection_id": db_connection_id, "mode": mode,
             "permission_mode": permission_mode,
@@ -350,24 +296,16 @@ async def update_role(role: str, payload: RoleUpdate,
         raise HTTPException(status_code=400,
                             detail="allowed_branches_mode harus 'own'/'all'.")
     pool = await get_core_pool()
-    ada = await pool.fetchval(
-        "SELECT 1 FROM role_permissions WHERE role = $1", role)
+    ada = await data.izin_role_ada(pool, role)
     if not ada:
         await _audit(pool, user, "role-update", role,
                      "error", "Role tidak ditemukan")
         raise HTTPException(status_code=404,
                             detail=f"Role '{role}' tidak ditemukan.")
-    await pool.execute(
-        "UPDATE role_permissions SET permission_mode = $1, allowed_tables = $2, "
-        "denied_tables = $3, denied_columns = $4, allowed_branches_mode = $5, "
-        "updated_at = CURRENT_TIMESTAMP WHERE role = $6",
-        payload.permission_mode, allowed, denied_tables, denied,
-        payload.allowed_branches_mode, role)
+    await data.ubah_izin_role(pool, role, payload.permission_mode, allowed, denied_tables, denied,
+                              payload.allowed_branches_mode)
     await _audit(pool, user, "role-update", role, "success")
-    row = await pool.fetchrow(
-        "SELECT role, permission_mode, allowed_tables, denied_tables, denied_columns, "
-        "allowed_branches_mode, updated_at FROM role_permissions "
-        "WHERE role = $1", role)
+    row = await data.izin_role(pool, role)
     return _baris(row)
 
 def _validasi_kolom_terlarang(denied: list[str]) -> list[str]:
@@ -389,9 +327,7 @@ async def get_role_cakupan(role: str,
                            user: dict = Depends(require_admin_role)):
     """Cakupan cabang dan kolom yang selalu ditutup untuk satu role."""
     pool = await get_core_pool()
-    row = await pool.fetchrow(
-        "SELECT role, denied_columns, allowed_branches_mode, updated_at "
-        "FROM role_permissions WHERE role = $1", role)
+    row = await data.cakupan_role(pool, role)
     if not row:
         raise HTTPException(status_code=404, detail=f"Role '{role}' tidak ditemukan.")
     return {"role": row["role"],
@@ -409,18 +345,13 @@ async def update_role_cakupan(role: str, payload: RoleCakupanUpdate,
                             detail="allowed_branches_mode harus 'own'/'all'.")
     denied = _validasi_kolom_terlarang(payload.denied_columns)
     pool = await get_core_pool()
-    hasil = await pool.execute(
-        "UPDATE role_permissions SET denied_columns = $1, "
-        "allowed_branches_mode = $2, updated_at = CURRENT_TIMESTAMP "
-        "WHERE role = $3", denied, payload.allowed_branches_mode, role)
+    hasil = await data.ubah_cakupan_role(pool, role, denied, payload.allowed_branches_mode)
     if hasil.endswith(" 0"):
         await _audit(pool, user, "role-cakupan-update", role, "error",
                      "Role tidak ditemukan")
         raise HTTPException(status_code=404, detail=f"Role '{role}' tidak ditemukan.")
     await _audit(pool, user, "role-cakupan-update", role, "success")
-    row = await pool.fetchrow(
-        "SELECT role, denied_columns, allowed_branches_mode, updated_at "
-        "FROM role_permissions WHERE role = $1", role)
+    row = await data.cakupan_role(pool, role)
     return {"role": row["role"],
             "denied_columns": list(row["denied_columns"] or []),
             "allowed_branches_mode": row["allowed_branches_mode"],
