@@ -237,7 +237,7 @@ export default function ChatHistorySidebar({
                                 onDeleteConversation(conv.id);
                                 setDeleteConfirmId(null);
                               }}
-                              className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-on-danger rounded font-medium hover:bg-rose-700 transition-colors cursor-pointer"
+                              className="px-1.5 py-0.5 text-[10px] bg-alert-600 text-on-danger rounded font-medium hover:bg-alert-700 transition-colors cursor-pointer"
                             >
                               Hapus
                             </button>
@@ -262,7 +262,7 @@ export default function ChatHistorySidebar({
                               title="Hapus Sesi"
                               aria-label={`Hapus percakapan ${judulTampil(conv)}`}
                               onClick={() => setDeleteConfirmId(conv.id)}
-                              className="flex p-1 rounded hover:bg-rose-50 hover:text-rose-700 text-muted transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
+                              className="flex p-1 rounded hover:bg-alert-50 hover:text-alert-700 text-muted transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
                             >
                               <Trash2 size={12} />
                             </button>
@@ -293,7 +293,7 @@ export default function ChatHistorySidebar({
                   onClearAll();
                   setShowClearConfirm(false);
                 }}
-                className="px-2 py-0.5 text-[10px] font-medium bg-rose-600 text-on-danger rounded hover:bg-rose-700 transition-colors cursor-pointer"
+                className="px-2 py-0.5 text-[10px] font-medium bg-alert-600 text-on-danger rounded hover:bg-alert-700 transition-colors cursor-pointer"
               >
                 Hapus Semua
               </button>
@@ -309,7 +309,7 @@ export default function ChatHistorySidebar({
             <button
               type="button"
               onClick={() => setShowClearConfirm(true)}
-              className="hover:text-rose-700 transition-colors cursor-pointer flex items-center gap-1"
+              className="hover:text-alert-700 transition-colors cursor-pointer flex items-center gap-1"
               title="Bersihkan seluruh riwayat cabang ini"
             >
               <Trash2 size={11} />

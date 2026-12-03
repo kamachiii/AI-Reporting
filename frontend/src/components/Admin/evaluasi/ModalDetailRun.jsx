@@ -93,7 +93,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, on
             </dl>
 
             {(perubahan.diubah > 0 || perubahan.dihapus > 0) && (
-              <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 text-pretty">
+              <p role="note" className="rounded-md border border-caution-200 bg-caution-50 px-4 py-3 text-sm text-caution-900 text-pretty">
                 Sejak run ini, <span className="font-mono tabular-nums">{perubahan.diubah}</span> kasus diubah dan{' '}
                 <span className="font-mono tabular-nums">{perubahan.dihapus}</span> kasus dihapus. Hasil di bawah mencerminkan kasus yang dulu, bukan yang sekarang.
               </p>

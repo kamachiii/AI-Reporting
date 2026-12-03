@@ -119,7 +119,7 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
   const structured=metadata.failure || metadata.trace?.failure;
   if(structured?.code){
     return {type:failureHeading(structured),recommendation:structured.safe_reason || 'Periksa detail audit.',
-      severity:'border-amber-200 bg-amber-50/70 text-amber-800',
+      severity:'border-caution-200 bg-caution-50/70 text-caution-800',
       tabs:(structured.parts || []).map(p=>({id:p.id,title:p.title,description:p.failure?.safe_reason || 'Penyebab belum tercatat.',reasons:[],timingSummary:''})),
       auditNote:`Tahap: ${structured.stage || 'belum tercatat'} · komponen: ${structured.component || 'belum tercatat'} · SQL ${structured.sql_executed===true?'sudah dieksekusi':structured.sql_executed===false?'belum dieksekusi':'tidak diketahui apakah dieksekusi'}`};
   }
@@ -135,7 +135,7 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
     return {
       type: 'Jawaban Vanna Belum Terbentuk',
       recommendation: 'Agent tidak menghasilkan hasil data tervalidasi atau respons percakapan yang sah. Periksa pemilihan tool dan jejak Agent Vanna.',
-      severity: 'border-amber-200 bg-amber-50/70 text-amber-800',
+      severity: 'border-caution-200 bg-caution-50/70 text-caution-800',
       tabs: [],
       auditNote: 'Tidak adanya SQL bukan bukti bahwa verifier keamanan menolak query.',
     };
@@ -149,7 +149,7 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
     return {
       type: 'Data Dimensi Tidak Tersedia',
       recommendation: `Data cabang tidak memiliki nilai terisi/terpetakan untuk ${label}. Kelompok kosong tidak disajikan sebagai rincian; periksa kelengkapan pemetaan data sumber.`,
-      severity: 'border-amber-200 bg-amber-50/70 text-amber-800',
+      severity: 'border-caution-200 bg-caution-50/70 text-caution-800',
       tabs: [],
       auditNote: 'SQL dapat lolos verifier; kegagalan ini berasal dari cakupan data dimensi.',
     };
@@ -178,7 +178,7 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
     return {
       type: isFanout ? 'Hasil Fanout Parsial' : 'Hasil Parsial',
       recommendation: 'Sebagian laporan tidak memiliki hasil tervalidasi. Tab yang berhasil tetap tampil; rincian tab gagal ada di bawah.',
-      severity: 'border-amber-200 bg-amber-50/70 text-amber-800',
+      severity: 'border-caution-200 bg-caution-50/70 text-caution-800',
       tabs,
       auditNote: explicitFailures.length
         ? ''
@@ -190,6 +190,6 @@ export function diagnoseAuditError(errorMessage, auditLog = {}) {
 
   return { type:'Penyebab Belum Terstruktur (Riwayat Lama)',
     recommendation:'Catatan ini belum menyimpan kategori kegagalan. Periksa SQL dan jejak asli; pesan generik bukan bukti pelanggaran akses atau timeout.',
-    severity:'border-amber-200 bg-amber-50/70 text-amber-800',tabs:[],
+    severity:'border-caution-200 bg-caution-50/70 text-caution-800',tabs:[],
     auditNote:'Penyebab akhir belum dapat dipastikan dari metadata log lama.' };
 }

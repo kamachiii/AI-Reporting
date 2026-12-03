@@ -103,7 +103,7 @@ function ConnectDbContent({
           </button>
 
           <div className="flex items-center gap-3 mb-1">
-            <span className="w-9 h-9 rounded-lg bg-violet-500/10 border border-violet-500/30 text-violet-500 flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-lg bg-connector-500/10 border border-connector-500/30 text-connector-500 flex items-center justify-center shrink-0">
               <Database size={18} />
             </span>
             <div>
@@ -161,8 +161,8 @@ function ConnectDbContent({
                       }`}>
                       <span className="flex w-full min-w-0 items-center gap-2">
                         <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-                          c.is_active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600'
-                                      : 'bg-slate-400/10 border-slate-400/30 text-slate-400'
+                          c.is_active ? 'bg-positive-500/10 border-positive-500/30 text-positive-600'
+                                      : 'bg-inert-400/10 border-inert-400/30 text-inert-400'
                         }`}>
                           <Server size={15} />
                         </span>

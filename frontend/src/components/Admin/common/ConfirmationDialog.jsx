@@ -67,7 +67,7 @@ export default function ConfirmationDialog({
           disabled={isLoading}
           className={`flex items-center gap-2 px-4 py-2 text-on-danger rounded-md text-sm hover:opacity-90 disabled:opacity-60 transition-opacity ${
             varian === 'warning'
-              ? 'bg-amber-600'
+              ? 'bg-caution-600'
               : varian === 'primary'
               ? 'bg-primary'
               : 'bg-error'

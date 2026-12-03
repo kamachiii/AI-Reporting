@@ -237,7 +237,7 @@ export default function GlobalKbManager() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-semibold text-ink">Global Knowledge Base</h2>
-                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-positive-50 text-positive-700 border border-positive-200 flex items-center gap-1">
                   <CheckCircle2 size={12} /> Permanen (SSOT)
                 </span>
               </div>
@@ -267,11 +267,11 @@ export default function GlobalKbManager() {
               <strong className="text-ink">{statsLoading ? '...' : stats.total?.toLocaleString('id-ID')}</strong>
             </span>
             <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
-              <FileText size={13} className="text-blue-600" /> Teks/Aturan:{' '}
+              <FileText size={13} className="text-info-600" /> Teks/Aturan:{' '}
               <strong className="text-ink">{statsLoading ? '...' : stats.text?.toLocaleString('id-ID')}</strong>
             </span>
             <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
-              <Code2 size={13} className="text-emerald-600" /> Contoh SQL:{' '}
+              <Code2 size={13} className="text-positive-600" /> Contoh SQL:{' '}
               <strong className="text-ink">{statsLoading ? '...' : stats.example?.toLocaleString('id-ID')}</strong>
             </span>
           </div>
@@ -386,11 +386,11 @@ export default function GlobalKbManager() {
                       {/* Kind Badge */}
                       <td className="py-2.5 px-3">
                         {item.kind === 'example' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-positive-50 text-positive-700 border border-positive-200">
                             <Code2 size={11} /> Example
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-info-50 text-info-700 border border-info-200">
                             <FileText size={11} /> Text/Rule
                           </span>
                         )}
@@ -402,11 +402,11 @@ export default function GlobalKbManager() {
                           <div className="space-y-1">
                             {item.question && (
                               <p className="font-medium text-ink text-xs flex items-center gap-1.5">
-                                <span className="text-emerald-600 font-semibold">Q:</span> {item.question}
+                                <span className="text-positive-600 font-semibold">Q:</span> {item.question}
                               </p>
                             )}
                             {item.sql_example && (
-                              <pre className="p-1.5 bg-slate-900 text-slate-100 rounded text-[11px] font-mono overflow-x-auto max-h-24 whitespace-pre-wrap">
+                              <pre className="p-1.5 bg-inert-900 text-inert-100 rounded text-[11px] font-mono overflow-x-auto max-h-24 whitespace-pre-wrap">
                                 {item.sql_example}
                               </pre>
                             )}
@@ -436,7 +436,7 @@ export default function GlobalKbManager() {
                           </button>
                           <button
                             onClick={() => setDeletingId(item.id)}
-                            className="p-1.5 text-muted hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                            className="p-1.5 text-muted hover:text-danger-600 hover:bg-danger-50 rounded transition-colors cursor-pointer"
                             title="Hapus Item"
                             aria-label={`Hapus item #${item.id}`}
                           >
@@ -522,7 +522,7 @@ export default function GlobalKbManager() {
                         onClick={() => setFormValues((v) => ({ ...v, kind: 'text' }))}
                         className={`flex items-center justify-center gap-2 p-2.5 rounded-lg border font-medium transition-colors cursor-pointer ${
                           formValues.kind === 'text'
-                            ? 'border-blue-500 bg-blue-50/50 text-blue-700 ring-1 ring-blue-500/20'
+                            ? 'border-info-500 bg-info-50/50 text-info-700 ring-1 ring-info-500/20'
                             : 'border-hairline text-muted hover:bg-surface-soft'
                         }`}
                       >
@@ -533,7 +533,7 @@ export default function GlobalKbManager() {
                         onClick={() => setFormValues((v) => ({ ...v, kind: 'example' }))}
                         className={`flex items-center justify-center gap-2 p-2.5 rounded-lg border font-medium transition-colors cursor-pointer ${
                           formValues.kind === 'example'
-                            ? 'border-emerald-500 bg-emerald-50/50 text-emerald-700 ring-1 ring-emerald-500/20'
+                            ? 'border-positive-500 bg-positive-50/50 text-positive-700 ring-1 ring-positive-500/20'
                             : 'border-hairline text-muted hover:bg-surface-soft'
                         }`}
                       >
@@ -547,7 +547,7 @@ export default function GlobalKbManager() {
                     <>
                       <div>
                         <label className="block font-medium text-ink mb-1">
-                          Pertanyaan Pengguna (Question) <span className="text-red-500">*</span>
+                          Pertanyaan Pengguna (Question) <span className="text-danger-500">*</span>
                         </label>
                         <input
                           type="text"
@@ -563,7 +563,7 @@ export default function GlobalKbManager() {
 
                       <div>
                         <label className="block font-medium text-ink mb-1">
-                          Contoh Query SQL <span className="text-red-500">*</span>
+                          Contoh Query SQL <span className="text-danger-500">*</span>
                         </label>
                         <textarea
                           rows={4}
@@ -572,7 +572,7 @@ export default function GlobalKbManager() {
                           onChange={(e) =>
                             setFormValues((v) => ({ ...v, sql_example: e.target.value }))
                           }
-                          className="w-full p-2.5 border border-hairline rounded-md bg-slate-950 text-slate-100 font-mono text-[11px] focus:ring-2 focus:ring-primary/30 outline-none"
+                          className="w-full p-2.5 border border-hairline rounded-md bg-inert-950 text-inert-100 font-mono text-[11px] focus:ring-2 focus:ring-primary/30 outline-none"
                           required
                         />
                       </div>
@@ -583,7 +583,7 @@ export default function GlobalKbManager() {
                   <div>
                     <label className="block font-medium text-ink mb-1">
                       {formValues.kind === 'text' ? 'Isi Teks / Penjelasan Bisnis' : 'Keterangan Tambahan (Content)'}{' '}
-                      <span className="text-red-500">*</span>
+                      <span className="text-danger-500">*</span>
                     </label>
                     <textarea
                       rows={formValues.kind === 'text' ? 5 : 2}
@@ -633,7 +633,7 @@ export default function GlobalKbManager() {
           panelClassName="max-w-sm"
         >
               <div className="w-full space-y-3 rounded-xl border border-hairline bg-surface p-5 text-xs shadow-xl">
-                <div className="flex items-center gap-2.5 text-red-600 font-semibold text-sm">
+                <div className="flex items-center gap-2.5 text-danger-600 font-semibold text-sm">
                   <Trash2 size={18} />
                   {/* id terakhir ditahan: deletingId dikosongkan begitu dialog
                       ditutup, dan tanpa ini judulnya berubah jadi "Hapus Item #?" */}
@@ -651,7 +651,7 @@ export default function GlobalKbManager() {
                   </button>
                   <button
                     onClick={() => handleDeleteItem(deletingId)}
-                    className="px-3 py-1.5 bg-red-600 text-on-danger rounded-md hover:bg-red-700 font-medium cursor-pointer"
+                    className="px-3 py-1.5 bg-danger-600 text-on-danger rounded-md hover:bg-danger-700 font-medium cursor-pointer"
                   >
                     Ya, Hapus
                   </button>

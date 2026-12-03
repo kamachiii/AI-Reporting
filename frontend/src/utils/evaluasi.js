@@ -163,9 +163,9 @@ export function pesanGalatEval(error, cadangan = 'Evaluasi belum berhasil dijala
 }
 
 const NADA_KELAS = {
-  baik: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  waspada: 'border-amber-200 bg-amber-50 text-amber-900',
-  buruk: 'border-rose-200 bg-rose-50 text-rose-800',
+  baik: 'border-positive-200 bg-positive-50 text-positive-800',
+  waspada: 'border-caution-200 bg-caution-50 text-caution-900',
+  buruk: 'border-alert-200 bg-alert-50 text-alert-800',
   netral: 'border-hairline bg-canvas text-muted',
 };
 

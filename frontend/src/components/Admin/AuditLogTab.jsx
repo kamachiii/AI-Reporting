@@ -38,7 +38,7 @@ export default function AuditLogTab() {
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Temukan aktivitas, periksa hasil, lalu telusuri SQL dan jejak prosesnya.</p>
     <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} onChange={change} onSearch={q=>change({q})} onRefresh={refresh} onReset={reset}/>
-    {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700"><p>{error}</p>{data && <p className="mt-1">Daftar di bawah adalah hasil pemuatan sebelumnya, belum berhasil diperbarui.</p>}<button type="button" className={`${control} mt-2`} onClick={refresh}>Coba lagi</button></div>}
+    {error && <div role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-xs text-danger-700"><p>{error}</p>{data && <p className="mt-1">Daftar di bawah adalah hasil pemuatan sebelumnya, belum berhasil diperbarui.</p>}<button type="button" className={`${control} mt-2`} onClick={refresh}>Coba lagi</button></div>}
     {!data && error ? null : <AuditList data={data} loading={loading} scope={scope} onOpen={open} onSort={sort} onPage={page}/>}
     <AuditDetailPanel id={scope.log_id} cached={cached} rows={data?.data || []} onClose={close} onNavigate={id=>change({log_id:String(id)})}/>
   </div>;

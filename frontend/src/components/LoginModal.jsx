@@ -44,7 +44,7 @@ export default function LoginModal({ onLoginSuccess }) {
         </div>
 
         {error && (
-          <div className="p-3 bg-red-50/80 border border-error/20 rounded-md text-error text-xs leading-relaxed">
+          <div className="p-3 bg-danger-50/80 border border-error/20 rounded-md text-error text-xs leading-relaxed">
             {error}
           </div>
         )}

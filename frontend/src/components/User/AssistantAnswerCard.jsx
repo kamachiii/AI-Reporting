@@ -704,9 +704,9 @@ function KpiMetricBanner({ smartInsights }) {
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium font-mono tabular-nums ${
                   arahTren === 'naik'
-                    ? 'bg-emerald-50/90 text-emerald-800 border border-emerald-200/80'
+                    ? 'bg-positive-50/90 text-positive-800 border border-positive-200/80'
                     : arahTren === 'turun'
-                      ? 'bg-rose-50/90 text-rose-800 border border-rose-200/80'
+                      ? 'bg-alert-50/90 text-alert-800 border border-alert-200/80'
                       : 'bg-surface-soft text-body border border-hairline'
                 }`}
               >
@@ -1150,7 +1150,7 @@ export default function AssistantAnswerCard({
         {/* Header Badge */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted">
-            {isVerification && <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800"><ShieldCheck size={13} />Pemeriksaan tercatat</span>}
+            {isVerification && <span className="inline-flex items-center gap-1.5 font-medium text-positive-800"><ShieldCheck size={13} />Pemeriksaan tercatat</span>}
             {!isVerification && isResultExplanation && <span>Penjelasan hasil sebelumnya</span>}
             {!isVerification && !isResultExplanation && answer?.metode === 'conversational_explanation' && <span>Penjelasan konteks</span>}
           </div>
@@ -1197,7 +1197,7 @@ export default function AssistantAnswerCard({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {answer.is_partial && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50/80 border border-amber-200 text-amber-800 text-xs font-medium">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-caution-50/80 border border-caution-200 text-caution-800 text-xs font-medium">
                 <AlertTriangle size={12} />
                 <span>{answer.result_quality === 'dimension_data_unavailable'
                   ? 'Rincian Dimensi Tidak Tersedia'
@@ -1288,7 +1288,7 @@ export default function AssistantAnswerCard({
         )}
 
         {/* Executive KPI Metric Banner — Eksklusif untuk mode ringkasan/komparasi data agregat */}
-        {incompleteAnswer && answer.failure?.code !== 'partial_result' && <div role="status" className="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900">{INCOMPLETE_ANSWER_NOTICE}</div>}
+        {incompleteAnswer && answer.failure?.code !== 'partial_result' && <div role="status" className="rounded-md border border-caution-200 bg-caution-50/80 p-3 text-xs leading-relaxed text-caution-900">{INCOMPLETE_ANSWER_NOTICE}</div>}
         {!incompleteAnswer && !isRincianTransaksi && !isKomparasiTahunan && (
           <KpiMetricBanner smartInsights={smartInsights} />
         )}
@@ -1666,7 +1666,7 @@ export default function AssistantAnswerCard({
                 className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
               >
                 {isCopied ? (
-                  <Check size={13} className="text-emerald-700" />
+                  <Check size={13} className="text-positive-700" />
                 ) : (
                   <Copy size={13} className="text-muted" />
                 )}

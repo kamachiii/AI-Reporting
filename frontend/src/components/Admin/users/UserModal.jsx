@@ -379,7 +379,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
           )}
 
           {confirmError && (
-            <div role="alert" aria-live="polite" className="p-3 bg-red-50 border border-red-200 rounded-md text-error text-sm">{confirmError}</div>
+            <div role="alert" aria-live="polite" className="p-3 bg-danger-50 border border-danger-200 rounded-md text-error text-sm">{confirmError}</div>
           )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-hairline mt-2">

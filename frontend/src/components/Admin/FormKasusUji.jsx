@@ -266,7 +266,7 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
         </ul>
       )}
       {galat && <p role="alert" className="rounded-md border border-error/20 bg-error/5 px-3 py-2 text-sm text-ink">{galat}</p>}
-      {berhasil && <p role="status" className="text-sm text-emerald-800">{berhasil}</p>}
+      {berhasil && <p role="status" className="text-sm text-positive-800">{berhasil}</p>}
 
       <div className="flex items-center gap-3">
         <button

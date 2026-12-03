@@ -79,7 +79,7 @@ export default function AdminDashboard({ user }) {
         admin cabang melihat cabang-cabang yang ditugaskan. */}
     {cakupan && <p className="inline-flex flex-wrap items-center gap-2 text-[11px] text-muted">{cakupan.label} · {cakupan.wilayah ? `wilayah ${cakupan.wilayah.join(', ')}` : 'seluruh cabang perusahaan'}</p>}
     {loading && !data && <div role="status" className="grid gap-3 sm:grid-cols-3"><p className="sr-only">Memuat dashboard…</p>{[1,2,3,4,5,6].map(index=><div key={index} className="h-28 rounded-xl border border-hairline bg-surface p-5"><div className="h-2 w-24 rounded bg-surface-soft" /><div className="mt-4 h-5 w-32 rounded bg-surface-soft" /></div>)}</div>}
-    {!loading && state.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">{state.error}</p>}
+    {!loading && state.error && <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700">{state.error}</p>}
     {data && <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{kartu.map(([label,value,note])=><section key={label} className="min-w-0 rounded-xl border border-hairline bg-surface px-5 py-4"><p className="text-[11px] text-muted">{label}</p><p className="mt-2 break-words font-mono text-base sm:text-xl tracking-tight tabular-nums">{value}</p><p className="mt-2 text-[10px] leading-relaxed text-muted">{note}</p></section>)}</div>
       <DashboardCharts data={data} cakupan={cakupan} />

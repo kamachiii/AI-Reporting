@@ -38,7 +38,7 @@ function HasilTerakhir({ hasil, usang }) {
       </span>
     );
   }
-  return <span className={`text-xs ${hasil === 'lulus' ? 'text-emerald-800' : 'text-rose-800'}`}>{teks}</span>;
+  return <span className={`text-xs ${hasil === 'lulus' ? 'text-positive-800' : 'text-alert-800'}`}>{teks}</span>;
 }
 
 export default function DaftarKasus({
@@ -74,7 +74,7 @@ export default function DaftarKasus({
 
       <div aria-live="polite" className="min-h-5">
         {pesan && (
-          <p role={pesan.galat ? 'alert' : 'status'} className={`max-w-3xl text-sm ${pesan.galat ? 'rounded-md border border-error/20 bg-error/5 px-3 py-2 text-ink' : 'text-emerald-800'}`}>
+          <p role={pesan.galat ? 'alert' : 'status'} className={`max-w-3xl text-sm ${pesan.galat ? 'rounded-md border border-error/20 bg-error/5 px-3 py-2 text-ink' : 'text-positive-800'}`}>
             {pesan.teks}
           </p>
         )}

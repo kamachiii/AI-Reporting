@@ -45,6 +45,47 @@
   --color-warning: #8a6410;
   --color-error: #c64545;
 
+  /* Skala status. Nama semantik, nilai disalin persis dari palet Tailwind supaya tampilan tidak berubah
+     (review 4.9). danger=red, alert=rose (galat percakapan), caution=amber, positive=emerald, info=blue,
+     connector=violet (ikon koneksi DB), inert=slate (blok kode dan status belum terhubung). */
+  --color-danger-50: oklch(97.1% 0.013 17.38);
+  --color-danger-200: oklch(88.5% 0.062 18.334);
+  --color-danger-300: oklch(80.8% 0.114 19.571);
+  --color-danger-500: oklch(63.7% 0.237 25.331);
+  --color-danger-600: oklch(57.7% 0.245 27.325);
+  --color-danger-700: oklch(50.5% 0.213 27.518);
+  --color-danger-800: oklch(44.4% 0.177 26.899);
+  --color-alert-50: oklch(96.9% 0.015 12.422);
+  --color-alert-100: oklch(94.1% 0.03 12.58);
+  --color-alert-200: oklch(89.2% 0.058 10.001);
+  --color-alert-600: oklch(58.6% 0.253 17.585);
+  --color-alert-700: oklch(51.4% 0.222 16.935);
+  --color-alert-800: oklch(45.5% 0.188 13.697);
+  --color-alert-900: oklch(41% 0.159 10.272);
+  --color-caution-50: oklch(98.7% 0.022 95.277);
+  --color-caution-200: oklch(92.4% 0.12 95.746);
+  --color-caution-300: oklch(87.9% 0.169 91.605);
+  --color-caution-600: oklch(66.6% 0.179 58.318);
+  --color-caution-700: oklch(55.5% 0.163 48.998);
+  --color-caution-800: oklch(47.3% 0.137 46.201);
+  --color-caution-900: oklch(41.4% 0.112 45.904);
+  --color-positive-50: oklch(97.9% 0.021 166.113);
+  --color-positive-200: oklch(90.5% 0.093 164.15);
+  --color-positive-500: oklch(69.6% 0.17 162.48);
+  --color-positive-600: oklch(59.6% 0.145 163.225);
+  --color-positive-700: oklch(50.8% 0.118 165.612);
+  --color-positive-800: oklch(43.2% 0.095 166.913);
+  --color-info-50: oklch(97% 0.014 254.604);
+  --color-info-200: oklch(88.2% 0.059 254.128);
+  --color-info-500: oklch(62.3% 0.214 259.815);
+  --color-info-600: oklch(54.6% 0.245 262.881);
+  --color-info-700: oklch(48.8% 0.243 264.376);
+  --color-connector-500: oklch(60.6% 0.25 292.717);
+  --color-inert-100: oklch(96.8% 0.007 247.896);
+  --color-inert-400: oklch(70.4% 0.04 256.788);
+  --color-inert-900: oklch(20.8% 0.042 265.755);
+  --color-inert-950: oklch(12.9% 0.042 264.695);
+
   /* Typography Stacks */
   --font-serif: "Copernicus", "Tiempos Headline", "Cormorant Garamond", Garamond, serif;
   --font-sans: "StyreneB", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

@@ -46,7 +46,7 @@ export default function PanelRingkasan({ runs, ringkasan, detailTerpercaya, memu
   return (
     <div className="space-y-5">
       {terbaruBermasalah && (
-        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 text-pretty">
+        <p role="status" className="rounded-md border border-caution-200 bg-caution-50 px-4 py-3 text-sm text-caution-900 text-pretty">
           Run terbaru (<span className="font-mono tabular-nums">#{terakhir.id}</span>) {alasanTerbaru}, jadi angka akurasi di atas berasal dari run sah lengkap terakhir (<span className="font-mono tabular-nums">#{sah.id}</span>).{' '}
           <button type="button" onClick={() => onBuka(terakhir.id)} className={`font-medium underline underline-offset-2 ${FOKUS}`}>Lihat run #{terakhir.id}</button>
         </p>

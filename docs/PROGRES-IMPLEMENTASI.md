@@ -350,3 +350,26 @@ Batch 14 di-commit sebagai `e1ec7e9`.
 diubah), `npm run build` sukses. 87 berkas, perubahan hanya nama kelas/variabel.
 
 **Belum.** Cicilan B (palet status amber/red/emerald/rose ke token semantik) dan cicilan C (hex/rgba di JS dan grafik).
+
+## 3gx. Perbaikan review fase 4, batch 16: 4.9 cicilan B, palet status diganti skala token semantik (2026-12-03)
+
+**Masalah.** 159 kelas memakai palet Tailwind mentah (`bg-red-50`, `text-amber-900`, `border-emerald-200`, `bg-slate-950`,
+dan seterusnya). Mengganti nuansa status berarti menyisir puluhan berkas.
+
+**Perubahan.**
+- `src/index.css`: 37 token skala status di `@theme`. Nama menyatakan peran, angka shade dipertahankan:
+  `danger` (red), `alert` (rose, panel galat percakapan dan hapus riwayat), `caution` (amber), `positive` (emerald),
+  `info` (blue), `connector` (violet, ikon koneksi DB), `inert` (slate, blok kode dan status belum terhubung).
+  Nilai oklch disalin persis dari `tailwindcss/theme.css`, jadi warna yang dirender sama.
+- Semua kelas palet mentah di `.jsx`/`.js` diganti, termasuk varian `hover:`, opasitas (`/70`, `/20`) dan ring.
+  Hanya token yang dipakai yang dibuat.
+- Skrip penggantian: pola regex atas prefiks utilitas (`bg|text|border|ring|...`) dengan batas kata; tidak ada kelas
+  yang dibangun dinamis dari nama palet (`bg-${...}` atau string `'red'`), diperiksa dengan grep.
+
+**Bukti.** `grep -rnE "(red|rose|amber|emerald|blue|violet|slate|green|yellow|orange|gray)-[0-9]" frontend/src`
+kosong untuk `.jsx`/`.js`. CSS build memuat utilitas baru, misalnya `.bg-caution-50\/70` dengan `color-mix(...
+var(--color-caution-50) 70% ...)` dan fallback hex yang sama dengan `bg-amber-50/70`. `npm test` 450 lulus, lint 0 error
+dan 4 warning lama, build sukses.
+
+**Belum.** Cicilan C: hex/rgba di JS (grafik, `utils/auditDiagnosis.js`, `utils/evaluasi.js`, `katalog/gaya.js`,
+`evaluasi/umum.js`) dan nilai arbitrer `[#...]` di kelas.

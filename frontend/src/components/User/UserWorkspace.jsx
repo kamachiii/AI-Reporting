@@ -146,14 +146,14 @@ const MessageBubble = memo(function MessageBubble({
           <ThinkingIndicator teks={message.tahap} />
         </div>
       ) : message.status === 'error' ? (
-        <div className="max-w-2xl bg-rose-50/80 border border-rose-200 rounded-lg px-4 py-3.5 shadow-kartu text-xs text-rose-900 leading-relaxed space-y-2">
-          <div className="font-semibold flex items-center justify-between gap-1.5 text-red-800">
+        <div className="max-w-2xl bg-alert-50/80 border border-alert-200 rounded-lg px-4 py-3.5 shadow-kartu text-xs text-alert-900 leading-relaxed space-y-2">
+          <div className="font-semibold flex items-center justify-between gap-1.5 text-danger-800">
             <span>{failureHeading(message.failure)}</span>
             {message.question && onAsk && (
               <button
                 type="button"
                 onClick={() => onAsk(message.question)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-900 font-medium text-[11px] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-alert-100 hover:bg-alert-200 text-alert-900 font-medium text-[11px] transition-colors cursor-pointer"
               >
                 <RotateCcw size={11} />
                 <span>Coba Lagi</span>
@@ -167,12 +167,12 @@ const MessageBubble = memo(function MessageBubble({
               <button
                 type="button"
                 onClick={() => setShowDebug((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-900/80 hover:text-rose-900 underline underline-offset-2 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-alert-900/80 hover:text-alert-900 underline underline-offset-2 cursor-pointer transition-colors"
               >
                 {showDebug ? 'Sembunyikan Detail Teknis' : 'Detail Teknis'}
               </button>
               {showDebug && (
-                <pre className="mt-1.5 overflow-x-auto rounded-md bg-rose-100/70 border border-rose-200 px-2.5 py-2 text-[10.5px] font-mono text-rose-900/90 whitespace-pre-wrap">
+                <pre className="mt-1.5 overflow-x-auto rounded-md bg-alert-100/70 border border-alert-200 px-2.5 py-2 text-[10.5px] font-mono text-alert-900/90 whitespace-pre-wrap">
                   {JSON.stringify(message.debugDetail, null, 2)}
                 </pre>
               )}
@@ -635,7 +635,7 @@ export default function UserWorkspace({ user, onLogout }) {
                   {/* Hero Dossier Header */}
                   <div className="text-center max-w-xl mx-auto space-y-2.5">
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-card border border-hairline text-xs font-medium text-body">
-                      <ShieldCheck size={13} className="text-emerald-600" />
+                      <ShieldCheck size={13} className="text-positive-600" />
                       <span>{branchCode
                         ? `Terhubung ke ${infoCabang ? labelCabangChat(infoCabang) : `Basis Data Dealer (${branchCode})`}`
                         : 'Akun ini belum ditugaskan ke cabang untuk chat. Hubungi admin perusahaan.'}</span>
@@ -724,7 +724,7 @@ export default function UserWorkspace({ user, onLogout }) {
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">
-                  <ShieldCheck size={12} className="text-emerald-600" />
+                  <ShieldCheck size={12} className="text-positive-600" />
                   <span><span className="sm:hidden">Akses data baca-saja</span><span className="hidden sm:inline">Kueri dieksekusi secara aman dengan verifikasi read-only</span></span>
                 </span>
                 <span className="font-mono text-[10px] hidden sm:inline">Enter ↵ kirim · Shift+Enter baris baru</span>

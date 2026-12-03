@@ -7,7 +7,7 @@ const statusText={pending:'Belum dijalankan',running:'Diproses · status terakhi
 const ResultPanel=memo(function ResultPanel({ item, index, branchCode, busy, onConversation }) {
   const status=templateItemStatus(item);
   return <section className="space-y-3"><div className="rounded-xl border border-hairline bg-surface p-4"><h4 className="text-sm font-medium whitespace-pre-line">{index+1}. {item.question}</h4>{item.scope_label && <p className="mt-2 text-[11px] text-muted font-mono tabular-nums">{item.scope_label}</p>}<p className="mt-3 text-[11px] font-medium text-primary-active" aria-live="polite">{statusText[status] || 'Status belum tersedia'}</p></div>
-    {item.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{typeof item.error.detail==='string' ? item.error.detail : item.error.detail?.message || item.error.failure?.safe_reason || 'Permintaan gagal.'}</p>}
+    {item.error && <p className="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700">{typeof item.error.detail==='string' ? item.error.detail : item.error.detail?.message || item.error.failure?.safe_reason || 'Permintaan gagal.'}</p>}
     {item.answer && (status==='clarification' ? <ClarificationCard answer={item.answer} /> : <AssistantAnswerCard answer={item.answer} question={item.question} branchCode={branchCode} />)}
     {(item.answer?.conversation_id || item.error?.conversation_id) && <button type="button" className="rounded-md text-xs text-primary underline py-2 disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40" disabled={busy} onClick={()=>onConversation(item.answer?.conversation_id || item.error?.conversation_id)}>Lanjutkan di riwayat chat</button>}
   </section>;
