@@ -344,7 +344,7 @@ runtime.
 ## 10. Batas scope: SQL KB dan SQL Memory
 
 Contoh SQL KB ditahan dari konteks chat oleh perubahan terpisah yang tercatat di
-`PROGRES-IMPLEMENTASI.md` §3dt. Data contoh, fitur admin, dan alur training tidak
+`archive/PROGRES-ARSIP-HISTORIS.md` §3dt. Data contoh, fitur admin, dan alur training tidak
 dihapus oleh perubahan tersebut. SQL Memory otomatis tetap nonaktif sesuai
 konfigurasi/kebijakan yang sudah tercatat; SQL KB dan SQL Memory adalah dua
 mekanisme berbeda.
@@ -359,7 +359,7 @@ contoh SQL saat perubahan sistem akses dirancang.
 Diperbarui 2026-11-13: fondasi Fase 1–4 sudah diimplementasikan bertahap
 (migrasi 033, servis kategori, guard admin dua tingkat, router admin, impor
 7.380 pemetaan objek/kolom keluarga Otobitz, panel frontend, tes). Catatan
-rinci ada di `docs/PROGRES-IMPLEMENTASI.md` §3dw.
+rinci ada di `docs/archive/PROGRES-ARSIP-HISTORIS.md` §3dw.
 
 Yang belum: pengelolaan pengguna oleh admin perusahaan, jalur ekspor,
 pengujian beban, dan cutover produksi. Seluruh sumber masih ber-mode `lama`;

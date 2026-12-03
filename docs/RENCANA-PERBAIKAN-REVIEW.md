@@ -1,7 +1,7 @@
 # Rencana perbaikan terpadu
 
 > Disetujui pengguna 2026-12-02 beserta keputusan K1-K6 sesuai kolom usulan. Status per fase ada di
-> `STATUS.md`, bukti per item di `PROGRES-IMPLEMENTASI.md` (fase 1 §3gg, fase 2 §3gh).
+> `STATUS.md`, bukti per item di `PROGRES-IMPLEMENTASI.md` (fase 1 §3gg dan fase 2 §3gh kini di `archive/PROGRES-ARSIP-REVIEW-FASE-1-3.md`).
 
 Sumber digabung tanpa duplikat: **AR** = evaluasi arsitektur, **CR** = code review, **TD** = audit utang teknis, **TS** = strategi testing. Hasilnya 62 item. Effort: S < 1 hari, M 1–5 hari, L > 1 minggu.
 

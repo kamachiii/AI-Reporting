@@ -7,7 +7,9 @@ Tidak perlu membaca semua file. Mulai dari aturan proyek, status terbaru, lalu b
 - [`../AGENTS.md`](../AGENTS.md): urutan sumber kebenaran dan batas keselamatan.
 - [`STATUS.md`](STATUS.md): ringkasan satu halaman. Mulai dari sini.
 - [`RENCANA-PERBAIKAN-REVIEW.md`](RENCANA-PERBAIKAN-REVIEW.md): rencana perbaikan hasil review (fase 1-4, keputusan K1-K6).
-- [`PROGRES-IMPLEMENTASI.md`](PROGRES-IMPLEMENTASI.md): keputusan, hasil uji, dan pekerjaan. Baca bagian terbaru atau bagian yang relevan, bukan seluruh riwayat.
+- [`PROGRES-IMPLEMENTASI.md`](PROGRES-IMPLEMENTASI.md): keputusan, hasil uji, dan pekerjaan terbaru. Bagian lama ada di
+  [`archive/PROGRES-ARSIP-HISTORIS.md`](archive/PROGRES-ARSIP-HISTORIS.md) dan
+  [`archive/PROGRES-ARSIP-REVIEW-FASE-1-3.md`](archive/PROGRES-ARSIP-REVIEW-FASE-1-3.md); indeksnya di awal PROGRES.
 - [`KB-GLOBAL-DAN-TENANT.md`](KB-GLOBAL-DAN-TENANT.md): pemisahan KB global dan KB tenant.
 - [`CATATAN-KENDALA-DAN-PELAJARAN.md`](CATATAN-KENDALA-DAN-PELAJARAN.md): kendala nyata, akar masalah, dan cara verifikasinya (alat, gerbang SQL, narasi, KB, model, frontend). Baca sebelum mengubah prompt, KB, gerbang, atau penyaji jawaban.
 - [`RANCANGAN-DATASET-DAN-METRIK.md`](RANCANGAN-DATASET-DAN-METRIK.md): arah sistem yang disetujui (dataset terkurasi + metrik buatan admin) dan urutan fasenya.

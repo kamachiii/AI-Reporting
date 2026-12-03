@@ -8,7 +8,8 @@
 ## 1. Urutan baca dan acuan
 
 1. `docs/STATUS.md`: ringkasan satu halaman (fase, flag, yang tertunda). Rincian, keputusan pengguna dan bukti
-   pengujian ada di `docs/PROGRES-IMPLEMENTASI.md`: buka hanya bagian yang disebut STATUS, bukan seluruh berkas.
+   pengujian ada di `docs/PROGRES-IMPLEMENTASI.md` (bagian terbaru) dan `docs/archive/PROGRES-ARSIP-*.md` (bagian lama,
+   lihat indeks di awal PROGRES): buka hanya bagian yang disebut STATUS, bukan seluruh berkas.
    Riwayat lama tidak selalu menggambarkan kode aktif.
 2. Kode aktif: `backend/app/routers/chat.py`, `backend/app/services/vanna_engine.py`,
    `backend/app/services/vanna_context.py`, `backend/app/services/agen/vanna_agen.py`.
