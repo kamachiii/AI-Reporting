@@ -1,0 +1,3421 @@
+{
+ "versi": 1,
+ "kasus": {
+  "id": 35,
+  "pertanyaan": "Bandingkan jumlah work order servis tahun 2024 dengan 2025",
+  "kategori": "perbandingan",
+  "sql_harapan": "SELECT EXTRACT(YEAR FROM tanggal)::int AS tahun, COUNT(nomor) AS jumlah_wo FROM srvt_wo WHERE tanggal >= '2024-01-01' AND tanggal < '2026-01-01' AND NOT COALESCE(batal, false) GROUP BY 1 ORDER BY 1"
+ },
+ "status_eval": "semantik",
+ "alasan_eval": null,
+ "acuan": {
+  "kolom": [
+   "tahun",
+   "jumlah_wo"
+  ],
+  "baris": [
+   [
+    2024,
+    14812
+   ],
+   [
+    2025,
+    13313
+   ]
+  ]
+ },
+ "panggilan": [
+  {
+   "pertanyaan": "Bandingkan jumlah work order servis tahun 2024 dengan 2025",
+   "idx": 0,
+   "respons_model": [
+    {
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "chatcmpl-tool-a827fee73e64c57f",
+       "name": "run_sql",
+       "arguments": {
+        "sql": "SELECT EXTRACT(YEAR FROM w.tanggal)::int AS tahun,\n       COUNT(DISTINCT w.nomor) AS jumlah_work_order\nFROM srvt_wo w\nWHERE w.batal = false\n  AND w.tanggal >= DATE '2024-01-01'\n  AND w.tanggal < DATE '2026-01-01'\nGROUP BY 1\nORDER BY 1",
+        "result_role": "answer",
+        "request_interpretation": {
+         "action": "refine",
+         "domain": "servis",
+         "periods": [
+          "2024",
+          "2025"
+         ],
+         "dimensions": [
+          "tahun"
+         ],
+         "domain_updates": {
+          "servis": {
+           "fact_source": "srvt_wo",
+           "date_source": "srvt_wo.tanggal",
+           "metric_sources": {
+            "quantity": {
+             "source": "srvt_wo.nomor",
+             "aggregation": "count_distinct",
+             "date_source": "srvt_wo.tanggal",
+             "definition": "kunjungan servis / jumlah work order = COUNT(DISTINCT srvt_wo.nomor), WO non-batal"
+            }
+           }
+          }
+         },
+         "date_ranges": [
+          {
+           "start": "2024-01-01",
+           "end_exclusive": "2026-01-01"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 28285,
+      "completion_tokens": 506,
+      "total_tokens": 28791,
+      "cached_tokens": 13215
+     },
+     "metadata": {}
+    }
+   ],
+   "runtime_kb_asli": {
+    "jumlah": 2664,
+    "sha256": "26c8123152a4f4aba0e53791f2048494e2560cbf83e09d5d37365aafbfac9f27"
+   },
+   "kwargs": {
+    "__t": "dict",
+    "v": [
+     [
+      "ai_config",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "provider",
+         "Bynara"
+        ],
+        [
+         "model",
+         "deepseek-v4.1-flash"
+        ],
+        [
+         "api_type",
+         "openai"
+        ],
+        [
+         "api_key",
+         "rekaman-tanpa-kunci"
+        ]
+       ]
+      }
+     ],
+     [
+      "principal",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "user_id",
+         2
+        ],
+        [
+         "username",
+         "user_jkt"
+        ]
+       ]
+      }
+     ],
+     [
+      "kb_forbidden",
+      []
+     ],
+     [
+      "intent_question",
+      "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+     ],
+     [
+      "kb_tool_enabled",
+      true
+     ],
+     [
+      "timeout_seconds",
+      294.35899999999674
+     ],
+     [
+      "allow_conversation",
+      true
+     ],
+     [
+      "answer_checks_enabled",
+      true
+     ],
+     [
+      "allow_implicit_report_monthly",
+      true
+     ],
+     [
+      "previous_result",
+      null
+     ],
+     [
+      "current_question",
+      "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+     ],
+     [
+      "runtime_kb",
+      []
+     ],
+     [
+      "request_spec",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "version",
+         2
+        ],
+        [
+         "original_question",
+         "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+        ],
+        [
+         "resolved_question",
+         "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+        ],
+        [
+         "domains",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "servis",
+            {
+             "__t": "dict",
+             "v": [
+              [
+               "periods",
+               [
+                "2024",
+                "2025"
+               ]
+              ],
+              [
+               "all_periods",
+               false
+              ],
+              [
+               "filters_text",
+               "work order servis tahun 2024 dengan 2025"
+              ],
+              [
+               "period_origin",
+               "current_domain"
+              ],
+              [
+               "period_kind",
+               "comparison_years"
+              ],
+              [
+               "fact_source",
+               "srvt_faktur"
+              ],
+              [
+               "date_source",
+               "srvt_faktur.tanggal"
+              ],
+              [
+               "amount_source",
+               "srvt_faktur.grandtotal"
+              ],
+              [
+               "source_origin",
+               "kb_default_candidate"
+              ],
+              [
+               "source_provenance",
+               {
+                "__t": "dict",
+                "v": [
+                 [
+                  "fact_source",
+                  "kb_default_candidate"
+                 ],
+                 [
+                  "date_source",
+                  "kb_default_candidate"
+                 ],
+                 [
+                  "amount_source",
+                  "kb_default_candidate"
+                 ]
+                ]
+               }
+              ],
+              [
+               "quantity_source",
+               "srvt_faktur.nomor"
+              ],
+              [
+               "metric_sources",
+               {
+                "__t": "dict",
+                "v": [
+                 [
+                  "quantity",
+                  {
+                   "__t": "dict",
+                   "v": [
+                    [
+                     "source",
+                     "srvt_faktur.nomor"
+                    ],
+                    [
+                     "aggregation",
+                     "count"
+                    ],
+                    [
+                     "date_source",
+                     "srvt_faktur.tanggal"
+                    ]
+                   ]
+                  }
+                 ],
+                 [
+                  "amount",
+                  {
+                   "__t": "dict",
+                   "v": [
+                    [
+                     "source",
+                     "srvt_faktur.grandtotal"
+                    ],
+                    [
+                     "aggregation",
+                     "sum"
+                    ],
+                    [
+                     "date_source",
+                     "srvt_faktur.tanggal"
+                    ]
+                   ]
+                  }
+                 ]
+                ]
+               }
+              ],
+              [
+               "date_basis",
+               "kb_default"
+              ]
+             ]
+            }
+           ]
+          ]
+         }
+        ],
+        [
+         "filters_text",
+         "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+        ],
+        [
+         "reference",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "uses_history",
+            false
+           ]
+          ]
+         }
+        ],
+        [
+         "tab_id",
+         null
+        ],
+        [
+         "dimensions",
+         []
+        ],
+        [
+         "negations",
+         []
+        ],
+        [
+         "ordering",
+         []
+        ],
+        [
+         "periods",
+         [
+          "2024",
+          "2025"
+         ]
+        ],
+        [
+         "comparison_periods",
+         [
+          "2024",
+          "2025"
+         ]
+        ],
+        [
+         "metrics",
+         []
+        ],
+        [
+         "constraints_text",
+         "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+        ],
+        [
+         "scope_source",
+         "current_message"
+        ],
+        [
+         "requested_count",
+         null
+        ],
+        [
+         "ranking",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "count",
+            null
+           ],
+           [
+            "include_other",
+            false
+           ],
+           [
+            "basis",
+            null
+           ],
+           [
+            "direction",
+            null
+           ],
+           [
+            "cohort",
+            null
+           ]
+          ]
+         }
+        ],
+        [
+         "presentation_aggregation",
+         null
+        ],
+        [
+         "month_window",
+         null
+        ],
+        [
+         "result_selection",
+         null
+        ],
+        [
+         "provenance",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "original",
+            "Bandingkan jumlah work order servis tahun 2024 dengan 2025"
+           ],
+           [
+            "resolved_from",
+            "current_message"
+           ]
+          ]
+         }
+        ],
+        [
+         "sort_text",
+         null
+        ]
+       ]
+      }
+     ],
+     [
+      "role_scope_schema",
+      null
+     ],
+     [
+      "katalog_runtime",
+      {
+       "__t": "dict",
+       "v": []
+      }
+     ],
+     [
+      "skip_final_after_verified_sql",
+      true
+     ]
+    ]
+   },
+   "tenant": [
+    {
+     "op": "execute",
+     "sql": "SET statement_timeout = '10000ms'",
+     "args": [],
+     "hasil": "SET"
+    },
+    {
+     "op": "fetch",
+     "sql": "EXPLAIN (FORMAT JSON) SELECT CAST(EXTRACT(YEAR FROM w.tanggal) AS INT) AS tahun, COUNT(DISTINCT w.nomor) AS jumlah_work_order FROM srvt_wo AS w WHERE w.batal = FALSE AND w.tanggal >= CAST('2024-01-01' AS DATE) AND w.tanggal < CAST('2026-01-01' AS DATE) GROUP BY 1 ORDER BY 1 LIMIT 500",
+     "args": [],
+     "hasil": [
+      {
+       "__t": "record",
+       "v": [
+        [
+         "QUERY PLAN",
+         "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Limit\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 15626.78,\n      \"Total Cost\": 15695.07,\n      \"Plan Rows\": 500,\n      \"Plan Width\": 12,\n      \"Disabled\": false,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Aggregate\",\n          \"Strategy\": \"Sorted\",\n          \"Partial Mode\": \"Simple\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Startup Cost\": 15626.78,\n          \"Total Cost\": 19370.38,\n          \"Plan Rows\": 27411,\n          \"Plan Width\": 12,\n          \"Disabled\": false,\n          \"Group Key\": [\"((EXTRACT(year FROM tanggal))::integer)\"],\n          \"Plans\": [\n            {\n              \"Node Type\": \"Gather Merge\",\n              \"Parent Relationship\": \"Outer\",\n              \"Parallel Aware\": false,\n              \"Async Capable\": false,\n              \"Startup Cost\": 15626.78,\n              \"Total Cost\": 18822.04,\n              \"Plan Rows\": 27435,\n              \"Plan Width\": 20,\n              \"Disabled\": false,\n              \"Workers Planned\": 2,\n              \"Plans\": [\n                {\n                  \"Node Type\": \"Sort\",\n                  \"Parent Relationship\": \"Outer\",\n                  \"Parallel Aware\": false,\n                  \"Async Capable\": false,\n                  \"Startup Cost\": 14626.75,\n                  \"Total Cost\": 14655.33,\n                  \"Plan Rows\": 11431,\n                  \"Plan Width\": 20,\n                  \"Disabled\": false,\n                  \"Sort Key\": [\"((EXTRACT(year FROM tanggal))::integer)\", \"nomor\"],\n                  \"Plans\": [\n                    {\n                      \"Node Type\": \"Seq Scan\",\n                      \"Parent Relationship\": \"Outer\",\n                      \"Parallel Aware\": true,\n                      \"Async Capable\": false,\n                      \"Relation Name\": \"srvt_wo\",\n                      \"Alias\": \"w\",\n                      \"Startup Cost\": 0.00,\n                      \"Total Cost\": 13856.27,\n                      \"Plan Rows\": 11431,\n                      \"Plan Width\": 20,\n                      \"Disabled\": false,\n                      \"Filter\": \"((NOT batal) AND (tanggal >= '2024-01-01'::date) AND (tanggal < '2026-01-01'::date))\"\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        }\n      ]\n    }\n  }\n]"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "op": "execute",
+     "sql": "SET LOCAL statement_timeout = '10000ms'",
+     "args": [],
+     "hasil": "SET"
+    },
+    {
+     "op": "fetch",
+     "sql": "SELECT CAST(EXTRACT(YEAR FROM w.tanggal) AS INT) AS tahun, COUNT(DISTINCT w.nomor) AS jumlah_work_order FROM srvt_wo AS w WHERE w.batal = FALSE AND w.tanggal >= CAST('2024-01-01' AS DATE) AND w.tanggal < CAST('2026-01-01' AS DATE) GROUP BY 1 ORDER BY 1 LIMIT 500",
+     "args": [],
+     "hasil": [
+      {
+       "__t": "record",
+       "v": [
+        [
+         "tahun",
+         2024
+        ],
+        [
+         "jumlah_work_order",
+         14812
+        ]
+       ]
+      },
+      {
+       "__t": "record",
+       "v": [
+        [
+         "tahun",
+         2025
+        ],
+        [
+         "jumlah_work_order",
+         13313
+        ]
+       ]
+      }
+     ]
+    }
+   ],
+   "hasil": {
+    "status": "OK",
+    "sql_final": "SELECT CAST(EXTRACT(YEAR FROM w.tanggal) AS INT) AS tahun, COUNT(DISTINCT w.nomor) AS jumlah_work_order FROM srvt_wo AS w WHERE w.batal = FALSE AND w.tanggal >= CAST('2024-01-01' AS DATE) AND w.tanggal < CAST('2026-01-01' AS DATE) GROUP BY 1 ORDER BY 1 LIMIT 500",
+    "sql_final_kolom": [
+     "tahun",
+     "jumlah_work_order"
+    ],
+    "sql_final_baris": [
+     {
+      "__t": "dict",
+      "v": [
+       [
+        "tahun",
+        2024
+       ],
+       [
+        "jumlah_work_order",
+        14812
+       ]
+      ]
+     },
+     {
+      "__t": "dict",
+      "v": [
+       [
+        "tahun",
+        2025
+       ],
+       [
+        "jumlah_work_order",
+        13313
+       ]
+      ]
+     }
+    ],
+    "sql_final_n_baris": 2,
+    "jumlah_lolos_verifier": 1,
+    "jumlah_ditolak_verifier": 0,
+    "jumlah_sql_dieksekusi": 1
+   },
+   "schema_config": {
+    "__t": "dict",
+    "v": [
+     [
+      "introspected_at",
+      "2026-09-01T06:58:01.266897+00:00"
+     ],
+     [
+      "db_engine",
+      "postgresql"
+     ],
+     [
+      "database",
+      "backup_demo_otobitzcloud"
+     ],
+     [
+      "schemas",
+      [
+       "public"
+      ]
+     ],
+     [
+      "_source_identity",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "fingerprint",
+         "5c5476be3b2c4f332e1bdd542e3e3f7c698715976af9a62f2922fcaca0658efb"
+        ],
+        [
+         "db_engine",
+         "postgresql"
+        ],
+        [
+         "revision",
+         1
+        ]
+       ]
+      }
+     ],
+     [
+      "tables",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "srvt_wo",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "columns",
+            [
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomor"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomor_estimasi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomorurut"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tanggal"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nopolisi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tahunpembuatan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomor_customer"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "namastnk"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "alamatstnk"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "keluhan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "odmeter"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pemeriksaan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "izingantipart"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "claimasuransi"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nopolisasuransi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglberakhir"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodeasuransi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "namaasuransi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "alamatasuransi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "upasuransi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pekerjaantambahan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasiselesai"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasipartregular"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasiparttambahan"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasibahanregular"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasibahantambahan"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasijasaregular"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "estimasijasatambahan"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "totalestimasibiaya"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nilaikwitansium"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "warranty"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "inventaris"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "closeparts"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "status"
+               ],
+               [
+                "type",
+                "smallint"
+               ],
+               [
+                "default",
+                "(0)::smallint"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "claimwo"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nowoclaim"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_foreman"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nama_foreman"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_mechanic"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "penerima"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "batal"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "keteranganbatal"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "userbatal"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglbatal"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pemakai"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglsimpan"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "wointernal"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "noaccpj"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "jenisservice"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "lainlain"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "statustunggu"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "mediareminder"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "intervalreminder"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "bodypaint"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "booking"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "campaign"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "noantrian"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pengambilannomor"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                "'1753-01-01 00:00:00'::timestamp without time zone"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pelayanan"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                "'1753-01-01 00:00:00'::timestamp without time zone"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pelayanansebelumnya"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                "'1753-01-01 00:00:00'::timestamp without time zone"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "closepartsbahan"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "member"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomorpreprinted"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "diagnosa"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomortwms"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "aktifitasservice"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "fasilitasservice"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "privilege"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorysms01"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorysms02"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorysms03"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nomor_member"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "smartplus"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nobooking"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_cabang"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglclosewo"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "memberamc"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "namapic"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohppic"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodedealer"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "saran"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "paketcermat"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "statuscampaign"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "membermbf"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "privilegeservice"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "privilegesales"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "membercompliment"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "privilegeunit"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kuponservice"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "norangka"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "materai"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "namapaket"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "keterangan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodepromo"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "rekanan"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "campaigndealer"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "campaignhpm"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trfapp"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trfbatalapp"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "cetakanke"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(1)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "approvedcetakulang"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "userapprovedcetakulang"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglapprovedcetakulang"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kelipatanpm"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trfpoint"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trfpointbatal"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "point"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pointbatal"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tampilapp"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "notif"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "approved"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "userapproved"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglapproved"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorywa01"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                "'0'::character varying"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorywa02"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                "'0'::character varying"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nohistorywa03"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                "'0'::character varying"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "userclosewo"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kuponcafe"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "autoprint"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pc"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pcm"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodesubcabang"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodecompany"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodegrupcabang"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "statuspekerjaan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tambahan_waktu"
+               ],
+               [
+                "type",
+                "double precision"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nosertifikat"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                "''::character varying"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "billto"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nochecksheet"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "reqpajak"
+               ],
+               [
+                "type",
+                "smallint"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hondaecare"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "experience"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             }
+            ]
+           ],
+           [
+            "primary_key",
+            [
+             "nomor",
+             "kodesubcabang",
+             "kodegrupcabang",
+             "kodecompany",
+             "kode_cabang"
+            ]
+           ],
+           [
+            "sample_rows",
+            []
+           ],
+           [
+            "foreign_keys",
+            []
+           ]
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    ]
+   }
+  }
+ ]
+}

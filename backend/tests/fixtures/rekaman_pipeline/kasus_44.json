@@ -1,0 +1,1283 @@
+{
+ "versi": 1,
+ "kasus": {
+  "id": 44,
+  "pertanyaan": "Berapa jumlah tipe kendaraan yang aktif?",
+  "kategori": "master",
+  "sql_harapan": "SELECT COUNT(kode) AS jumlah_tipe FROM untm_tipe WHERE COALESCE(aktif, false)"
+ },
+ "status_eval": "semantik",
+ "alasan_eval": null,
+ "acuan": {
+  "kolom": [
+   "jumlah_tipe"
+  ],
+  "baris": [
+   [
+    60
+   ]
+  ]
+ },
+ "panggilan": [
+  {
+   "pertanyaan": "Berapa jumlah tipe kendaraan yang aktif?",
+   "idx": 0,
+   "respons_model": [
+    {
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "chatcmpl-tool-ab4aed1f21a96fcd",
+       "name": "run_sql",
+       "arguments": {
+        "sql": "SELECT COUNT(*) AS jumlah_tipe_aktif FROM untm_tipe WHERE aktif = TRUE",
+        "result_role": "answer"
+       }
+      }
+     ],
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 33950,
+      "completion_tokens": 100,
+      "total_tokens": 34050,
+      "cached_tokens": 19644
+     },
+     "metadata": {}
+    }
+   ],
+   "runtime_kb_asli": {
+    "jumlah": 2664,
+    "sha256": "26c8123152a4f4aba0e53791f2048494e2560cbf83e09d5d37365aafbfac9f27"
+   },
+   "kwargs": {
+    "__t": "dict",
+    "v": [
+     [
+      "ai_config",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "provider",
+         "Bynara"
+        ],
+        [
+         "model",
+         "deepseek-v4.1-flash"
+        ],
+        [
+         "api_type",
+         "openai"
+        ],
+        [
+         "api_key",
+         "rekaman-tanpa-kunci"
+        ]
+       ]
+      }
+     ],
+     [
+      "principal",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "user_id",
+         2
+        ],
+        [
+         "username",
+         "user_jkt"
+        ]
+       ]
+      }
+     ],
+     [
+      "kb_forbidden",
+      []
+     ],
+     [
+      "intent_question",
+      "Berapa jumlah tipe kendaraan yang aktif?"
+     ],
+     [
+      "kb_tool_enabled",
+      true
+     ],
+     [
+      "timeout_seconds",
+      294.45299999999406
+     ],
+     [
+      "allow_conversation",
+      true
+     ],
+     [
+      "answer_checks_enabled",
+      true
+     ],
+     [
+      "allow_implicit_report_monthly",
+      true
+     ],
+     [
+      "previous_result",
+      null
+     ],
+     [
+      "current_question",
+      "Berapa jumlah tipe kendaraan yang aktif?"
+     ],
+     [
+      "runtime_kb",
+      []
+     ],
+     [
+      "request_spec",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "version",
+         2
+        ],
+        [
+         "original_question",
+         "Berapa jumlah tipe kendaraan yang aktif?"
+        ],
+        [
+         "resolved_question",
+         "Berapa jumlah tipe kendaraan yang aktif?"
+        ],
+        [
+         "domains",
+         {
+          "__t": "dict",
+          "v": []
+         }
+        ],
+        [
+         "filters_text",
+         "Berapa jumlah tipe kendaraan yang aktif?"
+        ],
+        [
+         "reference",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "uses_history",
+            false
+           ]
+          ]
+         }
+        ],
+        [
+         "tab_id",
+         null
+        ],
+        [
+         "dimensions",
+         []
+        ],
+        [
+         "negations",
+         []
+        ],
+        [
+         "ordering",
+         []
+        ],
+        [
+         "periods",
+         []
+        ],
+        [
+         "comparison_periods",
+         []
+        ],
+        [
+         "metrics",
+         []
+        ],
+        [
+         "constraints_text",
+         "Berapa jumlah tipe kendaraan yang aktif?"
+        ],
+        [
+         "scope_source",
+         "current_message"
+        ],
+        [
+         "requested_count",
+         null
+        ],
+        [
+         "ranking",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "count",
+            null
+           ],
+           [
+            "include_other",
+            false
+           ],
+           [
+            "basis",
+            null
+           ],
+           [
+            "direction",
+            null
+           ],
+           [
+            "cohort",
+            null
+           ]
+          ]
+         }
+        ],
+        [
+         "presentation_aggregation",
+         null
+        ],
+        [
+         "month_window",
+         null
+        ],
+        [
+         "result_selection",
+         null
+        ],
+        [
+         "provenance",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "original",
+            "Berapa jumlah tipe kendaraan yang aktif?"
+           ],
+           [
+            "resolved_from",
+            "current_message"
+           ]
+          ]
+         }
+        ],
+        [
+         "sort_text",
+         null
+        ]
+       ]
+      }
+     ],
+     [
+      "role_scope_schema",
+      null
+     ],
+     [
+      "katalog_runtime",
+      {
+       "__t": "dict",
+       "v": []
+      }
+     ],
+     [
+      "skip_final_after_verified_sql",
+      false
+     ]
+    ]
+   },
+   "tenant": [
+    {
+     "op": "execute",
+     "sql": "SET statement_timeout = '10000ms'",
+     "args": [],
+     "hasil": "SET"
+    },
+    {
+     "op": "fetch",
+     "sql": "EXPLAIN (FORMAT JSON) SELECT COUNT(*) AS jumlah_tipe_aktif FROM untm_tipe WHERE aktif = TRUE LIMIT 500",
+     "args": [],
+     "hasil": [
+      {
+       "__t": "record",
+       "v": [
+        [
+         "QUERY PLAN",
+         "[\n  {\n    \"Plan\": {\n      \"Node Type\": \"Limit\",\n      \"Parallel Aware\": false,\n      \"Async Capable\": false,\n      \"Startup Cost\": 7.13,\n      \"Total Cost\": 7.14,\n      \"Plan Rows\": 1,\n      \"Plan Width\": 8,\n      \"Disabled\": false,\n      \"Plans\": [\n        {\n          \"Node Type\": \"Aggregate\",\n          \"Strategy\": \"Plain\",\n          \"Partial Mode\": \"Simple\",\n          \"Parent Relationship\": \"Outer\",\n          \"Parallel Aware\": false,\n          \"Async Capable\": false,\n          \"Startup Cost\": 7.13,\n          \"Total Cost\": 7.14,\n          \"Plan Rows\": 1,\n          \"Plan Width\": 8,\n          \"Disabled\": false,\n          \"Plans\": [\n            {\n              \"Node Type\": \"Seq Scan\",\n              \"Parent Relationship\": \"Outer\",\n              \"Parallel Aware\": false,\n              \"Async Capable\": false,\n              \"Relation Name\": \"untm_tipe\",\n              \"Alias\": \"untm_tipe\",\n              \"Startup Cost\": 0.00,\n              \"Total Cost\": 6.98,\n              \"Plan Rows\": 60,\n              \"Plan Width\": 0,\n              \"Disabled\": false,\n              \"Filter\": \"aktif\"\n            }\n          ]\n        }\n      ]\n    }\n  }\n]"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "op": "execute",
+     "sql": "SET LOCAL statement_timeout = '10000ms'",
+     "args": [],
+     "hasil": "SET"
+    },
+    {
+     "op": "fetch",
+     "sql": "SELECT COUNT(*) AS jumlah_tipe_aktif FROM untm_tipe WHERE aktif = TRUE LIMIT 500",
+     "args": [],
+     "hasil": [
+      {
+       "__t": "record",
+       "v": [
+        [
+         "jumlah_tipe_aktif",
+         60
+        ]
+       ]
+      }
+     ]
+    }
+   ],
+   "hasil": {
+    "status": "OK",
+    "sql_final": "SELECT COUNT(*) AS jumlah_tipe_aktif FROM untm_tipe WHERE aktif = TRUE LIMIT 500",
+    "sql_final_kolom": [
+     "jumlah_tipe_aktif"
+    ],
+    "sql_final_baris": [
+     {
+      "__t": "dict",
+      "v": [
+       [
+        "jumlah_tipe_aktif",
+        60
+       ]
+      ]
+     }
+    ],
+    "sql_final_n_baris": 1,
+    "jumlah_lolos_verifier": 1,
+    "jumlah_ditolak_verifier": 0,
+    "jumlah_sql_dieksekusi": 1
+   },
+   "schema_config": {
+    "__t": "dict",
+    "v": [
+     [
+      "introspected_at",
+      "2026-09-01T06:58:01.266897+00:00"
+     ],
+     [
+      "db_engine",
+      "postgresql"
+     ],
+     [
+      "database",
+      "backup_demo_otobitzcloud"
+     ],
+     [
+      "schemas",
+      [
+       "public"
+      ]
+     ],
+     [
+      "_source_identity",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "fingerprint",
+         "5c5476be3b2c4f332e1bdd542e3e3f7c698715976af9a62f2922fcaca0658efb"
+        ],
+        [
+         "db_engine",
+         "postgresql"
+        ],
+        [
+         "revision",
+         1
+        ]
+       ]
+      }
+     ],
+     [
+      "tables",
+      {
+       "__t": "dict",
+       "v": [
+        [
+         "untm_tipe",
+         {
+          "__t": "dict",
+          "v": [
+           [
+            "columns",
+            [
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_dealer"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nama"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "versi"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "point"
+               ],
+               [
+                "type",
+                "smallint"
+               ],
+               [
+                "default",
+                "(0)::smallint"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "sedan"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_model"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_jenis"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_bbn"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_karoseri"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "minimaldp"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "maksimaldiskon"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "leadtimeincentive"
+               ],
+               [
+                "type",
+                "smallint"
+               ],
+               [
+                "default",
+                "(0)::smallint"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hjunit"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hjunitind"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hpunit"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hpunitind"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "hppbm"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_top"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "default_rangka"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                "'0'::character varying"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "default_mesin"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "aktif"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "pemakai"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "tglsimpan"
+               ],
+               [
+                "type",
+                "timestamp without time zone"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kode_toppembelian"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "reserved"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodekelas"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "cckendaraan"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "nilaifakh3s"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "noaccpersediaan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "noaccpenjualan"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "noacchpp"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "cadanganfakturpajak"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trf"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "trfbatal"
+               ],
+               [
+                "type",
+                "boolean"
+               ],
+               [
+                "default",
+                "false"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "kodetipeh3s"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "insentifbstk"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "(0)::numeric"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "bahanbakar"
+               ],
+               [
+                "type",
+                "character varying"
+               ],
+               [
+                "default",
+                null
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "isicylinder"
+               ],
+               [
+                "type",
+                "numeric"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                true
+               ]
+              ]
+             },
+             {
+              "__t": "dict",
+              "v": [
+               [
+                "name",
+                "umurpasif"
+               ],
+               [
+                "type",
+                "integer"
+               ],
+               [
+                "default",
+                "0"
+               ],
+               [
+                "nullable",
+                false
+               ]
+              ]
+             }
+            ]
+           ],
+           [
+            "primary_key",
+            [
+             "kode"
+            ]
+           ],
+           [
+            "sample_rows",
+            []
+           ],
+           [
+            "foreign_keys",
+            []
+           ]
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    ]
+   }
+  }
+ ]
+}

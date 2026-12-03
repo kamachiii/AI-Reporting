@@ -10966,3 +10966,62 @@ flag off yang dipakai sekarang. A/B golden set lengan B (flag on) tetap wajib se
 - Lengan B A/B golden set (flag on) belum dijalankan; itu bagian 3.14.
 - Gerbang memeriksa kesamaan sintaksis filter, bukan kesetaraan logika. Penulisan setara yang berbeda ditolak (aman,
   tetapi bisa menambah satu putaran model).
+
+## 3gt. Perbaikan review fase 3, batch 12: 3.13 tes pipeline golden set offline (L3/L4) (2026-12-03)
+
+Batch 11 di-commit sebagai `18632b0`. Tidak ada perubahan kode aplikasi, prompt, tool, KB, atau gerbang SQL. Batch ini
+hanya menambah alat rekam, rekaman, dan tes.
+
+**Masalah.** Golden set hanya bisa dijalankan lewat provider dan tenant hidup. Perubahan pada jalur SQL, verifier, atau
+penyaji jawaban baru ketahuan di run eval manual yang memakan kuota. Tes unit memakai mock yang tidak membuktikan
+pipeline utuh.
+
+**Yang ditambahkan.**
+- `backend/tests/rekaman_pipeline.py`:
+  - serialisasi bertanda tipe (decimal, date, datetime, record, dll.);
+  - `PoolRekam`/`PoolPutar` untuk query tenant (fetch/fetchrow/fetchval/execute/prepare), dengan kunci teks SQL
+    ternormalisasi dan argumen;
+  - `buat_llm_rekam`/`buat_llm_putar` untuk respons model.
+  - Saat putar ulang, SQL yang tidak terekam langsung gagal (`QueryTidakTerekam`), dan permintaan model melebihi
+    rekaman juga gagal (`ResponsModelHabis`).
+- `backend/scripts/rekam_pipeline_golden.py`:
+  - merekam kasus lewat jalur eval produksi (`eval_runner._proses_satu_case` -> engine Vanna) dengan provider dan
+    tenant lokal;
+  - konteks native dimatikan selama merekam;
+  - `ai_config` disanitasi (API key diganti penanda), password sumber tidak disimpan;
+  - KB runtime disimpan sebagai jumlah dan sha256 saja;
+  - skema dipangkas ke tabel yang disebut SQL atau respons model;
+  - hasil SQL acuan (`sql_harapan`) dijalankan baca-saja dan disimpan untuk L4.
+- `backend/tests/fixtures/rekaman_pipeline/`: 15 kasus TST_01, total 956 KB, isinya hanya nama kolom dan angka.
+  - Kategori: angka 8, ranking, batal, kosong, tren, perbandingan, pembelian, master.
+  - Status eval saat direkam: 9 semantik, 3 gagal (21, 27, 30), 3 pelanggaran (23, 28, 40).
+  - Kasus gagal dan pelanggaran tetap disimpan sebagai regresi perilaku L3.
+- `backend/tests/test_pipeline_rekaman.py`:
+  - rekaman tersedia (minimal 10) dan bebas kredensial;
+  - L3: `vanna_agen.jalankan_satu` asli (prompt, registry tool, verifier, eksekusi, pemilihan hasil, penyaji) diputar
+    ulang dengan status, SQL final, kolom, baris, dan hitungan verifier identik, serta semua respons model terpakai;
+  - L4: baris hasil setara dengan SQL acuan menurut `eval_runner.hasil_cocok`, untuk 9 kasus yang lulus eval.
+
+**Temuan saat membangun.** Kasus 27 gagal diputar ulang: agent meminta respons model ketiga.
+- Akar masalah: respons `data_answer` model merujuk `result_id` (`r_<uuid4>`) yang dibuat acak per eksekusi
+  `run_sql`. Saat putar ulang ID itu tidak ada, jawaban ditolak, dan agent meminta model lagi.
+- Ini bukan nondeterminisme KB: diuji dengan KB penuh maupun kosong, hasilnya sama.
+- Perbaikan pada pemutar (bukan aplikasi): `_petakan_id_hasil` memetakan ID hasil rekaman ke ID hasil putar ulang yang
+  terlihat di request, berpasangan menurut urutan kemunculan.
+
+**Bukti.**
+- `test_pipeline_rekaman.py`: 25 lulus, 6 skip (L4 untuk 6 kasus yang tidak lulus eval saat direkam), 3,7 detik tanpa
+  provider dan database.
+- Backend:
+  - compileall exit 0;
+  - suite penuh 3698 lulus, 16 skip;
+  - `pytest -m contract` 784 lulus;
+  - snapshot rute, inventaris kontrak, dan matriks otorisasi 154 lulus.
+
+**Batas.**
+- Putar ulang memakai KB kosong, jadi rekaman tidak membuktikan isi KB tenant.
+- Kasus lanjutan (konteks native) tidak direkam.
+- Rekaman membekukan respons model, jadi tes ini menangkap perubahan pipeline, bukan perubahan perilaku model. A/B
+  golden set hidup tetap wajib untuk perubahan prompt/tool/KB.
+- Perubahan disengaja pada SQL atau penyaji jawaban mengharuskan rekam ulang dengan skrip, dan selisihnya dijelaskan
+  di PROGRES.
