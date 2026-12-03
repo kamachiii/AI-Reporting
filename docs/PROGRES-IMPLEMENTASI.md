@@ -677,3 +677,31 @@ skrip apa pun yang berjalan di halaman (XSS, dependency tercemar) bisa membaca d
   diperbaiki di batch ini.
 - Deployment: frontend dan API harus satu situs (SameSite=Lax) dan memakai HTTPS dengan `AUTH_COOKIE_SECURE=true`.
   Bila beda situs, cookie tidak terkirim dan setiap permintaan menjadi 403.
+
+## 3hi. Perbaikan review fase 4, batch 27: 4.1 tahap 1, dua tahap keluar dari `_jalankan_mode_vanna_sdk` (2026-12-03)
+
+**Arah 4.1 (TD-18).** `_jalankan_mode_vanna_sdk` (969 baris) dan `bangun_agent` (867 baris) dipecah per tahap,
+satu cicilan kecil per batch, tanpa mengubah perilaku. Kode dipindah apa adanya ke fungsi privat di modul yang
+sama, supaya nama global yang ditambal tes (`previous_result_context`, `simpan_pesan`, `tulis_audit`, dan
+lainnya) tetap dicari di `vanna_engine`.
+
+**Perubahan.**
+- `_hidrasi_riwayat` berisi riwayat milik user, frame semantik aktif dari pesan asisten terakhir (permintaan,
+  bukti hasil, klarifikasi tertunda, rujukan query_id), dan pemulihan permintaan aktif konteks native. Fungsi ini
+  mengembalikan `(owned_id, history)`.
+- `_jawab_dimensi_mekanik_kosong` berisi jawaban preflight tanpa Agent saat data mekanik kosong: respons, simpan
+  percakapan, audit, dan event `selesai`. Variabel penampung galat (`sql`, `verifier_trace`) tetap diisi di fungsi
+  utama sebelum pemanggilan, supaya audit kegagalan membawa nilai yang sama.
+- Kesetaraan jalur galat diperiksa: bila tahap hidrasi gagal di tengah, `owned_id` fungsi utama kini tetap None.
+  Satu-satunya pemakainya di penangan galat adalah `_simpan_konteks_gagal_vanna`, yang langsung berhenti saat
+  `request_spec` belum ada (kondisi pada tahap itu). Hasilnya identik.
+- `_jalankan_mode_vanna_sdk` turun dari 969 ke 886 baris. Tes pemeriksa sumber tidak diubah.
+
+**Bukti.**
+- Tes rekaman pipeline (3.13): 25 lulus, 6 skip disengaja (kasus yang gagal saat direkam).
+- `pytest tests/` 3751 lulus (16 skip lama); `-m contract` 829 lulus; snapshot rute dan inventaris hijau;
+  integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Belum ada A/B golden set dengan provider hidup (saldo provider masih menahan 3.14 dan 4.6). Buktinya
+hanya rekaman offline dan suite. Tahap berikutnya: penyusunan `request_spec` (pewarisan native, cakupan
+templat, rujukan hasil), lalu fanout per tab, lalu `bangun_agent`.

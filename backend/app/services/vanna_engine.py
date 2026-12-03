@@ -1023,6 +1023,108 @@ async def _riwayat_milik(core_pool, user, branch_code, conversation_id, native_s
     return owned_id, await ambil_riwayat_percakapan_terakhir(core_pool, owned_id, limit=12)
 
 
+async def _hidrasi_riwayat(core_pool, user, branch_code, conversation_id, native_store, riwayat_awal):
+    """Tahap 1 (review 4.1): riwayat milik user plus frame semantik aktif.
+
+    Mengembalikan (owned_id, history). Percakapan hanya dibaca bila kepemilikannya sudah diperiksa
+    `_riwayat_milik`; konteks native (bila aktif) menggantikan riwayat mentah dengan permintaan aktif.
+    """
+    history = []
+    owned_id = None
+    if conversation_id:
+        owned_id, history = await _riwayat_milik(core_pool, user, branch_code, conversation_id,
+                                                 native_store, riwayat_awal)
+        if owned_id:
+            # The active semantic frame is independent of the raw-message
+            # prompt window. Only an already authorized conversation is read.
+            frame = await core_pool.fetchrow(
+                'SELECT role, content FROM messages WHERE conversation_id=$1 AND role=$2 AND content LIKE $3 ORDER BY id DESC LIMIT 1',
+                owned_id,'assistant','%"request_context":%')
+            if frame:
+                try:
+                    stored=json.loads(frame['content'])
+                    spec=stored.get('request_context')
+                    if isinstance(spec,dict) and spec.get('resolved_question') and not any(e.get('request_context')==spec for e in history):
+                        history.insert(0,{'role':'assistant','query_context':spec['resolved_question'],'request_context':spec,
+                                          'conversation_kind':stored.get('conversation_kind')})
+                    frame_evidence=previous_result_context(stored)
+                    if frame_evidence and not any((e.get('result_context') or {}).get('query_id')==frame_evidence.get('query_id') for e in history):
+                        history.insert(0,{'role':'assistant','result_context':frame_evidence})
+                    if stored.get('pending_clarification') and not any(e.get('pending_clarification') for e in history):
+                        history.insert(0,{'role':'assistant','pending_clarification':stored['pending_clarification'],'conversation_kind':'clarification'})
+                    ref=(spec or {}).get('reference') or {}
+                    reference_id=ref.get('query_id')
+                    if reference_id and not any((e.get('result_context') or {}).get('query_id')==reference_id for e in history):
+                        evidence_row=await core_pool.fetchrow(
+                            'SELECT content FROM messages WHERE conversation_id=$1 AND role=$2 AND content ~ $3 ORDER BY id DESC LIMIT 1',
+                            owned_id,'assistant',rf'"query_id"\s*:\s*{int(reference_id)}\s*[,}}]')
+                        if evidence_row:
+                            evidence=previous_result_context(json.loads(evidence_row['content']))
+                            if evidence and evidence.get('query_id')==reference_id:
+                                history.insert(0,{'role':'assistant','result_context':evidence})
+                except (ValueError,TypeError,KeyError):
+                    logger.debug('Legacy semantic frame could not be hydrated')
+    if native_store is not None:
+        persisted=await native_store.load_state()
+        active=persisted.get('active_request')
+        from app.services.public_result_scope import restore_active_calendar
+        restored=restore_active_calendar(active,persisted.get('successful_result'),
+            pending=bool(persisted.get('pending_clarification')))
+        if restored is not active:
+            await native_store.patch_state({'active_request':restored})
+            active=restored
+        if active:
+            history=[{'role':'assistant','request_context':active,
+                            'query_context':active.get('resolved_question',''),
+                            'pending_clarification':persisted.get('pending_clarification')}]
+    return owned_id, history
+
+
+async def _jawab_dimensi_mekanik_kosong(core_pool, user, branch_code, conversation_id, question, sql,
+                                        verifier_trace, mulai, lapor) -> dict:
+    """Tahap preflight (review 4.1): data mekanik kosong dijawab tanpa Agent, disimpan, dan diaudit."""
+    dimension_warning = _pesan_dimensi_data_tidak_tersedia(["mekanik"])
+    duration_ms = int((time.monotonic() - mulai) * 1000)
+    response = {
+        "source": "vanna", "confidence": "C", "sql": sql,
+        "params": [], "columns": [], "rows": [], "row_count": 0,
+        "truncated": False, "is_truncated": False,
+        "duration_ms": duration_ms,
+        "question": question, "ringkasan": dimension_warning,
+        "saran": [], "metode": "vanna_sdk_preflight",
+        "allow_explain": False, "is_comparison": False,
+        "comparison_meta": None, "is_partial": True,
+        "partial_reason": dimension_warning,
+        "result_quality": "dimension_data_unavailable",
+        "verifier": {"aktif": True, "jumlah_dicek": 1,
+                     "lolos": 1, "ditolak": 0},
+    }
+    conv_id = await ambil_atau_buat_conversation(
+        core_pool, user["user_id"], branch_code, question,
+        conversation_id=conversation_id)
+    response["conversation_id"] = conv_id
+    await simpan_pesan(core_pool, conv_id, "user", question)
+    audit_id = await tulis_audit(
+        core_pool, user_id=user["user_id"], branch_code=branch_code,
+        prompt_text=question,
+        ai_json_filter={
+            "category": "data_query", "mode": "vanna_sdk_preflight",
+            "result_quality": "dimension_data_unavailable",
+            "dimensions": ["mekanik"],
+            "verifier_trace": verifier_trace,
+        },
+        generated_sql=sql, execution_time_ms=duration_ms,
+        status="error", error_message=dimension_warning,
+        atomic_id=True)
+    if audit_id:
+        response["query_id"] = audit_id
+    await simpan_pesan(core_pool, conv_id, "assistant",
+                       json.dumps(response, ensure_ascii=False, default=str))
+    if lapor:
+        await lapor({"jenis": "selesai", "jawaban": response})
+    return response
+
+
 @source_for_chat
 async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
@@ -1059,54 +1161,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         if not isinstance(schema, dict) or "tables" not in schema:
             raise SqlGuardError("skema tenant tidak tersedia untuk Agent Vanna")
         pool_tenant = await tenant_pool_manager.get_pool(tenant)
-        history = []
-        owned_id = None
-        if conversation_id:
-            owned_id, history = await _riwayat_milik(core_pool, user, branch_code, conversation_id,
-                                                     native_store, riwayat_awal)
-            if owned_id:
-                # The active semantic frame is independent of the raw-message
-                # prompt window. Only an already authorized conversation is read.
-                frame = await core_pool.fetchrow(
-                    'SELECT role, content FROM messages WHERE conversation_id=$1 AND role=$2 AND content LIKE $3 ORDER BY id DESC LIMIT 1',
-                    owned_id,'assistant','%"request_context":%')
-                if frame:
-                    try:
-                        stored=json.loads(frame['content'])
-                        spec=stored.get('request_context')
-                        if isinstance(spec,dict) and spec.get('resolved_question') and not any(e.get('request_context')==spec for e in history):
-                            history.insert(0,{'role':'assistant','query_context':spec['resolved_question'],'request_context':spec,
-                                              'conversation_kind':stored.get('conversation_kind')})
-                        frame_evidence=previous_result_context(stored)
-                        if frame_evidence and not any((e.get('result_context') or {}).get('query_id')==frame_evidence.get('query_id') for e in history):
-                            history.insert(0,{'role':'assistant','result_context':frame_evidence})
-                        if stored.get('pending_clarification') and not any(e.get('pending_clarification') for e in history):
-                            history.insert(0,{'role':'assistant','pending_clarification':stored['pending_clarification'],'conversation_kind':'clarification'})
-                        ref=(spec or {}).get('reference') or {}
-                        reference_id=ref.get('query_id')
-                        if reference_id and not any((e.get('result_context') or {}).get('query_id')==reference_id for e in history):
-                            evidence_row=await core_pool.fetchrow(
-                                'SELECT content FROM messages WHERE conversation_id=$1 AND role=$2 AND content ~ $3 ORDER BY id DESC LIMIT 1',
-                                owned_id,'assistant',rf'"query_id"\s*:\s*{int(reference_id)}\s*[,}}]')
-                            if evidence_row:
-                                evidence=previous_result_context(json.loads(evidence_row['content']))
-                                if evidence and evidence.get('query_id')==reference_id:
-                                    history.insert(0,{'role':'assistant','result_context':evidence})
-                    except (ValueError,TypeError,KeyError):
-                        logger.debug('Legacy semantic frame could not be hydrated')
-        if native_store is not None:
-            persisted=await native_store.load_state()
-            active=persisted.get('active_request')
-            from app.services.public_result_scope import restore_active_calendar
-            restored=restore_active_calendar(active,persisted.get('successful_result'),
-                pending=bool(persisted.get('pending_clarification')))
-            if restored is not active:
-                await native_store.patch_state({'active_request':restored})
-                active=restored
-            if active:
-                history=[{'role':'assistant','request_context':active,
-                                'query_context':active.get('resolved_question',''),
-                                'pending_clarification':persisted.get('pending_clarification')}]
+        owned_id, history = await _hidrasi_riwayat(
+            core_pool, user, branch_code, conversation_id, native_store, riwayat_awal)
         prior_result = latest_result_context(history)
         prior_evidence = prior_result
         if not (prior_evidence or {}).get('tabs'):
@@ -1174,49 +1230,12 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 pool_tenant, schema, kb_forbidden, question)
             if preflight is not None and not preflight["available"]:
                 sql = preflight["sql"]
-                dimension_warning = _pesan_dimensi_data_tidak_tersedia(["mekanik"])
                 verifier_trace = {
                     "checked": 1, "passed": 1, "rejected": 0, "reasons": [],
                 }
-                duration_ms = int((time.monotonic() - mulai) * 1000)
-                response = {
-                    "source": "vanna", "confidence": "C", "sql": sql,
-                    "params": [], "columns": [], "rows": [], "row_count": 0,
-                    "truncated": False, "is_truncated": False,
-                    "duration_ms": duration_ms,
-                    "question": question, "ringkasan": dimension_warning,
-                    "saran": [], "metode": "vanna_sdk_preflight",
-                    "allow_explain": False, "is_comparison": False,
-                    "comparison_meta": None, "is_partial": True,
-                    "partial_reason": dimension_warning,
-                    "result_quality": "dimension_data_unavailable",
-                    "verifier": {"aktif": True, "jumlah_dicek": 1,
-                                 "lolos": 1, "ditolak": 0},
-                }
-                conv_id = await ambil_atau_buat_conversation(
-                    core_pool, user["user_id"], branch_code, question,
-                    conversation_id=conversation_id)
-                response["conversation_id"] = conv_id
-                await simpan_pesan(core_pool, conv_id, "user", question)
-                audit_id = await tulis_audit(
-                    core_pool, user_id=user["user_id"], branch_code=branch_code,
-                    prompt_text=question,
-                    ai_json_filter={
-                        "category": "data_query", "mode": "vanna_sdk_preflight",
-                        "result_quality": "dimension_data_unavailable",
-                        "dimensions": ["mekanik"],
-                        "verifier_trace": verifier_trace,
-                    },
-                    generated_sql=sql, execution_time_ms=duration_ms,
-                    status="error", error_message=dimension_warning,
-                    atomic_id=True)
-                if audit_id:
-                    response["query_id"] = audit_id
-                await simpan_pesan(core_pool, conv_id, "assistant",
-                                   json.dumps(response, ensure_ascii=False, default=str))
-                if lapor:
-                    await lapor({"jenis": "selesai", "jawaban": response})
-                return response
+                return await _jawab_dimensi_mekanik_kosong(
+                    core_pool, user, branch_code, conversation_id, question, sql,
+                    verifier_trace, mulai, lapor)
         ai_config = await resolve_ai_config(
             core_pool, user.get("username") or "", branch_code)
         # Check outside the Agent: its SDK catches LLM errors, which would
