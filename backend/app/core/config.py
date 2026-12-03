@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     secret_key: str = os.getenv("JWT_SECRET_KEY", "")
     algorithm: str = "HS256"
     access_token_expire_minutes: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
+    # Review 4.5: token sesi browser di cookie HttpOnly. Secure wajib true di HTTPS (production);
+    # SameSite lax menahan cookie pada POST lintas situs, CSRF header menutup sisanya.
+    auth_cookie_secure: bool = os.getenv(
+        "AUTH_COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
+    auth_cookie_samesite: str = os.getenv("AUTH_COOKIE_SAMESITE", "lax").strip().lower()
 
     # Fernet (enkripsi password DB tenant & API Key AI)
     fernet_key: str = os.getenv("FERNET_KEY", "")

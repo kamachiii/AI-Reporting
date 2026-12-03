@@ -8,18 +8,17 @@ test('admin receives incident updates and can track a failure through resolution
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.addInitScript(() => {
-    localStorage.setItem('access_token', 'e2e-mock-token');
     localStorage.setItem('user_data', JSON.stringify({ role: 'admin', username: 'e2e-admin' }));
   });
 
   let incidentStatus = 'open';
   let latestCount = 1;
   let listRequests = 0;
-  await page.route('http://127.0.0.1:8000/**', async route => {
+  await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async route => {
     const request = route.request();
     const headers = {
       'access-control-allow-origin': request.headers().origin || origin,
-      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
       'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'content-type': 'application/json',
     };

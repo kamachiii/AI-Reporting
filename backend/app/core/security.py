@@ -1,10 +1,14 @@
+import hashlib
+import hmac
+
 from cryptography.fernet import Fernet
 import bcrypt
 import jwt
 from jwt import ExpiredSignatureError
 from jwt import InvalidTokenError as JWTError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security.utils import get_authorization_scheme_param
 from app.core.config import settings
 
 # Inisialisasi Fernet Cipher
@@ -27,10 +31,50 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except (ValueError, TypeError):
         return False
 
-# FastAPI >=0.1xx mengubah HTTPBearer: kredensial tidak ada → 401. Kontrak
-# aplikasi ini (seluruh tes + frontend) memakai 403 untuk permintaan tanpa
-# token, jadi kunci eksplisit lewat auto_error=False lalu naikkan 403 sendiri.
-oauth2_scheme = HTTPBearer(auto_error=False)
+# Review 4.5 (CR-M18): browser memegang token sesi di cookie HttpOnly, bukan localStorage, jadi skrip di
+# halaman (XSS) tidak bisa membacanya. Cookie terkirim otomatis, maka setiap permintaan yang mengubah data
+# lewat cookie wajib membawa header CSRF. Nilainya HMAC dari token sesi: tidak bisa dibuat tanpa secret,
+# tidak bisa ditimpa lewat cookie dari subdomain lain, dan hanya diterima frontend lewat respons
+# login / `/auth/me` yang dilindungi CORS. Header Bearer tetap diterima untuk klien non-browser (skrip,
+# tes, harness); browser tidak pernah mengirimnya otomatis sehingga tidak membuka celah CSRF.
+NAMA_COOKIE_SESI = "dms_sesi"
+HEADER_CSRF = "X-CSRF-Token"
+_METODE_AMAN = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def token_csrf(token_sesi: str) -> str:
+    return hmac.new(settings.secret_key.encode(), b"csrf:" + token_sesi.encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def periksa_csrf(request: Request, token_sesi: str) -> None:
+    kiriman = request.headers.get(HEADER_CSRF) or ""
+    if not kiriman or not hmac.compare_digest(kiriman, token_csrf(token_sesi)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Token CSRF tidak valid. Muat ulang halaman lalu coba lagi.")
+
+
+class _KredensialSesi(HTTPBearer):
+    """Bearer header lebih dulu; tanpa itu cookie sesi, dengan CSRF untuk metode yang mengubah data.
+
+    Turunan HTTPBearer supaya skema keamanan OpenAPI dan pengenal dependency tetap sama.
+    FastAPI >=0.1xx mengubah HTTPBearer: kredensial tidak ada → 401. Kontrak aplikasi ini (seluruh tes +
+    frontend) memakai 403 untuk permintaan tanpa token, jadi None dikembalikan dan guard menaikkan 403.
+    """
+
+    async def __call__(self, request: Request) -> HTTPAuthorizationCredentials | None:
+        skema, nilai = get_authorization_scheme_param(request.headers.get("Authorization"))
+        if skema.lower() == "bearer" and nilai:
+            return HTTPAuthorizationCredentials(scheme="Bearer", credentials=nilai)
+        token = request.cookies.get(NAMA_COOKIE_SESI)
+        if not token:
+            return None
+        if request.method not in _METODE_AMAN:
+            periksa_csrf(request, token)
+        return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+
+oauth2_scheme = _KredensialSesi(auto_error=False)
 
 
 def _tolak_tanpa_kredensial(credentials: HTTPAuthorizationCredentials | None) -> None:

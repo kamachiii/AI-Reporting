@@ -8,7 +8,6 @@ test('error center pagination reaches incidents beyond the first 100', async ({ 
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.addInitScript(() => {
-    localStorage.setItem('access_token', 'e2e-mock-token');
     localStorage.setItem('user_data', JSON.stringify({ role: 'admin', username: 'e2e-admin' }));
   });
 
@@ -17,11 +16,11 @@ test('error center pagination reaches incidents beyond the first 100', async ({ 
     cause_type: 'unknown', reason_code: 'provider_failure', branch_code: 'BR_01',
     role: null, summary: 'Permintaan ke penyedia AI gagal.', first_seen_at: '2026-11-04T00:00:00Z',
     last_seen_at: '2026-11-04T00:00:01Z', occurrence_count: 1, status: 'open', last_audit_id: null });
-  await page.route('http://127.0.0.1:8000/**', async route => {
+  await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async route => {
     const request = route.request();
     const headers = {
       'access-control-allow-origin': request.headers().origin || origin,
-      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
       'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'content-type': 'application/json',
     };

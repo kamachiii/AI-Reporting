@@ -3,7 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
 import { api } from './services/api';
-import { hapusSesi, profilTanpaToken } from './utils/sesi';
+import { bacaProfilTersimpan, hapusSesi, profilTanpaToken } from './utils/sesi';
 import { bolehChat, bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
 import { TAB_ADMIN } from './utils/tabAdmin';
 const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
@@ -16,32 +16,25 @@ function WorkspaceLoading() {
 }
 
 function App() {
-  const [user,setUser]=useState(()=>{
-    const token=localStorage.getItem('access_token'),stored=localStorage.getItem('user_data');
-    if (!token || !stored) return null;
-    try {
-      // Sesi lama menyimpan salinan token di user_data: buang salinan itu saat aplikasi dimuat.
-      const profil=profilTanpaToken(JSON.parse(stored));
-      localStorage.setItem('user_data',JSON.stringify(profil));
-      return profil;
-    } catch {hapusSesi(localStorage);return null;}
-  });
+  // Token sesi ada di cookie HttpOnly (review 4.5); localStorage hanya profil tampilan tanpa token.
+  const [user,setUser]=useState(()=>bacaProfilTersimpan(localStorage));
   useEffect(()=>{
     if(sessionStorage.getItem('session_expired')) {sessionStorage.removeItem('session_expired');toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');}
   },[]);
 
   // Segarkan hak admin dari DB setiap kali aplikasi dimuat. `user_data` di
   // localStorage adalah keadaan saat login, jadi tanpa ini menu panel tetap
-  // mengikuti hak lama setelah akses dicabut. Bila token sudah tidak sah atau
-  // akun nonaktif, interceptor 401 menangani logout.
+  // mengikuti hak lama setelah akses dicabut. Bila cookie sesi sudah tidak sah atau
+  // akun nonaktif, interceptor 401 menangani logout. Panggilan ini juga memuat token CSRF.
   useEffect(()=>{
-    if(!localStorage.getItem('access_token'))return;
+    if(!localStorage.getItem('user_data'))return;
     let batal=false;
     api.getMe()
       .then((segar)=>{
         if(batal||!segar)return;
-        setUser(segar);
-        localStorage.setItem('user_data',JSON.stringify(segar));
+        const profil=profilTanpaToken(segar);
+        setUser(profil);
+        localStorage.setItem('user_data',JSON.stringify(profil));
       })
       .catch(()=>{/* biarkan sesi berjalan; guard server tetap menolak bila hak sudah hilang */});
     return ()=>{batal=true;};
@@ -56,6 +49,7 @@ function App() {
   const beranda = tabPertama(user, TAB_ADMIN)?.path || 'dashboard';
 
   const handleLogout = () => {
+    api.logout();
     hapusSesi(localStorage);
     setUser(null);
     toast('Anda telah logout.');

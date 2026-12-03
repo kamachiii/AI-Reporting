@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 import jwt
@@ -8,7 +8,9 @@ import time
 import logging
 from app.core.config import settings
 from app.core.database import get_core_pool
-from app.core.security import _klaim_token_terverifikasi, oauth2_scheme, verify_password
+from app.core.security import (
+    NAMA_COOKIE_SESI, _klaim_token_terverifikasi, oauth2_scheme, token_csrf, verify_password,
+)
 from app.services import akun_login_data  # SQL akun (review 4.3)
 
 logger = logging.getLogger(__name__)
@@ -91,6 +93,8 @@ class LoginRequest(BaseModel):
     password: str
 
 class LoginResponse(BaseModel):
+    # Tetap dikirim untuk klien non-browser (skrip, harness). Frontend tidak menyimpannya: browser memakai
+    # cookie HttpOnly yang dipasang respons yang sama (review 4.5).
     access_token: str
     token_type: str = "bearer"
     user_id: int
@@ -106,6 +110,8 @@ class LoginResponse(BaseModel):
     # Wilayah admin perusahaan/cabang. Kosong = seluruh cabang `companies`.
     # Dipakai panel untuk membatasi pilihan cabang; server tetap memutuskan.
     admin_branches: list[str] = Field(default_factory=list)
+    # Header X-CSRF-Token untuk permintaan yang mengubah data lewat cookie sesi.
+    csrf_token: str | None = None
 
 
 class MeResponse(BaseModel):
@@ -128,6 +134,19 @@ class MeResponse(BaseModel):
     # Wilayah admin perusahaan/cabang. Kosong = seluruh cabang `companies`.
     # Dipakai panel untuk membatasi pilihan cabang; server tetap memutuskan.
     admin_branches: list[str] = Field(default_factory=list)
+    # Diisi hanya bila sesi berasal dari cookie: frontend mendapatkannya lagi setelah halaman dimuat ulang.
+    csrf_token: str | None = None
+
+
+def _opsi_cookie() -> dict:
+    from app.core.config import settings as s
+    return {"httponly": True, "secure": s.auth_cookie_secure, "samesite": s.auth_cookie_samesite,
+            "path": "/"}
+
+
+def pasang_cookie_sesi(response: Response, token: str) -> None:
+    response.set_cookie(NAMA_COOKIE_SESI, token, max_age=settings.access_token_expire_minutes * 60,
+                        **_opsi_cookie())
 
 
 # Aturan tingkat admin hidup di app/services/akses_admin.py supaya guard
@@ -147,7 +166,8 @@ def _hash_tiruan() -> str:
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(req: LoginRequest, request: Request):
+async def login(req: LoginRequest, request: Request, response: Response = None):
+    # FastAPI selalu menyuntikkan Response lewat anotasinya; None hanya untuk pemanggilan langsung di tes unit.
     # --- Cek batas percobaan sebelum sentuh database ---
     from app.services.batas_laju import ip_klien
     client_ip = ip_klien(request)
@@ -245,6 +265,8 @@ async def login(req: LoginRequest, request: Request):
     token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
     delegasi = await _muat_akses_admin(pool, user)
+    if response is not None:
+        pasang_cookie_sesi(response, token)
 
     return LoginResponse(
         access_token=token,
@@ -258,11 +280,23 @@ async def login(req: LoginRequest, request: Request):
         is_company_admin=delegasi["is_company_admin"],
         companies=delegasi["companies"],
         admin_branches=delegasi["admin_branches"],
+        csrf_token=token_csrf(token),
     )
 
 
+@router.post("/logout")
+async def logout(response: Response):
+    """Hapus cookie sesi browser. Publik: tanpa sesi sah pun cookie basi tetap perlu dibersihkan.
+
+    Token yang sudah terbit tetap sah sampai kedaluwarsa bila disalin di luar browser; pencabutan semua sesi
+    tetap lewat ganti password/nonaktifkan akun (token_version, review 1.15).
+    """
+    response.delete_cookie(NAMA_COOKIE_SESI, **_opsi_cookie())
+    return {"message": "Anda telah logout."}
+
+
 @router.get("/me", response_model=MeResponse)
-async def me(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
+async def me(request: Request, credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme)):
     """Keadaan akun sekarang, dibaca ulang dari DB.
 
     Dipakai frontend saat memuat panel supaya menu mengikuti hak yang berlaku
@@ -283,5 +317,7 @@ async def me(credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme))
         role=user["role"],
         allowed_branches=list(payload.get("allowed_branches") or []),
         branch_roles=payload.get("branch_roles") or {},
+        csrf_token=(token_csrf(credentials.credentials)
+                    if request.cookies.get(NAMA_COOKIE_SESI) == credentials.credentials else None),
         **akses,
     )

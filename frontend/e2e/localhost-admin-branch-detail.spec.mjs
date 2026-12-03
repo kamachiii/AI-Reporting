@@ -10,16 +10,15 @@ for (const { origin, width } of origins) {
   test(`branch detail works at ${origin} (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
-      localStorage.setItem('access_token', 'e2e-mock-token');
       localStorage.setItem('user_data', JSON.stringify({ role: 'admin', username: 'e2e-admin' }));
     });
 
-    await page.route('http://127.0.0.1:8000/**', async (route) => {
+    await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async (route) => {
       const request = route.request();
       const requestOrigin = request.headers().origin || origin;
       const corsHeaders = {
         'access-control-allow-origin': requestOrigin,
-        'access-control-allow-headers': 'authorization,content-type',
+        'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
         'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
         'content-type': 'application/json',
       };

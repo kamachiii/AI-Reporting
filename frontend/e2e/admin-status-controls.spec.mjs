@@ -5,18 +5,17 @@ const origin = 'http://localhost:5173';
 test('registry and branch mapping can be paused independently of connection health', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.addInitScript(() => {
-    localStorage.setItem('access_token', 'e2e-mock-token');
     localStorage.setItem('user_data', JSON.stringify({ role: 'admin', username: 'e2e-admin' }));
   });
 
   let databaseActive = true;
   let mappingActive = true;
   let healthProbeCount = 0;
-  await page.route('http://127.0.0.1:8000/**', async (route) => {
+  await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async (route) => {
     const request = route.request();
     const corsHeaders = {
       'access-control-allow-origin': request.headers().origin || origin,
-      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
       'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
       'content-type': 'application/json',
     };

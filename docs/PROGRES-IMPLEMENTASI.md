@@ -616,3 +616,64 @@ integrasi `ci_uji` 24 lulus (12 skip lama), termasuk PREPARE seluruh SQL pindaha
 
 **Batas.** Tanpa uji HTTP langsung (lihat §3hc). 4.3 selesai menurut kriteria rencana (router tanpa SQL langsung, tes
 integrasi hijau); service masih berupa modul query per router, belum lapisan domain bersama.
+
+## 3hh. Perbaikan review fase 4, batch 26: 4.5 token sesi di cookie HttpOnly plus CSRF (2026-12-03)
+
+**Akar masalah (CR-M18).** Frontend menyimpan JWT di `localStorage` dan mengirimnya lewat header Bearer, jadi
+skrip apa pun yang berjalan di halaman (XSS, dependency tercemar) bisa membaca dan membawa token keluar.
+
+**Perubahan.**
+- Backend `app/core/security.py`: `oauth2_scheme` kini `_KredensialSesi` (turunan HTTPBearer, jadi OpenAPI dan
+  identitas dependency semua guard tetap sama). Urutannya: header Bearer lebih dulu (klien non-browser, skrip,
+  tes), lalu cookie `dms_sesi`. Untuk cookie, metode selain GET/HEAD/OPTIONS wajib membawa `X-CSRF-Token` =
+  HMAC-SHA256(secret, token sesi). Token CSRF terikat ke sesi: tidak bisa dibuat tanpa secret dan tidak bisa
+  ditimpa lewat cookie dari subdomain lain. Tanpa header yang cocok jawabannya 403, bukan 401, jadi tidak memicu
+  logout paksa.
+- `app/routers/auth.py`: `/auth/login` memasang cookie HttpOnly, SameSite dan Secure dari konfigurasi, Path=/, umur
+  sama dengan JWT, dan mengembalikan `csrf_token`. `access_token` tetap di body untuk klien non-browser; frontend
+  tidak menyimpannya. `/auth/me` mengembalikan `csrf_token` hanya untuk sesi cookie. Rute baru `POST /auth/logout`
+  (publik, hanya menghapus cookie). Pencabutan semua sesi tetap lewat `token_version` (review 1.15).
+- Konfigurasi baru `AUTH_COOKIE_SECURE` (bawaan false, wajib true di HTTPS) dan `AUTH_COOKIE_SAMESITE` (bawaan
+  lax), tercatat di `.env.example`.
+- Frontend:
+  - `services/api.js`: `withCredentials`; token CSRF hanya di memori (dari login, atau dimuat ulang sekali dari
+    `/auth/me` setelah halaman dimuat ulang) dan dipasang interceptor untuk metode yang mengubah data. Stream chat
+    `fetch` memakai `credentials: 'include'` plus header CSRF. Bawaan URL API mengikuti host halaman supaya cookie
+    SameSite=Lax tetap satu situs (localhost dengan localhost, 127.0.0.1 dengan 127.0.0.1).
+  - `utils/sesi.js`: localStorage hanya profil tampilan; `access_token` lama dibersihkan, `csrf_token` tidak
+    disimpan. `App.jsx` memakai `bacaProfilTersimpan`, logout memanggil `/auth/logout`.
+- Tes dan snapshot:
+  - Tes kontrak baru `tests/test_sesi_cookie_csrf.py`, 13 kasus: cookie untuk GET, CSRF wajib untuk
+    POST/PUT/DELETE, CSRF sesi lain/palsu ditolak, Bearer tetap jalan, atribut cookie login, Secure dari
+    konfigurasi, logout menghapus cookie, `/auth/me`.
+  - `tests/sesi.test.js` diperbarui: tidak ada token di localStorage.
+  - Snapshot rute dan matriks otorisasi mendapat `POST /auth/logout publik`. Alasan: rute baru; logout tidak membaca
+    atau mengubah data, jadi ditambahkan ke `_PUBLIK_DIIZINKAN`.
+  - Inventaris kontrak mendapat modul baru.
+- E2E Playwright:
+  - Spec mock lama tidak lagi menulis `access_token`, dan mocknya mengizinkan credentials dan header CSRF.
+  - `qa_admin` memakai `page.request` (berbagi cookie) plus CSRF dari `/auth/me`.
+  - Spec baru `e2e/sesi-cookie.spec.mjs`.
+
+**Bukti.**
+- E2E nyata `e2e/sesi-cookie.spec.mjs` terhadap uvicorn 8000 dan Vite 5173 (Edge terpasang, `PW_CHANNEL=msedge`,
+  karena browser bawaan Playwright belum diunduh): 5 lulus, diulang setelah backend dijalankan ulang dengan kode
+  akhir. Skenario: login (cookie HttpOnly SameSite=Lax, tanpa token di localStorage maupun `document.cookie`,
+  bertahan setelah muat ulang); tulis lewat cookie (tanpa CSRF 403, CSRF palsu 403, CSRF benar lolos ke validasi
+  422 tanpa membuat data); aksi tulis dari modul API setelah muat ulang membawa CSRF yang dimuat dari `/auth/me`;
+  logout (cookie hilang, kembali ke login, `/auth/me` 403); sesi tidak sah (cookie rusak, jalur 401 yang sama
+  dengan token kedaluwarsa: kembali ke login dengan pemberitahuan).
+- Backend: `pytest tests/` 3751 lulus (16 skip lama); `-m contract` 829 lulus; snapshot rute dan inventaris hijau;
+  integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+- Frontend: `npm test` 453 lulus; lint tanpa warning baru (4 warning lama); `npm run build` sukses.
+
+**Batas.**
+- Token dengan tanda tangan kedaluwarsa tidak dibuat di E2E (membuat JWT lokal tidak diizinkan). Jalur
+  `ExpiredSignatureError` tetap 401 di guard yang sama, dan frontend menangani setiap 401 dengan cara yang sama
+  seperti cookie rusak di atas.
+- Empat spec mock lama (`admin-status-controls`, `admin-kb-navigation`, `company-active-parent-gate`,
+  `admin-error-center`) sudah gagal sebelum perubahan ini: diuji dengan kode sebelum perubahan dan hasilnya sama.
+  Profil tiruannya tidak memuat flag admin baru, jadi halaman jatuh ke workspace chat. Kegagalan ini dicatat, tidak
+  diperbaiki di batch ini.
+- Deployment: frontend dan API harus satu situs (SameSite=Lax) dan memakai HTTPS dengan `AUTH_COOKIE_SECURE=true`.
+  Bila beda situs, cookie tidak terkirim dan setiap permintaan menjadi 403.

@@ -35,7 +35,8 @@ pytestmark = pytest.mark.contract
 
 MATRIKS = Path(__file__).with_name("snapshots") / "matriks_otorisasi.txt"
 # /redoc hanya terdaftar bila API_DOCS_ENABLED=true (conftest menyalakannya), lihat test_dokumentasi_api_tertutup.
-_PUBLIK_DIIZINKAN = {"/health", "/", "/auth/login", "/redoc"}
+# /auth/logout publik (review 4.5): hanya menghapus cookie sesi, tidak membaca atau mengubah data.
+_PUBLIK_DIIZINKAN = {"/health", "/", "/auth/login", "/auth/logout", "/redoc"}
 
 
 def _nama_guard() -> dict[int, str]:

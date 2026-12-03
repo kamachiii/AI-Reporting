@@ -4,14 +4,33 @@ import { buildExportPayload } from '../utils/exportPayload';
 import { buatParserSse } from '../utils/sseParser';
 import { akhiriSesiKedaluwarsa } from '../utils/sesi';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+// Sesi browser memakai cookie HttpOnly (review 4.5). Cookie SameSite=Lax hanya ikut bila host halaman dan host API
+// satu situs, jadi bawaan dev mengikuti host halaman (localhost tetap localhost, 127.0.0.1 tetap 127.0.0.1).
+const HOST_HALAMAN = globalThis.location?.hostname || '127.0.0.1';
+const API_BASE_URL = import.meta.env.VITE_API_URL || `http://${HOST_HALAMAN}:8000`;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Token CSRF hanya di memori: diterima dari /auth/login, dimuat ulang dari /auth/me setelah halaman dimuat ulang.
+let tokenCsrf = null;
+let muatCsrfBerjalan = null;
+const METODE_AMAN = new Set(['get', 'head', 'options']);
+
+export function aturTokenCsrf(nilai) { tokenCsrf = nilai || null; }
+
+async function pastikanTokenCsrf() {
+  if (tokenCsrf) return tokenCsrf;
+  muatCsrfBerjalan ??= apiClient.get('/auth/me')
+    .then((r) => { aturTokenCsrf(r.data?.csrf_token); return tokenCsrf; })
+    .finally(() => { muatCsrfBerjalan = null; });
+  return muatCsrfBerjalan;
+}
 
 async function loadChatBudget(signal) {
   try {
@@ -22,10 +41,13 @@ async function loadChatBudget(signal) {
   }
 }
 
-apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+// Permintaan yang mengubah data membawa X-CSRF-Token; login dan logout tidak memerlukannya.
+apiClient.interceptors.request.use(async (config) => {
+  const metode = (config.method || 'get').toLowerCase();
+  const tanpaCsrf = /\/auth\/(login|logout)$/.test(config.url || '');
+  if (!METODE_AMAN.has(metode) && !tanpaCsrf) {
+    const csrf = await pastikanTokenCsrf();
+    if (csrf) config.headers['X-CSRF-Token'] = csrf;
   }
   return config;
 });
@@ -40,7 +62,16 @@ apiClient.interceptors.response.use(
 );
 
 export const api = {
-  getMe: async (signal) => (await apiClient.get('/auth/me',{signal})).data,
+  getMe: async (signal) => {
+    const data = (await apiClient.get('/auth/me',{signal})).data;
+    if (data?.csrf_token) aturTokenCsrf(data.csrf_token);
+    return data;
+  },
+  // Hapus cookie sesi di server. Gagal jaringan tidak menahan logout lokal.
+  logout: async () => {
+    try { await apiClient.post('/auth/logout'); } catch { /* sesi lokal tetap dibersihkan */ }
+    aturTokenCsrf(null);
+  },
   getDbEngines: async (signal) => (await apiClient.get('/admin/db-engines',{signal})).data,
   getChatBranches: async (signal) => (await apiClient.get('/chat/branches',{signal})).data,
   getChatUsage: async (branchCode, options={}) => (await apiClient.get('/chat/usage', { params:{ branch_code:branchCode, ...options } })).data,
@@ -63,6 +94,7 @@ export const api = {
   // ==========================================
   login: async (username, password) => {
     const response = await apiClient.post('/auth/login', { username, password });
+    aturTokenCsrf(response.data?.csrf_token);
     return response.data;
   },
 
@@ -322,17 +354,18 @@ export const api = {
     return response.data;
   },
   askAssistantStream: async ({ branchCode, question, conversationId = null, onEvent, signal }) => {
-    const token = localStorage.getItem('access_token');
     const payload = { branch_code: branchCode, question };
     if (conversationId) {
       payload.conversation_id = conversationId;
     }
     return withChatBudget(loadChatBudget,async (requestSignal)=>{
+    const csrf = await pastikanTokenCsrf();
     const resp = await fetch(`${API_BASE_URL}/chat/query-stream`, {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       },
       body: JSON.stringify(payload),
       signal: requestSignal,

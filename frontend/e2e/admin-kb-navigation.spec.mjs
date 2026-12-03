@@ -4,13 +4,12 @@ const origin='http://127.0.0.1:5179';
 
 test('browser Back confirms before leaving a KB draft',async ({page})=>{
   await page.addInitScript(()=>{
-    localStorage.setItem('access_token','navigation-guard-test');
     localStorage.setItem('user_data',JSON.stringify({role:'admin',username:'navigation-guard-test'}));
   });
-  await page.route('http://127.0.0.1:8000/**',async route=>{
+  await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//,async route=>{
     const cors={
       'access-control-allow-origin':origin,
-      'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
       'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
     };
     if(route.request().method()==='OPTIONS'){

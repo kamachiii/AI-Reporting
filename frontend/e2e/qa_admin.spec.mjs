@@ -87,12 +87,14 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
     await page.screenshot({ path: `${SHOT}/tab-pengetahuan.png` });
   });
 
-  test('QA-A04 aksi admin tercatat + filter kategori admin (QA1-01)', async ({ page, request }) => {
+  test('QA-A04 aksi admin tercatat + filter kategori admin (QA1-01)', async ({ page }) => {
     await loginAdmin(page);
-    const token = await page.evaluate(() => localStorage.getItem('access_token'));
-    const hdr = { Authorization: `Bearer ${token}` };
-    await request.post('http://127.0.0.1:8000/admin/companies', { headers: hdr, data: { code: 'QAE2E', name: 'QA E2E Co' } });
-    await request.delete('http://127.0.0.1:8000/admin/companies/QAE2E', { headers: hdr });
+    // Review 4.5: token ada di cookie HttpOnly. page.request berbagi cookie dengan halaman; token CSRF dari /auth/me.
+    const api = new URL(page.url()).hostname === 'localhost' ? 'http://localhost:8000' : 'http://127.0.0.1:8000';
+    const { csrf_token: csrf } = await (await page.request.get(`${api}/auth/me`)).json();
+    const hdr = { 'X-CSRF-Token': csrf };
+    await page.request.post(`${api}/admin/companies`, { headers: hdr, data: { code: 'QAE2E', name: 'QA E2E Co' } });
+    await page.request.delete(`${api}/admin/companies/QAE2E`, { headers: hdr });
     await page.goto('/admin/audit-log');
     await expect(page.getByRole('heading', { name: 'Audit Log & Monitoring' }).first()).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: /log aktivitas/i }).click();

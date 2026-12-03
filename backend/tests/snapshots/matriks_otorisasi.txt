@@ -126,6 +126,7 @@ DELETE /admin/users/{user_id} admin
 PUT /admin/users/{user_id} admin
 PUT /admin/users/{user_id}/status admin
 POST /auth/login publik
+POST /auth/logout publik
 GET /auth/me token
 GET /chat/branches user
 DELETE /chat/conversations user
