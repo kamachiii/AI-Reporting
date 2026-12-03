@@ -39,9 +39,51 @@ export function persenLulus(run) {
   return Math.round((lulus / total) * 100);
 }
 
+// Status job run (review 3.7, migrasi 050). Run berjalan, terhenti, atau gagal tidak pernah
+// dibaca sebagai akurasi; labelnya menyebut keadaan run, bukan kesehatan layanan AI.
+const STATUS_RUN = {
+  berjalan: {
+    label: 'Berjalan', nada: 'netral', dipercaya: false,
+    arti: 'Run masih berjalan di server. Angkanya baru sebagian.',
+  },
+  terhenti: {
+    label: 'Terhenti', nada: 'buruk', dipercaya: false,
+    arti: 'Run berhenti sebelum semua kasus selesai. Kasus yang sudah dijawab tetap tersimpan, tetapi akurasinya bukan ukuran mutu.',
+  },
+  gagal: {
+    label: 'Gagal', nada: 'buruk', dipercaya: false,
+    arti: 'Run gagal sebelum kasus pertama selesai.',
+  },
+};
+
+export function infoRun(run) {
+  const status = STATUS_RUN[run?.status];
+  if (!status) return infoKesehatan(run?.kesehatan);
+  const alasan = typeof run?.alasan_berhenti === 'string' && run.alasan_berhenti.trim();
+  return alasan && run.status !== 'berjalan' ? { ...status, arti: `${status.arti} Alasan: ${alasan}` } : status;
+}
+
+export function runBerjalan(run) {
+  return run?.status === 'berjalan';
+}
+
+// Kemajuan run berjalan: "3 dari 40 kasus". Rencana belum diketahui sebelum kasus pertama selesai.
+export function teksKemajuan(run) {
+  const selesai = Number(run?.total) || 0;
+  const rencana = Number(run?.rencana_total) || 0;
+  if (!rencana) return selesai ? `${selesai} kasus selesai` : 'Menyiapkan kasus';
+  return `${Math.min(selesai, rencana)} dari ${rencana} kasus`;
+}
+
+// Pesan setelah run yang dipantau berakhir tanpa status selesai.
+export function pesanAkhirRun(run) {
+  if (!run || run.status === 'selesai' || run.status === 'berjalan') return '';
+  return infoRun(run).arti;
+}
+
 // dipercaya: true (boleh dibaca), false (jangan dipakai), null (tidak diketahui).
 export function ringkasRun(run) {
-  const kesehatan = infoKesehatan(run?.kesehatan);
+  const kesehatan = infoRun(run);
   return {
     persen: persenLulus(run),
     teksLulus: `${Number(run?.lulus) || 0}/${Number(run?.total) || 0}`,
@@ -314,7 +356,7 @@ export function runLengkap(run, acuan) {
 export function runTerakhirDipercaya(runs) {
   const daftar = Array.isArray(runs) ? runs : [];
   const acuan = totalAcuanRun(daftar);
-  return daftar.find((r) => infoKesehatan(r?.kesehatan).dipercaya === true && runLengkap(r, acuan)) || null;
+  return daftar.find((r) => infoRun(r).dipercaya === true && runLengkap(r, acuan)) || null;
 }
 
 export function ringkasanRuns(runs) {
@@ -359,7 +401,7 @@ export function dataTren(runs, maks = 14) {
 
 export function filterRuns(runs, filter) {
   const daftar = Array.isArray(runs) ? runs : [];
-  if (filter === 'sah') return daftar.filter((r) => infoKesehatan(r?.kesehatan).dipercaya === true);
+  if (filter === 'sah') return daftar.filter((r) => infoRun(r).dipercaya === true);
   if (filter === 'bermasalah') return daftar.filter((r) => KESEHATAN_BERMASALAH.has(r?.kesehatan));
   return daftar;
 }

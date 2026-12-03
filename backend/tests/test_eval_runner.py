@@ -510,39 +510,39 @@ def test_vanna_runner_reports_no_tier2_gate_and_persists_engine(monkeypatch):
 
 
 def test_eval_run_passes_selected_tester_and_reports_engine(monkeypatch):
+    """Review 3.7: POST eval-run memulai job latar (202) dengan penguji terpilih."""
     from app.routers.admin import eval as eval_router
 
     with _eval_cases_client(monkeypatch) as (client, _):
         tester = {"user_id": 7, "username": "branch-user",
                   "role": "user"}
-        result = {
-            "engine": "vanna", "total": 1, "lulus": 1,
-            "gagal": [], "pelanggaran_verifier": 0,
-            "pass_rate": 1.0, "detail": [],
-        }
         monkeypatch.setattr(
             "app.services.ai_entitlements.check_ai_entitlement", AsyncMock())
         selected = AsyncMock(return_value=tester)
-        runner = AsyncMock(return_value=result)
-        summary = AsyncMock(return_value={
-            "run_id": 8, "engine": "vanna", "total": 1, "lulus": 1,
-            "pass_rate": 1.0, "pelanggaran_verifier": 0,
-            "dijalankan_oleh": "admin",
-        })
+        runner = AsyncMock()
+        mulai = AsyncMock(return_value=8)
+        latar = AsyncMock(return_value={"status": "selesai"})
+        dijadwalkan = []
         monkeypatch.setattr(eval_router, "ambil_pengguna_eval", selected)
         monkeypatch.setattr(eval_router, "jalankan_eval", runner)
-        monkeypatch.setattr(eval_router, "simpan_metrik", summary)
+        monkeypatch.setattr("app.services.eval_job.mulai_run", mulai)
+        monkeypatch.setattr("app.services.eval_job.jalankan_run_latar", latar)
+        monkeypatch.setattr(eval_router, "_jadwalkan", dijadwalkan.append)
         monkeypatch.setattr(eval_router, "get_tenant_pool_manager", lambda: object())
 
         response = client.post(
             "/admin/tenants/JKT_01/eval-run?tester_user_id=7")
 
-        assert response.status_code == 200
-        assert response.json()["engine"] == "vanna"
-        assert response.json()["dijalankan_dengan"] == {
+        assert response.status_code == 202
+        body = response.json()
+        assert body["run_id"] == 8 and body["status"] == "berjalan" and body["engine"] == "vanna"
+        assert body["dijalankan_dengan"] == {
             "user_id": 7, "username": "branch-user", "role": "user"}
-        runner.assert_awaited_once()
-        assert runner.await_args.args[2] == tester
+        assert mulai.await_args.kwargs == {"dijalankan_oleh": "admin", "penguji": "branch-user"}
+        assert len(dijadwalkan) == 1
+        asyncio.run(dijadwalkan[0])
+        assert latar.await_args.args[3] == tester
+        assert latar.await_args.kwargs["jalankan"] is runner
 
 
 def test_eval_run_requires_explicit_tester_user_id():

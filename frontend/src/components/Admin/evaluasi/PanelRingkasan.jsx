@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { dataTren, infoKesehatan, kelompokAlasan } from '../../../utils/evaluasi';
+import { dataTren, infoRun, kelompokAlasan } from '../../../utils/evaluasi';
 import KelompokGagal from './KelompokGagal';
 import TrenRun from './TrenRun';
 import { FOKUS, TOMBOL_UTAMA } from './umum';
@@ -39,9 +39,9 @@ export default function PanelRingkasan({ runs, ringkasan, detailTerpercaya, memu
   const kelompok = detailTerpercaya ? kelompokAlasan(detailTerpercaya) : [];
   const terbaruBermasalah = terakhir && sah && terakhir.id !== sah.id;
   // Run terbaru bisa dilewati karena tercemar ATAU karena hanya sebagian (batas kasus).
-  const alasanTerbaru = terakhir && infoKesehatan(terakhir.kesehatan).dipercaya === true && !ringkasan.terakhirLengkap
+  const alasanTerbaru = terakhir && infoRun(terakhir).dipercaya === true && !ringkasan.terakhirLengkap
     ? `hanya memuat ${terakhir.total} kasus (run sebagian)`
-    : `berstatus ${terakhir ? infoKesehatan(terakhir.kesehatan).label.toLowerCase() : ''}`;
+    : `berstatus ${terakhir ? infoRun(terakhir).label.toLowerCase() : ''}`;
 
   return (
     <div className="space-y-5">

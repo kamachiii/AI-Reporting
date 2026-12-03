@@ -20,6 +20,7 @@ Eksekusi eval + riwayat (tabel `eval_runs`, migration 010):
 Semua endpoint di-guard `require_admin_role` (pola router admin lain) dan
 ter-audit via tulis_audit (sukses maupun penolakan — pola tenants.py).
 """
+import asyncio
 import json
 import logging
 from typing import Literal
@@ -33,7 +34,7 @@ from app.core.security import require_admin_role
 from app.services.chat_pipeline import TenantTidakAda, resolve_tenant, \
     tulis_audit
 from app.services.eval_runner import (
-    _MAX_ROWS, _eksekusi_bandingkan, ambil_pengguna_eval, jalankan_eval, simpan_metrik,
+    _MAX_ROWS, _eksekusi_bandingkan, ambil_pengguna_eval, jalankan_eval,
     verifikasi_sql_harapan)
 from app.services.tenant_pool import get_tenant_pool_manager
 
@@ -402,18 +403,35 @@ async def delete_eval_case(branch_code: str, case_id: int,
 # ===========================================================================
 # Eksekusi eval Vanna + riwayat
 # ===========================================================================
-@router.post("/tenants/{branch_code}/eval-run")
+# Review 3.7: run eval adalah job latar. Referensi task disimpan agar tidak dibuang garbage collector.
+_RUN_LATAR: set = set()
+
+
+def _jadwalkan(coro):
+    """Jadwalkan job latar (dipisah supaya tes bisa menjalankannya secara terkendali)."""
+    task = asyncio.get_running_loop().create_task(coro)
+    _RUN_LATAR.add(task)
+    task.add_done_callback(_RUN_LATAR.discard)
+    return task
+
+
+@router.post("/tenants/{branch_code}/eval-run", status_code=202)
 async def run_eval(branch_code: str,
                    tester_user_id: int = Query(..., ge=1,
                        description="ID pengguna aktif yang berhak chat di cabang ini"),
                    batas: int | None = Query(default=None, ge=1,
                        description="Maks kasus per run (default semua kasus aktif)"),
                    user: dict = Depends(require_admin_role)):
-    """Run the golden set through Vanna as an explicitly assigned chat user."""
+    """Mulai run golden set lewat Vanna sebagai pengguna chat yang dipilih.
+
+    Validasi (tenant, langganan AI, penguji) tetap sinkron. Kasus dijalankan di latar dan disimpan satu per
+    satu; status dan kemajuan dibaca lewat GET eval-runs/{run_id}. Run kedua di cabang yang sama -> 409.
+    """
+    from app.services.eval_job import RunSedangBerjalan, jalankan_run_latar, mulai_run
     pool = None
     try:
         pool = await get_core_pool()
-        await _resolve_tenant_atau_404(pool, branch_code)
+        tenant = await _resolve_tenant_atau_404(pool, branch_code)
         from app.services.ai_entitlements import check_ai_entitlement, AIEntitlementError
         try:
             await check_ai_entitlement(pool, branch_code)
@@ -429,24 +447,26 @@ async def run_eval(branch_code: str,
         tester = await ambil_pengguna_eval(
             pool, tester_user_id, branch_code)
         username = (user or {}).get("username") or "admin"
-        hasil = await jalankan_eval(
-            pool, branch_code, tester, batas=batas,
-            tenant_pool_manager=get_tenant_pool_manager())
         # dijalankan_oleh = admin yang menekan tombol; penguji = akun yang menjawab pertanyaan.
-        # Hasil bergantung pada penguji (cakupan role), jadi keduanya dicatat terpisah.
-        ringkas = await simpan_metrik(
-            pool, branch_code, hasil, dijalankan_oleh=username,
-            penguji=tester.get("username"))
-        await _audit(pool, user, branch_code, "run", "success",
-                     extra={"run_id": ringkas["run_id"],
-                            "total": hasil["total"],
-                            "lulus": hasil["lulus"],
-                            "pelanggaran_verifier":
-                                hasil["pelanggaran_verifier"],
-                            "pass_rate": hasil["pass_rate"],
-                            "engine": "vanna",
-                            "tester_user_id": tester["user_id"]})
-        return {**ringkas, "gagal": hasil["gagal"], "detail": hasil["detail"],
+        run_id = await mulai_run(pool, tenant["tenant_id"], dijalankan_oleh=username,
+                                 penguji=tester.get("username"))
+
+        async def catat_akhir(rid, akhir):
+            await _audit(pool, user, branch_code, "run",
+                         "success" if akhir["status"] == "selesai" else "error",
+                         pesan=None if akhir["status"] == "selesai" else akhir["status"],
+                         extra={"run_id": rid, "total": akhir["total"], "lulus": akhir["lulus"],
+                                "pelanggaran_verifier": akhir["pelanggaran_verifier"],
+                                "pass_rate": akhir["pass_rate"], "status": akhir["status"],
+                                "engine": "vanna", "tester_user_id": tester["user_id"]})
+
+        _jadwalkan(jalankan_run_latar(
+            pool, run_id, branch_code, tester, batas=batas,
+            tenant_pool_manager=get_tenant_pool_manager(), jalankan=jalankan_eval,
+            catat_audit=catat_akhir))
+        await _audit(pool, user, branch_code, "run-start", "success",
+                     extra={"run_id": run_id, "engine": "vanna", "tester_user_id": tester["user_id"]})
+        return {"run_id": run_id, "status": "berjalan", "branch_code": branch_code, "engine": "vanna",
                 "dijalankan_dengan": {
                     "user_id": tester["user_id"],
                     "username": tester["username"],
@@ -454,6 +474,10 @@ async def run_eval(branch_code: str,
                 }}
     except HTTPException:
         raise
+    except RunSedangBerjalan as e:
+        raise HTTPException(status_code=409, detail={
+            "message": "Run evaluasi lain untuk cabang ini masih berjalan. Tunggu sampai selesai.",
+            "run_id": e.run_id})
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError as e:
@@ -463,22 +487,7 @@ async def run_eval(branch_code: str,
                          extra={"tester_user_id": tester_user_id})
         raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
-        from app.services.chat_pipeline import KuotaTokenHabis
-        if isinstance(e, KuotaTokenHabis):
-            from app.services.query_failure import from_exception, http_status, public_failure
-            identity = from_exception(e)
-            safe = public_failure(identity)
-            if safe is None:
-                logger.error("eval router: unsupported quota failure identity")
-                raise HTTPException(
-                    status_code=500, detail="Internal server error")
-            status = http_status(safe, 429)
-            if pool is not None:
-                await _audit(pool, user, branch_code, "run", "error",
-                             pesan=identity.get("code", "quota_rejected"))
-            raise HTTPException(status_code=status, detail={
-                "message": safe["safe_reason"], "failure": safe})
-        logger.error("Vanna eval failed for branch %s: %s",
+        logger.error("Vanna eval start failed for branch %s: %s",
                      branch_code, type(e).__name__)
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",
@@ -488,7 +497,18 @@ async def run_eval(branch_code: str,
 
 # Kolom tambahan eval_runs dari migrasi 040 (kesehatan) dan 041 (penguji), dari yang terlengkap.
 # Migrasi yang belum diterapkan tidak boleh membuat riwayat run gagal dimuat.
-_VARIAN_KOLOM_RUN = (", kesehatan, penguji", ", kesehatan", "")
+_VARIAN_KOLOM_RUN = (", kesehatan, penguji, status, rencana_total, alasan_berhenti, diperbarui_at",
+                     ", kesehatan, penguji", ", kesehatan", "")
+
+
+def _status_run(r) -> dict:
+    """Status job (migrasi 050). Run lama tanpa kolom ini dianggap selesai."""
+    return {
+        "status": r.get("status") or "selesai",
+        "rencana_total": r.get("rencana_total"),
+        "alasan_berhenti": r.get("alasan_berhenti"),
+        "diperbarui_at": r["diperbarui_at"].isoformat() if r.get("diperbarui_at") else None,
+    }
 
 
 async def _ambil_dengan_varian(jalankan):
@@ -526,6 +546,7 @@ async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
             "dijalankan_oleh": r["dijalankan_oleh"],
             "engine": r.get("engine") or "legacy",
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            **_status_run(r),
         } for r in rows]
     except HTTPException:
         raise
@@ -583,6 +604,7 @@ async def get_eval_run_detail(branch_code: str, run_id: int,
             "dijalankan_oleh": r["dijalankan_oleh"],
             "engine": r.get("engine") or "legacy",
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            **_status_run(r),
             "detail": _rincian_kasus(r["detail"]),
         }
     except HTTPException:

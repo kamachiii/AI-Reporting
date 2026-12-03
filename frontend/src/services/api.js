@@ -223,8 +223,8 @@ export const api = {
   runEval: async (branchCode, testerUserId, batas) => {
     const params = { tester_user_id: testerUserId };
     if (batas) params.batas = batas;
-    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-run`, null,
-      { params, timeout: 20 * 60 * 1000 });
+    // Server hanya memulai job (202) dan mengembalikan run_id; kemajuan dipantau lewat getEvalRun.
+    const response = await apiClient.post(`/admin/tenants/${encodeURIComponent(branchCode)}/eval-run`, null, { params });
     return response.data;
   },
 

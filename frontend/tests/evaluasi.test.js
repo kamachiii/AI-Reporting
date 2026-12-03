@@ -10,6 +10,7 @@ import {
   dataTren, filterRuns, hasilPerKasus, kelompokAlasan, labelKelompokAlasan, ringkasanKasus,
   ringkasanRuns, runLengkap, runTerakhirDipercaya, saringKasus, statistikRun, totalAcuanRun, pengujiRun,
   indeksKasus, perubahanSejakRun, ringkasanPerubahan, tandaiRincian,
+  infoRun, pesanAkhirRun, runBerjalan, teksKemajuan,
 } from '../src/utils/evaluasi.js';
 
 test('status kesehatan dikenal punya label, arti, dan kepercayaan yang benar', () => {
@@ -477,4 +478,39 @@ test('penanda ikut ke kelompok kasus gagal dan kasus tanpa penanda dianggap sama
   const kelompok = kelompokAlasan(detail);
   assert.deepEqual(kelompok[0].kasus.map((c) => c.sejakRun), ['diubah', 'dihapus']);
   assert.equal(kegagalanRun([{ id: 1, status: 'gagal', pertanyaan: 'a' }])[0].sejakRun, 'sama');
+});
+
+test('status job run: berjalan, terhenti, dan gagal tidak pernah dibaca sebagai akurasi (review 3.7)', () => {
+  assert.equal(infoRun({ status: 'berjalan', kesehatan: null }).label, 'Berjalan');
+  const terhenti = infoRun({ status: 'terhenti', kesehatan: 'tidak_sah', alasan_berhenti: 'Kuota habis: batas token' });
+  assert.equal(terhenti.label, 'Terhenti');
+  assert.equal(terhenti.dipercaya, false);
+  assert.match(terhenti.arti, /Kuota habis/);
+  assert.equal(infoRun({ status: 'gagal' }).dipercaya, false);
+  // Run selesai dan run lama tanpa status tetap memakai kesehatan dari server.
+  assert.equal(infoRun({ status: 'selesai', kesehatan: 'sah' }).label, 'Sah');
+  assert.equal(infoRun({ kesehatan: null }).label, 'Belum dinilai');
+  assert.equal(ringkasRun({ status: 'berjalan', total: 3, lulus: 3 }).dipercaya, false);
+});
+
+test('run berjalan atau terhenti tidak menjadi run sah terakhir meski kasusnya lulus', () => {
+  const runs = [
+    { id: 3, status: 'berjalan', kesehatan: null, total: 10, lulus: 10 },
+    { id: 2, status: 'terhenti', kesehatan: 'tidak_sah', total: 10, lulus: 10 },
+    { id: 1, status: 'selesai', kesehatan: 'sah', total: 10, lulus: 7 },
+  ];
+  assert.equal(runTerakhirDipercaya(runs).id, 1);
+  assert.deepEqual(filterRuns(runs, 'sah').map((r) => r.id), [1]);
+  assert.equal(runBerjalan(runs[0]), true);
+  assert.equal(runBerjalan(runs[2]), false);
+});
+
+test('teks kemajuan dan pesan akhir run yang dipantau', () => {
+  assert.equal(teksKemajuan({ total: 0, rencana_total: null }), 'Menyiapkan kasus');
+  assert.equal(teksKemajuan({ total: 3, rencana_total: 40 }), '3 dari 40 kasus');
+  assert.equal(teksKemajuan({ total: 2 }), '2 kasus selesai');
+  assert.equal(teksKemajuan(null), 'Menyiapkan kasus');
+  assert.equal(pesanAkhirRun({ status: 'selesai' }), '');
+  assert.equal(pesanAkhirRun({ status: 'berjalan' }), '');
+  assert.match(pesanAkhirRun({ status: 'terhenti', alasan_berhenti: 'Server berhenti sebelum run selesai.' }), /Server berhenti/);
 });

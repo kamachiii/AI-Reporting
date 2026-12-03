@@ -128,3 +128,37 @@ def test_batas_laju_redis_nyata_menghitung_atomik_dan_dibagi(monkeypatch):
             await klien_a.aclose()
             await klien_b.aclose()
     asyncio.run(uji())
+
+
+def test_eval_run_satu_berjalan_per_cabang_dan_kasus_tersimpan_di_db_nyata():
+    """Review 3.7: indeks unik parsial menolak run kedua, kemajuan tersimpan, run macet dibebaskan."""
+    from app.services import eval_job
+
+    async def uji(conn):
+        if not await conn.fetchval("SELECT 1 FROM information_schema.columns WHERE table_name='eval_runs' "
+                                   "AND column_name='status'"):
+            pytest.skip("Migrasi 050 belum diterapkan.")
+        cabang, _ = await _cabang_dan_sumber(conn)
+        tenant_id = await conn.fetchval("SELECT id FROM tenants WHERE branch_code=$1", cabang)
+        class PerPernyataan:
+            """Meniru pool autocommit: tiap pernyataan di savepoint sendiri dalam transaksi uji."""
+            async def execute(self, *a):
+                async with conn.transaction():
+                    return await conn.execute(*a)
+
+            async def fetchval(self, *a):
+                async with conn.transaction():
+                    return await conn.fetchval(*a)
+        pool = PerPernyataan()
+        run_id = await eval_job.mulai_run(pool, tenant_id, dijalankan_oleh="admin", penguji="u")
+        with pytest.raises(eval_job.RunSedangBerjalan) as galat:
+            await eval_job.mulai_run(pool, tenant_id, dijalankan_oleh="admin", penguji="u")
+        assert galat.value.run_id == run_id
+        await eval_job.simpan_kemajuan(conn, run_id, [{"id": 1, "status": "persis"}], 4)
+        baris = await conn.fetchrow("SELECT total, lulus, rencana_total, status FROM eval_runs WHERE id=$1", run_id)
+        assert tuple(baris) == (1, 1, 4, "berjalan")
+        await conn.execute("UPDATE eval_runs SET diperbarui_at = now() - interval '1 hour' WHERE id=$1", run_id)
+        baru = await eval_job.mulai_run(pool, tenant_id, dijalankan_oleh="admin", penguji="u")
+        lama = await conn.fetchrow("SELECT status, kesehatan, total FROM eval_runs WHERE id=$1", run_id)
+        assert baru != run_id and tuple(lama) == ("terhenti", "tidak_sah", 1)
+    _jalan(uji)

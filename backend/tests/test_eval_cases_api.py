@@ -579,9 +579,9 @@ def test_endpoint_run_mencatat_akun_penguji_bukan_admin(monkeypatch):
 
     dicatat = {}
 
-    async def simpan(_p, _k, _hasil, **kw):
+    async def mulai(_p, _tenant_id, **kw):  # review 3.7: run dicatat saat job dimulai
         dicatat.update(kw)
-        return {"run_id": 5}
+        return 5
 
     async def audit(*_a, **_k):
         return None
@@ -592,7 +592,8 @@ def test_endpoint_run_mencatat_akun_penguji_bukan_admin(monkeypatch):
     monkeypatch.setattr(r, "_resolve_tenant_atau_404", tenant)
     monkeypatch.setattr(r, "ambil_pengguna_eval", ambil_penguji)
     monkeypatch.setattr(r, "jalankan_eval", jalankan)
-    monkeypatch.setattr(r, "simpan_metrik", simpan)
+    monkeypatch.setattr("app.services.eval_job.mulai_run", mulai)
+    monkeypatch.setattr(r, "_jadwalkan", lambda coro: coro.close())
     monkeypatch.setattr(r, "_audit", audit)
     monkeypatch.setattr(r, "get_tenant_pool_manager", lambda: types.SimpleNamespace())
     asyncio.run(r.run_eval("TST_01", tester_user_id=16, batas=1, user={"role": "admin", "user_id": 1, "username": "admin"}))

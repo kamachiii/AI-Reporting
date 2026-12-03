@@ -10455,3 +10455,66 @@ Batch 1 di-commit sebagai `777ab25`.
 
 **Batas.** Frontend tidak berubah di batch ini. 3.7 (eval sebagai job latar) belum: butuh migrasi status run,
 API status, dan UI polling, dikerjakan sebagai batch tersendiri.
+
+## 3gk. Perbaikan review fase 3, batch 3: 3.7 eval golden set sebagai job latar (2026-12-03)
+
+Batch 2 di-commit sebagai `125f305`.
+
+**Akar masalah (CR-H12).** `POST /eval-run` menjalankan seluruh kasus di dalam satu permintaan HTTP (frontend
+menunggu sampai 20 menit) dan baru menyimpan run di akhir. Kuota token habis, timeout, atau server berhenti di
+tengah run membuang semua kasus yang sudah dijawab. Dua admin juga bisa menjalankan run ganda di cabang yang sama.
+
+**Perubahan.**
+- Migrasi `050_eval_run_latar.sql` (dan rollback): `eval_runs.status` (`berjalan`/`selesai`/`terhenti`/`gagal`,
+  bawaan `selesai` untuk run lama), `rencana_total`, `alasan_berhenti`, `diperbarui_at`, `selesai_at`, dan indeks
+  unik parsial `uq_eval_runs_satu_berjalan (tenant_id) WHERE status='berjalan'`, jadi kuncinya berlaku lintas worker.
+- `app/services/eval_job.py`:
+  - `mulai_run` membebaskan run `berjalan` yang tidak bergerak lebih dari 15 menit (worker mati) menjadi
+    `terhenti`/`tidak_sah`, lalu menyisipkan baris `berjalan`. Pelanggaran indeks unik menjadi `RunSedangBerjalan(run_id)`.
+  - `jalankan_run_latar` menyimpan tiap kasus lewat hook `saat_kasus` di `eval_runner.jalankan_eval`, lalu menutup run:
+    - selesai normal: `selesai`, kesehatan dari `nilai_kesehatan_run`;
+    - `KuotaTokenHabis` atau `ChatCleanupError`: `terhenti`;
+    - task dibatalkan saat server berhenti: `terhenti` (penutupan di-shield), lalu pembatalan diteruskan;
+    - galat lain: `terhenti` bila ada kasus tersimpan, `gagal` bila belum ada. Pesan hanya memuat nama kelas galat.
+  - Run `terhenti`/`gagal` selalu berkesehatan `tidak_sah`, jadi tidak pernah terbaca sebagai akurasi.
+- `routers/admin/eval.py`: `POST /eval-run` memvalidasi tenant, entitlement, dan penguji secara sinkron, lalu
+  menjadwalkan job dan mengembalikan 202 `{run_id, status:'berjalan', ...}`. Run ganda -> 409 `{message, run_id}`.
+  Audit "run-start" dicatat saat mulai, audit akhir dicatat oleh job. Daftar dan rincian run memuat `status`,
+  `rencana_total`, `alasan_berhenti`, `diperbarui_at` (run sebelum migrasi tetap terbaca sebagai `selesai`).
+- Frontend:
+  - `api.runEval` kini POST singkat.
+  - `EvaluasiTab` memantau run lewat `getEvalRun` tiap 3 detik dan menampilkan "n dari rencana kasus" beserta durasi.
+  - Run berjalan yang dimulai dari tab lain atau sebelum muat ulang ikut dipantau. Pada 409, tab memantau run yang
+    sedang berjalan.
+  - Navigasi tidak lagi ditahan selama run (job tetap jalan di server); form kasus yang terisi tetap menahan.
+  - `utils/evaluasi.infoRun`: label Berjalan/Terhenti/Gagal (dengan alasan) menggantikan label kesehatan pada run
+    yang belum selesai. Run seperti itu tidak menjadi "run sah terakhir".
+
+**Bukti.**
+- Tes unit `test_eval_job.py` (5):
+  - kuota habis setelah 2 kasus -> keduanya tersimpan, status `terhenti`;
+  - selesai normal dinilai `sah`;
+  - galat sebelum kasus pertama -> `gagal`, tanpa pesan internal, audit tetap dicatat;
+  - pembatalan -> `terhenti` dengan kasus tersimpan;
+  - run kedua -> `RunSedangBerjalan` setelah pembersihan run macet.
+- Integrasi `ci_uji` (`test_fase3_integrasi`, DB nyata):
+  - indeks unik menolak run kedua;
+  - kemajuan tersimpan (total 1, rencana 4, berjalan);
+  - run yang tidak bergerak 1 jam dibebaskan menjadi `terhenti`/`tidak_sah` saat run baru diminta.
+  - Integrasi fase 3: 5 lulus.
+- Migrasi 050 diterapkan lewat init_db ke `ci_uji` dan `ai-dms` lokal (backup `backups/ai-dms_20261203_092209.sql`).
+  Siklus naik-turun-naik 49 migrasi lulus di `ci_uji`.
+- Uji nyata lokal (backend dimulai ulang, cabang TST_01, penguji user_jkt, `batas=2`, AI hidup):
+  - POST 202 dalam 0,49 detik;
+  - POST kedua 409 dengan `run_id` run berjalan;
+  - polling: `berjalan` 0 -> `berjalan` 1 dari 2 -> `selesai` 2 dari 2, kesehatan `sah`;
+  - daftar run menampilkan status yang sama.
+- Frontend: `npm test` 438 lulus (tambah 3 untuk status run), lint 0 galat dan 4 peringatan lama, build berhasil.
+- Backend: compileall exit 0; suite penuh 3608 lulus, 10 skip; `pytest -m contract` 749 lulus; snapshot rute, inventaris kontrak, dan matriks otorisasi 154 lulus (rute tidak bertambah, hanya kode status menjadi 202).
+
+**Batas.**
+- Job berjalan di dalam proses API (asyncio task), tanpa antrean terpisah. Bila worker mati keras, run tertinggal
+  `berjalan` sampai 15 menit tanpa kemajuan, lalu dibebaskan saat run berikutnya diminta.
+- Run yang terhenti tidak dilanjutkan otomatis; admin menjalankan run baru.
+- UI polling belum dilihat langsung di browser: login lokal memakai password bootstrap dari `.env` yang tidak dibuka.
+  Alurnya dicakup lint, tes util, dan uji API nyata di atas.

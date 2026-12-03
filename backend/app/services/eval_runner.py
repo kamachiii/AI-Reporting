@@ -556,7 +556,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
                         batas: int | None = None,
                         tenant_pool_manager=None,
                         jeda_detik: float = 0.0,
-                        lewati: int = 0) -> dict:
+                        lewati: int = 0,
+                        saat_kasus=None) -> dict:
     """Run active golden cases through the production Vanna chat engine.
 
     jeda_detik: jeda antar kasus agar rangkaian pertanyaan tidak memicu batas
@@ -564,6 +565,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
     lewati: lewati N kasus pertama (urut id) agar rangkaian panjang dapat
     dijalankan dalam beberapa bagian yang masing-masing tersimpan, misalnya
     saat anggaran harian tidak cukup untuk semuanya. Bawaan 0 = perilaku lama.
+    saat_kasus: `await saat_kasus(detail_sejauh_ini, rencana_total)` setelah tiap kasus
+    (review 3.7: job latar menyimpan tiap kasus segera).
     """
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
@@ -596,6 +599,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
                            case["id"], type(error).__name__)
             result = _case(case, "gagal", reason=type(error).__name__)
         detail.append(result)
+        if saat_kasus is not None:
+            await saat_kasus(list(detail), len(rows))
 
     total = len(detail)
     lulus = sum(case["status"] in {"persis", "semantik"}

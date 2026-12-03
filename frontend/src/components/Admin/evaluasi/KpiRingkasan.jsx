@@ -1,4 +1,4 @@
-import { infoKesehatan, ringkasRun } from '../../../utils/evaluasi';
+import { infoRun, ringkasRun } from '../../../utils/evaluasi';
 import { waktuTeks } from './umum';
 import { LabelKesehatan } from './elemen';
 
@@ -20,7 +20,7 @@ export default function KpiRingkasan({ ringkasan, kasus, memuat }) {
   const sah = ringkasan.terakhirDipercaya;
   const terakhir = ringkasan.terakhir;
   const ringkasSah = sah ? ringkasRun(sah) : null;
-  const kesehatanTerakhir = terakhir ? infoKesehatan(terakhir.kesehatan) : null;
+  const kesehatanTerakhir = terakhir ? infoRun(terakhir) : null;
   const kosong = <span className={`${ANGKA} text-muted`}>—</span>;
 
   return (

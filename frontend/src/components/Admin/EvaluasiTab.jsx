@@ -7,7 +7,7 @@ import PemilihData from './common/PemilihData';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import {
   hasilPerKasus, kasusAktif, labelDurasi, pengujiRun, pengujiTersedia, pesanGalatEval, pesanKonfirmasiHapus,
-  ringkasanKasus, ringkasanRuns,
+  pesanAkhirRun, ringkasanKasus, ringkasanRuns, runBerjalan, teksKemajuan,
 } from '../../utils/evaluasi';
 import DaftarKasus from './evaluasi/DaftarKasus';
 import KpiRingkasan from './evaluasi/KpiRingkasan';
@@ -27,6 +27,8 @@ const TAB = [
   { id: 'kasus', label: 'Pertanyaan uji' },
 ];
 const KOSONG = [];
+
+const JEDA_PANTAU_MS = 3000;
 
 export default function EvaluasiTab({ onNavigationStateChange }) {
   const { tanya, dialog } = useKonfirmasi();
@@ -53,8 +55,11 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const [detailRun, setDetailRun] = useState(null); // { kode, id, detail } run sah terakhir
 
   const [modalJalankan, setModalJalankan] = useState(false);
-  const [berjalan, setBerjalan] = useState(false);
-  const [mulaiEm, setMulaiEm] = useState(0);
+  // Run dijalankan server sebagai job latar (review 3.7). Halaman hanya memulai lalu memantau:
+  // pantau = { kode, id, mulai, bukaSaatSelesai }, kemajuan = baris run terakhir dari server.
+  const [memulai, setMemulai] = useState(false);
+  const [pantau, setPantau] = useState(null);
+  const [kemajuan, setKemajuan] = useState(null);
   const [sekarang, setSekarang] = useState(0);
   const [galatRun, setGalatRun] = useState('');
   const [runDibuka, setRunDibuka] = useState(null);
@@ -67,26 +72,14 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const [pesanKasus, setPesanKasus] = useState(null); // { teks, galat }
   const [sibukId, setSibukId] = useState(null);
   const hidup = useRef(true);
+  // Run yang sudah terlihat berakhir; daftar run yang belum dimuat ulang tidak memicu pantau ulang.
+  const [berakhir, setBerakhir] = useState(() => new Set());
 
   useEffect(() => {
     hidup.current = true;
     return () => { hidup.current = false; };
   }, []);
 
-  // Evaluasi yang berjalan menahan navigasi: pindah halaman tidak menghentikannya di server,
-  // tetapi hasilnya tidak akan terlihat dan mudah terjadi run ganda. Form kasus yang terisi
-  // juga menahan navigasi supaya isiannya tidak hilang tanpa sadar.
-  useEffect(() => {
-    onNavigationStateChange?.(berjalan || formKotor ? { busy: berjalan, dirty: formKotor } : null);
-    return () => onNavigationStateChange?.(null);
-  }, [berjalan, formKotor, onNavigationStateChange]);
-
-  useEffect(() => {
-    if (!berjalan) return undefined;
-    const timer = setInterval(() => setSekarang(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [berjalan]);
-  const detik = berjalan ? Math.max(0, Math.floor((sekarang - mulaiEm) / 1000)) : 0;
 
   const paramCabang = params.get('cabang');
   useEffect(() => {
@@ -139,6 +132,68 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const jumlahAktif = kasusAktif(kasus);
   const daftarPenguji = useMemo(() => pengujiTersedia(milik?.pengguna, kode), [milik, kode]);
 
+  // Run yang masih berjalan (dimulai dari tab lain atau sebelum halaman dimuat ulang) ikut dipantau.
+  const runAktif = runs.find((r) => runBerjalan(r) && !berakhir.has(r.id)) || null;
+  const mulaiAktif = runAktif ? Date.parse(runAktif.created_at) : NaN;
+  let dipantau = null;
+  if (pantau && pantau.kode === kode) dipantau = pantau;
+  else if (runAktif) dipantau = { kode, id: runAktif.id, mulai: Number.isFinite(mulaiAktif) ? mulaiAktif : sekarang, bukaSaatSelesai: false };
+  const berjalan = memulai || dipantau !== null;
+  const kemajuanRun = kemajuan && dipantau && kemajuan.id === dipantau.id ? kemajuan : runAktif;
+
+
+  // Run tetap berjalan di server walau halaman ditinggal, dan pemantauan dilanjutkan saat kembali,
+  // jadi hanya form kasus yang terisi yang menahan navigasi (supaya isiannya tidak hilang).
+  useEffect(() => {
+    onNavigationStateChange?.(formKotor ? { busy: false, dirty: true } : null);
+    return () => onNavigationStateChange?.(null);
+  }, [formKotor, onNavigationStateChange]);
+
+  useEffect(() => {
+    if (!berjalan) return undefined;
+    const timer = setInterval(() => setSekarang(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [berjalan]);
+  const detik = dipantau ? Math.max(0, Math.floor((sekarang - dipantau.mulai) / 1000)) : 0;
+
+  // Pantau run berjalan sampai statusnya berubah. Galat jaringan sesaat tidak menghentikan pemantauan.
+  const idPantau = dipantau?.id ?? null;
+  const kodePantau = dipantau?.kode ?? null;
+  const bukaPantau = Boolean(dipantau?.bukaSaatSelesai);
+  useEffect(() => {
+    if (idPantau === null) return undefined;
+    const kodeRun = kodePantau;
+    const id = idPantau;
+    const kontrol = new AbortController();
+    let timer = null;
+    const periksa = async () => {
+      try {
+        const run = await api.getEvalRun(kodeRun, id, kontrol.signal);
+        if (kontrol.signal.aborted) return;
+        setKemajuan(run);
+        if (runBerjalan(run)) {
+          timer = setTimeout(periksa, JEDA_PANTAU_MS);
+          return;
+        }
+        setBerakhir((lama) => new Set(lama).add(id));
+        setPantau(null); setKemajuan(null);
+        setGalatRun(pesanAkhirRun(run));
+        if (bukaPantau) setRunDibuka(run.id);
+        setMuatUlang((n) => n + 1);
+      } catch (error) {
+        if (kontrol.signal.aborted || error?.code === 'ERR_CANCELED') return;
+        if (error?.response?.status === 404) {
+          setBerakhir((lama) => new Set(lama).add(id));
+          setPantau(null); setKemajuan(null);
+          return;
+        }
+        timer = setTimeout(periksa, JEDA_PANTAU_MS * 2);
+      }
+    };
+    periksa();
+    return () => { kontrol.abort(); clearTimeout(timer); };
+  }, [idPantau, kodePantau, bukaPantau]);
+
   // Rincian run sah terakhir: bahan Ringkasan (kasus gagal) dan kolom hasil di daftar kasus.
   const idTerpercaya = ringkasan.terakhirDipercaya?.id ?? null;
   useEffect(() => {
@@ -155,15 +210,19 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const tutupSemuaModal = useCallback(() => { setModalKasus(null); setFormKotor(false); }, []);
 
   const jalankan = async ({ testerId, batas }) => {
-    setModalJalankan(false); setMulaiEm(Date.now()); setSekarang(Date.now());
-    setBerjalan(true); setGalatRun('');
+    const kodeRun = kode;
+    setModalJalankan(false); setMemulai(true); setGalatRun('');
     try {
-      const hasil = await api.runEval(kode, testerId, batas);
-      if (hidup.current) setRunDibuka(hasil.run_id);
+      const hasil = await api.runEval(kodeRun, testerId, batas);
+      if (hidup.current) setPantau({ kode: kodeRun, id: hasil.run_id, mulai: Date.now(), bukaSaatSelesai: true });
     } catch (error) {
-      if (hidup.current) setGalatRun(pesanGalatEval(error));
+      if (!hidup.current) return;
+      setGalatRun(pesanGalatEval(error));
+      // 409: run lain di cabang ini masih berjalan; pantau run itu.
+      const idLain = error?.response?.status === 409 ? error.response.data?.detail?.run_id : null;
+      if (idLain) setPantau({ kode: kodeRun, id: idLain, mulai: Date.now(), bukaSaatSelesai: false });
     } finally {
-      if (hidup.current) { setBerjalan(false); setMuatUlang((n) => n + 1); }
+      if (hidup.current) { setMemulai(false); setMuatUlang((n) => n + 1); }
     }
   };
 
@@ -220,6 +279,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
   const pilihCabang = (nilai) => {
     setKode(nilai); setBatasRun(BATAS_AWAL); setPesanKasus(null); setGalatRun('');
+    setPantau(null); setKemajuan(null);
     ubahParam('cabang', nilai);
   };
 
@@ -254,7 +314,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
             judul="Pilih cabang evaluasi"
             nilai={kode}
             cadangan="Pilih cabang"
-            disabled={berjalan || formKotor}
+            disabled={memulai || formKotor}
             title={formKotor ? 'Simpan atau batalkan form pertanyaan uji sebelum ganti cabang.' : undefined}
             ikon={MapPin}
             pilihan={cabang.map((c) => ({ value: c.branch_code, label: c.branch_code, hint: c.db_name_label }))}
@@ -274,7 +334,13 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
           <p role="status" className="flex items-center gap-3 rounded-lg border border-hairline bg-white px-4 py-3 text-sm text-body">
             <Loader2 size={16} className="animate-spin text-primary" aria-hidden="true" />
             <span>
-              Evaluasi berjalan selama <span className="font-mono tabular-nums">{labelDurasi(detik)}</span>. Jangan tutup halaman ini sampai selesai.
+              {dipantau ? (
+                <>
+                  Evaluasi berjalan: <span className="font-mono tabular-nums">{teksKemajuan(kemajuanRun)}</span>,{' '}
+                  <span className="font-mono tabular-nums">{labelDurasi(detik)}</span>. Run tetap berjalan di server
+                  bila halaman ini ditutup; kasus yang selesai langsung tersimpan.
+                </>
+              ) : 'Memulai evaluasi…'}
             </span>
           </p>
         )}
