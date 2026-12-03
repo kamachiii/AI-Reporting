@@ -530,3 +530,25 @@ dengan pool palsu dan PREPARE/eksekusi integrasi di skema core. Sisa 130 SQL di 
 `delegasi` 13, `chat_templates` 13, `ai_configs` 12, `global_kb` 10, `perusahaan` 9, `chat` 9, `audit_logs` 7,
 `eval` 7, `ai_quotas` 5, `auth` 4. `pengguna_admin` dan beberapa service lama masih melempar `HTTPException`
 langsung; diseragamkan saat routernya dipindah.
+
+## 3hd. Perbaikan review fase 4, batch 22: 4.3 cicilan B, audit_logs dan ai_quotas tanpa SQL langsung (2026-12-03)
+
+**Perubahan.** Pola §3hc untuk dua router dengan SQL dinamis (12 SQL pindah apa adanya):
+- `admin/audit_logs` (7) ke `app/services/audit_log_data.py`: `cari_log` (penyusun WHERE/ORDER dari kolom tetap dan
+  parameter $n, termasuk penolakan `sort_by` tak dikenal 400), `opsi_log`, `detail_log` (404 lama). Validasi
+  tanggal dan status hasil tetap di router.
+- `admin/ai_quotas` (5) ke `app/services/kuota_ai_data.py`: `daftar_kuota`, `ubah_kuota` (404/422 lama lewat
+  `TidakDitemukan`/`TidakValid`), `reset_kuota`, beserta `_harga_usd_tersedia` dan pembantu format. Penolakan payload
+  kosong tetap di router.
+- Pemindai: kedua modul masuk `SERVICE_PINDAHAN`; `DINAMIS_TERUJI` dikunci ulang (`admin/audit_logs.py` 2 menjadi
+  `services/audit_log_data.py` 2, `admin/ai_quotas.py` 1 menjadi `services/kuota_ai_data.py` 1). Tes integrasi
+  `test_sql_dinamis_update_kuota_semua_kolom` kini mengganti `_harga_usd_tersedia` di modul service (alasan: fungsinya
+  pindah; tes endpoint audit log tidak berubah karena tetap memanggil router).
+
+**Bukti.** `pytest tests/` 3737 lulus (16 skip lama); `-m contract` 816 lulus; snapshot rute dan inventaris hijau;
+integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih. SQL tersusun yang di-PREPARE tetap 204.
+
+**Batas.** Seperti §3hc (tanpa uji HTTP langsung). `admin/eval` ditunda: 602 baris dengan validasi bercampur di dalam
+`try` dan tes yang mengganti internal router (`_resolve_tenant_atau_404`, `jalankan_eval`, `_VARIAN_KOLOM_RUN`).
+Sisa 118 SQL di 10 router: `roles` 21, `tenants` 20, `delegasi` 13, `chat_templates` 13, `ai_configs` 12,
+`global_kb` 10, `perusahaan` 9, `chat` 9, `eval` 7, `auth` 4.

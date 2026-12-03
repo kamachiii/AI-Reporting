@@ -44,14 +44,16 @@ SERVICE_PINDAHAN = (
     "admin_report_scope.py",
     "kategori_grant.py",
     "knowledge_base.py",
+    "audit_log_data.py",
+    "kuota_ai_data.py",
 )
 
 # Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
 SQL_ROUTER_MAKS = {
     "admin/ai_configs.py": 12,
     "admin/ai_metrics.py": 0,
-    "admin/ai_quotas.py": 5,
-    "admin/audit_logs.py": 7,
+    "admin/ai_quotas.py": 0,
+    "admin/audit_logs.py": 0,
     "admin/db_connections.py": 0,
     "admin/db_status.py": 0,
     "admin/delegasi.py": 13,
@@ -71,12 +73,12 @@ SQL_ROUTER_MAKS = {
 
 # Berkas -> jumlah f-string SQL dengan sisipan runtime yang dieksekusi tes `test_sql_dinamis_*` lewat endpoint.
 DINAMIS_TERUJI = {
-    "admin/ai_quotas.py": 1,
-    "admin/audit_logs.py": 2,
     "admin/delegasi.py": 1,
     "admin/eval.py": 2,
     "admin/global_kb.py": 2,
     "services/admin_error_incidents.py": 2,
+    "services/audit_log_data.py": 2,
+    "services/kuota_ai_data.py": 1,
     "services/pengguna_admin.py": 1,
 }
 
@@ -322,7 +324,9 @@ def test_sql_dinamis_update_kuota_semua_kolom(monkeypatch):
 
     async def harga_ada(*_):
         return True
-    monkeypatch.setattr(modul, "_harga_usd_tersedia", harga_ada)
+    # Review 4.3: pemeriksaan harga pindah ke service kuota_ai_data.
+    from app.services import kuota_ai_data
+    monkeypatch.setattr(kuota_ai_data, "_harga_usd_tersedia", harga_ada)
 
     async def uji(conn):
         _pasang_pool(monkeypatch, conn)
