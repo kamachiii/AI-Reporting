@@ -4,6 +4,9 @@ from contextvars import ContextVar
 from fastapi import HTTPException
 
 request_state = ContextVar('chat_request_state', default=None)
+# Review 1.11: id tab fanout yang sedang dijalankan task ini (None di luar fanout). Setiap tab berjalan di task sendiri
+# dengan salinan konteks, jadi nilainya tidak bocor ke tab lain.
+bagian_permintaan = ContextVar('chat_bagian_permintaan', default=None)
 
 
 def track_request_context(spec):
@@ -20,6 +23,10 @@ class ChatCleanupError(RuntimeError):
 
 
 MARGIN_PEMBERSIHAN_DETIK = 5.0
+# Review 1.11: tab fanout berbagi satu tenggat. Setelah tab terakhir berhenti, hasil semua tab masih harus disusun,
+# percakapan dan audit masih harus ditulis. Margin lebih besar menjaga tab yang sudah selesai tidak ikut hilang
+# ketika pembatalan luar menyala di tahap itu.
+MARGIN_FANOUT_DETIK = 10.0
 
 
 def sisa_waktu(bawaan: float, margin: float = MARGIN_PEMBERSIHAN_DETIK) -> float:

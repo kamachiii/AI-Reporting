@@ -10850,3 +10850,55 @@ klausa WHERE/SET/ORDER/LIMIT yang disusun dari filter, jadi tidak bisa di-PREPAR
 - Router lain yang memanggil SQL di `app/services` belum tercakup (lanjut di 4.3, lapisan service router).
 - Endpoint dipanggil langsung sebagai fungsi, jadi validasi Query FastAPI tidak ikut. Hanya SQL yang diuji di
   sini; validasi parameter dicakup tes router yang ada.
+
+## 3gr. Perbaikan review fase 3, batch 10: 1.11 fanout parsial saat tab lambat atau tertahan antrean (2026-12-03)
+
+Batch 9 di-commit sebagai `de8babc`. Ini menutup sisa 1.11 dari fase 1 (§3gg: sisa waktu agen dan SQL terakhir
+untuk jalur tunggal sudah dikerjakan; fanout parsial belum).
+
+**Akar masalah (CR-M8), tiga celah di jalur fanout.**
+- Tab fanout memakai margin yang sama dengan jalur tunggal (5 detik). Setelah tab terakhir berhenti tepat di
+  tenggatnya, hasil semua tab masih harus disusun dan percakapan serta audit ditulis. Bila pembatalan luar menyala
+  di tahap itu, tab yang sudah selesai ikut hilang.
+- Antrean `VANNA_SEMAPHORE` (5 giliran untuk semua permintaan) tidak dibatasi waktu. Tab yang tidak kebagian giliran
+  menahan `asyncio.gather` sampai pembatalan luar, jadi seluruh permintaan gagal walau tab lain sudah punya data.
+- `sql_terakhir` di state permintaan ditulis bersama oleh semua tab paralel. Audit timeout luar hanya memuat SQL
+  tab yang kebetulan menulis terakhir.
+
+**Perubahan.**
+- `chat_deadline.py`:
+  - `MARGIN_FANOUT_DETIK = 10` untuk tab fanout (jalur tunggal tetap 5 detik);
+  - ContextVar `bagian_permintaan` berisi id tab yang sedang berjalan. Setiap tab berjalan di task sendiri dengan
+    salinan konteks, jadi nilainya tidak bocor ke tab lain.
+- `vanna_engine._panggil_agent_tab`:
+  - antre semaphore memakai `wait_for` dengan sisa tenggat fanout. Bila habis, tab menjadi
+    `_tab_timeout_antrean` (status `TIMEOUT_ANTREAN`, failure `request_timeout` tahap `queue`, `sql_executed=False`,
+    tanpa SQL), sehingga tab lain tampil sebagai hasil parsial dan audit mencatat jenis `timeout`;
+  - timeout agent per tab memakai margin fanout;
+  - semaphore dilepas di `finally` (tetap satu acquire/release per panggilan).
+- `vanna_agen` (runner SQL): selain `sql_terakhir`, menulis `sql_terakhir_bagian[id_tab]` bila berjalan di tab fanout.
+- `routers/chat._with_chat_budget`: audit timeout/batal luar menambah `sql_terakhir_bagian` bila lebih dari satu tab
+  menjalankan SQL. `generated_sql` tetap SQL terakhir (kontrak lama tidak berubah).
+- Tidak ada perubahan prompt, KB, tool, atau gerbang SQL, jadi tidak perlu A/B golden set.
+
+**Bukti.**
+- `test_sisa_waktu_agen.py` (4 -> 8):
+  - semaphore satu giliran, tab pertama memegangnya 1,6 detik dengan sisa tenggat 1 detik: tab kedua tidak pernah
+    memanggil agent, respons parsial memuat tab pertama (nilai 12), audit mencatat `timeout` untuk tab kedua dengan
+    daftar SQL kosong;
+  - tab lambat yang mengembalikan TIMEOUT: kedua tab menerima timeout dengan margin fanout, tab lain tampil (350),
+    audit memuat SQL terakhir tab lambat;
+  - dua task paralel menulis `sql_terakhir_bagian` tanpa saling timpa, dan ContextVar tidak bocor ke pemanggil;
+  - audit timeout luar memuat `sql_terakhir_bagian` kedua tab dan `generated_sql` tetap SQL terakhir.
+- Uji mutasi: dengan `vanna_engine.py` versi `HEAD`, 3 tes gagal (pemakaian margin, tab antrean, tab lambat). Setelah
+  berkas baru dipulihkan semua lulus.
+- Backend: compileall exit 0; suite penuh 3651 lulus, 10 skip; `pytest -m contract` 762 lulus; snapshot rute,
+  inventaris kontrak, dan matriks otorisasi 154 lulus.
+- Uji hidup (backend dimulai ulang, user_jkt, TST_01, provider hidup): "berikan laporan perbandingan servis 20000
+  kilometer vs penjualan 2024" menjawab 200 dalam 11,1 detik, dua tab lengkap (servis 20k: 981 kunjungan; penjualan
+  2024: 952 unit, sama dengan uji 3.17), tidak parsial. Audit memuat satu percobaan SQL per tab dan antre 0 ms.
+
+**Batas.**
+- Jalur timeout dibuktikan dengan agent palsu; timeout provider sungguhan tidak dipicu secara hidup.
+- Margin 10 detik adalah perkiraan (penyusunan respons dan penulisan audit lokal jauh di bawah 1 detik), belum diukur
+  di bawah beban produksi.

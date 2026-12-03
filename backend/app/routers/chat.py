@@ -486,7 +486,9 @@ async def _with_chat_budget(operation, core_pool, payload, user, request=None):
             execution_time_ms=round((time.perf_counter()-started)*1000),
             ai_json_filter={'mode':'chat_request_budget','category':'request_timeout' if isinstance(error,ChatRequestTimeout) else 'request_cancelled',
                             'request_context':spec,'timeout_seconds':settings.chat_request_timeout_seconds,
-                            'failure':error.failure_info},atomic_id=True)
+                            'failure':error.failure_info,
+                            **({'sql_terakhir_bagian':state['sql_terakhir_bagian']} if len(state.get('sql_terakhir_bagian') or {})>1 else {})},
+                            atomic_id=True)
         error.failure_evidence={**error.failure_info,**({'audit_id':audit_id} if type(audit_id) is int else {})}
         if spec:
             from app.services.vanna_engine import _simpan_konteks_gagal_vanna

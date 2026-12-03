@@ -17,9 +17,9 @@ disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase
 
 | Fase | Status | PROGRES |
 |---|---|---|
-| 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.11 fanout parsial, 1.17 (butuh A/B LLM) | §3gg |
+| 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.17 (butuh A/B LLM). 1.11 fanout parsial selesai di §3gr | §3gg |
 | 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, commit `dce5672` | §3gh |
-| 3. Refactor menengah | Berjalan: batch 1 (3.1, 3.8, 3.16, 3.18, 3.19) commit `777ab25`; batch 2 (3.4, 3.5, 3.9) commit `125f305`; batch 3 (3.7, migrasi 050) commit `8d01278`; batch 4 (3.15, 3.11) commit `437bd0d`; batch 5 (3.10, 3.12) commit `9ec3f2f`; batch 6 (3.17 muat sekali, cache katalog) commit `4bf6d90`; batch 7 (3.20 latensi di kesehatan run; golden set 10 kasus per kategori menunggu jawaban acuan dari pengguna) commit `c90f4c5`; batch 8 (3.3 upgrade dependency, sqlglot/redis major ditunda; 3.6 cicilan 1: 165/175 SQL router diuji PREPARE) commit `65cb436`; batch 9 (3.6 cicilan 2: 175/175 SQL router dieksekusi tes integrasi) | §3gi–§3gq |
+| 3. Refactor menengah | Berjalan: batch 1 (3.1, 3.8, 3.16, 3.18, 3.19) commit `777ab25`; batch 2 (3.4, 3.5, 3.9) commit `125f305`; batch 3 (3.7, migrasi 050) commit `8d01278`; batch 4 (3.15, 3.11) commit `437bd0d`; batch 5 (3.10, 3.12) commit `9ec3f2f`; batch 6 (3.17 muat sekali, cache katalog) commit `4bf6d90`; batch 7 (3.20 latensi di kesehatan run; golden set 10 kasus per kategori menunggu jawaban acuan dari pengguna) commit `c90f4c5`; batch 8 (3.3 upgrade dependency, sqlglot/redis major ditunda; 3.6 cicilan 1: 165/175 SQL router diuji PREPARE) commit `65cb436`; batch 9 (3.6 cicilan 2: 175/175 SQL router dieksekusi tes integrasi) commit `de8babc`; batch 10 (1.11 fanout parsial) | §3gi–§3gr |
 | 4. Bertahap | Belum dimulai | - |
 
 ## Flag yang perlu diketahui

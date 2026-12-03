@@ -1429,7 +1429,12 @@ def bangun_agent(
                             await set_query_timeout(conn, STATEMENT_TIMEOUT_MS)
                             from app.services.chat_deadline import request_state
                             state=request_state.get()
-                            if state is not None:state['sql_executed']=True;state['sql_terakhir']=sql
+                            if state is not None:
+                                state['sql_executed']=True;state['sql_terakhir']=sql
+                                # Review 1.11: tab fanout berjalan paralel; simpan juga per bagian agar audit timeout
+                                # luar tidak hanya memuat SQL tab yang kebetulan menulis terakhir.
+                                from app.services.chat_deadline import bagian_permintaan
+                                if bagian_permintaan.get():state.setdefault('sql_terakhir_bagian',{})[bagian_permintaan.get()]=sql
                             sql_started=True
                             with source_stage('sql_data_ms'):
                                 records = await conn.fetch(sql)

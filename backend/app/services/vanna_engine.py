@@ -5,7 +5,7 @@ memeriksa bentuk hasil; menyusun ringkasan yang hanya memakai angka dari hasil; 
 percakapan, konteks native dan audit. Helper tertutup ada di `vanna_audit`,
 `vanna_perbandingan`, `vanna_fanout_domain`, `vanna_prompt` (diekspor ulang di sini).
 """
-from app.services.chat_deadline import sisa_waktu
+from app.services.chat_deadline import MARGIN_FANOUT_DETIK, bagian_permintaan, sisa_waktu
 from app.services.database_source import (
     source_for_chat,
     current_tenant_row,
@@ -388,6 +388,19 @@ def _bersihkan_emoji_teks(teks: str) -> str:
 
 # Concurrency Semaphore untuk membatasi beban query AI serentak (maksimal 5 serentak)
 VANNA_SEMAPHORE = asyncio.Semaphore(5)
+
+
+def _tab_timeout_antrean(detik_antre: float) -> dict:
+    """Hasil tab fanout yang habis waktu saat menunggu giliran agent (review 1.11).
+
+    Bentuknya sama dengan TIMEOUT dari agent, jadi audit mencatat jenis `timeout` dan tab lain tetap tampil sebagai
+    hasil parsial. SQL belum pernah dijalankan untuk tab ini.
+    """
+    from app.services.query_failure import failure
+    return {"status": "TIMEOUT_ANTREAN", "jumlah_lolos_verifier": 0, "jumlah_sql_dieksekusi": 0,
+            "jumlah_sql_dicek_verifier": 0, "verdict_per_sql": [],
+            "durasi_tahap": {"queue_ms": round(detik_antre * 1000, 1)},
+            "failure": failure("request_timeout", "queue", "vanna", sql_executed=False, cancelled=True)}
 
 
 async def ambil_riwayat_percakapan_terakhir(core_pool, conversation_id: int | None, limit: int = 4) -> list[dict]:
@@ -1232,15 +1245,24 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         if rencana_fanout:
             async def _panggil_agent_tab(idx, domain):
                 """Satu panggilan agent untuk sebuah tab; kegagalan jadi status ERROR."""
+                bagian_permintaan.set(domain["id"])
+                queue_started = time.monotonic()
                 try:
-                    queue_started = time.monotonic()
-                    async with VANNA_SEMAPHORE:
+                    # Review 1.11: antre semaphore dibatasi tenggat. Tab yang tidak kebagian giliran menjadi TIMEOUT
+                    # sendiri, bukan menahan seluruh permintaan sampai pembatalan luar menghapus tab yang sudah selesai.
+                    await asyncio.wait_for(VANNA_SEMAPHORE.acquire(), timeout=sisa_waktu(
+                        settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK))
+                except TimeoutError:
+                    return _tab_timeout_antrean(time.monotonic() - queue_started)
+                try:
+                    try:
                         queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
                         hasil = await agent_module.jalankan_satu(
                             cfg_pool, domain["prompt"], idx, schema,
                             tenant_pool=pool_tenant, ai_config=ai_config,
                             principal=principal, kb_forbidden=kb_forbidden,
-                            kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds),
+                            kb_tool_enabled=True, timeout_seconds=sisa_waktu(
+                                settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK),
                             answer_checks_enabled=settings.vanna_answer_checks_enabled,
                             sql_contract=domain.get("_sql_contract"),
                             intent_question=(domain.get("_shape_question")
@@ -1254,6 +1276,8 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                             skip_final_after_verified_sql=True)
                         hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
                         return hasil
+                    finally:
+                        VANNA_SEMAPHORE.release()
                 except Exception:
                     logger.exception("Agent Vanna gagal pada tab fanout %s", domain["id"])
                     return {"status": "ERROR", "jumlah_lolos_verifier": 0,
