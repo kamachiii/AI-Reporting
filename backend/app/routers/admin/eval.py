@@ -540,6 +540,19 @@ _KUNCI_RINCIAN_KASUS = ("id", "pertanyaan", "status", "durasi_s", "llm_calls", "
 _MAKS_ALASAN = 300
 
 
+def _rincian_kesehatan(detail) -> dict | None:
+    from app.services.eval_runner import nilai_kesehatan_run
+    try:
+        kasus = json.loads(detail) if isinstance(detail, str) else detail
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(kasus, list) or not kasus:
+        return None
+    nilai = nilai_kesehatan_run([k for k in kasus if isinstance(k, dict)])
+    return {k: nilai[k] for k in ("penyebab", "lambat", "batas_lambat", "ambang_lambat_detik", "median_durasi_s",
+                                  "teknis", "generasi")}
+
+
 def _rincian_kasus(mentah) -> list[dict]:
     """detail eval_runs (JSON teks atau daftar) -> daftar kasus yang aman dan ringkas."""
     if isinstance(mentah, str):
@@ -584,4 +597,6 @@ async def get_eval_run_detail(branch_code: str, run_id: int,
         "created_at": r["created_at"].isoformat() if r["created_at"] else None,
         **_status_run(r),
         "detail": _rincian_kasus(r["detail"]),
+        # Rincian penilaian kesehatan (penyebab, kasus lambat, median durasi) dihitung ulang dari detail.
+        "kesehatan_rincian": _rincian_kesehatan(r["detail"]),
     }

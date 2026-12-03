@@ -107,3 +107,50 @@ def test_pembulatan_tanpa_galat_pecahan():
     # 10% dari 30 harus tepat 3 (bukan 4 akibat 0.1 * 30 = 3.0000000000000004).
     assert nilai_kesehatan_run(_run(persis=30))["batas_teknis"] == 3
     assert nilai_kesehatan_run(_run(persis=30))["batas_generasi"] == 6
+
+
+# --- Review 3.20: latensi ---------------------------------------------------------------------------------------
+
+def _waktu(kasus, detik):
+    return {**kasus, "durasi_s": detik}
+
+
+def test_run_lambat_diragukan_walau_semua_lulus(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "chat_request_timeout_seconds", 300)
+    detail = [_waktu(OK, 70)] * 12 + [_waktu(OK, 5)] * 38  # 12 dari 50 lambat (>= 60 detik), ambang 10
+    h = nilai_kesehatan_run(detail)
+    assert h["status"] == "diragukan" and h["penyebab"] == ["latensi"]
+    assert h["lambat"] == 12 and h["batas_lambat"] == 10 and h["ambang_lambat_detik"] == 60
+    assert h["median_durasi_s"] == 5
+
+
+def test_beberapa_kasus_lambat_tidak_menggeser_status(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "chat_request_timeout_seconds", 300)
+    # Run lama terlambat yang tercatat (59 kasus, maksimum 37,6 detik) tetap sah; dua kasus lambat juga tidak cukup.
+    assert nilai_kesehatan_run([_waktu(OK, 37.6)] + [_waktu(OK, 6)] * 58)["status"] == "sah"
+    assert nilai_kesehatan_run([_waktu(OK, 90)] * 2 + [_waktu(OK, 6)] * 57)["status"] == "sah"
+
+
+def test_lambat_menurunkan_perhatian_tetapi_tidak_menaikkan_tidak_sah(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "chat_request_timeout_seconds", 300)
+    perhatian = [_waktu(TEKNIS, 80)] + [_waktu(OK, 80)] * 3 + [_waktu(OK, 5)] * 16
+    h = nilai_kesehatan_run(perhatian)
+    assert h["status"] == "diragukan" and h["penyebab"] == ["teknis", "latensi"]
+    tidak_sah = [_waktu(TEKNIS, 80)] * 10 + [_waktu(OK, 5)] * 10
+    assert nilai_kesehatan_run(tidak_sah)["status"] == "tidak_sah"
+
+
+def test_ambang_lambat_mengikuti_budget_chat(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "chat_request_timeout_seconds", 120)
+    detail = [_waktu(OK, 30)] * 3 + [_waktu(OK, 5)] * 7  # 30 detik = 25% dari budget 120
+    h = nilai_kesehatan_run(detail)
+    assert h["ambang_lambat_detik"] == 24 and h["status"] == "diragukan"
+
+
+def test_kasus_tanpa_durasi_tidak_dihitung_lambat():
+    h = nilai_kesehatan_run(_run(persis=10))
+    assert h["lambat"] == 0 and h["median_durasi_s"] is None and h["status"] == "sah"

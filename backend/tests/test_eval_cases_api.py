@@ -622,3 +622,17 @@ def test_pertanyaan_sama_dengan_spasi_ujung_bukan_perubahan_isi(ubah):
     pool, _, _ = ubah(_kasus_lama())
     _ubah(pertanyaan="  Berapa unit 2025?  ")
     assert pool.isi_berubah is False
+
+
+def test_rincian_run_memuat_rincian_kesehatan_termasuk_latensi(monkeypatch):
+    # Review 3.20: penyebab status (teknis/generasi/latensi), jumlah kasus lambat, dan median durasi.
+    import json
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "chat_request_timeout_seconds", 300)
+    kasus = [{"id": i, "pertanyaan": "q", "status": "persis", "durasi_s": 75 if i < 4 else 6} for i in range(10)]
+    _rincian(monkeypatch, _baris_run(detail=json.dumps(kasus)))
+    rincian = asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["kesehatan_rincian"]
+    assert rincian["penyebab"] == ["latensi"] and rincian["lambat"] == 4 and rincian["batas_lambat"] == 3
+    assert rincian["median_durasi_s"] == 6 and rincian["ambang_lambat_detik"] == 60
+    _rincian(monkeypatch, _baris_run(detail="rusak{"))
+    assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["kesehatan_rincian"] is None

@@ -10714,3 +10714,44 @@ kepemilikan 1, dan dua `load_state` x 2 query. Katalog runtime (flag aktif): 3 q
 **Batas.**
 - Pengurangan query dihitung dari kode dan dibuktikan tes palsu, bukan diukur dengan pg_stat_statements.
 - Cache katalog bersifat per proses (setiap worker membangun sendiri, tanda versi tetap diperiksa tiap permintaan).
+
+## 3go. Perbaikan review fase 3, batch 7: 3.20 pemantau latensi di kesehatan run eval (2026-12-03)
+
+Batch 6 di-commit sebagai `4bf6d90`.
+
+**Akar masalah (AR, TS).** Status kesehatan run hanya melihat kegagalan teknis dan kegagalan pembuatan jawaban.
+Run yang lulus tetapi banyak kasusnya berjalan mendekati batas waktu chat tetap berstatus "sah", padahal provider
+yang lambat membuat hasil antar putaran tidak sebanding dan menandakan layanan sedang tidak stabil.
+
+**Perubahan.**
+- `eval_runner.py`:
+  - `batas_lambat_detik()` = 20% dari `CHAT_REQUEST_TIMEOUT_SECONDS` (60 detik pada budget default 300), jadi
+    ambang mengikuti konfigurasi, bukan angka tetap;
+  - `nilai_kesehatan_run` menghitung kasus dengan `durasi_s` di atas atau sama dengan ambang. Bila jumlahnya mencapai
+    `max(3, ceil(20% total))`, status "sah" atau "perhatian" turun menjadi "diragukan". Status "tidak_sah" tidak
+    diubah (sudah lebih berat);
+  - hasil penilaian membawa `lambat`, `batas_lambat`, `ambang_lambat_detik`, `median_durasi_s`, dan `penyebab`
+    (daftar dari "teknis", "generasi", "latensi").
+- `routers/admin/eval.py`: detail run mengembalikan `kesehatan_rincian` (subset penyebab dan angka di atas, dihitung
+  ulang dari `detail` run; null bila detail kosong atau rusak). Tidak ada rute baru.
+- Frontend: `teksLatensi` di `utils/evaluasi.js`, dan modal detail run menampilkan "Lambat: N kasus berjalan X detik
+  atau lebih, median Y detik." hanya bila latensi menjadi penyebab. Arti status "Diragukan" kini menyebut run lambat.
+
+**Ambang dan data nyata.** Run terakhir TST_01 memiliki median 4-8 detik dan maksimum 37,6 detik, jadi aturan ini
+tidak mengubah status run lama.
+
+**Bukti.**
+- `test_kesehatan_run_eval.py` (29, +5): run lambat menjadi "diragukan" walau semua lulus, beberapa kasus lambat
+  di bawah batas tidak menggeser status, "perhatian" turun menjadi "diragukan" sedangkan "tidak_sah" tetap, ambang
+  ikut budget chat, kasus tanpa durasi tidak dihitung lambat.
+- `test_eval_cases_api.py` (+1): `kesehatan_rincian` di detail run memuat penyebab latensi, jumlah, batas, ambang,
+  dan median; detail rusak memberi null.
+- Frontend `evaluasi.test.js` (+1): kalimat latensi, tanpa median, penyebab lain, dan rincian kosong.
+- Backend: compileall exit 0; suite penuh 3638 lulus, 10 skip; `pytest -m contract` 761 lulus; snapshot rute, inventaris kontrak, dan matriks otorisasi 154 lulus (tidak ada rute baru).
+- Frontend: `npm test` 450 lulus (+1), lint 0 galat dan 4 peringatan lama, build berhasil.
+
+**Batas.**
+- Separuh pertama 3.20 (golden set minimal 10 kasus per kategori) belum dikerjakan. TST_01 saat ini: angka 16,
+  lanjutan 11, kategori lain 1-6 kasus. Kasus baru membutuhkan jawaban acuan yang disahkan pengguna (definisi
+  bisnis), jadi tidak ditambahkan sepihak.
+- Tampilan modal belum dilihat langsung di browser (login lokal memakai password dari `.env` yang tidak dibuka).

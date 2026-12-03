@@ -514,3 +514,16 @@ test('teks kemajuan dan pesan akhir run yang dipantau', () => {
   assert.equal(pesanAkhirRun({ status: 'berjalan' }), '');
   assert.match(pesanAkhirRun({ status: 'terhenti', alasan_berhenti: 'Server berhenti sebelum run selesai.' }), /Server berhenti/);
 });
+
+test('teksLatensi menjelaskan kasus lambat hanya bila latensi menjadi penyebab (review 3.20)', async () => {
+  const { teksLatensi } = await import('../src/utils/evaluasi.js');
+  assert.equal(
+    teksLatensi({ penyebab: ['latensi'], lambat: 4, ambang_lambat_detik: 60, median_durasi_s: 6.5 }),
+    '4 kasus berjalan 60 detik atau lebih, median 6,5 detik.',
+  );
+  assert.equal(teksLatensi({ penyebab: ['latensi'], lambat: 3, ambang_lambat_detik: 60, median_durasi_s: null }),
+    '3 kasus berjalan 60 detik atau lebih.');
+  assert.equal(teksLatensi({ penyebab: ['generasi'], lambat: 4, ambang_lambat_detik: 60 }), null);
+  assert.equal(teksLatensi(null), null);
+  assert.equal(teksLatensi({ penyebab: ['latensi'] }), null);
+});

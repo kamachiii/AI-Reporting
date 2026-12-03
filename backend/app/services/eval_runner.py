@@ -677,6 +677,20 @@ _PENANDA_TEKNIS = ("Layanan AI gagal", "Sisa anggaran estimasi USD", "Batas toke
                    "Batas estimasi USD", "kuota", "HTTP 429")
 _PENANDA_GENERASI = ("belum memilih hasil utama", "Giliran awal gagal")
 
+# Latensi (review 3.20). Provider yang sangat lambat membuat jawaban mendekati batas waktu dan mudah terpotong,
+# jadi angkanya diragukan walau kasusnya lulus. Satu kasus dianggap lambat bila memakan >= 20% budget permintaan
+# chat (60 detik pada budget bawaan 300). Riwayat run lokal 59 kasus: median 4-8 detik, maksimum 37,6 detik,
+# jadi tidak ada run lama yang tertandai. Ambang jumlahnya mengikuti pola kegagalan generasi: lantai 3 kasus,
+# atau 20% kasus pada run besar.
+LAMBAT_PERSEN_BUDGET = 20
+BATAS_LAMBAT_PERSEN = 20
+LANTAI_LAMBAT = 3
+
+
+def batas_lambat_detik() -> float:
+    from app.core.config import settings
+    return float(settings.chat_request_timeout_seconds) * LAMBAT_PERSEN_BUDGET / 100
+
 
 def nilai_kesehatan_run(detail: list[dict]) -> dict:
     """Nilai apakah satu run eval layak dibaca sebagai akurasi.
@@ -687,6 +701,9 @@ def nilai_kesehatan_run(detail: list[dict]) -> dict:
     """
     total = len(detail or [])
     teknis = generasi = 0
+    ambang_detik = batas_lambat_detik()
+    durasi = sorted(float(c["durasi_s"]) for c in detail or [] if isinstance(c.get("durasi_s"), (int, float)))
+    lambat = sum(d >= ambang_detik for d in durasi)
     for case in detail or []:
         if case.get("status") in {"persis", "semantik"}:
             continue
@@ -705,8 +722,19 @@ def nilai_kesehatan_run(detail: list[dict]) -> dict:
         status = "diragukan"
     else:
         status = "sah"
+    penyebab = {"tidak_sah": ["teknis"], "perhatian": ["teknis"], "diragukan": ["generasi"]}.get(status, [])
+    batas_lambat = max(LANTAI_LAMBAT, _bulat_atas_persen(total, BATAS_LAMBAT_PERSEN))
+    if status in {"sah", "perhatian"} and total and lambat >= batas_lambat:
+        status = "diragukan"
+        penyebab = penyebab + ["latensi"]
+    median = None
+    if durasi:
+        tengah = len(durasi) // 2
+        median = durasi[tengah] if len(durasi) % 2 else round((durasi[tengah - 1] + durasi[tengah]) / 2, 2)
     return {"status": status, "total": total, "teknis": teknis, "generasi": generasi,
-            "batas_teknis": batas_teknis, "batas_generasi": batas_generasi}
+            "batas_teknis": batas_teknis, "batas_generasi": batas_generasi,
+            "lambat": lambat, "batas_lambat": batas_lambat, "ambang_lambat_detik": ambang_detik,
+            "median_durasi_s": median, "penyebab": penyebab}
 
 
 def _bulat_atas_persen(total: int, persen: int) -> int:

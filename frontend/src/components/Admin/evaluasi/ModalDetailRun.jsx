@@ -5,7 +5,7 @@ import useTerakhir from '../../../hooks/useTerakhir';
 import ModalFrame from '../common/ModalFrame';
 import {
   LABEL_SEJAK_RUN, kelompokAlasan, labelDurasi, pengujiRun, pesanGalatEval, ringkasRun,
-  ringkasanPerubahan, statistikRun, tandaiRincian,
+  ringkasanPerubahan, statistikRun, tandaiRincian, teksLatensi,
 } from '../../../utils/evaluasi';
 import KelompokGagal from './KelompokGagal';
 import { FOKUS, waktuTeks } from './umum';
@@ -80,6 +80,9 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, on
                 <LabelKesehatan kesehatan={ringkas.kesehatan} />
               </div>
               <p className="max-w-2xl text-sm text-muted text-pretty">{ringkas.kesehatan.arti}</p>
+              {teksLatensi(data.kesehatan_rincian) && (
+                <p className="max-w-2xl text-sm text-ink text-pretty">Lambat: {teksLatensi(data.kesehatan_rincian)}</p>
+              )}
             </div>
 
             <dl className="grid grid-cols-2 gap-4 border-y border-hairline py-4 sm:grid-cols-4">

@@ -15,7 +15,7 @@ export const KESEHATAN = {
   },
   diragukan: {
     label: 'Diragukan', nada: 'waspada', dipercaya: false,
-    arti: 'Banyak kasus gagal di tahap pembuatan jawaban. Penyedia AI kemungkinan sedang tidak stabil, jadi ulangi run ini.',
+    arti: 'Banyak kasus gagal di tahap pembuatan jawaban, atau banyak kasus berjalan sangat lambat. Penyedia AI kemungkinan sedang tidak stabil, jadi ulangi run ini.',
   },
   tidak_sah: {
     label: 'Tidak sah', nada: 'buruk', dipercaya: false,
@@ -30,6 +30,18 @@ const BELUM_DINILAI = {
 
 export function infoKesehatan(status) {
   return KESEHATAN[status] || BELUM_DINILAI;
+}
+
+// Review 3.20: kalimat alasan latensi dari `kesehatan_rincian` server. Null bila latensi bukan penyebab status.
+export function teksLatensi(rincian) {
+  if (!rincian || !Array.isArray(rincian.penyebab) || !rincian.penyebab.includes('latensi')) return null;
+  const lambat = Number(rincian.lambat);
+  const ambang = Number(rincian.ambang_lambat_detik);
+  if (!Number.isFinite(lambat) || !Number.isFinite(ambang)) return null;
+  const angka = (n) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(n);
+  const median = Number(rincian.median_durasi_s);
+  const ekor = rincian.median_durasi_s != null && Number.isFinite(median) ? `, median ${angka(median)} detik` : '';
+  return `${angka(lambat)} kasus berjalan ${angka(ambang)} detik atau lebih${ekor}.`;
 }
 
 export function persenLulus(run) {
