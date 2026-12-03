@@ -17,7 +17,7 @@ from app.services.conversation_intent import VannaOutputError
 @pytest.fixture
 def client_user(monkeypatch):
     monkeypatch.setattr('app.routers.chat.get_core_pool', AsyncMock(return_value=object()))
-    monkeypatch.setattr('app.routers.chat.cek_rate_limit', lambda *_: None)
+    monkeypatch.setattr('app.routers.chat.cek_rate_limit', AsyncMock(return_value=None))
     app.dependency_overrides[require_user_role] = lambda: {
         "user_id": 4, "username": "tester01", "role": "user",
         "allowed_branches": ["TST_01"],

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Rate Limiting Chat User
     chat_rate_limit_max: int = int(os.getenv("CHAT_RATE_LIMIT_MAX", "10"))
     chat_rate_limit_window: int = int(os.getenv("CHAT_RATE_LIMIT_WINDOW", "60"))
+    # Review 3.9: penghitung batas laju bersama di Redis ("redis") atau per proses ("memory").
+    rate_limit_backend: str = os.getenv("RATE_LIMIT_BACKEND", "redis")
+    # IP/CIDR reverse proxy yang boleh menentukan IP klien lewat X-Forwarded-For (pisahkan koma).
+    trusted_proxy_ips: str = os.getenv("TRUSTED_PROXY_IPS", "")
 
     # Timeout Provider AI (detik)
     llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60.0"))

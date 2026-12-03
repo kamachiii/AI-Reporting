@@ -13,7 +13,7 @@ def test_user_receives_failure_identity_without_admin_detail(stream,monkeypatch)
     error=SqlGuardError('raw internal reason table_secret')
     error.failure_info=failure('query_cost_exceeded','preflight','postgresql',sql_executed=False,audit_id=99,
         admin_detail={'sql':'SELECT secret FROM table_secret','limit':100000,'estimate':118884})
-    monkeypatch.setattr(chat,'cek_rate_limit',lambda *_:None)
+    monkeypatch.setattr(chat,'cek_rate_limit',AsyncMock(return_value=None))
     monkeypatch.setattr(chat,'get_core_pool',AsyncMock(return_value=object()))
     app.dependency_overrides[require_user_role]=lambda:{'user_id':4,'role':'user','allowed_branches':['TST_01']}
     try:
@@ -43,7 +43,7 @@ def test_internal_metadata_failure_keeps_identity_on_rest_and_stream(monkeypatch
     error.failure_info=failure('application_failure','result_metadata','application',sql_executed=True,
         cleanup_completed=True,audit_id=99,cause='result_metadata_unavailable',
         admin_detail={'message':'private diagnostic','sql':'SELECT private_column'})
-    monkeypatch.setattr(chat,'cek_rate_limit',lambda *_:None)
+    monkeypatch.setattr(chat,'cek_rate_limit',AsyncMock(return_value=None))
     monkeypatch.setattr(chat,'get_core_pool',AsyncMock(return_value=object()))
     app.dependency_overrides[require_user_role]=lambda:{'user_id':4,'role':'user','allowed_branches':['TST_01']}
     try:

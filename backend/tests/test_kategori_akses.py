@@ -518,6 +518,21 @@ async def test_pratinjau_aktivasi_plumbing():
 
 
 @pytest.mark.anyio
+async def test_pratinjau_izin_lama_tidak_terbaca_tidak_tampil_sebagai_semua_tabel(monkeypatch):
+    """Review 3.4: galat membaca izin lama ditandai, bukan dianggap akses ke semua tabel."""
+    from app.services.role_guard import RolePermissionUnavailable
+
+    async def gagal(*_a, **_k):
+        raise RolePermissionUnavailable("regional", "permission_read_failed")
+    monkeypatch.setattr("app.services.role_guard.ambil_izin_role", gagal)
+    pool = PoolPeta(fetch_map=[("FROM role_registry WHERE is_active", [{"role": "regional"}]),
+                               ("FROM companies", [])])
+    hasil = await pratinjau_aktivasi(pool, db_connection_id=9, skema_tabel={"t1": [], "t2": []})
+    item = hasil["items"][0]
+    assert item["lama_tidak_terbaca"] is True and item["lama_jumlah"] == 0
+
+
+@pytest.mark.anyio
 async def test_izin_efektif_sumber_mode_lama_meneruskan_izin_lama():
     pool = PoolPeta(fetchval_map=[("FROM sumber_kategori_aktif", "lama")])
     izin_lama = {"permission_mode": "allow", "allowed_tables": ["t1"],

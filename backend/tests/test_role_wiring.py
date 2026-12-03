@@ -196,6 +196,18 @@ async def test_sc_berperan_role_rusak_fail_closed():
                 {"user_id": 1, "username": "t", "role": "sales_manager"})
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("rusak", ["{bukan json", "[1, 2]"])
+async def test_sc_berperan_snapshot_rusak_adalah_kegagalan_teknis(rusak):
+    """Review 3.4: snapshot skema rusak tidak boleh menjadi skema kosong diam-diam."""
+    from app.services.sql_guard import SqlGuardError
+    from app.services.vanna_engine import _sc_berperan
+    tenant = {**_tenant_dua_tabel(), "schema_config_json": rusak}
+    with patch("app.services.vanna_engine.muat_kb_gabungan", return_value={"tabel_dilarang": []}):
+        with pytest.raises(SqlGuardError, match="rusak"):
+            await _sc_berperan(AsyncMock(), tenant, {"user_id": 1, "username": "t"})
+
+
 _TANPA_ATURAN_SUMBER = {
     "permission_mode": "allow", "allowed_tables": [], "denied_tables": [],
     "denied_columns": [], "allowed_branches_mode": "own", "mapping_missing": True,

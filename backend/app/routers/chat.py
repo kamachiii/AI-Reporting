@@ -57,14 +57,31 @@ CHAT_WINDOW_SECONDS = settings.chat_rate_limit_window
 _chat_calls: dict[int, deque] = defaultdict(deque)
 
 
-def cek_rate_limit(user_id: int, *, max_panggilan: int = CHAT_MAX_PER_WINDOW,
-                   window_seconds: int = CHAT_WINDOW_SECONDS) -> None:
+async def cek_rate_limit(user_id: int, *, max_panggilan: int = CHAT_MAX_PER_WINDOW,
+                         window_seconds: int = CHAT_WINDOW_SECONDS) -> None:
     """Cek + catat satu panggilan chat user; melebihi kuota -> HTTP 429.
 
-    Fungsi murni-diwaktu (time.monotonic) dengan state module-level agar
-    mudah diuji tanpa memicu pipeline. Evict berkala seperti auth.py agar
-    dict tidak tumbuh tanpa batas.
+    Review 3.9: penghitung di Redis dibagi semua worker. Redis tidak tersedia -> penghitung memori
+    per proses (di bawah), dicatat sebagai peringatan, chat tetap jalan.
     """
+    from app.services import batas_laju
+    if batas_laju.pakai_redis():
+        try:
+            jumlah = await batas_laju.tambah(f"chat:{user_id}", window_seconds)
+        except batas_laju.RedisTidakTersedia as error:
+            logger.warning("Batas laju chat memakai memori proses, Redis tidak tersedia (%s)", error)
+        else:
+            if jumlah > max_panggilan:
+                logger.warning("Rate limit chat tercapai untuk user %s", user_id)
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Terlalu banyak pertanyaan. Coba lagi dalam {window_seconds} detik.")
+            return
+    _cek_rate_limit_memori(user_id, max_panggilan, window_seconds)
+
+
+def _cek_rate_limit_memori(user_id: int, max_panggilan: int, window_seconds: int) -> None:
+    """Penghitung jendela geser per proses (perilaku sebelum 3.9)."""
     now = time.monotonic()
     if len(_chat_calls) > 1024:
         for k in [k for k, v in _chat_calls.items()
@@ -374,7 +391,7 @@ def _public_message_content(role: str, content: str, user: dict) -> str:
 async def _chat_query_impl(payload: ChatQueryRequest,
                      user: dict = Depends(require_user_role)):
     """Satu pertanyaan -> jawaban tabel + SQL + level keyakinan."""
-    cek_rate_limit(user["user_id"])
+    await cek_rate_limit(user["user_id"])
 
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
@@ -732,7 +749,7 @@ def _bahan_penjelasan(audit: dict, answer: dict, tab_id: str | None) -> tuple[st
 async def _chat_explain_impl(payload: ChatExplainRequest,
                        user: dict = Depends(require_user_role)):
     """Buat narasi penjelasan analitik mendalam on-demand (Mode Operasional)."""
-    cek_rate_limit(user["user_id"])
+    await cek_rate_limit(user["user_id"])
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
         await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
@@ -906,7 +923,7 @@ class ChatExportExcelRequest(BaseModel):
 async def chat_export_excel(payload: ChatExportExcelRequest,
                             user: dict = Depends(require_user_role)):
     """Ekspor hasil kueri ke file spreadsheet Excel (.xlsx) dengan format akuntansi dan chart native."""
-    cek_rate_limit(user["user_id"])
+    await cek_rate_limit(user["user_id"])
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:
         await catat_penolakan_chat(user, payload.branch_code, f"Cabang '{payload.branch_code}' bukan penugasan Anda.", "branch_not_assigned")
@@ -973,7 +990,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
     Guard 403/409/429 keluar SEBELUM stream (status HTTP normal).
     Semua request menggunakan Agent Vanna; field mode lama dari klien diabaikan.
     """
-    cek_rate_limit(user["user_id"])
+    await cek_rate_limit(user["user_id"])
 
     allowed = user.get("allowed_branches") or []
     if payload.branch_code not in allowed:

@@ -69,7 +69,7 @@ def test_sse_disconnect_awaits_async_cleanup_before_audit(monkeypatch):
     from app.services import vanna_engine,chat_pipeline
     done=[];audit=AsyncMock();save=AsyncMock()
     monkeypatch.setattr(chat,'get_core_pool',AsyncMock(return_value=object()))
-    monkeypatch.setattr(chat,'cek_rate_limit',lambda *_:None)
+    monkeypatch.setattr(chat,'cek_rate_limit',AsyncMock(return_value=None))
     monkeypatch.setattr(chat_pipeline,'tulis_audit',audit)
     monkeypatch.setattr(vanna_engine,'_simpan_konteks_gagal_vanna',save)
     async def work(*args,lapor=None,**kwargs):
@@ -149,7 +149,7 @@ def test_rest_and_sse_deadlines_return_error_after_cleanup_and_audit(monkeypatch
     monkeypatch.setattr(chat.settings,'chat_request_timeout_seconds',.02)
     monkeypatch.setattr(chat_pipeline,'tulis_audit',audit)
     monkeypatch.setattr(vanna_engine,'_simpan_konteks_gagal_vanna',save)
-    monkeypatch.setattr(chat,'cek_rate_limit',lambda *_:None)
+    monkeypatch.setattr(chat,'cek_rate_limit',AsyncMock(return_value=None))
     async def work(*args,lapor=None,**kwargs):
         track_request_context({'periods':['2024'],'resolved_question':'pembelian 2024'})
         if lapor:await lapor({'jenis':'status','pesan':'Menguji deadline'})

@@ -290,8 +290,8 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
                 audit_id = await core_pool.fetchval(
                     "SELECT id FROM audit_logs WHERE user_id = $1 AND branch_code = $2 ORDER BY id DESC LIMIT 1",
                     user_id, branch_code)
-        except Exception:
-            pass
+        except Exception as error:
+            logger.warning("ID audit tidak dapat dibaca ulang (%s)", type(error).__name__)
 
     if status in ("error", "failed") and audit_id is not None:
         try:
@@ -332,8 +332,8 @@ async def ambil_atau_buat_conversation(core_pool, user_id: int,
                 await core_pool.execute(
                     "UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = $1",
                     valid_cid)
-            except Exception:
-                pass
+            except Exception as error:
+                logger.warning("Waktu percakapan %s tidak diperbarui (%s)", valid_cid, type(error).__name__)
             return valid_cid
 
     clean_title = judul_percakapan(judul)

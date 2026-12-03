@@ -10414,3 +10414,44 @@ menerapkan 036, 037, 040, 041 yang ternyata belum pernah diterapkan di core loka
 
 **Batas.** Belum ada uji klik di UI untuk 3.16 (tombol tidak tampil) maupun pembuatan role baru lewat UI. Sisa fase 3:
 3.3-3.7, 3.9-3.13, 3.15, 3.17, 3.20. Menunggu provider: 3.2 (A/B), 3.13 (butuh 1.17), 3.14.
+
+## 3gj. Perbaikan review fase 3, batch 2: 3.4, 3.5, 3.9 (2026-12-03)
+
+Batch 1 di-commit sebagai `777ab25`.
+
+- 3.4 audit galat yang ditelan. Pemindaian AST: 131 handler `except Exception` tanpa raise, 94 tanpa log. Mayoritas
+  adalah fallback parser sqlglot yang sudah fail-closed (verifier/gerbang menolak, atau "bukti tidak tersedia")
+  atau kosmetik (ukuran prompt, progres UI). Yang diperbaiki:
+  - `source_from_tenant` dan `_sc_berperan`: snapshot skema rusak (JSON tidak valid / bukan objek) dulu menjadi
+    galat mentah atau skema kosong diam-diam. Kini `SqlGuardError` "Snapshot skema sumber rusak; refresh skema
+    diperlukan", jalur kegagalan teknis yang sama dengan snapshot basi.
+  - `pratinjau_aktivasi`: izin lama yang gagal dibaca dulu tampil sebagai "semua tabel". Kini `lama_tidak_terbaca`
+    true, jumlah lama 0, dan dicatat di log.
+  - Enam pemeriksaan makna `result_shape_guard` yang melewati SQL tak teranalisis kini mencatat peringatan
+    (`_lewati`). Putusan tidak berubah (gerbang sintaks/keamanan tetap berwenang), jadi tidak perlu A/B.
+  - `chat_pipeline`: dua `pass` (baca ulang ID audit, perbarui waktu percakapan) kini dicatat.
+  - Sengaja tidak diubah: fallback parser di `vanna_agen` (cek analitik bulanan fail-closed), `calendar_evidence`
+    ("bukti tidak tersedia, bukan izin"), pemeriksa yang mengembalikan pesan tolak saat parse gagal.
+- 3.5 matriks otorisasi: `tests/snapshots/matriks_otorisasi.txt` mencatat guard tiap rute (151 rute: 73 admin,
+  38 platform, 14 company, 21 user, 1 token, 4 publik). `tests/test_matriks_otorisasi.py` (kontrak) gagal bila rute
+  tanpa baris, baris tanpa rute, guard berubah, atau rute publik di luar daftar. 147 rute terlindung dipanggil tanpa
+  token dan wajib 401/403 tanpa menyentuh database. Ini matriks tingkat guard; pembatasan cakupan di dalam handler
+  (perusahaan/cabang) tetap diuji tes masing-masing.
+- 3.9 batas laju (K6): `app/services/batas_laju.py` memakai Redis (INCR+EXPIRE jendela tetap, dibagi antar worker).
+  Redis tidak tersedia -> penghitung memori per proses dan peringatan di log, chat/login tetap jalan.
+  - Chat: `cek_rate_limit` kini async (empat pemanggil di `chat.py`).
+  - Login: tiga penghitung gagal: username+IP 5/60 detik, IP 30/60 detik, username 20/15 menit. Konsekuensi yang
+    diterima: penyerang bisa menahan login satu akun paling lama 15 menit.
+  - `TRUSTED_PROXY_IPS`: `X-Forwarded-For` hanya dibaca bila koneksi langsung berasal dari proxy tepercaya, dari
+    kanan, melewati alamat proxy. Tanpa nilai, header diabaikan (tidak bisa dipalsukan).
+  - `RATE_LIMIT_BACKEND` (default redis). `conftest` memaksa memory supaya tes tidak berbagi penghitung dengan Redis lokal.
+
+**Bukti.**
+- Backend: compileall exit 0; suite penuh 3600 lulus, 10 skip; `pytest -m contract` 749 lulus; snapshot rute dan
+  inventaris hijau (modul kontrak baru `test_matriks_otorisasi`).
+- Integrasi `ci_uji` + Redis lokal: 13 lulus, 12 skip (tambah: INCR atomik 10 paralel, dua klien melihat hitungan sama).
+- Uji nyata lokal (backend dimulai ulang): 6 login gagal untuk username tak dikenal -> 401 x5 lalu 429; kunci
+  `rl:login:*` ada di Redis `dms_redis`.
+
+**Batas.** Frontend tidak berubah di batch ini. 3.7 (eval sebagai job latar) belum: butuh migrasi status run,
+API status, dan UI polling, dikerjakan sebagai batch tersendiri.

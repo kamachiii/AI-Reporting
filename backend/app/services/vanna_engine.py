@@ -157,13 +157,15 @@ async def _sc_berperan(core_pool, tenant, user):
     (untuk glosarium prompt).
     """
     sc_full = tenant.get("schema_config_json") or {}
+    # Review 3.4: snapshot rusak adalah kegagalan teknis, bukan skema kosong (model tidak boleh
+    # bekerja tanpa tabel lalu menjawab seolah datanya tidak ada).
     if isinstance(sc_full, str):
         try:
             sc_full = json.loads(sc_full)
-        except Exception:
-            sc_full = {}
+        except ValueError as error:
+            raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
     if not isinstance(sc_full, dict):
-        sc_full = {}
+        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.')
     try:validate_snapshot(tenant,sc_full)
     except ValueError as error:raise SqlGuardError(str(error)) from error
     sc_full={**sc_full,'db_engine':current_source().db_engine,

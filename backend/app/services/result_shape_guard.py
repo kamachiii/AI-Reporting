@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect
+import logging
 import re
 
 import sqlglot
@@ -106,6 +107,19 @@ _RECORD_DETAIL_CUE = re.compile(
 )
 _DATA_TAMPIL_CUE = re.compile(
     r"\b(?:tampilkan|lihat|show)\s+(?:\d+\s+)?data\s+(?:penjualan|pembelian)\b", re.IGNORECASE)
+
+
+_log_lewati = logging.getLogger(__name__)
+
+
+def _lewati(pemeriksaan: str) -> None:
+    """Review 3.4: pemeriksaan makna dilewati karena SQL tidak bisa dianalisis.
+
+    Perilaku tetap (gerbang sintaks/keamanan yang berwenang menolak SQL), tetapi tidak lagi diam:
+    dicatat supaya celah pemeriksaan terlihat di log.
+    """
+    _log_lewati.warning("result_shape_guard: pemeriksaan %s dilewati, SQL tidak dapat dianalisis", pemeriksaan)
+    return None
 
 
 def _record_detail_requested(question: str) -> bool:
@@ -1334,7 +1348,7 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
     try:
         root=build_scope(parse_analysis(sql,read=current_dialect()))
     except Exception:
-        return None
+        return _lewati('purchase_semantics_error')
     if root is None:
         return None
     scopes,seen=[],set()
@@ -1482,7 +1496,7 @@ def transaction_status_error(sql: str, question: str, schema: dict) -> str | Non
     policy={'untt_penjualan':('batal','retur'),'untt_pembelian':('batal','retur'),
             'srvt_wo':('batal',),'srvt_faktur':('batal',)}
     try:root=build_scope(parse_analysis(sql,read=current_dialect()))
-    except Exception:return None  # SQL safety parser reports syntax separately.
+    except Exception:return _lewati('transaction_status_error')  # SQL safety parser reports syntax separately.
     if root is None:return None
     scopes=[];seen=set();facts={}
     def visit(scope):
@@ -1680,7 +1694,7 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
     """Enforce preserved modifiers using physical lineage, not output labels."""
     from sqlglot.optimizer.scope import build_scope
     try:root=build_scope(parse_analysis(sql,read=current_dialect()))
-    except Exception:return None  # Security/syntax gates remain authoritative.
+    except Exception:return _lewati('structured_scope_error')  # Security/syntax gates remain authoritative.
     if root is None:return None
     count=spec.get('requested_count')
     ranking=spec.get('ranking') or {}
@@ -2014,7 +2028,7 @@ def kb_fact_source_error(sql: str, question: str) -> str | None:
     try:
         root=build_scope(parse_analysis(sql,read=current_dialect()))
         scopes=list(root.traverse()) if root else []
-    except Exception:return None
+    except Exception:return _lewati('kb_fact_source_error')
     tables={s.name.casefold() for scope in scopes for _n,s in scope.selected_sources.values() if isinstance(s,exp.Table)}
     branches=_outer_select_branches(root.expression) if root else []
     if 'customer' in requested_group_dimensions(question) and 'glbm_customer' in tables:
@@ -2155,7 +2169,7 @@ def service_package_result_error(sql: str, question: str, columns: list,
                         for literal in values.find_all(exp.Literal)):
                     indexes.append(index)
     except Exception:
-        return None  # The pre-execution SQL shape guard owns unsupported lineage.
+        return _lewati('service_package_result_error')  # The pre-execution SQL shape guard owns unsupported lineage.
     if not indexes and not measured:
         return None
     present = set(measured)
@@ -2551,7 +2565,7 @@ def service_fact_aggregation_error(sql: str) -> str | None:
     try:
         tree = parse_analysis(sql, read=current_dialect())
     except Exception:
-        return None  # Parser gate provides the authoritative syntax verdict.
+        return _lewati('service_fact_aggregation_error')  # Parser gate provides the authoritative syntax verdict.
     from sqlglot.optimizer.scope import build_scope, Scope
     root = build_scope(tree)
     if root is None: return None

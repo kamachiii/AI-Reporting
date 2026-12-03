@@ -91,7 +91,15 @@ def current_tenant_row():return _tenant.get()
 def source_from_tenant(tenant):
     config=SourceConfig(**dict(tenant))
     snapshot=tenant.get('schema_config_json') or {}
-    if isinstance(snapshot,str):snapshot=json.loads(snapshot)
+    # Review 3.4: snapshot rusak dilaporkan sebagai kegagalan teknis yang jelas, bukan galat mentah.
+    try:
+        if isinstance(snapshot,str):snapshot=json.loads(snapshot)
+    except ValueError as error:
+        from app.services.sql_guard import SqlGuardError
+        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
+    if not isinstance(snapshot,dict):
+        from app.services.sql_guard import SqlGuardError
+        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.')
     metadata=snapshot.get('source') or {}
     return config.model_copy(update={k:metadata[k] for k in ('server_version','table_case_sensitive','column_case_sensitive') if k in metadata})
 

@@ -17,6 +17,8 @@ from unittest.mock import AsyncMock
 
 # Tes dokumentasi (test_docs_csp) memeriksa /docs: aktifkan sebelum app diimport. Default kode tetap tertutup.
 os.environ.setdefault("API_DOCS_ENABLED", "true")
+# Tes tidak boleh berbagi penghitung dengan Redis lokal (review 3.9).
+os.environ.setdefault("RATE_LIMIT_BACKEND", "memory")
 
 # Pastikan package app bisa diimport dari root backend/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

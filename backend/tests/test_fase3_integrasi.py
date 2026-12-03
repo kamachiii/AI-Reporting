@@ -92,3 +92,39 @@ def test_migrasi_yang_sudah_diterapkan_lalu_diubah_ditolak(tmp_path, monkeypatch
         assert await conn.fetchval("SELECT checksum FROM _migrations WHERE filename=$1", nama) == \
             init_db.checksum_migrasi(berkas.read_text(encoding="utf-8"))
     _jalan(uji)
+
+
+def test_batas_laju_redis_nyata_menghitung_atomik_dan_dibagi(monkeypatch):
+    """Review 3.9: INCR/EXPIRE di Redis nyata; dua koneksi klien melihat hitungan yang sama."""
+    import asyncio
+
+    import redis.asyncio as redis_lib
+
+    from app.core.config import settings
+    from app.services import batas_laju
+
+    async def uji():
+        klien_a = redis_lib.from_url(settings.redis_url, decode_responses=True)
+        klien_b = redis_lib.from_url(settings.redis_url, decode_responses=True)
+        try:
+            await klien_a.ping()
+        except Exception:
+            pytest.skip("Redis lokal tidak aktif.")
+        nama = f"uji:{uuid.uuid4().hex}"
+        try:
+            async def a():
+                return klien_a
+
+            async def b():
+                return klien_b
+            monkeypatch.setattr(batas_laju, "_klien", a)
+            hasil = await asyncio.gather(*(batas_laju.tambah(nama, 60) for _ in range(10)))
+            assert sorted(hasil) == list(range(1, 11))
+            monkeypatch.setattr(batas_laju, "_klien", b)
+            assert await batas_laju.jumlah(nama, 60) == 10
+            assert 0 < await klien_b.ttl(batas_laju._kunci(nama, 60)) <= 120
+        finally:
+            await batas_laju.hapus(nama, 60)
+            await klien_a.aclose()
+            await klien_b.aclose()
+    asyncio.run(uji())

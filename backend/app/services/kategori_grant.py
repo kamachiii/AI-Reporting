@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 
 from app.services.kategori_pohon import (
     KategoriBentrok,
@@ -13,6 +14,9 @@ from app.services.kategori_pohon import (
     muat_pohon,
     normalisasi_kode,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 async def muat_grant_role(pool, *, role: str, company_code: str) -> dict:
@@ -355,12 +359,18 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
     semua_pengguna: set[int] = set()
     for row in role_rows:
         role = row["role"]
+        lama_tidak_terbaca = False
         try:
             izin_lama = await ambil_izin_role(pool, role, db_connection_id)
-        except Exception:
+        except Exception as error:
+            # Review 3.4: izin lama yang gagal dibaca tidak boleh tampil sebagai "semua tabel".
+            logger.warning("pratinjau aktivasi: izin lama role %s tidak terbaca (%s)", role, type(error).__name__)
             izin_lama = None
-        if izin_lama is None:
-            lama_set: set[str] = set(skema_tabel.keys())
+            lama_tidak_terbaca = True
+        if lama_tidak_terbaca:
+            lama_set: set[str] = set()
+        elif izin_lama is None:
+            lama_set = set(skema_tabel.keys())
         else:
             try:
                 diizinkan, _, _ = komposisikan_izin([], [], izin_lama, skema_tabel)
@@ -421,6 +431,7 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
         semua_pengguna |= pengguna
         item = {
             "role": role,
+            "lama_tidak_terbaca": lama_tidak_terbaca,
             "pengguna": len(pengguna),
             "lama_jumlah": len(lama_set),
             "kategori_jumlah": terpilih["jumlah"],

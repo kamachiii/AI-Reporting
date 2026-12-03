@@ -13,12 +13,76 @@ from app.core.security import _klaim_token_terverifikasi, oauth2_scheme, verify_
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
-# --- Rate limiting sederhana (anti brute-force) ---
-# Maksimal 5 percobaan GAGAL per kombinasi username+IP dalam 60 detik.
-# Sukses login menghapus hitungan. In-memory: cukup untuk single-instance dev/PKL.
+# --- Batas percobaan login GAGAL (anti brute-force), review 3.9 ---
+# Tiga penghitung, semuanya hanya dihitung saat gagal:
+# - username+IP: 5 per 60 detik (sukses login menghapusnya);
+# - IP: 30 per 60 detik lintas username (credential stuffing dari satu IP);
+# - username: 20 per 15 menit lintas IP (tebak password terdistribusi). Konsekuensi: penyerang bisa
+#   menahan login satu akun paling lama 15 menit, sebagai ganti brute-force yang tak terbatas.
+# Penghitung di Redis (dibagi antar worker); Redis tidak tersedia -> memori proses.
+# IP dibaca lewat batas_laju.ip_klien (X-Forwarded-For hanya dari proxy tepercaya).
 _LOGIN_MAX_ATTEMPTS = 5
 _LOGIN_WINDOW_SECONDS = 60
+_BATAS_LOGIN = (
+    ("ui", _LOGIN_MAX_ATTEMPTS, _LOGIN_WINDOW_SECONDS),
+    ("ip", 30, 60),
+    ("u", 20, 900),
+)
 _login_attempts: dict[str, deque] = defaultdict(deque)
+
+
+def _kunci_login(jenis: str, username: str, ip: str) -> str:
+    return {"ui": f"{username}:{ip}", "ip": f"ip:{ip}", "u": f"u:{username}"}[jenis]
+
+
+def _jumlah_memori(kunci: str, jendela: int, now: float) -> deque:
+    antrean = _login_attempts[kunci]
+    while antrean and now - antrean[0] > jendela:
+        antrean.popleft()
+    return antrean
+
+
+async def _login_diblokir(username: str, ip: str) -> bool:
+    from app.services import batas_laju
+    if batas_laju.pakai_redis():
+        try:
+            for jenis, maks, jendela in _BATAS_LOGIN:
+                if await batas_laju.jumlah("login:" + _kunci_login(jenis, username, ip), jendela) >= maks:
+                    return True
+            return False
+        except batas_laju.RedisTidakTersedia as error:
+            logger.warning("Batas login memakai memori proses, Redis tidak tersedia (%s)", error)
+    now = time.monotonic()
+    if len(_login_attempts) > 1024:
+        for k in [k for k, v in _login_attempts.items() if not v or now - v[-1] > 900]:
+            _login_attempts.pop(k, None)
+    return any(len(_jumlah_memori(_kunci_login(j, username, ip), jendela, now)) >= maks
+               for j, maks, jendela in _BATAS_LOGIN)
+
+
+async def _catat_login_gagal(username: str, ip: str) -> None:
+    from app.services import batas_laju
+    if batas_laju.pakai_redis():
+        try:
+            for jenis, _maks, jendela in _BATAS_LOGIN:
+                await batas_laju.tambah("login:" + _kunci_login(jenis, username, ip), jendela)
+            return
+        except batas_laju.RedisTidakTersedia as error:
+            logger.warning("Batas login memakai memori proses, Redis tidak tersedia (%s)", error)
+    now = time.monotonic()
+    for jenis, _maks, jendela in _BATAS_LOGIN:
+        _jumlah_memori(_kunci_login(jenis, username, ip), jendela, now).append(now)
+
+
+async def _reset_login_berhasil(username: str, ip: str) -> None:
+    from app.services import batas_laju
+    if batas_laju.pakai_redis():
+        try:
+            await batas_laju.hapus("login:" + _kunci_login("ui", username, ip), _LOGIN_WINDOW_SECONDS)
+            return
+        except batas_laju.RedisTidakTersedia as error:
+            logger.warning("Batas login memakai memori proses, Redis tidak tersedia (%s)", error)
+    _login_attempts.pop(_kunci_login("ui", username, ip), None)
 
 
 class LoginRequest(BaseModel):
@@ -83,23 +147,12 @@ def _hash_tiruan() -> str:
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
-    # --- Cek rate limit sebelum sentuh database ---
-    client_ip = request.client.host if request.client else "unknown"
-    attempt_key = f"{req.username.lower()}:{client_ip}"
-    now = time.monotonic()
-
-    # Evict berkala: buang key kadaluarsa & key kosong agar dict tidak tumbuh
-    # tanpa batas (username yang tak pernah login sukses tak pernah ter-reset).
-    if len(_login_attempts) > 1024:
-        for k in [k for k, v in _login_attempts.items()
-                  if not v or now - v[-1] > _LOGIN_WINDOW_SECONDS]:
-            _login_attempts.pop(k, None)
-
-    attempts = _login_attempts[attempt_key]
-    while attempts and now - attempts[0] > _LOGIN_WINDOW_SECONDS:
-        attempts.popleft()
-    if len(attempts) >= _LOGIN_MAX_ATTEMPTS:
-        logger.warning(f"Rate limit triggered for {attempt_key}")
+    # --- Cek batas percobaan sebelum sentuh database ---
+    from app.services.batas_laju import ip_klien
+    client_ip = ip_klien(request)
+    username_kunci = req.username.lower()
+    if await _login_diblokir(username_kunci, client_ip):
+        logger.warning("Batas percobaan login tercapai untuk %s dari %s", username_kunci, client_ip)
         raise HTTPException(
             status_code=429,
             detail=f"Terlalu banyak percobaan login. Coba lagi dalam {_LOGIN_WINDOW_SECONDS} detik."
@@ -119,15 +172,15 @@ async def login(req: LoginRequest, request: Request):
     # setelah password benar: waktu respons dan pesan tidak membocorkan username mana yang terdaftar/aktif.
     password_benar = verify_password(req.password, user["password_hash"] if user else _hash_tiruan())
     if not user or not password_benar:
-        attempts.append(now)
+        await _catat_login_gagal(username_kunci, client_ip)
         raise HTTPException(status_code=401, detail="Username atau password salah")
 
     if not user["is_active"]:
-        attempts.append(now)
+        await _catat_login_gagal(username_kunci, client_ip)
         raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan. Hubungi administrator.")
 
-    # Login sukses -> reset hitungan gagal untuk user ini
-    attempts.clear()
+    # Login sukses -> reset hitungan gagal username+IP ini
+    await _reset_login_berhasil(username_kunci, client_ip)
 
     from app.services.role_guard import (
         RolePermissionUnavailable, ambil_izin_role, bisnis_role_user,

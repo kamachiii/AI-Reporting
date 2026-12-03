@@ -19,13 +19,14 @@ disebut di sini, jangan membaca seluruh berkas). Perbarui berkas ini setiap fase
 |---|---|---|
 | 1. Keamanan dan bug | Selesai, commit `828dbc6`. Tertunda: 1.11 fanout parsial, 1.17 (butuh A/B LLM) | §3gg |
 | 2. Fondasi (CI, migrasi, konfigurasi, frontend, docs) | Selesai, commit `dce5672` | §3gh |
-| 3. Refactor menengah | Berjalan: 3.1, 3.8, 3.16, 3.18, 3.19 selesai (batch 1 di-commit) | §3gi |
+| 3. Refactor menengah | Berjalan: batch 1 (3.1, 3.8, 3.16, 3.18, 3.19) commit `777ab25`; batch 2 (3.4, 3.5, 3.9) di-commit | §3gi, §3gj |
 | 4. Bertahap | Belum dimulai | - |
 
 ## Flag yang perlu diketahui
 
 - `KATALOG_RUNTIME_ENABLED` (default false), `API_DOCS_ENABLED` (default false, lokal isi true),
-  `VANNA_ANSWER_CHECKS_ENABLED` (default true), `VANNA_NATIVE_CONTEXT_ENABLED` (default false, lokal true).
+  `VANNA_ANSWER_CHECKS_ENABLED` (default true), `RATE_LIMIT_BACKEND` (default redis),
+  `TRUSTED_PROXY_IPS` (kosong = abaikan X-Forwarded-For), `VANNA_NATIVE_CONTEXT_ENABLED` (default false, lokal true).
 
 ## Menunggu
 
