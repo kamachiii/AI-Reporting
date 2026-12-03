@@ -1125,6 +1125,54 @@ async def _jawab_dimensi_mekanik_kosong(core_pool, user, branch_code, conversati
     return response
 
 
+class _PermintaanTersusun:
+    """Keluaran tahap 2 (review 4.1). Diisi bertahap: bila tahap gagal di tengah, permintaan terakhir tetap ada."""
+
+    __slots__ = ("intent_question", "request_spec", "prior_result")
+
+    def __init__(self, prior_result):
+        self.intent_question = None
+        self.request_spec = None
+        self.prior_result = prior_result
+
+
+async def _susun_permintaan(st: _PermintaanTersusun, question, history, native_store) -> None:
+    """Tahap 2 (review 4.1): kontrak permintaan v2 dari pertanyaan, riwayat, cakupan templat, dan konteks native.
+
+    Urutan sama dengan sebelumnya: intent dari riwayat, cakupan formulir templat, pewarisan permintaan aktif native
+    (dan cakupan templat sekali lagi), diskusi hasil sebelumnya, lalu rujukan query_id/tab hasil sebelumnya.
+    """
+    st.intent_question = _intent_vanna_dengan_riwayat(question, history)
+    st.request_spec = request_context(question, st.intent_question)
+    from app.services.chat_deadline import request_state
+    from app.services.template_scope import apply_scope
+    form_scope=(request_state.get() or {}).get('template_scope')
+    if form_scope: st.request_spec=apply_scope(st.request_spec,form_scope)
+    if native_store is not None:
+        from app.services.vanna_request_state import inherit_request
+        native_state=await native_store.load_state()
+        st.request_spec=inherit_request(st.request_spec,native_state.get('active_request'),question)
+        if form_scope: st.request_spec=apply_scope(st.request_spec,form_scope)
+        st.prior_result=native_state.get('successful_result') or st.prior_result
+        native_store.failure_context=native_state.get('last_failure')
+        native_store.prompt_state=native_state
+        discussion=asks_to_explain_result(question,st.prior_result) and bool(st.prior_result or native_store.failure_context)
+        if discussion and native_state.get('active_request'):
+            st.request_spec=deepcopy(native_state['active_request'])
+            st.request_spec['original_question']=question
+        else:
+            await native_store.patch_state({'active_request':st.request_spec})
+    if st.prior_result and asks_to_explain_result(question,st.prior_result):
+        # Keep the explanation message as the Agent's intent. The audit
+        # metadata still identifies the evidence's domain/period/metrics.
+        from app.services.vanna_context import explanation_request_context
+        st.request_spec=explanation_request_context(question,st.prior_result,
+            native_state.get('active_request') if native_store is not None else None)
+    if st.prior_result and st.intent_question != normalize_requested_grain(question):
+        st.request_spec['reference'].update(query_id=st.prior_result.get('query_id'),
+                                            tab_ids=[t['id'] for t in st.prior_result['tabs']])
+
+
 @source_for_chat
 async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
@@ -1167,35 +1215,13 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         prior_evidence = prior_result
         if not (prior_evidence or {}).get('tabs'):
             prior_evidence = await _bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)
-        intent_question = _intent_vanna_dengan_riwayat(question, history)
-        request_spec = request_context(question, intent_question)
-        from app.services.chat_deadline import request_state
-        from app.services.template_scope import apply_scope
-        form_scope=(request_state.get() or {}).get('template_scope')
-        if form_scope: request_spec=apply_scope(request_spec,form_scope)
-        if native_store is not None:
-            from app.services.vanna_request_state import inherit_request
-            native_state=await native_store.load_state()
-            request_spec=inherit_request(request_spec,native_state.get('active_request'),question)
-            if form_scope: request_spec=apply_scope(request_spec,form_scope)
-            prior_result=native_state.get('successful_result') or prior_result
-            native_store.failure_context=native_state.get('last_failure')
-            native_store.prompt_state=native_state
-            discussion=asks_to_explain_result(question,prior_result) and bool(prior_result or native_store.failure_context)
-            if discussion and native_state.get('active_request'):
-                request_spec=deepcopy(native_state['active_request'])
-                request_spec['original_question']=question
-            else:
-                await native_store.patch_state({'active_request':request_spec})
-        if prior_result and asks_to_explain_result(question,prior_result):
-            # Keep the explanation message as the Agent's intent. The audit
-            # metadata still identifies the evidence's domain/period/metrics.
-            from app.services.vanna_context import explanation_request_context
-            request_spec=explanation_request_context(question,prior_result,
-                native_state.get('active_request') if native_store is not None else None)
-        if prior_result and intent_question != normalize_requested_grain(question):
-            request_spec['reference'].update(query_id=prior_result.get('query_id'),
-                                             tab_ids=[t['id'] for t in prior_result['tabs']])
+        st = _PermintaanTersusun(prior_result)
+        try:
+            await _susun_permintaan(st, question, history, native_store)
+        finally:
+            # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
+            request_spec = st.request_spec
+        intent_question, prior_result = st.intent_question, st.prior_result
         runtime_kb = runtime_kb_items(schema, merged_kb, full_schema=full_schema,
                                       forbidden=kb_forbidden)
         # Peta topik bisnis -> tabel/kolom dari katalog kategori (hanya objek

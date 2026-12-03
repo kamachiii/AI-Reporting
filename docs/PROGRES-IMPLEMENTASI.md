@@ -705,3 +705,26 @@ lainnya) tetap dicari di `vanna_engine`.
 **Batas.** Belum ada A/B golden set dengan provider hidup (saldo provider masih menahan 3.14 dan 4.6). Buktinya
 hanya rekaman offline dan suite. Tahap berikutnya: penyusunan `request_spec` (pewarisan native, cakupan
 templat, rujukan hasil), lalu fanout per tab, lalu `bangun_agent`.
+
+## 3hj. Perbaikan review fase 4, batch 28: 4.1 tahap 2, penyusunan `request_spec` keluar dari `_jalankan_mode_vanna_sdk` (2026-12-03)
+
+**Perubahan.**
+- `_susun_permintaan` berisi kontrak permintaan v2, dipindah dengan urutan yang sama: intent dari riwayat, cakupan
+  formulir templat, pewarisan permintaan aktif native (cakupan templat diterapkan sekali lagi), diskusi hasil
+  sebelumnya, lalu rujukan `query_id`/tab hasil sebelumnya. Keluarannya `intent_question`, `request_spec`, dan
+  `prior_result` (tidak ada variabel tahap lain yang dipakai sesudahnya).
+- Jalur galat dijaga identik. Penangan galat fungsi utama memakai `request_spec` yang sudah tersusun (audit
+  `request_context` dan `_simpan_konteks_gagal_vanna`). Karena itu tahap ini mengisi penampung
+  `_PermintaanTersusun` bertahap, dan fungsi utama menyalin `request_spec` di blok `finally`. Bila
+  `native_store.load_state()` gagal, permintaan yang sudah tersusun tetap tercatat seperti sebelumnya.
+- `prior_evidence` (`_bukti_putaran_sebelumnya`) tetap di fungsi utama karena dijaga tes pemeriksa sumber.
+- `_jalankan_mode_vanna_sdk` turun dari 886 ke 864 baris (969 sebelum 4.1).
+- Tes baru `tests/test_vanna_tahap_engine.py` (4 kasus): tahap 2 gagal tetap meninggalkan permintaan tersusun;
+  tanpa native, hasilnya sama dengan `request_context` langsung; urutan `finally` di fungsi utama; hidrasi tanpa
+  percakapan menghasilkan kosong.
+
+**Bukti.** Tes rekaman pipeline 25 lulus (6 skip disengaja); `pytest tests/` 3755 lulus (16 skip lama); `-m contract` 829 lulus;
+snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Seperti §3hi: belum ada A/B golden set dengan provider hidup. Tahap berikutnya: muatan KB runtime dan
+katalog (perlu memindah satu tes pemeriksa sumber `test_katalog_runtime` dengan alasan tertulis), lalu fanout per tab.
