@@ -87,7 +87,7 @@ export default function ErrorCenterTab() {
         <p className="mt-1 text-sm leading-relaxed text-muted">Insiden dikelompokkan agar kejadian berulang terlihat tanpa membuka detail sensitif di daftar ini.</p>
       </div>
       <button type="button" onClick={() => setVersion(value => value + 1)} disabled={loading}
-        className="min-h-11 rounded-md border border-hairline bg-white px-4 py-2 text-sm font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-primary/40">
+        className="min-h-11 rounded-md border border-hairline bg-surface px-4 py-2 text-sm font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-primary/40">
         Muat ulang
       </button>
     </div>
@@ -95,18 +95,18 @@ export default function ErrorCenterTab() {
     <div className="flex flex-wrap gap-2" role="group" aria-label="Filter status insiden">
       {FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
         onClick={() => { setOffset(0); setFilter(value); }}
-        className={`min-h-11 rounded-md border px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${filter === value ? 'border-primary/40 bg-primary/10 text-primary-active' : 'border-hairline bg-white text-body hover:bg-surface-soft'}`}>
+        className={`min-h-11 rounded-md border px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${filter === value ? 'border-primary/40 bg-primary/10 text-primary-active' : 'border-hairline bg-surface text-body hover:bg-surface-soft'}`}>
         {label}
       </button>)}
     </div>
 
-    {error && <div role="alert" className="rounded-md border border-error/40 bg-white px-4 py-3 text-sm text-body">
+    {error && <div role="alert" className="rounded-md border border-error/40 bg-surface px-4 py-3 text-sm text-body">
       <p>{error}</p><button type="button" onClick={() => setVersion(value => value + 1)} className="mt-2 min-h-11 text-sm font-medium text-primary-active underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary/40">Coba lagi</button>
     </div>}
 
     {loading && !data ? <p role="status" aria-live="polite" className="py-8 text-center text-sm text-muted">Memuat insiden…</p> : null}
     {!loading && !data && !error ? <p role="status" className="py-8 text-center text-sm text-muted">Pusat error belum memiliki data.</p> : null}
-    {data && data.data.length === 0 && !error ? <div className="rounded-md border border-dashed border-hairline bg-white px-5 py-10 text-center">
+    {data && data.data.length === 0 && !error ? <div className="rounded-md border border-dashed border-hairline bg-surface px-5 py-10 text-center">
       <p className="font-medium text-ink">Tidak ada insiden {filter === 'open' ? 'yang menunggu penanganan' : 'pada status ini'}.</p>
       <p className="mt-1 text-sm text-muted">Kegagalan baru yang tercatat akan muncul di sini.</p>
     </div> : null}
@@ -128,13 +128,13 @@ export default function ErrorCenterTab() {
         </div>
         <div className="flex flex-wrap gap-2 md:justify-end">
           {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
-            className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Tandai ditangani</button>}
+            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Tandai ditangani</button>}
           {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
-            className="min-h-11 rounded-md bg-primary px-3 py-2 text-xs font-medium text-white hover:bg-primary-active disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Selesaikan</button>}
+            className="min-h-11 rounded-md bg-primary px-3 py-2 text-xs font-medium text-on-primary hover:bg-primary-active disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Selesaikan</button>}
           {incident.status === 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'open')}
-            className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Buka kembali</button>}
+            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Buka kembali</button>}
           {incident.last_audit_id && <button type="button" onClick={() => openAudit(incident.last_audit_id)}
-            className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 text-xs font-medium text-primary-active hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">Buka log audit</button>}
+            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-primary-active hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">Buka log audit</button>}
         </div>
       </article>)}
     </div>}
@@ -142,9 +142,9 @@ export default function ErrorCenterTab() {
       <p>Menampilkan {data.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE_SIZE, data.total)} dari {data.total.toLocaleString('id-ID')} insiden. Diperbarui otomatis setiap 15 detik.</p>
       {data.total > PAGE_SIZE && <div className="flex gap-2">
         <button type="button" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - PAGE_SIZE))}
-          className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Sebelumnya</button>
+          className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Sebelumnya</button>
         <button type="button" disabled={offset + PAGE_SIZE >= data.total} onClick={() => setOffset(value => value + PAGE_SIZE)}
-          className="min-h-11 rounded-md border border-hairline bg-white px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Berikutnya</button>
+          className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Berikutnya</button>
       </div>}
     </div>}
   </section>;

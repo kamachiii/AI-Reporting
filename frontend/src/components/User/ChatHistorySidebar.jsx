@@ -165,7 +165,7 @@ export default function ChatHistorySidebar({
 
       {/* Daftar Sesi Percakapan */}
       <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs">
-        {error && <div role="alert" className="rounded-lg border border-error/20 bg-error/5 p-3 text-xs leading-relaxed"><p>Daftar percakapan belum berhasil dimuat.{conversations.length > 0 ? ' Daftar terakhir tetap ditampilkan.' : ''}</p><button type="button" onClick={onRetry} disabled={loading} className="mt-2 rounded-md border border-hairline bg-white px-3 py-1.5 font-medium text-primary hover:bg-canvas">Muat ulang daftar</button></div>}
+        {error && <div role="alert" className="rounded-lg border border-error/20 bg-error/5 p-3 text-xs leading-relaxed"><p>Daftar percakapan belum berhasil dimuat.{conversations.length > 0 ? ' Daftar terakhir tetap ditampilkan.' : ''}</p><button type="button" onClick={onRetry} disabled={loading} className="mt-2 rounded-md border border-hairline bg-surface px-3 py-1.5 font-medium text-primary hover:bg-canvas">Muat ulang daftar</button></div>}
         {loading && conversations.length === 0 ? <p role="status" className="px-3 py-5 text-muted">Memuat daftar percakapan…</p> : error && conversations.length === 0 ? null : filtered.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-3">
             <div className="w-10 h-10 rounded-xl bg-canvas border border-hairline flex items-center justify-center mx-auto text-primary shadow-kartu">
@@ -237,7 +237,7 @@ export default function ChatHistorySidebar({
                                 onDeleteConversation(conv.id);
                                 setDeleteConfirmId(null);
                               }}
-                              className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-white rounded font-medium hover:bg-rose-700 transition-colors cursor-pointer"
+                              className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-on-danger rounded font-medium hover:bg-rose-700 transition-colors cursor-pointer"
                             >
                               Hapus
                             </button>
@@ -293,7 +293,7 @@ export default function ChatHistorySidebar({
                   onClearAll();
                   setShowClearConfirm(false);
                 }}
-                className="px-2 py-0.5 text-[10px] font-medium bg-rose-600 text-white rounded hover:bg-rose-700 transition-colors cursor-pointer"
+                className="px-2 py-0.5 text-[10px] font-medium bg-rose-600 text-on-danger rounded hover:bg-rose-700 transition-colors cursor-pointer"
               >
                 Hapus Semua
               </button>

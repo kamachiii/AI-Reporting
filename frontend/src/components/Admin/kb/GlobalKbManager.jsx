@@ -225,7 +225,7 @@ export default function GlobalKbManager() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="bg-white rounded-xl border border-hairline shadow-kartu overflow-hidden">
+    <div className="bg-surface rounded-xl border border-hairline shadow-kartu overflow-hidden">
       <div>
 
         {/* ================= HEADER ================= */}
@@ -250,7 +250,7 @@ export default function GlobalKbManager() {
           <div className="flex items-center gap-2">
             <button
               onClick={handleOpenCreate}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-md hover:bg-primary-active transition-colors shadow-kartu cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-on-primary rounded-md hover:bg-primary-active transition-colors shadow-kartu cursor-pointer"
             >
               <Plus size={14} /> Tambah Item
             </button>
@@ -262,15 +262,15 @@ export default function GlobalKbManager() {
         <div className="p-4 border-b border-hairline bg-canvas/60 flex flex-wrap items-center justify-between gap-3">
           {/* Stats Badges */}
           <div className="flex items-center gap-2 text-xs">
-            <span className="px-2.5 py-1 bg-white border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
+            <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
               <Database size={13} className="text-primary" /> Total:{' '}
               <strong className="text-ink">{statsLoading ? '...' : stats.total?.toLocaleString('id-ID')}</strong>
             </span>
-            <span className="px-2.5 py-1 bg-white border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
+            <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
               <FileText size={13} className="text-blue-600" /> Teks/Aturan:{' '}
               <strong className="text-ink">{statsLoading ? '...' : stats.text?.toLocaleString('id-ID')}</strong>
             </span>
-            <span className="px-2.5 py-1 bg-white border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
+            <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
               <Code2 size={13} className="text-emerald-600" /> Contoh SQL:{' '}
               <strong className="text-ink">{statsLoading ? '...' : stats.example?.toLocaleString('id-ID')}</strong>
             </span>
@@ -286,7 +286,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === '' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
+                  kindFilter === '' ? 'bg-surface text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Semua
@@ -297,7 +297,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === 'text' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
+                  kindFilter === 'text' ? 'bg-surface text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Teks
@@ -308,7 +308,7 @@ export default function GlobalKbManager() {
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
-                  kindFilter === 'example' ? 'bg-white text-primary shadow-kartu' : 'text-muted hover:text-ink'
+                  kindFilter === 'example' ? 'bg-surface text-primary shadow-kartu' : 'text-muted hover:text-ink'
                 }`}
               >
                 Contoh SQL
@@ -323,7 +323,7 @@ export default function GlobalKbManager() {
                 placeholder="Cari kata kunci..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-8 pr-7 py-1 text-xs border border-hairline rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary/40"
+                className="w-full pl-8 pr-7 py-1 text-xs border border-hairline rounded-md bg-surface focus:outline-none focus:ring-1 focus:ring-primary/40"
               />
               {search && (
                 <button
@@ -359,7 +359,7 @@ export default function GlobalKbManager() {
               </p>
             </div>
           ) : (
-            <div className="border border-hairline rounded-lg overflow-hidden bg-white shadow-kartu">
+            <div className="border border-hairline rounded-lg overflow-hidden bg-surface shadow-kartu">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                     <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-kartu">
@@ -470,18 +470,18 @@ export default function GlobalKbManager() {
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              className="p-1.5 border border-hairline rounded bg-white text-muted hover:text-ink disabled:opacity-40 transition-colors cursor-pointer"
+              className="p-1.5 border border-hairline rounded bg-surface text-muted hover:text-ink disabled:opacity-40 transition-colors cursor-pointer"
               aria-label="Halaman sebelumnya"
             >
               <ChevronLeft size={14} />
             </button>
-            <span className="px-3 py-1 font-medium text-ink bg-white border border-hairline rounded">
+            <span className="px-3 py-1 font-medium text-ink bg-surface border border-hairline rounded">
               {page} / {totalPages}
             </span>
             <button
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages}
-              className="p-1.5 border border-hairline rounded bg-white text-muted hover:text-ink disabled:opacity-40 transition-colors cursor-pointer"
+              className="p-1.5 border border-hairline rounded bg-surface text-muted hover:text-ink disabled:opacity-40 transition-colors cursor-pointer"
               aria-label="Halaman berikutnya"
             >
               <ChevronRight size={14} />
@@ -498,7 +498,7 @@ export default function GlobalKbManager() {
           zClass="z-[60]"
           panelClassName="max-w-lg"
         >
-              <div className="flex w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl">
+              <div className="flex w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
                 <div className="px-5 py-3.5 border-b border-hairline flex items-center justify-between bg-surface-soft/50">
                   <h3 id="kb-item-judul" className="text-sm font-semibold text-ink">
                     {editingItem ? `Edit Item Global KB #${editingItem.id}` : 'Tambah Item Global KB Baru'}
@@ -614,7 +614,7 @@ export default function GlobalKbManager() {
                     <button
                       type="submit"
                       disabled={formSaving}
-                      className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-white rounded-md hover:bg-primary-active font-medium disabled:opacity-50 cursor-pointer"
+                      className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-on-primary rounded-md hover:bg-primary-active font-medium disabled:opacity-50 cursor-pointer"
                     >
                       {formSaving && <Loader2 size={13} className="animate-spin" />}
                       {editingItem ? 'Simpan Perubahan' : 'Buat Item'}
@@ -632,7 +632,7 @@ export default function GlobalKbManager() {
           zClass="z-[70]"
           panelClassName="max-w-sm"
         >
-              <div className="w-full space-y-3 rounded-xl border border-hairline bg-white p-5 text-xs shadow-xl">
+              <div className="w-full space-y-3 rounded-xl border border-hairline bg-surface p-5 text-xs shadow-xl">
                 <div className="flex items-center gap-2.5 text-red-600 font-semibold text-sm">
                   <Trash2 size={18} />
                   {/* id terakhir ditahan: deletingId dikosongkan begitu dialog
@@ -651,7 +651,7 @@ export default function GlobalKbManager() {
                   </button>
                   <button
                     onClick={() => handleDeleteItem(deletingId)}
-                    className="px-3 py-1.5 bg-red-600 text-white rounded-md hover:bg-red-700 font-medium cursor-pointer"
+                    className="px-3 py-1.5 bg-red-600 text-on-danger rounded-md hover:bg-red-700 font-medium cursor-pointer"
                   >
                     Ya, Hapus
                   </button>

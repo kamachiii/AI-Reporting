@@ -72,7 +72,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
 
   return (
     <section aria-label="Riwayat pemakaian" className="min-w-0 space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-white px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3">
         <div className="min-w-0">
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Rentang waktu</p>
           <p className="text-sm font-semibold text-ink">{labelRentang} <span className="font-normal text-muted">· {kodeCabang.length ? `${kodeCabang.length} cabang` : 'seluruh cabang'} · WIB</span></p>
@@ -112,7 +112,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
       </header>
 
       <div>
-        {memuat && <p role="status" className="rounded-xl border border-hairline bg-white py-10 text-center text-sm text-muted">Memuat riwayat {labelRentang?.toLowerCase()}…</p>}
+        {memuat && <p role="status" className="rounded-xl border border-hairline bg-surface py-10 text-center text-sm text-muted">Memuat riwayat {labelRentang?.toLowerCase()}…</p>}
         {!memuat && state.galat && (
           <p role="alert" className="rounded-md border border-error/30 bg-error/5 px-3 py-2.5 text-sm text-ink">{state.galat}</p>
         )}
@@ -125,7 +125,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                 ['Panggilan AI', dashboardNumber(ringkas.calls), `${dashboardNumber(ringkas.requests)} permintaan`],
                 ['Estimasi biaya', biayaRingkas.length ? biayaRingkas.map((b) => (b.currency === 'USD' ? formatQuotaUSD(b.estimated_cost) : `${b.currency} ${b.estimated_cost}`)).join(' · ') : 'Belum tersedia', tanpaHarga ? `${dashboardNumber(tanpaHarga)} panggilan belum berharga` : 'Tarif saat panggilan'],
               ].map(([label, nilai, catatan]) => (
-                <div key={label} className="min-w-0 rounded-xl border border-hairline bg-white p-4">
+                <div key={label} className="min-w-0 rounded-xl border border-hairline bg-surface p-4">
                   <dt className="text-xs font-medium text-muted">{label}</dt>
                   <dd className="mt-1.5 wrap-break-word font-mono text-lg font-semibold tabular-nums text-ink">{nilai}</dd>
                   <p className="mt-1 text-[11px] text-muted">{catatan}</p>
@@ -134,7 +134,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
             </dl>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="min-w-0 rounded-xl border border-hairline bg-white p-5">
+              <div className="min-w-0 rounded-xl border border-hairline bg-surface p-5">
                 <h4 className="text-sm font-semibold text-ink">Token per {{ hour: 'jam', day: 'hari', month: 'bulan', year: 'tahun' }[skop.grain] || 'hari'}</h4>
                 <div className="mt-2 flex gap-4 text-[10px] text-muted">
                   <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-sm bg-primary" aria-hidden="true" />Token provider</span>
@@ -156,7 +156,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                 ) : <p className="py-10 text-center text-xs text-muted">Belum ada pemakaian token pada rentang ini.</p>}
               </div>
 
-              <div className="min-w-0 rounded-xl border border-hairline bg-white p-5">
+              <div className="min-w-0 rounded-xl border border-hairline bg-surface p-5">
                 <h4 className="text-sm font-semibold text-ink">Estimasi biaya{biaya.mataUang ? ` (${biaya.mataUang})` : ''}</h4>
                 <p className="mt-2 text-[10px] text-muted">Tarif saat panggilan, bukan tagihan aktual provider.</p>
                 {biaya.baris.length ? (

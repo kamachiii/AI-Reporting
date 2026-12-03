@@ -6,7 +6,7 @@ export default function PilihUkuran({ ukuran, dipilih, onPilih }) {
         <button
           key={u.nama} type="button" aria-pressed={u.nama === dipilih} onClick={() => onPilih(u.nama)}
           className={`min-h-8 rounded-md px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary ${
-            u.nama === dipilih ? 'bg-white text-ink shadow-kartu' : 'text-muted hover:text-ink'
+            u.nama === dipilih ? 'bg-surface text-ink shadow-kartu' : 'text-muted hover:text-ink'
           }`}
         >
           {u.label || u.nama}

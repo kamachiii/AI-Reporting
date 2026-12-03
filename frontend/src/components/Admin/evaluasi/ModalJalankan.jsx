@@ -22,7 +22,7 @@ export default function ModalJalankan({
     <ModalFrame open={open} onClose={onClose} labelId="judul-jalankan" panelClassName="max-w-lg">
       <form
         onSubmit={(e) => { e.preventDefault(); if (bisa) onJalankan({ testerId: Number(penguji), batas: batasAngka || undefined }); }}
-        className="relative mx-auto max-h-[90vh] max-w-lg overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl"
+        className="relative mx-auto max-h-[90vh] max-w-lg overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl"
       >
         <button
           type="button" onClick={onClose} aria-label="Tutup" title="Tutup"

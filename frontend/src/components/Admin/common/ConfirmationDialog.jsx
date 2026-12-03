@@ -43,7 +43,7 @@ export default function ConfirmationDialog({
       sibuk={isLoading}
       zClass="z-[60]"
       labelId="dialog-konfirmasi-judul"
-      panelClassName="max-w-sm bg-white rounded-xl p-6 shadow-xl border border-hairline"
+      panelClassName="max-w-sm bg-surface rounded-xl p-6 shadow-xl border border-hairline"
     >
       <div className="flex items-start gap-3 mb-4">
         <AlertTriangle size={18} className="text-error mt-0.5" />
@@ -65,7 +65,7 @@ export default function ConfirmationDialog({
           type="button"
           onClick={() => onConfirm?.()}
           disabled={isLoading}
-          className={`flex items-center gap-2 px-4 py-2 text-white rounded-md text-sm hover:opacity-90 disabled:opacity-60 transition-opacity ${
+          className={`flex items-center gap-2 px-4 py-2 text-on-danger rounded-md text-sm hover:opacity-90 disabled:opacity-60 transition-opacity ${
             varian === 'warning'
               ? 'bg-amber-600'
               : varian === 'primary'

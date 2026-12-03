@@ -99,7 +99,7 @@ export default function TenantConnectionsTable({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
+    <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-205 text-left">
           <thead className="bg-surface-soft text-sm text-muted">

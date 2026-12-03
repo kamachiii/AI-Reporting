@@ -24,7 +24,7 @@ class ErrorBoundary extends Component {
       const message = String(this.state.error?.message || this.state.error || 'Unknown error');
       return (
         <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
-          <div className="bg-white rounded-xl border border-hairline shadow-kartu max-w-md w-full p-8">
+          <div className="bg-surface rounded-xl border border-hairline shadow-kartu max-w-md w-full p-8">
             <div className="flex items-center gap-3 mb-4">
               <span className="w-10 h-10 rounded-full bg-error/10 text-error flex items-center justify-center shrink-0">
                 <AlertTriangle size={20} />
@@ -48,7 +48,7 @@ class ErrorBoundary extends Component {
               </button>
               <button
                 onClick={() => window.location.reload()}
-                className="px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-primary text-on-primary rounded-md text-sm hover:bg-primary-active transition-colors flex items-center gap-2"
               >
                 <RefreshCw size={14} /> Muat Ulang Halaman
               </button>

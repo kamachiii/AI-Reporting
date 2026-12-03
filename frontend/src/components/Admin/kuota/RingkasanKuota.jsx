@@ -53,7 +53,7 @@ function hariTeks(hari) {
 
 function Kartu({ judul, deskripsi, children, className = '' }) {
   return (
-    <section className={`min-w-0 rounded-xl border border-hairline bg-white p-5 ${className}`}>
+    <section className={`min-w-0 rounded-xl border border-hairline bg-surface p-5 ${className}`}>
       <h3 className="text-sm font-semibold text-ink">{judul}</h3>
       {deskripsi && <p className="mt-1 text-[11px] leading-relaxed text-muted">{deskripsi}</p>}
       <div className="mt-4">{children}</div>
@@ -63,7 +63,7 @@ function Kartu({ judul, deskripsi, children, className = '' }) {
 
 function Angka({ ikon: Ikon, label, nilai, catatan, nada = 'netral' }) {
   return (
-    <div className={`min-w-0 rounded-xl border bg-white p-4 ${nada === 'awas' ? 'border-warning/50' : 'border-hairline'}`}>
+    <div className={`min-w-0 rounded-xl border bg-surface p-4 ${nada === 'awas' ? 'border-warning/50' : 'border-hairline'}`}>
       <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
         <Ikon size={14} aria-hidden="true" /> {label}
       </p>
@@ -148,7 +148,7 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
 
   if (!tenants.length) {
     return (
-      <section className="rounded-xl border border-dashed border-hairline bg-white px-5 py-10 text-center">
+      <section className="rounded-xl border border-dashed border-hairline bg-surface px-5 py-10 text-center">
         <h3 className="font-serif text-xl text-ink">Tidak ada cabang dalam cakupan ini</h3>
         <p className="mt-2 text-sm text-muted">Ubah pilihan perusahaan atau cabang di atas untuk melihat kuota dan langganan.</p>
       </section>
@@ -294,7 +294,7 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
         </Kartu>
       </div>
 
-      <section className="min-w-0 rounded-xl border border-hairline bg-white">
+      <section className="min-w-0 rounded-xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-4">
           <div>
             <h3 className="text-sm font-semibold text-ink">Rincian kuota dan langganan per cabang</h3>

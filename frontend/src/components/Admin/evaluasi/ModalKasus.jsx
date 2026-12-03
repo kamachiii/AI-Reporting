@@ -8,7 +8,7 @@ import { FOKUS } from './umum';
 export default function ModalKasus({ kode, kasus, open, onMintaTutup, onTersimpan, onKotorBerubah }) {
   return (
     <ModalFrame open={open} onClose={onMintaTutup} labelId="judul-kasus" panelClassName="max-w-3xl" tutupDiLatar={false}>
-      <div className="relative mx-auto max-h-[90vh] max-w-3xl overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
+      <div className="relative mx-auto max-h-[90vh] max-w-3xl overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl">
         <button
           type="button" onClick={onMintaTutup} aria-label="Tutup" title="Tutup"
           className={`absolute right-2 top-2 rounded p-2.5 text-muted transition-colors hover:text-ink ${FOKUS}`}

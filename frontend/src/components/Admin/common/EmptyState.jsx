@@ -42,7 +42,7 @@ const ICONS = {
 
 export default function EmptyState({ icon: Icon, variant = 'box', title, description }) {
   return (
-    <div className="bg-white rounded-xl border border-hairline p-12 flex flex-col items-center justify-center text-center text-muted select-none">
+    <div className="bg-surface rounded-xl border border-hairline p-12 flex flex-col items-center justify-center text-center text-muted select-none">
       {Icon ? (
         <Icon className="w-12 h-12 mb-3 text-hairline" />
       ) : (

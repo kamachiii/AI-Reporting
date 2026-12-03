@@ -151,7 +151,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-hairline bg-white">
+      <div className="rounded-xl border border-hairline bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <p className="text-xs text-muted">
             {kotor
@@ -239,7 +239,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         panelClassName="max-w-lg"
       >
         {form && (
-          <div className="w-full rounded-lg bg-white p-4 shadow-lg">
+          <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
             <h3 id="judul-istilah-perusahaan" className="text-sm font-semibold text-ink">
               {form.mode === 'tambah' ? 'Tambah istilah perusahaan' : 'Ubah istilah perusahaan'}
             </h3>

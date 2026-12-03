@@ -56,7 +56,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, on
 
   return (
     <ModalFrame open={open} onClose={onClose} labelId="judul-detail-run" panelClassName="max-w-3xl">
-      <div className="relative mx-auto max-h-[90vh] max-w-3xl overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
+      <div className="relative mx-auto max-h-[90vh] max-w-3xl overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl">
         <button
           type="button" onClick={onClose} aria-label="Tutup rincian run" title="Tutup"
           className={`absolute right-2 top-2 rounded p-2.5 text-muted transition-colors hover:text-ink ${FOKUS}`}
@@ -121,7 +121,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, on
               {semuaKasus && (
                 <div className="relative max-h-80 overflow-auto rounded-md border border-hairline">
                   <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 border-b border-hairline bg-white text-xs text-muted">
+                    <thead className="sticky top-0 border-b border-hairline bg-surface text-xs text-muted">
                       <tr>
                         <th scope="col" className="px-3 py-2 font-medium">Hasil</th>
                         <th scope="col" className="px-3 py-2 font-medium">Pertanyaan</th>

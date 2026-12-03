@@ -1,5 +1,5 @@
 export const defaultTemplateSettings = () => ({ period:{ kind:'question' }, grain:'question', question_options:[] });
-export const templateControl = 'border border-hairline rounded-lg bg-white px-3 py-2.5 text-sm text-ink transition-colors hover:border-primary/30 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
+export const templateControl = 'border border-hairline rounded-lg bg-surface px-3 py-2.5 text-sm text-ink transition-colors hover:border-primary/30 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
 const searchText=value=>String(value ?? '').normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 

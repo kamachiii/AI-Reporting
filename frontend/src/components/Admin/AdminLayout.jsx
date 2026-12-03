@@ -246,7 +246,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   return (
     <div className="min-h-screen bg-canvas flex">
-      <aside className="w-64 bg-white border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
+      <aside className="w-64 bg-surface border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
         <div className="p-6 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
           <p className="text-xs text-muted">{`Panel ${labelTingkat(user)}`}</p>
@@ -275,7 +275,7 @@ export default function AdminLayout({ user, onLogout }) {
                     >
                       <Icon size={18} aria-hidden="true" />
                       <span className="min-w-0 flex-1">{tab.label}</span>
-                      {tab.id === 'errors' && openIncidentCount > 0 && <span aria-label={`${openIncidentCount} insiden belum ditangani`} className="rounded-md bg-white px-2 py-0.5 text-xs tabular-nums text-error">{openIncidentCount > 99 ? '99+' : openIncidentCount}</span>}
+                      {tab.id === 'errors' && openIncidentCount > 0 && <span aria-label={`${openIncidentCount} insiden belum ditangani`} className="rounded-md bg-surface px-2 py-0.5 text-xs tabular-nums text-error">{openIncidentCount > 99 ? '99+' : openIncidentCount}</span>}
                     </button>
                   );
                 })}
@@ -310,7 +310,7 @@ export default function AdminLayout({ user, onLogout }) {
 
       <main className="ml-0 md:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
         {/* Navigasi mobile: sidebar disembunyikan di layar kecil */}
-        <label className="mb-4 flex items-center gap-3 text-xs text-muted md:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-white px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => { const items = group.items.filter(id => tabsTersedia.some(t => t.id === id)); if (!items.length) return null; return <optgroup key={group.label} label={group.label}>{items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>; })}</select></label>
+        <label className="mb-4 flex items-center gap-3 text-xs text-muted md:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-surface px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => { const items = group.items.filter(id => tabsTersedia.some(t => t.id === id)); if (!items.length) return null; return <optgroup key={group.label} label={group.label}>{items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>; })}</select></label>
         <div className="max-w-6xl mx-auto space-y-6">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -344,7 +344,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-white rounded-xl border border-hairline shadow-sm p-6'}>
+          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-surface rounded-xl border border-hairline shadow-sm p-6'}>
             <Suspense fallback={<SkeletonTable rows={6} columns={4} />}>{renderTabContent()}</Suspense>
           </div>
         </div>

@@ -331,7 +331,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
       <div aria-live="polite">
         {berjalan && (
-          <p role="status" className="flex items-center gap-3 rounded-lg border border-hairline bg-white px-4 py-3 text-sm text-body">
+          <p role="status" className="flex items-center gap-3 rounded-lg border border-hairline bg-surface px-4 py-3 text-sm text-body">
             <Loader2 size={16} className="animate-spin text-primary" aria-hidden="true" />
             <span>
               {dipantau ? (

@@ -51,7 +51,7 @@ export default function CompaniesTable({
           description='Klik "Tambah Perusahaan" di kanan atas untuk mendaftarkan perusahaan pertama.'
         />
       ) : (
-        <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
+        <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div className="relative overflow-x-auto">
             <table className="w-full min-w-[680px] text-left">
               <thead className="bg-surface-soft text-sm text-muted">
@@ -121,7 +121,7 @@ export default function CompaniesTable({
                               <>
                                 {/* penutup klik-luar */}
                                 <div className="fixed inset-0 z-[9998]" onMouseDown={closeMenu} />
-                                <div className="fixed z-[9999] w-44 bg-white rounded-md shadow-lg border border-hairline py-1"
+                                <div className="fixed z-[9999] w-44 bg-surface rounded-md shadow-lg border border-hairline py-1"
                                   style={{ top: menuPos.top, left: menuPos.left }}>
                                   <button
                                     onClick={() => { closeMenu(); onToggleRequest(c); }}

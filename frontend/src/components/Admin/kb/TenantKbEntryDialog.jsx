@@ -20,7 +20,7 @@ function Field({label,name,values,setValues,area=false,help,required=false,mono=
   return <label className="block min-w-0 space-y-1.5">
     <span className="text-sm font-medium text-ink">{label}{required && <span className="text-primary" aria-hidden="true"> *</span>}</span>
     <Control value={values[name] ?? ''} onChange={e=>setValues(v=>({...v,[name]:e.target.value}))} required={required}
-      rows={area ? rows : undefined} spellCheck={!mono} className={`w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm text-ink placeholder:text-muted-soft ${mono ? 'font-mono' : ''}`} />
+      rows={area ? rows : undefined} spellCheck={!mono} className={`w-full rounded-lg border border-hairline bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-muted-soft ${mono ? 'font-mono' : ''}`} />
     {help && <span className="block text-xs leading-relaxed text-muted">{help}</span>}
   </label>;
 }
@@ -75,9 +75,9 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
         <fieldset className="space-y-3"><legend className="mb-2 text-sm font-medium">Kode dan maknanya</legend>
           {(values.values || []).map((pair,i)=><div key={i} className="flex items-start gap-2">
             <label className="w-24 shrink-0"><span className="sr-only">Kode {i+1}</span><input required value={pair.code} placeholder="Kode"
-              onChange={e=>setValues(v=>({...v,values:v.values.map((p,j)=>j===i ? {...p,code:e.target.value} : p)}))} className="w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm font-mono" /></label>
+              onChange={e=>setValues(v=>({...v,values:v.values.map((p,j)=>j===i ? {...p,code:e.target.value} : p)}))} className="w-full rounded-lg border border-hairline bg-surface px-3 py-2.5 text-sm font-mono" /></label>
             <label className="min-w-0 flex-1"><span className="sr-only">Makna {i+1}</span><input required value={pair.meaning} placeholder="Makna yang dikonfirmasi"
-              onChange={e=>setValues(v=>({...v,values:v.values.map((p,j)=>j===i ? {...p,meaning:e.target.value} : p)}))} className="w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm" /></label>
+              onChange={e=>setValues(v=>({...v,values:v.values.map((p,j)=>j===i ? {...p,meaning:e.target.value} : p)}))} className="w-full rounded-lg border border-hairline bg-surface px-3 py-2.5 text-sm" /></label>
             <button type="button" title={`Hapus kode ${i+1}`} aria-label={`Hapus kode ${i+1}`} onClick={()=>setValues(v=>({...v,values:v.values.filter((_,j)=>j!==i)}))} className="rounded-lg p-2.5 text-muted hover:text-error"><Trash2 size={17} aria-hidden="true" /></button>
           </div>)}
           <button type="button" onClick={()=>setValues(v=>({...v,values:[...v.values,{code:'',meaning:''}]}))} className="inline-flex items-center gap-2 rounded-lg border border-hairline px-3 py-2 text-sm"><Plus size={15} aria-hidden="true" />Tambah kode</button>
@@ -96,7 +96,7 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
         {field({label:'Cakupan waktu',name:'time_range',help:'Opsional. Tidak perlu memaksa semua contoh memakai tahun tertentu.'})}
       </>}
       {section.key==='knowledge_items' && <>
-        <fieldset><legend className="mb-2 text-sm font-medium">Jenis pengetahuan</legend><div className="grid grid-cols-2 gap-2">{[['text','Dokumen / aturan'],['example','Contoh SQL']].map(([kind,label])=><label key={kind} className={`flex items-center gap-2 rounded-lg border p-3 text-sm ${values.kind===kind ? 'border-primary bg-primary/5' : 'border-hairline bg-white'}`}><input type="radio" name="kind" value={kind} checked={values.kind===kind} onChange={()=>setValues(v=>({...v,kind}))} />{label}</label>)}</div></fieldset>
+        <fieldset><legend className="mb-2 text-sm font-medium">Jenis pengetahuan</legend><div className="grid grid-cols-2 gap-2">{[['text','Dokumen / aturan'],['example','Contoh SQL']].map(([kind,label])=><label key={kind} className={`flex items-center gap-2 rounded-lg border p-3 text-sm ${values.kind===kind ? 'border-primary bg-primary/5' : 'border-hairline bg-surface'}`}><input type="radio" name="kind" value={kind} checked={values.kind===kind} onChange={()=>setValues(v=>({...v,kind}))} />{label}</label>)}</div></fieldset>
         {values.kind==='example' && field({label:'Pertanyaan contoh',name:'question',required:true,area:true,rows:2})}
         {field({label:'Isi dokumen / penjelasan',name:'content',required:true,area:true,rows:6,help:'Hanya masukkan aturan yang dapat dipertanggungjawabkan. Simpan draft bisnis yang belum disahkan di luar KB aktif.'})}
         {values.kind==='example' && <>

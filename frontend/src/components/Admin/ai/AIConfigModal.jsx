@@ -141,7 +141,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       labelId="ai-config-judul"
       panelClassName="max-w-lg"
     >
-      <div className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl">
+      <div className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl">
         <button type="button" onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
           <X size={20} />
         </button>
@@ -166,7 +166,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
                 <button key={s} type="button"
                   onClick={() => { setTargetOptions([]); setForm({ ...form, scope: s, target_id: '' }); }}
                   className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
-                    form.scope === s ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
+                    form.scope === s ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink'
                   }`}>
                   {s === 'global' ? 'Global' : s === 'tenant' ? 'Tenant' : 'User'}
                 </button>
@@ -209,13 +209,13 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
               <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
                 <button type="button" onClick={() => setForm({ ...form, api_type: 'openai', model: '' })}
                   className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1 ${
-                    form.api_type === 'openai' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'
+                    form.api_type === 'openai' ? 'bg-primary text-on-primary shadow-sm' : 'text-muted hover:text-ink'
                   }`}>
                   <Zap size={14} /> OpenAI
                 </button>
                 <button type="button" onClick={() => setForm({ ...form, api_type: 'anthropic', model: '' })}
                   className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1 ${
-                    form.api_type === 'anthropic' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-ink'
+                    form.api_type === 'anthropic' ? 'bg-primary text-on-primary shadow-sm' : 'text-muted hover:text-ink'
                   }`}>
                   <Cpu size={14} /> Anthropic
                 </button>
@@ -298,7 +298,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
 
           <div className="flex justify-end gap-2 pt-3 border-t border-hairline mt-4">
             <button type="button" onClick={onClose} className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft">Batal</button>
-            <button type="submit" className="px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active">
+            <button type="submit" className="px-4 py-2 bg-primary text-on-primary rounded-md text-sm hover:bg-primary-active">
               {isEdit ? 'Update Config AI' : 'Simpan Config AI'}
             </button>
           </div>

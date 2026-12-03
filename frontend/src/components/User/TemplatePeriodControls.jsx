@@ -27,7 +27,7 @@ export default function TemplatePeriodControls({ label, period, grain, onPeriod,
       <legend className="mb-2.5 text-xs font-medium text-body">Periode</legend>
       <div className="flex flex-wrap gap-2">{choices.map(([value,text]) => <label key={value} className="relative cursor-pointer">
         <input type="radio" name={`${id}-period`} aria-label={`Periode ${label}: ${text}`} className="peer sr-only" value={value} checked={kind===value} disabled={disabled} onChange={() => onPeriod(value==='inherit' ? null : value==='relative' ? {kind:value,amount:2,unit:'month',complete:false} : {kind:value})} />
-        <span className="block rounded-lg border border-hairline bg-white px-3 py-2 text-xs text-muted transition-colors hover:border-primary/40 peer-checked:border-primary/50 peer-checked:bg-primary/8 peer-checked:text-primary-active peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40 peer-disabled:cursor-not-allowed">{text}</span>
+        <span className="block rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-muted transition-colors hover:border-primary/40 peer-checked:border-primary/50 peer-checked:bg-primary/8 peer-checked:text-primary-active peer-checked:font-medium peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40 peer-disabled:cursor-not-allowed">{text}</span>
       </label>)}</div>
       <p className="mt-2.5 text-[11px] text-muted leading-relaxed" aria-live="polite">{periodHelp[kind]}</p>
     </fieldset>
@@ -41,7 +41,7 @@ export default function TemplatePeriodControls({ label, period, grain, onPeriod,
       <legend className="text-xs font-medium text-body">Pengelompokan hasil</legend>
       <div className="mt-2 flex flex-wrap gap-1 rounded-lg bg-surface-soft p-1 w-fit">{grainChoices.map(([value,text]) => <label key={value} className="relative cursor-pointer">
         <input type="radio" name={`${id}-grain`} aria-label={`Rincian ${label}: ${text}`} className="peer sr-only" value={value} checked={grainValue===value} disabled={disabled} onChange={() => onGrain(value==='inherit' ? null : value)} />
-        <span className="block rounded-md px-3 py-2 text-[11px] text-muted transition-colors hover:text-ink peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-kartu peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40">{text}</span>
+        <span className="block rounded-md px-3 py-2 text-[11px] text-muted transition-colors hover:text-ink peer-checked:bg-surface peer-checked:text-ink peer-checked:shadow-kartu peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-disabled:opacity-40">{text}</span>
       </label>)}</div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted">Harian mengelompokkan berdasarkan tanggal, bulanan berdasarkan bulan, tahunan berdasarkan tahun. Rentang data, metrik, dan dimensi lain seperti model tetap dipertahankan.</p>
     </fieldset>
@@ -52,7 +52,7 @@ export default function TemplatePeriodControls({ label, period, grain, onPeriod,
       <ChevronDown size={14} className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
     </summary><div className="pt-4">{options}</div>
   </details>;
-  return <section aria-label="Periode dan rincian bersama" className="rounded-xl border border-hairline bg-white p-5">
+  return <section aria-label="Periode dan rincian bersama" className="rounded-xl border border-hairline bg-surface p-5">
     <div className="mb-4 flex items-start gap-3"><CalendarDays size={18} className="mt-0.5 text-primary shrink-0" aria-hidden="true" /><div><h4 className="text-sm font-medium">Cakupan laporan</h4><p className="mt-1 text-xs text-muted">Berlaku untuk semua pertanyaan. Setiap pertanyaan bisa memiliki pengecualian.</p></div></div>{options}
   </section>;
 }

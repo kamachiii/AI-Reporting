@@ -64,7 +64,7 @@ export default function PemilihData({
         title={title}
         aria-haspopup="dialog"
         aria-label={label ? `${label}: ${terpilih}` : undefined}
-        className={`inline-flex min-w-0 items-center gap-2 rounded-md border border-hairline bg-white px-2.5 py-2 text-left text-sm text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-60 ${kelasTombol}`}
+        className={`inline-flex min-w-0 items-center gap-2 rounded-md border border-hairline bg-surface px-2.5 py-2 text-left text-sm text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-60 ${kelasTombol}`}
       >
         {Ikon && <Ikon size={14} className="shrink-0 text-muted" aria-hidden="true" />}
         <span className="min-w-0 flex-1 truncate">{terpilih}</span>
@@ -80,7 +80,7 @@ export default function PemilihData({
         {/* Lebar panel dipasang di kartu dalam, bukan lewat panelClassName:
             ModalFrame membawa `max-w-full` bawaan yang menang atas `max-w-*`
             dari pemanggil, sehingga batas lebar di sana tidak pernah berlaku. */}
-        <div className={`mx-auto flex max-h-[70vh] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl ${lebarDaftar}`}>
+        <div className={`mx-auto flex max-h-[70vh] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl ${lebarDaftar}`}>
           <header className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
             <h2 id="pemilih-data-judul" className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
               {judul || label || 'Pilih'}
@@ -115,10 +115,10 @@ export default function PemilihData({
                       role="option"
                       aria-selected={aktif}
                       onClick={() => pilih(item)}
-                      className={`relative flex h-[128px] w-full min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all hover:border-primary hover:shadow-md ${aktif ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-hairline bg-white'}`}
+                      className={`relative flex h-[128px] w-full min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all hover:border-primary hover:shadow-md ${aktif ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-hairline bg-surface'}`}
                     >
                       {aktif && (
-                        <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-white">
+                        <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary">
                           <Check size={12} aria-hidden="true" />
                         </span>
                       )}

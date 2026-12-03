@@ -486,7 +486,7 @@ export default function KategoriTab() {
             <p className="text-xs text-muted">Pohon kategori sedalam apa pun. Hanya admin sistem yang boleh menambah/mengubah/menghapus.</p>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={bukaTambah} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90">
+            <button type="button" onClick={bukaTambah} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90">
               <Plus size={13} aria-hidden="true" /> Tambah kategori
             </button>
             <button type="button" onClick={segarkan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
@@ -500,7 +500,7 @@ export default function KategoriTab() {
             <input value={cariPohon} onChange={(e) => setCariPohon(e.target.value)} placeholder="Cari nama atau kode kategori" aria-label="Cari kategori" className="w-full bg-transparent text-sm outline-none" />
             {cariPohon && <button type="button" onClick={() => setCariPohon('')} aria-label="Bersihkan pencarian" className="text-muted hover:text-ink"><X size={14} /></button>}
           </label>
-          <div className="max-h-[min(52vh,560px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-white p-1">
+          <div className="max-h-[min(52vh,560px)] overflow-auto overscroll-contain rounded-md border border-hairline bg-surface p-1">
             <ul className="w-max min-w-full space-y-0.5">
               {pohonTampil.length === 0 && <li className="whitespace-nowrap px-2 py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}
               {pohonTampil.map((node) => (
@@ -559,7 +559,7 @@ export default function KategoriTab() {
                       disabled={sibuk || !bisaAktivasi}
                       title={!adaKatalog ? 'Katalog skema belum tersedia. Panen skema dulu' : belum ? 'Lengkapi pemetaan dulu' : 'Aktifkan mode kategori'}
                       onClick={() => mintaAktivasi(item)}
-                      className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${sibuk || !bisaAktivasi ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-white hover:bg-primary/90'}`}
+                      className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${sibuk || !bisaAktivasi ? 'cursor-not-allowed border-hairline bg-surface-soft text-muted' : 'border-primary bg-primary text-on-primary hover:bg-primary/90'}`}
                     >
                       Aktifkan kategori
                     </button>
@@ -599,7 +599,7 @@ export default function KategoriTab() {
                 )}
               </div>
             </div>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded p-1 text-muted hover:bg-white" aria-label="Tutup pratinjau"><X size={15} /></button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded p-1 text-muted hover:bg-surface" aria-label="Tutup pratinjau"><X size={15} /></button>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -609,7 +609,7 @@ export default function KategoriTab() {
               ['ditutup', pratinjau.ringkas?.ditutup, 'objek ditutup'],
               ['grant', (pratinjau.items || []).filter((i) => i.kategori_jumlah === 0).length, 'role tanpa grant'],
             ].map(([kunci, nilai, label]) => (
-              <div key={kunci} className="rounded-md border border-hairline bg-white px-3 py-2">
+              <div key={kunci} className="rounded-md border border-hairline bg-surface px-3 py-2">
                 <p className="text-sm font-semibold text-ink tabular-nums">{formatAngka(nilai ?? 0)}</p>
                 <p className="text-[11px] text-muted">{label}</p>
               </div>
@@ -622,7 +622,7 @@ export default function KategoriTab() {
             </p>
           )}
 
-          <div className="mt-3 max-h-64 overflow-auto rounded-md border border-hairline bg-white">
+          <div className="mt-3 max-h-64 overflow-auto rounded-md border border-hairline bg-surface">
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-surface-soft text-left text-muted">
                 <tr><th className="px-3 py-2">Role</th><th className="px-3 py-2 text-right">Pengguna</th><th className="px-3 py-2 text-right">Izin lama</th><th className="px-3 py-2 text-right">Izin kategori</th><th className="px-3 py-2 text-right">Ditutup</th></tr>
@@ -642,7 +642,7 @@ export default function KategoriTab() {
           </div>
 
           {!cabangPratinjau && (pratinjau.items || []).some((i) => (i.per_cabang || []).length > 0) && (
-            <div className="mt-3 overflow-x-auto rounded-md border border-hairline bg-white">
+            <div className="mt-3 overflow-x-auto rounded-md border border-hairline bg-surface">
               <p className="border-b border-hairline px-3 py-2 text-xs font-semibold text-ink">
                 Cabang yang mencabut kategori (deny menang atas hak perusahaan)
               </p>
@@ -668,16 +668,16 @@ export default function KategoriTab() {
           )}
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onClick={() => setBukaSemuaPratinjau((v) => !v)} className="rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-white">
+            <button type="button" onClick={() => setBukaSemuaPratinjau((v) => !v)} className="rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-surface">
               {bukaSemuaPratinjau ? 'Sembunyikan' : 'Lihat'} daftar objek yang ditutup
             </button>
-            <button type="button" onClick={unduhPratinjau} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-white">
+            <button type="button" onClick={unduhPratinjau} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-surface">
               <Download size={13} /> Unduh CSV
             </button>
           </div>
 
           {bukaSemuaPratinjau && (
-            <div className="mt-2 max-h-56 space-y-2 overflow-y-auto rounded-md border border-hairline bg-white p-3 text-xs">
+            <div className="mt-2 max-h-56 space-y-2 overflow-y-auto rounded-md border border-hairline bg-surface p-3 text-xs">
               {(pratinjau.items || []).map((row) => (
                 <details key={`rinci-${row.role}`}>
                   <summary className="cursor-pointer font-medium">{row.role} · {formatAngka(row.ditutup_total)} objek ditutup</summary>
@@ -690,7 +690,7 @@ export default function KategoriTab() {
             </div>
           )}
 
-          <label className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-white px-3 py-2 text-xs text-ink">
+          <label className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-surface px-3 py-2 text-xs text-ink">
             <input
               type="checkbox"
               checked={setujuAktivasi}
@@ -707,8 +707,8 @@ export default function KategoriTab() {
             <span className="mr-auto text-[11px] text-muted">
               {setujuAktivasi ? 'Langkah 2 dari 2 siap.' : 'Langkah 1 dari 2: baca pratinjau, lalu centang pernyataan.'}
             </span>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-white">Batal</button>
-            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-soft disabled:text-muted">Aktifkan sekarang</button>
+            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface">Batal</button>
+            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-soft disabled:text-muted">Aktifkan sekarang</button>
           </div>
         </section>
       )}
@@ -731,7 +731,7 @@ export default function KategoriTab() {
             <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-primary/5 px-4 py-2 text-xs text-primary">
               <Filter size={13} />
               <span>Objek di kategori <span className="font-medium">{kategoriFilter.nama}</span> (termasuk sub-kategori)</span>
-              <button type="button" onClick={() => setKategoriFilter(null)} className="ml-auto inline-flex items-center gap-1 rounded border border-primary/30 px-2 py-0.5 hover:bg-white">Hapus filter <X size={12} /></button>
+              <button type="button" onClick={() => setKategoriFilter(null)} className="ml-auto inline-flex items-center gap-1 rounded border border-primary/30 px-2 py-0.5 hover:bg-surface">Hapus filter <X size={12} /></button>
             </div>
           )}
 
@@ -760,7 +760,7 @@ export default function KategoriTab() {
           {galatPanel && (
             <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
               <span>{galatPanel}</span>
-              <button type="button" onClick={() => setVersi((v) => v + 1)} className="rounded border border-error/30 px-2 py-1 hover:bg-white">Coba lagi</button>
+              <button type="button" onClick={() => setVersi((v) => v + 1)} className="rounded border border-error/30 px-2 py-1 hover:bg-surface">Coba lagi</button>
             </div>
           )}
 
@@ -832,21 +832,21 @@ export default function KategoriTab() {
           {undoLepas?.length > 0 && (
             <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning">
               <span>{formatAngka(undoLepas.length)} pemetaan baru saja dilepas.</span>
-              <button type="button" onClick={urungkanLepas} disabled={sibuk} className="ml-auto inline-flex items-center gap-1 rounded border border-warning/40 bg-white px-2 py-1 hover:bg-warning/10 disabled:opacity-50">
+              <button type="button" onClick={urungkanLepas} disabled={sibuk} className="ml-auto inline-flex items-center gap-1 rounded border border-warning/40 bg-surface px-2 py-1 hover:bg-warning/10 disabled:opacity-50">
                 <Undo2 size={12} /> Urungkan
               </button>
-              <button type="button" onClick={() => setUndoLepas(null)} className="rounded border border-warning/40 px-2 py-1 hover:bg-white">Tutup</button>
+              <button type="button" onClick={() => setUndoLepas(null)} className="rounded border border-warning/40 px-2 py-1 hover:bg-surface">Tutup</button>
             </div>
           )}
 
           {subTab === 'katalog' && dipilih.size > 0 && (
-            <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-hairline bg-white/95 px-4 py-3 backdrop-blur">
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-hairline bg-surface/95 px-4 py-3 backdrop-blur">
               <span className="text-xs font-medium text-ink">{formatAngka(dipilih.size)} objek dipilih</span>
               <select value={tujuan} onChange={(e) => setTujuan(e.target.value)} aria-label="Kategori tujuan" className="max-w-65 rounded-md border border-hairline px-2.5 py-2 text-xs">
                 <option value="">Kategori tujuan…</option>
                 {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
               </select>
-              <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50">Petakan terpilih</button>
+              <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50">Petakan terpilih</button>
               <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
                 {memilihSemua ? <Loader2 size={13} className="animate-spin" /> : null} Pilih semua {formatAngka(katalog?.total ?? 0)} hasil filter
               </button>
@@ -878,7 +878,7 @@ export default function KategoriTab() {
         panelClassName="max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto"
       >
         {tambahTerbuka && (
-          <form onSubmit={tambahKategori} className="w-full space-y-3 rounded-lg bg-white p-5 shadow-lg">
+          <form onSubmit={tambahKategori} className="w-full space-y-3 rounded-lg bg-surface p-5 shadow-lg">
             <div>
               <h3 id="judul-tambah-kategori" className="text-sm font-semibold text-ink">Tambah kategori</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -929,7 +929,7 @@ export default function KategoriTab() {
               <button
                 type="submit"
                 disabled={sibuk || !baru.nama.trim()}
-                className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !baru.nama.trim() ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-white hover:bg-primary/90'}`}
+                className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !baru.nama.trim() ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-on-primary hover:bg-primary/90'}`}
               >
                 <Plus size={13} aria-hidden="true" /> Tambah
               </button>
@@ -944,7 +944,7 @@ export default function KategoriTab() {
         labelId="judul-ubah-kategori"
         panelClassName="max-w-sm"
       >
-        <div className="w-full rounded-lg bg-white p-4 shadow-lg">
+        <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
           <h3 id="judul-ubah-kategori" className="text-sm font-semibold text-ink">Ubah nama kategori</h3>
           <label className="mt-3 block text-[11px] text-muted">Nama tampilan
             <input autoFocus value={ubah?.nama || ''} onChange={(e) => setUbah({ ...ubah, nama: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') simpanUbah(); }} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm" />
@@ -952,7 +952,7 @@ export default function KategoriTab() {
           <p className="mt-1 text-[11px] text-muted">Kode jalur tidak berubah agar izin yang sudah ada tetap valid.</p>
           <div className="mt-3 flex justify-end gap-2">
             <button type="button" onClick={() => setUbah(null)} className="rounded-md border border-hairline px-3 py-2 text-xs">Batal</button>
-            <button type="button" onClick={simpanUbah} disabled={sibuk || !ubah?.nama.trim()} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Simpan</button>
+            <button type="button" onClick={simpanUbah} disabled={sibuk || !ubah?.nama.trim()} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">Simpan</button>
           </div>
         </div>
       </ModalFrame>

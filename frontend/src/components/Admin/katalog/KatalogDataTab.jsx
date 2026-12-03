@@ -45,7 +45,7 @@ export default function KatalogDataTab() {
 
   return (
     <div className="space-y-4">
-      <section className="flex flex-wrap items-end gap-4 rounded-lg border border-hairline bg-white px-4 py-3">
+      <section className="flex flex-wrap items-end gap-4 rounded-lg border border-hairline bg-surface px-4 py-3">
         <div className="text-[11px] font-medium text-muted">
           <span className="mb-1 block">Sumber data</span>
           <PemilihData
@@ -68,7 +68,7 @@ export default function KatalogDataTab() {
             {BAGIAN.map((b) => (
               <button key={b.id} type="button" role="tab" aria-selected={bagian === b.id}
                 onClick={() => ganti('bagian', b.id === 'dataset' ? '' : b.id)}
-                className={`rounded px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${bagian === b.id ? 'bg-primary text-white' : 'text-muted hover:text-ink'}`}>
+                className={`rounded px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${bagian === b.id ? 'bg-primary text-on-primary' : 'text-muted hover:text-ink'}`}>
                 {b.label}
               </button>
             ))}

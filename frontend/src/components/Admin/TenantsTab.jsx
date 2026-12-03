@@ -297,7 +297,7 @@ export default function TenantsTab() {
               placeholder={activeTab === 'database' ? 'Nama, host, database, atau engine' : 'Kode cabang, database, atau host'}
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setDbPage(1); setConnPage(1); }}
-              className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
             />
             {searchTerm && (
               <button type="button" onClick={() => { setSearchTerm(''); setDbPage(1); setConnPage(1); }} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
@@ -313,11 +313,11 @@ export default function TenantsTab() {
             <span>{statusLoading ? 'Memeriksa…' : 'Perbarui status'}</span>
           </button>
           {activeTab === 'database' ? (
-            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
               <Plus size={16} aria-hidden="true" /> Daftarkan Database
             </button>
           ) : (
-            <button onClick={openConnectModal} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+            <button onClick={openConnectModal} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
               <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
             </button>
           )}

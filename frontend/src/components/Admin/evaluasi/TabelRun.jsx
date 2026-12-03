@@ -17,7 +17,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Saring riwayat run" className="inline-flex rounded-md border border-hairline bg-white p-0.5">
+        <div role="group" aria-label="Saring riwayat run" className="inline-flex rounded-md border border-hairline bg-surface p-0.5">
           {FILTER.map((f) => (
             <button
               key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
@@ -32,7 +32,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
       </div>
 
       {tampil.length === 0 ? (
-        <p className="rounded-lg border border-hairline bg-white px-4 py-8 text-center text-sm text-muted">
+        <p className="rounded-lg border border-hairline bg-surface px-4 py-8 text-center text-sm text-muted">
           Tidak ada run yang cocok dengan saringan ini.
         </p>
       ) : (
@@ -45,7 +45,7 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
               <li key={run.id}>
                 <button
                   type="button" onClick={() => onBuka(run.id)} aria-label={`Buka rincian run ${run.id}`}
-                  className={`block w-full rounded-lg border border-hairline bg-white p-4 text-left transition-colors hover:bg-canvas/70 ${FOKUS}`}
+                  className={`block w-full rounded-lg border border-hairline bg-surface p-4 text-left transition-colors hover:bg-canvas/70 ${FOKUS}`}
                 >
                   <span className="flex items-center justify-between gap-3">
                     <span className="font-mono text-sm tabular-nums text-primary">#{run.id}</span>
@@ -63,9 +63,9 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
             );
           })}
         </ul>
-        <div className="relative hidden max-h-[32rem] overflow-auto rounded-lg border border-hairline bg-white md:block">
+        <div className="relative hidden max-h-[32rem] overflow-auto rounded-lg border border-hairline bg-surface md:block">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 z-10 border-b border-hairline bg-white text-xs text-muted">
+            <thead className="sticky top-0 z-10 border-b border-hairline bg-surface text-xs text-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">Run</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Waktu</th>

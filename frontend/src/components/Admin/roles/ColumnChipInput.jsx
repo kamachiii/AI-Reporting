@@ -147,13 +147,13 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none ${
                   active
                     ? 'bg-primary/10 border-primary/30 text-primary shadow-kartu'
-                    : 'bg-white border-hairline text-body hover:border-hairline-soft hover:bg-surface-soft'
+                    : 'bg-surface border-hairline text-body hover:border-hairline-soft hover:bg-surface-soft'
                 }`}
               >
                 <div
                   className={`w-3.5 h-3.5 rounded flex items-center justify-center border transition-colors shrink-0 ${
                     active
-                      ? 'bg-primary border-primary text-white'
+                      ? 'bg-primary border-primary text-on-primary'
                       : 'border-hairline bg-canvas'
                   }`}
                   aria-hidden="true"
@@ -215,7 +215,7 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
           <button
             type="button"
             onClick={() => addColumns(inputValue)}
-            className="px-2.5 py-1 rounded-md bg-primary text-white text-xs font-medium hover:bg-primary-active transition-colors flex items-center gap-1 cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
+            className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-xs font-medium hover:bg-primary-active transition-colors flex items-center gap-1 cursor-pointer focus-visible:ring-1 focus-visible:ring-primary/40 focus:outline-none"
           >
             <Plus size={12} aria-hidden="true" />
             <span>Tambah</span>

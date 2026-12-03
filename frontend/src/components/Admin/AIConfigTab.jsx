@@ -210,7 +210,7 @@ export default function AIConfigTab() {
               placeholder="Nama provider atau model"
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
-              className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
             />
             {searchTerm && (
               <button type="button" onClick={() => { setSearchTerm(''); setPage(1); }} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
@@ -220,7 +220,7 @@ export default function AIConfigTab() {
           </span>
         </label>
 
-        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 sm:self-auto">
+        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 sm:self-auto">
           <Plus size={16} aria-hidden="true" /> Tambah konfigurasi
         </button>
       </div>
@@ -236,7 +236,7 @@ export default function AIConfigTab() {
           }
         />
       ) : (
-        <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
+        <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div className="relative overflow-x-auto">
             <table className="w-full min-w-190 text-left">
               <thead className="bg-surface-soft text-sm text-muted">

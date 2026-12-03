@@ -7,7 +7,7 @@ import {
   susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
 
-const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
+const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
 
 function TabelPratinjau({ hasil }) {
   if (!hasil.baris.length) {
@@ -130,7 +130,7 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
     <form
       aria-label={modeUbah ? 'Ubah pertanyaan uji' : 'Tambah pertanyaan uji'}
       onSubmit={(e) => { e.preventDefault(); simpan(); }}
-      className={tanpaBingkai ? 'space-y-5' : 'max-w-3xl space-y-5 rounded-lg border border-hairline bg-white p-4'}
+      className={tanpaBingkai ? 'space-y-5' : 'max-w-3xl space-y-5 rounded-lg border border-hairline bg-surface p-4'}
     >
       {modeUbah && !tanpaBingkai && <p className="text-sm font-medium text-ink">Ubah kasus #{kasus.id}</p>}
       <fieldset className="space-y-2" disabled={sibuk}>
@@ -215,7 +215,7 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button" onClick={jalankanPratinjau} disabled={sibuk || memuatPratinjau || !sqlBersih}
-              className="inline-flex min-h-9 items-center gap-2 rounded-md border border-hairline bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-2 rounded-md border border-hairline bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {memuatPratinjau && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               Pratinjau hasil
@@ -271,14 +271,14 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
       <div className="flex items-center gap-3">
         <button
           type="submit" disabled={sibuk || !periksa.bisa}
-          className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {menyimpan && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
           {modeUbah ? 'Simpan perubahan' : 'Simpan kasus'}
         </button>
         <button
           type="button" onClick={onBatal} disabled={menyimpan}
-          className="inline-flex min-h-10 items-center rounded-md border border-hairline bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+          className="inline-flex min-h-10 items-center rounded-md border border-hairline bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
         >
           Batal
         </button>

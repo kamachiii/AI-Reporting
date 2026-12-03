@@ -235,7 +235,7 @@ export default function UsersTab() {
       {loading && !data ? (
         <SkeletonTable rows={4} columns={5} />
       ) : !data ? null : (
-        <section className="overflow-hidden rounded-xl border border-hairline bg-white">
+        <section className="overflow-hidden rounded-xl border border-hairline bg-surface">
           <div className="flex flex-col gap-3 border-b border-hairline px-4 py-3 lg:flex-row lg:items-center">
             <label className="relative block min-w-0 lg:max-w-xs lg:flex-1">
               <span className="sr-only">Cari pengguna</span>
@@ -278,7 +278,7 @@ export default function UsersTab() {
                     }`}
                   >
                     {item.label}
-                    <span className={`rounded px-1 tabular-nums text-[11px] ${aktif ? 'bg-white text-primary' : 'bg-surface-soft text-muted'}`}>
+                    <span className={`rounded px-1 tabular-nums text-[11px] ${aktif ? 'bg-surface text-primary' : 'bg-surface-soft text-muted'}`}>
                       {jumlah[item.id]}
                     </span>
                   </button>
@@ -289,7 +289,7 @@ export default function UsersTab() {
             <button
               type="button"
               onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-              className="inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-primary px-3.5 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:ml-auto"
+              className="inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-primary px-3.5 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:ml-auto"
             >
               <Plus size={14} aria-hidden="true" /> Tambah pengguna
             </button>

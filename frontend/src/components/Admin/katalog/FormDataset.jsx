@@ -62,7 +62,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
   };
 
   return (
-    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
       <div>
         <h3 id="judul-form-dataset" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah dataset · ${awal.kode}` : 'Dataset baru'}

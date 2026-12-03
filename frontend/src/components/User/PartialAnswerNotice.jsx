@@ -10,7 +10,7 @@ export default function PartialAnswerNotice({ notice, onContinue }) {
       )}
       {onContinue && (
         <button type="button" onClick={onContinue}
-          className="mt-1 rounded-md border border-amber-300 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-white">
+          className="mt-1 rounded-md border border-amber-300 bg-surface/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-surface">
           Lanjutkan pemeriksaan
         </button>
       )}

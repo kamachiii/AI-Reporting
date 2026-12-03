@@ -251,7 +251,7 @@ export default function DelegasiTab({ user }) {
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-white">
+        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-surface">
           <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
               <ShieldCheck size={16} aria-hidden="true" />
@@ -271,7 +271,7 @@ export default function DelegasiTab({ user }) {
                 onClick={() => setPlatformTerbuka(true)}
                 disabled={!kandidatPlatform.length}
                 title={kandidatPlatform.length ? 'Angkat admin sistem' : 'Semua akun aktif sudah menjadi admin'}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
               >
                 <ShieldPlus size={13} aria-hidden="true" /> Angkat admin sistem
               </button>
@@ -305,7 +305,7 @@ export default function DelegasiTab({ user }) {
           )}
         </section>
 
-        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-white">
+        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-surface">
           <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
               <Building2 size={16} aria-hidden="true" />
@@ -324,7 +324,7 @@ export default function DelegasiTab({ user }) {
               onClick={() => setCompanyTerbuka(true)}
               disabled={!kandidatPerusahaan.length}
               title={kandidatPerusahaan.length ? 'Angkat admin perusahaan' : 'Semua akun aktif sudah menjadi admin sistem'}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
             >
               <ShieldPlus size={13} aria-hidden="true" /> Angkat admin perusahaan
             </button>
@@ -375,7 +375,7 @@ export default function DelegasiTab({ user }) {
         panelClassName="max-w-md"
       >
         {platformTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
             <div>
               <h3 id="judul-angkat-platform" className="text-sm font-semibold text-ink">Angkat admin sistem</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -408,7 +408,7 @@ export default function DelegasiTab({ user }) {
                 Batal
               </button>
               <button type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <ShieldPlus size={13} />} Angkat admin
               </button>
             </div>
@@ -424,7 +424,7 @@ export default function DelegasiTab({ user }) {
         panelClassName="max-w-md"
       >
         {companyTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
             <div>
               <h3 id="judul-angkat-perusahaan" className="text-sm font-semibold text-ink">Angkat admin perusahaan</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -465,7 +465,7 @@ export default function DelegasiTab({ user }) {
                 Batal
               </button>
               <button type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <UserCog size={13} />} Angkat admin
               </button>
             </div>

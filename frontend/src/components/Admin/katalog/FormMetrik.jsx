@@ -33,7 +33,7 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
   };
 
   return (
-    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
       <div>
         <h3 id="judul-form-metrik" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah metrik · ${awal.kode}` : `Metrik baru · ${dataset.kode}`}

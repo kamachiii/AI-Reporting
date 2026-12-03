@@ -29,7 +29,7 @@ export default function ChatComposer({ branchCode, processing, loading, onSend }
     if (!input.trim() || processing || loading || !branchCode) return;
     const text=input.trim();setInput('');onSend(text);
   };
-  return <form ref={form} onSubmit={event=>{event.preventDefault();send();}} className="relative flex min-w-0 items-end bg-white border border-hairline rounded-xl shadow-kartu focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10 transition-colors p-1.5">
+  return <form ref={form} onSubmit={event=>{event.preventDefault();send();}} className="relative flex min-w-0 items-end bg-surface border border-hairline rounded-xl shadow-kartu focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10 transition-colors p-1.5">
     <textarea ref={textarea} id="chat-query" name="chat-query" rows={1} value={input} onChange={event=>setInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter' && !event.shiftKey){event.preventDefault();send();}}} disabled={processing || loading || !branchCode}
       placeholder={!branchCode?'Pilih cabang aktif terlebih dahulu…':loading?'Memuat riwayat…':processing?'Menganalisis pertanyaan…':'Ajukan pertanyaan…'}
       className="flex-1 min-w-0 w-full min-h-10 max-h-32 sm:max-h-40 pl-2 sm:pl-3 pr-2 py-2 bg-transparent text-base sm:text-sm text-ink placeholder:text-muted-soft focus:outline-none disabled:opacity-60 font-sans resize-none leading-relaxed" aria-label="Pertanyaan analitik" />

@@ -11,8 +11,8 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
 
-const KARTU = 'rounded-xl border border-hairline bg-white shadow-kartu';
-const KONTROL = 'rounded-lg border border-hairline bg-white px-3 py-2 text-sm shadow-kartu';
+const KARTU = 'rounded-xl border border-hairline bg-surface shadow-kartu';
+const KONTROL = 'rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-kartu';
 const KEPALA = 'whitespace-nowrap border-b border-hairline px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-wide text-muted';
 const SEL = 'border-b border-hairline-soft px-4 py-2.5 align-middle';
 // Array kosong bersama supaya useMemo di bawah tidak dihitung ulang tiap render.
@@ -160,7 +160,7 @@ export default function PenggunaWilayahTab({ user }) {
           type="button"
           onClick={() => { setDisunting(null); setModalBuka(true); }}
           disabled={Boolean(company) && wilayah !== null && wilayah.length === 0}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-on-primary hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <Plus size={14} aria-hidden="true" />
           Pengguna baru

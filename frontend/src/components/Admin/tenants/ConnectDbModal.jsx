@@ -97,7 +97,7 @@ function ConnectDbContent({
 
   return (
     <>
-      <div className="relative max-h-[85dvh] w-full overflow-y-auto rounded-xl border border-hairline bg-white p-4 shadow-xl sm:p-6">
+      <div className="relative max-h-[85dvh] w-full overflow-y-auto rounded-xl border border-hairline bg-surface p-4 shadow-xl sm:p-6">
           <button type="button" onClick={onClose} aria-label="Tutup pemilih database" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
             <X size={20} aria-hidden="true" />
           </button>
@@ -167,7 +167,7 @@ function ConnectDbContent({
                           <Server size={15} />
                         </span>
                         {active && (
-                          <span className="ml-auto w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center">
+                          <span className="ml-auto w-5 h-5 rounded-full bg-primary text-on-primary flex items-center justify-center">
                             <Check size={12} strokeWidth={3} />
                           </span>
                         )}
@@ -236,7 +236,7 @@ function ConnectDbContent({
               <button type="button" onClick={onClose}
                 className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft">Batal</button>
               <button type="button" onClick={handleConnect} disabled={!activeBranch || !selectedConnectionReady(connections, selectedId) || loading || saving}
-                className="px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-50 flex items-center gap-2">
+                className="px-4 py-2 bg-primary text-on-primary rounded-md text-sm hover:bg-primary-active disabled:opacity-50 flex items-center gap-2">
                 {saving && <Loader2 size={14} className="animate-spin" />}
                 {isChange ? 'Simpan Perubahan' : 'Hubungkan'}
               </button>

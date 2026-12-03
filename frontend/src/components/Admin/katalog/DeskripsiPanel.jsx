@@ -69,7 +69,7 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
   const ubah = (kunci, teks) => setDraf((d) => ({ ...d, [kunci]: teks }));
 
   return (
-    <section className="rounded-lg border border-hairline bg-white">
+    <section className="rounded-lg border border-hairline bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
           <span className="font-mono">{objek.tabel}</span>
@@ -163,7 +163,7 @@ export default function DeskripsiPanel({ sumberId }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <div className="space-y-4 self-start">
-        <section className="rounded-lg border border-hairline bg-white">
+        <section className="rounded-lg border border-hairline bg-surface">
           <header className="border-b border-hairline px-4 py-3">
             <h3 className="text-sm font-semibold text-ink">Cari tabel atau view</h3>
             <p className="mt-1 text-xs text-muted">Dari katalog skema sumber ini.</p>
@@ -193,7 +193,7 @@ export default function DeskripsiPanel({ sumberId }) {
           </div>
         </section>
 
-        <section className="rounded-lg border border-hairline bg-white">
+        <section className="rounded-lg border border-hairline bg-surface">
           <header className="border-b border-hairline px-4 py-3">
             <h3 className="text-sm font-semibold text-ink">Sudah dideskripsikan</h3>
           </header>

@@ -36,7 +36,7 @@ export default function CompanyDetailModal({ isOpen, onClose, company, branches,
       labelId="detail-perusahaan-judul"
       panelClassName="max-w-md"
     >
-      <div className="relative max-h-[85dvh] overflow-y-auto rounded-xl border border-hairline bg-white shadow-xl">
+      <div className="relative max-h-[85dvh] overflow-y-auto rounded-xl border border-hairline bg-surface shadow-xl">
         <button type="button" onClick={onClose} aria-label="Tutup detail perusahaan" title="Tutup" className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
           <X size={20} aria-hidden="true" />
         </button>

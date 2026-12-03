@@ -12,7 +12,7 @@ export default function AuditFilterPicker({kind,label,values,value,onChange}) {
   const allVisibleSelected=items.length>0 && items.every(item=>selected.includes(item.value));
   useEffect(()=>{search.current?.focus({preventScroll:true});},[]);
   const toggle=value=>onChange(selected.includes(value) ? selected.filter(item=>item!==value) : [...selected,value]);
-  return <section className="min-w-0 overflow-hidden rounded-xl border border-hairline bg-white" aria-label={`Pilihan ${label.toLowerCase()}`}>
+  return <section className="min-w-0 overflow-hidden rounded-xl border border-hairline bg-surface" aria-label={`Pilihan ${label.toLowerCase()}`}>
       <div className="p-3 pb-2">
         <label className="flex min-w-0 items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 focus-within:ring-2 focus-within:ring-primary/30">
           <Search size={14} className="shrink-0 text-muted" aria-hidden="true"/>

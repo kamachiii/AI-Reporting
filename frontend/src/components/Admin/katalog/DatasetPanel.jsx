@@ -85,7 +85,7 @@ function DetailDataset({ detail, sibuk, onUbah, onHapus, onRiwayat, onMetrikBaru
   const [lihatSql, setLihatSql] = useState(false);
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border border-hairline bg-white">
+      <section className="rounded-lg border border-hairline bg-surface">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-4 py-3">
           <div className="min-w-0">
             <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
@@ -151,7 +151,7 @@ function DetailDataset({ detail, sibuk, onUbah, onHapus, onRiwayat, onMetrikBaru
         )}
       </section>
 
-      <section className="rounded-lg border border-hairline bg-white">
+      <section className="rounded-lg border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <div>
             <h3 className="text-sm font-semibold text-ink">Metrik</h3>
@@ -288,7 +288,7 @@ export default function DatasetPanel({ sumberId }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-      <section className="self-start rounded-lg border border-hairline bg-white">
+      <section className="self-start rounded-lg border border-hairline bg-surface">
         <header className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <h3 className="text-sm font-semibold text-ink">Dataset</h3>
           <button type="button" onClick={() => setFormDataset({ awal: null })} className={TOMBOL_UTAMA}>

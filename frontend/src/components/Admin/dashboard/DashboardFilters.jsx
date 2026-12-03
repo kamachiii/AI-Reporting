@@ -5,7 +5,7 @@ import { dashboardPeriods,dashboardRangeLabel } from '../../../utils/adminDashbo
 import BranchScopeModal from './BranchScopeModal';
 import DashboardDateRangeModal from './DashboardDateRangeModal';
 
-const control='inline-flex h-9 min-w-0 items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 text-xs transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40';
+const control='inline-flex h-9 min-w-0 items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 text-xs transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40';
 
 export default function DashboardFilters({scope,options,companies,onApply,logUrl,loading,onRefresh,updatedAt,cakupan}) {
   const [modal,setModal]=useState(null);
@@ -17,7 +17,7 @@ export default function DashboardFilters({scope,options,companies,onApply,logUrl
   // admin sistem), jadi tautannya tidak ditampilkan untuk mereka.
   const bolehLog=!cakupan;
   const closeModal=()=>{const opener=modal==='branches' ? branchOpener : dateOpener;setModal(null);requestAnimationFrame(()=>opener.current?.focus());};
-  return <section className="rounded-xl border border-hairline bg-white" aria-label="Filter dashboard">
+  return <section className="rounded-xl border border-hairline bg-surface" aria-label="Filter dashboard">
     <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
       <nav aria-label="Periode dashboard" className="flex min-w-0 flex-wrap gap-1">{dashboardPeriods.map(([value,label])=>value==='custom' ?
         <button key={value} ref={dateOpener} type="button" aria-label="Rentang lain" aria-haspopup="dialog" aria-pressed={scope.period==='custom'} disabled={loading} onClick={()=>setModal('dates')} title={scope.period==='custom' ? period : 'Pilih tanggal mulai dan akhir'} className={`${control} max-w-60 ${scope.period==='custom' ? 'border-primary/30 bg-primary/5 text-primary-active' : 'border-transparent text-muted'}`}><CalendarDays size={14} className="shrink-0" aria-hidden="true" /><span className="truncate">{scope.period==='custom' ? period : label}</span><ChevronDown size={12} className="shrink-0" aria-hidden="true" /></button> :

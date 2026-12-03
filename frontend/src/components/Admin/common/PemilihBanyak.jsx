@@ -77,7 +77,7 @@ export default function PemilihBanyak({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-label={`${label}: ${teksTombol}`}
-        className={`inline-flex min-h-10 min-w-0 items-center gap-2 rounded-md border bg-white px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${jumlah ? 'border-primary/40' : 'border-hairline'} ${kelasTombol}`}
+        className={`inline-flex min-h-10 min-w-0 items-center gap-2 rounded-md border bg-surface px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${jumlah ? 'border-primary/40' : 'border-hairline'} ${kelasTombol}`}
       >
         {Ikon && <Ikon size={15} className="shrink-0 text-muted" aria-hidden="true" />}
         <span className="min-w-0 flex-1">
@@ -88,7 +88,7 @@ export default function PemilihBanyak({
       </button>
 
       <ModalFrame open={terbuka} onClose={() => setTerbuka(false)} labelId={`pemilih-banyak-${label}`} zClass="z-[70]">
-        <div className="mx-auto flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl">
+        <div className="mx-auto flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
           <header className="flex items-start justify-between gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0">
               <h2 id={`pemilih-banyak-${label}`} className="truncate text-sm font-semibold text-ink">{judul || label}</h2>
@@ -132,7 +132,7 @@ export default function PemilihBanyak({
                       role="checkbox"
                       aria-checked={aktif}
                       onClick={() => ubah(item.value)}
-                      className={`flex min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${aktif ? 'border-primary/50 bg-primary/5' : 'border-hairline bg-white hover:border-primary/30'}`}
+                      className={`flex min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${aktif ? 'border-primary/50 bg-primary/5' : 'border-hairline bg-surface hover:border-primary/30'}`}
                     >
                       <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-soft text-xs font-bold text-muted">
                         {Ikon ? <Ikon size={16} /> : inisial(item)}
@@ -145,7 +145,7 @@ export default function PemilihBanyak({
                           </span>
                         )}
                       </span>
-                      <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${aktif ? 'border-primary bg-primary text-white' : 'border-hairline bg-white'}`}>
+                      <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${aktif ? 'border-primary bg-primary text-on-primary' : 'border-hairline bg-surface'}`}>
                         {aktif && <Check size={13} />}
                       </span>
                     </button>
@@ -168,7 +168,7 @@ export default function PemilihBanyak({
             </p>
             <div className="flex gap-2">
               <button type="button" onClick={() => setTerbuka(false)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
-              <button type="button" onClick={terapkan} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90">Terapkan</button>
+              <button type="button" onClick={terapkan} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90">Terapkan</button>
             </div>
           </footer>
         </div>

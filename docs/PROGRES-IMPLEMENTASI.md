@@ -327,3 +327,26 @@ perubahan kode, jadi suite tidak perlu dijalankan ulang untuk batch ini.
 - 3.14 (dimensi dataset, `hitung_metrik`, A/B lengan B katalog): butuh provider untuk A/B (kredit habis sejak
   2026-12-03) dan definisi dataset servis detail dari pemilik data.
 - 4.6 provider cadangan: keputusan bisnis.
+
+## 3gw. Perbaikan review fase 4, batch 15: 4.9 cicilan A, putih hard-coded diganti token (2026-12-03)
+
+Batch 14 di-commit sebagai `e1ec7e9`.
+
+**Masalah (CR-L).** Komponen memakai warna Tailwind mentah (`bg-white` 265 kali, `text-white` 53 kali) dan
+`white` di CSS komponen, sehingga permukaan dan label tidak ikut token tema di `src/index.css`.
+
+**Perubahan.** Nilai tetap sama, hanya sumbernya pindah ke token.
+- Token baru di `@theme`: `--color-surface: #ffffff` (kartu, panel, input, dialog) dan `--color-on-danger: #ffffff`
+  (label di atas isian bahaya/peringatan).
+- `bg-white` (termasuk `hover:`, `peer-checked:`, `/70`, `/80`, `/95`) menjadi `bg-surface`.
+- `text-white` di atas primary menjadi `text-on-primary`; di atas merah/rose dan tombol `ConfirmationDialog`
+  (amber/error/primary) menjadi `text-on-danger`.
+- `tenantKb.css` dan `dbConnection.css`: `background:white` menjadi `var(--color-surface)`, `color:white` menjadi
+  `var(--color-on-primary)` atau `var(--color-on-danger)` pada `.kb-button-danger`.
+
+**Bukti.** `grep -rn "white" frontend/src` tidak lagi menemukan warna putih (sisa hanya `white-space` dan kata
+`whitelist`). CSS hasil build memuat `.bg-surface{background-color:var(--color-surface)}` dengan `--color-surface:#fff`.
+`npm test` 450 lulus, `npm run lint` 0 error dan 4 warning lama (`react-hooks/set-state-in-effect`, tidak di baris yang
+diubah), `npm run build` sukses. 87 berkas, perubahan hanya nama kelas/variabel.
+
+**Belum.** Cicilan B (palet status amber/red/emerald/rose ke token semantik) dan cicilan C (hex/rgba di JS dan grafik).

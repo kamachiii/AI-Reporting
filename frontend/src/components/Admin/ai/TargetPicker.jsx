@@ -53,7 +53,7 @@ export default function TargetPicker({ value, onChange, options, placeholder = '
       </button>
 
       {open && (
-        <div className="absolute z-30 mt-1 w-full bg-white rounded-md shadow-lg border border-hairline overflow-hidden">
+        <div className="absolute z-30 mt-1 w-full bg-surface rounded-md shadow-lg border border-hairline overflow-hidden">
           <div className="p-2 border-b border-hairline">
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />

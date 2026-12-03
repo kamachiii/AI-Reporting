@@ -138,11 +138,11 @@ export default function CompanyBranchesTab() {
           const detail = e.response?.data?.detail || 'Gagal menghapus perusahaan';
           if (String(detail).toLowerCase().includes('tenant')) {
             toast.custom((t) => (
-              <div className="bg-white border border-hairline shadow-lg rounded-lg p-4 flex items-start gap-3 max-w-md">
+              <div className="bg-surface border border-hairline shadow-lg rounded-lg p-4 flex items-start gap-3 max-w-md">
                 <div className="flex-1 text-sm text-body">{detail}</div>
                 <button
                   onClick={() => { toast.dismiss(t.id); window.dispatchEvent(new CustomEvent('dms-navigate', { detail: 'tenants' })); }}
-                  className="px-3 py-1.5 bg-primary text-white rounded-md text-xs font-medium hover:bg-primary-active whitespace-nowrap"
+                  className="px-3 py-1.5 bg-primary text-on-primary rounded-md text-xs font-medium hover:bg-primary-active whitespace-nowrap"
                 >
                   Ke menu Tenant
                 </button>
@@ -305,8 +305,8 @@ export default function CompanyBranchesTab() {
           <p className="mt-1 text-sm text-muted">Kelola identitas perusahaan, cabang, dan hubungan database-nya.</p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-          <span className="rounded-md border border-hairline bg-white px-3 py-2 text-body">{companies.length} perusahaan</span>
-          <span className="rounded-md border border-hairline bg-white px-3 py-2 text-body">{branches.length} cabang</span>
+          <span className="rounded-md border border-hairline bg-surface px-3 py-2 text-body">{companies.length} perusahaan</span>
+          <span className="rounded-md border border-hairline bg-surface px-3 py-2 text-body">{branches.length} cabang</span>
         </div>
       </section>
 
@@ -323,7 +323,7 @@ export default function CompanyBranchesTab() {
                 placeholder={activeTab === 'companies' ? 'Kode atau nama perusahaan' : 'Kode, nama, atau host'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-hairline bg-white py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
               />
               {searchTerm && (
                 <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
@@ -344,11 +344,11 @@ export default function CompanyBranchesTab() {
         </div>
 
         {activeTab === 'companies' ? (
-          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
             <Plus size={16} aria-hidden="true" /> Tambah Perusahaan
           </button>
         ) : (
-          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
             <Plus size={16} aria-hidden="true" /> Tambah Cabang
           </button>
         )}

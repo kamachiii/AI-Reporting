@@ -20,7 +20,7 @@ export default function BlokPerbandingan({ blok, konteks }) {
   const adaKunci = (blok.keys || []).length > 0;
 
   return (
-    <section aria-labelledby={`blok-${blok.id}`} className="@container rounded-xl border border-hairline bg-white p-4 sm:p-5">
+    <section aria-labelledby={`blok-${blok.id}`} className="@container rounded-xl border border-hairline bg-surface p-4 sm:p-5">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 id={`blok-${blok.id}`} className="font-serif text-lg leading-snug text-ink">{blok.title}</h3>

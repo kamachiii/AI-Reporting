@@ -176,7 +176,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
       <div
         ref={dialogRef}
         onKeyDown={trapDialogTab}
-        className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-white p-6 shadow-xl"
+        className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl"
       >
         <button ref={closeButtonRef} type="button" aria-label="Tutup" title="Tutup" onClick={onClose} disabled={isSaving} className="absolute right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
           <X size={20} aria-hidden="true" />
@@ -276,12 +276,12 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
                     <label htmlFor={`${idPrefix}-all-role`} className="block text-xs font-medium text-ink">Role yang sama untuk semua perusahaan</label>
                     <select id={`${idPrefix}-all-role`} value={allCompanyRole}
                       onChange={event => setAllCompanyRole(event.target.value)}
-                      className="mt-1 min-h-11 w-full rounded-md border border-hairline bg-white px-2.5 text-sm focus-visible:ring-2 focus-visible:ring-primary/40">
+                      className="mt-1 min-h-11 w-full rounded-md border border-hairline bg-surface px-2.5 text-sm focus-visible:ring-2 focus-visible:ring-primary/40">
                       {selectableRoles.map(item => <option key={item.role} value={item.role}>{item.label || item.role}</option>)}
                     </select>
                   </div>
                   <button type="button" onClick={() => setSameRoleForAll(allCompanyRole)}
-                    className="min-h-11 rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+                    className="min-h-11 rounded-md bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
                     Terapkan ke semua
                   </button>
                 </div>
@@ -318,7 +318,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
                       <label className="min-w-0 text-xs font-medium text-body">
                         Role
                         <select value={assignment.role} onChange={event => setCompanyRole(index, { role: event.target.value, branch_codes: [] })}
-                          className="mt-1 min-h-11 w-full rounded-md border border-hairline bg-white px-2.5 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                          className="mt-1 min-h-11 w-full rounded-md border border-hairline bg-surface px-2.5 text-sm text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
                           {selectableRoles.map(item => <option key={item.role} value={item.role}>{item.label || item.role}</option>)}
                         </select>
                       </label>
@@ -355,7 +355,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
               <div>
                 <label htmlFor={`${idPrefix}-role`} className="block text-sm font-medium text-ink mb-2">Role lama untuk seluruh akun</label>
                 <select id={`${idPrefix}-role`} value={form.role} onChange={event => setForm({ ...form, role: event.target.value })}
-                  className="min-h-11 w-full rounded-md border border-hairline bg-white px-2.5 text-sm focus-visible:ring-2 focus-visible:ring-primary/40">
+                  className="min-h-11 w-full rounded-md border border-hairline bg-surface px-2.5 text-sm focus-visible:ring-2 focus-visible:ring-primary/40">
                   {[
                     { role: 'user', label: 'User' },
                     ...roles.filter(item => !item.requires_source_mapping || item.mapped_source_count > 0 || item.role === user?.role),
@@ -388,7 +388,7 @@ export default function UserModal({ isOpen, onClose, onSave, user, branches, rol
               Batal
             </button>
             <button type="submit" disabled={isSaving || (form.company_roles_configured ? form.company_roles.length === 0 : form.role !== 'admin' && branches.length === 0)}
-              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
+              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-primary text-on-primary rounded-md text-sm hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
               {isSaving && <Loader2 size={14} className="animate-spin" />}
               {isEditMode ? 'Simpan Perubahan' : 'Buat User'}
             </button>

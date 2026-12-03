@@ -37,7 +37,7 @@ export default function BranchesTable({
           description='Klik "Tambah Cabang" di kanan atas untuk mendaftarkan cabang pertama. Cabang terhubung database lewat panel Database Terdaftar di bawah.'
         />
       ) : (
-        <div className="bg-white rounded-xl border border-hairline overflow-hidden shadow-sm">
+        <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div ref={tableContainerRef} className="relative overflow-x-auto">
             <table className="w-full min-w-[900px] text-left">
               <thead className="bg-surface-soft text-sm text-muted">
@@ -195,7 +195,7 @@ export default function BranchesTable({
 
                             {isDropdownOpen && createPortal(
                               <div
-                                className="fixed z-[9999] w-48 bg-white rounded-md shadow-lg border border-hairline py-1"
+                                className="fixed z-[9999] w-48 bg-surface rounded-md shadow-lg border border-hairline py-1"
                                 style={{ top: dropdownPos.top, left: dropdownPos.left }}
                               >
                                 <button

@@ -11,7 +11,7 @@ import useKonfirmasi from '../../hooks/useKonfirmasi';
 import { defaultTemplateSettings, templateError, createSubmissionGuard } from '../../utils/templateOptions';
 
 const primaryAction = 'inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:bg-primary-active transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2';
-const quietAction = 'inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary/40';
+const quietAction = 'inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary/40';
 
 export default function QuestionTemplates({ open, onClose, branchCode, busy, onBusy, onOpenConversation, onRefreshHistory }) {
   const { tanya, dialog } = useKonfirmasi();
@@ -112,8 +112,8 @@ export default function QuestionTemplates({ open, onClose, branchCode, busy, onB
   return <><WorkspaceModal open={open} onClose={onClose} footer={footer} compact={view==='edit' || view==='run'} fullHeight={view==='edit' || view==='run'} contentKey={`${view}:${editorEpoch}:${location}`} title="Template pertanyaan" eyebrow="Ruang laporan" subtitle="Susun pertanyaan, tentukan periode, dan buka kembali hasil eksekusinya.">
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <nav aria-label="Bagian template" className="inline-flex gap-1 rounded-lg border border-hairline bg-surface-soft p-1">
-        <button type="button" aria-current={view==='list' ? 'page' : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${view==='list' ? 'bg-white text-ink shadow-kartu' : 'text-muted hover:text-ink'}`} disabled={actionBusy} onClick={() => { setView('list'); setError(''); }}><LayoutTemplate size={14} aria-hidden="true" />Daftar template</button>
-        <button type="button" aria-current={view==='history' ? 'page' : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${view==='history' ? 'bg-white text-ink shadow-kartu' : 'text-muted hover:text-ink'}`} disabled={actionBusy} onClick={() => setView('history')}><Clock3 size={14} aria-hidden="true" />Riwayat eksekusi</button>
+        <button type="button" aria-current={view==='list' ? 'page' : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${view==='list' ? 'bg-surface text-ink shadow-kartu' : 'text-muted hover:text-ink'}`} disabled={actionBusy} onClick={() => { setView('list'); setError(''); }}><LayoutTemplate size={14} aria-hidden="true" />Daftar template</button>
+        <button type="button" aria-current={view==='history' ? 'page' : undefined} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${view==='history' ? 'bg-surface text-ink shadow-kartu' : 'text-muted hover:text-ink'}`} disabled={actionBusy} onClick={() => setView('history')}><Clock3 size={14} aria-hidden="true" />Riwayat eksekusi</button>
       </nav>
       <button type="button" className={primaryAction} disabled={actionBusy} onClick={() => choose(null,'edit')}><Plus size={16} aria-hidden="true" />Buat template</button>
     </div>

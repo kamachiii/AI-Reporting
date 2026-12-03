@@ -37,7 +37,7 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
       zClass="z-[70]"
       panelClassName="max-w-2xl"
     >
-      <div className="flex h-[530px] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-xl scrollbar-thin scrollbar-thumb-primary-active">
+      <div className="flex h-[530px] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl scrollbar-thin scrollbar-thumb-primary-active">
           {/* HEADER */}
           <div className="flex items-center justify-between p-4 border-b border-hairline gap-4">
             <h2 id="pilih-model-judul" className="font-serif text-lg text-ink min-w-[100px]">Pilih Model AI</h2>
@@ -71,13 +71,13 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
                   value={manualModel}
                   onChange={(e) => setManualModel(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && manualModel.trim()) handleSelect(manualModel.trim()); }}
-                  className="flex-1 min-w-0 px-3 py-1.5 border border-hairline rounded-md bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="flex-1 min-w-0 px-3 py-1.5 border border-hairline rounded-md bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <button
                   type="button"
                   disabled={!manualModel.trim()}
                   onClick={() => handleSelect(manualModel.trim())}
-                  className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-white hover:bg-primary-active transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-on-primary hover:bg-primary-active transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   Gunakan
                 </button>
@@ -94,7 +94,7 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
                     key={model.id}
                     type="button"
                     onClick={() => handleSelect(model.id)}
-                    className="w-full min-w-0 max-w-full h-[120px] overflow-hidden bg-white rounded-xl border border-hairline p-4 flex flex-col items-center justify-center text-center hover:shadow-md hover:border-primary transition-all cursor-pointer"
+                    className="w-full min-w-0 max-w-full h-[120px] overflow-hidden bg-surface rounded-xl border border-hairline p-4 flex flex-col items-center justify-center text-center hover:shadow-md hover:border-primary transition-all cursor-pointer"
                   >
                     {/* Logo vendor dari SVG yang dibundel; vendor tak dikenal
                         atau gambar gagal dimuat jatuh ke ikon AI umum. */}
@@ -111,7 +111,7 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
           </div>
 
           {/* FOOTER */}
-          <div className="border-t border-hairline p-3 bg-white sticky bottom-0 flex flex-wrap gap-2 justify-center">
+          <div className="border-t border-hairline p-3 bg-surface sticky bottom-0 flex flex-wrap gap-2 justify-center">
             {uniqueProviders.map((provider) => (
               <button
                 key={provider}
@@ -119,7 +119,7 @@ export default function ModelPickerModal({ isOpen, onClose, onSelect, models }) 
                 onClick={() => setSelectedCategory(provider)}
                 className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
                   selectedCategory === provider
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary text-on-primary'
                     : 'bg-surface-soft text-ink hover:bg-hairline'
                 }`}
               >

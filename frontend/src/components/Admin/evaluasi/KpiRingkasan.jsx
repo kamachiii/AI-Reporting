@@ -24,7 +24,7 @@ export default function KpiRingkasan({ ringkasan, kasus, memuat }) {
   const kosong = <span className={`${ANGKA} text-muted`}>—</span>;
 
   return (
-    <section aria-label="Ringkasan mutu" className="grid grid-cols-2 divide-hairline rounded-lg border border-hairline bg-white lg:grid-cols-4 lg:divide-x">
+    <section aria-label="Ringkasan mutu" className="grid grid-cols-2 divide-hairline rounded-lg border border-hairline bg-surface lg:grid-cols-4 lg:divide-x">
       <Sel
         judul="Akurasi run sah terakhir"
         keterangan={ringkasSah

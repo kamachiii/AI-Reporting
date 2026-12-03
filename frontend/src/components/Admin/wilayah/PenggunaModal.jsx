@@ -5,7 +5,7 @@ import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
 import ConfirmationDialog from '../common/ConfirmationDialog';
 import ModalFrame from '../common/ModalFrame';
 
-const KONTROL = 'min-h-11 w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
+const KONTROL = 'min-h-11 w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary/40';
 const LABEL = 'block text-xs font-medium text-ink';
 
 // Modal buat/ubah pengguna. Sesuai aturan UI proyek: create & update selalu
@@ -98,7 +98,7 @@ export default function PenggunaModal({
       >
         <form
           onSubmit={kirim}
-          className="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-white shadow-mengambang"
+          className="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-mengambang"
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
           <div className="mb-4 flex items-start justify-between gap-3">
@@ -207,7 +207,7 @@ export default function PenggunaModal({
 
           {/* Tombol aksi di luar area gulir: tetap terlihat walau isian panjang
               atau layar pendek. Tinggi minimum 44 px agar nyaman disentuh. */}
-          <div className="flex shrink-0 justify-end gap-2 border-t border-hairline bg-white px-6 py-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-hairline bg-surface px-6 py-3">
             <button
               type="button"
               onClick={minta}
@@ -219,7 +219,7 @@ export default function PenggunaModal({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-white hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-on-primary hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               {isSaving && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {pengguna ? 'Simpan perubahan' : 'Buat pengguna'}

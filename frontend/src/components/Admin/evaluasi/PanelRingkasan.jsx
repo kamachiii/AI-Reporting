@@ -6,7 +6,7 @@ import { FOKUS, TOMBOL_UTAMA } from './umum';
 
 function Kartu({ judul, keterangan, children, aksi }) {
   return (
-    <section className="min-w-0 rounded-lg border border-hairline bg-white p-5">
+    <section className="min-w-0 rounded-lg border border-hairline bg-surface p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-serif text-lg text-ink text-balance">{judul}</h3>
@@ -22,7 +22,7 @@ function Kartu({ judul, keterangan, children, aksi }) {
 export default function PanelRingkasan({ runs, ringkasan, detailTerpercaya, memuatDetail, onBuka, onJalankan, bisaJalan }) {
   if (!runs.length) {
     return (
-      <div className="rounded-lg border border-dashed border-hairline bg-white px-6 py-12 text-center">
+      <div className="rounded-lg border border-dashed border-hairline bg-surface px-6 py-12 text-center">
         <h3 className="font-serif text-xl text-ink">Belum ada run evaluasi</h3>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted text-pretty">
           Jalankan evaluasi untuk menjawab seluruh pertanyaan uji aktif lewat AI sungguhan, lalu bandingkan hasilnya dengan SQL acuan.

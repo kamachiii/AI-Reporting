@@ -116,13 +116,13 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
       {subTab === 'tenant' && (
         <section className="space-y-3">
           {memuat ? (
-            <div className="bg-white border border-hairline rounded-xl p-6 text-sm text-muted animate-pulse">
+            <div className="bg-surface border border-hairline rounded-xl p-6 text-sm text-muted animate-pulse">
               Memuat daftar tenant…
             </div>
           ) : cabang ? (
             <TenantKbEditor key={cabang} branchCode={cabang} engine={selectedTenant?.db_engine || 'postgresql'} onStateChange={stateChanged} />
           ) : (
-            <div className="bg-white border border-hairline rounded-xl p-6 text-sm text-muted flex items-center gap-2">
+            <div className="bg-surface border border-hairline rounded-xl p-6 text-sm text-muted flex items-center gap-2">
               <BookOpen size={15} />
               Belum ada tenant terhubung. Hubungkan cabang dahulu di menu Database &amp; Tenant.
             </div>

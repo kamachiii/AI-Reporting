@@ -28,7 +28,7 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
       labelId="modal-form-judul"
       panelClassName="max-w-lg"
     >
-      <div className="relative rounded-xl border border-hairline bg-white p-6 shadow-xl">
+      <div className="relative rounded-xl border border-hairline bg-surface p-6 shadow-xl">
             <button aria-label="Tutup"
               onClick={onClose}
               disabled={isSaving}
@@ -87,7 +87,7 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-md text-sm hover:bg-primary-active disabled:opacity-60"
+                  className="flex items-center gap-2 px-4 py-2 bg-primary text-on-primary rounded-md text-sm hover:bg-primary-active disabled:opacity-60"
                 >
                   {isSaving && <Loader2 size={14} className="animate-spin" />}
                   {company ? 'Update Perusahaan' : 'Simpan Perusahaan'}

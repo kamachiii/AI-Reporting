@@ -29,7 +29,7 @@ function IsiRiwayat({ entitas, id, judul, onTutup }) {
   }, [entitas, id]);
 
   return (
-    <div className="w-full rounded-lg bg-white p-5 shadow-lg">
+    <div className="w-full rounded-lg bg-surface p-5 shadow-lg">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h3 id="judul-riwayat-katalog" className="text-sm font-semibold text-ink">Riwayat versi · {judul}</h3>

@@ -98,7 +98,7 @@ function UsageFigure({ label, used, remaining, limit, currency = false, unlimite
       : percentage >= 80 ? 'Mendekati batas'
         : null;
   return (
-    <div className="min-w-0 rounded-md border border-hairline bg-white p-4">
+    <div className="min-w-0 rounded-md border border-hairline bg-surface p-4">
       <p className="text-xs font-medium text-muted">{label}</p>
       <p className="mt-2 wrap-break-word font-mono text-lg font-semibold tabular-nums text-ink">{format(used)}</p>
       <p className="mt-1 text-xs text-muted">Tersisa: <span className="font-mono tabular-nums text-body">{remainingText}</span></p>
@@ -286,7 +286,7 @@ export default function AIQuotasPage() {
   }
 
   if (tenants.length === 0) {
-    return <section className="rounded-lg border border-dashed border-hairline bg-white px-5 py-10 text-center">
+    return <section className="rounded-lg border border-dashed border-hairline bg-surface px-5 py-10 text-center">
       <h3 className="font-serif text-xl text-ink">Belum ada cabang</h3>
       <p className="mt-2 text-sm text-muted">Cabang yang dapat diatur akan muncul di sini.</p>
       {loadError && <p role="alert" className="mt-4 text-sm text-error">{loadError}</p>}
@@ -325,7 +325,7 @@ export default function AIQuotasPage() {
         })}
       </div>}
 
-      {!selectedTenant && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-white p-3 sm:p-4">
+      {!selectedTenant && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-surface p-3 sm:p-4">
         <PemilihBanyak
           label="Perusahaan"
           judul="Pilih perusahaan"
@@ -363,14 +363,14 @@ export default function AIQuotasPage() {
         {halaman === 'saat-ini' && <RingkasanKuota tenants={dalamCakupan} onKelola={selectTenant} />}
         {halaman === 'riwayat' && (dalamCakupan.length > 0
           ? <RiwayatPemakaian kodeCabang={kodeCabangRiwayat} />
-          : <p className="rounded-xl border border-dashed border-hairline bg-white px-5 py-10 text-center text-sm text-muted">Tidak ada cabang dalam cakupan ini. Ubah pilihan perusahaan atau cabang.</p>)}
+          : <p className="rounded-xl border border-dashed border-hairline bg-surface px-5 py-10 text-center text-sm text-muted">Tidak ada cabang dalam cakupan ini. Ubah pilihan perusahaan atau cabang.</p>)}
       </div>}
 
       {selectedTenant && <div className="min-w-0 space-y-5">
         <button type="button" onClick={kembaliKeRingkasan} className="inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
           <ArrowLeft size={15} aria-hidden="true" />Semua cabang
         </button>
-        <section aria-labelledby="selected-branch-title" className="rounded-lg border border-hairline bg-white p-4 sm:p-5">
+        <section aria-labelledby="selected-branch-title" className="rounded-lg border border-hairline bg-surface p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">{selectedTenant.company_name || 'Perusahaan tidak diketahui'} · {selectedTenant.branch_code}</p>
@@ -444,16 +444,16 @@ export default function AIQuotasPage() {
             <fieldset disabled={saving || resetting} className="grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Batas token per periode</span>
-                <input type="number" inputMode="numeric" min="1000" max="2147483647" step="1" value={draft.dailyTokenQuota} onChange={event => setField('dailyTokenQuota', event.target.value)} placeholder="Tanpa batas token" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="number" inputMode="numeric" min="1000" max="2147483647" step="1" value={draft.dailyTokenQuota} onChange={event => setField('dailyTokenQuota', event.target.value)} placeholder="Tanpa batas token" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
                 <span className="mt-1 block text-xs text-muted">Kosongkan jika tidak ingin membatasi token.</span>
               </label>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Batas biaya per periode (USD)</span>
-                <input type="number" inputMode="decimal" min="0.00000001" step="any" value={draft.cycleCostQuota} onChange={event => setField('cycleCostQuota', event.target.value)} placeholder="Tanpa batas" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="number" inputMode="decimal" min="0.00000001" step="any" value={draft.cycleCostQuota} onChange={event => setField('cycleCostQuota', event.target.value)} placeholder="Tanpa batas" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
               </label>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Batas biaya bulanan (USD)</span>
-                <input type="number" inputMode="decimal" min="0.00000001" step="any" value={draft.monthlyCostQuota} onChange={event => setField('monthlyCostQuota', event.target.value)} placeholder="Tanpa batas" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="number" inputMode="decimal" min="0.00000001" step="any" value={draft.monthlyCostQuota} onChange={event => setField('monthlyCostQuota', event.target.value)} placeholder="Tanpa batas" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
               </label>
               <div className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Periode kuota token & biaya siklus</span>
@@ -470,11 +470,11 @@ export default function AIQuotasPage() {
               </div>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Jam reset</span>
-                <input type="time" step="60" required value={draft.resetTime} onChange={event => setField('resetTime', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="time" step="60" required value={draft.resetTime} onChange={event => setField('resetTime', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink focus-visible:ring-2 focus-visible:ring-primary/40" />
               </label>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Zona waktu reset</span>
-                <input type="text" required value={draft.timezone} onChange={event => setField('timezone', event.target.value)} placeholder="Asia/Jakarta" autoComplete="off" spellCheck="false" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="text" required value={draft.timezone} onChange={event => setField('timezone', event.target.value)} placeholder="Asia/Jakarta" autoComplete="off" spellCheck="false" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
                 <span className="mt-1 block text-xs text-muted">Contoh: Asia/Jakarta (WIB).</span>
               </label>
             </fieldset>
@@ -493,22 +493,22 @@ export default function AIQuotasPage() {
             <fieldset disabled={saving || resetting} className="grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Mulai pada</span>
-                <input type="text" inputMode="text" maxLength={16} autoComplete="off" spellCheck="false" value={draft.startsAt} onChange={event => setField('startsAt', event.target.value)} placeholder="DD/MM/YYYY HH:mm" aria-describedby="subscription-start-hint subscription-timezone-note" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="text" inputMode="text" maxLength={16} autoComplete="off" spellCheck="false" value={draft.startsAt} onChange={event => setField('startsAt', event.target.value)} placeholder="DD/MM/YYYY HH:mm" aria-describedby="subscription-start-hint subscription-timezone-note" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
                 <span id="subscription-start-hint" className="mt-1 block text-xs text-muted">Format DD/MM/YYYY HH:mm. Kosongkan untuk tanpa tanggal mulai.</span>
               </label>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Berakhir pada</span>
-                <input type="text" inputMode="text" maxLength={16} autoComplete="off" spellCheck="false" value={draft.endsAt} onChange={event => setField('endsAt', event.target.value)} placeholder="DD/MM/YYYY HH:mm" aria-describedby="subscription-end-hint subscription-timezone-note" className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="text" inputMode="text" maxLength={16} autoComplete="off" spellCheck="false" value={draft.endsAt} onChange={event => setField('endsAt', event.target.value)} placeholder="DD/MM/YYYY HH:mm" aria-describedby="subscription-end-hint subscription-timezone-note" className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink placeholder:font-sans placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40" />
                 <span id="subscription-end-hint" className="mt-1 block text-xs text-muted">Format DD/MM/YYYY HH:mm. Kosongkan untuk tanpa tanggal berakhir.</span>
               </label>
               <label className="block min-w-0">
                 <span className="mb-1.5 block text-sm font-medium text-body">Masa tenggang (hari)</span>
-                <input type="number" min="0" max="30" step="1" required value={draft.graceDays} onChange={event => setField('graceDays', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-white px-3 py-2 font-mono text-sm tabular-nums text-ink focus-visible:ring-2 focus-visible:ring-primary/40" />
+                <input type="number" min="0" max="30" step="1" required value={draft.graceDays} onChange={event => setField('graceDays', event.target.value)} className="min-h-11 w-full rounded-md border border-hairline bg-surface px-3 py-2 font-mono text-sm tabular-nums text-ink focus-visible:ring-2 focus-visible:ring-primary/40" />
                 <span className="mt-1 block text-xs text-muted">Akses AI berlanjut selama masa tenggang.</span>
               </label>
             </fieldset>
             <p id="subscription-timezone-note" className="rounded-md border border-hairline bg-surface-soft px-3 py-2.5 text-xs leading-relaxed text-body">Waktu tanggal mengikuti zona perangkat admin: <span className="font-medium text-ink">{localTimezone}</span>.</p>
-            <label className="flex min-h-12 items-center gap-3 rounded-md border border-hairline bg-white px-3 py-2.5 text-sm text-body">
+            <label className="flex min-h-12 items-center gap-3 rounded-md border border-hairline bg-surface px-3 py-2.5 text-sm text-body">
               <input type="checkbox" checked={draft.suspended} onChange={event => setField('suspended', event.target.checked)} className="size-4 accent-primary focus-visible:ring-2 focus-visible:ring-primary/40" />
               <span><span className="block font-medium text-ink">Tangguhkan langganan AI</span><span className="mt-0.5 block text-xs text-muted">Menghentikan permintaan AI baru tanpa menonaktifkan fitur aplikasi lainnya.</span></span>
             </label>
@@ -523,7 +523,7 @@ export default function AIQuotasPage() {
 
       {/* Dialognya selalu ter-mount: kalau dilepas kondisional, animasi keluarnya
           tidak pernah sempat berjalan. */}
-      <dialog ref={dialogRef} onClose={() => setConfirmReset(false)} aria-labelledby="quota-reset-title" aria-describedby="quota-reset-description" className="dialog-animasi m-auto w-[min(92vw,30rem)] rounded-lg border border-hairline bg-white p-0 text-ink backdrop:bg-ink/40">
+      <dialog ref={dialogRef} onClose={() => setConfirmReset(false)} aria-labelledby="quota-reset-title" aria-describedby="quota-reset-description" className="dialog-animasi m-auto w-[min(92vw,30rem)] rounded-lg border border-hairline bg-surface p-0 text-ink backdrop:bg-ink/40">
         <div className="space-y-4 p-5 sm:p-6">
           <div>
             <h2 id="quota-reset-title" className="font-serif text-xl">Mulai jendela kuota baru?</h2>

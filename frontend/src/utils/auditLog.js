@@ -23,7 +23,7 @@ export function auditFilterOptions(kind,values=[],selected=[],query='') {
     .filter(row=>!search || `${row.label} ${row.value}`.toLocaleLowerCase('id-ID').includes(search))
     .sort((left,right)=>left.label.localeCompare(right.label,'id',{sensitivity:'base'}));
 }
-export const auditControl='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-white px-3 py-2 text-xs font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
+export const auditControl='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
 const positive=(value,fallback)=>/^\d+$/.test(value || '') && Number.isSafeInteger(Number(value)) && Number(value)>0 ? Number(value) : fallback;
 
 export function auditScope(params) {

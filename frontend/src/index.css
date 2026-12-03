@@ -13,6 +13,8 @@
 
   /* Surfaces (Cream Canvas to Dark Navy) */
   --color-canvas: #faf9f5;
+  /* Permukaan kartu, panel, input dan dialog di atas kanvas (dulu bg-white). */
+  --color-surface: #ffffff;
   --color-surface-soft: #f5f0e8;
   --color-surface-card: #efe9de;
   --color-surface-cream-strong: #e8e0d2;
@@ -31,6 +33,8 @@
      dan 4,61:1 di surface-card, latar tergelap tempat token ini dipakai. */
   --color-muted-soft: #6b6860;
   --color-on-primary: #ffffff;
+  /* Label di atas isian status (tombol hapus/bahaya, peringatan). */
+  --color-on-danger: #ffffff;
   --color-on-dark: #faf9f5;
   --color-on-dark-soft: #a09d96;
 

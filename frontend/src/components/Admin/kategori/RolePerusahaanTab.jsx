@@ -572,7 +572,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
             Sebelumnya "Buat role lokal" menempel di bawah daftar role, jauh dari
             aksi lain, dan terlihat sebagai bagian dari daftar. */}
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={() => setBuatTerbuka(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white">
+          <button type="button" onClick={() => setBuatTerbuka(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary">
             <Plus size={13} /> Buat role
           </button>
           <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
@@ -647,7 +647,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                   >
                     ?
                   </summary>
-                  <div className="absolute right-0 z-30 mt-2 w-72 space-y-1.5 rounded-lg border border-hairline bg-white p-3 text-[11px] leading-relaxed text-muted shadow-lg">
+                  <div className="absolute right-0 z-30 mt-2 w-72 space-y-1.5 rounded-lg border border-hairline bg-surface p-3 text-[11px] leading-relaxed text-muted shadow-lg">
                     <p>Induk yang dicentang memberi seluruh sub-kategorinya.</p>
                     <p>Kategori membuka tabel beserta kolomnya, termasuk kolom sensitif.</p>
                     <p>Hak &quot;semua cabang&quot; berlaku di semua cabang; pencabutan per cabang selalu menang.</p>
@@ -694,9 +694,9 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                 Hak cabang {branch} menimpa hak semua cabang. Tombol cabut menutup kategori di cabang ini.
               </span>
             )}
-            {branch && <span className={`${LABEL_BADGE} border-hairline bg-white text-muted`}>efektif di cabang ini {formatAngka(totalEfektif)} kategori</span>}
+            {branch && <span className={`${LABEL_BADGE} border-hairline bg-surface text-muted`}>efektif di cabang ini {formatAngka(totalEfektif)} kategori</span>}
             {!branch && cabangKhusus.length > 0 && (
-              <span className={`${LABEL_BADGE} border-warning/40 bg-white text-warning`} title="Cabang berikut tetap mendapat tambahan haknya sendiri">
+              <span className={`${LABEL_BADGE} border-warning/40 bg-surface text-warning`} title="Cabang berikut tetap mendapat tambahan haknya sendiri">
                 {cabangKhusus.length} cabang punya tambahan
               </span>
             )}
@@ -706,7 +706,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           {/* Penyaring tampilan. Katalognya ratusan baris dan satu kategori
               bisa berisi 110 sub, jadi memeriksa satu role tidak lagi berarti
               menggulir seluruh katalog. */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-white px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-2">
             <div className="relative min-w-48 flex-1">
               <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
               <input
@@ -768,7 +768,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           {galatGrant && (
             <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
               <span>{galatGrant}</span>
-              <button type="button" onClick={() => muatGrant(company, role)} className="rounded border border-error/30 px-2 py-1 hover:bg-white">Coba lagi</button>
+              <button type="button" onClick={() => muatGrant(company, role)} className="rounded border border-error/30 px-2 py-1 hover:bg-surface">Coba lagi</button>
             </div>
           )}
 
@@ -800,7 +800,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
               {kotor && (
                 <button type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batalkan perubahan</button>
               )}
-              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !role || !kotor ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-white hover:bg-primary/90'}`}>
+              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !role || !kotor ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-on-primary hover:bg-primary/90'}`}>
                 <Save size={13} /> Simpan hak kategori
               </button>
             </div>
@@ -821,7 +821,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
             seluruh tab jatuh ke layar galat. `tampil` sendiri menahan nilai
             terakhir supaya panel memudar dengan isi yang utuh. */}
         {tampil && (
-        <div className="w-full rounded-lg bg-white p-4 shadow-lg">
+        <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
           <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
             <p className="mt-1 text-xs text-muted">
               Role <span className="font-mono">{role}</span> · {company} · {tampil.scope}.
@@ -885,7 +885,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
 
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" onClick={() => setKonfirmasi(null)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
-              <button type="button" onClick={simpan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <button type="button" onClick={simpan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan sekarang
               </button>
             </div>
@@ -905,7 +905,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
             ada. Form-nya sendiri tetap dijaga `buatTerbuka` supaya tidak
             dirender saat modal tertutup. */}
         {buatTerbuka && (
-          <form onSubmit={buatRole} className="w-full space-y-3 rounded-lg bg-white p-4 shadow-lg">
+          <form onSubmit={buatRole} className="w-full space-y-3 rounded-lg bg-surface p-4 shadow-lg">
             <div>
               <h3 id="judul-buat-role" className="text-sm font-semibold text-ink">Buat role lokal</h3>
               <p className="mt-1 text-xs text-muted">Role lokal hanya berlaku di perusahaan ini.</p>
@@ -937,7 +937,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
             </label>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button type="button" onClick={() => setBuatTerbuka(false)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
-              <button type="submit" disabled={sibuk || !form.role.trim() || !form.label.trim()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <button type="submit" disabled={sibuk || !form.role.trim() || !form.label.trim()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 <Plus size={13} /> Buat role
               </button>
             </div>
@@ -953,7 +953,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
         panelClassName="max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto"
       >
         {setelanTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-white p-5 shadow-lg">
+          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
             <div>
               <h3 id="judul-setelan-role" className="text-sm font-semibold text-ink">
                 Setelan role · {roleAktif?.label || role}
@@ -1019,7 +1019,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
               </button>
               <button type="button" onClick={simpanSetelan}
                 disabled={sibukSetelan || memuatSetelan || !cakupanAwal}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibukSetelan ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan setelan
               </button>
             </div>

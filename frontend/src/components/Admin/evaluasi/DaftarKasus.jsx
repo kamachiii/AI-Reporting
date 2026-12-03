@@ -20,7 +20,7 @@ function Sakelar({ aktif, sibuk, label, onUbah }) {
     >
       <span
         aria-hidden="true"
-        className={`inline-block size-3.5 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-transform ${aktif ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
+        className={`inline-block size-3.5 rounded-full bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-transform ${aktif ? 'translate-x-[18px]' : 'translate-x-0.5'}`}
       />
     </button>
   );
@@ -81,14 +81,14 @@ export default function DaftarKasus({
       </div>
 
       {kasus.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-hairline bg-white px-6 py-10 text-center">
+        <div className="rounded-lg border border-dashed border-hairline bg-surface px-6 py-10 text-center">
           <h3 className="font-serif text-lg text-ink">Belum ada pertanyaan uji</h3>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted text-pretty">
             Tambahkan pertanyaan beserta SQL acuannya. Evaluasi menilai jawaban AI terhadap acuan itu.
           </p>
         </div>
       ) : tampil.length === 0 ? (
-        <p className="rounded-lg border border-hairline bg-white px-4 py-8 text-center text-sm text-muted">
+        <p className="rounded-lg border border-hairline bg-surface px-4 py-8 text-center text-sm text-muted">
           Tidak ada pertanyaan yang cocok dengan pencarian atau saringan.
         </p>
       ) : (
@@ -96,7 +96,7 @@ export default function DaftarKasus({
         {/* Layar sempit: satu kartu per kasus dengan aksi yang selalu terlihat dan mudah disentuh */}
         <ul className="space-y-2 md:hidden">
           {tampil.map((k) => (
-            <li key={k.id} className={`rounded-lg border border-hairline p-4 ${k.aktif ? 'bg-white' : 'bg-canvas/60'}`}>
+            <li key={k.id} className={`rounded-lg border border-hairline p-4 ${k.aktif ? 'bg-surface' : 'bg-canvas/60'}`}>
               <p className={`text-sm text-pretty ${k.aktif ? 'text-ink' : 'text-muted'}`}>{k.pertanyaan}</p>
               {Array.isArray(k.giliran_awal) && k.giliran_awal.length > 0 && (
                 <p className="mt-1 text-xs text-muted text-pretty">Didahului: {k.giliran_awal.join(' › ')}</p>
@@ -118,13 +118,13 @@ export default function DaftarKasus({
                 <span className="flex items-center gap-2">
                   <button
                     type="button" onClick={() => onUbah(k)} disabled={terkunci || sibukId !== null} aria-label={`Ubah kasus ${k.id}`}
-                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 text-sm text-ink ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 text-sm text-ink ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
                   >
                     <Pencil size={15} aria-hidden="true" />Ubah
                   </button>
                   <button
                     type="button" onClick={() => onHapus(k)} disabled={terkunci || sibukId !== null} aria-label={`Hapus kasus ${k.id}`}
-                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-white px-3 text-sm text-error ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 text-sm text-error ${FOKUS} disabled:cursor-not-allowed disabled:opacity-40`}
                   >
                     <Trash2 size={15} aria-hidden="true" />Hapus
                   </button>
@@ -133,9 +133,9 @@ export default function DaftarKasus({
             </li>
           ))}
         </ul>
-        <div className="relative hidden max-h-[36rem] overflow-auto rounded-lg border border-hairline bg-white md:block">
+        <div className="relative hidden max-h-[36rem] overflow-auto rounded-lg border border-hairline bg-surface md:block">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 z-10 border-b border-hairline bg-white text-xs text-muted">
+            <thead className="sticky top-0 z-10 border-b border-hairline bg-surface text-xs text-muted">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">Pertanyaan</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Jenis</th>
