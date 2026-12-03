@@ -6,11 +6,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.core.galat_http import galat_http
-from app.services.galat_domain import Bentrok, PermintaanDitolak, TidakDitemukan, TidakValid
+from app.services.galat_domain import Bentrok, PermintaanDitolak, Terlarang, TidakDitemukan, TidakValid
 
 
 @pytest.mark.parametrize("kelas,status", [(TidakDitemukan, 404), (PermintaanDitolak, 400), (Bentrok, 409),
-                                          (TidakValid, 422)])
+                                          (TidakValid, 422), (Terlarang, 403)])
 def test_galat_domain_jadi_http_yang_sama(kelas, status):
     with pytest.raises(HTTPException) as e, galat_http():
         raise kelas("pesan untuk pengguna")

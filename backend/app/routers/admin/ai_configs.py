@@ -9,6 +9,7 @@ import httpx
 import logging
 
 from app.core.database import get_core_pool
+from app.services import ai_config_data  # SQL ai_configs (review 4.3)
 from app.core.security import require_admin_role, encrypt_credential, decrypt_credential
 from app.services.admin_audit import audit_admin
 from app.services.anthropic_llm import daftar_model_anthropic, uji_koneksi_anthropic
@@ -137,7 +138,7 @@ async def _kunci_tersimpan(pool, config_id: int, base_url: str | None, api_type:
     Tanpa syarat ini, sesi admin yang dicuri bisa mengarahkan kunci tersimpan ke host penyerang (dan endpoint
     ini menjadi jalan SSRF ke jaringan internal).
     """
-    row = await pool.fetchrow("SELECT api_key, base_url, api_type FROM ai_configs WHERE id = $1", config_id)
+    row = await ai_config_data.baris_kunci(pool, config_id)
     if not row:
         raise HTTPException(status_code=404, detail="Konfigurasi tidak ditemukan")
     if not _tujuan_sama(row, base_url, api_type):
@@ -207,10 +208,7 @@ def get_provider_label(model_id: str, user_provider: str) -> str:
 async def get_ai_configs(user: dict = Depends(require_admin_role)):
     try:
         pool = await get_core_pool()
-        rows = await pool.fetch("""
-            SELECT id, scope, target_id, provider, model, temperature, api_type, base_url, manual_pricing
-            FROM ai_configs
-        """)
+        rows = await ai_config_data.daftar_config(pool)
         return [
             {
                 "id": r["id"],
@@ -245,11 +243,9 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
                     "hint": "Gunakan endpoint PUT pada config tersebut untuk mengganti (update-in-place)",
                 })
         encrypted_key = encrypt_credential(payload.api_key)
-        await pool.execute("""
-            INSERT INTO ai_configs (scope, target_id, provider, model, api_key, temperature, api_type, base_url, manual_pricing)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        """, payload.scope, target_id_val, payload.provider, payload.model, encrypted_key, payload.temperature, payload.api_type, payload.base_url,
-            payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
+        await ai_config_data.sisipkan_config(
+            pool, payload.scope, target_id_val, payload.provider, payload.model, encrypted_key, payload.temperature,
+            payload.api_type, payload.base_url, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         return {"message": "Konfigurasi AI berhasil disimpan"}
     except HTTPException:
         raise
@@ -275,29 +271,18 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
 
         if payload.api_key and payload.api_key.strip():
             encrypted_key = encrypt_credential(payload.api_key)
-            await pool.execute("""
-                UPDATE ai_configs
-                SET scope = $1, target_id = $2, provider = $3, model = $4,
-                    temperature = $5, api_type = $6, base_url = $7, api_key = $8,
-                    manual_pricing = CASE WHEN $10 THEN $11::jsonb ELSE manual_pricing END
-                WHERE id = $9
-            """, payload.scope, target_id_val, payload.provider, payload.model,
-                payload.temperature, payload.api_type, payload.base_url, encrypted_key, config_id,
-                "manual_pricing" in payload.model_fields_set, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         else:
             # Update tanpa API Key: kunci lama hanya boleh dipertahankan bila tujuannya tidak berubah.
-            lama = await pool.fetchrow("SELECT base_url, api_type FROM ai_configs WHERE id = $1", config_id)
+            encrypted_key = None
+            lama = await ai_config_data.tujuan_tersimpan(pool, config_id)
             if lama and not _tujuan_sama(lama, payload.base_url, payload.api_type):
                 raise HTTPException(status_code=400, detail=_PESAN_KUNCI_ULANG)
-            await pool.execute("""
-                UPDATE ai_configs
-                SET scope = $1, target_id = $2, provider = $3, model = $4,
-                    temperature = $5, api_type = $6, base_url = $7,
-                    manual_pricing = CASE WHEN $9 THEN $10::jsonb ELSE manual_pricing END
-                WHERE id = $8
-            """, payload.scope, target_id_val, payload.provider, payload.model,
-                payload.temperature, payload.api_type, payload.base_url, config_id,
-                "manual_pricing" in payload.model_fields_set, payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
+        await ai_config_data.ubah_config(
+            pool, config_id, scope=payload.scope, target_id=target_id_val, provider=payload.provider,
+            model=payload.model, temperature=payload.temperature, api_type=payload.api_type,
+            base_url=payload.base_url, encrypted_key=encrypted_key,
+            ganti_pricing="manual_pricing" in payload.model_fields_set,
+            pricing_json=payload.manual_pricing.model_dump_json() if payload.manual_pricing else None)
         return {"message": "Konfigurasi berhasil diperbarui"}
     except HTTPException:
         raise
@@ -308,14 +293,14 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
 @audit_admin("ai-config-delete", target="config_id")
 async def delete_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
-    await pool.execute("DELETE FROM ai_configs WHERE id = $1", config_id)
+    await ai_config_data.hapus_config(pool, config_id)
     return {"message": "Konfigurasi berhasil dihapus"}
 
 @router.post("/ai-configs/{config_id}/test")
 @audit_admin("ai-config-test", target="config_id")
 async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
     pool = await get_core_pool()
-    row = await pool.fetchrow("SELECT api_type, base_url, api_key FROM ai_configs WHERE id = $1", config_id)
+    row = await ai_config_data.baris_uji(pool, config_id)
     if not row:
         raise HTTPException(status_code=404, detail="Config tidak ditemukan")
 
@@ -436,12 +421,12 @@ async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(
 async def _ensure_target_exists(pool, scope: str, target_id: str) -> None:
     """Scope tenant/user wajib menunjuk entitas nyata — tolak target hantu (400)."""
     if scope == "tenant":
-        exists = await pool.fetchval("SELECT 1 FROM tenants WHERE branch_code = $1", target_id)
+        exists = await ai_config_data.tenant_ada(pool, target_id)
         if not exists:
             raise HTTPException(status_code=400,
                 detail=f"Cabang '{target_id}' tidak terdaftar sebagai tenant (hubungkan database dulu)")
     elif scope == "user":
-        row = await pool.fetchrow("SELECT role FROM users WHERE username = $1", target_id)
+        row = await ai_config_data.role_pengguna(pool, target_id)
         if not row:
             raise HTTPException(status_code=400,
                 detail=f"User '{target_id}' tidak ditemukan")
@@ -452,8 +437,7 @@ async def _ensure_target_exists(pool, scope: str, target_id: str) -> None:
 
 async def _get_global_config(pool) -> dict | None:
     """Ambil satu-satunya config global (max 1 dijamin index DB). None bila belum ada."""
-    row = await pool.fetchrow(
-        "SELECT id, provider, model FROM ai_configs WHERE scope = 'global' LIMIT 1")
+    row = await ai_config_data.config_global(pool)
     return dict(row) if row else None
 
 
@@ -482,7 +466,7 @@ async def test_all_ai_configs(user: dict = Depends(require_admin_role)):
     """
     try:
         pool = await get_core_pool()
-        rows = await pool.fetch("SELECT id, api_type, base_url, api_key FROM ai_configs")
+        rows = await ai_config_data.semua_untuk_uji(pool)
         if not rows:
             return {}
         results = await asyncio.gather(*(_probe(r) for r in rows))

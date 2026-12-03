@@ -50,17 +50,20 @@ SERVICE_PINDAHAN = (
     "perusahaan_admin_data.py",
     "eval_data.py",
     "akun_login_data.py",
+    "template_data.py",
+    "ai_config_data.py",
+    "delegasi_admin.py",
 )
 
 # Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
 SQL_ROUTER_MAKS = {
-    "admin/ai_configs.py": 12,
+    "admin/ai_configs.py": 0,
     "admin/ai_metrics.py": 0,
     "admin/ai_quotas.py": 0,
     "admin/audit_logs.py": 0,
     "admin/db_connections.py": 0,
     "admin/db_status.py": 0,
-    "admin/delegasi.py": 13,
+    "admin/delegasi.py": 0,
     "admin/errors.py": 0,
     "admin/eval.py": 0,
     "admin/global_kb.py": 0,
@@ -72,14 +75,14 @@ SQL_ROUTER_MAKS = {
     "admin/users.py": 0,
     "auth.py": 0,
     "chat.py": 9,
-    "chat_templates.py": 13,
+    "chat_templates.py": 0,
 }
 
 # Berkas -> jumlah f-string SQL dengan sisipan runtime yang dieksekusi tes `test_sql_dinamis_*` lewat endpoint.
 DINAMIS_TERUJI = {
-    "admin/delegasi.py": 1,
     "services/admin_error_incidents.py": 2,
     "services/audit_log_data.py": 2,
+    "services/delegasi_admin.py": 1,
     "services/eval_data.py": 2,
     "services/kb_global_data.py": 2,
     "services/kuota_ai_data.py": 1,

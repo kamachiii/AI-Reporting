@@ -574,3 +574,24 @@ integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih. SQL tersusun ya
 
 **Batas.** Tanpa uji HTTP langsung (lihat §3hc). Sisa 88 SQL di 6 router: `roles` 21, `tenants` 20, `delegasi` 13,
 `chat_templates` 13, `ai_configs` 12, `chat` 9.
+
+## 3hf. Perbaikan review fase 4, batch 24: 4.3 cicilan D, chat_templates, ai_configs, dan delegasi tanpa SQL langsung (2026-12-03)
+
+**Perubahan.** 38 SQL dari tiga router dipindah apa adanya:
+- `chat_templates` (13) ke `app/services/template_data.py`. Klaim item eksekusi (baris dikunci FOR UPDATE, status
+  `running` sebelum pekerjaan berbayar) pindah utuh dengan galat domain baru `Terlarang` (403) untuk cabang di luar
+  penugasan; pesan 404/409 sama. Validasi isian dan pemanggilan chat tetap di router.
+- `admin/ai_configs` (12) ke `app/services/ai_config_data.py`, modul query tipis. Enkripsi/dekripsi kunci, aturan
+  kunci tersimpan hanya untuk tujuan yang sama (anti-SSRF), satu konfigurasi global, dan pesan HTTP tetap di router.
+- `admin/delegasi` (13) ke `app/services/delegasi_admin.py`: pengangkatan/pencabutan admin platform dan perusahaan
+  beserta kunci FOR UPDATE dan audit wajib di transaksi yang sama. Pemeriksaan hak root tetap di router.
+- Dua query identik digabung (ambil template milik user; ambil username target delegasi), jadi SQL tersusun yang
+  di-PREPARE menjadi 202 dengan teks yang sama tetap tercakup.
+- Tes: `test_admin_audit_helper` memeriksa audit wajib di fungsi service delegasi (alasan: transaksinya pindah);
+  `test_galat_domain` mencakup 403. Pemindai: dua modul baru di `SERVICE_PINDAHAN`, `admin/delegasi.py` 1 dinamis
+  menjadi `services/delegasi_admin.py` 1 (masih dijalankan tes endpoint `test_sql_dinamis_errors_delegasi_global_kb`).
+
+**Bukti.** `pytest tests/` 3738 lulus (16 skip lama); `-m contract` 816 lulus; snapshot rute dan inventaris hijau;
+integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** Tanpa uji HTTP langsung (lihat §3hc). Sisa 50 SQL di 3 router: `roles` 21, `tenants` 20, `chat` 9.

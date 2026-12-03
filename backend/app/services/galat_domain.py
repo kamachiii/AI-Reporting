@@ -29,3 +29,7 @@ class Bentrok(GalatDomain):
 
 class TidakValid(GalatDomain):
     status_code = 422
+
+
+class Terlarang(GalatDomain):
+    status_code = 403
