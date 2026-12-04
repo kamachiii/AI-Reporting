@@ -1567,8 +1567,10 @@ async def _perkaya_prompt_sistem(self, system_prompt, user_message, user, ctx):
     stabil = dasar
     if role_scope_schema is not None:
         stabil += "\n\n" + ROLE_SCOPE_SYSTEM_INSTRUCTION
-    if allow_conversation:
-        stabil += "\n\n" + CONVERSATION_ROUTING_INSTRUCTION
+    # Instruksi routing (CONVERSATION_ROUTING_INSTRUCTION) tidak lagi diulang di sini: deskripsi tool
+    # respond_to_conversation sudah memuatnya utuh (definisi_di_system=True), jadi teks yang sama terkirim dua kali
+    # (~1,4 ribu token per panggilan). Versi pendek di tool + penuh di system pernah membuat model berhenti memakai
+    # tool (audit 15112), karena itu yang dipertahankan salinan di deskripsi tool.
     dinamis = (kb_part + system_prompt
                + (getattr(conv_tool, 'dynamic_instruction', '') or '')
                + native_context

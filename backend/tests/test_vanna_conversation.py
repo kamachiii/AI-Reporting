@@ -410,7 +410,10 @@ def test_agent_vanna_asli_memilih_tool_percakapan_satu_panggilan_provider(monkey
     assert result["jumlah_sql_dicek_verifier"] == 0
     assert result["jumlah_sql_dieksekusi"] == 0
     assert len(requests) == 1
-    assert "MAKSUD SELURUH PESAN" in requests[0].system_prompt
+    # Instruksi routing dikirim sekali, lewat deskripsi tool, bukan diulang di system prompt.
+    alat = {t.name: t for t in requests[0].tools}
+    assert "MAKSUD SELURUH PESAN" in alat["respond_to_conversation"].description
+    assert "MAKSUD SELURUH PESAN" not in requests[0].system_prompt
     assert result["durasi_tahap"]["llm_bypassed_calls"] == 1
 
 

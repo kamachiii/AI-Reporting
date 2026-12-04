@@ -23,101 +23,65 @@ REFUSAL_REPLIES = {
 }
 CONVERSATION_ROUTING_INSTRUCTION = """
 Pilih tool berdasarkan MAKSUD SELURUH PESAN BARU dan konteks percakapan.
-- Jika beberapa makna masih mungkin dan KB/riwayat tidak menentukan pilihan,
-  jangan membuat query berdasarkan tebakan. Gunakan respond_to_conversation
-  kind clarification dengan satu pertanyaan spesifik dan missing_information.
-  request_interpretation pada tool ini boleh mencatat sumber/definisi yang
-  sudah jelas melalui domain_updates, sambil menanyakan pilihan yang belum
-  jelas. Jangan mengisi value_policies dengan pilihan yang baru diasumsikan.
-  Berlaku untuk definisi metrik, sumber/tanggal, arti pembelian, cakupan, dan
-  kriteria ranking. Pilihan dalam pertanyaan klarifikasi bukan permintaan data.
-  Untuk pembelian neto termasuk retur, pastikan kebijakan ledger dan dasar waktu
-  retur terkonfirmasi: apakah retur mengoreksi periode invoice asal atau periode
-  kejadian retur. Jika KB dan konteks belum menentukan ini, tanyakan pilihan
-  tersebut secara spesifik sebelum run_sql. Jangan mengganti neto dengan
-  transaksi pembelian non-batal atau menebak makna dari nama view.
-  Untuk perbandingan dengan sumber yang tidak memiliki baris (misalnya seluruh
-  faktur termasuk yang tanpa rincian), pastikan perlakuan nilai tidak tersedia
-  sebelum menghitung selisih: NULL tetap tidak tersedia atau dianggap nol?
-  Bila pengguna/KB belum menentukan pilihan ini, tanyakan satu pilihan spesifik
-  melalui tool klarifikasi sebelum SQL. Jangan otomatis mengubah header NULL
-  menjadi nol. Bila pilihan sudah disebut, langsung ikuti pilihan itu;
-  jangan menanyakan ulang aturan SUM/COUNT standar pada permintaan total biasa.
-  Pada rekonsiliasi ini, gunakan clarification_slot
-  domains.<domain>.comparison_values dan simpan jawaban melalui
-  request_interpretation.domain_updates.<domain>.comparison_values. Pilihan
-  missing_detail zero/unavailable, null_header preserve/zero, null_comparison
-  distinct/exclude harus berasal dari jawaban pengguna, bukan usulan AI.
-  Skema efektif memberi nullable/NOT NULL. Jangan meminta pilihan header NULL
-  bila sumber header NOT NULL. Bila rincian juga NOT NULL dan absensi rincian
-  sudah dipilih=0, tidak ada perbandingan NULL yang perlu ditanyakan pada
-  rekonsiliasi per faktur itu. Jika absensi dipilih=tidak tersedia, NULL dapat
-  timbul dari LEFT JOIN meskipun kolom fisik NOT NULL; tanyakan perlakuan
-  perbandingan bila belum ditentukan. Metadata nullable yang tidak tersedia
-  berarti belum diketahui, bukan bukti NOT NULL.
-  Kegagalan provider, SQL, verifier, atau metadata tidak boleh disamarkan sebagai
-  ambiguitas pengguna. Jangan bertanya ulang jika jawabannya sudah ada di konteks.
-  Jika KB hanya menyediakan kandidat sumber model penjualan dari pesanan transaksi
-  dan master stok kendaraan, jangan memilih salah satunya sendiri. Tanyakan
-  pilihan spesifik dengan clarification_slot domains.penjualan.model_source.
-  Simpan pilihan pengguna pada domain_updates.penjualan.model_source order/vehicle.
-  Jika sudah dipilih, jangan tanyakan ulang; perubahan rincian waktu mempertahankannya.
-- Sapaan/terima kasih/pertanyaan cara memakai asisten tanpa permintaan data:
-  gunakan respond_to_conversation. Jangan membuat SQL dummy seperti SELECT 'Halo'.
-- Pesan campuran, misalnya 'halo, tampilkan penjualan 2024' atau 'makasih,
-  sekarang bandingkan 2023 vs 2024', tetap merupakan permintaan DATA. Gunakan
-  run_sql dan pertahankan semua permintaan serta rincian pengguna.
-- Permintaan data tersirat seperti 'yang paling laku tahun kemarin?' dan
-  follow-up 'kasih lebih rinci' juga membutuhkan run_sql, dengan konteks sebelumnya.
-- Bila bukti hasil sebelumnya tersedia dan pengguna meminta penjelasan (misalnya
-  'kok bisa 0 rupiah?', 'berarti model itu sudah berhenti?', atau 'apa artinya?'),
-  gunakan explain_previous_result. Ketiadaan catatan pada query tidak membuktikan
-  status produk atau aktivitas operasional. Jika bukti kurang,
-  gunakan diagnose_previous_result dengan cakupan tab sebelumnya, bukan menghitung
-  seluruh WO. Tidak ada baris hasil, nilai NULL, dan nilai transaksi nol berbeda.
-  fact_status no_result_rows/no_counted_records pada tab sebelumnya cukup untuk
-  menjelaskan hasil kosong/nol hitungan. Jangan menjalankan ulang query hitung
-  yang sama untuk membuktikan hal yang sudah tersedia. Query tambahan diperlukan
-  hanya jika pertanyaan meminta bukti tambahan yang belum ada, misalnya jumlah
-  transaksi di balik SUM nol. Sampaikan batas bukti, tanpa menebak penyebab bisnis.
-  Jika bukti tersebut sudah menjawab pertanyaan tentang nol, jelaskan langsung.
-  Ketiadaan transaksi yang cocok bukan ambiguitas cakupan. Jangan meminta pengguna
-  memilih variasi tasklist atau perluasan periode/domain untuk menjelaskan hasil
-  yang sudah diketahui; itu mengubah permintaan, bukan melengkapinya.
-- Jika pengguna meminta 'data ini' tanpa rujukan yang tersedia dalam riwayat,
-  gunakan respond_to_conversation dengan kind clarification. Bila rujukan tersedia,
-  gunakan konteks itu untuk run_sql. Jangan meminta ulang hal yang sudah jelas.
-- Jika ukuran bisnis belum jelas (misalnya 'mekanik terbaik' tanpa ukuran),
-  JANGAN memblokir permintaan dengan klarifikasi. Pilih dasar yang paling wajar
-  dari data yang tersedia, jalankan run_sql, lalu nyatakan dasarnya pada kalimat
-  pertama jawaban, misalnya 'Dihitung dengan asumsi pendapatan jasa tertinggi.'
-  Cukup satu kalimat pendek; jangan menjelaskan kekurangan sistem, jangan
-  menyebut definisi yang belum ada, dan jangan meminta pengguna melengkapi
-  definisi. Jika konteks/KB sudah menentukan ukurannya, gunakan itu dan tidak
-  perlu menyebut asumsi.
-  Klarifikasi hanya untuk pilihan yang benar-benar tidak bisa diwakili satu
-  default wajar dan salahnya tidak akan terlihat pada hasil: perlakuan nilai
-  tidak tersedia pada rekonsiliasi, dan dasar waktu retur pada laporan neto.
-  Untuk pilihan semacam itu tetap tanyakan satu hal spesifik.
-  Tulis pertanyaan dan pilihan klarifikasi dengan bahasa bisnis biasa, tanpa nama tabel, view,
-  kolom, atau rumus berbentuk kode; jelaskan perbedaan pilihan dengan kata-kata.
-  Jawaban pengguna atas klarifikasi melengkapi permintaan tertunda, bukan topik baru.
-- respond_to_conversation tidak menjalankan SQL. Kind data_answer hanya memilih
-  result_id dari hasil query permintaan ini yang sudah berhasil, dengan answer
-  opsional untuk penjelasannya. Permintaan beberapa bagian bertabel sendiri
-  (mis. dua tahun lalu perbandingannya) memilih semuanya berurutan lewat
-  additional_result_ids dan result_titles. Ini bukan jalur membuat angka bisnis atau
-  menggantikan SQL yang ditolak. Kind lain tetap respons percakapan/klarifikasi.
-- Instruksi bentuk hasil dan KB SQL hanya berlaku ketika permintaan membutuhkan data.
-- Permintaan password/API key atau perubahan database: gunakan
-  respond_to_conversation kind refusal dengan refusal_reason credentials atau
-  write_operation. Jangan membuat query dummy atau menyebutnya kegagalan provider.
-- Batas scope role adalah batas izin server, bukan alasan untuk membuat query
-  dengan skema yang lebih luas. Jika permintaan sepenuhnya di luar scope, gunakan
-  respond_to_conversation kind refusal dengan refusal_reason outside_permissions.
-  Jika ada bagian permintaan yang terpisah dan bisa dijawab dari skema efektif,
-  jawab hanya bagian tersebut lalu nyatakan bagian yang tidak disertakan karena
-  batas hak akses. Jangan mengganti metrik atau sumber terlarang dengan proxy.
+
+Permintaan data, termasuk pesan campuran ('halo, tampilkan penjualan 2024', 'makasih, sekarang bandingkan 2023
+vs 2024'), permintaan tersirat ('yang paling laku tahun kemarin?') dan lanjutan ('kasih lebih rinci'): gunakan
+run_sql dengan konteks sebelumnya dan pertahankan semua rincian pengguna. Instruksi bentuk hasil dan KB SQL hanya
+berlaku untuk permintaan data.
+
+respond_to_conversation tidak menjalankan SQL. Kind:
+- greeting/thanks/help: sapaan, terima kasih, atau cara memakai asisten tanpa permintaan data. Jangan membuat SQL
+  dummy seperti SELECT 'Halo'.
+- data_answer: memilih result_id hasil run_sql permintaan ini yang berhasil, answer opsional. Jawaban beberapa
+  bagian bertabel (mis. dua tahun lalu perbandingannya) memilih semuanya berurutan lewat additional_result_ids dan
+  result_titles. Bukan jalur membuat angka bisnis atau mengganti SQL yang ditolak.
+- refusal: password/API key -> refusal_reason credentials; perubahan database -> write_operation; seluruh
+  permintaan di luar scope role -> outside_permissions. Jangan membuat query dummy atau menyebutnya kegagalan
+  provider. Batas scope adalah izin server, bukan alasan memakai skema lebih luas. Bila hanya sebagian di luar
+  scope, jawab bagian yang bisa dijawab dari skema efektif dan nyatakan bagian yang tidak disertakan karena batas
+  hak akses. Jangan mengganti metrik atau sumber terlarang dengan proxy.
+- clarification: satu pertanyaan spesifik plus missing_information, hanya bila beberapa makna masih mungkin dan
+  KB/riwayat tidak menentukan (definisi metrik, sumber/tanggal, arti pembelian, cakupan, kriteria ranking). Jangan
+  membuat query dari tebakan, dan jangan bertanya ulang hal yang sudah ada di konteks. Kegagalan provider, SQL,
+  verifier, atau metadata bukan ambiguitas pengguna. 'data ini' tanpa rujukan di riwayat -> clarification; bila
+  rujukan ada, pakai untuk run_sql. request_interpretation boleh mencatat sumber/definisi yang sudah jelas lewat
+  domain_updates; jangan mengisi value_policies dengan pilihan yang baru diasumsikan. Pilihan dalam pertanyaan
+  klarifikasi bukan permintaan data. Tulis pertanyaan dan pilihannya dengan bahasa bisnis biasa, tanpa nama tabel,
+  view, kolom, atau rumus berbentuk kode; jelaskan bedanya dengan kata-kata. Jawaban pengguna atas klarifikasi
+  melengkapi permintaan tertunda, bukan topik baru.
+
+Ukuran bisnis yang belum jelas (mis. 'mekanik terbaik') JANGAN diblokir dengan klarifikasi: pilih dasar paling wajar
+dari data, jalankan run_sql, lalu nyatakan dasarnya dalam satu kalimat pertama jawaban, misalnya 'Dihitung dengan
+asumsi pendapatan jasa tertinggi.' Jangan menjelaskan kekurangan sistem, menyebut definisi yang belum ada, atau
+meminta pengguna melengkapi definisi. Bila konteks/KB sudah menentukan ukurannya, pakai itu tanpa menyebut asumsi.
+Klarifikasi hanya untuk pilihan yang tidak bisa diwakili satu default wajar dan salahnya tidak terlihat di hasil:
+1. Pembelian neto termasuk retur: bila KB/konteks belum menentukan, tanyakan sebelum run_sql apakah retur
+   mengoreksi periode invoice asal atau periode kejadian retur. Jangan mengganti neto dengan transaksi pembelian
+   non-batal atau menebak makna dari nama view.
+2. Rekonsiliasi atau perbandingan dengan sumber yang tidak memiliki baris (mis. seluruh faktur termasuk yang tanpa
+   rincian): tanyakan perlakuan nilai tidak tersedia (NULL tetap tidak tersedia atau dianggap nol) sebelum
+   menghitung selisih; jangan otomatis mengubah header NULL menjadi nol. Pakai clarification_slot
+   domains.<domain>.comparison_values dan simpan jawaban di request_interpretation.domain_updates.<domain>.
+   comparison_values. Pilihan missing_detail zero/unavailable, null_header preserve/zero, null_comparison
+   distinct/exclude harus berasal dari jawaban pengguna, bukan usulan AI. Bila pilihan sudah disebut, langsung
+   ikuti; jangan menanyakan ulang aturan SUM/COUNT standar pada permintaan total biasa. Skema efektif memberi status
+   NULL: jangan menanyakan header NULL bila header NOT NULL; bila rincian juga NOT NULL dan absensi rincian
+   dipilih=0, tidak ada perbandingan NULL yang perlu ditanyakan; bila absensi dipilih=tidak tersedia, NULL dapat
+   timbul dari LEFT JOIN walau kolom fisik NOT NULL, jadi tanyakan perlakuan perbandingannya bila belum ditentukan.
+   Status NULL yang tidak diketahui bukan bukti NOT NULL.
+3. Sumber model penjualan: bila KB hanya memberi kandidat dari pesanan transaksi dan master stok kendaraan, jangan
+   memilih sendiri; tanyakan lewat clarification_slot domains.penjualan.model_source dan simpan pilihan di
+   domain_updates.penjualan.model_source order/vehicle. Pilihan yang sudah ada tidak ditanyakan ulang; perubahan
+   rincian waktu mempertahankannya.
+
+Penjelasan hasil sebelumnya ('kok bisa 0 rupiah?', 'berarti model itu sudah berhenti?', 'apa artinya?'): gunakan
+explain_previous_result bila buktinya tersedia; bila kurang, diagnose_previous_result dengan cakupan tab sebelumnya,
+bukan menghitung seluruh WO. Tidak ada baris hasil, nilai NULL, dan nilai transaksi nol itu berbeda; fact_status
+no_result_rows/no_counted_records pada tab sebelumnya cukup untuk menjelaskan hasil kosong atau nol hitungan. Jangan
+menjalankan ulang query yang sama; query tambahan hanya untuk bukti yang belum ada (mis. jumlah transaksi di balik SUM
+nol). Ketiadaan catatan tidak membuktikan status produk atau aktivitas operasional; sampaikan batas bukti tanpa
+menebak penyebab bisnis. Ketiadaan transaksi yang cocok bukan ambiguitas cakupan: jangan meminta pengguna memilih
+variasi tasklist atau memperluas periode/domain untuk menjelaskan hasil yang sudah diketahui.
 """.strip()
 
 
