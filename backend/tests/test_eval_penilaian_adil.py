@@ -194,3 +194,36 @@ def test_gabungan_blok_tetap_menilai_nilai_urutan_dan_jumlah_blok():
     assert cocok_gabungan_blok(_blok([["2025-01", 1750000]], [["2024-01", 1500000]]), acuan, ACUAN_84) is None
     assert cocok_gabungan_blok(_blok([["2024-01", 1500000], ["2025-01", 1750000]]), acuan, ACUAN_84) is None
     assert cocok_gabungan_blok({"rows": [], "blocks": None}, acuan, ACUAN_84) is None
+
+
+ACUAN_80 = ("SELECT EXTRACT(MONTH FROM tanggal)::int AS bulan, COALESCE(SUM(grandtotal), 0) AS total_servis "
+            "FROM srvt_faktur GROUP BY 1 ORDER BY total_servis DESC LIMIT 3")
+HASIL_80 = [[7, 910000], [3, 880000], [11, 870000]]
+
+
+@pytest.mark.parametrize("label", ["2025-{b:02d}-01", "2025-{b:02d}", "2025-{b:02d}-01 00:00:00",
+                                   "2025-{b:02d}-01T00:00:00+07:00"])
+def test_label_awal_bulan_setara_dengan_nomor_bulan_acuan(label):
+    # Eval asap #752 kasus 80: DATE_TRUNC('MONTH', tanggal) vs acuan EXTRACT(MONTH ...).
+    aktual = [[label.format(b=b), nilai, 40] for b, nilai in HASIL_80]
+    assert hasil_cocok(aktual, HASIL_80, ACUAN_80)
+
+
+@pytest.mark.parametrize("aktual", [
+    [["2025-07-01", 910000], ["2025-03-01", 880000], ["2025-12-01", 870000]],   # bulan ketiga beda
+    [["2025-07-01", 910000], ["2025-03-01", 880001], ["2025-11-01", 870000]],   # nilai beda
+    [["2025-03-01", 880000], ["2025-07-01", 910000], ["2025-11-01", 870000]],   # urutan ranking beda
+    [["2025-07-15", 910000], ["2025-03-15", 880000], ["2025-11-15", 870000]],   # bukan awal bulan
+])
+def test_label_awal_bulan_tidak_melonggarkan_bulan_nilai_atau_urutan(aktual):
+    assert not hasil_cocok(aktual, HASIL_80, ACUAN_80)
+
+
+def test_nomor_bulan_hanya_untuk_kolom_bulan_acuan():
+    # Kolom jumlah transaksi bernilai 7 tidak boleh cocok dengan tanggal Juli.
+    acuan_sql = "SELECT COUNT(*) AS jumlah FROM srvt_faktur"
+    assert not hasil_cocok([["2025-07-01"]], [[7]], acuan_sql)
+    assert eval_runner.kolom_nomor_bulan_acuan(ACUAN_80) == frozenset({0})
+    assert eval_runner.kolom_nomor_bulan_acuan(
+        "SELECT DATE_PART('month', tanggal) AS b, EXTRACT(YEAR FROM tanggal) AS t FROM x") == frozenset({0})
+    assert eval_runner.kolom_nomor_bulan_acuan("SELECT (") == frozenset()

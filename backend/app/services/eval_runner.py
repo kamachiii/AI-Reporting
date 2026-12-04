@@ -35,7 +35,8 @@ _SEMANTIC_ALIAS_PAIRS = frozenset({
 })
 
 
-def baris_identik(actual_rows: list, expected_rows: list, *, urut_penting: bool = True) -> bool:
+def baris_identik(actual_rows: list, expected_rows: list, *, urut_penting: bool = True,
+                  kolom_bulan: frozenset = frozenset()) -> bool:
     """True bila tiap baris acuan punya padanan nilai di baris hasil AI.
 
     `urut_penting=False` dipakai bila SQL acuan tidak memiliki ORDER BY: urutan baris
@@ -45,12 +46,12 @@ def baris_identik(actual_rows: list, expected_rows: list, *, urut_penting: bool 
     if len(actual_rows) != len(expected_rows):
         return False
     if urut_penting:
-        return all(baris_semantik_setara(baris_aktual, baris_acuan)
+        return all(baris_semantik_setara(baris_aktual, baris_acuan, kolom_bulan)
                    for baris_aktual, baris_acuan in zip(actual_rows, expected_rows))
     dipakai: set[int] = set()
     for baris_acuan in expected_rows:
         cocok = next((i for i, baris_aktual in enumerate(actual_rows)
-                      if i not in dipakai and baris_semantik_setara(baris_aktual, baris_acuan)), None)
+                      if i not in dipakai and baris_semantik_setara(baris_aktual, baris_acuan, kolom_bulan)), None)
         if cocok is None:
             return False
         dipakai.add(cocok)
@@ -93,25 +94,70 @@ def sql_berurutan(sql: str) -> bool:
     return bool(pohon.args.get("order"))
 
 
-def baris_semantik_setara(actual: list, expected: list) -> bool:
+def baris_semantik_setara(actual: list, expected: list, kolom_bulan: frozenset = frozenset()) -> bool:
     """True bila setiap nilai acuan ada di baris hasil AI.
 
     AI kadang menambah kolom berguna (mis. nama pelanggan, jumlah transaksi)
     atau memakai alias lain untuk kolom tanggal. Yang menentukan benar atau
     salah adalah nilai yang diminta, bukan jumlah kolom. Nilai dicocokkan
-    tanpa memakai posisi yang sama dua kali.
+    tanpa memakai posisi yang sama dua kali. `kolom_bulan`: posisi kolom acuan
+    yang berisi nomor bulan (lihat `kolom_nomor_bulan_acuan`).
     """
     dipakai = set()
-    for nilai_acuan in expected:
+    for posisi, nilai_acuan in enumerate(expected):
         cocok = next((i for i in range(len(actual))
                       if i not in dipakai and nilai_setara(actual[i], nilai_acuan)), None)
         if cocok is None:
             cocok = next((i for i in range(len(actual))
                           if i not in dipakai and label_periode_tahun_setara(actual[i], nilai_acuan)), None)
+        if cocok is None and posisi in kolom_bulan:
+            cocok = next((i for i in range(len(actual))
+                          if i not in dipakai and label_bulan_setara(actual[i], nilai_acuan)), None)
         if cocok is None:
             return False
         dipakai.add(cocok)
     return True
+
+
+_LABEL_TANGGAL_BULAN = re.compile(r"^\d{4}-(\d{2})(?:-01(?:[ T]00:00(?::00(?:\.0+)?)?(?:[+-]\d{2}(?::?\d{2})?|Z)?)?)?$")
+
+
+def label_bulan_setara(aktual, acuan) -> bool:
+    """Nomor bulan acuan (1-12) setara dengan label awal bulan AI di bulan yang sama ('2025-07', '2025-07-01').
+
+    Eval asap #752 kasus 80: "3 bulan dengan nilai faktur servis tertinggi" dijawab per
+    `DATE_TRUNC('MONTH', tanggal)`, acuan per `EXTRACT(MONTH ...)`. Hanya dipakai untuk kolom acuan yang
+    memang nomor bulan, karena angka 1-12 di kolom lain (jumlah transaksi) bukan bulan.
+    """
+    bulan = _angka(_konversi_nilai(acuan))
+    if bulan is None or bulan != bulan.to_integral_value() or not 1 <= bulan <= 12:
+        return False
+    cocok = _LABEL_TANGGAL_BULAN.match(str(_konversi_nilai(aktual)).strip())
+    return bool(cocok) and int(cocok.group(1)) == int(bulan)
+
+
+def kolom_nomor_bulan_acuan(sql: str) -> frozenset:
+    """Posisi kolom SELECT terluar SQL acuan yang berupa nomor bulan: EXTRACT(MONTH ...) atau DATE_PART('month', ...)."""
+    try:
+        import sqlglot
+        from sqlglot import exp
+        pohon = sqlglot.parse_one(sql, read="postgres")
+    except Exception:
+        return frozenset()
+    while isinstance(pohon, exp.Subquery):
+        pohon = pohon.this
+    if not isinstance(pohon, exp.Select):
+        return frozenset()
+    posisi = set()
+    for i, kolom in enumerate(pohon.expressions):
+        badan = kolom.this if isinstance(kolom, exp.Alias) else kolom
+        while isinstance(badan, (exp.Cast, exp.Paren)):
+            badan = badan.this
+        teks = badan.sql(dialect="postgres").upper().replace(" ", "")
+        if (isinstance(badan, exp.Extract) and str(badan.this).upper() == "MONTH") \
+                or teks.startswith("DATE_PART('MONTH'") or teks.startswith("EXTRACT(MONTHFROM"):
+            posisi.add(i)
+    return frozenset(posisi)
 
 
 _LABEL_PERIODE = re.compile(r"^(\d{4})(?:-\d{2}(?:-\d{2})?)?(?:[ T].*)?$")
@@ -517,13 +563,14 @@ def _baris_respons(rows) -> list[list]:
 
 def hasil_cocok(actual_rows: list, expected_rows: list, sql_acuan: str) -> str | None:
     """Alasan lulus bila baris hasil AI setara dengan hasil SQL acuan, None bila tidak."""
+    kolom_bulan = kolom_nomor_bulan_acuan(sql_acuan)
     if (len(expected_rows) == 1 and len(actual_rows) == 1
-            and baris_semantik_setara(actual_rows[0], expected_rows[0])):
+            and baris_semantik_setara(actual_rows[0], expected_rows[0], kolom_bulan)):
         # Satu baris: cukup nilai acuannya ada, kolom tambahan tidak menggugurkan.
         return ("Nilai jawaban sama dengan acuan; kolom tambahan "
                 "atau alias berbeda diabaikan.")
     berurutan = sql_berurutan(sql_acuan)
-    if baris_identik(actual_rows, expected_rows, urut_penting=berurutan):
+    if baris_identik(actual_rows, expected_rows, urut_penting=berurutan, kolom_bulan=kolom_bulan):
         return ("Nilai tiap baris sama dengan acuan; kolom "
                 "tambahan atau alias berbeda diabaikan."
                 + ("" if berurutan else " Acuan tanpa ORDER BY, urutan baris tidak dinilai."))
