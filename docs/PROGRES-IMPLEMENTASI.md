@@ -273,3 +273,29 @@ menyimpang antarsumber.
 
 **Batas.** Penyalinan tidak memperbarui definisi yang sudah ada di tujuan (tidak ada sinkronisasi); untuk menyamakan
 definisi yang menyimpang, admin mengubahnya manual. Katalog belum dipakai chat (3.14).
+
+## 3hr. Perbaikan review fase 4, batch 36: 4.1 tahap 6b, sisa metode besar keluar dari `bangun_agent` (2026-12-04)
+
+**Perubahan.**
+- Enam badan metode kelas bersarang pindah ke fungsi modul di `app/services/agen/vanna_agen.py`, dengan pola tahap 6a
+  (§3ho): `LlmTerukur.stream_request` ke `_stream_llm_terukur`, `VerifierRegistry.execute` ke
+  `_jalankan_tool_terverifikasi`, `RunnerAman.run_sql` ke `_run_sql_runner_aman`, `RunnerPoolAman.run_sql` ke
+  `_run_sql_pool_aman`, `RunSqlToolChat.execute` ke `_jalankan_run_sql_chat`, dan
+  `ConversationEnhancer.enhance_system_prompt` ke `_perkaya_prompt_sistem`.
+- Tiga metode memakai `super()`. Metode di kelas tetap membuat objek `super()` dan mengirimnya sebagai `_super`; di
+  badan yang dipindah, `super()` diganti `_super`. Objeknya sama, jadi pencarian metode induk tidak berubah.
+- Kelas bersarang tetap di `bangun_agent` (kelas induknya diimpor lokal dari Vanna); yang dipindah hanya badan
+  metodenya. Perakitan `Agent` di akhir fungsi tetap.
+- `bangun_agent` turun dari 600 ke 322 baris (867 sebelum 4.1). `_jalankan_mode_vanna_sdk` tetap 368 baris (969).
+- Tes kesetaraan closure di `tests/test_vanna_tahap_engine.py` diperluas ke delapan metode dan kini juga memastikan
+  `_super=super()` dikirim tepat pada metode yang memakai `super()` serta badan yang dipindah tidak memanggil
+  `super()`. Pola pencocokan diberi batas kata agar `_super=super()` tidak terbaca sebagai `super=super`.
+
+**Bukti.** Tes rekaman pipeline 3.13 (Agent resmi dengan LLM rekaman, melewati runner, tool `run_sql`, registry, dan
+peningkat prompt) 25 lulus (6 skip disengaja); fanout, katalog, kontrak sumber Vanna, dan tes tahap lulus (180).
+`pytest tests/` 3778 lulus (16 skip lama); `-m contract` 830 lulus; snapshot rute dan inventaris hijau; integrasi
+`ci_uji` 25 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** A/B golden set dengan provider hidup belum dijalankan (kredit provider). Item 4.1 dianggap selesai untuk
+rencana review: kedua fungsi raksasa kini berupa orkestrasi tahap. Sisa isi `bangun_agent` adalah definisi kelas
+tipis dan perakitan Agent.

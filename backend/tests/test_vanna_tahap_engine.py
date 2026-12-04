@@ -120,23 +120,37 @@ def _kunci_konteks_stub(sumber, nama):
     import re
     awal = sumber.index(f"return await {nama}(")
     blok = sumber[sumber.index("SimpleNamespace(", awal):sumber.index("))", awal)]
-    return set(re.findall(r"(\w+)=\1\b", blok))
+    return set(re.findall(r"\b(\w+)=\1\b", blok))
 
 
 @pytest.mark.parametrize("kelas, metode, nama", [
     ("LlmTerukur", "send_request", "_kirim_permintaan_llm_terukur"),
     ("VerifierRegistry", "transform_args", "_verifikasi_argumen_sql"),
+    ("LlmTerukur", "stream_request", "_stream_llm_terukur"),
+    ("VerifierRegistry", "execute", "_jalankan_tool_terverifikasi"),
+    ("RunnerAman", "run_sql", "_run_sql_runner_aman"),
+    ("RunnerPoolAman", "run_sql", "_run_sql_pool_aman"),
+    ("RunSqlToolChat", "execute", "_jalankan_run_sql_chat"),
+    ("ConversationEnhancer", "enhance_system_prompt", "_perkaya_prompt_sistem"),
 ])
 def test_bangun_agent_mengirim_semua_nama_closure_ke_tahap(kelas, metode, nama):
-    """Tahap 6a: konteks yang dikirim metode = nama yang dibongkar fungsi tahap = closure metode di bangun_agent."""
+    """Tahap 6a/6b: konteks yang dikirim metode = nama yang dibongkar fungsi tahap = closure metode di bangun_agent.
+
+    Metode yang memakai `super()` mengirim `_super=super()`, dan badan yang dipindah tidak lagi memanggil `super()`.
+    """
     import re
 
     from app.services.agen import vanna_agen
     sumber_bangun = inspect.getsource(vanna_agen.bangun_agent)
+    sumber_tahap = inspect.getsource(getattr(vanna_agen, nama))
     dikirim = _kunci_konteks_stub(sumber_bangun, nama)
-    dibongkar = set(re.findall(r"^    (\w+) = ctx\.\1$", inspect.getsource(getattr(vanna_agen, nama)), re.M))
+    dibongkar = set(re.findall(r"^    (\w+) = ctx\.\1$", sumber_tahap, re.M)) - {"_super"}
     kode_kelas = next(c for c in vanna_agen.bangun_agent.__code__.co_consts
                       if hasattr(c, "co_code") and c.co_name == kelas)
     kode_metode = next(c for c in kode_kelas.co_consts if hasattr(c, "co_code") and c.co_name == metode)
     assert dikirim == dibongkar == set(kode_metode.co_freevars) - {"__class__"}
     assert dikirim
+    pakai_super = "__class__" in kode_metode.co_freevars
+    awal = sumber_bangun.index(f"return await {nama}(")
+    assert ("_super=super()" in sumber_bangun[awal:sumber_bangun.index("))", awal)]) == pakai_super
+    assert ("_super = ctx._super" in sumber_tahap) == pakai_super and "super()" not in sumber_tahap
