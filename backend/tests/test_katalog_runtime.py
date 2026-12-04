@@ -300,6 +300,24 @@ def test_gerbang_mengizinkan_lewat_dataset_filter_lengkap_atau_bukan_kolom_metri
     assert kr.periksa_tabel_sumber(sql, katalog, "postgres") is None
 
 
+@pytest.mark.parametrize("kondisi", [
+    "p.batal = TRUE", "p.batal IS TRUE", "COALESCE(p.batal, FALSE) = TRUE", "p.retur = TRUE", "TRUE = p.batal"])
+def test_gerbang_mengizinkan_pertanyaan_tentang_baris_yang_dibuang_dataset(katalog, kondisi):
+    # Eval asap run #618: "jumlah work order yang dibatalkan" ditolak berulang sampai batas iterasi karena gerbang
+    # memaksa lewat dataset yang justru membuang baris batal.
+    sql = f"SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE {kondisi} AND p.tanggal >= '2025-01-01'"
+    assert kr.periksa_tabel_sumber(sql, katalog, "postgres") is None
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE p.batal = TRUE OR p.tanggal >= '2025-01-01'",
+    "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE p.batal IS NOT TRUE",
+    "SELECT SUM(CASE WHEN p.batal THEN 0 ELSE p.hjakhir END) FROM untt_penjualan p",
+])
+def test_pilihan_baris_batal_yang_tidak_tegas_tetap_ditolak(katalog, sql):
+    assert kr.periksa_tabel_sumber(sql, katalog, "postgres")
+
+
 def test_gerbang_tidak_aktif_tanpa_katalog():
     assert kr.periksa_tabel_sumber("SELECT SUM(hjakhir) FROM untt_penjualan", {}, "postgres") is None
 

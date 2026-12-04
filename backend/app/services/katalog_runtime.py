@@ -373,6 +373,26 @@ def _konjungsi(node):
         yield node
 
 
+def _memilih_baris_ditandai(kolom: str, konjungsi: set[str], dialect: str) -> bool:
+    """True bila WHERE/ON memilih baris ber-flag TRUE (`batal = TRUE`, `batal IS TRUE`, ...).
+
+    Dataset dengan filter `bukan_benar` membuang baris itu, jadi pertanyaan seperti "berapa yang dibatalkan" tidak
+    bisa dijawab lewat dataset dan boleh membaca tabel sumber. Hanya bentuk yang jelas memilih TRUE yang diterima;
+    bentuk yang memilih FALSE tetap wajib lewat dataset karena penanganan NULL-nya bisa berbeda.
+    """
+    benar = "TRUE" if dialect == "postgres" else "1"
+    palsu = "FALSE" if dialect == "postgres" else "0"
+    bentuk = (f"{kolom} = {benar}", f"{benar} = {kolom}", f"{kolom} IS TRUE",
+              f"COALESCE({kolom}, {palsu}) = {benar}", f"COALESCE({kolom}, {palsu})", kolom)
+    for teks in bentuk:
+        try:
+            if _ternormalisasi(sqlglot.parse_one(teks, read=dialect), dialect) in konjungsi:
+                return True
+        except sqlglot.errors.ParseError:
+            continue
+    return False
+
+
 def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
     """Alasan penolakan bila SQL membaca kolom metrik dari tabel sumber dataset tanpa semua filter wajibnya.
 
@@ -414,6 +434,12 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
             for node in pohon.find_all(exp.Where, exp.Join):
                 kondisi = node.this if isinstance(node, exp.Where) else node.args.get("on")
                 konjungsi |= {_ternormalisasi(k, dialect) for k in _konjungsi(kondisi)}
+        # Pertanyaan tentang baris yang justru dibuang dataset (mis. "yang dibatalkan") tidak bisa dijawab lewat
+        # dataset itu; tabel sumber boleh dibaca langsung.
+        if any(f["operator"] == "bukan_benar"
+               and _memilih_baris_ditandai(fisik.get(f["kolom"], f["kolom"]), konjungsi, dialect)
+               for f in ds["filter_wajib"]):
+            continue
         hilang = []
         for f in ds["filter_wajib"]:
             kondisi = kd._kondisi_filter({**f, "kolom": fisik.get(f["kolom"], f["kolom"])}, dialect)
