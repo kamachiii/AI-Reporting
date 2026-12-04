@@ -1167,6 +1167,53 @@ def _service_date_relations(tree: exp.Expression) -> list[tuple[exp.Select, str,
     return relations
 
 
+def _passthrough_date_select(select: exp.Select, alias: str) -> bool:
+    """SELECT satu sumber yang meneruskan `tanggal` apa adanya: tanpa agregat, GROUP BY, DISTINCT, LIMIT, JOIN.
+
+    Bentuk ini dipakai dataset katalog (subquery proyeksi + filter wajib). Filter tahun di luarnya membatasi baris
+    yang sama dengan filter langsung pada tabel sumber.
+    """
+    if any(select.args.get(k) for k in ("group", "having", "distinct", "limit", "joins", "qualify", "offset")):
+        return False
+    if any(p.find(exp.AggFunc) or p.find(exp.Window) for p in select.expressions):
+        return False
+    for p in select.expressions:
+        if p.is_star and (not isinstance(p, exp.Column) or not p.table or p.table.casefold() == alias):
+            return True
+        if p.alias_or_name.casefold() in {"tanggal", "tgl"}:
+            inner = p.this if isinstance(p, exp.Alias) else p
+            if (isinstance(inner, exp.Column) and inner.name.casefold() == p.alias_or_name.casefold()
+                    and (not inner.table or inner.table.casefold() == alias)):
+                return True
+    return False
+
+
+def _service_date_levels(tree, select, alias, physical):
+    """Tingkat tempat filter tahun relasi servis boleh berada: SELECT relasi itu sendiri, lalu SELECT luar selama
+    subquery di antaranya lewat-saja. Tingkat luar diperiksa pada salinan yang subquery-nya diganti tabel fisik
+    ber-alias sama, supaya pemeriksa tahun yang sama dipakai tanpa aturan baru.
+    """
+    yield tree, select, alias
+    current, current_alias = select, alias.casefold()
+    while _passthrough_date_select(current, current_alias):
+        sub = current.parent
+        if not isinstance(sub, exp.Subquery) or not sub.alias:
+            return
+        outer = _nearest_select(sub)
+        if outer is None:
+            return
+        outer_alias = sub.alias.casefold()
+        probe = outer.copy()
+        target = next((s for s in probe.find_all(exp.Subquery)
+                       if s.alias and s.alias.casefold() == outer_alias and _nearest_select(s) is probe), None)
+        if target is None:
+            return
+        target.replace(exp.Table(this=exp.to_identifier(physical),
+                                 alias=exp.TableAlias(this=exp.to_identifier(outer_alias))))
+        yield probe, probe, outer_alias
+        current, current_alias = outer, outer_alias
+
+
 def _explicit_all_period(question: str) -> bool:
     return bool(re.search(
         r"\b(?:seluruh|semua)\s+periode\b|"
@@ -1203,9 +1250,12 @@ def _period_scope_error(tree: exp.Expression, question: str) -> str | None:
     if service_relations:
         missing = [
             (alias, source) for select, alias, source in service_relations
-            if not _has_year_filter(
-                tree, year, required_table=source,
-                required_alias=alias, required_select=select,
+            if not any(
+                _has_year_filter(
+                    root, year, required_table=source,
+                    required_alias=level_alias, required_select=level_select,
+                )
+                for root, level_select, level_alias in _service_date_levels(tree, select, alias, source)
             )
         ]
         if missing:
@@ -1485,16 +1535,22 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
     return None
 
 
-def transaction_status_error(sql: str, question: str, schema: dict) -> str | None:
+# Cadangan untuk tabel yang belum dicakup dataset katalog (review 4.2: katalog adalah sumbernya bila tersedia).
+KEBIJAKAN_STATUS_CADANGAN={'untt_penjualan':('batal','retur'),'untt_pembelian':('batal','retur'),
+                           'srvt_wo':('batal',),'srvt_faktur':('batal',)}
+
+
+def transaction_status_error(sql: str, question: str, schema: dict,
+                             policy: dict[str, tuple[str, ...]] | None = None) -> str | None:
     """Check valid transaction policy without silently editing Agent SQL.
 
     Flags are followed through referenced CTEs. A selected label or a filter
     on another relation cannot stand in for filtering the transaction fact.
     Only columns actually present in the effective schema are required.
+    `policy` maps table -> flags that mark invalid rows; None = cadangan bawaan.
     """
     from sqlglot.optimizer.scope import build_scope, Scope
-    policy={'untt_penjualan':('batal','retur'),'untt_pembelian':('batal','retur'),
-            'srvt_wo':('batal',),'srvt_faktur':('batal',)}
+    policy=KEBIJAKAN_STATUS_CADANGAN if policy is None else policy
     try:root=build_scope(parse_analysis(sql,read=current_dialect()))
     except Exception:return _lewati('transaction_status_error')  # SQL safety parser reports syntax separately.
     if root is None:return None

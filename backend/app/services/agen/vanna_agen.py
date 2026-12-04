@@ -573,6 +573,15 @@ Batas izin role data (instruksi server, wajib ditaati):
 """.strip()
 
 
+def _kebijakan_status_katalog(katalog_runtime: dict | None) -> dict | None:
+    """Review 4.2: flag transaksi tidak valid dari katalog; None (kamus cadangan) bila katalog tidak dimuat."""
+    if not katalog_runtime:
+        return None
+    from app.services.katalog_runtime import kebijakan_status_transaksi
+    from app.services.result_shape_guard import KEBIJAKAN_STATUS_CADANGAN
+    return kebijakan_status_transaksi(katalog_runtime, KEBIJAKAN_STATUS_CADANGAN)
+
+
 class PenghubungVerifier:
     """Jembatan ke `query_verifier.verify_query` (gerbang #1-#5) untuk clone.
 
@@ -587,7 +596,8 @@ class PenghubungVerifier:
                  allow_implicit_report_monthly: bool = True,
                  request_spec: dict | None = None,
                  answer_checks_enabled: bool = True,
-                 role_scope_schema: dict | None = None) -> None:
+                 role_scope_schema: dict | None = None,
+                 kebijakan_status: dict | None = None) -> None:
         self.cfg_db = cfg_db
         self.schema_config = schema_config
         self.kb_forbidden = kb_forbidden
@@ -598,6 +608,7 @@ class PenghubungVerifier:
         self.request_spec=request_spec
         self.answer_checks_enabled = answer_checks_enabled
         self.role_scope_schema = role_scope_schema
+        self.kebijakan_status = kebijakan_status  # review 4.2: None = kamus cadangan gerbang
         self._conn = None
         self._conn_dari_pool = False
         self.dipanggil = 0
@@ -651,7 +662,8 @@ class PenghubungVerifier:
             if ranking.get('count') and len((self.request_spec or {}).get('periods',[]))>1 and not ranking.get('cohort'):
                 return {'ok':False,'gate':'ambiguity','reason':'Periode perbandingan sudah diketahui. Minta klarifikasi spesifik: ranking tipe yang sama dari gabungan periode, atau ranking terpisah setiap periode? Jangan mengubah domain/tahun yang sudah diminta.','detail':{}}
             from app.services.result_shape_guard import transaction_status_error
-            status_error=transaction_status_error(sql,self.result_shape_question,self.schema_config)
+            status_error=transaction_status_error(sql,self.result_shape_question,self.schema_config,
+                                                policy=self.kebijakan_status)
             if status_error:
                 return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
             # Reuse the same annual/monthly + explicit-dimension contract,
@@ -1902,7 +1914,8 @@ async def jalankan_satu(
                                     allow_implicit_report_monthly=(
                                         allow_implicit_report_monthly), request_spec=request_spec,
                                     answer_checks_enabled=answer_checks_enabled,
-                                    role_scope_schema=role_scope_schema)
+                                    role_scope_schema=role_scope_schema,
+                                    kebijakan_status=_kebijakan_status_katalog(katalog_runtime))
     batas_iterasi = int(os.getenv(
         "POC_MAX_ITER", "8" if len((request_spec or {}).get('domains') or {}) > 1 else "6"))
     timing = {

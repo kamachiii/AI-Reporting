@@ -127,6 +127,37 @@ def _batasi_ke_role(definisi: dict, terlihat: dict[str, set[str]], dialect: str)
     return {**definisi, "_kolom": [k for k in definisi["_kolom"] if tampak(k["tabel"], k["kolom"])]}
 
 
+def _flag_tidak_valid(definisi: dict) -> list[list[str]]:
+    """[[tabel_fisik, kolom_fisik]] dari filter wajib `bukan_benar` (penanda baris tidak valid, mis. batal/retur)."""
+    kolom = {k["nama"]: k for k in definisi["_kolom"]}
+    hasil = []
+    for f in definisi["filter_wajib"]:
+        k = kolom.get(f["kolom"])
+        if f["operator"] == "bukan_benar" and k:
+            pasangan = [k["tabel"].lower(), k["kolom"].lower()]
+            if pasangan not in hasil:
+                hasil.append(pasangan)
+    return hasil
+
+
+def kebijakan_status_transaksi(katalog_runtime: dict | None, cadangan: dict) -> dict[str, tuple[str, ...]]:
+    """Kebijakan gerbang transaksi valid (review 4.2): katalog menjadi sumber untuk tabel yang dicakupnya.
+
+    Tabel yang punya dataset di katalog memakai gabungan flag `bukan_benar` semua datasetnya; tabel lain tetap
+    memakai kamus `cadangan`. Tabel yang dicakup dataset tanpa filter `bukan_benar` mengikuti cadangan juga, supaya
+    dataset yang kebetulan tidak menyebut flag (mis. dataset master) tidak melepas aturan lama.
+    """
+    hasil = {t: tuple(f) for t, f in cadangan.items()}
+    dari_katalog: dict[str, list[str]] = {}
+    for ds in (katalog_runtime or {}).values():
+        for tabel, kolom in ds.get("flag_tidak_valid") or []:
+            daftar = dari_katalog.setdefault(tabel, [])
+            if kolom not in daftar:
+                daftar.append(kolom)
+    hasil.update({t: tuple(f) for t, f in dari_katalog.items()})
+    return hasil
+
+
 async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: dict, dialect: str,
                                skema_penuh: dict | None = None) -> dict:
     """{kode_dataset: {...definisi siap pakai...}}.
@@ -208,6 +239,7 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
             "sumber": " ".join(str(d["sumber_sql_from"] or "").split()), "sql": sql, "metrik": metrik,
             "tabel_sumber": [t["nama"].lower() for t in definisi["_sumber"]["tabel"]],
             "kolom_fisik": {k["nama"]: k["kolom"].lower() for k in definisi["_kolom"]},
+            "flag_tidak_valid": _flag_tidak_valid(definisi),
         }
     _simpan_cache(kunci, hasil)
     _catat_status({"status": "dimuat", "db_connection_id": db_connection_id, "dataset": len(hasil)})
