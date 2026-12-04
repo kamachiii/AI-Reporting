@@ -242,8 +242,7 @@ menyimpang antarsumber.
   Bentrok unik karena admin lain menambah definisi bersamaan dipetakan ke 409.
 - Sumber dan tujuan harus berbeda dan berjenis database sama.
 - Metrik selalu masuk sebagai `draf`, termasuk yang disahkan di sumber asal: pengesahan berlaku per sumber karena
-  datanya berbeda. Ini pilihan aman bawaan; bila pemilik bisnis ingin pengesahan ikut tersalin, itu keputusan
-  kebijakan terpisah.
+  datanya berbeda. Dikonfirmasi pengguna 2026-12-04 ("Sudah sesuai"): pengesahan tidak ikut tersalin.
 - `POST /admin/katalog/sumber/{db_connection_id}/salin` (admin platform), body `{sumber_id, terapkan}`. Hanya
   penerapan (berhasil atau gagal) yang dicatat di audit admin; pratinjau tidak.
 - Frontend: bagian ketiga "Salin dari sumber lain" di tab Katalog Data (`SalinPanel.jsx`). Pemilih hanya menawarkan
