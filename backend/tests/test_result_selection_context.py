@@ -34,5 +34,6 @@ def test_runtime_schema_keeps_nullability_as_a_fact_not_an_assumed_default():
     items=runtime_kb_items({'tables':{'sample':{'columns':[{'name':'known','type':'numeric','nullable':False},
         {'name':'possible','type':'numeric','nullable':True},{'name':'unknown','type':'numeric'}]}}},{})
     document=next(item['isi'] for item in items if item['jenis']=='skema')
-    assert 'known:numeric NOT NULL' in document and 'possible:numeric NULLABLE' in document
-    assert 'unknown:numeric NULLABILITY UNKNOWN' in document
+    # Format ringkas: tanpa tanda = NOT NULL, ? = boleh NULL, ~ = tidak diketahui (legenda ikut di teks).
+    assert 'known:numeric,' in document and 'possible:numeric?' in document
+    assert 'unknown:numeric~' in document and '~ = status NULL tidak diketahui' in document

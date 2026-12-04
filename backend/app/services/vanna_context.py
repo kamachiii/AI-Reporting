@@ -180,6 +180,23 @@ def replace_grouping(previous: str) -> str:
     return stripped + ("; " + "; ".join(retained) if retained else "")
 
 
+# Prompt ringkas (ukur_prompt: skema ~10 ribu token per panggilan). Tipe panjang disingkat dan status NULL
+# ditulis sebagai tanda; ketiga status tetap dapat dibedakan sebagai fakta, bukan asumsi default.
+LEGENDA_KOLOM = "nama:tipe; ? = boleh NULL, ~ = status NULL tidak diketahui, tanpa tanda = NOT NULL"
+_TIPE_RINGKAS = {
+    "character varying": "varchar", "timestamp without time zone": "timestamp",
+    "timestamp with time zone": "timestamptz", "double precision": "float8", "character": "char",
+    "time without time zone": "time", "boolean": "bool", "integer": "int",
+}
+
+
+def _kolom_ringkas(c: dict) -> str:
+    tipe = str(c.get("data_type") or c.get("type") or "unknown")
+    tipe = _TIPE_RINGKAS.get(tipe.lower(), tipe)
+    tanda = "" if c.get("nullable") is False else "?" if c.get("nullable") is True else "~"
+    return f"{c['name']}:{tipe}{tanda}"
+
+
 def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                      forbidden: list[str] | None = None) -> list[dict]:
     """Build metadata from the same effective schema/merged KB as the verifier.
@@ -399,9 +416,7 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                   "Gunakan LEFT JOIN agar warna tanpa pemetaan tetap tercakup sebagai warna belum tersedia. "
                   "Kode warna dapat disertakan tambahan atau bila pengguna meminta kode secara eksplisit."})
     for table, info in tables.items():
-        col_text = ", ".join(f"{c['name']}:{c.get('data_type') or c.get('type') or 'unknown'} "
-                             +('NOT NULL' if c.get('nullable') is False else 'NULLABLE' if c.get('nullable') is True else 'NULLABILITY UNKNOWN')
-                             for c in info.get("columns", []) if c.get("name"))
+        col_text = ", ".join(_kolom_ringkas(c) for c in info.get("columns", []) if c.get("name"))
         primary_key = info.get('primary_key') or []
         # Effective schema may retain PK metadata after removing private columns.
         # A partial key is neither safe to expose nor proof of uniqueness.
@@ -414,7 +429,7 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
             key_text += " norangka tidak otomatis unik; jaga grain fakta sebelum JOIN master."
         items.append({"id": f"schema:{table}", "jenis": "skema", "judul": table,
             "tabel": [table], "sumber": "effective_schema",
-            "isi": f"Table {table} columns: {col_text}\n{key_text}"})
+            "isi": f"Table {table} columns ({LEGENDA_KOLOM}): {col_text}\n{key_text}"})
     # Preserve document identity independently of glossary titles/tenant overrides.
     # Only validated, portable global policies from the merge can be mandatory.
     for policy in kb.get('_mandatory_policies') or []:

@@ -2175,11 +2175,8 @@ def susun_teks_kb(items: Iterable[dict[str, Any]], maks_char: int | None = None)
 
 def _baris_item(it: dict[str, Any]) -> list[str]:
     """Baris teks satu item KB; dipakai bersama oleh kedua penyusun."""
+    # Sumber dan status tinjauan (kb_review) adalah metadata audit, tidak dipakai model; tidak dikirim di prompt.
     baris = [f"- [{it['id']}] {it['judul']}"]
-    if it.get('sumber'):
-        baris.append(f"    Sumber: {it['sumber']}")
-    if it.get('kb_review'):
-        baris.append('    Status dan cakupan bukti: '+repr(it['kb_review']))
     if it.get('catatan_kardinalitas'):
         baris.append('    Kardinalitas: '+it['catatan_kardinalitas'])
     for ln in str(it["isi"]).splitlines():

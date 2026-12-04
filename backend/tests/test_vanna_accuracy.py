@@ -291,7 +291,7 @@ def test_runtime_schema_tool_uses_request_local_metadata_and_provenance():
     tool = module.kit.KBInjectorTool(runtime_items=items, catatan=records)
     result = asyncio.run(tool.execute(None, module.kit.KBInjectorArgs(pertanyaan="inventory_a stock")))
     assert result.success and "inventory_a" in result.result_for_llm
-    assert "effective_schema" in result.result_for_llm
+    assert "[schema:inventory_a]" in result.result_for_llm
     assert "untt_penjualan" not in result.result_for_llm
     assert result.metadata["sumber"] == "runtime_tenant_kb"
     assert records[0]["sumber"] == "tool"
