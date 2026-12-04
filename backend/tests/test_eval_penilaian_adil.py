@@ -1,6 +1,8 @@
 """Penilaian eval yang adil: urutan baris, pembulatan, beberapa blok, dan ringkasan pengulangan."""
 import asyncio
 
+import pytest
+
 from app.services import eval_runner
 from app.services.eval_ringkasan import ringkas_ulangan
 from app.services.eval_runner import (
@@ -152,6 +154,24 @@ def test_label_periode_tidak_melonggarkan_nilai_tahun_atau_jumlah_baris():
     # Angka biasa bukan tahun tidak ikut dicocokkan dengan label periode.
     assert not hasil_cocok([["2024-01"]], [[12]], "SELECT 12")
     assert not hasil_cocok([["Toyota 2024"]], [[2024]], "SELECT 2024")
+
+
+@pytest.mark.parametrize("label", [("Januari 2024", "Januari 2025"), ("Jan 2024", "Jan 2025"),
+                                   ("2024 Januari", "2025 Januari"), ("January-2024", "January-2025")])
+def test_label_nama_bulan_tahun_setara_dengan_tahun_acuan(label):
+    # Eval #739/#740 kasus 84: UNION ALL berlabel 'Januari 2024'; angkanya sama dengan versi '2024-01'.
+    acuan = [[2024, 1500000], [2025, 1750000]]
+    assert hasil_cocok([[label[0], 1500000], [label[1], 1750000]], acuan, ACUAN_84)
+
+
+@pytest.mark.parametrize("aktual", [
+    [["Januari 2023", 1500000], ["Januari 2025", 1750000]],
+    [["Januari 2024", 1500001], ["Januari 2025", 1750000]],
+    [["Q1 2024", 1500000], ["Q1 2025", 1750000]],
+    [["Toyota Januari 2024", 1500000], ["Toyota Januari 2025", 1750000]],
+])
+def test_label_nama_bulan_tidak_melonggarkan_tahun_nilai_atau_teks_lain(aktual):
+    assert not hasil_cocok(aktual, [[2024, 1500000], [2025, 1750000]], ACUAN_84)
 
 
 def _blok(*daftar_baris):

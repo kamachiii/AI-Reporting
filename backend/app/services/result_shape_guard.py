@@ -932,6 +932,91 @@ def _conditional_measure_years(tree, select, projection):
     return measured
 
 
+_TAHUN_LABEL = re.compile(r"(?<!\d)(20\d{2})(?!\d)")
+_TANGGAL_LITERAL = re.compile(r"(20\d{2})-(\d{2})-(\d{2})")
+
+
+def _tahun_rentang_cabang(select: exp.Select) -> set[str] | None:
+    """Tahun yang dicakup filter tanggal WHERE langsung milik cabang ini; None bila tidak terbukti satu rentang.
+
+    Hanya konjungsi (AND) yang dibaca. Batas bawah (>=, >, BETWEEN) menentukan tahunnya; batas atas harus di tahun
+    yang sama atau tepat 1 Januari tahun berikutnya dengan `<`. OR pada tanggal dianggap tidak terbukti.
+    """
+    where = select.args.get("where")
+    if where is None:
+        return None
+
+    def bagian(node):
+        while isinstance(node, (exp.Paren, exp.Where)):
+            node = node.this
+        if isinstance(node, exp.And):
+            return bagian(node.this) + bagian(node.expression)
+        return [node]
+
+    def literal(node):
+        while isinstance(node, (exp.Cast, exp.Paren)):
+            node = node.this
+        if isinstance(node, exp.Literal) and node.is_string:
+            return _TANGGAL_LITERAL.fullmatch(str(node.this).strip()[:10])
+        return None
+
+    bawah, atas = set(), []
+    for syarat in bagian(where):
+        if isinstance(syarat, exp.Or) and any(literal(n) for n in syarat.find_all(exp.Literal)):
+            return None
+        if isinstance(syarat, exp.Between):
+            rendah, tinggi = literal(syarat.args.get("low")), literal(syarat.args.get("high"))
+            if rendah:
+                bawah.add(rendah.group(1))
+            if tinggi:
+                atas.append((tinggi, False))
+        elif isinstance(syarat, (exp.GTE, exp.GT)):
+            ketemu = literal(syarat.expression)
+            if ketemu:
+                bawah.add(ketemu.group(1))
+        elif isinstance(syarat, (exp.LT, exp.LTE)):
+            ketemu = literal(syarat.expression)
+            if ketemu:
+                atas.append((ketemu, isinstance(syarat, exp.LT)))
+    if len(bawah) != 1 or not atas:
+        return None
+    tahun = next(iter(bawah))
+    for ketemu, eksklusif in atas:
+        if ketemu.group(1) == tahun:
+            continue
+        if not (eksklusif and int(ketemu.group(1)) == int(tahun) + 1 and ketemu.group(2, 3) == ("01", "01")):
+            return None
+    return {tahun}
+
+
+def _union_cabang_memisahkan_tahun(tree: exp.Expression, years: list[str]) -> bool:
+    """UNION berlabel periode: tiap cabang berlabel satu tahun yang diminta dan memfilter rentang tahun itu sendiri.
+
+    Eval run #740 kasus 84: `SELECT '2024-01' AS periode, SUM(..) .. WHERE tanggal >= '2024-01-01' AND tanggal <
+    '2024-02-01' UNION ALL SELECT '2025-01' ..` sudah memisahkan tahun, tetapi ditolak karena tiap cabang adalah
+    agregat tanpa GROUP BY. Label yang tidak cocok dengan filter cabangnya tetap ditolak.
+    """
+    root = tree.this if isinstance(tree, (exp.Subquery, exp.Paren)) else tree
+    if not isinstance(root, exp.SetOperation) or isinstance(root, (exp.Except, exp.Intersect)):
+        return False
+    cabang = _outer_select_branches(root)
+    if len(cabang) < 2:
+        return False
+    diminta, tercakup = set(years), []
+    for select in cabang:
+        label = set()
+        for p in select.expressions:
+            badan = p.this if isinstance(p, exp.Alias) else p
+            if isinstance(badan, exp.Literal) and badan.is_string:
+                label |= set(_TAHUN_LABEL.findall(str(badan.this))) & diminta
+        if len(label) != 1:
+            return False
+        if _tahun_rentang_cabang(select) != label:
+            return False
+        tercakup.append(next(iter(label)))
+    return len(tercakup) == len(set(tercakup)) and set(tercakup) == diminta
+
+
 def _comparison_projection_is_separated(
     tree: exp.Expression,
     select: exp.Select,
@@ -1375,7 +1460,8 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
     if comparison_years and not all(
         _comparison_projection_is_separated(tree, branch, comparison_years)
         for branch in branches
-    ) and not _single_year_part(tree, comparison_years, question):
+    ) and not _union_cabang_memisahkan_tahun(tree, comparison_years) \
+            and not _single_year_part(tree, comparison_years, question):
         return ("perbandingan harus mempertahankan setiap tahun yang diminta "
                 "sebagai baris tahun atau kolom metrik terpisah; jangan gabungkan "
                 "beberapa tahun menjadi satu total")
@@ -2092,7 +2178,8 @@ def validate_vanna_result_shape(
     if comparison_years and not all(
         _comparison_projection_is_separated(tree, branch, comparison_years)
         for branch in branches
-    ) and not _single_year_part(tree, comparison_years, question):
+    ) and not _union_cabang_memisahkan_tahun(tree, comparison_years) \
+            and not _single_year_part(tree, comparison_years, question):
         return ("laporan perbandingan harus menampilkan periode secara terpisah, "
                 "bukan menggabungkannya menjadi satu total")
 

@@ -779,3 +779,32 @@ def test_ranking_penjualan_tetap_diterima():
            "JOIN crm_pelanggan c ON c.id=f.pelanggan_id GROUP BY c.nama) "
            "SELECT * FROM (SELECT nama,n,ROW_NUMBER() OVER(ORDER BY n DESC) AS rn FROM r) t WHERE rn<=5")
     assert structured_scope_error(sql, spec) is None
+
+
+_TANYA_84 = "Bandingkan omzet penjualan unit Januari 2024 dengan Januari 2025"
+
+
+def _union_84(l1, l2, alias="periode", tahun2="2025", atas2=None):
+    atas2 = atas2 or f"{tahun2}-02-01"
+    return (f"SELECT '{l1}' AS {alias}, COALESCE(SUM(hjakhir), 0) AS omzet FROM untt_penjualan "
+            "WHERE batal = FALSE AND retur = FALSE AND tanggal >= DATE '2024-01-01' AND tanggal < DATE '2024-02-01' "
+            f"UNION ALL SELECT '{l2}' AS {alias}, COALESCE(SUM(hjakhir), 0) AS omzet FROM untt_penjualan "
+            f"WHERE batal = FALSE AND retur = FALSE AND tanggal >= DATE '{tahun2}-01-01' AND tanggal < DATE '{atas2}'")
+
+
+@pytest.mark.parametrize("label", [("2024", "2025"), ("2024-01", "2025-01"), ("Januari 2024", "Januari 2025")])
+def test_union_berlabel_periode_dengan_filter_per_cabang_memisahkan_tahun(label):
+    # Eval #739/#740 kasus 84: bentuk ini ditolak gerbang intent walau tiap tahun terpisah.
+    assert validate_requested_result_shape(_union_84(*label), _TANYA_84) is None
+
+
+@pytest.mark.parametrize("sql", [
+    _union_84("2024-01", "2025-01", tahun2="2024"),               # label 2025, data 2024
+    _union_84("2025-01", "2024-01"),                               # label tertukar
+    _union_84("Januari 2024", "Januari 2024"),                     # 2025 tidak berlabel
+    _union_84("Januari 2024", "Januari 2025", atas2="2026-02-01"), # cabang 2025 melebar ke 2026
+    _union_84("Total", "Januari 2025"),                            # cabang tanpa label tahun
+    _union_84("Januari 2024 vs 2025", "Januari 2025"),             # label menyebut dua tahun
+])
+def test_union_berlabel_yang_tidak_cocok_dengan_filternya_tetap_ditolak(sql):
+    assert validate_requested_result_shape(sql, _TANYA_84)

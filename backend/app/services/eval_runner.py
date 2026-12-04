@@ -115,6 +115,12 @@ def baris_semantik_setara(actual: list, expected: list) -> bool:
 
 
 _LABEL_PERIODE = re.compile(r"^(\d{4})(?:-\d{2}(?:-\d{2})?)?(?:[ T].*)?$")
+_NAMA_BULAN = (r"jan(?:uari|uary)?|feb(?:ruari|ruary)?|mar(?:et|ch)?|apr(?:il)?|mei|may|jun(?:i|e)?|jul(?:i|y)?|"
+               r"agu(?:stus)?|aug(?:ust)?|ags|sep(?:tember)?|okt(?:ober)?|oct(?:ober)?|nov(?:ember)?|"
+               r"des(?:ember)?|dec(?:ember)?")
+# 'Januari 2024', 'Jan-2024', 'Q1 2024' tidak: hanya nama bulan + tahun (urutan bebas), tanpa teks lain.
+_LABEL_BULAN_TAHUN = re.compile(
+    rf"^(?:(?:{_NAMA_BULAN})[\s\-/]+(\d{{4}})|(\d{{4}})[\s\-/]+(?:{_NAMA_BULAN}))$", re.IGNORECASE)
 
 
 def label_periode_tahun_setara(aktual, acuan) -> bool:
@@ -129,6 +135,9 @@ def label_periode_tahun_setara(aktual, acuan) -> bool:
     if tahun is None or tahun != tahun.to_integral_value() or not 1900 <= tahun <= 2100:
         return False
     teks = str(_konversi_nilai(aktual)).strip()
+    bulan = _LABEL_BULAN_TAHUN.match(teks)
+    if bulan:  # 'Januari 2024' (eval #739/#740 kasus 84, UNION berlabel nama bulan)
+        return int(bulan.group(1) or bulan.group(2)) == int(tahun)
     cocok = _LABEL_PERIODE.match(teks)
     return bool(cocok) and len(teks) > 4 and int(cocok.group(1)) == int(tahun)
 
