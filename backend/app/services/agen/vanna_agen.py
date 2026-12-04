@@ -1076,6 +1076,13 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     for executed in eksekusi:executed.pop('selected_for_answer',None)
     rekam.append(catatan)
     interpretation=getattr(args,'request_interpretation',None)
+    if katalog_runtime and interpretation is not None:
+        from app.services.vanna_request_state import fisikkan_rujukan_dataset
+        interpretation=fisikkan_rujukan_dataset(interpretation,katalog_runtime,penghubung.schema_config)
+        try:
+            args.request_interpretation=interpretation
+        except Exception:
+            pass
     source_error=interpretation_source_error(interpretation,penghubung.schema_config,penghubung.kb_forbidden)
     if source_error:
         catatan.update({'ok':False,'gate':'arguments','reason':source_error})

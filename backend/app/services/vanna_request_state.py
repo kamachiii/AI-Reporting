@@ -92,6 +92,50 @@ class RequestInterpretation(BaseModel):
         return value
 
 
+def fisikkan_rujukan_dataset(interpretation, katalog, schema):
+    """Ganti rujukan dataset katalog pada request_interpretation dengan tabel/kolom fisik sumbernya.
+
+    Saat katalog runtime aktif model diarahkan menulis `FROM <kode_dataset>`, jadi wajar ia juga menulis
+    `faktur_servis_valid.grandtotal` di metadata. Pemeriksaan sumber hanya mengenal nama fisik dan menolaknya (eval
+    #699 kasus 86, #721 kasus 88). Rujukan diterjemahkan lewat tabel_sumber dan kolom_fisik dataset; yang tidak bisa
+    diterjemahkan dibiarkan apa adanya sehingga tetap ditolak seperti sebelumnya.
+    """
+    if interpretation is None or not katalog or not interpretation.domain_updates:
+        return interpretation
+    tabel_skema = {str(t).lower(): {str(c.get('name') or '').lower() for c in (info or {}).get('columns') or []}
+                   for t, info in ((schema or {}).get('tables') or {}).items()}
+
+    def fisik(rujukan, hanya_tabel=False):
+        if not isinstance(rujukan, str) or not rujukan.strip():
+            return rujukan
+        bagian = rujukan.strip().split('.')
+        ds = katalog.get(bagian[0].lower())
+        if ds is None or len(bagian) > 2:
+            return rujukan
+        sumber = [t for t in ds.get('tabel_sumber') or [] if t in tabel_skema]
+        if hanya_tabel or len(bagian) == 1:
+            return sumber[0] if len(sumber) == 1 else rujukan
+        kolom = (ds.get('kolom_fisik') or {}).get(bagian[1], bagian[1]).lower()
+        pemilik = [t for t in sumber if kolom in tabel_skema[t]]
+        return f'{pemilik[0]}.{kolom}' if len(pemilik) == 1 else rujukan
+
+    domain_baru = {}
+    for nama, upd in interpretation.domain_updates.items():
+        ubah = {}
+        if upd.fact_source:
+            ubah['fact_source'] = fisik(upd.fact_source, True)
+        if upd.date_source:
+            ubah['date_source'] = fisik(upd.date_source)
+        if upd.metric_sources:
+            ubah['metric_sources'] = {
+                k: m.model_copy(update={'source': fisik(m.source) if m.source else m.source,
+                                        'date_source': fisik(m.date_source) if m.date_source else m.date_source,
+                                        'sources': [fisik(s) for s in m.sources] if m.sources else m.sources})
+                for k, m in upd.metric_sources.items()}
+        domain_baru[nama] = upd.model_copy(update=ubah)
+    return interpretation.model_copy(update={'domain_updates': domain_baru})
+
+
 def interpretation_source_error(interpretation,schema,kb_forbidden=None):
     """Validate metadata identifiers only; never inspect or rewrite the SQL."""
     if interpretation is None or not interpretation.domain_updates:return None
