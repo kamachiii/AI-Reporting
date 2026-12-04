@@ -49,3 +49,16 @@ def test_tanpa_argumen_lewati_perilaku_lama_tidak_berubah(monkeypatch):
     sql, args = pool.dipanggil[0]
     assert "OFFSET" not in sql and "LIMIT" not in sql
     assert args == (3,)
+
+
+def test_kasus_terarah_menyaring_id_sebelum_urutan_dan_batas(monkeypatch):
+    async def tenant(_core, _branch):
+        return {"tenant_id": 3}
+
+    monkeypatch.setattr(eval_runner, "resolve_tenant", tenant)
+    pool = _Pool()
+    asyncio.run(eval_runner.jalankan_eval(
+        pool, "TST_01", {}, batas=2, tenant_pool_manager=object(), kasus_ids=[18, 30]))
+    sql, args = pool.dipanggil[0]
+    assert sql.endswith("AND id = ANY($2::int[]) ORDER BY id LIMIT $3")
+    assert args == (3, [18, 30], 2)

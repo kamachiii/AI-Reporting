@@ -13,6 +13,8 @@ Contoh:
     .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01
     .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01 --batas 3
     .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01 --ulang 3 --jeda 2
+    .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01 --akun tester01 --asap --jeda 2
+    .venv/Scripts/python.exe scripts/jalankan_eval.py --cabang TST_01 --akun tester01 --kasus 18,19,30
 """
 from __future__ import annotations
 
@@ -34,6 +36,10 @@ from app.services.eval_runner import (  # noqa: E402
 from app.services.tenant_pool import get_tenant_pool_manager  # noqa: E402
 
 ARTEFAK = Path(__file__).resolve().parents[1] / "poc_vanna" / "_artefak"
+# Uji asap TST_01: minimal satu kasus per kategori, sebagian besar stabil lulus di baseline (run #573-#575)
+# supaya regresi cepat terlihat. Dipakai setiap prompt/model/gerbang berubah; set penuh --ulang 3 hanya
+# saat ganti model atau sebelum rilis.
+KASUS_ASAP = [16, 18, 37, 85, 86, 93, 88, 45, 91, 44, 42, 84, 35, 80, 34]
 LULUS = {"persis", "semantik"}
 
 
@@ -165,8 +171,10 @@ def main() -> int:
                    help="jumlah putaran; >1 mencetak rentang lulus per kategori dan kasus goyah")
     p.add_argument("--kasus", default="",
                    help="uji terarah: id kasus dipisah koma, mis. 18,19,30 (bawaan semua kasus aktif)")
+    p.add_argument("--asap", action="store_true",
+                   help=f"uji asap {len(KASUS_ASAP)} kasus (satu per kategori), 1 putaran")
     a = p.parse_args()
-    kasus_ids = [int(x) for x in a.kasus.split(",") if x.strip()] or None
+    kasus_ids = [int(x) for x in a.kasus.split(",") if x.strip()] or (KASUS_ASAP if a.asap else None)
     return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda, a.lewati, a.ulang, kasus_ids))
 
 
