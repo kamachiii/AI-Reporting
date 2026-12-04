@@ -825,3 +825,31 @@ dan tes pemeriksa sumber terkait lulus (153). `pytest tests/` 3762 lulus (16 ski
 snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
 
 **Batas.** A/B golden set dengan provider hidup belum dijalankan (kredit provider). Sisa 4.1: `bangun_agent`.
+
+## 3ho. Perbaikan review fase 4, batch 33: 4.1 tahap 6a, dua metode terbesar keluar dari `bangun_agent` (2026-12-04)
+
+**Perubahan.**
+- Badan `LlmTerukur.send_request` (panggilan provider terukur, penyelesaian jawaban) pindah ke fungsi modul
+  `_kirim_permintaan_llm_terukur(self, request, ctx)`. Badan `VerifierRegistry.transform_args` (rujukan katalog,
+  gerbang verifier #1-#5, interpretasi) pindah ke `_verifikasi_argumen_sql(self, tool, args, user, context, ctx)`.
+  Keduanya di `app/services/agen/vanna_agen.py`.
+- Badan dipindah apa adanya. Metode di kelas bersarang tinggal satu panggilan yang mengirim nama closure
+  `bangun_agent` lewat `SimpleNamespace` yang dibangun saat metode dipanggil, jadi nilai yang dibaca sama dengan
+  closure lama (termasuk nama yang diisi setelah kelas didefinisikan). Fungsi baru membongkarnya ke nama lokal yang
+  sama. Tidak ada `nonlocal`, jadi tidak ada penulisan balik ke closure.
+- `bangun_agent` turun dari 867 ke 600 baris.
+- `tests/test_katalog_runtime.py` dialihkan: pemeriksaan gerbang katalog (`periksa_tabel_sumber(...)`,
+  `'gate':'katalog'`) kini membaca `_verifikasi_argumen_sql` dan memastikan `bangun_agent` tetap memanggilnya.
+  Jumlah tes tidak berubah.
+- `tests/test_vanna_tahap_engine.py` mendapat tes berparameter: nama yang dikirim metode, nama yang dibongkar fungsi
+  tahap, dan closure metode di `bangun_agent` harus sama persis (mencegah nama tertinggal pada perubahan berikutnya).
+- Pemeriksaan otomatis memastikan semua nama global di kedua fungsi baru dan `bangun_agent` ada di modul.
+
+**Bukti.** Tes rekaman pipeline 3.13 (Agent resmi dengan LLM rekaman, melewati `send_request` dan
+`transform_args`) 25 lulus (6 skip disengaja); fanout, katalog, kontrak sumber Vanna lulus (161). `pytest tests/`
+3764 lulus (16 skip lama); `-m contract` 829 lulus; snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus
+(12 skip lama); `compileall` bersih.
+
+**Batas.** A/B golden set dengan provider hidup belum dijalankan (kredit provider). Sisa `bangun_agent` (600 baris)
+masih berisi kelas bersarang lain (runner, tool `run_sql`, peningkat prompt) dan perakitan Agent; dapat dicicil
+dengan pola yang sama bila diperlukan.

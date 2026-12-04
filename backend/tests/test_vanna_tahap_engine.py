@@ -114,3 +114,29 @@ def test_status_agent_penolakan_scope_role_dijawab_fungsi_utama(monkeypatch):
     src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
     awal = src.index("if _periksa_status_agent(hasil, status, incomplete_answer):")
     assert src.index('"refusal", mulai, origin="role_scope"', awal) < src.index("_rakit_jawaban_tunggal(", awal)
+
+
+def _kunci_konteks_stub(sumber, nama):
+    import re
+    awal = sumber.index(f"return await {nama}(")
+    blok = sumber[sumber.index("SimpleNamespace(", awal):sumber.index("))", awal)]
+    return set(re.findall(r"(\w+)=\1\b", blok))
+
+
+@pytest.mark.parametrize("kelas, metode, nama", [
+    ("LlmTerukur", "send_request", "_kirim_permintaan_llm_terukur"),
+    ("VerifierRegistry", "transform_args", "_verifikasi_argumen_sql"),
+])
+def test_bangun_agent_mengirim_semua_nama_closure_ke_tahap(kelas, metode, nama):
+    """Tahap 6a: konteks yang dikirim metode = nama yang dibongkar fungsi tahap = closure metode di bangun_agent."""
+    import re
+
+    from app.services.agen import vanna_agen
+    sumber_bangun = inspect.getsource(vanna_agen.bangun_agent)
+    dikirim = _kunci_konteks_stub(sumber_bangun, nama)
+    dibongkar = set(re.findall(r"^    (\w+) = ctx\.\1$", inspect.getsource(getattr(vanna_agen, nama)), re.M))
+    kode_kelas = next(c for c in vanna_agen.bangun_agent.__code__.co_consts
+                      if hasattr(c, "co_code") and c.co_name == kelas)
+    kode_metode = next(c for c in kode_kelas.co_consts if hasattr(c, "co_code") and c.co_name == metode)
+    assert dikirim == dibongkar == set(kode_metode.co_freevars) - {"__class__"}
+    assert dikirim

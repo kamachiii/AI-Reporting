@@ -375,9 +375,11 @@ def test_agen_memanggil_gerbang_pada_sql_model_dan_engine_mengirim_skema_penuh()
     from app.services import vanna_engine
     from app.services.agen import vanna_agen
 
-    agen = inspect.getsource(vanna_agen.bangun_agent)
+    # Review 4.1 tahap 6a: badan transform_args pindah ke `_verifikasi_argumen_sql`; bangun_agent tetap memanggilnya.
+    agen = inspect.getsource(vanna_agen._verifikasi_argumen_sql)
     assert "periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect())" in agen
     assert "'gate':'katalog'" in agen
+    assert "return await _verifikasi_argumen_sql(" in inspect.getsource(vanna_agen.bangun_agent)
     # Review 4.1: pemuatan katalog pindah ke tahap `_muat_konteks_runtime`; fungsi utama tetap memanggilnya.
     engine = inspect.getsource(vanna_engine._muat_konteks_runtime)
     assert "skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None)" in engine

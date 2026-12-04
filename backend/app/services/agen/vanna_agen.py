@@ -17,6 +17,7 @@ import re
 import time
 import uuid
 from copy import deepcopy
+from types import SimpleNamespace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -815,6 +816,347 @@ def configure_kb_context(registry, catatan_kb, *, kb_tool_enabled, runtime_kb):
     return kit.buat_enhancer(catatan=catatan_kb,kecuali_jenis=KECUALI_JENIS,runtime_items=runtime_kb)
 
 
+async def _kirim_permintaan_llm_terukur(self, request, ctx):
+    """Tahap 6a (review 4.1): badan `LlmTerukur.send_request` (panggilan provider terukur dan penyelesaian jawaban)."""
+    LlmResponse = ctx.LlmResponse
+    ai_config = ctx.ai_config
+    allow_conversation = ctx.allow_conversation
+    asks_to_explain_result = ctx.asks_to_explain_result
+    can_explain_previous = ctx.can_explain_previous
+    can_explain_verified_diagnosis = ctx.can_explain_verified_diagnosis
+    catat_durasi = ctx.catat_durasi
+    conversation_records = ctx.conversation_records
+    conversation_store = ctx.conversation_store
+    current_question = ctx.current_question
+    eksekusi = ctx.eksekusi
+    intent_question = ctx.intent_question
+    penghubung = ctx.penghubung
+    previous_result = ctx.previous_result
+    rekam = ctx.rekam
+    select_current_result = ctx.select_current_result
+    skip_final_after_verified_sql = ctx.skip_final_after_verified_sql
+    teks_katalog = ctx.teks_katalog
+    timing = ctx.timing
+    timing.pop('_final_result_summary',None)
+    terminal=timing.get('_terminal_sql_failure')
+    if terminal:
+        # Keep the official Agent turn, without another provider call
+        # that could replace a failed conversion with a different query.
+        from app.services.query_failure import public_failure
+        timing['llm_bypassed_calls']+=1
+        return LlmResponse(content=public_failure(terminal)['safe_reason'])
+    ada_hasil_tool = has_current_tool_result(getattr(request,'messages',None) or [])
+    selected=select_current_result(rekam,eksekusi)
+    chosen=conversation_records[-1] if conversation_records else {}
+    if (ada_hasil_tool and selected and chosen.get('kind')=='data_answer'
+            and chosen.get('result_id')==selected.get('result_id')
+            and chosen.get('attempt_count')==len(rekam) and chosen.get('execution_count')==len(eksekusi)):
+        timing['llm_bypassed_calls']+=1
+        timing['_jawaban_deterministik']=chosen['message']
+        return LlmResponse(content=chosen['message'])
+    if (allow_conversation and conversation_records and ada_hasil_tool
+            and (not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam) or
+                 conversation_records[-1]["kind"] == "result_explanation"
+                 and (can_explain_previous(rekam, eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))):
+        jawaban = conversation_records[-1]["message"]
+        timing["llm_bypassed_calls"] += 1
+        timing["_jawaban_deterministik"] = jawaban
+        return LlmResponse(content=jawaban)
+    # Deterministic presentation may only see the selected answer.
+    # Supporting SQL and execution order are not answer selection.
+    presentation_results = [selected] if selected else []
+    presentation_attempts = ([r for r in rekam if r.get('attempt_id')==selected.get('attempt_id')]
+                             if selected else [])
+    # Kalimat natural disusun dari nama kolom, nilai baris SQL, dan periode yang diminta
+    # (app/services/jawaban_natural.py), bukan lagi "Hasil agregat: x = n".
+    teks_periode = current_question or intent_question or ''
+    jawaban_deterministik = jawaban_agregat_scalar(
+        presentation_results, presentation_attempts, ada_hasil_tool,
+        natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
+    )
+    explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
+    from app.services.anomali import ingin_analisis
+    analisis_diminta=ingin_analisis(current_question or intent_question or '')
+    if jawaban_deterministik is None and selected and not selected.get("n_baris"):
+        # An executed, verified empty result is evidence. Do not change
+        # its scope by searching other periods just to produce rows.
+        jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
+    if penghubung.answer_checks_enabled and jawaban_deterministik is None and eksekusi and intent_question:
+        from app.services.result_shape_guard import unavailable_result_dimensions
+        last_result = selected or {}
+        if unavailable_result_dimensions(last_result.get("sql", ""), intent_question,
+                last_result.get("kolom", []), last_result.get("baris", [])):
+            jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
+    if jawaban_deterministik is None:
+        jawaban_deterministik = jawaban_agregat_satu_baris(
+            presentation_results, presentation_attempts, ada_hasil_tool,
+            natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
+        )
+    if jawaban_deterministik is None and intent_question:
+        jawaban_deterministik = jawaban_rincian_bulanan(
+            presentation_results, presentation_attempts, ada_hasil_tool, intent_question,
+            natural=True, spesifikasi=penghubung.request_spec
+        )
+    jawaban_fanout = None
+    if jawaban_deterministik is None and skip_final_after_verified_sql:
+        jawaban_fanout = jawaban_fanout_terverifikasi(
+            presentation_results, presentation_attempts, ada_hasil_tool,
+        )
+        jawaban_deterministik = jawaban_fanout
+    if (jawaban_deterministik is not None and not explaining and not analisis_diminta
+            and (conversation_store is None or _bypass_deterministik_native())):
+        timing["llm_bypassed_calls"] += 1
+        timing["jawaban_deterministik"] = True
+        if skip_final_after_verified_sql and ada_hasil_tool:
+            timing["final_synthesis_bypassed"] += 1
+        timing["_jawaban_deterministik"] = jawaban_deterministik
+        return LlmResponse(content=jawaban_deterministik)
+    mulai = time.perf_counter()
+    call_trace = {
+        "index": timing["llm_calls"] + 1,
+        "phase": ("initial" if not ada_hasil_tool else "sql_repair"
+                  if rekam and not rekam[-1].get("ok") else "after_tool"),
+        "prior_rejection_gate": (rekam[-1].get("gate")
+                                 if rekam and not rekam[-1].get("ok") else None),
+        'temperature':request.temperature,
+        'max_tokens':request.max_tokens,
+        # Ukuran (karakter) tiap bagian prompt, tanpa isinya, untuk
+        # menemukan bagian yang paling mahal dalam token/latensi.
+        'prompt_chars':ukuran_bagian_prompt(request),
+    }
+    await lapor_progres({
+        'initial': 'AI sedang memahami pertanyaan dan menyusun langkah...',
+        'sql_repair': 'AI sedang memperbaiki query yang belum lolos pemeriksaan...',
+        'after_tool': 'AI sedang membaca hasil dan menyusun jawaban...',
+    }[call_trace['phase']])
+    failure_stage = 'usage_reservation'
+    try:
+        from app.services.ai_usage import cap_output_tokens, usage_context
+        request = cap_output_tokens(request)
+        request=request.model_copy(update={'system_prompt':(request.system_prompt or '')+teks_katalog+dialect_instruction(),'metadata':{
+            **request.metadata,
+            'verified_result_available':hasil_final_tersedia(rekam,eksekusi),
+        }})
+        meter = usage_context.get()
+        call = await meter.begin_call(ai_config or {}, request) if meter else None
+        failure_stage = 'provider'
+        try:
+            response = await panggil_llm_vanna_nonblocking(self.layanan, request)
+        except BaseException as provider_error:
+            from app.services.vanna_diagnostics import llm_exception_failure
+            timing['_llm_failure'] = llm_exception_failure(provider_error, 'provider',
+                sql_executed=bool(timing['sql_calls']))
+            if meter:
+                try:
+                    await meter.complete_call(call, failed=True)
+                except Exception as usage_error:
+                    from app.services.vanna_diagnostics import exception_name
+                    call_trace['usage_recording_exception_type'] = exception_name(type(usage_error).__name__)
+            raise
+        from app.services.vanna_diagnostics import response_shape
+        call_trace.update(response_shape(response))
+        call_trace['outcome'] = 'response' if call_trace['has_content'] or call_trace['tool_call_count'] else 'empty'
+        failure_stage = 'usage_recording'
+        if meter:
+            await meter.complete_call(call, response)
+        failure_stage = 'response_processing'
+        catat_penggunaan_token_llm(timing, response)
+        catat_ringkasan_hasil_final(timing,response,rekam,eksekusi,ada_hasil_tool)
+        return response
+    except Exception as exc:
+        from app.services.vanna_diagnostics import llm_exception_failure
+        identity = llm_exception_failure(exc, failure_stage, sql_executed=bool(timing['sql_calls']))
+        timing['_llm_failure'] = identity
+        call_trace.update(outcome='error', failure_stage=failure_stage,
+                          exception_type=type(exc).__name__)
+        if 'http_status' in (identity.get('admin_detail') or {}):
+            call_trace['http_status'] = identity['admin_detail']['http_status']
+        kode_transien = kode_error_provider_transien(exc)
+        kode_akses = kode_error_provider_akses(exc)
+        if kode_transien is not None:
+            timing["_provider_unavailable_code"] = kode_transien
+        elif kode_akses is not None:
+            timing["_provider_access_denied_code"] = kode_akses
+        raise
+    finally:
+        catat_durasi("llm", mulai)
+        call_trace["duration_ms"] = timing["llm_per_call_ms"][-1]
+        timing.setdefault("llm_call_trace", []).append(call_trace)
+
+
+async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
+    """Tahap 6a (review 4.1): badan `VerifierRegistry.transform_args` (katalog, gerbang verifier #1-#5, interpretasi)."""
+    ToolRejection = ctx.ToolRejection
+    allow_conversation = ctx.allow_conversation
+    asks_to_explain_result = ctx.asks_to_explain_result
+    catat_durasi = ctx.catat_durasi
+    conversation_store = ctx.conversation_store
+    current_question = ctx.current_question
+    diagnostic_scope_error = ctx.diagnostic_scope_error
+    eksekusi = ctx.eksekusi
+    has_known_zero_reference = ctx.has_known_zero_reference
+    initial_request_spec = ctx.initial_request_spec
+    intent_question = ctx.intent_question
+    interpretation_source_error = ctx.interpretation_source_error
+    katalog_runtime = ctx.katalog_runtime
+    minta_telusuri = ctx.minta_telusuri
+    penghubung = ctx.penghubung
+    periksa_tabel_sumber = ctx.periksa_tabel_sumber
+    perluas_rujukan = ctx.perluas_rujukan
+    previous_result = ctx.previous_result
+    rekam = ctx.rekam
+    required_choice = ctx.required_choice
+    runtime_kb = ctx.runtime_kb
+    timing = ctx.timing
+    sql = getattr(args, "sql", None)
+    if not isinstance(sql, str) or not sql.strip():
+        return args
+    await lapor_progres('Memeriksa keamanan dan ketepatan query...')
+    # Rujukan dataset katalog diganti subquery dataset (dengan filter wajib) sebelum verifier,
+    # sehingga yang diperiksa, dijalankan, dan diaudit adalah SQL fisik yang sebenarnya.
+    sql_model, katalog_dipakai = sql, []
+    if katalog_runtime:
+        sql, katalog_dipakai = perluas_rujukan(sql, katalog_runtime, current_dialect())
+        if katalog_dipakai:
+            try:
+                args.sql = sql
+            except Exception:
+                sql, katalog_dipakai = sql_model, []
+
+    catatan = {
+        'attempt_id':'a_'+uuid.uuid4().hex,
+        "tool": tool.name,
+        "sql": sql,
+        "meta": query_meta(sql),
+        'result_role':'supporting' if tool.name=='diagnose_previous_result' else getattr(args,'result_role',None),
+    }
+    if katalog_dipakai:
+        catatan['sql_model'] = sql_model
+        catatan['katalog_dipakai'] = katalog_dipakai
+    for executed in eksekusi:executed.pop('selected_for_answer',None)
+    rekam.append(catatan)
+    interpretation=getattr(args,'request_interpretation',None)
+    source_error=interpretation_source_error(interpretation,penghubung.schema_config,penghubung.kb_forbidden)
+    if source_error:
+        catatan.update({'ok':False,'gate':'arguments','reason':source_error})
+        return ToolRejection(reason=source_error)
+    # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib lewat kode dataset (atau
+    # memuat semua filter wajib), supaya filter batal/retur tidak bisa dilewati.
+    alasan_katalog = periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) if katalog_runtime else None
+    if alasan_katalog:
+        catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
+        return ToolRejection(reason=alasan_katalog)
+    supporting=catatan['result_role']=='supporting'
+    working_spec=deepcopy(penghubung.request_spec or {}) if supporting else penghubung.request_spec
+    pending=None
+    if conversation_store is not None:
+        from app.services.vanna_request_state import apply_pending_choice,apply_confirmed_interpretation
+        pending=(getattr(conversation_store,'prompt_state',{}) or {}).get('pending_clarification')
+        resolved=(apply_confirmed_interpretation(working_spec or {},interpretation,current_question,None)
+                  if interpretation is not None and interpretation.action=='new_topic' else
+                  apply_pending_choice(working_spec,pending,interpretation,question=current_question))
+        if supporting:working_spec=resolved
+        elif resolved is not penghubung.request_spec:
+            penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
+    if allow_conversation and tool.name=='run_sql' and intent_question and not catatan['meta']:
+        from app.services.vanna_request_state import unresolved_choice_for_run
+        pending_choice = ((getattr(conversation_store,'prompt_state',{}) or {})
+                          .get('pending_clarification')
+                          if conversation_store is not None else None)
+        unresolved = unresolved_choice_for_run(
+            initial_request_spec, intent_question, pending_choice, interpretation,choice_question=current_question,schema=penghubung.schema_config,runtime_kb=runtime_kb)
+        if required_choice and unresolved:
+            catatan.update({'ok':False,'gate':'ambiguity','reason':unresolved})
+            return ToolRejection(reason=unresolved)
+    if conversation_store is not None and interpretation is not None:
+        resolved=apply_confirmed_interpretation(working_spec or {},interpretation,current_question,pending)
+        if supporting:working_spec=resolved
+        else:
+            if penghubung.request_spec is None:penghubung.request_spec={}
+            penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
+            await conversation_store.patch_state({'active_request':resolved,'pending_clarification':None})
+    catatan['request_context']=deepcopy(working_spec if supporting else penghubung.request_spec or {})
+
+    if not PAKAI_VERIFIER:
+        return args
+
+    scope_error = None
+    tab = None
+    if previous_result and not catatan["meta"] and tool.name == "diagnose_previous_result":
+        tab = next((t for t in previous_result["tabs"] if t["id"] == args.tab_id), None)
+        if tab is None:
+            reason = "Tab diagnosis tidak tersedia dalam percakapan ini."
+            catatan.update({"ok": False, "gate": "reference", "reason": reason})
+            return ToolRejection(reason=reason)
+        catatan['diagnostic_tab_id']=tab['id']
+    if penghubung.answer_checks_enabled and previous_result and not catatan["meta"]:
+        if tool.name == "diagnose_previous_result":
+            scope_error = diagnostic_scope_error(sql, tab)
+            if not scope_error and has_known_zero_reference(current_question,previous_result):
+                scope_error='Jumlah nol/hasil kosong sudah terbukti pada cakupan tab sebelumnya. Gunakan explain_previous_result untuk menjelaskan bukti dan batasnya, bukan query hitungan ulang.'
+        elif asks_to_explain_result(current_question, previous_result) and not minta_telusuri(current_question):
+            scope_error = "Gunakan explain_previous_result atau diagnose_previous_result untuk menjelaskan hasil sebelumnya."
+    if scope_error:
+        catatan.update({"ok": False, "gate": "intent", "reason": scope_error})
+        return ToolRejection(reason=scope_error)
+
+    mulai_verifier = time.perf_counter()
+    previous_rejection=next((r for r in reversed(rekam[:-1]) if r.get('ok') is False
+        and r.get('sql','').strip()==sql.strip() and r.get('failure')
+        ),None)
+    catatan['sql_note']=getattr(args,'sql_note',None)
+    if previous_rejection:
+        catatan.update(ok=False,gate=previous_rejection['gate'],reason=previous_rejection['reason'],
+            failure=previous_rejection['failure'],duplicate_rejection=True,
+            sql_final_verifier=previous_rejection.get('sql_final_verifier'))
+        return ToolRejection(reason='SQL identik sudah ditolak dengan alasan yang sama. Gunakan informasi koreksi tersebut untuk memperbaiki SQL, bukan mengirim kandidat identik lagi.')
+    try:
+        from app.services.source_timing import source_timing
+        with source_timing(timing):
+            v = await penghubung.verifikasi(sql,diagnostic_tab=tab) if tool.name=='diagnose_previous_result' and previous_result else await penghubung.verifikasi(sql)
+    finally:
+        catat_durasi("verifier", mulai_verifier)
+    detail = v.get("detail") or {}
+    tahap_verifier = detail.get("timing_ms") or {}
+    for kunci, tahap in (("verifier_offline_ms", "offline"),
+                         ("verifier_acquire_ms", "connection_acquire"),
+                         ("verifier_explain_ms", "explain")):
+        timing[kunci] += float(tahap_verifier.get(tahap) or 0)
+    catatan.update({
+        "ok": bool(v.get("ok")),
+        "gate": v.get("gate"),
+        "reason": v.get("reason"),
+        "sql_final_verifier": detail.get("final_sql"),
+        "explain": detail.get("explain"),
+        "failure": v.get('failure'),
+    })
+    if not v.get("ok"):
+        timing['_last_failure']=v.get('failure')
+        from app.services.query_failure import stops_sql_repair
+        if stops_sql_repair(v.get('failure')):
+            timing['_terminal_sql_failure']=v['failure']
+        if penghubung.ditolak_oleh_scope_role(sql, v):
+            catatan['role_scope_rejection'] = True
+            reason = koreksi_verifier_untuk_agent(v) + (
+                "\n\nBatas role menolak bagian SQL ini. Jangan mencoba kembali "
+                "objek yang sama. Bila ada bagian lain yang terpisah dan "
+                "bisa dihitung hanya dari skema yang diizinkan, lanjutkan "
+                "hanya bagian itu dan jelaskan penghilangan bagian terbatas. "
+                "Jika tidak ada bagian yang bisa dijawab, gunakan refusal "
+                "outside_permissions melalui tool percakapan.")
+            return ToolRejection(reason=reason)
+        return ToolRejection(reason=koreksi_verifier_untuk_agent(v))
+
+    final_sql = detail.get("final_sql")
+    if final_sql and final_sql != sql:
+        catatan["limit_dipaksa"] = final_sql
+        try:
+            args.sql = final_sql
+        except Exception:
+            pass
+    return args
+
+
 def bangun_agent(
     cfg_db: dict,
     rekam: list[dict],
@@ -924,151 +1266,18 @@ def bangun_agent(
             self.layanan = layanan
 
         async def send_request(self, request):
-            timing.pop('_final_result_summary',None)
-            terminal=timing.get('_terminal_sql_failure')
-            if terminal:
-                # Keep the official Agent turn, without another provider call
-                # that could replace a failed conversion with a different query.
-                from app.services.query_failure import public_failure
-                timing['llm_bypassed_calls']+=1
-                return LlmResponse(content=public_failure(terminal)['safe_reason'])
-            ada_hasil_tool = has_current_tool_result(getattr(request,'messages',None) or [])
-            selected=select_current_result(rekam,eksekusi)
-            chosen=conversation_records[-1] if conversation_records else {}
-            if (ada_hasil_tool and selected and chosen.get('kind')=='data_answer'
-                    and chosen.get('result_id')==selected.get('result_id')
-                    and chosen.get('attempt_count')==len(rekam) and chosen.get('execution_count')==len(eksekusi)):
-                timing['llm_bypassed_calls']+=1
-                timing['_jawaban_deterministik']=chosen['message']
-                return LlmResponse(content=chosen['message'])
-            if (allow_conversation and conversation_records and ada_hasil_tool
-                    and (not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam) or
-                         conversation_records[-1]["kind"] == "result_explanation"
-                         and (can_explain_previous(rekam, eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))):
-                jawaban = conversation_records[-1]["message"]
-                timing["llm_bypassed_calls"] += 1
-                timing["_jawaban_deterministik"] = jawaban
-                return LlmResponse(content=jawaban)
-            # Deterministic presentation may only see the selected answer.
-            # Supporting SQL and execution order are not answer selection.
-            presentation_results = [selected] if selected else []
-            presentation_attempts = ([r for r in rekam if r.get('attempt_id')==selected.get('attempt_id')]
-                                     if selected else [])
-            # Kalimat natural disusun dari nama kolom, nilai baris SQL, dan periode yang diminta
-            # (app/services/jawaban_natural.py), bukan lagi "Hasil agregat: x = n".
-            teks_periode = current_question or intent_question or ''
-            jawaban_deterministik = jawaban_agregat_scalar(
-                presentation_results, presentation_attempts, ada_hasil_tool,
-                natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
-            )
-            explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
-            from app.services.anomali import ingin_analisis
-            analisis_diminta=ingin_analisis(current_question or intent_question or '')
-            if jawaban_deterministik is None and selected and not selected.get("n_baris"):
-                # An executed, verified empty result is evidence. Do not change
-                # its scope by searching other periods just to produce rows.
-                jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
-            if penghubung.answer_checks_enabled and jawaban_deterministik is None and eksekusi and intent_question:
-                from app.services.result_shape_guard import unavailable_result_dimensions
-                last_result = selected or {}
-                if unavailable_result_dimensions(last_result.get("sql", ""), intent_question,
-                        last_result.get("kolom", []), last_result.get("baris", [])):
-                    jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
-            if jawaban_deterministik is None:
-                jawaban_deterministik = jawaban_agregat_satu_baris(
-                    presentation_results, presentation_attempts, ada_hasil_tool,
-                    natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
-                )
-            if jawaban_deterministik is None and intent_question:
-                jawaban_deterministik = jawaban_rincian_bulanan(
-                    presentation_results, presentation_attempts, ada_hasil_tool, intent_question,
-                    natural=True, spesifikasi=penghubung.request_spec
-                )
-            jawaban_fanout = None
-            if jawaban_deterministik is None and skip_final_after_verified_sql:
-                jawaban_fanout = jawaban_fanout_terverifikasi(
-                    presentation_results, presentation_attempts, ada_hasil_tool,
-                )
-                jawaban_deterministik = jawaban_fanout
-            if (jawaban_deterministik is not None and not explaining and not analisis_diminta
-                    and (conversation_store is None or _bypass_deterministik_native())):
-                timing["llm_bypassed_calls"] += 1
-                timing["jawaban_deterministik"] = True
-                if skip_final_after_verified_sql and ada_hasil_tool:
-                    timing["final_synthesis_bypassed"] += 1
-                timing["_jawaban_deterministik"] = jawaban_deterministik
-                return LlmResponse(content=jawaban_deterministik)
-            mulai = time.perf_counter()
-            call_trace = {
-                "index": timing["llm_calls"] + 1,
-                "phase": ("initial" if not ada_hasil_tool else "sql_repair"
-                          if rekam and not rekam[-1].get("ok") else "after_tool"),
-                "prior_rejection_gate": (rekam[-1].get("gate")
-                                         if rekam and not rekam[-1].get("ok") else None),
-                'temperature':request.temperature,
-                'max_tokens':request.max_tokens,
-                # Ukuran (karakter) tiap bagian prompt, tanpa isinya, untuk
-                # menemukan bagian yang paling mahal dalam token/latensi.
-                'prompt_chars':ukuran_bagian_prompt(request),
-            }
-            await lapor_progres({
-                'initial': 'AI sedang memahami pertanyaan dan menyusun langkah...',
-                'sql_repair': 'AI sedang memperbaiki query yang belum lolos pemeriksaan...',
-                'after_tool': 'AI sedang membaca hasil dan menyusun jawaban...',
-            }[call_trace['phase']])
-            failure_stage = 'usage_reservation'
-            try:
-                from app.services.ai_usage import cap_output_tokens, usage_context
-                request = cap_output_tokens(request)
-                request=request.model_copy(update={'system_prompt':(request.system_prompt or '')+teks_katalog+dialect_instruction(),'metadata':{
-                    **request.metadata,
-                    'verified_result_available':hasil_final_tersedia(rekam,eksekusi),
-                }})
-                meter = usage_context.get()
-                call = await meter.begin_call(ai_config or {}, request) if meter else None
-                failure_stage = 'provider'
-                try:
-                    response = await panggil_llm_vanna_nonblocking(self.layanan, request)
-                except BaseException as provider_error:
-                    from app.services.vanna_diagnostics import llm_exception_failure
-                    timing['_llm_failure'] = llm_exception_failure(provider_error, 'provider',
-                        sql_executed=bool(timing['sql_calls']))
-                    if meter:
-                        try:
-                            await meter.complete_call(call, failed=True)
-                        except Exception as usage_error:
-                            from app.services.vanna_diagnostics import exception_name
-                            call_trace['usage_recording_exception_type'] = exception_name(type(usage_error).__name__)
-                    raise
-                from app.services.vanna_diagnostics import response_shape
-                call_trace.update(response_shape(response))
-                call_trace['outcome'] = 'response' if call_trace['has_content'] or call_trace['tool_call_count'] else 'empty'
-                failure_stage = 'usage_recording'
-                if meter:
-                    await meter.complete_call(call, response)
-                failure_stage = 'response_processing'
-                catat_penggunaan_token_llm(timing, response)
-                catat_ringkasan_hasil_final(timing,response,rekam,eksekusi,ada_hasil_tool)
-                return response
-            except Exception as exc:
-                from app.services.vanna_diagnostics import llm_exception_failure
-                identity = llm_exception_failure(exc, failure_stage, sql_executed=bool(timing['sql_calls']))
-                timing['_llm_failure'] = identity
-                call_trace.update(outcome='error', failure_stage=failure_stage,
-                                  exception_type=type(exc).__name__)
-                if 'http_status' in (identity.get('admin_detail') or {}):
-                    call_trace['http_status'] = identity['admin_detail']['http_status']
-                kode_transien = kode_error_provider_transien(exc)
-                kode_akses = kode_error_provider_akses(exc)
-                if kode_transien is not None:
-                    timing["_provider_unavailable_code"] = kode_transien
-                elif kode_akses is not None:
-                    timing["_provider_access_denied_code"] = kode_akses
-                raise
-            finally:
-                catat_durasi("llm", mulai)
-                call_trace["duration_ms"] = timing["llm_per_call_ms"][-1]
-                timing.setdefault("llm_call_trace", []).append(call_trace)
+            return await _kirim_permintaan_llm_terukur(
+                self, request,
+                SimpleNamespace(
+                    LlmResponse=LlmResponse, ai_config=ai_config, allow_conversation=allow_conversation,
+                    asks_to_explain_result=asks_to_explain_result, can_explain_previous=can_explain_previous,
+                    can_explain_verified_diagnosis=can_explain_verified_diagnosis, catat_durasi=catat_durasi,
+                    conversation_records=conversation_records, conversation_store=conversation_store,
+                    current_question=current_question, eksekusi=eksekusi, intent_question=intent_question,
+                    penghubung=penghubung, previous_result=previous_result, rekam=rekam,
+                    select_current_result=select_current_result,
+                    skip_final_after_verified_sql=skip_final_after_verified_sql, teks_katalog=teks_katalog,
+                    timing=timing))
 
         async def validate_tools(self, tools):
             return await self.layanan.validate_tools(tools)
@@ -1151,153 +1360,19 @@ def bangun_agent(
             return result
 
         async def transform_args(self, tool, args, user, context):
-            sql = getattr(args, "sql", None)
-            if not isinstance(sql, str) or not sql.strip():
-                return args
-            await lapor_progres('Memeriksa keamanan dan ketepatan query...')
-            # Rujukan dataset katalog diganti subquery dataset (dengan filter wajib) sebelum verifier,
-            # sehingga yang diperiksa, dijalankan, dan diaudit adalah SQL fisik yang sebenarnya.
-            sql_model, katalog_dipakai = sql, []
-            if katalog_runtime:
-                sql, katalog_dipakai = perluas_rujukan(sql, katalog_runtime, current_dialect())
-                if katalog_dipakai:
-                    try:
-                        args.sql = sql
-                    except Exception:
-                        sql, katalog_dipakai = sql_model, []
-
-            catatan = {
-                'attempt_id':'a_'+uuid.uuid4().hex,
-                "tool": tool.name,
-                "sql": sql,
-                "meta": query_meta(sql),
-                'result_role':'supporting' if tool.name=='diagnose_previous_result' else getattr(args,'result_role',None),
-            }
-            if katalog_dipakai:
-                catatan['sql_model'] = sql_model
-                catatan['katalog_dipakai'] = katalog_dipakai
-            for executed in eksekusi:executed.pop('selected_for_answer',None)
-            rekam.append(catatan)
-            interpretation=getattr(args,'request_interpretation',None)
-            source_error=interpretation_source_error(interpretation,penghubung.schema_config,penghubung.kb_forbidden)
-            if source_error:
-                catatan.update({'ok':False,'gate':'arguments','reason':source_error})
-                return ToolRejection(reason=source_error)
-            # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib lewat kode dataset (atau
-            # memuat semua filter wajib), supaya filter batal/retur tidak bisa dilewati.
-            alasan_katalog = periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) if katalog_runtime else None
-            if alasan_katalog:
-                catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
-                return ToolRejection(reason=alasan_katalog)
-            supporting=catatan['result_role']=='supporting'
-            working_spec=deepcopy(penghubung.request_spec or {}) if supporting else penghubung.request_spec
-            pending=None
-            if conversation_store is not None:
-                from app.services.vanna_request_state import apply_pending_choice,apply_confirmed_interpretation
-                pending=(getattr(conversation_store,'prompt_state',{}) or {}).get('pending_clarification')
-                resolved=(apply_confirmed_interpretation(working_spec or {},interpretation,current_question,None)
-                          if interpretation is not None and interpretation.action=='new_topic' else
-                          apply_pending_choice(working_spec,pending,interpretation,question=current_question))
-                if supporting:working_spec=resolved
-                elif resolved is not penghubung.request_spec:
-                    penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
-            if allow_conversation and tool.name=='run_sql' and intent_question and not catatan['meta']:
-                from app.services.vanna_request_state import unresolved_choice_for_run
-                pending_choice = ((getattr(conversation_store,'prompt_state',{}) or {})
-                                  .get('pending_clarification')
-                                  if conversation_store is not None else None)
-                unresolved = unresolved_choice_for_run(
-                    initial_request_spec, intent_question, pending_choice, interpretation,choice_question=current_question,schema=penghubung.schema_config,runtime_kb=runtime_kb)
-                if required_choice and unresolved:
-                    catatan.update({'ok':False,'gate':'ambiguity','reason':unresolved})
-                    return ToolRejection(reason=unresolved)
-            if conversation_store is not None and interpretation is not None:
-                resolved=apply_confirmed_interpretation(working_spec or {},interpretation,current_question,pending)
-                if supporting:working_spec=resolved
-                else:
-                    if penghubung.request_spec is None:penghubung.request_spec={}
-                    penghubung.request_spec.clear();penghubung.request_spec.update(resolved)
-                    await conversation_store.patch_state({'active_request':resolved,'pending_clarification':None})
-            catatan['request_context']=deepcopy(working_spec if supporting else penghubung.request_spec or {})
-
-            if not PAKAI_VERIFIER:
-                return args
-
-            scope_error = None
-            tab = None
-            if previous_result and not catatan["meta"] and tool.name == "diagnose_previous_result":
-                tab = next((t for t in previous_result["tabs"] if t["id"] == args.tab_id), None)
-                if tab is None:
-                    reason = "Tab diagnosis tidak tersedia dalam percakapan ini."
-                    catatan.update({"ok": False, "gate": "reference", "reason": reason})
-                    return ToolRejection(reason=reason)
-                catatan['diagnostic_tab_id']=tab['id']
-            if penghubung.answer_checks_enabled and previous_result and not catatan["meta"]:
-                if tool.name == "diagnose_previous_result":
-                    scope_error = diagnostic_scope_error(sql, tab)
-                    if not scope_error and has_known_zero_reference(current_question,previous_result):
-                        scope_error='Jumlah nol/hasil kosong sudah terbukti pada cakupan tab sebelumnya. Gunakan explain_previous_result untuk menjelaskan bukti dan batasnya, bukan query hitungan ulang.'
-                elif asks_to_explain_result(current_question, previous_result) and not minta_telusuri(current_question):
-                    scope_error = "Gunakan explain_previous_result atau diagnose_previous_result untuk menjelaskan hasil sebelumnya."
-            if scope_error:
-                catatan.update({"ok": False, "gate": "intent", "reason": scope_error})
-                return ToolRejection(reason=scope_error)
-
-            mulai_verifier = time.perf_counter()
-            previous_rejection=next((r for r in reversed(rekam[:-1]) if r.get('ok') is False
-                and r.get('sql','').strip()==sql.strip() and r.get('failure')
-                ),None)
-            catatan['sql_note']=getattr(args,'sql_note',None)
-            if previous_rejection:
-                catatan.update(ok=False,gate=previous_rejection['gate'],reason=previous_rejection['reason'],
-                    failure=previous_rejection['failure'],duplicate_rejection=True,
-                    sql_final_verifier=previous_rejection.get('sql_final_verifier'))
-                return ToolRejection(reason='SQL identik sudah ditolak dengan alasan yang sama. Gunakan informasi koreksi tersebut untuk memperbaiki SQL, bukan mengirim kandidat identik lagi.')
-            try:
-                from app.services.source_timing import source_timing
-                with source_timing(timing):
-                    v = await penghubung.verifikasi(sql,diagnostic_tab=tab) if tool.name=='diagnose_previous_result' and previous_result else await penghubung.verifikasi(sql)
-            finally:
-                catat_durasi("verifier", mulai_verifier)
-            detail = v.get("detail") or {}
-            tahap_verifier = detail.get("timing_ms") or {}
-            for kunci, tahap in (("verifier_offline_ms", "offline"),
-                                 ("verifier_acquire_ms", "connection_acquire"),
-                                 ("verifier_explain_ms", "explain")):
-                timing[kunci] += float(tahap_verifier.get(tahap) or 0)
-            catatan.update({
-                "ok": bool(v.get("ok")),
-                "gate": v.get("gate"),
-                "reason": v.get("reason"),
-                "sql_final_verifier": detail.get("final_sql"),
-                "explain": detail.get("explain"),
-                "failure": v.get('failure'),
-            })
-            if not v.get("ok"):
-                timing['_last_failure']=v.get('failure')
-                from app.services.query_failure import stops_sql_repair
-                if stops_sql_repair(v.get('failure')):
-                    timing['_terminal_sql_failure']=v['failure']
-                if penghubung.ditolak_oleh_scope_role(sql, v):
-                    catatan['role_scope_rejection'] = True
-                    reason = koreksi_verifier_untuk_agent(v) + (
-                        "\n\nBatas role menolak bagian SQL ini. Jangan mencoba kembali "
-                        "objek yang sama. Bila ada bagian lain yang terpisah dan "
-                        "bisa dihitung hanya dari skema yang diizinkan, lanjutkan "
-                        "hanya bagian itu dan jelaskan penghilangan bagian terbatas. "
-                        "Jika tidak ada bagian yang bisa dijawab, gunakan refusal "
-                        "outside_permissions melalui tool percakapan.")
-                    return ToolRejection(reason=reason)
-                return ToolRejection(reason=koreksi_verifier_untuk_agent(v))
-
-            final_sql = detail.get("final_sql")
-            if final_sql and final_sql != sql:
-                catatan["limit_dipaksa"] = final_sql
-                try:
-                    args.sql = final_sql
-                except Exception:
-                    pass
-            return args
+            return await _verifikasi_argumen_sql(
+                self, tool, args, user, context,
+                SimpleNamespace(
+                    ToolRejection=ToolRejection, allow_conversation=allow_conversation,
+                    asks_to_explain_result=asks_to_explain_result, catat_durasi=catat_durasi,
+                    conversation_store=conversation_store, current_question=current_question,
+                    diagnostic_scope_error=diagnostic_scope_error, eksekusi=eksekusi,
+                    has_known_zero_reference=has_known_zero_reference, initial_request_spec=initial_request_spec,
+                    intent_question=intent_question, interpretation_source_error=interpretation_source_error,
+                    katalog_runtime=katalog_runtime, minta_telusuri=minta_telusuri, penghubung=penghubung,
+                    periksa_tabel_sumber=periksa_tabel_sumber, perluas_rujukan=perluas_rujukan,
+                    previous_result=previous_result, rekam=rekam, required_choice=required_choice,
+                    runtime_kb=runtime_kb, timing=timing))
 
     class RunnerAman(PostgresRunner):
         """Gerbang #6: READ ONLY + statement_timeout (opsi koneksi) + SELECT-only.
