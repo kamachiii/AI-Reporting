@@ -130,3 +130,25 @@ def test_ringkas_ulangan_rentang_kategori_dan_kasus_goyah():
 def test_ringkas_ulangan_kosong():
     r = ringkas_ulangan([])
     assert r["putaran"] == 0 and r["total"]["min"] is None and r["goyah"] == []
+
+
+ACUAN_84 = ("SELECT EXTRACT(YEAR FROM p.tanggal)::int AS tahun, SUM(p.hjakhir) AS omzet FROM untt_penjualan p "
+            "GROUP BY 1 ORDER BY 1")
+
+
+def test_label_periode_bulanan_setara_dengan_tahun_acuan():
+    # Eval asap #617/#618 kasus 84: jawaban per 'YYYY-MM' untuk "Januari 2024 dengan Januari 2025".
+    acuan = [[2024, 1500000], [2025, 1750000]]
+    aktual = [["2024-01", 1500000, 12], ["2025-01", 1750000, 14]]
+    assert hasil_cocok(aktual, acuan, ACUAN_84)
+    assert hasil_cocok([["2024-01-01", 1500000], ["2025-01-01", 1750000]], acuan, ACUAN_84)
+
+
+def test_label_periode_tidak_melonggarkan_nilai_tahun_atau_jumlah_baris():
+    acuan = [[2024, 1500000], [2025, 1750000]]
+    assert not hasil_cocok([["2023-01", 1500000], ["2025-01", 1750000]], acuan, ACUAN_84)
+    assert not hasil_cocok([["2024-01", 1500001], ["2025-01", 1750000]], acuan, ACUAN_84)
+    assert not hasil_cocok([["2024-01", 1500000]], acuan, ACUAN_84)
+    # Angka biasa bukan tahun tidak ikut dicocokkan dengan label periode.
+    assert not hasil_cocok([["2024-01"]], [[12]], "SELECT 12")
+    assert not hasil_cocok([["Toyota 2024"]], [[2024]], "SELECT 2024")

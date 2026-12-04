@@ -106,9 +106,31 @@ def baris_semantik_setara(actual: list, expected: list) -> bool:
         cocok = next((i for i in range(len(actual))
                       if i not in dipakai and nilai_setara(actual[i], nilai_acuan)), None)
         if cocok is None:
+            cocok = next((i for i in range(len(actual))
+                          if i not in dipakai and label_periode_tahun_setara(actual[i], nilai_acuan)), None)
+        if cocok is None:
             return False
         dipakai.add(cocok)
     return True
+
+
+_LABEL_PERIODE = re.compile(r"^(\d{4})(?:-\d{2}(?:-\d{2})?)?(?:[ T].*)?$")
+
+
+def label_periode_tahun_setara(aktual, acuan) -> bool:
+    """Tahun acuan (mis. 2024) setara dengan label periode AI di tahun yang sama ('2024-01', '2024-01-01').
+
+    Eval asap #617/#618 kasus 84: "Januari 2024 dengan Januari 2025" dijawab per `TO_CHAR(tanggal,'YYYY-MM')`,
+    acuan per `EXTRACT(YEAR ...)`. Baris dan nilai omzetnya sama; hanya label periodenya lebih rinci. Dipakai
+    sebagai cadangan setelah pencocokan persis, dan jumlah baris tetap harus sama, jadi rincian bulanan untuk
+    acuan tahunan tetap gagal.
+    """
+    tahun = _angka(_konversi_nilai(acuan))
+    if tahun is None or tahun != tahun.to_integral_value() or not 1900 <= tahun <= 2100:
+        return False
+    teks = str(_konversi_nilai(aktual)).strip()
+    cocok = _LABEL_PERIODE.match(teks)
+    return bool(cocok) and len(teks) > 4 and int(cocok.group(1)) == int(tahun)
 
 
 def kolom_semantik_setara(actual: list[str], expected: list[str]) -> bool:
