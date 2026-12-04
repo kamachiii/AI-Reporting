@@ -799,3 +799,29 @@ integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
 **Batas.** Rekaman pipeline 3.13 tidak memuat kasus fanout, jadi kesetaraan fanout bersandar pada tes dengan Agent
 tiruan. A/B golden set dengan provider hidup belum dijalankan. Tahap berikutnya 4.1: jalur Agent tunggal non-fanout
 dan `bangun_agent`.
+
+## 3hn. Perbaikan review fase 4, batch 32: 4.1 tahap 5, jalur Agent tunggal keluar dari `_jalankan_mode_vanna_sdk` (2026-12-04)
+
+**Perubahan.**
+- `_periksa_status_agent(hasil, status, incomplete_answer)` (sinkron) memeriksa status hasil Agent jalur tunggal dan
+  menaikkan galat yang sama dengan urutan sama: akses provider, provider tidak tersedia, timeout, verifier menolak
+  (termasuk galat argumen/jawaban tool), dan status lain. Bila penolakannya hanya karena cakupan role, fungsi ini
+  mengembalikan True dan fungsi utama tetap menjawab penolakan `role_scope` di posisi yang sama.
+- `_rakit_jawaban_tunggal(...)` (async) menyusun respons jawaban data: kolom dan baris, dimensi data kosong,
+  ringkasan aman, catatan asumsi peringkat (pencatatan definisi hilang tetap best-effort), status parsial, cakupan
+  perbandingan, blok hasil, temuan anomali proaktif, dan kegagalan parsial.
+- `_simpan_jawaban_tunggal(...)` (async) menyimpan percakapan, pesan pengguna, audit (isi `ai_json_filter` tidak
+  berubah), konteks pendukung, lalu pesan asisten.
+- Pemanggilan Agent, ulangan sekali, penjelasan hasil sebelumnya, dan jawaban percakapan/klarifikasi tetap di fungsi
+  utama (tes pemeriksa sumber menjaga tenggat `sisa_waktu`). `sql` dan `hasil_agent` tetap diisi di fungsi utama
+  sebelum perakitan, jadi galat cakupan perbandingan diaudit dengan nilai yang sama.
+- Pemeriksaan otomatis memastikan semua nama global di ketiga fungsi baru dan fungsi utama ada di modul.
+- `_jalankan_mode_vanna_sdk` turun dari 581 ke 368 baris (969 sebelum 4.1).
+- `tests/test_vanna_tahap_engine.py` mendapat dua kasus: urutan galat status Agent dan penolakan cakupan role yang
+  dijawab fungsi utama sebelum perakitan.
+
+**Bukti.** Tes rekaman pipeline 3.13 (jalur tunggal) 25 lulus (6 skip disengaja); `tests/test_vanna_sdk_fanout.py`
+dan tes pemeriksa sumber terkait lulus (153). `pytest tests/` 3762 lulus (16 skip lama); `-m contract` 829 lulus;
+snapshot rute dan inventaris hijau; integrasi `ci_uji` 24 lulus (12 skip lama); `compileall` bersih.
+
+**Batas.** A/B golden set dengan provider hidup belum dijalankan (kredit provider). Sisa 4.1: `bangun_agent`.

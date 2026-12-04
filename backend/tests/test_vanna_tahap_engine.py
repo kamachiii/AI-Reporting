@@ -91,3 +91,26 @@ def test_fungsi_utama_mengisi_sql_sebelum_menyimpan_jawaban_fanout():
     awal = src.index("gabungan = _gabung_tab_fanout(")
     assert src.index('sql = gabungan["response"]["sql"]', awal) < src.index("await _simpan_jawaban_fanout(", awal)
     assert src.index("verifier_trace = {", 0) < awal and src.index("fanout_attempts = {", 0) < awal
+
+
+def test_status_agent_urutan_galat_tetap():
+    with pytest.raises(engine.AIConfigError):
+        engine._periksa_status_agent({"provider_access_denied": True, "status": "TIMEOUT"}, "TIMEOUT", False)
+    with pytest.raises(engine.AIProviderUnavailableError):
+        engine._periksa_status_agent({"provider_unavailable": True}, "TIMEOUT", False)
+    with pytest.raises(TimeoutError):
+        engine._periksa_status_agent({}, "TIMEOUT_QUEUE", False)
+    with pytest.raises(engine.SqlGuardError, match="gate intent"):
+        engine._periksa_status_agent({}, "DITOLAK", False)
+    with pytest.raises(RuntimeError, match="tidak menghasilkan jawaban: ERROR"):
+        engine._periksa_status_agent({}, "ERROR", False)
+    assert engine._periksa_status_agent({}, "OK", False) is False
+    assert engine._periksa_status_agent({}, "ERROR", True) is False
+
+
+def test_status_agent_penolakan_scope_role_dijawab_fungsi_utama(monkeypatch):
+    monkeypatch.setattr(engine, "_penolakan_hanya_scope_role", lambda hasil: True)
+    assert engine._periksa_status_agent({}, "DITOLAK", False) is True
+    src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    awal = src.index("if _periksa_status_agent(hasil, status, incomplete_answer):")
+    assert src.index('"refusal", mulai, origin="role_scope"', awal) < src.index("_rakit_jawaban_tunggal(", awal)

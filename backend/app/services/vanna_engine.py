@@ -1441,6 +1441,265 @@ async def _simpan_jawaban_fanout(core_pool, user, question, branch_code, convers
     return response
 
 
+def _periksa_status_agent(hasil, status, incomplete_answer) -> bool:
+    """Tahap 5 (review 4.1): status hasil Agent jalur tunggal.
+
+    Menaikkan galat yang sama dengan urutan sama (akses provider, provider tidak tersedia, timeout, verifier
+    menolak, status lain). True = semua penolakan hanya karena cakupan role; fungsi utama menjawab penolakan.
+    """
+    if hasil.get("provider_access_denied") and not incomplete_answer:
+        raise AIConfigError(
+            "Akses provider AI ditolak. Minta admin memeriksa izin akun API.")
+    if hasil.get("provider_unavailable") and not incomplete_answer:
+        raise AIProviderUnavailableError(
+            "Layanan AI sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat.")
+    if status.startswith("TIMEOUT"):
+        raise TimeoutError("Agent Vanna melewati batas waktu.")
+    if _penolakan_hanya_scope_role(hasil):
+        # Fungsi utama menjawab penolakan cakupan role.
+        return True
+    if status == "DITOLAK":
+        rejected = hasil.get("sql_ditolak") or []
+        tool_errors=(hasil.get('durasi_tahap') or {}).get('tool_rejections') or []
+        if not rejected and tool_errors:
+            last_tool=tool_errors[-1]
+            cause='argumen tool' if last_tool.get('kind')=='arguments' else 'jawaban tool'
+            raise VannaOutputError('Agent Vanna gagal menyelesaikan '+cause+': '
+                +str(last_tool.get('reason') or 'keluaran belum valid'))
+        last_rejection = rejected[-1] if rejected else {}
+        gate = str(last_rejection.get("gate") or "intent")
+        reason = str(last_rejection.get("reason") or
+                     "tidak ada SQL final yang lolos verifier")
+        error=SqlGuardError(f"verifier menolak (gate {gate}): {reason}")
+        error.verification_failure={key:last_rejection.get(key) for key in ('gate','reason','explain','failure')}
+        raise error
+    if status not in {"OK", "PARTIAL"} and not incomplete_answer:
+        if (hasil.get('failure') or {}).get('code')=='generation_failure':
+            raise VannaOutputError(hasil['failure']['safe_reason'])
+        raise RuntimeError(f"Agent Vanna tidak menghasilkan jawaban: {status}")
+    return False
+
+
+async def _rakit_jawaban_tunggal(core_pool, user, branch_code, question, intent_question, request_spec,
+                                 hasil, sql, parsial, incomplete_answer, role_scope_omitted,
+                                 prior_evidence) -> dict:
+    """Tahap 5 (review 4.1): hasil Agent jalur tunggal menjadi respons jawaban data.
+
+    Kolom dan baris, dimensi data kosong, ringkasan aman, asumsi peringkat, status parsial, cakupan
+    perbandingan, blok hasil, temuan anomali proaktif, dan kegagalan parsial. Galat cakupan perbandingan
+    dinaikkan sebelum apa pun disimpan, sama seperti sebelumnya.
+    """
+    from app.services.answer_completion import INCOMPLETE_ANSWER_NOTICE
+    columns = list(hasil.get("sql_final_kolom") or [])
+    records = hasil.get("sql_final_baris") or []
+    rows = [[_konversi_nilai(record.get(col)) for col in columns]
+            for record in records]
+    row_count = int(hasil.get("sql_final_n_baris") or 0)
+    unavailable_dimensions = (unavailable_result_dimensions(
+        sql, intent_question, columns, records)
+        if settings.vanna_answer_checks_enabled else [])
+    dimension_warning = (
+        _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
+        if unavailable_dimensions else None
+    )
+    excluded_placeholder_rows = row_count if dimension_warning else 0
+    if dimension_warning:
+        # SQL sah, tetapi placeholder-only GROUP BY bukan jawaban untuk
+        # rincian yang diminta. Jangan mengekspos baris NULL/KOSONG.
+        rows = []
+        row_count = 0
+        parsial = True
+    truncated = row_count >= MAX_LIMIT
+    summary_diagnostics = {}
+    ringkasan = dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
+        intent_question, _bersihkan_emoji_teks(hasil.get("jawaban_teks") or ""),
+        rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec,
+        sql=sql,
+        supporting_answers=hasil.get('supporting_answers'),
+        previous_result=prior_evidence,
+        diagnostics=summary_diagnostics))
+    if role_scope_omitted:
+        ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+    # Peringkat tanpa dasar dari pengguna: dasarnya dipilih sistem, jadi
+    # jawaban menyebutkannya sekali dan admin diberi tahu istilahnya belum
+    # didefinisikan. Best-effort: kegagalan mencatat tidak menyentuh jawaban.
+    try:
+        from app.services.vanna_context import asumsi_peringkat, catatan_asumsi
+        asumsi = asumsi_peringkat(intent_question, request_spec)
+        if asumsi:
+            catatan = catatan_asumsi(intent_question, request_spec, ringkasan)
+            if catatan:
+                # Baris asumsi memimpin; peringatan teknis tetap ada di bawahnya
+                # supaya pengguna melihat angkanya dulu, bukan pesan kegagalan.
+                sisa = "" if ringkasan.strip().startswith(catatan) else ringkasan.strip()
+                ringkasan = f"{catatan}\n\n{sisa}" if sisa else catatan
+            from app.services.admin_error_incidents import record_missing_definition
+            await record_missing_definition(
+                core_pool, istilah=asumsi["istilah"], dasar=asumsi["dasar"],
+                dasar_sumber=asumsi.get("dasar_sumber"),
+                branch_code=branch_code, role=user.get("role"))
+    except Exception as error:
+        logger.warning("Catatan asumsi peringkat gagal (%s)", type(error).__name__)
+    durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
+    response = {
+        "source": "vanna",
+        "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
+        "sql": sql,
+        "params": [],
+        "columns": columns,
+        "rows": rows,
+        "row_count": row_count,
+        "truncated": truncated,
+        "is_truncated": truncated,
+        "duration_ms": durasi_ms,
+        "question": question,
+        "query_context": intent_question,
+        "request_context": request_spec,
+        "column_metadata": result_column_metadata(sql, columns),
+        "ringkasan": ringkasan,
+        "saran": [],
+        "metode": "vanna_sdk",
+        "allow_explain": False,
+        "is_comparison": bool(requested_comparison_years(intent_question)),
+        "comparison_meta": None,
+        "verifier": {
+            "aktif": hasil.get("verifier_aktif", True),
+            "jumlah_dicek": hasil.get("jumlah_sql_dicek_verifier", 0),
+            "lolos": hasil.get("jumlah_lolos_verifier", 0),
+            "ditolak": hasil.get("jumlah_ditolak_verifier", 0),
+        },
+    }
+    if parsial:
+        response["is_partial"] = True
+        response["partial_reason"] = (
+            dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
+            ((hasil.get('failure') or {}).get('safe_reason') if not role_scope_omitted else None) or
+            ("Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+             if role_scope_omitted else
+             "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi.")
+        )
+    # Beberapa hasil terverifikasi yang dipilih berurutan menjadi blok jawaban: tiap hasil
+    # dengan tabel/grafik sendiri, ditambah perbandingan yang dihitung aplikasi. Kolom, baris dan
+    # SQL tingkat atas tetap milik hasil pertama agar klien lama membaca jawaban seperti biasa.
+    if settings.vanna_answer_checks_enabled:
+        from app.services.result_shape_guard import comparison_coverage_error
+        kurang = comparison_coverage_error(
+            intent_question, [b.get('sql') or '' for b in hasil.get('blok_hasil') or []] or [sql])
+        if kurang:
+            raise VannaOutputError(kurang[:1].upper() + kurang[1:] + '.')
+    blok_masuk = hasil.get('blok_hasil') or []
+    temuan_anomali = [t for t in (hasil.get('temuan_anomali') or []) if t.get('temuan')]
+    dugaan_ai = hasil.get('dugaan') or []
+    if (not blok_masuk and (temuan_anomali or dugaan_ai) and hasil.get('selected_result_id')
+            and not dimension_warning and not incomplete_answer and not truncated):
+        # Analisis anomali pada satu hasil: hasilnya ditampilkan bersama temuan dan dugaannya.
+        blok_masuk = [{'result_id': hasil['selected_result_id'], 'title': 'Hasil yang dianalisis', 'sql': sql,
+                       'kolom': columns, 'baris': records, 'n_baris': row_count,
+                       'request_context': request_spec or {}}]
+        if temuan_anomali:
+            # Penelusuran sebab yang lolos verifikasi ikut tampil (maksimal 3), tanpa menunggu model memilihnya.
+            for bukti in (hasil.get('supporting_results') or [])[:3]:
+                kolom_b = [str(c) for c in (bukti.get('columns') or [])]
+                if not kolom_b or not bukti.get('result_id') or int(bukti.get('row_count') or 0) >= MAX_LIMIT:
+                    continue
+                blok_masuk.append({
+                    'result_id': bukti['result_id'], 'title': None, 'penelusuran': True, 'sql': bukti.get('sql'),
+                    'kolom': kolom_b, 'baris': [dict(zip(kolom_b, r)) for r in (bukti.get('rows') or [])],
+                    'n_baris': bukti.get('row_count'), 'request_context': bukti.get('request_context') or {}})
+    if not blok_masuk and not dimension_warning and not incomplete_answer and not truncated:
+        # Satu hasil berisi kolom tahun untuk tepat tahun-tahun yang dibandingkan: dipecah per tahun
+        # agar tampilannya sama dengan jawaban yang memilih beberapa hasil. Tanpa query baru.
+        from app.services.answer_blocks import partisi_per_tahun
+        blok_masuk = partisi_per_tahun(columns, records, requested_comparison_years(intent_question),
+                                       sql, intent_question, request_spec) or []
+    if blok_masuk and not dimension_warning and not incomplete_answer:
+        from app.services.answer_blocks import susun_blok
+        rakitan = susun_blok(
+            blok_masuk, _konversi_nilai,
+            lambda sql_blok, kolom_blok, konteks: result_column_metadata(
+                sql_blok, kolom_blok, request_spec=konteks or None, question=intent_question),
+            intent_question, temuan=temuan_anomali, dugaan=dugaan_ai)
+        if rakitan:
+            response['blocks'] = rakitan['blocks']
+            response['ringkasan'] = rakitan['ringkasan']
+            response['is_multi_block'] = True
+    if not response.get('is_multi_block') and not dimension_warning and not incomplete_answer and not truncated:
+        # Temuan kuat pada satu deret ditampilkan proaktif, tanpa model dan tanpa kata kunci dari pengguna.
+        try:
+            from app.services.anomali import deteksi_anomali
+            kuat = deteksi_anomali(columns, records, response.get('column_metadata') or {}, hanya_deret_waktu=True)
+        except Exception as error:
+            logger.warning('Deteksi anomali proaktif gagal (%s)', type(error).__name__)
+            kuat = []
+        if kuat:
+            response['temuan'] = [{'text': t['kalimat'], 'jenis': t['jenis'], 'row': t['row_index'],
+                                   'key': t['key_label']} for t in kuat[:4]]
+    if incomplete_answer:
+        from app.services.query_failure import failure as make_failure
+        response['answer_completion']=hasil['answer_completion']
+        response['failure']=make_failure('partial_result','answer','vanna',sql_executed=True,cause='narrative_incomplete',
+            parts=[{'id':'result','title':'Jawaban','failure':hasil.get('failure')}])
+    elif parsial and hasil.get('failure'):
+        response['failure']=hasil['failure']
+    if dimension_warning:
+        response["result_quality"] = "dimension_data_unavailable"
+        response["excluded_placeholder_rows"] = excluded_placeholder_rows
+    return {"response": response, "parsial": parsial, "incomplete_answer": incomplete_answer,
+            "dimension_warning": dimension_warning, "unavailable_dimensions": unavailable_dimensions,
+            "summary_diagnostics": summary_diagnostics, "durasi_ms": durasi_ms}
+
+
+async def _simpan_jawaban_tunggal(core_pool, user, branch_code, conversation_id, question, ai_config,
+                                  request_spec, hasil, rakitan, sql, durasi_ms) -> dict:
+    """Tahap 5 (review 4.1): simpan percakapan, audit, dan konteks pendukung jawaban jalur tunggal."""
+    from app.services.answer_completion import INCOMPLETE_ANSWER_NOTICE
+    response = rakitan["response"]
+    parsial = rakitan["parsial"]
+    incomplete_answer = rakitan["incomplete_answer"]
+    dimension_warning = rakitan["dimension_warning"]
+    unavailable_dimensions = rakitan["unavailable_dimensions"]
+    summary_diagnostics = rakitan["summary_diagnostics"]
+    conv_id = await ambil_atau_buat_conversation(
+        core_pool, user["user_id"], branch_code, question,
+        conversation_id=conversation_id)
+    response["conversation_id"] = conv_id
+    await simpan_pesan(core_pool, conv_id, "user", question)
+    audit_id = await tulis_audit(
+        core_pool, user_id=user["user_id"], branch_code=branch_code,
+        prompt_text=question,
+        ai_json_filter={"provider": ai_config.get("provider"),
+                        "model": ai_config.get("model"),
+                        "category": "data_query", "mode": "vanna_sdk",
+                        "verifier_trace": _jejak_verifier_aman(hasil),
+                        "sql_attempts": _percobaan_sql_untuk_audit(hasil),
+                        'result_selection':{'selected_result_id':hasil.get('selected_result_id'),'results':hasil.get('result_catalog',[])},
+                        "stage_timing": _waktu_tahap_audit_aman(hasil),
+                        "kb_source": hasil.get("kb_source"),
+                        "kb_ids": hasil.get("kb_ids") or [],
+                        "request_context": request_spec,
+                        "answer_checks_enabled": settings.vanna_answer_checks_enabled,
+                        "summary_validation": summary_diagnostics,
+                        "retry": hasil.get("_retry") or {},
+                        **({'answer_completion':response['answer_completion'],'failure':response['failure']}
+                           if incomplete_answer else {}),
+                        **({'failure':response['failure']} if parsial and not incomplete_answer and response.get('failure') else {}),
+                        **({"result_quality": "dimension_data_unavailable",
+                            "dimensions": unavailable_dimensions}
+                           if dimension_warning else {})},
+        generated_sql=sql, execution_time_ms=durasi_ms,
+        status="error" if parsial else "success",
+        error_message=(dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
+                       "Hasil parsial: sebagian query ditolak verifier."
+                       if parsial else None), atomic_id=True)
+    if audit_id:
+        response["query_id"] = audit_id
+    from app.services.supporting_evidence import attach_supporting_context
+    attach_supporting_context(response,{'result_0':hasil.get('supporting_results',[])})
+    await simpan_pesan(core_pool, conv_id, "assistant",
+                       json.dumps(response, ensure_ascii=False, default=str))
+    return response
+
+
 async def _muat_konteks_runtime(core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden,
                                 dibatasi_role) -> tuple[list, dict]:
     """Tahap 3 (review 4.1): KB runtime (KB tenant + peta kategori) dan katalog data resmi bila aktif.
@@ -1772,15 +2031,7 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         hasil_agent = hasil
         status = str(hasil.get("status", "ERROR"))
         incomplete_answer=incomplete_current_data(hasil)
-        if hasil.get("provider_access_denied") and not incomplete_answer:
-            raise AIConfigError(
-                "Akses provider AI ditolak. Minta admin memeriksa izin akun API.")
-        if hasil.get("provider_unavailable") and not incomplete_answer:
-            raise AIProviderUnavailableError(
-                "Layanan AI sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat.")
-        if status.startswith("TIMEOUT"):
-            raise TimeoutError("Agent Vanna melewati batas waktu.")
-        if _penolakan_hanya_scope_role(hasil):
+        if _periksa_status_agent(hasil, status, incomplete_answer):
             return await _simpan_percakapan_vanna_sdk(
                 core_pool, user, question, branch_code, conversation_id,
                 "refusal", mulai, origin="role_scope", ai_config=ai_config,
@@ -1788,25 +2039,6 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                 clarification={"message": REFUSAL_REPLIES["outside_permissions"],
                                "refusal_reason": "outside_permissions"},
                 request_spec=request_spec)
-        if status == "DITOLAK":
-            rejected = hasil.get("sql_ditolak") or []
-            tool_errors=(hasil.get('durasi_tahap') or {}).get('tool_rejections') or []
-            if not rejected and tool_errors:
-                last_tool=tool_errors[-1]
-                cause='argumen tool' if last_tool.get('kind')=='arguments' else 'jawaban tool'
-                raise VannaOutputError('Agent Vanna gagal menyelesaikan '+cause+': '
-                    +str(last_tool.get('reason') or 'keluaran belum valid'))
-            last_rejection = rejected[-1] if rejected else {}
-            gate = str(last_rejection.get("gate") or "intent")
-            reason = str(last_rejection.get("reason") or
-                         "tidak ada SQL final yang lolos verifier")
-            error=SqlGuardError(f"verifier menolak (gate {gate}): {reason}")
-            error.verification_failure={key:last_rejection.get(key) for key in ('gate','reason','explain','failure')}
-            raise error
-        if status not in {"OK", "PARTIAL"} and not incomplete_answer:
-            if (hasil.get('failure') or {}).get('code')=='generation_failure':
-                raise VannaOutputError(hasil['failure']['safe_reason'])
-            raise RuntimeError(f"Agent Vanna tidak menghasilkan jawaban: {status}")
         role_scope_omitted = _punya_penolakan_scope_role(hasil)
         parsial = status == "PARTIAL" or incomplete_answer or role_scope_omitted
 
@@ -1854,199 +2086,13 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             raise VannaOutputError(
                 "Agent Vanna tidak menghasilkan respons non-data yang sah atau "
                 "SQL tervalidasi dan hasil eksekusi.")
-        columns = list(hasil.get("sql_final_kolom") or [])
-        records = hasil.get("sql_final_baris") or []
-        rows = [[_konversi_nilai(record.get(col)) for col in columns]
-                for record in records]
-        row_count = int(hasil.get("sql_final_n_baris") or 0)
-        unavailable_dimensions = (unavailable_result_dimensions(
-            sql, intent_question, columns, records)
-            if settings.vanna_answer_checks_enabled else [])
-        dimension_warning = (
-            _pesan_dimensi_data_tidak_tersedia(unavailable_dimensions)
-            if unavailable_dimensions else None
-        )
-        excluded_placeholder_rows = row_count if dimension_warning else 0
-        if dimension_warning:
-            # SQL sah, tetapi placeholder-only GROUP BY bukan jawaban untuk
-            # rincian yang diminta. Jangan mengekspos baris NULL/KOSONG.
-            rows = []
-            row_count = 0
-            parsial = True
-        truncated = row_count >= MAX_LIMIT
-        summary_diagnostics = {}
-        ringkasan = dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else _ringkasan_vanna_sdk_aman(
-            intent_question, _bersihkan_emoji_teks(hasil.get("jawaban_teks") or ""),
-            rows, row_count, parsial, columns=columns,column_metadata=result_column_metadata(sql,columns),request_spec=request_spec,
-            sql=sql,
-            supporting_answers=hasil.get('supporting_answers'),
-            previous_result=prior_evidence,
-            diagnostics=summary_diagnostics))
-        if role_scope_omitted:
-            ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
-        # Peringkat tanpa dasar dari pengguna: dasarnya dipilih sistem, jadi
-        # jawaban menyebutkannya sekali dan admin diberi tahu istilahnya belum
-        # didefinisikan. Best-effort: kegagalan mencatat tidak menyentuh jawaban.
-        try:
-            from app.services.vanna_context import asumsi_peringkat, catatan_asumsi
-            asumsi = asumsi_peringkat(intent_question, request_spec)
-            if asumsi:
-                catatan = catatan_asumsi(intent_question, request_spec, ringkasan)
-                if catatan:
-                    # Baris asumsi memimpin; peringatan teknis tetap ada di bawahnya
-                    # supaya pengguna melihat angkanya dulu, bukan pesan kegagalan.
-                    sisa = "" if ringkasan.strip().startswith(catatan) else ringkasan.strip()
-                    ringkasan = f"{catatan}\n\n{sisa}" if sisa else catatan
-                from app.services.admin_error_incidents import record_missing_definition
-                await record_missing_definition(
-                    core_pool, istilah=asumsi["istilah"], dasar=asumsi["dasar"],
-                    dasar_sumber=asumsi.get("dasar_sumber"),
-                    branch_code=branch_code, role=user.get("role"))
-        except Exception as error:
-            logger.warning("Catatan asumsi peringkat gagal (%s)", type(error).__name__)
-        durasi_ms = int(float(hasil.get("durasi_s") or 0) * 1000)
-        response = {
-            "source": "vanna",
-            "confidence": "C" if parsial or not settings.vanna_answer_checks_enabled else "B",
-            "sql": sql,
-            "params": [],
-            "columns": columns,
-            "rows": rows,
-            "row_count": row_count,
-            "truncated": truncated,
-            "is_truncated": truncated,
-            "duration_ms": durasi_ms,
-            "question": question,
-            "query_context": intent_question,
-            "request_context": request_spec,
-            "column_metadata": result_column_metadata(sql, columns),
-            "ringkasan": ringkasan,
-            "saran": [],
-            "metode": "vanna_sdk",
-            "allow_explain": False,
-            "is_comparison": bool(requested_comparison_years(intent_question)),
-            "comparison_meta": None,
-            "verifier": {
-                "aktif": hasil.get("verifier_aktif", True),
-                "jumlah_dicek": hasil.get("jumlah_sql_dicek_verifier", 0),
-                "lolos": hasil.get("jumlah_lolos_verifier", 0),
-                "ditolak": hasil.get("jumlah_ditolak_verifier", 0),
-            },
-        }
-        if parsial:
-            response["is_partial"] = True
-            response["partial_reason"] = (
-                dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
-                ((hasil.get('failure') or {}).get('safe_reason') if not role_scope_omitted else None) or
-                ("Bagian yang memerlukan data di luar hak akses role tidak disertakan."
-                 if role_scope_omitted else
-                 "Sebagian SQL ditolak verifier; hasil yang tampil hanya query tervalidasi.")
-            )
-        # Beberapa hasil terverifikasi yang dipilih berurutan menjadi blok jawaban: tiap hasil
-        # dengan tabel/grafik sendiri, ditambah perbandingan yang dihitung aplikasi. Kolom, baris dan
-        # SQL tingkat atas tetap milik hasil pertama agar klien lama membaca jawaban seperti biasa.
-        if settings.vanna_answer_checks_enabled:
-            from app.services.result_shape_guard import comparison_coverage_error
-            kurang = comparison_coverage_error(
-                intent_question, [b.get('sql') or '' for b in hasil.get('blok_hasil') or []] or [sql])
-            if kurang:
-                raise VannaOutputError(kurang[:1].upper() + kurang[1:] + '.')
-        blok_masuk = hasil.get('blok_hasil') or []
-        temuan_anomali = [t for t in (hasil.get('temuan_anomali') or []) if t.get('temuan')]
-        dugaan_ai = hasil.get('dugaan') or []
-        if (not blok_masuk and (temuan_anomali or dugaan_ai) and hasil.get('selected_result_id')
-                and not dimension_warning and not incomplete_answer and not truncated):
-            # Analisis anomali pada satu hasil: hasilnya ditampilkan bersama temuan dan dugaannya.
-            blok_masuk = [{'result_id': hasil['selected_result_id'], 'title': 'Hasil yang dianalisis', 'sql': sql,
-                           'kolom': columns, 'baris': records, 'n_baris': row_count,
-                           'request_context': request_spec or {}}]
-            if temuan_anomali:
-                # Penelusuran sebab yang lolos verifikasi ikut tampil (maksimal 3), tanpa menunggu model memilihnya.
-                for bukti in (hasil.get('supporting_results') or [])[:3]:
-                    kolom_b = [str(c) for c in (bukti.get('columns') or [])]
-                    if not kolom_b or not bukti.get('result_id') or int(bukti.get('row_count') or 0) >= MAX_LIMIT:
-                        continue
-                    blok_masuk.append({
-                        'result_id': bukti['result_id'], 'title': None, 'penelusuran': True, 'sql': bukti.get('sql'),
-                        'kolom': kolom_b, 'baris': [dict(zip(kolom_b, r)) for r in (bukti.get('rows') or [])],
-                        'n_baris': bukti.get('row_count'), 'request_context': bukti.get('request_context') or {}})
-        if not blok_masuk and not dimension_warning and not incomplete_answer and not truncated:
-            # Satu hasil berisi kolom tahun untuk tepat tahun-tahun yang dibandingkan: dipecah per tahun
-            # agar tampilannya sama dengan jawaban yang memilih beberapa hasil. Tanpa query baru.
-            from app.services.answer_blocks import partisi_per_tahun
-            blok_masuk = partisi_per_tahun(columns, records, requested_comparison_years(intent_question),
-                                           sql, intent_question, request_spec) or []
-        if blok_masuk and not dimension_warning and not incomplete_answer:
-            from app.services.answer_blocks import susun_blok
-            rakitan = susun_blok(
-                blok_masuk, _konversi_nilai,
-                lambda sql_blok, kolom_blok, konteks: result_column_metadata(
-                    sql_blok, kolom_blok, request_spec=konteks or None, question=intent_question),
-                intent_question, temuan=temuan_anomali, dugaan=dugaan_ai)
-            if rakitan:
-                response['blocks'] = rakitan['blocks']
-                response['ringkasan'] = rakitan['ringkasan']
-                response['is_multi_block'] = True
-        if not response.get('is_multi_block') and not dimension_warning and not incomplete_answer and not truncated:
-            # Temuan kuat pada satu deret ditampilkan proaktif, tanpa model dan tanpa kata kunci dari pengguna.
-            try:
-                from app.services.anomali import deteksi_anomali
-                kuat = deteksi_anomali(columns, records, response.get('column_metadata') or {}, hanya_deret_waktu=True)
-            except Exception as error:
-                logger.warning('Deteksi anomali proaktif gagal (%s)', type(error).__name__)
-                kuat = []
-            if kuat:
-                response['temuan'] = [{'text': t['kalimat'], 'jenis': t['jenis'], 'row': t['row_index'],
-                                       'key': t['key_label']} for t in kuat[:4]]
-        if incomplete_answer:
-            from app.services.query_failure import failure as make_failure
-            response['answer_completion']=hasil['answer_completion']
-            response['failure']=make_failure('partial_result','answer','vanna',sql_executed=True,cause='narrative_incomplete',
-                parts=[{'id':'result','title':'Jawaban','failure':hasil.get('failure')}])
-        elif parsial and hasil.get('failure'):
-            response['failure']=hasil['failure']
-        if dimension_warning:
-            response["result_quality"] = "dimension_data_unavailable"
-            response["excluded_placeholder_rows"] = excluded_placeholder_rows
-        conv_id = await ambil_atau_buat_conversation(
-            core_pool, user["user_id"], branch_code, question,
-            conversation_id=conversation_id)
-        response["conversation_id"] = conv_id
-        await simpan_pesan(core_pool, conv_id, "user", question)
-        audit_id = await tulis_audit(
-            core_pool, user_id=user["user_id"], branch_code=branch_code,
-            prompt_text=question,
-            ai_json_filter={"provider": ai_config.get("provider"),
-                            "model": ai_config.get("model"),
-                            "category": "data_query", "mode": "vanna_sdk",
-                            "verifier_trace": _jejak_verifier_aman(hasil),
-                            "sql_attempts": _percobaan_sql_untuk_audit(hasil),
-                            'result_selection':{'selected_result_id':hasil.get('selected_result_id'),'results':hasil.get('result_catalog',[])},
-                            "stage_timing": _waktu_tahap_audit_aman(hasil),
-                            "kb_source": hasil.get("kb_source"),
-                            "kb_ids": hasil.get("kb_ids") or [],
-                            "request_context": request_spec,
-                            "answer_checks_enabled": settings.vanna_answer_checks_enabled,
-                            "summary_validation": summary_diagnostics,
-                            "retry": hasil.get("_retry") or {},
-                            **({'answer_completion':response['answer_completion'],'failure':response['failure']}
-                               if incomplete_answer else {}),
-                            **({'failure':response['failure']} if parsial and not incomplete_answer and response.get('failure') else {}),
-                            **({"result_quality": "dimension_data_unavailable",
-                                "dimensions": unavailable_dimensions}
-                               if dimension_warning else {})},
-            generated_sql=sql, execution_time_ms=durasi_ms,
-            status="error" if parsial else "success",
-            error_message=(dimension_warning or (INCOMPLETE_ANSWER_NOTICE if incomplete_answer else None) or
-                           "Hasil parsial: sebagian query ditolak verifier."
-                           if parsial else None), atomic_id=True)
-        if audit_id:
-            response["query_id"] = audit_id
-        from app.services.supporting_evidence import attach_supporting_context
-        attach_supporting_context(response,{'result_0':hasil.get('supporting_results',[])})
-        await simpan_pesan(core_pool, conv_id, "assistant",
-                           json.dumps(response, ensure_ascii=False, default=str))
-        return response
+        rakitan = await _rakit_jawaban_tunggal(
+            core_pool, user, branch_code, question, intent_question, request_spec, hasil, sql, parsial,
+            incomplete_answer, role_scope_omitted, prior_evidence)
+        durasi_ms = rakitan["durasi_ms"]
+        return await _simpan_jawaban_tunggal(
+            core_pool, user, branch_code, conversation_id, question, ai_config, request_spec, hasil, rakitan,
+            sql, durasi_ms)
     except Exception as exc:
         durasi_ms = int((time.monotonic() - mulai) * 1000)
         if isinstance(exc, RolePermissionUnavailable):
