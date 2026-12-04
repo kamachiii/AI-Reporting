@@ -282,6 +282,8 @@ def teks_prompt(katalog: dict) -> str:
         "atau periode; hitung ulang dari baris dataset.",
         "- request_interpretation tetap memakai tabel/kolom fisik sumber dataset (mis. tabel sumber.kolom), bukan kode "
         "dataset; kode dataset hanya untuk SQL.",
+        "- Dataset yang sudah difilter `X bukan TRUE` tidak memuat baris X = TRUE. Pertanyaan tentang baris itu "
+        "(mis. yang dibatalkan atau diretur) dijawab dari tabel fisik sumbernya dengan `X = TRUE`, bukan dari dataset.",
         "- Topik di luar katalog: tulis SQL biasa dari skema efektif seperti biasa.",
     ]
     panjang = sum(len(b) + 1 for b in baris)
@@ -393,6 +395,59 @@ def _memilih_baris_ditandai(kolom: str, konjungsi: set[str], dialect: str) -> bo
     return False
 
 
+def _sumber_langsung(sel: exp.Select) -> list[exp.Expression]:
+    """Sumber FROM/JOIN milik SELECT ini saja (bukan subquery di dalamnya)."""
+    dari = sel.args.get("from") or sel.args.get("from_")
+    sumber = [dari.this] if dari is not None else []
+    return sumber + [j.this for j in sel.args.get("joins") or []]
+
+
+def periksa_kontradiksi_dataset(pohon: exp.Expression, katalog: dict, dialect: str) -> str | None:
+    """Alasan penolakan bila SQL memilih baris yang sudah dibuang filter wajib dataset yang dibacanya.
+
+    Contoh eval run #733 kasus 37: `FROM work_order_valid w WHERE w.batal IS TRUE` selalu 0 baris karena dataset itu
+    sudah membuang WO batal; jawaban 0 lolos semua gerbang padahal salah. Hanya syarat yang pasti merujuk kolom
+    dataset (beralias dataset, atau tanpa alias saat dataset satu-satunya sumber) yang diperiksa.
+    """
+    nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
+    for sel in pohon.find_all(exp.Select):
+        sumber = _sumber_langsung(sel)
+        alias_ds: dict[str, str] = {}
+        for node in sumber:
+            nama = (node.name or "").lower() if isinstance(node, exp.Table) else ""
+            if (nama in katalog and nama not in nama_cte and not node.args.get("db")
+                    and not getattr(node.this, "quoted", False)):
+                alias_ds[node.alias_or_name.lower()] = nama
+        if not alias_ds:
+            continue
+        syarat = list(_konjungsi((sel.args.get("where") or exp.Where()).this))
+        for j in sel.args.get("joins") or []:
+            syarat.extend(_konjungsi(j.args.get("on")))
+        for k in syarat:
+            if k is None:
+                continue
+            teks = {_ternormalisasi(k, dialect)}
+            for alias, kode in alias_ds.items():
+                ds = katalog[kode]
+                for f in ds.get("filter_wajib") or []:
+                    kolom = str(f.get("kolom") or "").lower()
+                    if f.get("operator") != "bukan_benar" or not kolom:
+                        continue
+                    rujukan = [c for c in k.find_all(exp.Column) if (c.name or "").lower() == kolom]
+                    if not rujukan or not all((c.table or "").lower() == alias
+                                              or (not c.table and len(sumber) == 1) for c in rujukan):
+                        continue
+                    if not _memilih_baris_ditandai(kolom, teks, dialect):
+                        continue
+                    fisik = (ds.get("kolom_fisik") or {}).get(f["kolom"], kolom)
+                    tabel = ", ".join(ds.get("tabel_sumber") or []) or "tabel sumbernya"
+                    return (f"Dataset {kode} sudah membuang baris {kolom} = TRUE (filter wajib), jadi syarat "
+                            f"`{k.sql(dialect=dialect)}` pasti menghasilkan nol baris. Untuk menghitung baris "
+                            f"{kolom} = TRUE, baca tabel sumber langsung ({tabel}) dengan syarat `{fisik} = TRUE`, "
+                            "bukan lewat dataset.")
+    return None
+
+
 def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
     """Alasan penolakan bila SQL membaca kolom metrik dari tabel sumber dataset tanpa semua filter wajibnya.
 
@@ -409,6 +464,9 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
         return None  # verifier menolak SQL yang tidak terbaca
     if pohon is None:
         return None
+    kontradiksi = periksa_kontradiksi_dataset(pohon, katalog, dialect)
+    if kontradiksi:
+        return kontradiksi
     nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
     tabel_fisik = set()
     for t in pohon.find_all(exp.Table):

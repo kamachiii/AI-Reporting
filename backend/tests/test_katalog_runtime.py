@@ -318,6 +318,40 @@ def test_pilihan_baris_batal_yang_tidak_tegas_tetap_ditolak(katalog, sql):
     assert kr.periksa_tabel_sumber(sql, katalog, "postgres")
 
 
+@pytest.mark.parametrize("sql", [
+    # Eval run #733 kasus 37: dataset sudah membuang baris batal, jadi hasilnya selalu 0.
+    "SELECT COUNT(d.nomor) FROM penjualan_unit_valid d WHERE d.batal IS TRUE AND d.tanggal >= '2025-01-01'",
+    "SELECT COUNT(*) FROM penjualan_unit_valid WHERE batal = TRUE",
+    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE COALESCE(d.retur, FALSE) = TRUE",
+    "SELECT COUNT(*) FROM (SELECT * FROM penjualan_unit_valid d WHERE d.batal) x",
+    "SELECT COUNT(*) FROM untm_salesman s JOIN penjualan_unit_valid d ON d.kode_salesman = s.kode AND d.batal = TRUE",
+])
+def test_gerbang_menolak_memilih_baris_yang_sudah_dibuang_dataset(katalog, sql):
+    alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
+    assert alasan and "nol baris" in alasan and "untt_penjualan" in alasan
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal = FALSE",
+    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal IS NOT TRUE",
+    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal = TRUE OR d.tanggal >= '2025-01-01'",
+    # Kolom batal milik tabel lain di join, bukan kolom dataset.
+    "SELECT COUNT(*) FROM penjualan_unit_valid d JOIN srvt_wo w ON w.nomor = d.nomor WHERE w.batal = TRUE",
+    # Tanpa alias saat ada dua sumber: tidak pasti milik dataset, tidak ditolak oleh gerbang ini.
+    "SELECT COUNT(*) FROM penjualan_unit_valid d JOIN srvt_wo w ON w.nomor = d.nomor WHERE batal = TRUE",
+    # CTE bernama sama dengan dataset adalah objek lain.
+    "WITH penjualan_unit_valid AS (SELECT * FROM x) SELECT COUNT(*) FROM penjualan_unit_valid WHERE batal = TRUE",
+])
+def test_syarat_yang_tidak_pasti_bertentangan_tidak_ditolak_gerbang_kontradiksi(katalog, sql):
+    alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
+    assert not alasan or "nol baris" not in alasan
+
+
+def test_prompt_katalog_mengarahkan_pertanyaan_baris_dibuang_ke_tabel_fisik(katalog):
+    teks = kr.teks_prompt(katalog)
+    assert "tidak memuat baris X = TRUE" in teks and "bukan dari dataset" in teks
+
+
 def test_gerbang_tidak_aktif_tanpa_katalog():
     assert kr.periksa_tabel_sumber("SELECT SUM(hjakhir) FROM untt_penjualan", {}, "postgres") is None
 
