@@ -168,3 +168,28 @@ export function pesanGalatApi(error, bawaan) {
   }
   return bawaan;
 }
+
+// Salin katalog lintas sumber (review 4.7). Laporan dari POST /admin/katalog/sumber/{id}/salin.
+export const STATUS_SALIN = {
+  siap: { label: 'Siap disalin', nada: 'success' },
+  sudah_ada: { label: 'Sudah ada, dilewati', nada: 'muted' },
+  tidak_valid: { label: 'Tidak valid', nada: 'error' },
+};
+
+export function namaButirSalin(b) {
+  if (b.jenis === 'deskripsi') return b.kolom ? `${b.tabel}.${b.kolom}` : b.tabel;
+  if (b.jenis === 'metrik') return `${b.dataset} · ${b.kode}`;
+  return b.kode;
+}
+
+// Terapkan hanya bila tidak ada butir tidak valid dan ada yang bisa disalin (backend menolak hal yang sama).
+export function ringkasSalin(laporan) {
+  const r = laporan?.ringkasan || { siap: 0, sudah_ada: 0, tidak_valid: 0 };
+  if (r.tidak_valid > 0) {
+    return { bolehTerapkan: false, pesan: `${r.tidak_valid} butir tidak valid di sumber ini. Perbaiki definisi di sumber asal atau skema tujuan; tidak ada yang disalin.` };
+  }
+  if (r.siap === 0) {
+    return { bolehTerapkan: false, pesan: 'Tidak ada butir baru. Semua definisi sudah ada di sumber ini.' };
+  }
+  return { bolehTerapkan: true, pesan: `${r.siap} butir siap disalin${r.sudah_ada ? `, ${r.sudah_ada} sudah ada dan dilewati` : ''}. Metrik masuk sebagai draf.` };
+}

@@ -62,6 +62,7 @@ POST /admin/katalog/sumber/{db_connection_id}/dataset/periksa platform
 DELETE /admin/katalog/sumber/{db_connection_id}/deskripsi platform
 GET /admin/katalog/sumber/{db_connection_id}/deskripsi platform
 PUT /admin/katalog/sumber/{db_connection_id}/deskripsi platform
+POST /admin/katalog/sumber/{db_connection_id}/salin platform
 GET /admin/katalog/sumber/{db_connection_id}/tabel platform
 GET /admin/katalog/{entitas}/{entitas_id}/riwayat platform
 GET /admin/kategori platform

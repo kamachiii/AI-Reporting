@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   formDariDataset, formDariMetrik, formDatasetKosong, formMetrikKosong, nilaiDariTeks,
-  payloadDataset, payloadMetrik, pesanGalatApi, teksDariNilai,
+  namaButirSalin, payloadDataset, payloadMetrik, pesanGalatApi, ringkasSalin, teksDariNilai,
 } from '../src/utils/katalogData.js';
 
 test('nilai filter: angka, boolean, dan teks berkutip tetap teks', () => {
@@ -82,4 +82,22 @@ test('pesan galat API: detail teks atau daftar validasi', () => {
     'satuan: salah',
   );
   assert.equal(pesanGalatApi(new Error('jaringan'), 'bawaan'), 'bawaan');
+});
+
+test('ringkasan salin katalog: terapkan hanya tanpa butir tidak valid dan dengan butir baru', () => {
+  const lap = (siap, sudah_ada, tidak_valid) => ({ ringkasan: { siap, sudah_ada, tidak_valid } });
+  assert.equal(ringkasSalin(lap(3, 1, 1)).bolehTerapkan, false);
+  assert.match(ringkasSalin(lap(3, 1, 1)).pesan, /1 butir tidak valid/);
+  assert.equal(ringkasSalin(lap(0, 4, 0)).bolehTerapkan, false);
+  const ok = ringkasSalin(lap(3, 1, 0));
+  assert.equal(ok.bolehTerapkan, true);
+  assert.match(ok.pesan, /3 butir siap disalin, 1 sudah ada dan dilewati\. Metrik masuk sebagai draf\./);
+  assert.equal(ringkasSalin(null).bolehTerapkan, false);
+});
+
+test('nama butir salin per jenis', () => {
+  assert.equal(namaButirSalin({ jenis: 'deskripsi', tabel: 'UNTT', kolom: 'HJAKHIR' }), 'UNTT.HJAKHIR');
+  assert.equal(namaButirSalin({ jenis: 'deskripsi', tabel: 'UNTT', kolom: null }), 'UNTT');
+  assert.equal(namaButirSalin({ jenis: 'dataset', kode: 'penjualan' }), 'penjualan');
+  assert.equal(namaButirSalin({ jenis: 'metrik', dataset: 'penjualan', kode: 'omzet' }), 'penjualan · omzet');
 });

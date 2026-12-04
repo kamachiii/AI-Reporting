@@ -128,3 +128,33 @@ def test_riwayat_hanya_dataset_atau_metrik(klien):
     mp.setattr(svc, "riwayat", riwayat)
     assert client.get("/admin/katalog/metrik/2/riwayat").json() == {"items": [{"versi": 1}]}
     assert client.get("/admin/katalog/users/2/riwayat").status_code == 422
+
+
+def test_salin_pratinjau_tanpa_audit_dan_terapkan_diaudit(klien):
+    client, audit, mp = klien
+    panggilan = []
+
+    async def salin(pool, sumber_id, tujuan_id, user_id, terapkan=False):
+        panggilan.append((sumber_id, tujuan_id, user_id, terapkan))
+        return {"diterapkan": terapkan, "ringkasan": {"siap": 3, "sudah_ada": 1, "tidak_valid": 0}, "butir": []}
+
+    mp.setattr(svc, "salin_katalog", salin)
+    assert client.post("/admin/katalog/sumber/9/salin", json={"sumber_id": 4}).status_code == 200
+    assert audit == []
+    resp = client.post("/admin/katalog/sumber/9/salin", json={"sumber_id": 4, "terapkan": True})
+    assert resp.status_code == 200 and resp.json()["diterapkan"] is True
+    assert panggilan == [(4, 9, 7, False), (4, 9, 7, True)]
+    assert audit == [("katalog-salin", "sumber=4 ke 9 disalin=3 dilewati=1", "success")]
+
+
+def test_salin_galat_validasi_400_dan_diaudit_saat_terapkan(klien):
+    client, audit, mp = klien
+
+    async def salin(pool, sumber_id, tujuan_id, user_id, terapkan=False):
+        raise DefinisiTidakValid("Ada definisi yang tidak valid")
+
+    mp.setattr(svc, "salin_katalog", salin)
+    resp = client.post("/admin/katalog/sumber/9/salin", json={"sumber_id": 4, "terapkan": True})
+    assert resp.status_code == 400 and "tidak valid" in resp.json()["detail"]
+    assert audit == [("katalog-salin", "sumber=4 ke 9", "error")]
+    assert client.post("/admin/katalog/sumber/9/salin", json={"sumber_id": 0}).status_code == 422

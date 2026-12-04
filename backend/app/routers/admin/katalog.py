@@ -299,3 +299,33 @@ async def hapus_deskripsi(db_connection_id: int, payload: DeskripsiHapus,
     await _audit(pool, user, "katalog-deskripsi-hapus",
                  f"sumber={db_connection_id} {payload.tabel}.{payload.kolom or '*'} n={jumlah}")
     return {"dihapus": jumlah}
+
+
+# ---------------------------------------------------------------- salin lintas sumber (review 4.7)
+
+class SalinKatalog(BaseModel):
+    sumber_id: int = Field(gt=0)
+    terapkan: bool = False
+
+
+@router.post("/sumber/{db_connection_id}/salin")
+async def salin_katalog(db_connection_id: int, payload: SalinKatalog,
+                        user=Depends(require_platform_admin)):
+    """Templat katalog: salin deskripsi, dataset, dan metrik dari sumber lain ke sumber ini.
+
+    Tanpa `terapkan` hanya pratinjau validasi terhadap skema sumber ini. Butir yang sudah ada tidak ditimpa;
+    metrik masuk sebagai draf.
+    """
+    pool = await get_core_pool()
+    target = f"sumber={payload.sumber_id} ke {db_connection_id}"
+    try:
+        hasil = await svc.salin_katalog(pool, payload.sumber_id, db_connection_id, user.get("user_id"),
+                                        terapkan=payload.terapkan)
+    except _GALAT as e:
+        if payload.terapkan:
+            await _audit(pool, user, "katalog-salin", target, "error", str(e))
+        raise _http(e)
+    if payload.terapkan:
+        r = hasil["ringkasan"]
+        await _audit(pool, user, "katalog-salin", f"{target} disalin={r['siap']} dilewati={r['sudah_ada']}")
+    return hasil

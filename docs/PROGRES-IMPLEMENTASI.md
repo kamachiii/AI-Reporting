@@ -224,3 +224,53 @@ bagian lama dipindah ke `archive/`. Setelah batch 14-33 berkas ini kembali menja
 **Bukti.** Skrip pemindah memeriksa bahwa teks setiap bagian (24) ada utuh di salah satu dari tiga berkas. Ukuran
 setelah dipindah: PROGRES aktif 17 KB, arsip fase 1-3 62 KB, arsip fase 4 29 KB, STATUS 3 KB (verifikasi 4.8: status
 di bawah 50 KB). Tidak ada perubahan kode; gerbang rute dan inventaris dijalankan untuk memastikan.
+
+## 3hq. Perbaikan review fase 4, batch 35: 4.7 templat katalog lintas sumber (2026-12-04)
+
+**Masalah (AR).** Katalog data (deskripsi objek, dataset, metrik) disimpan per sumber (`db_connection_id`). Cabang atau
+perusahaan dengan skema DMS yang sama harus mendefinisikan ulang semuanya dengan tangan, dan definisinya bisa
+menyimpang antarsumber.
+
+**Perubahan.**
+- `katalog_data.salin_katalog(pool, sumber_id, tujuan_id, user_id, terapkan=False)`: setiap deskripsi, dataset, dan
+  metrik sumber asal divalidasi ulang dengan validator yang sama (`katalog_definisi.periksa_dataset/periksa_metrik`,
+  nama objek kanonik tujuan) terhadap katalog skema tujuan. Status per butir: `siap`, `sudah_ada` (kode atau objek
+  yang sama sudah ada di tujuan; tidak ditimpa), `tidak_valid` (dengan galat; metrik ikut tidak valid bila datasetnya
+  tidak valid).
+- Tanpa `terapkan` hanya pratinjau baca-saja. Dengan `terapkan`, satu saja butir tidak valid membatalkan semuanya
+  (tidak ada yang disimpan); butir `siap` disimpan dalam satu transaksi dengan versi 1 dan salinan `katalog_versi`.
+  Bentrok unik karena admin lain menambah definisi bersamaan dipetakan ke 409.
+- Sumber dan tujuan harus berbeda dan berjenis database sama.
+- Metrik selalu masuk sebagai `draf`, termasuk yang disahkan di sumber asal: pengesahan berlaku per sumber karena
+  datanya berbeda. Ini pilihan aman bawaan; bila pemilik bisnis ingin pengesahan ikut tersalin, itu keputusan
+  kebijakan terpisah.
+- `POST /admin/katalog/sumber/{db_connection_id}/salin` (admin platform), body `{sumber_id, terapkan}`. Hanya
+  penerapan (berhasil atau gagal) yang dicatat di audit admin; pratinjau tidak.
+- Frontend: bagian ketiga "Salin dari sumber lain" di tab Katalog Data (`SalinPanel.jsx`). Pemilih hanya menawarkan
+  sumber berjenis database sama. Tombol Periksa menampilkan ringkasan dan tabel status per butir. Tombol Salin hanya
+  muncul bila tidak ada butir tidak valid dan ada butir baru, lalu meminta konfirmasi. Helper murni `ringkasSalin`
+  dan `namaButirSalin` di `utils/katalogData.js`.
+- Snapshot `api_routes.txt` dan `matriks_otorisasi.txt` bertambah satu rute (`POST .../salin`, platform). Alasannya:
+  endpoint baru item 4.7.
+- Dependensi 3.14 di rencana tidak menghalangi: penyalinan bekerja pada definisi katalog, bukan pemakaian runtime
+  chat (yang tetap di belakang `KATALOG_RUNTIME_ENABLED=false`).
+
+**Bukti.**
+- `tests/test_katalog_salin.py` (4): status `siap`/`tidak_valid`/`sudah_ada` dan nama kanonik tujuan, metrik dengan
+  dataset tidak valid, terapkan ditolak tanpa menyentuh database, sumber sama atau dialek berbeda ditolak.
+- `tests/test_katalog_api.py` (+2): pratinjau tanpa audit, penerapan diaudit, galat 400 diaudit, `sumber_id` 0
+  ditolak 422.
+- `tests/test_katalog_salin_integrasi.py` di `ci_uji` (PostgreSQL nyata, transaksi di-rollback): dua sumber berskema
+  sama, dataset, metrik disahkan, dan deskripsi disalin. Di tujuan `detail_dataset` tanpa galat dengan SQL tersusun
+  identik dengan sumber asal (verifikasi 4.7: validasi otomatis lulus), metrik `draf` versi 1 dengan riwayat,
+  deskripsi ikut. Salin ulang: semua `sudah_ada`, tanpa duplikat.
+- Browser (backend dan frontend uji di port 8001/5174, data core lokal, hanya pratinjau): DB Backup ke Database
+  Otobitz Cloud dan ke Database Chery, masing-masing 13 butir `siap`. Pemilih hanya menampilkan sumber PostgreSQL.
+  Lebar 375 px tanpa geser horizontal, konsol bersih. Tombol Salin tidak ditekan pada data lokal; penerapan dibuktikan
+  tes integrasi.
+- `pytest tests/` 3772 lulus (16 skip lama); `-m contract` 830 lulus; integrasi `ci_uji` 25 lulus (12 skip lama);
+  snapshot rute dan inventaris hijau; frontend `npm test` 455 lulus, `npm run build` lulus, lint tanpa warning di
+  berkas baru/diubah (4 warning lama di `AdminLayout` dan `RolePerusahaanTab`).
+
+**Batas.** Penyalinan tidak memperbarui definisi yang sudah ada di tujuan (tidak ada sinkronisasi); untuk menyamakan
+definisi yang menyimpang, admin mengubahnya manual. Katalog belum dipakai chat (3.14).

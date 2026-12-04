@@ -582,4 +582,5 @@ export const api = {
   getKatalogDeskripsi: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/deskripsi`, { signal })).data,
   simpanKatalogDeskripsi: async (sumberId, payload) => (await apiClient.put(`/admin/katalog/sumber/${sumberId}/deskripsi`, payload)).data,
   hapusKatalogDeskripsi: async (sumberId, payload) => (await apiClient.delete(`/admin/katalog/sumber/${sumberId}/deskripsi`, { data: payload })).data,
+  salinKatalog: async (tujuanId, payload) => (await apiClient.post(`/admin/katalog/sumber/${tujuanId}/salin`, payload)).data,
 };

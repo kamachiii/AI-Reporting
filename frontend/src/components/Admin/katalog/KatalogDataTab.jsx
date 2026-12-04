@@ -8,10 +8,12 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
+import SalinPanel from './SalinPanel';
 
 const BAGIAN = [
   { id: 'dataset', label: 'Dataset & metrik' },
   { id: 'deskripsi', label: 'Deskripsi objek' },
+  { id: 'salin', label: 'Salin dari sumber lain' },
 ];
 
 // Katalog data per sumber: deskripsi tabel/kolom, dataset terkurasi, dan metrik yang
@@ -23,7 +25,8 @@ export default function KatalogDataTab() {
   const [galat, setGalat] = useState('');
   const [muatUlang, setMuatUlang] = useState(0);
   const sumberId = searchParams.get('sumber') || '';
-  const bagian = searchParams.get('bagian') === 'deskripsi' ? 'deskripsi' : 'dataset';
+  const bagianUrl = searchParams.get('bagian');
+  const bagian = BAGIAN.some((b) => b.id === bagianUrl) ? bagianUrl : 'dataset';
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -88,6 +91,7 @@ export default function KatalogDataTab() {
       )}
       {aktif && bagian === 'dataset' && <DatasetPanel key={aktif.id} sumberId={aktif.id} />}
       {aktif && bagian === 'deskripsi' && <DeskripsiPanel key={aktif.id} sumberId={aktif.id} />}
+      {aktif && bagian === 'salin' && <SalinPanel key={aktif.id} tujuan={aktif} semuaSumber={sumber || []} />}
     </div>
   );
 }

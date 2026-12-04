@@ -394,3 +394,129 @@ async def objek_tabel(pool, db_connection_id: int, tabel: str) -> dict:
                  for d in await daftar_deskripsi(pool, db_connection_id, info["nama"])}
     return {"tabel": info["nama"], "tipe": info["tipe"], "deskripsi": deskripsi.get(""),
             "kolom": [{"nama": c, "deskripsi": deskripsi.get(c.lower())} for c in info["kolom"]]}
+
+
+# ---------------------------------------------------------------- salin lintas sumber (review 4.7)
+
+async def _isi_katalog_sumber(pool, db_connection_id: int) -> tuple[list[dict], list[dict]]:
+    """(dataset dengan metriknya, deskripsi objek) milik satu sumber, urut kode."""
+    dataset = []
+    for d in await daftar_dataset(pool, db_connection_id):
+        metrik = await pool.fetch(
+            f"SELECT {', '.join(_KOLOM_METRIK)} FROM metrik WHERE dataset_id = $1 ORDER BY kode", d["id"])
+        dataset.append({**d, "metrik": [_baris(r, _KOLOM_METRIK) for r in metrik]})
+    return dataset, await daftar_deskripsi(pool, db_connection_id)
+
+
+async def _rencana_salin(pool, sumber_id: int, tujuan_id: int) -> tuple[dict, list[dict]]:
+    """Validasi setiap definisi sumber terhadap katalog skema tujuan.
+
+    Status per butir: `siap` (lolos validasi, belum ada di tujuan), `sudah_ada` (kode/objek yang sama sudah ada di
+    tujuan; tidak ditimpa), `tidak_valid` (galat validasi terhadap skema tujuan, atau datasetnya tidak valid).
+    """
+    if sumber_id == tujuan_id:
+        raise kd.DefinisiTidakValid("Sumber dan tujuan salinan harus berbeda.")
+    _, dialek_sumber = await konteks_sumber(pool, sumber_id)
+    katalog, dialect = await konteks_sumber(pool, tujuan_id)
+    if dialek_sumber != dialect:
+        raise kd.DefinisiTidakValid("Katalog hanya dapat disalin antar sumber dengan jenis database yang sama.")
+    dataset_sumber, deskripsi_sumber = await _isi_katalog_sumber(pool, sumber_id)
+    dataset_tujuan = {d["kode"]: d for d in await daftar_dataset(pool, tujuan_id)}
+    deskripsi_tujuan = {(d["tabel"].lower(), (d["kolom"] or "").lower())
+                        for d in await daftar_deskripsi(pool, tujuan_id)}
+    butir: list[dict] = []
+    for d in deskripsi_sumber:
+        b = {"jenis": "deskripsi", "tabel": d["tabel"], "kolom": d["kolom"], "deskripsi": d["deskripsi"]}
+        try:
+            b["tabel"], b["kolom"] = _objek_kanonik(katalog, d["tabel"], d["kolom"])
+            ada = (b["tabel"].lower(), (b["kolom"] or "").lower()) in deskripsi_tujuan
+            b["status"] = "sudah_ada" if ada else "siap"
+        except kd.DefinisiTidakValid as e:
+            b.update(status="tidak_valid", galat=str(e))
+        butir.append(b)
+    for d in dataset_sumber:
+        b = {"jenis": "dataset", "kode": d["kode"], "nama": d["nama"], "aktif": d["aktif"]}
+        kolom = None
+        try:
+            b["definisi"] = kd.periksa_dataset(d, katalog, dialect)
+            kolom = b["definisi"]["_kolom"]
+            b["status"] = "sudah_ada" if d["kode"] in dataset_tujuan else "siap"
+        except kd.DefinisiTidakValid as e:
+            b.update(status="tidak_valid", galat=str(e))
+        butir.append(b)
+        for m in d["metrik"]:
+            bm = {"jenis": "metrik", "dataset": d["kode"], "kode": m["kode"], "nama": m["nama"],
+                  "aktif": m["aktif"], "status_sumber": m["status"]}
+            if b["status"] == "tidak_valid":
+                bm.update(status="tidak_valid", galat="Dataset induknya tidak valid di sumber tujuan.")
+            elif b["status"] == "sudah_ada":
+                bm["status"] = "sudah_ada"
+            else:
+                try:
+                    bm["definisi"] = kd.periksa_metrik(m, kolom, dialect)
+                    bm["status"] = "siap"
+                except kd.DefinisiTidakValid as e:
+                    bm.update(status="tidak_valid", galat=str(e))
+            butir.append(bm)
+    return katalog, butir
+
+
+def _laporan_salin(sumber_id: int, tujuan_id: int, butir: list[dict], diterapkan: bool) -> dict:
+    ringkas = {s: sum(1 for b in butir if b["status"] == s) for s in ("siap", "sudah_ada", "tidak_valid")}
+    return {"sumber_id": sumber_id, "tujuan_id": tujuan_id, "diterapkan": diterapkan, "ringkasan": ringkas,
+            "butir": [{k: v for k, v in b.items() if k != "definisi"} for b in butir]}
+
+
+async def salin_katalog(pool, sumber_id: int, tujuan_id: int, user_id: int | None,
+                        terapkan: bool = False) -> dict:
+    """Templat katalog lintas sumber: salin deskripsi, dataset, dan metrik ke sumber berskema sama.
+
+    Tanpa `terapkan` hanya pratinjau. Dengan `terapkan`, semua butir harus lolos validasi terhadap skema tujuan
+    (satu saja tidak valid, tidak ada yang disimpan). Butir yang sudah ada di tujuan dilewati, tidak ditimpa.
+    Metrik masuk sebagai draf: pengesahan berlaku per sumber, jadi pemilik bisnis tujuan mengesahkan ulang.
+    """
+    import asyncpg
+
+    _, butir = await _rencana_salin(pool, sumber_id, tujuan_id)
+    if not terapkan:
+        return _laporan_salin(sumber_id, tujuan_id, butir, False)
+    if any(b["status"] == "tidak_valid" for b in butir):
+        raise kd.DefinisiTidakValid(
+            "Ada definisi yang tidak valid di sumber tujuan; tidak ada yang disalin. Periksa pratinjau.")
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                dataset_id = None
+                for b in butir:
+                    if b["status"] != "siap":
+                        continue
+                    if b["jenis"] == "deskripsi":
+                        await conn.execute(
+                            "INSERT INTO objek_deskripsi (db_connection_id, objek_tabel, objek_kolom, deskripsi, "
+                            " updated_by) VALUES ($1, $2, $3, $4, $5)",
+                            tujuan_id, b["tabel"], b["kolom"], b["deskripsi"], user_id)
+                    elif b["jenis"] == "dataset":
+                        d = b["definisi"]
+                        dataset_id = await conn.fetchval(
+                            "INSERT INTO dataset (db_connection_id, kode, nama, deskripsi, sumber_sql_from, "
+                            " filter_wajib, kolom_tanggal, grain, dimensi, aktif, created_by, updated_by) "
+                            "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $11, $11) RETURNING id",
+                            tujuan_id, d["kode"], d["nama"], d["deskripsi"], d["sumber_sql_from"],
+                            json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
+                            json.dumps(d["dimensi"], ensure_ascii=False), bool(b["aktif"]), user_id)
+                        await _simpan_versi(conn, "dataset", dataset_id, 1, _definisi_dataset(d), user_id)
+                    else:
+                        m = b["definisi"]
+                        # Metrik `siap` selalu mengikuti dataset `siap` induknya dalam urutan butir.
+                        metrik_id = await conn.fetchval(
+                            "INSERT INTO metrik (dataset_id, kode, nama, sinonim, deskripsi, ekspresi, aditif, "
+                            " satuan, aktif, created_by, updated_by) "
+                            "VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $10) RETURNING id",
+                            dataset_id, m["kode"], m["nama"], json.dumps(m["sinonim"], ensure_ascii=False),
+                            m["deskripsi"], m["ekspresi"], m["aditif"], m["satuan"], bool(b["aktif"]), user_id)
+                        await _simpan_versi(conn, "metrik", metrik_id, 1, _definisi_metrik(m), user_id)
+    except asyncpg.UniqueViolationError as e:
+        raise KatalogBentrok(
+            "Katalog tujuan berubah selama penyalinan (kode atau deskripsi yang sama baru ditambahkan). "
+            "Muat ulang pratinjau lalu ulangi.") from e
+    return _laporan_salin(sumber_id, tujuan_id, butir, True)
