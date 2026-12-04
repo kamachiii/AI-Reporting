@@ -1,7 +1,7 @@
-# Arsip progres rencana perbaikan review (§3gg s.d. §3gq)
+# Arsip progres rencana perbaikan review (§3gg s.d. §3gu)
 
 > Arsip dari `docs/PROGRES-IMPLEMENTASI.md` (dipindah apa adanya pada 2026-12-03, review 4.8).
-> Fase 1 dan 2 serta batch 1-9 fase 3 dari `RENCANA-PERBAIKAN-REVIEW.md`.
+> Fase 1 dan 2 serta batch 1-13 fase 3 dari `RENCANA-PERBAIKAN-REVIEW.md` (§3gr s.d. §3gu dipindah 2026-12-04).
 > Riwayat, bukan acuan runtime: cocokkan dengan kode aktif sebelum mengikuti isinya.
 
 ## 3gg. Perbaikan review fase 1: keamanan dan bug (2026-12-02, commit 828dbc6)
@@ -658,3 +658,275 @@ klausa WHERE/SET/ORDER/LIMIT yang disusun dari filter, jadi tidak bisa di-PREPAR
 - Router lain yang memanggil SQL di `app/services` belum tercakup (lanjut di 4.3, lapisan service router).
 - Endpoint dipanggil langsung sebagai fungsi, jadi validasi Query FastAPI tidak ikut. Hanya SQL yang diuji di
   sini; validasi parameter dicakup tes router yang ada.
+
+## 3gr. Perbaikan review fase 3, batch 10: 1.11 fanout parsial saat tab lambat atau tertahan antrean (2026-12-03)
+
+Batch 9 di-commit sebagai `de8babc`. Ini menutup sisa 1.11 dari fase 1 (§3gg: sisa waktu agen dan SQL terakhir
+untuk jalur tunggal sudah dikerjakan; fanout parsial belum).
+
+**Akar masalah (CR-M8), tiga celah di jalur fanout.**
+- Tab fanout memakai margin yang sama dengan jalur tunggal (5 detik). Setelah tab terakhir berhenti tepat di
+  tenggatnya, hasil semua tab masih harus disusun dan percakapan serta audit ditulis. Bila pembatalan luar menyala
+  di tahap itu, tab yang sudah selesai ikut hilang.
+- Antrean `VANNA_SEMAPHORE` (5 giliran untuk semua permintaan) tidak dibatasi waktu. Tab yang tidak kebagian giliran
+  menahan `asyncio.gather` sampai pembatalan luar, jadi seluruh permintaan gagal walau tab lain sudah punya data.
+- `sql_terakhir` di state permintaan ditulis bersama oleh semua tab paralel. Audit timeout luar hanya memuat SQL
+  tab yang kebetulan menulis terakhir.
+
+**Perubahan.**
+- `chat_deadline.py`:
+  - `MARGIN_FANOUT_DETIK = 10` untuk tab fanout (jalur tunggal tetap 5 detik);
+  - ContextVar `bagian_permintaan` berisi id tab yang sedang berjalan. Setiap tab berjalan di task sendiri dengan
+    salinan konteks, jadi nilainya tidak bocor ke tab lain.
+- `vanna_engine._panggil_agent_tab`:
+  - antre semaphore memakai `wait_for` dengan sisa tenggat fanout. Bila habis, tab menjadi
+    `_tab_timeout_antrean` (status `TIMEOUT_ANTREAN`, failure `request_timeout` tahap `queue`, `sql_executed=False`,
+    tanpa SQL), sehingga tab lain tampil sebagai hasil parsial dan audit mencatat jenis `timeout`;
+  - timeout agent per tab memakai margin fanout;
+  - semaphore dilepas di `finally` (tetap satu acquire/release per panggilan).
+- `vanna_agen` (runner SQL): selain `sql_terakhir`, menulis `sql_terakhir_bagian[id_tab]` bila berjalan di tab fanout.
+- `routers/chat._with_chat_budget`: audit timeout/batal luar menambah `sql_terakhir_bagian` bila lebih dari satu tab
+  menjalankan SQL. `generated_sql` tetap SQL terakhir (kontrak lama tidak berubah).
+- Tidak ada perubahan prompt, KB, tool, atau gerbang SQL, jadi tidak perlu A/B golden set.
+
+**Bukti.**
+- `test_sisa_waktu_agen.py` (4 -> 8):
+  - semaphore satu giliran, tab pertama memegangnya 1,6 detik dengan sisa tenggat 1 detik: tab kedua tidak pernah
+    memanggil agent, respons parsial memuat tab pertama (nilai 12), audit mencatat `timeout` untuk tab kedua dengan
+    daftar SQL kosong;
+  - tab lambat yang mengembalikan TIMEOUT: kedua tab menerima timeout dengan margin fanout, tab lain tampil (350),
+    audit memuat SQL terakhir tab lambat;
+  - dua task paralel menulis `sql_terakhir_bagian` tanpa saling timpa, dan ContextVar tidak bocor ke pemanggil;
+  - audit timeout luar memuat `sql_terakhir_bagian` kedua tab dan `generated_sql` tetap SQL terakhir.
+- Uji mutasi: dengan `vanna_engine.py` versi `HEAD`, 3 tes gagal (pemakaian margin, tab antrean, tab lambat). Setelah
+  berkas baru dipulihkan semua lulus.
+- Backend: compileall exit 0; suite penuh 3651 lulus, 10 skip; `pytest -m contract` 762 lulus; snapshot rute,
+  inventaris kontrak, dan matriks otorisasi 154 lulus.
+- Uji hidup (backend dimulai ulang, user_jkt, TST_01, provider hidup): "berikan laporan perbandingan servis 20000
+  kilometer vs penjualan 2024" menjawab 200 dalam 11,1 detik, dua tab lengkap (servis 20k: 981 kunjungan; penjualan
+  2024: 952 unit, sama dengan uji 3.17), tidak parsial. Audit memuat satu percobaan SQL per tab dan antre 0 ms.
+
+**Batas.**
+- Jalur timeout dibuktikan dengan agent palsu; timeout provider sungguhan tidak dipicu secara hidup.
+- Margin 10 detik adalah perkiraan (penyusunan respons dan penulisan audit lokal jauh di bawah 1 detik), belum diukur
+  di bawah beban produksi.
+
+## 3gs. Perbaikan review batch 11: 1.17 celah katalog runtime sebelum flag dinyalakan (2026-12-03)
+
+Batch 10 di-commit sebagai `10a8cd3`. Flag `KATALOG_RUNTIME_ENABLED` tetap default false. Perubahan ini syarat
+sebelum flag boleh dinyalakan, dan baru berpengaruh saat katalog dimuat.
+
+**Akar masalah dan perbaikan.**
+- **CR-H7, kolom per role salah tempel.**
+  - Akar masalah: nama kolom dataset dihitung ulang dari skema role. Bila role tidak melihat `p.kode`, maka `s.kode`
+    mendapat nama `kode`, sehingga filter wajib dan metrik menempel ke kolom yang salah tanpa galat.
+  - Perbaikan: `muat_katalog_runtime(..., skema_penuh=)` memvalidasi definisi terhadap skema penuh sumber, jadi nama
+    kolom stabil untuk semua role. `_batasi_ke_role` lalu memproyeksikan hanya kolom yang terlihat role.
+  - Dataset dibuang utuh bila tabel sumbernya, atau kolom yang dipakai definisi (filter wajib, kolom tanggal, dimensi,
+    kondisi JOIN), tidak terlihat.
+  - Engine mengirim `full_schema` bila role dibatasi. Kunci cache memuat sidik kedua skema.
+- **CR-H8, filter wajib bisa dilewati lewat tabel fisik.**
+  - Perbaikan: gerbang `periksa_tabel_sumber` dijalankan pada SQL tulisan model (sebelum perluasan) di
+    `transform_args`, dengan gate `katalog`. Gerbang menolak bila SQL membaca kolom metrik dataset dari tabel sumbernya
+    tanpa semua filter wajib sebagai konjungsi WHERE/ON. Alias tabel diabaikan; nama berskema dan CTE yang membaca
+    tabel sumber tetap dihitung.
+  - Penulisan filter lain yang setara (mis. `batal = FALSE`, yang membuang NULL) ditolak. Pesan penolakan
+    mengarahkan model ke `FROM <kode_dataset>`.
+  - Kolom non-metrik dari tabel yang sama (mis. `COUNT(nomor)` bila `nomor` bukan kolom metrik dataset itu) tidak
+    ditolak.
+- **CR-H8, gagal muat diam-diam.** Status muat (`dimuat`/`kosong`/`gagal_muat` beserta jenis galat, jumlah dataset,
+  dan asal cache) disimpan di state permintaan. `tulis_audit` menambahkannya ke setiap audit permintaan itu.
+- **CR-M9.**
+  - Prompt kini mendaftar kolom dataset (maks 60), termasuk kolom berawalan alias seperti `s_kode`.
+  - `perluas_rujukan` mempertahankan node alias utuh, termasuk quote dan daftar kolom `d(a, b)`.
+  - Identifier ber-quote (`"penjualan_unit_valid"`) dianggap objek fisik dan tidak diperluas.
+
+Gerbang baru hanya aktif bila katalog dimuat (flag on). Tidak ada perubahan prompt, tool, atau gerbang pada jalur
+flag off yang dipakai sekarang. A/B golden set lengan B (flag on) tetap wajib sebelum flag dinyalakan (3.14).
+
+**Bukti.**
+- `test_katalog_runtime.py` (kontrak, 18 -> 40), satu tes per kasus:
+  - nama kolom stabil saat kolom bentrok tersembunyi;
+  - filter pada kolom bentrok yang tersembunyi membuang dataset (dulu menempel ke `s.kode`);
+  - kolom JOIN, tanggal, atau dimensi tersembunyi membuang dataset;
+  - 5 bentuk bypass ditolak, termasuk `SELECT SUM(hjakhir) FROM untt_penjualan`, nama berskema, CTE, dan
+    `batal = FALSE`;
+  - 5 bentuk sah diizinkan (lewat dataset, filter lengkap, kolom bukan metrik, tabel lain, SQL rusak diserahkan ke
+    verifier);
+  - daftar kolom dan batasnya di prompt; alias kolom dan quote alias dipertahankan; identifier ber-quote tidak
+    diperluas;
+  - status gagal/berhasil/cache tercatat dan masuk audit;
+  - agen memanggil gerbang pada SQL model, dan engine mengirim skema penuh.
+- Angka katalog vs acuan diulang terhadap tenant lokal TST_01 (sumber 17, transaksi baca-saja, katalog nyata 4 dataset
+  dan 9 metrik disahkan). Query acuan ditulis tangan mengikuti `METRIK-RESMI.md`.
+  - **9/9 identik**, mis. omzet penjualan 2,61239990E+12, unit terjual 13.093, nilai faktur servis 133.929.093.948,
+    WO 138.055, sisa piutang 2.843.312.907.
+  - Semua 9 bypass tabel fisik ditolak gerbang, dan versi dengan filter lengkap lolos.
+  - Tanpa gerbang angka salah, mis. omzet 2,80232390E+12 (+7%), unit 14.045, sisa piutang 256.658.063.737 (90 kali
+    lipat karena piutang lunas ikut terhitung).
+- Backend:
+  - compileall exit 0; suite penuh 3673 lulus, 10 skip;
+  - `pytest -m contract` 784 lulus (+22);
+  - snapshot rute, inventaris kontrak (`test_katalog_runtime` 18 -> 40), dan matriks otorisasi 154 lulus.
+- Uji hidup setelah restart (flag mengikuti `.env` lokal): dua giliran 350 lalu 952, sama dengan sebelumnya.
+
+**Batas.**
+- Lengan B A/B golden set (flag on) belum dijalankan; itu bagian 3.14.
+- Gerbang memeriksa kesamaan sintaksis filter, bukan kesetaraan logika. Penulisan setara yang berbeda ditolak (aman,
+  tetapi bisa menambah satu putaran model).
+
+## 3gt. Perbaikan review fase 3, batch 12: 3.13 tes pipeline golden set offline (L3/L4) (2026-12-03)
+
+Batch 11 di-commit sebagai `18632b0`. Tidak ada perubahan kode aplikasi, prompt, tool, KB, atau gerbang SQL. Batch ini
+hanya menambah alat rekam, rekaman, dan tes.
+
+**Masalah.** Golden set hanya bisa dijalankan lewat provider dan tenant hidup. Perubahan pada jalur SQL, verifier, atau
+penyaji jawaban baru ketahuan di run eval manual yang memakan kuota. Tes unit memakai mock yang tidak membuktikan
+pipeline utuh.
+
+**Yang ditambahkan.**
+- `backend/tests/rekaman_pipeline.py`:
+  - serialisasi bertanda tipe (decimal, date, datetime, record, dll.);
+  - `PoolRekam`/`PoolPutar` untuk query tenant (fetch/fetchrow/fetchval/execute/prepare), dengan kunci teks SQL
+    ternormalisasi dan argumen;
+  - `buat_llm_rekam`/`buat_llm_putar` untuk respons model.
+  - Saat putar ulang, SQL yang tidak terekam langsung gagal (`QueryTidakTerekam`), dan permintaan model melebihi
+    rekaman juga gagal (`ResponsModelHabis`).
+- `backend/scripts/rekam_pipeline_golden.py`:
+  - merekam kasus lewat jalur eval produksi (`eval_runner._proses_satu_case` -> engine Vanna) dengan provider dan
+    tenant lokal;
+  - konteks native dimatikan selama merekam;
+  - `ai_config` disanitasi (API key diganti penanda), password sumber tidak disimpan;
+  - KB runtime disimpan sebagai jumlah dan sha256 saja;
+  - skema dipangkas ke tabel yang disebut SQL atau respons model;
+  - hasil SQL acuan (`sql_harapan`) dijalankan baca-saja dan disimpan untuk L4.
+- `backend/tests/fixtures/rekaman_pipeline/`: 15 kasus TST_01, total 956 KB, isinya hanya nama kolom dan angka.
+  - Kategori: angka 8, ranking, batal, kosong, tren, perbandingan, pembelian, master.
+  - Status eval saat direkam: 9 semantik, 3 gagal (21, 27, 30), 3 pelanggaran (23, 28, 40).
+  - Kasus gagal dan pelanggaran tetap disimpan sebagai regresi perilaku L3.
+- `backend/tests/test_pipeline_rekaman.py`:
+  - rekaman tersedia (minimal 10) dan bebas kredensial;
+  - L3: `vanna_agen.jalankan_satu` asli (prompt, registry tool, verifier, eksekusi, pemilihan hasil, penyaji) diputar
+    ulang dengan status, SQL final, kolom, baris, dan hitungan verifier identik, serta semua respons model terpakai;
+  - L4: baris hasil setara dengan SQL acuan menurut `eval_runner.hasil_cocok`, untuk 9 kasus yang lulus eval.
+
+**Temuan saat membangun.** Kasus 27 gagal diputar ulang: agent meminta respons model ketiga.
+- Akar masalah: respons `data_answer` model merujuk `result_id` (`r_<uuid4>`) yang dibuat acak per eksekusi
+  `run_sql`. Saat putar ulang ID itu tidak ada, jawaban ditolak, dan agent meminta model lagi.
+- Ini bukan nondeterminisme KB: diuji dengan KB penuh maupun kosong, hasilnya sama.
+- Perbaikan pada pemutar (bukan aplikasi): `_petakan_id_hasil` memetakan ID hasil rekaman ke ID hasil putar ulang yang
+  terlihat di request, berpasangan menurut urutan kemunculan.
+
+**Bukti.**
+- `test_pipeline_rekaman.py`: 25 lulus, 6 skip (L4 untuk 6 kasus yang tidak lulus eval saat direkam), 3,7 detik tanpa
+  provider dan database.
+- Backend:
+  - compileall exit 0;
+  - suite penuh 3698 lulus, 16 skip;
+  - `pytest -m contract` 784 lulus;
+  - snapshot rute, inventaris kontrak, dan matriks otorisasi 154 lulus.
+
+**Batas.**
+- Putar ulang memakai KB kosong, jadi rekaman tidak membuktikan isi KB tenant.
+- Kasus lanjutan (konteks native) tidak direkam.
+- Rekaman membekukan respons model, jadi tes ini menangkap perubahan pipeline, bukan perubahan perilaku model. A/B
+  golden set hidup tetap wajib untuk perubahan prompt/tool/KB.
+- Perubahan disengaja pada SQL atau penyaji jawaban mengharuskan rekam ulang dengan skrip, dan selisihnya dijelaskan
+  di PROGRES.
+
+## 3gu. Perbaikan review fase 3, batch 13: 3.2 upgrade sqlglot 26.3.0 -> 30.36.0 (2026-12-03)
+
+Batch 12 di-commit sebagai `8bdb431`. sqlglot dipakai verifier SQL (gerbang keamanan), bukti ringkasan, metadata
+kolom, dan katalog. Upgrade ini menargetkan perilaku yang sama persis dengan sqlglot 26, bukan perilaku baru.
+
+**Temuan: perbedaan sqlglot 30 yang menggeser makna tanpa galat.** Setelah `pip install`, 480 tes gagal. Hampir
+semua jalur memakai try/except, jadi tanpa tes perubahan ini akan lolos diam-diam (metadata hilang, ringkasan
+ditolak, atau gerbang melonggar).
+1. **Kunci argumen AST berganti nama:** `from` -> `from_`, `with` -> `with_` (`sql_guard`, `katalog_definisi`,
+   `previous_result_context`, `jawaban_agen`, `result_shape_guard`).
+2. **`Scope.union_scopes` menjadi `set_operation_scopes`** (5 modul bukti).
+3. **`lineage()` mewajibkan `schema`.** Selain itu, tanpa skema ia menolak GROUP BY/ORDER BY/HAVING yang merujuk
+   alias proyeksi, dan dengan `sources=` daun lineage menjadi `Placeholder` alih-alih tabel fisik. Nama node juga
+   mempertahankan quote sumber (`models."nama"`).
+   - Semua pemanggil kini lewat `app/services/sqlglot_kompat.lineage`, yang memulihkan perilaku 26:
+     - `schema=None`;
+     - ulang dengan rujukan alias diperluas;
+     - `sources` dipasang sebagai CTE;
+     - nama node tanpa quote yang tidak perlu.
+4. **Negasi predikat (temuan keamanan makna).** `a IS NOT NULL`, `a NOT LIKE`, `a NOT ILIKE` kini di-parse sebagai
+   node positif dengan `negate=True`, bukan `Not(...)`.
+   - Terbukti: tanpa normalisasi, `d.nama_tasklist NOT ILIKE '%20K%'` diterima gerbang bentuk sebagai pembatas paket
+     20K.
+   - Perbaikan: parser sqlglot dibungkus sekali (`pasang_normalisasi_parser`, dipasang di `app/__init__.py`, paket
+     baru), supaya setiap parse menghasilkan bentuk `Not(...)` lama. Generator pun mencetak SQL final yang sama
+     (`NOT x IS NULL`).
+5. **Fungsi peringkat dan fungsi bernama.**
+   - RANK/DENSE_RANK/REPLACE kini kelas sendiri. Profil menilainya dengan nama yang sama seperti sebelumnya:
+     `_nama_fungsi_bertipe` di `sql_guard`, `fungsi_peringkat` di bukti ringkasan. Aturan `RANK()` tanpa argumen
+     tetap berlaku.
+   - sqlglot 30 juga memetakan nama yang dulu Anonymous ke kelas yang sudah diizinkan profil. Daftarnya dibangkitkan
+     dengan membandingkan `Parser.FUNCTIONS` kedua versi:
+     - Postgres: MAKE_DATE, BTRIM;
+     - MySQL: CURDATE, CURTIME, MID;
+     - T-SQL: DATEDIFF_BIG;
+     - ClickHouse: toStartOf*, trim*, `and()`/`or()`.
+   - Menerimanya berarti membuka kosakata tanpa revisi profil, dan untuk ClickHouse merender `toStartOfMonth` menjadi
+     `dateTrunc`. Dialek platform (`native_sql_dialect`: `PlatformPostgres`, `PlatformMySQL`,
+     `PlatformClickHouse`, plus `PlatformTSQL` yang sudah ada) membuang pemetaan itu. Nama tetap Anonymous dengan
+     ejaan asli dan dinilai profil seperti sebelumnya.
+
+**Diferensial verifier (bukti utama).** 2606 SQL sukses unik dari `audit_logs` (6 cabang: Postgres, SQL Server,
+ClickHouse) diverifikasi dua kali secara offline:
+- kode `8bdb431` + sqlglot 26.3.0, lewat git worktree sementara yang sudah dihapus;
+- kode kerja + sqlglot 30.36.0.
+
+Hasil:
+- **Putusan identik 2606/2606** (2514 lolos, 92 tolak, alasan tolak sama).
+- **SQL final identik 2598/2606.** 8 berbeda hanya karena Postgres `ROUND(AVG(x), n)` kini dirender
+  `ROUND(CAST(AVG(x) AS DECIMAL), n)`. Kedelapan pasangan dijalankan baca-saja di TST_01 dan **barisnya identik 8/8**
+  (12-43 baris per query).
+- Sebelum perbaikan dialek, diferensial menemukan 1 putusan berubah (`make_date` dulu ditolak, menjadi lolos). Kini
+  ditolak lagi.
+
+**Tes baru dan bukti.**
+- `tests/test_sqlglot_kompat.py` (kontrak, 30 tes): versi major dikunci; bentuk negasi dan render-nya; NOT ILIKE
+  tasklist ditolak; lineage alias/sources/quote; fungsi peringkat; setiap nama di `FUNGSI_TETAP_ANONIM` tetap
+  Anonymous; ejaan ClickHouse; kosakata profil (rank/dense_rank/replace/btrim lolos, `rank(x)`/make_date/ntile/
+  pg_sleep ditolak); ROUND CAST.
+- Rekaman pipeline 3.13 menangkap perubahan render `NOT x IS NULL` pada kasus 23 sebelum normalisasi. Setelah
+  normalisasi, 15/15 rekaman diputar identik tanpa mengubah fixture.
+- `requirements.txt`/`constraints.txt` sqlglot 30.36.0. Konstanta versi POC `02d` dan `VANNA-DEMO-GUIDE` diperbarui.
+- Backend:
+  - compileall exit 0; suite penuh 3728 lulus, 16 skip;
+  - `pytest -m contract` 814 lulus (+30);
+  - snapshot rute, inventaris (modul kontrak baru `test_sqlglot_kompat`, alasan: penjaga upgrade 3.2), dan matriks
+    otorisasi 154 lulus;
+  - integrasi `ci_uji` 23 lulus.
+- Uji hidup setelah restart backend: dua giliran 350 lalu 952, sama dengan sebelumnya.
+
+**A/B golden set (TST_01, 59 kasus, penguji tester01).**
+
+| Lengan | Run | Lulus | Pelanggaran verifier |
+|---|---|---|---|
+| A: sqlglot 26, kode 2026-12-02 | #140, #142, #143 | 51, 53, 50 | 3, 3, 3 |
+| B: sqlglot 30, kode batch 13 | #369, #370 | 52, 53 | 3, 4 |
+
+- Lengan B berada dalam rentang A. Tidak ada kategori di bawah minimum A.
+- Tidak ada kasus yang selalu lulus di A tetapi gagal di B. Kasus gagal B (1, 26, 27, 28, 38, 53, 54, 81, 82, 84)
+  adalah subset kasus gagal A.
+- Pelanggaran tambahan #370 adalah kasus 27 (ranking).
+  - Percobaan pertama model tanpa `LIMIT 1` ditolak gerbang `intent:ranking_limit_not_applied`. Ulangan dengan
+    `LIMIT 1` lolos dan dijawab.
+  - Penolakan yang sama tercatat 15 kali di audit 2026-11-27 s.d. 2026-12-02 (sqlglot 26), jadi ini variasi model,
+    bukan perubahan gerbang.
+  - Kasus 27 juga gagal di semua run A.
+- Putaran ketiga lengan B berhenti karena kredit provider habis (HTTP 402/429 "Insufficient credits") sejak kasus
+  pertamanya. Tidak tersimpan sebagai run dan tidak dihitung.
+
+**Batas.**
+- Lengan B hanya 2 run, bukan 3, karena kredit provider habis.
+- Diferensial audit hanya mencakup bentuk SQL yang pernah dihasilkan. Cabang MySQL/MariaDB tidak punya skema tenant
+  lokal sehingga tidak tercakup; dialeknya dijaga tes unit di `test_sqlglot_kompat.py`.
+- Normalisasi parser bersifat global di proses (`Parser.parse` sqlglot dibungkus). Pustaka lain yang memakai sqlglot
+  di proses yang sama ikut menerima bentuk `Not(...)`; saat ini tidak ada pemakai lain.
+
