@@ -80,3 +80,12 @@ def test_field_bermakna_salah_tempat_dan_isi_bertingkat_tetap_ditolak(interpreta
                                      {"request_interpretation": "bukan json"}])
 def test_argumen_tanpa_interpretasi_tidak_berubah(argumen):
     assert buang_field_interpretasi_asing(argumen) == (argumen, [])
+
+
+def test_audit_mencatat_nama_field_metadata_yang_dibuang_secara_terbatas():
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
+    hasil = {"durasi_tahap": {"ignored_arguments": [{"tool": "run_sql", "fields": [
+        "request_interpretation.metrics", "request_interpretation.x; DROP", "rahasia", "request_interpretation." + "a" * 60,
+    ]}]}}
+    audit = _waktu_tahap_audit_aman(hasil)
+    assert audit["ignored_arguments"] == [{"tool": "run_sql", "fields": ["request_interpretation.metrics"]}]

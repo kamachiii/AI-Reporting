@@ -234,7 +234,11 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
         # Field tak terpakai yang dibuang (bukan ditolak); nama saja, tanpa isi.
         timing['ignored_arguments'] = [
             {'tool': str(r.get('tool', ''))[:80],
-             'fields': [f for f in r.get('fields') or [] if f in {'answer', 'request_interpretation'}],
+             'fields': [f for f in r.get('fields') or [] if isinstance(f, str) and (
+                 f in {'answer', 'request_interpretation'}
+                 # Nama field metadata asing run_sql yang dibuang (buang_field_interpretasi_asing); nama dari
+                 # model, jadi dibatasi ke identifier pendek.
+                 or re.fullmatch(r'request_interpretation\.[A-Za-z_]\w{0,39}', f))][:16],
              **({'kind': r['kind']} if r.get('kind') in {'greeting', 'thanks', 'help', 'refusal',
                                                           'failure_explanation', 'clarification'} else {})}
             for r in durations['ignored_arguments'][:32] if isinstance(r, dict)]
