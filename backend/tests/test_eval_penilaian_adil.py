@@ -152,3 +152,25 @@ def test_label_periode_tidak_melonggarkan_nilai_tahun_atau_jumlah_baris():
     # Angka biasa bukan tahun tidak ikut dicocokkan dengan label periode.
     assert not hasil_cocok([["2024-01"]], [[12]], "SELECT 12")
     assert not hasil_cocok([["Toyota 2024"]], [[2024]], "SELECT 2024")
+
+
+def _blok(*daftar_baris):
+    return {"rows": daftar_baris[0] if daftar_baris else [],
+            "blocks": [{"type": "result", "rows": b} for b in daftar_baris]}
+
+
+def test_jawaban_dua_blok_dinilai_dengan_baris_gabungan():
+    # Eval asap #676 kasus 84: satu query per bulan, acuan satu SQL dua baris.
+    from app.services.eval_runner import cocok_gabungan_blok
+    acuan = [[2024, 1500000], [2025, 1750000]]
+    resp = _blok([["2024-01", 12, 1500000]], [["2025-01", 14, 1750000]])
+    assert cocok_gabungan_blok(resp, acuan, ACUAN_84).startswith("2 blok hasil digabung")
+
+
+def test_gabungan_blok_tetap_menilai_nilai_urutan_dan_jumlah_blok():
+    from app.services.eval_runner import cocok_gabungan_blok
+    acuan = [[2024, 1500000], [2025, 1750000]]
+    assert cocok_gabungan_blok(_blok([["2024-01", 1500000]], [["2025-01", 1750001]]), acuan, ACUAN_84) is None
+    assert cocok_gabungan_blok(_blok([["2025-01", 1750000]], [["2024-01", 1500000]]), acuan, ACUAN_84) is None
+    assert cocok_gabungan_blok(_blok([["2024-01", 1500000], ["2025-01", 1750000]]), acuan, ACUAN_84) is None
+    assert cocok_gabungan_blok({"rows": [], "blocks": None}, acuan, ACUAN_84) is None

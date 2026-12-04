@@ -490,7 +490,8 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
             conn, expected_sql)
     finally:
         await pool_tenant.release(conn)
-    alasan = hasil_cocok(_baris_respons(response.get("rows")), expected_rows, expected_sql)
+    alasan = (hasil_cocok(_baris_respons(response.get("rows")), expected_rows, expected_sql)
+              or cocok_gabungan_blok(response, expected_rows, expected_sql))
     if alasan:
         return _case(case, "semantik", sql=final_generated_sql, reason=alasan,
                      **side_effects)
@@ -518,6 +519,22 @@ def hasil_cocok(actual_rows: list, expected_rows: list, sql_acuan: str) -> str |
                 "tambahan atau alias berbeda diabaikan."
                 + ("" if berurutan else " Acuan tanpa ORDER BY, urutan baris tidak dinilai."))
     return None
+
+
+def cocok_gabungan_blok(response: dict, expected_rows: list, sql_acuan: str) -> str | None:
+    """Jawaban beberapa blok hasil dinilai dengan menggabung baris semua blok berurutan.
+
+    Eval asap #676 kasus 84: "Januari 2024 dengan Januari 2025" dijawab dua query terverifikasi (satu blok per
+    bulan); acuan satu SQL dua baris. Kolom tingkat atas respons hanya milik blok pertama, jadi tanpa penggabungan
+    jawaban yang benar dinilai gagal. Hanya berlaku bila ada minimal dua blok hasil; jumlah baris, nilai, dan
+    urutan (bila acuan ber-ORDER BY) tetap dinilai seperti biasa.
+    """
+    blok = [b for b in (response.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "result"]
+    if len(blok) < 2:
+        return None
+    gabungan = [baris for b in blok for baris in _baris_respons(b.get("rows"))]
+    alasan = hasil_cocok(gabungan, expected_rows, sql_acuan)
+    return f"{len(blok)} blok hasil digabung berurutan. {alasan}" if alasan else None
 
 
 def baca_sql_harapan_blok(mentah) -> list[str]:
