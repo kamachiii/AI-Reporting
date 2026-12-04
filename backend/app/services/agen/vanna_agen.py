@@ -223,6 +223,22 @@ def ringkasan_hasil_final(timing,rekam,eksekusi):
     return None
 
 
+def jalan_pintas_ditahan(timing,eksekusi,intent_question,answer_checks_enabled) -> bool:
+    """True bila jawaban deterministik tidak boleh menutup giliran; model harus dipanggil lagi.
+
+    - ada tool call yang ditolak sejak panggilan model terakhir (model belum melihat penolakannya);
+    - perbandingan tahun yang diminta belum tercakup hasil yang sudah dijalankan (model masih bisa melengkapi;
+      tanpa ini galat cakupan baru muncul di akhir sebagai kegagalan jawaban).
+    """
+    if timing.get('_penolakan_tertunda'):
+        return True
+    if answer_checks_enabled and intent_question and eksekusi:
+        from app.services.result_shape_guard import comparison_coverage_error
+        if comparison_coverage_error(intent_question,[e.get('sql') or '' for e in eksekusi]):
+            return True
+    return False
+
+
 def has_current_tool_result(messages):
     """Historic tool results are not work performed for the new question."""
     start=max((i for i,message in enumerate(messages) if getattr(message,'role',None)=='user'),default=-1)
@@ -867,13 +883,17 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
     ada_hasil_tool = has_current_tool_result(getattr(request,'messages',None) or [])
     selected=select_current_result(rekam,eksekusi)
     chosen=conversation_records[-1] if conversation_records else {}
-    if (ada_hasil_tool and selected and chosen.get('kind')=='data_answer'
+    # Tool call yang ditolak pada respons model terakhir (mis. satu dari dua run_sql paralel) belum dilihat model.
+    # Jawaban deterministik dari hasil yang lolos akan menutup giliran sebelum model sempat mengirim ulang
+    # (eval asap #617 kasus 85: 2023 ditolak format metadata, 2024 lolos, perbandingan gagal).
+    boleh_pintas=not jalan_pintas_ditahan(timing,eksekusi,intent_question,penghubung.answer_checks_enabled)
+    if (boleh_pintas and ada_hasil_tool and selected and chosen.get('kind')=='data_answer'
             and chosen.get('result_id')==selected.get('result_id')
             and chosen.get('attempt_count')==len(rekam) and chosen.get('execution_count')==len(eksekusi)):
         timing['llm_bypassed_calls']+=1
         timing['_jawaban_deterministik']=chosen['message']
         return LlmResponse(content=chosen['message'])
-    if (allow_conversation and conversation_records and ada_hasil_tool
+    if (boleh_pintas and allow_conversation and conversation_records and ada_hasil_tool
             and (not eksekusi and all(r.get("gate") == "ambiguity" for r in rekam) or
                  conversation_records[-1]["kind"] == "result_explanation"
                  and (can_explain_previous(rekam, eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))):
@@ -922,7 +942,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
             presentation_results, presentation_attempts, ada_hasil_tool,
         )
         jawaban_deterministik = jawaban_fanout
-    if (jawaban_deterministik is not None and not explaining and not analisis_diminta
+    if (boleh_pintas and jawaban_deterministik is not None and not explaining and not analisis_diminta
             and (conversation_store is None or _bypass_deterministik_native())):
         timing["llm_bypassed_calls"] += 1
         timing["jawaban_deterministik"] = True
@@ -930,6 +950,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
             timing["final_synthesis_bypassed"] += 1
         timing["_jawaban_deterministik"] = jawaban_deterministik
         return LlmResponse(content=jawaban_deterministik)
+    timing.pop('_penolakan_tertunda',None)  # model akan melihat semua penolakan sejauh ini
     mulai = time.perf_counter()
     call_trace = {
         "index": timing["llm_calls"] + 1,
@@ -1233,8 +1254,16 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
         reason=argument_feedback(tool_call.name,issue)
         timing.setdefault('tool_rejections',[]).append({'tool':tool_call.name,
             'reason':reason[:600],'kind':'arguments','argument_error':issue})
+        timing['_penolakan_tertunda']=True
         return ToolResult(success=False,error=reason,result_for_llm=reason,
             metadata={'argument_error':issue,'sql_executed':False})
+    if tool_call.name=='run_sql':
+        from app.services.vanna_request_state import buang_field_interpretasi_asing
+        argumen_bersih,dibuang=buang_field_interpretasi_asing(tool_call.arguments)
+        if dibuang:
+            tool_call=tool_call.model_copy(update={'arguments':argumen_bersih})
+            timing.setdefault('ignored_arguments',[]).append({
+                'tool':tool_call.name,'fields':['request_interpretation.'+f for f in dibuang]})
     if tool_call.name=='respond_to_conversation':
         from app.services.conversation_intent import conversation_fields_to_ignore
         diabaikan=conversation_fields_to_ignore(tool_call.arguments)
@@ -1259,6 +1288,7 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
             from app.services.tool_arguments import validation_summary
             rejection['validation']=validation_summary(result.error,tool_call.arguments)
         timing.setdefault('tool_rejections',[]).append(rejection)
+        timing['_penolakan_tertunda']=True
     return result
 
 

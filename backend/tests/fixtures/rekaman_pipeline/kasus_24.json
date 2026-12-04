@@ -53,34 +53,6 @@
       "cached_tokens": 19536
      },
      "metadata": {}
-    },
-    {
-     "content": "",
-     "tool_calls": [
-      {
-       "id": "chatcmpl-tool-b387e43a208e90a5",
-       "name": "run_sql",
-       "arguments": {
-        "request_interpretation": {
-         "action": "new_topic",
-         "domain": "penjualan",
-         "periods": [
-          "2025-01"
-         ]
-        },
-        "result_role": "answer",
-        "sql": "SELECT COUNT(DISTINCT p.nomor) AS unit_terjual\nFROM untt_penjualan p\nWHERE p.batal = false\n  AND p.retur = false\n  AND p.tanggal >= '2025-01-01'\n  AND p.tanggal < '2025-02-01'"
-       }
-      }
-     ],
-     "finish_reason": "tool_calls",
-     "usage": {
-      "prompt_tokens": 36184,
-      "completion_tokens": 173,
-      "total_tokens": 36357,
-      "cached_tokens": 32413
-     },
-     "metadata": {}
     }
    ],
    "runtime_kb_asli": {

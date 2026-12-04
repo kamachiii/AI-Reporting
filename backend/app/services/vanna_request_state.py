@@ -137,6 +137,37 @@ class ContextualRunSqlArgs(RunSqlToolArgs):
         description='Opsional: hanya perubahan konteks atau sumber baru yang belum terikat. sql/result_role bukan bagian objek ini.')
 
 
+
+# Field yang salah tempat dan punya arti (result_role, sql) tetap ditolak supaya model memindahkannya.
+_FIELD_SALAH_TEMPAT = frozenset({'sql', 'result_role'})
+
+
+def buang_field_interpretasi_asing(arguments):
+    """Buang field tingkat atas request_interpretation yang tidak dikenali schema run_sql.
+
+    Metadata tidak mengubah SQL; menolak seluruh panggilan hanya karena field tambahan (mis. `metrics`, 68 kali dalam
+    audit 14 hari) memaksa putaran ulang dan pada run_sql paralel bisa menghilangkan satu tahun perbandingan (eval
+    asap #617 kasus 85). Hanya tingkat atas yang dibersihkan; isi bertingkat (domain_updates, metric_sources) tetap
+    divalidasi ketat. Mengembalikan (argumen, daftar field yang dibuang).
+    """
+    if not isinstance(arguments, dict):
+        return arguments, []
+    interpretasi = arguments.get('request_interpretation')
+    if isinstance(interpretasi, str):  # transkrip provider kadang mengirim objek sebagai teks JSON
+        try:
+            interpretasi = json.loads(interpretasi)
+        except ValueError:
+            return arguments, []
+    if not isinstance(interpretasi, dict):
+        return arguments, []
+    dikenal = set(RequestInterpretation.model_fields)
+    asing = [k for k in interpretasi if k not in dikenal and k not in _FIELD_SALAH_TEMPAT]
+    if not asing:
+        return arguments, []
+    bersih = {k: v for k, v in interpretasi.items() if k not in asing}
+    return {**arguments, 'request_interpretation': bersih}, asing
+
+
 def explicit_comparison_values(question):
     """Unambiguous user instructions; absence of a choice has no default."""
     result={};text=question or ''
