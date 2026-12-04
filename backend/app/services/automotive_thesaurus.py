@@ -19,6 +19,8 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "untt", "unit_jual", "deal", "leasing", "cash", "terlaris", "terpopuler",
             "ranking mobil", "model mobil", "tipe mobil", "mobil terlaris"
         ],
+        "weak_keywords": ["omzet", "unit", "mobil", "pendapatan", "revenue", "pesanan", "faktur", "do",
+                          "delivery order", "deal", "leasing", "cash"],
         "primary_tables": ["untt_penjualan", "untt_datakendaraan", "untm_tipe", "untt_pesanankendaraan", "glbm_kendaraan", "glbm_customer"],
         "guidelines": [
             "Tabel utama transaksi penjualan unit adalah 'untt_penjualan'.",
@@ -43,6 +45,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "mekanik", "teknisi", "jasa", "srvt", "general repair", "body paint",
             "unit entry", "bulanan", "tren bulanan", "tren servis"
         ],
+        "weak_keywords": ["bulanan", "tren bulanan", "jasa"],
         "primary_tables": ["srvt_wo", "srvt_faktur", "srvt_fakturdetail", "srvt_wodetail", "glbm_customer"],
         "guidelines": [
             "Tabel utama transaksi servis/work order bengkel adalah 'srvt_wo' (kolom: nomor, tanggal, nomor_customer, nopolisi, norangka, penerima, nama_foreman, batal, bodypaint, booking).",
@@ -64,6 +67,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "peforma", "performa", "komparasi", "tahunan", "kinerja", "tren tahunan",
             "performa tahunan", "rekap tahunan", "divisi", "tiap divisi", "antar divisi"
         ],
+        "weak_keywords": ["tahunan", "kinerja", "tren tahunan", "rekap tahunan"],
         "primary_tables": ["untt_penjualan", "srvt_wo", "srvt_faktur", "srvt_wodetail", "srvt_stockparts"],
         "guidelines": [
             "Untuk pertanyaan yang meminta perbandingan performa tahunan atau komparasi antar fungsi/divisi:",
@@ -75,6 +79,17 @@ AUTOMOTIVE_DOMAIN_RULES = [
         ]
     },
     {
+        "category": "pembelian_unit",
+        "title": "Aturan Transaksi Pembelian Unit Kendaraan",
+        "keywords": ["pembelian", "beli", "dibeli", "membeli", "purchase", "pembelian unit", "untt_pembelian"],
+        "weak_keywords": ["beli", "dibeli", "membeli"],
+        "primary_tables": ["untt_pembelian", "untt_datakendaraan", "untm_tipe"],
+        "guidelines": [
+            "Tabel transaksi pembelian unit kendaraan adalah 'untt_pembelian'. Kolom tanggal, nilai, dan status "
+            "batal/retur mengikuti skema efektif dan definisi KB cabang.",
+        ]
+    },
+    {
         "category": "suku_cadang_inventori",
         "title": "Aturan Sparepart, Suku Cadang, & Inventori Gudang",
         "keywords": [
@@ -82,6 +97,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "pelumas", "item", "stok", "stock", "inventori", "gudang", "pembelian",
             "invt", "prtt", "partcounter", "pembebananpart"
         ],
+        "weak_keywords": ["pembelian", "item", "stok", "stock", "inventori", "gudang"],
         "primary_tables": ["srvm_parts", "srvt_stockparts", "srvt_faktur", "srvt_fakturdetail", "srvt_partcounterfakturdetail", "srvt_wodetail"],
         "guidelines": [
             "Tabel master katalog suku cadang / sparepart adalah 'srvm_parts' (kolom: kode, nama, hargajual, hargabeli, cogs, lokasi, minstock, maxstock, status). Kolom nama suku cadang adalah 'nama' (BUKAN namapart atau nama_part).",
@@ -100,6 +116,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "customer", "pelanggan", "konsumen", "pembeli", "klien",
             "pemilik", "top customer", "loyalitas", "glbm_customer"
         ],
+        "weak_keywords": ["pembeli", "pemilik"],
         "primary_tables": ["glbm_customer", "untt_pesanankendaraan", "untt_penjualan"],
         "guidelines": [
             "Tabel master customer adalah 'glbm_customer' (kolom: nomor, nama, kota, alamat). Kolom kontak hanya dipilih dari skema efektif bila dibutuhkan pengguna.",
@@ -165,6 +182,7 @@ AUTOMOTIVE_DOMAIN_RULES = [
             "ar", "piutang", "aging", "leasing", "ar leasing", "ar tunai",
             "ap", "hutang", "supplier", "hpp", "profit", "diskon", "discount", "margin", "laba"
         ],
+        "weak_keywords": ["diskon", "discount", "leasing"],
         "primary_tables": ["untt_penjualan", "untt_pembelian", "untt_piutang", "untt_hutang"],
         "guidelines": [
             "Definisi laba unit harus menyebut sumber/dasar nilai: komponen labaunit vw_detailprofit memakai hjdpp-hjaccessories-hpdpp, dashboard memakai hjdpp-hpdpp. hpunit pembelian adalah nilai bruto, bukan otomatis HPP akuntansi. Jangan memilih rumus tanpa bukti atau menyebut selisih bruto jual/beli sebagai laba resmi. Gunakan sumber laporan yang dipilih atau minta klarifikasi spesifik bila kebijakan pajak/retur belum tersedia. Periksa kardinalitas dan kelengkapan pasangan biaya sebelum JOIN norangka.",
@@ -179,23 +197,25 @@ AUTOMOTIVE_DOMAIN_RULES = [
 def deteksi_konteks_domain(question: str) -> list[dict]:
     """Deteksi kategori dan aturan domain otomotif yang cocok dengan pertanyaan pengguna."""
     q_lower = question.lower()
-    matched = []
-
+    kuat, lemah = [], []
     for rule in AUTOMOTIVE_DOMAIN_RULES:
-        is_match = False
-        for kw in rule["keywords"]:
-            pattern = r'\b' + re.escape(kw) + r'\b'
-            if re.search(pattern, q_lower):
-                is_match = True
-                break
-
-        if is_match:
-            matched.append(rule)
-
+        lemah_rule = rule.get("weak_keywords", [])
+        cocok = [kw for kw in rule["keywords"] + lemah_rule if _cocok(kw, q_lower)]
+        if not cocok:
+            continue
+        # Kata umum (weak_keywords, mis. "faktur", "unit", "pembelian" bagi suku cadang) muncul di banyak domain.
+        # Domain yang cocok hanya lewat kata lemah dibuang bila ada domain lain yang cocok lewat kata kuat:
+        # "faktur servis" adalah servis, bukan juga penjualan unit; "pembelian unit" bukan penjualan dan suku
+        # cadang. Bila semua kecocokan lemah, semuanya dipertahankan seperti sebelumnya.
+        (kuat if any(kw not in lemah_rule for kw in cocok) else lemah).append(rule)
+    matched = kuat or lemah
     if not matched:
-        matched.append(AUTOMOTIVE_DOMAIN_RULES[0])
-
+        matched = [AUTOMOTIVE_DOMAIN_RULES[0]]
     return matched
+
+
+def _cocok(kata: str, teks: str) -> bool:
+    return bool(re.search(r'\b' + re.escape(kata) + r'\b', teks))
 
 
 def susun_instruksi_domain(matched_rules: list[dict]) -> str:

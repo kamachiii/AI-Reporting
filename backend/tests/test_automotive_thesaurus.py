@@ -229,3 +229,23 @@ async def test_query_omzet_servis_menghasilkan_angka_positif():
     finally:
         await manager.close_all()
         await core.close()
+
+
+@pytest.mark.parametrize("pertanyaan,harapan", [
+    # Kata umum tidak lagi menyeret domain lain bila ada kata yang spesifik.
+    ("Berapa total nilai faktur servis tahun 2025?", {"servis_bengkel", "bengkel_gr_bp_dan_sa"}),
+    ("Berapa total pembelian unit tahun 2024?", {"pembelian_unit"}),
+    ("Stok part apa yang paling sedikit?", {"suku_cadang_inventori"}),
+    ("Pelanggan mana yang paling sering servis?", {"servis_bengkel", "pelanggan_customer"}),
+    ("stok unit yang belum terjual", {"penjualan_unit"}),
+    # Hanya kata umum: perilaku lama dipertahankan.
+    ("Berapa total faktur tahun 2025?", {"penjualan_unit"}),
+    ("Tampilkan data", {"penjualan_unit"}),
+])
+def test_kata_lemah_tidak_menyeret_domain_lain(pertanyaan, harapan):
+    assert {d["category"] for d in deteksi_konteks_domain(pertanyaan)} == harapan
+
+
+def test_domain_pembelian_unit_membawa_tabel_pembelian():
+    tabel = {t for d in deteksi_konteks_domain("Berapa total pembelian unit tahun 2024?") for t in d["primary_tables"]}
+    assert "untt_pembelian" in tabel and "untt_penjualan" not in tabel

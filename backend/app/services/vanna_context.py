@@ -480,6 +480,8 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
 # item yang dikirim untuk hampir semua pertanyaan (run TST_01: 75 item, 60 ribu
 # karakter, termuat utuh pada pertanyaan penjualan, servis, dan master).
 PERTANYAAN_DASAR = "Tampilkan data"
+PERTANYAAN_DASAR_DOMAIN = (PERTANYAAN_DASAR, "Tampilkan data servis", "Tampilkan data pembelian",
+                           "Tampilkan data sparepart", "Tampilkan data pelanggan")
 
 
 def item_dasar_ids(items: list[dict]) -> set[str]:
@@ -489,7 +491,14 @@ def item_dasar_ids(items: list[dict]) -> set[str]:
     pertanyaan dan lintas domain lewat cache provider. Hanya memengaruhi
     PENGELOMPOKAN penyajian, bukan item mana yang dikirim.
     """
-    return {i["id"] for i in retrieve_runtime_items(items, PERTANYAAN_DASAR)}
+    # Irisan pilihan untuk satu pertanyaan per domain: hanya item yang memang sama di semua domain. Dulu dasar diambil
+    # dari PERTANYAAN_DASAR saja, yang jatuh ke domain penjualan bawaan, sehingga skema penjualan ikut "dasar" dan
+    # awalan pertanyaan servis/pembelian berbeda setelah deteksi domain tidak lagi menyeret penjualan.
+    dasar = None
+    for pertanyaan in PERTANYAAN_DASAR_DOMAIN:
+        ids = {i["id"] for i in retrieve_runtime_items(items, pertanyaan)}
+        dasar = ids if dasar is None else dasar & ids
+    return dasar or set()
 
 
 def retrieve_runtime_items(items: list[dict], question: str, *, search_columns: bool = False,
