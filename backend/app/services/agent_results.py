@@ -20,6 +20,9 @@ tidak ditampilkan bila dialek/bentuk query mengizinkannya. Jangan menambah
 DISTINCT atau menghapus baris demi merapikan tampilan. Untuk agregasi/ranking,
 tetap pertahankan kunci identitas, grain dan dimensi sesuai permintaan serta
 bukti skema/KB, tanpa memperluas kelompok secara diam-diam.
+Untuk total nominal tulis COALESCE(SUM(x), 0) dan sertakan COUNT transaksi yang
+dijumlah, agar periode tanpa transaksi terbaca 0 dengan 0 transaksi, bukan sel
+kosong; COUNT membedakan tidak ada transaksi dari transaksi bernilai nol.
 Periksa kardinalitas JOIN dimensi sebelum menghitung ranking atau nominal.
 Kunci sorting/primary ClickHouse bukan bukti keunikan. Jika skema tidak
 membuktikan kunci unik, gunakan supporting query ringkas COUNT/COUNT DISTINCT

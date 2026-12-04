@@ -89,3 +89,11 @@ def test_audit_mencatat_nama_field_metadata_yang_dibuang_secara_terbatas():
     ]}]}}
     audit = _waktu_tahap_audit_aman(hasil)
     assert audit["ignored_arguments"] == [{"tool": "run_sql", "fields": ["request_interpretation.metrics"]}]
+
+
+def test_instruksi_run_sql_meminta_coalesce_dan_count_untuk_total():
+    # Eval #700-#703 kasus 88: total faktur tahun tanpa transaksi tampil sebagai sel kosong (SUM NULL) dan ringkasan
+    # tidak dapat menyebut angkanya.
+    from app.services.agent_results import RESULT_SELECTION_INSTRUCTION
+    teks = " ".join(RESULT_SELECTION_INSTRUCTION.split())
+    assert "COALESCE(SUM(x), 0) dan sertakan COUNT transaksi" in teks
