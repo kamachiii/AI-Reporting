@@ -557,7 +557,8 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
                         tenant_pool_manager=None,
                         jeda_detik: float = 0.0,
                         lewati: int = 0,
-                        saat_kasus=None) -> dict:
+                        saat_kasus=None,
+                        kasus_ids: list[int] | None = None) -> dict:
     """Run active golden cases through the production Vanna chat engine.
 
     jeda_detik: jeda antar kasus agar rangkaian pertanyaan tidak memicu batas
@@ -567,6 +568,7 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
     saat anggaran harian tidak cukup untuk semuanya. Bawaan 0 = perilaku lama.
     saat_kasus: `await saat_kasus(detail_sejauh_ini, rencana_total)` setelah tiap kasus
     (review 3.7: job latar menyimpan tiap kasus segera).
+    kasus_ids: hanya kasus dengan id ini (uji terarah); None = semua kasus aktif.
     """
     if tenant_pool_manager is None:
         raise ValueError("tenant_pool_manager wajib untuk evaluasi Vanna")
@@ -574,6 +576,9 @@ async def jalankan_eval(core_pool, branch_code: str, tester: dict,
     sql = ("SELECT id, pertanyaan, sql_harapan, catatan, jenis_harapan, giliran_awal, "
            "kategori, sql_harapan_blok FROM eval_cases WHERE tenant_id = $1 AND aktif = TRUE ORDER BY id")
     parameter = [tenant["tenant_id"]]
+    if kasus_ids:
+        parameter.append([int(i) for i in kasus_ids])
+        sql = sql.replace(" ORDER BY id", f" AND id = ANY(${len(parameter)}::int[]) ORDER BY id")
     if batas is not None:
         parameter.append(batas)
         sql += f" LIMIT ${len(parameter)}"

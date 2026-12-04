@@ -113,7 +113,8 @@ def cetak_ringkasan_ulangan(ringkasan: dict, run_ids: list) -> None:
 
 
 async def jalankan(branch_code: str, batas: int | None, username: str,
-                   jeda: float = 0.0, lewati: int = 0, ulang: int = 1) -> int:
+                   jeda: float = 0.0, lewati: int = 0, ulang: int = 1,
+                   kasus_ids: list[int] | None = None) -> int:
     pool = await get_core_pool()
     user_id = await pool.fetchval("SELECT id FROM users WHERE username = $1", username)
     if user_id is None:
@@ -125,7 +126,7 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
     for _ in range(max(1, ulang)):
         hasil = await jalankan_eval(pool, branch_code, tester, batas=batas,
                                     tenant_pool_manager=get_tenant_pool_manager(),
-                                    jeda_detik=jeda, lewati=lewati)
+                                    jeda_detik=jeda, lewati=lewati, kasus_ids=kasus_ids)
         simpan = await simpan_metrik(pool, branch_code, hasil,
                                      dijalankan_oleh=tester.get("username"),
                                      penguji=tester.get("username"))
@@ -162,8 +163,11 @@ def main() -> int:
                    help="detik jeda antar pertanyaan (hindari batas laju provider)")
     p.add_argument("--ulang", type=int, default=1,
                    help="jumlah putaran; >1 mencetak rentang lulus per kategori dan kasus goyah")
+    p.add_argument("--kasus", default="",
+                   help="uji terarah: id kasus dipisah koma, mis. 18,19,30 (bawaan semua kasus aktif)")
     a = p.parse_args()
-    return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda, a.lewati, a.ulang))
+    kasus_ids = [int(x) for x in a.kasus.split(",") if x.strip()] or None
+    return asyncio.run(jalankan(a.cabang, a.batas, a.akun, a.jeda, a.lewati, a.ulang, kasus_ids))
 
 
 if __name__ == "__main__":

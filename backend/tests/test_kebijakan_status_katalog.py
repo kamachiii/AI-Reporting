@@ -77,6 +77,7 @@ def test_gerbang_tanpa_kebijakan_katalog_tidak_berubah():
 
 def test_verifier_meneruskan_kebijakan_katalog_ke_gerbang():
     src = inspect.getsource(vanna_agen.PenghubungVerifier.verifikasi)
-    assert "policy=self.kebijakan_status" in src
+    assert "kebijakan_status=self.kebijakan_status" in src
+    assert "policy=kebijakan_status" in inspect.getsource(vanna_agen.periksa_makna_sql)
     sumber = inspect.getsource(vanna_agen)
     assert "kebijakan_status=_kebijakan_status_katalog(katalog_runtime)" in sumber

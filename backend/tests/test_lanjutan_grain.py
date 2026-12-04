@@ -50,10 +50,12 @@ def test_spesifikasi_kosong_tidak_menimbulkan_galat(spec):
 
 # --- efek pada verifier -----------------------------------------------------------
 
-def test_teks_lanjutan_dianggap_laporan_bulanan_bila_default_dibiarkan():
-    # Perilaku lama yang menyebabkan cacat: tebakan atas teks pendek.
-    assert requested_annual_monthly_contract(LANJUTAN) == ("annual_monthly", "2024")
-    assert validate_vanna_result_shape(TOTAL_2024, LANJUTAN)
+def test_teks_lanjutan_tidak_dianggap_laporan_bulanan_walau_default_dibiarkan():
+    # Dulu "bagaimana" dianggap penanda laporan sehingga teks lanjutan ini tetap dipaksa bulanan bila flag
+    # default menyala (korpus gerbang: 11 SQL total yang benar ditolak). "Bagaimana dengan ..." kini dibaca
+    # sebagai pengubah permintaan sebelumnya.
+    assert requested_annual_monthly_contract(LANJUTAN) is None
+    assert validate_vanna_result_shape(TOTAL_2024, LANJUTAN) is None
 
 
 def test_total_diterima_pada_lanjutan_bila_default_bulanan_dimatikan():

@@ -573,6 +573,40 @@ Batas izin role data (instruksi server, wajib ditaati):
 """.strip()
 
 
+def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None, schema_config: dict, *,
+                      kebijakan_status: dict | None = None, sql_contract: str | None = None,
+                      allow_implicit_report_monthly: bool = True,
+                      diagnostic_tab: dict | None = None) -> dict | None:
+    """Gerbang makna verifier (bukan keamanan): penolakan pertama, atau None bila lolos.
+
+    Fungsi murni tanpa database, dipakai `PenghubungVerifier` dan alat korpus gerbang
+    (`scripts/korpus_gerbang.py`) supaya putar ulang offline sama dengan produksi.
+    """
+    if query_meta(sql):
+        return None
+    if question:
+        spec=dict(request_spec or {})
+        if diagnostic_tab:
+            spec.update(purpose='diagnostic',resolved_question=diagnostic_tab['scope'])
+        ranking=spec.get('ranking') or {}
+        if ranking.get('count') and len((request_spec or {}).get('periods',[]))>1 and not ranking.get('cohort'):
+            return {'ok':False,'gate':'ambiguity','reason':'Periode perbandingan sudah diketahui. Minta klarifikasi spesifik: ranking tipe yang sama dari gabungan periode, atau ranking terpisah setiap periode? Jangan mengubah domain/tahun yang sudah diminta.','detail':{}}
+        from app.services.result_shape_guard import transaction_status_error
+        status_error=transaction_status_error(sql,question,schema_config,policy=kebijakan_status)
+        if status_error:
+            return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
+        # Reuse the same annual/monthly + explicit-dimension contract, including year-scope checks.
+        alasan_bentuk = validate_vanna_result_shape(
+            sql, question, request_spec=spec, allow_implicit_report_monthly=allow_implicit_report_monthly)
+        if alasan_bentuk:
+            return {"ok": False, "gate": "intent", "reason": alasan_bentuk, "detail": {}}
+    if sql_contract:
+        kontrak = validasi_kontrak_sql(sql, sql_contract)
+        if not kontrak["ok"]:
+            return {"ok": False, "gate": "intent", "reason": kontrak["reason"], "detail": {}}
+    return None
+
+
 def _kebijakan_status_katalog(katalog_runtime: dict | None) -> dict | None:
     """Review 4.2: flag transaksi tidak valid dari katalog; None (kamus cadangan) bila katalog tidak dimuat."""
     if not katalog_runtime:
@@ -654,40 +688,13 @@ class PenghubungVerifier:
         from app.services.query_verifier import verify_query
 
         self.dipanggil += 1
-        if self.answer_checks_enabled and self.result_shape_question and not query_meta(sql):
-            spec=dict(self.request_spec or {})
-            if diagnostic_tab:
-                spec.update(purpose='diagnostic',resolved_question=diagnostic_tab['scope'])
-            ranking=spec.get('ranking') or {}
-            if ranking.get('count') and len((self.request_spec or {}).get('periods',[]))>1 and not ranking.get('cohort'):
-                return {'ok':False,'gate':'ambiguity','reason':'Periode perbandingan sudah diketahui. Minta klarifikasi spesifik: ranking tipe yang sama dari gabungan periode, atau ranking terpisah setiap periode? Jangan mengubah domain/tahun yang sudah diminta.','detail':{}}
-            from app.services.result_shape_guard import transaction_status_error
-            status_error=transaction_status_error(sql,self.result_shape_question,self.schema_config,
-                                                policy=self.kebijakan_status)
-            if status_error:
-                return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
-            # Reuse the same annual/monthly + explicit-dimension contract,
-            # including year-scope checks.
-            alasan_bentuk = validate_vanna_result_shape(
-                sql, self.result_shape_question,
-                request_spec=spec,
-                allow_implicit_report_monthly=self.allow_implicit_report_monthly)
-            if alasan_bentuk:
-                return {
-                    "ok": False,
-                    "gate": "intent",
-                    "reason": alasan_bentuk,
-                    "detail": {},
-                }
-        if self.answer_checks_enabled and self.sql_contract and not query_meta(sql):
-            kontrak = validasi_kontrak_sql(sql, self.sql_contract)
-            if not kontrak["ok"]:
-                return {
-                    "ok": False,
-                    "gate": "intent",
-                    "reason": kontrak["reason"],
-                    "detail": {},
-                }
+        if self.answer_checks_enabled:
+            tolak = periksa_makna_sql(
+                sql, self.result_shape_question, self.request_spec, self.schema_config,
+                kebijakan_status=self.kebijakan_status, sql_contract=self.sql_contract,
+                allow_implicit_report_monthly=self.allow_implicit_report_monthly, diagnostic_tab=diagnostic_tab)
+            if tolak:
+                return tolak
         try:
             return await verify_query(
                 sql, self.schema_config, self._factory,

@@ -305,6 +305,13 @@ def has_non_temporal_grouping_request(question: str) -> bool:
                for dimension in requested_group_dimensions(question))
 
 
+_FOLLOWUP_HOW = re.compile(
+    r"\b(?:bagaimana|gimana)\s+(?:dengan|kalau|untuk|jika)\b|"
+    r"\b(?:kalau|jika|kl)\b[^?]*\b(?:bagaimana|gimana)\s*\??\s*$",
+    re.IGNORECASE,
+)
+
+
 def requested_annual_monthly_contract(
     question: str, *, allow_implicit_report_monthly: bool = True,
 ) -> tuple[str, str | None] | None:
@@ -327,7 +334,10 @@ def requested_annual_monthly_contract(
         q,
     ):
         return None
-    asks_report = bool(_REPORT_CUE.search(q) or _DISPLAY_REPORT_CUE.search(q))
+    # "Bagaimana dengan 2024?" / "kalau 2025 bagaimana?" mengubah permintaan sebelumnya, bukan meminta laporan
+    # baru; rincian waktunya mengikuti kontrak permintaan, bukan default laporan bulanan.
+    q_report = re.sub(_FOLLOWUP_HOW, " ", q)
+    asks_report = bool(_REPORT_CUE.search(q_report) or _DISPLAY_REPORT_CUE.search(q_report))
     explicit_total = bool(re.search(
         r"\b(?:berapa|hitung|bandingkan|perbandingan)\s+(?:total|jumlah)\b|"
         r"\b(?:total|jumlah)\s+(?:keseluruhan|tahunan|untuk\s+seluruh\s+tahun)\b|"
@@ -850,6 +860,18 @@ def _has_comparison_period_scope(tree: exp.Expression,
                 explicit.update(str(value.this) for value in values if isinstance(value,exp.Literal) and re.fullmatch(r'20\d{2}',str(value.this)))
     if set(years).issubset(explicit):
         return True
+    # Perbandingan sub-tahun ("Januari 2024 dengan Januari 2025"): setiap tahun yang diminta punya rentang
+    # tanggal sendiri, dibuktikan oleh batas bawah (>=, >, BETWEEN) bertanggal di tahun itu.
+    starts=set()
+    for predicate in predicates:
+        for condition in predicate.find_all(exp.GTE,exp.GT,exp.Between):
+            bound=condition.args.get('low') if isinstance(condition,exp.Between) else condition.expression
+            while isinstance(bound,(exp.Cast,exp.Paren)):bound=bound.this
+            if isinstance(bound,exp.Literal):
+                found=re.match(r'(20\d{2})-\d{2}-\d{2}',str(bound.this))
+                if found:starts.add(found.group(1))
+    if len(years)>1 and set(years).issubset(starts):
+        return True
     start = min(int(year) for year in years)
     end = max(int(year) for year in years) + 1
     lower = re.search(rf"\b{start}-01-01\b", predicate_sql)
@@ -1101,24 +1123,32 @@ def _has_year_filter(
     bounded = False
     # Match the AST, not a SQL printer's spelling of ::date versus CAST.
     # Both bounds must constrain the same column in the same predicate scope.
-    for predicate, select in scoped_predicates:
-        lower, upper = set(), set()
+    def range_parts(predicate):
+        """AND-parts sebagai (op, kiri, kanan); BETWEEN tanpa CAST DATE diurai jadi >= dan <=."""
         for part in split_and(predicate):
             if isinstance(part,exp.Between):
                 raw=part.this
-                is_date=isinstance(raw,exp.Cast) and raw.args['to'].sql().upper()=='DATE'
-                column=unwrap(raw)
+                if isinstance(raw,exp.Cast) and raw.args['to'].sql().upper()=='DATE':
+                    yield 'between_date',part,None
+                else:
+                    yield exp.GTE,part.this,part.args['low']
+                    yield exp.LTE,part.this,part.args['high']
+            elif isinstance(part, (exp.GTE, exp.LT, exp.LTE, exp.GT)):
+                yield type(part),part.this,part.expression
+    for predicate, select in scoped_predicates:
+        lower, upper = set(), set()
+        for op, left, right in range_parts(predicate):
+            if op == 'between_date':
+                part=left
+                column=unwrap(part.this)
                 lo,hi=unwrap(part.args['low']),unwrap(part.args['high'])
-                if (is_date and isinstance(column,exp.Column)
+                if (isinstance(column,exp.Column)
                         and (not required_table or required_column(column,select))
                         and isinstance(lo,exp.Literal) and isinstance(hi,exp.Literal)
                         and lo.this==f'{year}-01-01' and hi.this==f'{year}-12-31'):
                     bounded=True
                 continue
-            if not isinstance(part, (exp.GTE, exp.LT, exp.LTE, exp.GT)):
-                continue
-            left, right = unwrap(part.this), unwrap(part.expression)
-            op = type(part)
+            left, right = unwrap(left), unwrap(right)
             if isinstance(left, exp.Literal) and isinstance(right, exp.Column):
                 left, right = right, left
                 op = {exp.GTE: exp.LTE, exp.LT: exp.GT,
@@ -1136,6 +1166,17 @@ def _has_year_filter(
             midnight = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[ T]00:00:00(?:\.0+)?", value)
             if midnight:
                 value = midnight.group(1)
+            # `<= 'YYYY-MM-DD 23:59:59'` (juga dari BETWEEN) menutup hari itu: setara `< hari berikutnya`.
+            # Batas atas tanggal polos tanpa jam tetap tidak diterima: pada kolom timestamp ia membuang
+            # seluruh hari terakhir kecuali tengah malam.
+            end_of_day = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[ T]23:59:59(?:\.9+)?", value)
+            if op is exp.LTE and end_of_day:
+                from datetime import date, timedelta
+                try:
+                    value = (date.fromisoformat(end_of_day.group(1)) + timedelta(days=1)).isoformat()
+                    op = exp.LT
+                except ValueError:
+                    pass
             if op is exp.GTE and f"{year}-01-01" <= value < f"{int(year)+1}-01-01":
                 lower.add(key)
             if op is exp.LT and f"{year}-01-01" < value <= f"{int(year)+1}-01-01":
