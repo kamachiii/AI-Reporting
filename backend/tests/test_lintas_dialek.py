@@ -20,7 +20,6 @@ from app.services.vanna_context import runtime_kb_items
 
 pytestmark = pytest.mark.contract
 
-FASE_KAMUS = "Fase 1.2: kamus nama tunggal (nama fisik berhuruf campuran)"
 FASE_KALENDER = "Fase 1.3: kalender kanonik (fungsi tanggal khas dialek)"
 FASE_BOOLEAN = "Fase 1.3: bentuk kanonik predikat boolean (TRUE vs 1) per dialek"
 
@@ -50,8 +49,8 @@ PERTANYAAN_BULANAN = "omzet penjualan per bulan tahun 2025"
 
 def _skema_penjualan(engine):
     _, tabel, retur = SUMBER[engine]
-    return {"tables": {tabel: {"columns": [{"name": c} for c in
-                                           ("nomor", "tanggal", "hjakhir", "batal", retur)]}}}
+    return {"db_engine": engine,
+            "tables": {tabel: {"columns": [{"name": c} for c in ("nomor", "tanggal", "hjakhir", "batal", retur)]}}}
 
 
 def _xfail(engine, kumpulan, alasan):
@@ -139,8 +138,7 @@ TABEL_PEMBELIAN = {"postgresql": "untt_pembelian", "mysql": "UntT_Pembelian", "s
                    "clickhouse": "UntT_Pembelian"}
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
-                                    for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_definisi_resmi_masuk_prompt_pada_nama_berhuruf_campuran(engine):
     skema = {"tables": {TABEL_PEMBELIAN[engine]: {"columns": [{"name": c} for c in KOLOM_PEMBELIAN]}}}
     with source_scope({"db_engine": engine}):
@@ -148,8 +146,7 @@ def test_definisi_resmi_masuk_prompt_pada_nama_berhuruf_campuran(engine):
     assert any(i["id"].startswith("definition:") and "pembelian unit dealer" in i["id"] for i in item)
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
-                                    for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_koreksi_kb_membuang_catatan_kolom_yang_tidak_ada(engine):
     _, tabel, retur = SUMBER[engine]
     with source_scope({"db_engine": engine}):
@@ -209,8 +206,7 @@ def test_tabel_sumber_dataset_tanpa_filter_ditolak(engine):
         assert kr.periksa_tabel_sumber(f"SELECT SUM(hjakhir) FROM {tabel} WHERE batal = FALSE", katalog, dialek)
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
-                                    for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_pesan_katalog_memakai_nama_fisik_sumber(engine):
     dialek, tabel, retur = SUMBER[engine]
     katalog = _katalog(engine)
@@ -227,3 +223,22 @@ def test_kontradiksi_dataset_dikenali_pada_semua_sumber(engine):
         alasan = kr.periksa_tabel_sumber(f"SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.{retur} = TRUE",
                                          katalog, dialek)
     assert alasan and "nol baris" in alasan
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_rujukan_dataset_di_metadata_diterjemahkan_ke_nama_fisik(engine):
+    from app.services.vanna_request_state import (
+        RequestInterpretation, fisikkan_rujukan_dataset, interpretation_source_error,
+    )
+    _, tabel, retur = SUMBER[engine]
+    katalog = _katalog(engine)
+    asli = RequestInterpretation(domain_updates={"penjualan": {
+        "fact_source": "penjualan_unit_valid", "date_source": "penjualan_unit_valid.tanggal",
+        "metric_sources": {"omzet": {"source": "penjualan_unit_valid.hjakhir", "aggregation": "sum"}}}})
+    with source_scope({"db_engine": engine}):
+        upd = fisikkan_rujukan_dataset(asli, katalog, _skema_penjualan(engine)).domain_updates["penjualan"]
+        assert upd.fact_source == tabel
+        assert upd.date_source == f"{tabel}.tanggal"
+        assert upd.metric_sources["omzet"].source == f"{tabel}.hjakhir"
+        assert interpretation_source_error(fisikkan_rujukan_dataset(asli, katalog, _skema_penjualan(engine)),
+                                           _skema_penjualan(engine)) is None

@@ -5,6 +5,8 @@ Unconfirmed business mappings stay explicit, rather than becoming substitute met
 """
 from copy import deepcopy
 
+from app.services.kamus_nama import kamus_nama
+
 REVIEW_VERSION = '2026-10-06-kb-facts-v1'
 EVIDENCE_SOURCE = 'docs/PROGRES-IMPLEMENTASI.md#3bx'
 
@@ -36,13 +38,14 @@ def correct_tenant_kb(raw, schema):
     """Correct proven misleading notes, preserving access lists and custom entries."""
     kb = deepcopy(raw or {})
     notes = kb.get('catatan_kolom', {})
+    kamus = kamus_nama(schema)
     for key in ('untt_penjualan.hjpokok', 'untt_penjualan.hargajual'):
         table, column = key.split('.', 1)
-        table_info = (schema.get('tables') or {}).get(table)
+        # Nama kanonik dipetakan ke nama fisik (Fase 1.2), mis. UntT_Penjualan di ClickHouse.
         # A legitimate custom schema may have either column. Missing metadata
         # cannot be used as proof that a column is absent.
-        if table_info is not None and column not in {
-                c['name'] for c in table_info.get('columns', [])}:
+        if kamus.info(table) is not None and not any(
+                c.casefold() == column for c in kamus.kolom_tabel(table)):
             notes.pop(key, None)
     replacements = {
         'untt_pembelian.hpunit': 'Nilai pembelian unit tersimpan. Jangan mengganti dengan hpdpp+hpppn tanpa memeriksa kesetaraan pada data/sumber yang diminta.',

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect
+from app.services.kamus_nama import kamus_nama
 import logging
 import re
 
@@ -1788,13 +1789,17 @@ def transaction_status_error(sql: str, question: str, schema: dict,
                     child_scopes={id(s) for s in source[1].traverse()}
                     right_origins|={(o,a) for (o,a) in facts if o in child_scopes}
                 filtered|={r for r in exclusions_on if ((r[0],r[1]) in right_origins)==(side=='LEFT')}
-    # Nama tabel/kolom dibandingkan tanpa peka huruf: skema ClickHouse memakai "UntT_Penjualan"
-    # dan "Retur", sedangkan kebijakan memakai huruf kecil. Pencarian peka huruf membuat daftar
-    # kolom kosong sehingga gerbang ini diam-diam tidak berlaku di tenant ClickHouse.
-    tabel_skema={str(k).lower():(str(k),v) for k,v in (schema.get('tables') or {}).items()}
+    # Kebijakan memakai nama kanonik huruf kecil; skema ClickHouse memakai "UntT_Penjualan" dan "Retur".
+    # Nama fisik lewat kamus nama (Fase 1.2). Kolom yang bentrok beda huruf tetap diwajibkan (default-deny).
+    kamus=kamus_nama(schema)
     for (origin,alias),table in facts.items():
-        nama_tabel,info_tabel=tabel_skema.get(table) or (table,{})
-        kolom_asli={str(c.get('name') or '').lower():str(c.get('name') or '') for c in ((info_tabel or {}).get('columns') or [])}
+        nama_tabel=kamus.tabel(table) or table
+        kolom_asli={}
+        for flag in policy[table]:
+            kolom=kamus.kolom(table,flag) or next(
+                (c for c in sorted(kamus.kolom_tabel(table)) if c.casefold()==flag), None)
+            if kolom:
+                kolom_asli[flag]=kolom
         columns=set(kolom_asli)
         # Sumber yang sengaja memilih baris berflag yang diminta ("penjualan yang dibatalkan")
         # menjawab populasi baris itu, bukan transaksi valid: flag lain pada sumber yang sama

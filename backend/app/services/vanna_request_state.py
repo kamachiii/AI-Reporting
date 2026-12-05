@@ -5,6 +5,7 @@ import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field,model_validator,field_validator
 from vanna.tools.run_sql import RunSqlToolArgs
+from app.services.kamus_nama import kamus_nama
 from app.services.vanna_context import request_context
 
 
@@ -102,8 +103,7 @@ def fisikkan_rujukan_dataset(interpretation, katalog, schema):
     """
     if interpretation is None or not katalog or not interpretation.domain_updates:
         return interpretation
-    tabel_skema = {str(t).lower(): {str(c.get('name') or '').lower() for c in (info or {}).get('columns') or []}
-                   for t, info in ((schema or {}).get('tables') or {}).items()}
+    kamus = kamus_nama(schema)
 
     def fisik(rujukan, hanya_tabel=False):
         if not isinstance(rujukan, str) or not rujukan.strip():
@@ -112,12 +112,14 @@ def fisikkan_rujukan_dataset(interpretation, katalog, schema):
         ds = katalog.get(bagian[0].lower())
         if ds is None or len(bagian) > 2:
             return rujukan
-        sumber = [t for t in ds.get('tabel_sumber') or [] if t in tabel_skema]
+        # Nama fisik lewat kamus (Fase 1.2) supaya hasilnya cocok dengan sumber case-sensitive.
+        sumber = [t for t in (kamus.tabel(n) for n in ds.get('tabel_sumber') or []) if t]
         if hanya_tabel or len(bagian) == 1:
             return sumber[0] if len(sumber) == 1 else rujukan
-        kolom = (ds.get('kolom_fisik') or {}).get(bagian[1], bagian[1]).lower()
-        pemilik = [t for t in sumber if kolom in tabel_skema[t]]
-        return f'{pemilik[0]}.{kolom}' if len(pemilik) == 1 else rujukan
+        peta = ds.get('kolom_fisik') or {}
+        kolom = peta.get(bagian[1]) or peta.get(bagian[1].lower()) or bagian[1]
+        pemilik = [(t, kamus.kolom(t, kolom)) for t in sumber if kamus.kolom(t, kolom)]
+        return f'{pemilik[0][0]}.{pemilik[0][1]}' if len(pemilik) == 1 else rujukan
 
     domain_baru = {}
     for nama, upd in interpretation.domain_updates.items():
@@ -247,8 +249,10 @@ def comparison_choice_error(spec,question,*,schema=None):
             for reference in refs:
                 parts=reference.split('.')
                 if len(parts)!=2:return False
-                columns=((schema or {}).get('tables',{}).get(parts[0]) or {}).get('columns') or []
-                column=next((c for c in columns if c.get('name')==parts[1]),{})
+                kamus=kamus_nama(schema)
+                nama_kolom=kamus.kolom(parts[0],parts[1])
+                columns=(kamus.info(parts[0]) or {}).get('columns') or []
+                column=next((c for c in columns if nama_kolom and c.get('name')==nama_kolom),{})
                 if column.get('nullable') is not False:return False
             return True
         header_nonnull=nonnull_refs('header')

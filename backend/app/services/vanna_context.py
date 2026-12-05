@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from app.services.kamus_nama import kamus_nama
 from app.services.result_shape_guard import requested_group_dimensions, requested_comparison_years
 from app.services.request_semantics import domain_specs, DATE_BASIS_CUE
 
@@ -233,6 +234,21 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
         if not isinstance(value,str) or not value:return None
         matches=[c for c in columns.get(table,set()) if column_key(c)==column_key(value)]
         return matches[0] if len(matches)==1 else None
+    # Nama kanonik yang ditulis aplikasi (mis. untt_penjualan.retur) dipetakan lewat kamus skema efektif
+    # (Fase 1.2), sehingga definisi resmi tetap berlaku pada sumber berhuruf campuran. Teks KB tenant tetap
+    # memakai aturan huruf sumber di atas: di sumber case-sensitive `sales` bisa objek lain dari `Sales`.
+    kamus=kamus_nama(tables)
+    def app_table(value):
+        return physical_table(value) or kamus.tabel(value)
+    def app_column(table,value):
+        found=physical_column(table,value)
+        return found if found is not None or table not in columns else kamus.kolom(table,value)
+    def has_columns(table,required):
+        return table in tables and all(app_column(table,col) is not None for col in required)
+    def canonical_has(table,required):
+        return has_columns(app_table(table),required)
+    def physical_tables(*names):
+        return [app_table(n) or n for n in names]
 
     def safe(text):
         if re.match(r"\s*Table\s+", text, re.I):
@@ -296,34 +312,38 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
          "Nilai jasa detail WO srvt_wodetail.jasa adalah sumber/detail berbeda dan bukan total faktur."),
     ]
     for label, table, required, text in definitions:
-        if required <= columns.get(table, set()) and safe(text):
-            items.append({"id": f"definition:{table}:{label}", "jenis": "glosarium",
-                "judul": label, "isi": text, "tabel": [table], "sumber": "application_metric_definition"})
+        actual_table = app_table(table)
+        if not has_columns(actual_table, required):
+            continue
+        text = kamus.fisikkan(text)
+        if safe(text):
+            items.append({"id": f"definition:{actual_table}:{label}", "jenis": "glosarium",
+                "judul": label, "isi": text, "tabel": [actual_table], "sumber": "application_metric_definition"})
     for table,flags in {'untt_penjualan':['batal','retur'],'untt_pembelian':['batal','retur'],
                         'srvt_wo':['batal'],'srvt_faktur':['batal']}.items():
-        actual_table=physical_table(table)
-        available=[physical_column(actual_table,flag) for flag in flags
-                   if actual_table in tables and physical_column(actual_table,flag) is not None]
+        actual_table=app_table(table)
+        available=[app_column(actual_table,flag) for flag in flags
+                   if actual_table in tables and app_column(actual_table,flag) is not None]
         if available:
             items[0]['isi'] += f' Transaksi valid {actual_table} default mengecualikan '+', '.join(available)+'.'
     items[0]['isi'] += ' Permintaan status lain yang eksplisit tetap diikuti tanpa mengubah definisi neto.'
-    if ({'nomor_faktur','jenis','subtotal','kode_mechanic'} <= columns.get('srvt_fakturdetail',set())
-            and {'nomor','tanggal','batal'} <= columns.get('srvt_faktur',set())):
+    if (canonical_has('srvt_fakturdetail',{'nomor_faktur','jenis','subtotal','kode_mechanic'})
+            and canonical_has('srvt_faktur',{'nomor','tanggal','batal'})):
         items.append({'id':'definition:mechanic_jasa', 'jenis':'glosarium',
             'judul':'Pendapatan jasa per mekanik pada faktur',
-            'tabel':['srvt_fakturdetail','srvt_faktur']+(['srvm_mechanic'] if 'srvm_mechanic' in tables else []),
+            'tabel':physical_tables('srvt_fakturdetail','srvt_faktur')+([app_table('srvm_mechanic')] if app_table('srvm_mechanic') in tables else []),
             'sumber':'verified_reporting_view_mapping',
-            'isi':'Pemetaan view laporan menetapkan jasa = subtotal detail faktur jenis=3. '
+            'isi':kamus.fisikkan('Pemetaan view laporan menetapkan jasa = subtotal detail faktur jenis=3. '
                   'Untuk pendapatan jasa per mekanik gunakan SUM(srvt_fakturdetail.subtotal) dengan jenis=3, '
                   'kode mekanik detail dan nama master. Jangan SUM total_jasa faktur induk setelah JOIN detail '
                   'karena nominal seluruh faktur akan berulang. Relasi nomor_faktur = nomor faktur, '
                   'periode dari tanggal faktur induk non-batal. Header kode_mechanic yang kosong tidak '
                   'membuktikan penugasan detail mekanik tidak tersedia. Jenis lain merupakan komponen '
                   'berbeda, bukan jasa. Jangan membatasi rincian semua bulan dengan LIMIT 100; gunakan '
-                  'cap hasil standar dan ungkapkan bila terpotong.'})
-    if {"nama_tasklist","nomor_wo"} <= columns.get("srvt_wodetail", set()):
+                  'cap hasil standar dan ungkapkan bila terpotong.')})
+    if canonical_has("srvt_wodetail",{"nama_tasklist","nomor_wo"}):
         items.append({"id":"definition:service_interval", "jenis":"glosarium", "judul":"Klasifikasi servis berkala kilometer",
-            "tabel":["srvt_wodetail","srvt_wo"], "sumber":"application_metric_definition",
+            "tabel":physical_tables("srvt_wodetail","srvt_wo"), "sumber":"application_metric_definition",
             "isi":"Servis 15K/20K/120K/220K adalah klasifikasi nama_tasklist detail WO, bukan rentang odmeter. "
                   "Hitung COUNT(DISTINCT nomor WO) setelah filter tasklist. Gunakan pencocokan native sumber aktif "
                   "dengan batas angka untuk membedakan 20K dari 120K/220K. Jangan memakai operator regex PostgreSQL pada SQL Server. "
@@ -340,49 +360,47 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                   "yang berkorelasi ke nomor WO, bukan NOT LIKE pada satu baris detail. "
                   "Bila tingkat pengecualian belum jelas dari pertanyaan dan KB, minta klarifikasi "
                   "spesifik apakah hanya nama paket atau seluruh WO yang dikecualikan."})
-    if {'kode_referensi','jenis','subtotal','qty','nomor_faktur'} <= columns.get('srvt_fakturdetail',set()) and {'nomor','tanggal','batal'} <= columns.get('srvt_faktur',set()):
+    if canonical_has('srvt_fakturdetail',{'kode_referensi','jenis','subtotal','qty','nomor_faktur'}) and canonical_has('srvt_faktur',{'nomor','tanggal','batal'}):
         items.append({'id':'definition:invoice_parts','jenis':'glosarium','judul':'Identitas dan nilai parts pada faktur servis',
-                      'tabel':['srvt_fakturdetail','srvt_faktur']+(['srvm_parts'] if 'srvm_parts' in tables else []),
+                      'tabel':physical_tables('srvt_fakturdetail','srvt_faktur')+([app_table('srvm_parts')] if app_table('srvm_parts') in tables else []),
                       'sumber':'reviewed_local_reporting_view_mapping',
-                      'isi':'Untuk parts pada faktur servis, pemetaan view laporan lokal memakai detail faktur jenis=1, '
+                      'isi':kamus.fisikkan('Untuk parts pada faktur servis, pemetaan view laporan lokal memakai detail faktur jenis=1, '
                             'kode_referensi sebagai identitas parts, qty sebagai jumlah dan subtotal sebagai DPP. '
                             'Hubungkan nomor_faktur ke srvt_faktur.nomor, tanggal/status dari faktur. '
                             'Detail counter dan detail WO adalah sumber berbeda, bukan pasangan faktur servis. '
                             'Nama master parts membutuhkan kunci cabang/kardinalitas yang sesuai. '
-                            'Jika diminta termasuk pajak, bedakan subtotal dan ppnsubtotal sesuai sumber.'})
-    if {'nomor','nama'} <= columns.get('glbm_customer',set()):
+                            'Jika diminta termasuk pajak, bedakan subtotal dan ppnsubtotal sesuai sumber.')})
+    if canonical_has('glbm_customer',{'nomor','nama'}):
         items.append({'id':'definition:customer_identity','jenis':'glosarium','judul':'Identitas pelanggan berbeda dari nama',
-                      'tabel':['glbm_customer'],'sumber':'effective_schema_customer_identity',
+                      'tabel':physical_tables('glbm_customer'),'sumber':'effective_schema_customer_identity',
                       'isi':'Rincian/ranking customer mempertahankan nomor unik pelanggan dan nama, GROUP BY keduanya. '
                             'Nama dapat sama atau dianonimkan; jangan menggabungkan pelanggan berbeda hanya karena nama sama. '
                             'Hubungkan penjualan melalui SPK sesuai relasi cabang, ranking unit memakai jumlah unit.'})
-    if {'stockawal','masuk','keluar','periode','kode_parts'} <= columns.get('srvt_stockparts',set()):
+    if canonical_has('srvt_stockparts',{'stockawal','masuk','keluar','periode','kode_parts'}):
         items.append({'id':'definition:stock_quantity','jenis':'glosarium','judul':'Saldo stok dan jumlah item berbeda',
-                      'tabel':['srvt_stockparts'],'sumber':'reviewed_local_stock_view_formula',
+                      'tabel':physical_tables('srvt_stockparts'),'sumber':'reviewed_local_stock_view_formula',
                       'isi':'Stok adalah saldo fisik stockawal+masuk-keluar, bukan COUNT baris/SKU. '
                             'Daftar stok menampilkan identitas item dan saldo; total stok menjumlah saldo pada satu snapshot. '
                             'Jumlah SKU hanya jika itu yang diminta. Periode terakhir tersedia ditentukan dalam scope '
                             'lokasi/cabang lengkap, tidak menjumlahkan saldo antar-periode.'})
-    model_table,type_table=physical_table('untm_model'),physical_table('untm_tipe')
-    def has_columns(table,required):
-        return table in tables and all(physical_column(table,col) is not None for col in required)
+    model_table,type_table=app_table('untm_model'),app_table('untm_tipe')
     if has_columns(type_table,{'kode','nama','kode_model'}) and has_columns(model_table,{'kode','nama'}):
-        vehicle_table,sales_table=physical_table('untt_datakendaraan'),physical_table('untt_penjualan')
-        order_table=physical_table('untt_pesanankendaraan')
+        vehicle_table,sales_table=app_table('untt_datakendaraan'),app_table('untt_penjualan')
+        order_table=app_table('untt_pesanankendaraan')
         candidates=[]
         model_source_candidates=[]
         if has_columns(vehicle_table,{'norangka','kode_tipe'}) and has_columns(sales_table,{'norangka'}):
             model_source_candidates.append({'key':'vehicle','table':vehicle_table,'label':'master stok kendaraan ('+vehicle_table+')'})
             candidates.append(f"data kendaraan {vehicle_table}, melalui kolom "
-                f"{sales_table}.{physical_column(sales_table,'norangka')} dan "
-                f"{vehicle_table}.{physical_column(vehicle_table,'norangka')}, "
-                f"dengan tipe {vehicle_table}.{physical_column(vehicle_table,'kode_tipe')}")
+                f"{sales_table}.{app_column(sales_table,'norangka')} dan "
+                f"{vehicle_table}.{app_column(vehicle_table,'norangka')}, "
+                f"dengan tipe {vehicle_table}.{app_column(vehicle_table,'kode_tipe')}")
         if has_columns(order_table,{'nomor','kode_tipe'}) and has_columns(sales_table,{'nomor_pesanan'}):
             model_source_candidates.append({'key':'order','table':order_table,'label':'tipe dari pesanan transaksi ('+order_table+')'})
             candidates.append(f"pesanan transaksi {order_table}, melalui kolom "
-                f"{sales_table}.{physical_column(sales_table,'nomor_pesanan')} dan "
-                f"{order_table}.{physical_column(order_table,'nomor')}, "
-                f"dengan tipe {order_table}.{physical_column(order_table,'kode_tipe')}")
+                f"{sales_table}.{app_column(sales_table,'nomor_pesanan')} dan "
+                f"{order_table}.{app_column(order_table,'nomor')}, "
+                f"dengan tipe {order_table}.{app_column(order_table,'kode_tipe')}")
         coverage_hint = ("Kandidat pemetaan fisik: "+'; '.join(candidates)+'. '
             "Nama kolom dan kecocokan nilai belum mengesahkan relasi bisnis atau keunikan. "
             "Ikuti jalur yang ditentukan KB atau pilihan pengguna dalam percakapan. "
@@ -393,10 +411,10 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
             "tetap tercakup sebagai 'Model belum tersedia'. Jangan menghapus atau menggandakan transaksi. "
             "INNER JOIN hanya tepat bila pengguna secara eksplisit memilih pemetaan tersedia."
             if candidates else "")
-        model_name=physical_column(model_table,'nama')
-        model_code=physical_column(model_table,'kode')
-        type_model=physical_column(type_table,'kode_model')
-        type_name=physical_column(type_table,'nama')
+        model_name=app_column(model_table,'nama')
+        model_code=app_column(model_table,'kode')
+        type_model=app_column(type_table,'kode_model')
+        type_name=app_column(type_table,'nama')
         items.append({"id":"definition:vehicle_model", "jenis":"glosarium", "judul":"Model dan tipe kendaraan berbeda",
             "tabel":[model_table,type_table], "sumber":"application_schema_mapping",
             "kb_review":{"category":"candidate_physical_mapping","business_authority_approved":False},
@@ -408,13 +426,13 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
                   f"kolom model bukan pengganti {model_table}.{model_name}. "
                   "Jika yang diminta model jangan mengganti dengan tipe/varian atau kode teknis saja. "
                   + coverage_hint})
-    if {"kode", "nama"} <= columns.get("untm_warna", set()) and "kode_warna" in columns.get("untt_datakendaraan", set()):
+    if canonical_has("untm_warna",{"kode","nama"}) and canonical_has("untt_datakendaraan",{"kode_warna"}):
         items.append({"id":"definition:vehicle_color", "jenis":"glosarium", "judul":"Nama warna kendaraan",
-            "tabel":["untm_warna","untt_datakendaraan"], "sumber":"application_schema_mapping",
-            "isi":"Rincian per warna memakai nama master untm_warna.nama melalui "
+            "tabel":physical_tables("untm_warna","untt_datakendaraan"), "sumber":"application_schema_mapping",
+            "isi":kamus.fisikkan("Rincian per warna memakai nama master untm_warna.nama melalui "
                   "untt_datakendaraan.kode_warna = untm_warna.kode. Kode seperti RABLP bukan nama warna. "
                   "Gunakan LEFT JOIN agar warna tanpa pemetaan tetap tercakup sebagai warna belum tersedia. "
-                  "Kode warna dapat disertakan tambahan atau bila pengguna meminta kode secara eksplisit."})
+                  "Kode warna dapat disertakan tambahan atau bila pengguna meminta kode secara eksplisit.")})
     for table, info in tables.items():
         col_text = ", ".join(_kolom_ringkas(c) for c in info.get("columns", []) if c.get("name"))
         primary_key = info.get('primary_key') or []

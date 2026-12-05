@@ -237,8 +237,10 @@ async def muat_katalog_runtime(pool, db_connection_id: int | None, skema_tabel: 
             "kolom_tanggal": definisi.get("kolom_tanggal"), "dimensi": definisi["dimensi"],
             "filter_wajib": definisi["filter_wajib"], "kolom": [k["nama"] for k in definisi["_kolom"]],
             "sumber": " ".join(str(d["sumber_sql_from"] or "").split()), "sql": sql, "metrik": metrik,
-            "tabel_sumber": [t["nama"].lower() for t in definisi["_sumber"]["tabel"]],
-            "kolom_fisik": {k["nama"]: k["kolom"].lower() for k in definisi["_kolom"]},
+            # Nama fisik apa adanya (Fase 1.2): pesan arahan harus bisa ditulis ulang model di sumber
+            # case-sensitive (ClickHouse `UntT_Penjualan.Retur`). Pembanding memakai huruf kecil sendiri.
+            "tabel_sumber": [t["nama"] for t in definisi["_sumber"]["tabel"]],
+            "kolom_fisik": {k["nama"]: k["kolom"] for k in definisi["_kolom"]},
             "flag_tidak_valid": _flag_tidak_valid(definisi),
         }
     _simpan_cache(kunci, hasil)
@@ -477,14 +479,15 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
     kolom_dibaca = {(c.name or "").lower() for c in pohon.find_all(exp.Column)}
     konjungsi = None
     for kode, ds in katalog.items():
-        sumber = set(ds.get("tabel_sumber") or [])
+        sumber_asli = {str(t).lower(): str(t) for t in ds.get("tabel_sumber") or []}
+        sumber = set(sumber_asli)
         if not ds.get("filter_wajib") or not tabel_fisik & sumber:
             continue
         fisik = ds.get("kolom_fisik") or {}
         kolom_metrik = set()
         for m in ds["metrik"]:
             for kolom in sqlglot.parse_one(f"SELECT {m['ekspresi']}", read=dialect).find_all(exp.Column):
-                kolom_metrik.add(fisik.get(kolom.name.lower(), kolom.name.lower()))
+                kolom_metrik.add(str(fisik.get(kolom.name.lower(), kolom.name)).lower())
         if not kolom_metrik & kolom_dibaca:
             continue
         if konjungsi is None:
@@ -504,7 +507,8 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
             if _ternormalisasi(kondisi, dialect) not in konjungsi:
                 hilang.append(_teks_filter(f))
         if hilang:
-            return (f"Tabel {', '.join(sorted(tabel_fisik & sumber))} adalah sumber dataset resmi {kode}; kolom "
+            return (f"Tabel {', '.join(sorted(sumber_asli[t] for t in tabel_fisik & sumber))} adalah sumber "
+                    f"dataset resmi {kode}; kolom "
                     f"metriknya wajib dibaca lewat `FROM {kode}` supaya filter wajib ({'; '.join(hilang)}) "
                     "tidak terlewat.")
     return None
