@@ -489,10 +489,21 @@ def _projection_has_time_grain(projection: exp.Expression, grain: str) -> bool:
             token = {"month": "%m", "day": "%d", "year": "%Y"}.get(grain)
             if token and token in str(fmt.this) and re.fullmatch(r"tanggal|tgl\w*|date", value.name, re.IGNORECASE):
                 return True
+    # Fungsi kalender ClickHouse (audit #19295: "Penjualan per bulan" dengan toStartOfMonth
+    # ditolak karena hanya bentuk PostgreSQL yang dikenali). toMonth/toYear sudah diurai
+    # sqlglot menjadi EXTRACT, dateTrunc menjadi datetrunc.
+    clickhouse = {
+        "month": r"\btostartofmonth\s*\(|\btoyyyymm\s*\(",
+        "year": r"\btostartofyear\s*\(",
+        "quarter": r"\btostartofquarter\s*\(|\btoquarter\s*\(",
+        "week": r"\btostartofweek\s*\(|\btomonday\s*\(|\btoisoweek\s*\(",
+        "day": r"\btostartofday\s*\(",
+    }[grain]
     return bool(re.search(
         rf"\bextract\s*\(\s*{unit}\s+from\b|"
         rf"\bdate_part\s*\(\s*'{unit}'\s*,|"
-        rf"\bdate_trunc\s*\(\s*'{unit}'\s*,",
+        rf"\bdate_?trunc\s*\(\s*'{unit}'\s*,|"
+        + clickhouse,
         sql,
     ))
 
@@ -1777,18 +1788,28 @@ def transaction_status_error(sql: str, question: str, schema: dict,
                     child_scopes={id(s) for s in source[1].traverse()}
                     right_origins|={(o,a) for (o,a) in facts if o in child_scopes}
                 filtered|={r for r in exclusions_on if ((r[0],r[1]) in right_origins)==(side=='LEFT')}
+    # Nama tabel/kolom dibandingkan tanpa peka huruf: skema ClickHouse memakai "UntT_Penjualan"
+    # dan "Retur", sedangkan kebijakan memakai huruf kecil. Pencarian peka huruf membuat daftar
+    # kolom kosong sehingga gerbang ini diam-diam tidak berlaku di tenant ClickHouse.
+    tabel_skema={str(k).lower():(str(k),v) for k,v in (schema.get('tables') or {}).items()}
     for (origin,alias),table in facts.items():
-        columns={c.get('name') for c in (schema.get('tables',{}).get(table,{}).get('columns') or [])}
+        nama_tabel,info_tabel=tabel_skema.get(table) or (table,{})
+        kolom_asli={str(c.get('name') or '').lower():str(c.get('name') or '') for c in ((info_tabel or {}).get('columns') or [])}
+        columns=set(kolom_asli)
+        # Sumber yang sengaja memilih baris berflag yang diminta ("penjualan yang dibatalkan")
+        # menjawab populasi baris itu, bukan transaksi valid: flag lain pada sumber yang sama
+        # tidak diwajibkan dikecualikan (penjualan batal yang juga retur tetap terhitung batal).
+        # Keputusan pengguna 2026-12-05, menggantikan aturan run #86.
+        if any(f in columns and (origin,alias,f) in chosen and _flag_diminta_positif(question,f)
+               for f in policy[table]):
+            continue
         for flag in policy[table]:
             included=bool(re.search(r'\b(?:termasuk|sertakan|ikutkan|masukkan|tanpa\s+filter)\s+(?:transaksi\s+)?'+flag+r'\b',question,re.I))
             if flag in columns and not included and (origin,alias,flag) not in filtered:
-                # Permintaan eksplisit atas baris berflag ("yang dibatalkan"): diterima hanya
-                # bila pertanyaan menyebut flag secara positif DAN SQL memang memilih
-                # flag = TRUE pada sumber itu. Tanpa salah satunya gate tetap menolak.
-                if (origin,alias,flag) in chosen and _flag_diminta_positif(question,flag):
-                    continue
-                return (f'Transaksi valid harus mengecualikan {table}.{flag} pada sumber {alias}; label valid saja tidak membatasi baris. '
-                        f'Tambahkan filter {alias}.{flag} = FALSE (atau NOT COALESCE({alias}.{flag}, false)) pada WHERE sumber itu, '
+                kolom=kolom_asli[flag]
+                sumber=nama_tabel if alias==table else alias
+                return (f'Transaksi valid harus mengecualikan {nama_tabel}.{kolom} pada sumber {sumber}; label valid saja tidak membatasi baris. '
+                        f'Tambahkan filter {sumber}.{kolom} = FALSE (atau NOT COALESCE({sumber}.{kolom}, false)) pada WHERE sumber itu, '
                         f'sekalipun filter lain pada kolom status sudah ada. Pertahankan permintaan inklusi yang eksplisit.')
     return None
 

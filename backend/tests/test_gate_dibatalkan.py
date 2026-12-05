@@ -4,7 +4,8 @@ Run #77 (PROGRES 3fa): "Berapa jumlah penjualan unit yang dibatalkan" dijawab Cl
 dengan `batal = true` yang benar, tetapi ditolak tiga kali karena frasa itu tidak
 dikenali sebagai permintaan eksplisit. Perbaikan tidak melonggarkan default-deny:
 flag baru dianggap diminta bila pertanyaan menyebutnya secara positif (tanpa
-negasi) DAN SQL benar-benar memfilter flag = TRUE pada sumber itu.
+negasi) DAN SQL benar-benar memfilter flag = TRUE pada sumber itu. Sejak 2026-12-05
+sumber seperti itu tidak lagi diwajibkan mengecualikan flag lain (keputusan pengguna).
 """
 import pytest
 
@@ -82,17 +83,25 @@ def test_or_dengan_valid_tidak_dianggap_memilih_baris_batal():
     assert transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?", SKEMA)
 
 
-def test_flag_retur_tetap_wajib_dikecualikan_bila_tidak_disebut():
-    # Pertanyaan hanya menyebut batal: retur tetap harus dikecualikan oleh SQL.
+def test_baris_batal_yang_diminta_tidak_wajib_mengecualikan_retur():
+    # Keputusan pengguna 2026-12-05 (eval #763-768 kasus 28), menggantikan aturan run #86:
+    # "penjualan yang dibatalkan" menghitung semua baris batal, termasuk yang juga retur,
+    # sesuai SQL acuan golden set.
     sql = _jual("p.batal = TRUE")
-    assert transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?", SKEMA)
+    assert transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?", SKEMA) is None
 
 
-def test_retur_yang_diminta_eksplisit_diterima_dan_batal_tetap_wajib():
+def test_retur_yang_diminta_eksplisit_diterima_tanpa_wajib_mengecualikan_batal():
     sql = _jual("p.retur = TRUE AND p.batal = FALSE")
     assert transaction_status_error(sql, "Berapa penjualan yang diretur tahun 2025?", SKEMA) is None
     sql_tanpa_batal = _jual("p.retur = TRUE")
-    assert transaction_status_error(sql_tanpa_batal, "Berapa penjualan yang diretur tahun 2025?", SKEMA)
+    assert transaction_status_error(sql_tanpa_batal, "Berapa penjualan yang diretur tahun 2025?", SKEMA) is None
+
+
+def test_pertanyaan_transaksi_valid_tetap_wajib_mengecualikan_semua_flag():
+    # Pelonggaran hanya untuk populasi baris berflag yang diminta; omzet/jumlah biasa tidak.
+    assert transaction_status_error(_jual("p.batal = FALSE"), "Berapa jumlah penjualan tahun 2025?", SKEMA)
+    assert transaction_status_error(_jual("p.retur = FALSE"), "Berapa jumlah penjualan tahun 2025?", SKEMA)
 
 
 def test_frasa_inklusi_lama_tetap_berfungsi():
@@ -116,8 +125,35 @@ def test_deteksi_penyebutan_flag_batal(pertanyaan, harapan):
 
 def test_pesan_penolakan_menyebut_filter_konkret_yang_harus_ditambahkan():
     # Run #86: pesan lama membuat Claude mengirim SQL yang sama empat kali tanpa menambah
-    # filter retur. Pesan kini menyebut fragmen SQL yang dibutuhkan.
-    sql = _jual("p.batal = TRUE")
-    pesan = transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?", SKEMA)
+    # filter. Pesan kini menyebut fragmen SQL yang dibutuhkan.
+    sql = _jual("p.batal = FALSE")
+    pesan = transaction_status_error(sql, "Berapa total penjualan tahun 2025?", SKEMA)
     assert pesan and "untt_penjualan.retur" in pesan
     assert "p.retur = FALSE" in pesan and "NOT COALESCE(p.retur, false)" in pesan
+
+
+# --- skema ClickHouse: nama tabel/kolom berhuruf campuran ---------------------------
+# Uji manual LCL_CH_02 (audit #19407): gerbang tidak berlaku karena skema memakai
+# "UntT_Penjualan"/"Retur", sehingga penjualan 2023 ikut menghitung batal dan retur.
+
+SKEMA_CH = {'tables': {
+    'UntT_Penjualan': {'columns': [{'name': c} for c in ['nomor', 'tanggal', 'hjakhir', 'batal', 'Retur']]},
+}}
+RENTANG_CH = "tanggal >= '2023-01-01 00:00:00' AND tanggal < '2024-01-01 00:00:00'"
+
+
+def test_skema_huruf_campuran_tetap_wajib_mengecualikan_batal_dan_retur():
+    sql = f"SELECT toYear(tanggal) AS tahun, count() FROM UntT_Penjualan WHERE {RENTANG_CH} GROUP BY tahun"
+    pesan = transaction_status_error(sql, "Transaksi penjualan tahun 2023", SKEMA_CH)
+    assert pesan and "UntT_Penjualan.batal" in pesan
+
+
+def test_skema_huruf_campuran_pesan_memakai_nama_kolom_asli():
+    sql = f"SELECT count() FROM UntT_Penjualan WHERE {RENTANG_CH} AND batal = false"
+    pesan = transaction_status_error(sql, "Transaksi penjualan tahun 2023", SKEMA_CH)
+    assert pesan and "UntT_Penjualan.Retur = FALSE" in pesan
+
+
+def test_skema_huruf_campuran_menerima_filter_lengkap():
+    sql = f"SELECT count() FROM UntT_Penjualan WHERE {RENTANG_CH} AND batal = false AND Retur = false"
+    assert transaction_status_error(sql, "Transaksi penjualan tahun 2023", SKEMA_CH) is None
