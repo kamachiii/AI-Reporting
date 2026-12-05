@@ -11,6 +11,8 @@ from app.services.vanna_request_state import (
     RequestInterpretation, fisikkan_rujukan_dataset, interpretation_source_error,
 )
 
+pytestmark = pytest.mark.contract
+
 SCHEMA = {"tables": {
     "srvt_faktur": {"columns": [{"name": "grandtotal"}, {"name": "tanggal"}, {"name": "nomor"}, {"name": "batal"}]},
     "srvt_wo": {"columns": [{"name": "nomor"}, {"name": "tanggal"}]},

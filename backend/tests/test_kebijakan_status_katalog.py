@@ -5,10 +5,14 @@ cadangan. Tanpa katalog (flag runtime mati) perilaku gerbang sama persis dengan 
 """
 import inspect
 
+import pytest
+
 from app.services import katalog_definisi as kd
 from app.services.agen import vanna_agen
 from app.services.katalog_runtime import _flag_tidak_valid, katalog_dari_skema, kebijakan_status_transaksi
 from app.services.result_shape_guard import KEBIJAKAN_STATUS_CADANGAN, transaction_status_error
+
+pytestmark = pytest.mark.contract
 
 SKEMA = {'tables': {
     'untt_piutang': {'columns': [{'name': c} for c in ['nomor', 'batal', 'tgllunas', 'sisa', 'tanggal']]},

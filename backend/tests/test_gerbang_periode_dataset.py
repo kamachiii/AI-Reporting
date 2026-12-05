@@ -11,6 +11,8 @@ from app.services import katalog_definisi as kd
 from app.services.katalog_runtime import katalog_dari_skema, perluas_rujukan
 from app.services.result_shape_guard import validate_vanna_result_shape
 
+pytestmark = pytest.mark.contract
+
 SKEMA = {
     "srvt_wo": {"columns": [{"name": c} for c in ["nomor", "tanggal", "batal", "nopol"]]},
     "srvt_faktur": {"columns": [{"name": c} for c in ["nomor", "tanggal", "batal", "grandtotal"]]},

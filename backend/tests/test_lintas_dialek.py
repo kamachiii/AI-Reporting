@@ -1,0 +1,229 @@
+"""Jaring tes lintas dialek (Fase 1.1): SQL logis yang sama harus mendapat vonis sama di semua sumber.
+
+Uji manual LCL_CH_02 (2026-12-05) menunjukkan gerbang makna yang lulus di PostgreSQL TST_01 diam-diam tidak
+berlaku di ClickHouse karena nama berhuruf campuran (`UntT_Penjualan`, `Retur`) dan fungsi tanggal khas dialek.
+Matriks ini menulis satu set pertanyaan + SQL dalam PostgreSQL, MySQL, SQL Server, dan ClickHouse dengan skema
+berhuruf campuran (kecuali PostgreSQL yang memakai huruf kecil seperti tenant nyata).
+
+Kasus yang sekarang masih salah ditandai `xfail(strict=True)` dengan fase perbaikannya; begitu diperbaiki tes
+akan XPASS dan gagal, sehingga penandanya wajib dicabut.
+"""
+import asyncio
+
+import pytest
+
+from app.services import katalog_runtime as kr
+from app.services.database_source import source_scope
+from app.services.kb_corrections import correct_tenant_kb
+from app.services.result_shape_guard import transaction_status_error, validate_requested_result_shape
+from app.services.vanna_context import runtime_kb_items
+
+pytestmark = pytest.mark.contract
+
+FASE_KAMUS = "Fase 1.2: kamus nama tunggal (nama fisik berhuruf campuran)"
+FASE_KALENDER = "Fase 1.3: kalender kanonik (fungsi tanggal khas dialek)"
+FASE_BOOLEAN = "Fase 1.3: bentuk kanonik predikat boolean (TRUE vs 1) per dialek"
+
+# engine, dialek sqlglot, nama tabel penjualan, nama kolom retur
+SUMBER = {
+    "postgresql": ("postgres", "untt_penjualan", "retur"),
+    "mysql": ("mysql", "UntT_Penjualan", "Retur"),
+    "sqlserver": ("tsql", "UntT_Penjualan", "Retur"),
+    "clickhouse": ("clickhouse", "UntT_Penjualan", "Retur"),
+}
+ENGINE = list(SUMBER)
+
+RENTANG_2025 = "tanggal >= '2025-01-01' AND tanggal < '2026-01-01'"
+
+# Ekspresi bulan paling lazim per dialek.
+BULAN_EXTRACT = {"postgresql": "EXTRACT(MONTH FROM tanggal)", "mysql": "MONTH(tanggal)",
+                 "sqlserver": "MONTH(tanggal)", "clickhouse": "toMonth(tanggal)"}
+BULAN_TRUNC = {"postgresql": "DATE_TRUNC('month', tanggal)", "mysql": "DATE_FORMAT(tanggal, '%Y-%m')",
+               "sqlserver": "DATETRUNC(month, tanggal)", "clickhouse": "toStartOfMonth(tanggal)"}
+TAHUN_SAMA_DENGAN = {"postgresql": "EXTRACT(YEAR FROM tanggal) = 2025", "mysql": "YEAR(tanggal) = 2025",
+                     "sqlserver": "YEAR(tanggal) = 2025", "clickhouse": "toYear(tanggal) = 2025"}
+TANGGAL_LITERAL = {"postgresql": "CAST('{}' AS DATE)", "mysql": "CAST('{}' AS DATE)",
+                   "sqlserver": "CAST('{}' AS DATE)", "clickhouse": "toDate('{}')"}
+
+PERTANYAAN_BULANAN = "omzet penjualan per bulan tahun 2025"
+
+
+def _skema_penjualan(engine):
+    _, tabel, retur = SUMBER[engine]
+    return {"tables": {tabel: {"columns": [{"name": c} for c in
+                                           ("nomor", "tanggal", "hjakhir", "batal", retur)]}}}
+
+
+def _xfail(engine, kumpulan, alasan):
+    return pytest.param(engine, marks=pytest.mark.xfail(strict=True, reason=alasan)) if engine in kumpulan \
+        else engine
+
+
+# --- gerbang transaksi valid --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_transaksi_valid_wajib_mengecualikan_semua_flag(engine):
+    _, tabel, retur = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        kurang = f"SELECT COUNT(nomor) FROM {tabel} WHERE {RENTANG_2025} AND batal = FALSE"
+        lengkap = kurang + f" AND {retur} = FALSE"
+        assert transaction_status_error(kurang, "Berapa jumlah penjualan tahun 2025?", _skema_penjualan(engine))
+        assert transaction_status_error(lengkap, "Berapa jumlah penjualan tahun 2025?",
+                                        _skema_penjualan(engine)) is None
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_pesan_transaksi_valid_memakai_nama_fisik_sumber(engine):
+    _, tabel, retur = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        sql = f"SELECT COUNT(nomor) FROM {tabel} WHERE {RENTANG_2025} AND batal = FALSE"
+        pesan = transaction_status_error(sql, "Berapa jumlah penjualan tahun 2025?", _skema_penjualan(engine))
+    assert f"{tabel}.{retur}" in pesan
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_baris_batal_yang_diminta_diterima(engine):
+    _, tabel, _ = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        sql = f"SELECT COUNT(nomor) FROM {tabel} WHERE {RENTANG_2025} AND batal = TRUE"
+        assert transaction_status_error(sql, "Berapa penjualan yang dibatalkan tahun 2025?",
+                                        _skema_penjualan(engine)) is None
+
+
+# --- dimensi waktu dan filter tahun -------------------------------------------------------------------------
+
+def _bulanan(engine, ekspresi, where=RENTANG_2025):
+    _, tabel, _ = SUMBER[engine]
+    klausa = f" WHERE {where}" if where else ""
+    return f"SELECT {ekspresi} AS bulan, SUM(hjakhir) AS omzet FROM {tabel}{klausa} GROUP BY {ekspresi}"
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"sqlserver"}, FASE_KALENDER) for e in ENGINE])
+def test_dimensi_bulan_extract_dikenali(engine):
+    with source_scope({"db_engine": engine}):
+        assert validate_requested_result_shape(_bulanan(engine, BULAN_EXTRACT[engine]), PERTANYAAN_BULANAN) is None
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver"}, FASE_KALENDER) for e in ENGINE])
+def test_dimensi_bulan_potong_tanggal_dikenali(engine):
+    with source_scope({"db_engine": engine}):
+        assert validate_requested_result_shape(_bulanan(engine, BULAN_TRUNC[engine]), PERTANYAAN_BULANAN) is None
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_bulanan_tanpa_filter_tahun_ditolak(engine):
+    with source_scope({"db_engine": engine}):
+        assert validate_requested_result_shape(_bulanan(engine, BULAN_TRUNC[engine], where=None),
+                                               PERTANYAAN_BULANAN)
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver"}, FASE_KALENDER) for e in ENGINE])
+def test_filter_tahun_dengan_fungsi_tahun_diterima(engine):
+    with source_scope({"db_engine": engine}):
+        sql = _bulanan(engine, BULAN_EXTRACT[engine], where=TAHUN_SAMA_DENGAN[engine])
+        assert validate_requested_result_shape(sql, PERTANYAAN_BULANAN) is None
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"sqlserver", "clickhouse"}, FASE_KALENDER) for e in ENGINE])
+def test_filter_tahun_dengan_literal_tanggal_bertipe_diterima(engine):
+    awal, akhir = (TANGGAL_LITERAL[engine].format(t) for t in ("2025-01-01", "2026-01-01"))
+    with source_scope({"db_engine": engine}):
+        sql = _bulanan(engine, BULAN_EXTRACT[engine], where=f"tanggal >= {awal} AND tanggal < {akhir}")
+        assert validate_requested_result_shape(sql, PERTANYAAN_BULANAN) is None
+
+
+# --- konteks prompt dan koreksi KB --------------------------------------------------------------------------
+
+KOLOM_PEMBELIAN = ("nomor", "tglinvoice", "tanggal", "batal", "retur", "hpunit", "hpdpp", "hpppn")
+TABEL_PEMBELIAN = {"postgresql": "untt_pembelian", "mysql": "UntT_Pembelian", "sqlserver": "UntT_Pembelian",
+                   "clickhouse": "UntT_Pembelian"}
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
+                                    for e in ENGINE])
+def test_definisi_resmi_masuk_prompt_pada_nama_berhuruf_campuran(engine):
+    skema = {"tables": {TABEL_PEMBELIAN[engine]: {"columns": [{"name": c} for c in KOLOM_PEMBELIAN]}}}
+    with source_scope({"db_engine": engine}):
+        item = runtime_kb_items(skema, {})
+    assert any(i["id"].startswith("definition:") and "pembelian unit dealer" in i["id"] for i in item)
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
+                                    for e in ENGINE])
+def test_koreksi_kb_membuang_catatan_kolom_yang_tidak_ada(engine):
+    _, tabel, retur = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        hasil = correct_tenant_kb({"catatan_kolom": {"untt_penjualan.hjpokok": "harga pokok"}},
+                                  _skema_penjualan(engine))
+    assert "untt_penjualan.hjpokok" not in hasil["catatan_kolom"]
+
+
+# --- katalog runtime ----------------------------------------------------------------------------------------
+
+class _PoolPalsu:
+    def __init__(self, dataset, metrik):
+        self.dataset, self.metrik = dataset, metrik
+
+    async def fetchval(self, sql, *a):
+        return True
+
+    async def fetchrow(self, sql, *a):
+        return {"jumlah_dataset": 1, "ubah_dataset": "t1", "jumlah_metrik": 1, "ubah_metrik": "t1"}
+
+    async def fetch(self, sql, *a):
+        return self.dataset if "FROM dataset" in sql else self.metrik
+
+
+def _katalog(engine):
+    dialek, tabel, retur = SUMBER[engine]
+    dataset = {"id": 1, "kode": "penjualan_unit_valid", "nama": "Penjualan unit valid", "deskripsi": "",
+               "sumber_sql_from": f"{tabel} p", "kolom_tanggal": "tanggal", "grain": "satu unit terjual",
+               "filter_wajib": ('[{"kolom": "batal", "operator": "bukan_benar"}, '
+                                f'{{"kolom": "{retur.lower()}", "operator": "bukan_benar"}}]'),
+               "dimensi": "[]", "versi": 1}
+    metrik = {"id": 9, "dataset_id": 1, "kode": "omzet", "nama": "Omzet", "sinonim": "[]", "deskripsi": "",
+              "ekspresi": "SUM(hjakhir)", "aditif": True, "satuan": "rupiah", "versi": 1}
+    kr.kosongkan_cache_katalog()
+    with source_scope({"db_engine": engine}):
+        return asyncio.run(kr.muat_katalog_runtime(_PoolPalsu([dataset], [metrik]), 17,
+                                                   _skema_penjualan(engine)["tables"], dialek))
+
+
+@pytest.fixture(autouse=True)
+def _cache_katalog_bersih():
+    kr.kosongkan_cache_katalog()
+    yield
+    kr.kosongkan_cache_katalog()
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_katalog_dimuat_pada_semua_sumber(engine):
+    assert list(_katalog(engine)) == ["penjualan_unit_valid"]
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_tabel_sumber_dataset_tanpa_filter_ditolak(engine):
+    dialek, tabel, _ = SUMBER[engine]
+    katalog = _katalog(engine)
+    with source_scope({"db_engine": engine}):
+        assert kr.periksa_tabel_sumber(f"SELECT SUM(hjakhir) FROM {tabel} WHERE batal = FALSE", katalog, dialek)
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver", "clickhouse"}, FASE_KAMUS)
+                                    for e in ENGINE])
+def test_pesan_katalog_memakai_nama_fisik_sumber(engine):
+    dialek, tabel, retur = SUMBER[engine]
+    katalog = _katalog(engine)
+    ds = katalog["penjualan_unit_valid"]
+    assert ds["tabel_sumber"] == [tabel]
+    assert ds["kolom_fisik"]["retur"] == retur
+
+
+@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "clickhouse"}, FASE_BOOLEAN) for e in ENGINE])
+def test_kontradiksi_dataset_dikenali_pada_semua_sumber(engine):
+    dialek, _, retur = SUMBER[engine]
+    katalog = _katalog(engine)
+    with source_scope({"db_engine": engine}):
+        alasan = kr.periksa_tabel_sumber(f"SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.{retur} = TRUE",
+                                         katalog, dialek)
+    assert alasan and "nol baris" in alasan
