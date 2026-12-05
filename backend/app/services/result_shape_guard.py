@@ -280,11 +280,26 @@ def requested_group_dimensions(question: str) -> list[str]:
                     alias_kata.update(_tokens(alias))
             if not kata or not kata <= alias_kata:
                 continue
+        # Beberapa tahun dalam satu frasa ("masing-masing tahun 2024 dan 2025") tetap
+        # meminta pemisahan per tahun.
+        satu_tahun_di_frasa = len(set(re.findall(r"\b(?:19|20)\d{2}\b", segment))) <= 1
         for part in re.split(r"\s*(?:,|\band\b|\bdan\b|&|/)\s*", segment):
+            periode_dibuang = 0
+            if not re.match(r"\s*tahun\b", part) and satu_tahun_di_frasa:
+                # "per unit tahun 2025": "tahun <angka>" yang mengikuti kata lain dalam
+                # frasa yang sama adalah periode, bukan dimensi tahun. Frasa yang diawali
+                # "tahun" ("per tahun", "dan tahun 2025") dan rentang tahun tetap dimensi.
+                part, periode_dibuang = re.subn(
+                    r"\btahun\s+(?:19|20)\d{2}\b(?!\s*(?:-|–|sampai|hingga|s\.?\s*/?\s*d\b|ke\b|vs\b|versus\b))",
+                    " ", part)
             phrase = _clean_dimension_phrase(part)
             if not phrase:
                 continue
             canonical = _canonical_dimension(phrase)
+            if periode_dibuang and canonical is None:
+                # Sisa frasa tanpa dimensi yang dikenal ("per faktur servis tahun 2025")
+                # adalah penyebut rata-rata, bukan permintaan pengelompokan.
+                continue
             label = canonical or phrase
             if label not in dimensions:
                 dimensions.append(label)

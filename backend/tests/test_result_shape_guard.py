@@ -808,3 +808,29 @@ def test_union_berlabel_periode_dengan_filter_per_cabang_memisahkan_tahun(label)
 ])
 def test_union_berlabel_yang_tidak_cocok_dengan_filternya_tetap_ditolak(sql):
     assert validate_requested_result_shape(sql, _TANYA_84)
+
+
+# Eval #763-768 kasus 75: "rata-rata harga jual per unit tahun 2025" ditolak karena
+# "per unit tahun 2025" dibaca sebagai dimensi tahun, padahal jawabannya satu angka.
+@pytest.mark.parametrize("pertanyaan,harapan", [
+    ("Berapa rata-rata harga jual per unit tahun 2025?", []),
+    ("Berapa rata-rata jasa dan parts per faktur servis tahun 2025?", []),
+    ("berikan rincian penjualan per kuartal di tahun 2025", ["quarter"]),
+    ("Berapa rata-rata omzet per bulan tahun 2025?", ["month"]),
+    # Frasa yang diawali "tahun", rentang, dan beberapa tahun tetap dimensi tahun.
+    ("Berapa omzet per tahun?", ["year"]),
+    ("omzet per tahun 2019 sampai 2025", ["year"]),
+    ("omzet per cabang dan tahun 2025", ["dealer", "year"]),
+    ("Rata-rata nilai penjualan per transaksi, per model, masing-masing tahun 2024 dan 2025.",
+     ["model", "year"]),
+])
+def test_tahun_bertanggal_setelah_penyebut_adalah_periode_bukan_dimensi(pertanyaan, harapan):
+    assert requested_group_dimensions(pertanyaan) == harapan
+
+
+def test_rata_rata_per_unit_satu_tahun_menerima_satu_angka():
+    sql = ("SELECT SUM(hjakhir) / NULLIF(COUNT(nomor), 0) AS rata_rata FROM untt_penjualan "
+           "WHERE batal = FALSE AND retur = FALSE "
+           "AND tanggal >= DATE '2025-01-01' AND tanggal < DATE '2026-01-01'")
+    assert validate_requested_result_shape(sql, "Berapa rata-rata harga jual per unit tahun 2025?") is None
+
