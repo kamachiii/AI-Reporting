@@ -42,7 +42,8 @@ async def daftar_tenant(pool):
                dc.db_name, dc.db_username, dc.db_engine,
                t.is_active, b.is_active AS branch_active,
                c.is_active AS company_active,
-               dc.is_active AS db_connection_active
+               dc.is_active AS db_connection_active,
+               to_jsonb(t)->>'zona_waktu_data' AS zona_waktu_data
         FROM tenants t
         JOIN branches b ON b.code = t.branch_code
         JOIN companies c ON c.code = b.company_code
@@ -110,6 +111,22 @@ async def lapisan_akses(pool, branch_code: str):
         LEFT JOIN db_connections dc ON dc.id = t.db_connection_id
         WHERE t.branch_code = $1 AND t.diputus_pada IS NULL
     """, branch_code)
+
+
+class MigrasiBelumDiterapkan(RuntimeError):
+    """Kolom yang dibutuhkan belum ada di database inti."""
+
+
+async def ubah_zona_waktu(pool, branch_code: str, zona: str) -> bool:
+    """Simpan zona waktu data tenant (migrasi 051); False bila tenant tidak ditemukan."""
+    import asyncpg
+    try:
+        status = await pool.execute(
+            "UPDATE tenants SET zona_waktu_data = $2, updated_at = CURRENT_TIMESTAMP "
+            "WHERE branch_code = $1 AND diputus_pada IS NULL", branch_code, zona)
+    except asyncpg.UndefinedColumnError as error:
+        raise MigrasiBelumDiterapkan("051_zona_waktu_data") from error
+    return status != "UPDATE 0"
 
 
 async def ubah_status(pool, branch_code: str, is_active: bool) -> None:

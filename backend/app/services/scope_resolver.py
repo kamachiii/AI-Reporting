@@ -15,6 +15,7 @@ from typing import Optional, Tuple, Dict, Any, List
 import re
 from pydantic import BaseModel, Field
 from app.models.result_contract import CanonicalResultContract
+from app.services.waktu_tenant import tahun_ini
 
 
 class SemanticScope(BaseModel):
@@ -69,9 +70,10 @@ class SemanticScopeResolver:
         elif len(unique_years) > 1:
             period = f"{unique_years[0]}-{unique_years[-1]}"
         elif any(w in q_clean for w in ["tahun ini", "saat ini", "berjalan"]):
-            period = "2026"
+            # Fase 1.4: tahun menurut zona data tenant, bukan tahun yang ditulis tetap.
+            period = str(tahun_ini())
         elif any(w in q_clean for w in ["tahun lalu", "kemarin"]):
-            period = "2025"
+            period = str(tahun_ini() - 1)
 
         # 2. Branch resolution
         branch_match = re.search(r"\b(tst_\d+|jkt_\d+|bdg_\d+|sby_\d+)\b", q_clean)

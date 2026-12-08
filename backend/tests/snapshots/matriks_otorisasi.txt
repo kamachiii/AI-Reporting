@@ -120,6 +120,7 @@ POST /admin/tenants/{branch_code}/knowledge-base/validate admin
 DELETE /admin/tenants/{branch_code}/permanen platform
 POST /admin/tenants/{branch_code}/refresh-schema admin
 PUT /admin/tenants/{branch_code}/status admin
+PUT /admin/tenants/{branch_code}/zona-waktu admin
 POST /admin/tenants/{branch_code}/test-connection admin
 GET /admin/users platform
 POST /admin/users admin

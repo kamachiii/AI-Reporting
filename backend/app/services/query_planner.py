@@ -34,6 +34,7 @@ from app.services.ai_orchestrator import build_chat_url
 from app.services.sql_composer import (
     AGGREGASI_DIIZINKAN, OPERATOR_DIIZINKAN, PRESET_WAKTU, validate_plan)
 from app.core.config import settings
+from app.services.waktu_tenant import tahun_ini
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +259,8 @@ def _normalisasi_plan_llm(plan: dict, schema_config: dict) -> dict:
                     if m:
                         year_val = m.group(1)
                 elif "preset" in tr_norm and tr_norm["preset"] in ("this_year", "last_year"):
-                    year_val = str(datetime.now().year) if tr_norm["preset"] == "this_year" else str(datetime.now().year - 1)
+                    # Fase 1.4: tahun menurut zona data tenant, bukan jam server aplikasi.
+                    year_val = str(tahun_ini()) if tr_norm["preset"] == "this_year" else str(tahun_ini() - 1)
 
                 if year_val:
                     # Alihkan ke filter biasa (mis. thnpembuatan = '2026')

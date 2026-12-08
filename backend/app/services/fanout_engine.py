@@ -13,6 +13,7 @@ import logging
 from app.models.result_contract import CanonicalResultContract
 from app.services.result_normalizer import ResultNormalizer
 from app.services.scope_resolver import SemanticScopeResolver
+from app.services.waktu_tenant import tahun_ini
 
 logger = logging.getLogger(__name__)
 
@@ -429,15 +430,21 @@ def _ekstrak_temporal_dari_pertanyaan(question: str) -> Optional[str]:
         )
 
     # Frasa relatif: "tahun ini", "tahun lalu", "bulan ini"
+    # Fase 1.4: tahun dihitung di zona data tenant dan ditulis sebagai rentang literal. CURRENT_DATE memakai jam
+    # dan zona server database tenant, yang bisa berbeda (mis. 31 Desember malam WIB sudah 1 Januari di sana).
     if any(w in q_lower for w in ["tahun ini", "tahun berjalan", "saat ini"]):
+        tahun = tahun_ini()
         return (
-            "CRITICAL TEMPORAL CONSISTENCY: The user asks about 'this year' (tahun ini). "
-            "Apply EXTRACT(YEAR FROM <date_column>) = EXTRACT(YEAR FROM CURRENT_DATE) to EVERY sub-domain query."
+            f"CRITICAL TEMPORAL CONSISTENCY: The user asks about 'this year' (tahun ini), which is {tahun}. "
+            f"Apply <date_column> >= '{tahun}-01-01' AND <date_column> < '{tahun + 1}-01-01' to EVERY sub-domain "
+            "query. Do not use CURRENT_DATE or NOW()."
         )
     if any(w in q_lower for w in ["tahun lalu", "tahun kemarin"]):
+        tahun = tahun_ini() - 1
         return (
-            "CRITICAL TEMPORAL CONSISTENCY: The user asks about 'last year' (tahun lalu). "
-            "Apply EXTRACT(YEAR FROM <date_column>) = EXTRACT(YEAR FROM CURRENT_DATE) - 1 to EVERY sub-domain query."
+            f"CRITICAL TEMPORAL CONSISTENCY: The user asks about 'last year' (tahun lalu), which is {tahun}. "
+            f"Apply <date_column> >= '{tahun}-01-01' AND <date_column> < '{tahun + 1}-01-01' to EVERY sub-domain "
+            "query. Do not use CURRENT_DATE or NOW()."
         )
 
     return None

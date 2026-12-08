@@ -8,6 +8,13 @@ import SortIcon from '../common/SortIcon';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
 
+// Zona waktu data cabang: dasar "tahun ini", "bulan lalu", dan "hari ini" pada chat.
+const ZONA_WAKTU = [
+  { value: 'Asia/Jakarta', label: 'WIB (Asia/Jakarta)' },
+  { value: 'Asia/Makassar', label: 'WITA (Asia/Makassar)' },
+  { value: 'Asia/Jayapura', label: 'WIT (Asia/Jayapura)' },
+];
+
 function aksesPemetaan(tenant) {
   if (!tenant.is_active) return { label: 'Pemetaan dijeda', canEnable: false };
   const blockers = [];
@@ -41,6 +48,7 @@ export default function TenantConnectionsTable({
   onRefreshSchema,
   onToggleActive,
   onDisconnect,
+  onChangeZona,
 }) {
   const [sortConfig, setSortConfig] = useState({ key: 'branch_code', direction: 'asc' });
 
@@ -116,6 +124,9 @@ export default function TenantConnectionsTable({
               <SortableHeader className="p-3 w-40 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('access')} columnKey="access" sortConfig={sortConfig}>
                 Akses efektif <SortIcon columnKey="access" sortConfig={sortConfig} />
               </SortableHeader>
+              <SortableHeader className="p-3 w-44 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('zona_waktu_data')} columnKey="zona_waktu_data" sortConfig={sortConfig}>
+                <span title="Dasar frasa waktu relatif pada chat, seperti tahun ini dan bulan lalu">Zona waktu data</span> <SortIcon columnKey="zona_waktu_data" sortConfig={sortConfig} />
+              </SortableHeader>
               <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
                 Tes koneksi <SortIcon columnKey="status" sortConfig={sortConfig} />
               </SortableHeader>
@@ -144,6 +155,20 @@ export default function TenantConnectionsTable({
                       <span className="text-muted text-xs" title={access.label === 'Pemetaan dijeda' ? 'Pemetaan tetap tersimpan; chat tidak dapat menggunakannya' : `Akses terhenti karena ${access.label}`}>
                         {access.label}
                       </span>
+                    );
+                  })()}
+                </td>
+                <td className="p-3">
+                  {(() => {
+                    const zona = t.zona_waktu_data || 'Asia/Jakarta';
+                    const pilihan = ZONA_WAKTU.some(z => z.value === zona) ? ZONA_WAKTU : [...ZONA_WAKTU, { value: zona, label: zona }];
+                    return (
+                      <select value={zona} onChange={e => onChangeZona(t, e.target.value)}
+                        disabled={processingKey === `zona:${t.branch_code}`}
+                        aria-label={`Zona waktu data ${t.branch_code}`}
+                        className="min-h-11 w-full rounded-md border border-hairline bg-surface px-2 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
+                        {pilihan.map(z => <option key={z.value} value={z.value}>{z.label}</option>)}
+                      </select>
                     );
                   })()}
                 </td>

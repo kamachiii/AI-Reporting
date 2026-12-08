@@ -12,7 +12,7 @@ import logging
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
@@ -36,6 +36,19 @@ class TenantCreate(BaseModel):
 
 class TenantStatusUpdate(BaseModel):
     is_active: bool
+
+
+class TenantZonaWaktuUpdate(BaseModel):
+    zona_waktu_data: str
+
+    @field_validator("zona_waktu_data")
+    @classmethod
+    def _zona_iana(cls, value: str) -> str:
+        from app.services.waktu_tenant import zona_valid
+        value = (value or "").strip()
+        if not zona_valid(value):
+            raise ValueError("zona_waktu_data harus nama zona IANA yang valid, mis. Asia/Jakarta")
+        return value
 
 
 async def _validate_active_branch(pool, branch_code: str) -> None:
@@ -91,6 +104,7 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
             "branch_active": r["branch_active"],
             "company_active": r["company_active"],
             "db_connection_active": r["db_connection_active"],
+            "zona_waktu_data": r.get("zona_waktu_data") or "Asia/Jakarta",
         } for r in rows
     ]
 
@@ -226,6 +240,23 @@ async def set_tenant_status(branch_code: str, payload: TenantStatusUpdate,
         "message": f"Tenant cabang {branch_code} berhasil "
                    f"{'diaktifkan' if payload.is_active else 'dinonaktifkan'}",
     }
+
+
+@router.put("/tenants/{branch_code}/zona-waktu")
+@audit_admin("tenant-zona-waktu", target="branch_code", branch="branch_code")
+async def set_tenant_zona_waktu(branch_code: str, payload: TenantZonaWaktuUpdate,
+                                user: dict = Depends(require_admin_role)):
+    """Zona waktu data cabang: dasar frasa relatif seperti "tahun ini" dan "bulan lalu" (Fase 1.4)."""
+    pool = await get_core_pool()
+    try:
+        ada = await data.ubah_zona_waktu(pool, branch_code, payload.zona_waktu_data)
+    except data.MigrasiBelumDiterapkan:
+        raise HTTPException(status_code=409, detail=(
+            "Kolom zona waktu belum tersedia: migrasi 051_zona_waktu_data belum diterapkan."))
+    if not ada:
+        raise HTTPException(status_code=404, detail="Tenant tidak ditemukan")
+    return {"branch_code": branch_code, "zona_waktu_data": payload.zona_waktu_data,
+            "message": f"Zona waktu data cabang {branch_code} menjadi {payload.zona_waktu_data}"}
 
 
 @router.delete("/tenants/{branch_code}")

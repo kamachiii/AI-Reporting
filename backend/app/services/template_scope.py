@@ -3,11 +3,11 @@ import hashlib
 import json
 import re
 from copy import deepcopy
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
-from app.services.ai_usage import LOCAL_ZONE
+from app.services.waktu_tenant import hari_ini
 
 
 class PeriodChoice(BaseModel):
@@ -57,7 +57,8 @@ class TemplateScope(BaseModel):
 
 
 def resolve_period(choice, today=None):
-    today = today or datetime.now(LOCAL_ZONE).date()
+    # Fase 1.4: hari ini di zona data tenant (Asia/Jakarta di luar konteks permintaan chat).
+    today = today or hari_ini()
     if choice.kind == 'question': return None
     if choice.kind == 'custom': return choice.start, choice.end+timedelta(days=1)
     if choice.kind == 'relative':
@@ -87,7 +88,7 @@ def resolve_period(choice, today=None):
 
 def resolve_items(questions, settings, today=None):
     from app.services.vanna_context import request_context
-    today = today or datetime.now(LOCAL_ZONE).date()
+    today = today or hari_ini()
     if settings.question_options and len(settings.question_options) != len(questions):
         raise HTTPException(422,'Jumlah pengaturan pertanyaan tidak sesuai daftar pertanyaan.')
     items, conflicts = [], []

@@ -122,6 +122,7 @@ DELETE /admin/tenants/{branch_code}/permanen
 POST /admin/tenants/{branch_code}/refresh-schema
 PUT /admin/tenants/{branch_code}/status
 POST /admin/tenants/{branch_code}/test-connection
+PUT /admin/tenants/{branch_code}/zona-waktu
 GET /admin/users
 POST /admin/users
 DELETE /admin/users/{user_id}

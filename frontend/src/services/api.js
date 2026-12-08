@@ -184,6 +184,10 @@ export const api = {
     const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/status`, { is_active: isActive });
     return response.data;
   },
+  setTenantZonaWaktu: async (branchCode, zona) => {
+    const response = await apiClient.put(`/admin/tenants/${encodeURIComponent(branchCode)}/zona-waktu`, { zona_waktu_data: zona });
+    return response.data;
+  },
   deleteTenant: async (branchCode) => {
     const response = await apiClient.delete(`/admin/tenants/${encodeURIComponent(branchCode)}`);
     return response.data;

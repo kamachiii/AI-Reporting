@@ -229,6 +229,23 @@ export default function TenantsTab() {
     });
   };
 
+  const handleChangeZona = async (tenant, zona) => {
+    if (!zona || zona === tenant.zona_waktu_data) return;
+    setProcessingKey(`zona:${tenant.branch_code}`);
+    try {
+      await api.setTenantZonaWaktu(tenant.branch_code, zona);
+      updateData(previous => previous ? {
+        ...previous,
+        tenants: previous.tenants.map(item => item.branch_code === tenant.branch_code ? { ...item, zona_waktu_data: zona } : item),
+      } : previous);
+      notify.success(`Zona waktu data ${tenant.branch_code} menjadi ${zona}`);
+    } catch (e) {
+      notify.error(e.response?.data?.detail || 'Gagal mengubah zona waktu data');
+    } finally {
+      setProcessingKey(null);
+    }
+  };
+
   const handleDisconnect = (t) => {
     setConfirmState({
       title: 'Putuskan Koneksi?',
@@ -355,6 +372,7 @@ export default function TenantsTab() {
           onRefreshSchema={handleRefreshSchema}
           onToggleActive={handleToggleTenantStatus}
           onDisconnect={handleDisconnect}
+          onChangeZona={handleChangeZona}
         />
       )}
 
