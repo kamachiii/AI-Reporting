@@ -10,6 +10,7 @@ from __future__ import annotations
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect
 from app.services.kamus_nama import kamus_nama
+from app.services.kalender_ast import bentuk_kalender, punya_grain, sama_dengan_tahun
 import logging
 import re
 
@@ -490,9 +491,15 @@ def _projection_has_time_grain(projection: exp.Expression, grain: str) -> bool:
             token = {"month": "%m", "day": "%d", "year": "%Y"}.get(grain)
             if token and token in str(fmt.this) and re.fullmatch(r"tanggal|tgl\w*|date", value.name, re.IGNORECASE):
                 return True
-    # Fungsi kalender ClickHouse (audit #19295: "Penjualan per bulan" dengan toStartOfMonth
-    # ditolak karena hanya bentuk PostgreSQL yang dikenali). toMonth/toYear sudah diurai
-    # sqlglot menjadi EXTRACT, dateTrunc menjadi datetrunc.
+    # Kalender kanonik (Fase 1.3): grain dibaca dari AST, sama untuk semua dialek
+    # (DATEPART SQL Server, YEAR()/DATE_FORMAT MySQL, toStartOfMonth ClickHouse).
+    if punya_grain(body, unit):
+        return True
+    # Tanggal yang dipotong ke awal bulan tetap membawa tahunnya (dulu: to_char 'YYYY-MM' diterima
+    # sebagai dimensi tahun karena formatnya memuat %Y). Potongan harian sengaja tidak dihitung.
+    if unit == "year" and ("potong", "month") in bentuk_kalender(body):
+        return True
+    # Cadangan teks untuk bentuk yang belum terurai sebagai fungsi kalender.
     clickhouse = {
         "month": r"\btostartofmonth\s*\(|\btoyyyymm\s*\(",
         "year": r"\btostartofyear\s*\(",
@@ -1227,6 +1234,12 @@ def _has_year_filter(
         rf"\s*=\s*'?{year}'?\b",
         clause,
     ) for clause in clauses)
+    # Kalender kanonik (Fase 1.3): bentuk tahun = N dibaca dari AST juga, sehingga
+    # DATEPART(year, ...) SQL Server dan YEAR() MySQL setara dengan EXTRACT PostgreSQL.
+    year_extract = year_extract or any(
+        sama_dengan_tahun(part, year)
+        for predicate, select in scoped_predicates for part in split_and(predicate)
+        if not required_table or any(required_column(c, select) for c in part.find_all(exp.Column)))
     year_trunc = any(re.search(
         rf"\bdate_trunc\s*\(\s*'year'\s*,\s*[^)]*\)\s*=\s*"
         rf"(?:date|timestamp\s+without\s+time\s+zone)?\s*'{year}-01-01(?:\s+00:00:00)?'",
@@ -2231,9 +2244,11 @@ def validate_vanna_result_shape(
             return f"laporan bulanan harus dibatasi ke tahun {year} yang diminta"
 
     if grain == "monthly":
-        has_year_dimension = bool(re.search(
+        # Kalender kanonik (Fase 1.3): dibaca dari AST, bukan ejaan PostgreSQL; regex tetap sebagai cadangan.
+        bentuk = bentuk_kalender(tree)
+        has_year_dimension = ("ekstrak", "year") in bentuk or bool(re.search(
             r"\bextract\s*\(\s*year\s+from\b", sql_lower))
-        whole_period_month = bool(re.search(
+        whole_period_month = ("potong", "month") in bentuk or bool(re.search(
             r"\bdate_trunc\s*\(\s*'month'", sql_lower)
             or re.search(r"\bto_char\s*\([^)]*tanggal[^)]*['\"]yyyy-mm['\"]", sql_lower))
         if not whole_period_month and not has_year_dimension and not year:

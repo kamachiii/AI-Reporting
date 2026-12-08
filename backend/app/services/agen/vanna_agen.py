@@ -367,6 +367,21 @@ def tabel_dari_sql(sql: str) -> list[str]:
     return sorted(out)
 
 
+def _pohon_kanonik(sql: str):
+    """Pohon analisis kanonik (Fase 1.3) atau None bila tidak terurai."""
+    from app.services.sql_analysis import parse_analysis
+    try:
+        return parse_analysis(sql, read=current_dialect())
+    except Exception:
+        return None
+
+
+def _grain_sql(sql: str) -> set[str]:
+    from app.services.kalender_ast import grain_ekspresi
+    pohon = _pohon_kanonik(sql)
+    return grain_ekspresi(pohon) if pohon is not None else set()
+
+
 def validasi_kontrak_sql(sql: str, contract: str) -> dict:
     """Pastikan SQL fanout sesuai maksud servis 20K sebelum EXPLAIN/eksekusi."""
     if contract.startswith("annual_") and "_monthly_" in contract:
@@ -395,7 +410,8 @@ def validasi_kontrak_sql(sql: str, contract: str) -> dict:
         tables = {nama.rsplit(".", 1)[-1] for nama in tabel_dari_sql(sql)}
         if not tabel_wajib.issubset(tables):
             return {"ok": False, "reason": "SQL analitik bulanan memakai sumber data yang keliru"}
-        if not re.search(r"\bextract\s*\(\s*month\s+from\b|\bdate_trunc\s*\(\s*'month'", sql_lower):
+        if "month" not in _grain_sql(sql) and not re.search(
+                r"\bextract\s*\(\s*month\s+from\b|\bdate_trunc\s*\(\s*'month'", sql_lower):
             return {"ok": False, "reason": "SQL analitik harus membentuk kolom bulan dari tanggal"}
         if len(re.findall(r"\bgroup\s+by\b", sql_lower)) < jumlah_group:
             return {"ok": False, "reason": "SQL analitik harus mengelompokkan setiap sumber per bulan"}
@@ -435,9 +451,26 @@ def validasi_kontrak_sql(sql: str, contract: str) -> dict:
                 rf"\bextract\s*\(\s*year\s+from\s+{col_tanggal}\s*\)\s*(?:::int\s*)?=\s*{tahun}\b",
                 bagian,
             ) for bagian in predikat)
+            # Kalender kanonik (Fase 1.3): batas dan tahun dibaca dari AST di semua dialek
+            # (toDate() ClickHouse, YEAR()/DATEPART SQL Server), regex di atas sebagai cadangan.
+            from app.services.kalender_ast import batas_tanggal, bentuk_kalender_kolom, sama_dengan_tahun
+            bagian_ast = list(_pecah_predikat_and(tree.args.get("where")))
+            batas = [batas_tanggal(b) for b in bagian_ast]
+            awal = awal or any(b and b[0] == "gte" and b[2] == "tanggal" and b[3] == f"{tahun}-01-01"
+                               for b in batas)
+            akhir = akhir or any(b and b[0] == "lt" and b[2] == "tanggal" and b[3] == f"{int(tahun) + 1}-01-01"
+                                 for b in batas)
+            tahun_via_extract = tahun_via_extract or any(
+                sama_dengan_tahun(b, tahun) and any((c.name or "").lower() == "tanggal"
+                                                    for c in b.find_all(sqlglot.exp.Column))
+                for b in bagian_ast)
             if not ((awal and akhir) or tahun_via_extract):
                 return {"ok": False, "reason": f"servis 20K harus dibatasi tepat ke tahun {tahun}"}
-            if not re.search(
+            pohon = _pohon_kanonik(sql)
+            bulan_dari_tanggal = pohon is not None and any(
+                jenis == "ekstrak" and unit == "month" and kolom == "tanggal"
+                for jenis, unit, _alias, kolom in bentuk_kalender_kolom(pohon))
+            if not bulan_dari_tanggal and not re.search(
                 rf"\bextract\s*\(\s*month\s+from\s+{col_tanggal}\s*\)",
                 sql_lower,
             ):
@@ -477,7 +510,11 @@ def validasi_kontrak_sql(sql: str, contract: str) -> dict:
         pola_periode = (
             rf"\bdate_trunc\s*\(\s*'month'\s*,\s*{re.escape(kolom_tanggal)}\s*\)"
         )
-        if not re.search(
+        from app.services.kalender_ast import bentuk_kalender_kolom
+        alias_tanggal, nama_tanggal = kolom_tanggal.split(".")
+        periode_ast = ("potong", "month", alias_tanggal, nama_tanggal) in bentuk_kalender_kolom(
+            aliases["periode_bulan"])
+        if not periode_ast and not re.search(
             pola_periode,
             aliases["periode_bulan"].sql(dialect=current_dialect()).lower(),
         ):

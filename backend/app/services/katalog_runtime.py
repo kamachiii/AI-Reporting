@@ -362,6 +362,13 @@ def _ternormalisasi(node: exp.Expression, dialect: str) -> str:
     salin = node.copy()
     for kolom in salin.find_all(exp.Column):
         kolom.set("table", None)
+    # Predikat boolean kanonik (Fase 1.3): TRUE/FALSE dan 1/0 setara untuk pembanding ini, karena MySQL dan
+    # ClickHouse menyimpan flag sebagai 0/1 sementara model bisa menulis `= TRUE`. Kedua sisi perbandingan
+    # melewati fungsi ini, jadi bentuknya tetap sejajar di semua dialek.
+    if isinstance(salin, exp.Boolean):
+        salin = exp.Literal.number(1 if salin.this else 0)
+    for nilai in list(salin.find_all(exp.Boolean)):
+        nilai.replace(exp.Literal.number(1 if nilai.this else 0))
     return " ".join(salin.sql(dialect=dialect).lower().split())
 
 

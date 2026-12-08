@@ -5,8 +5,8 @@ berlaku di ClickHouse karena nama berhuruf campuran (`UntT_Penjualan`, `Retur`) 
 Matriks ini menulis satu set pertanyaan + SQL dalam PostgreSQL, MySQL, SQL Server, dan ClickHouse dengan skema
 berhuruf campuran (kecuali PostgreSQL yang memakai huruf kecil seperti tenant nyata).
 
-Kasus yang sekarang masih salah ditandai `xfail(strict=True)` dengan fase perbaikannya; begitu diperbaiki tes
-akan XPASS dan gagal, sehingga penandanya wajib dicabut.
+Celah yang ditemukan matriks ini ditutup di Fase 1.2 (kamus nama) dan 1.3 (kalender dan predikat boolean kanonik).
+Kasus baru yang belum bisa diperbaiki ditandai `xfail(strict=True)` beserta fasenya.
 """
 import asyncio
 
@@ -20,8 +20,6 @@ from app.services.vanna_context import runtime_kb_items
 
 pytestmark = pytest.mark.contract
 
-FASE_KALENDER = "Fase 1.3: kalender kanonik (fungsi tanggal khas dialek)"
-FASE_BOOLEAN = "Fase 1.3: bentuk kanonik predikat boolean (TRUE vs 1) per dialek"
 
 # engine, dialek sqlglot, nama tabel penjualan, nama kolom retur
 SUMBER = {
@@ -51,11 +49,6 @@ def _skema_penjualan(engine):
     _, tabel, retur = SUMBER[engine]
     return {"db_engine": engine,
             "tables": {tabel: {"columns": [{"name": c} for c in ("nomor", "tanggal", "hjakhir", "batal", retur)]}}}
-
-
-def _xfail(engine, kumpulan, alasan):
-    return pytest.param(engine, marks=pytest.mark.xfail(strict=True, reason=alasan)) if engine in kumpulan \
-        else engine
 
 
 # --- gerbang transaksi valid --------------------------------------------------------------------------------
@@ -97,13 +90,13 @@ def _bulanan(engine, ekspresi, where=RENTANG_2025):
     return f"SELECT {ekspresi} AS bulan, SUM(hjakhir) AS omzet FROM {tabel}{klausa} GROUP BY {ekspresi}"
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"sqlserver"}, FASE_KALENDER) for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_dimensi_bulan_extract_dikenali(engine):
     with source_scope({"db_engine": engine}):
         assert validate_requested_result_shape(_bulanan(engine, BULAN_EXTRACT[engine]), PERTANYAAN_BULANAN) is None
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver"}, FASE_KALENDER) for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_dimensi_bulan_potong_tanggal_dikenali(engine):
     with source_scope({"db_engine": engine}):
         assert validate_requested_result_shape(_bulanan(engine, BULAN_TRUNC[engine]), PERTANYAAN_BULANAN) is None
@@ -116,14 +109,14 @@ def test_bulanan_tanpa_filter_tahun_ditolak(engine):
                                                PERTANYAAN_BULANAN)
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "sqlserver"}, FASE_KALENDER) for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_filter_tahun_dengan_fungsi_tahun_diterima(engine):
     with source_scope({"db_engine": engine}):
         sql = _bulanan(engine, BULAN_EXTRACT[engine], where=TAHUN_SAMA_DENGAN[engine])
         assert validate_requested_result_shape(sql, PERTANYAAN_BULANAN) is None
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"sqlserver", "clickhouse"}, FASE_KALENDER) for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_filter_tahun_dengan_literal_tanggal_bertipe_diterima(engine):
     awal, akhir = (TANGGAL_LITERAL[engine].format(t) for t in ("2025-01-01", "2026-01-01"))
     with source_scope({"db_engine": engine}):
@@ -215,7 +208,7 @@ def test_pesan_katalog_memakai_nama_fisik_sumber(engine):
     assert ds["kolom_fisik"]["retur"] == retur
 
 
-@pytest.mark.parametrize("engine", [_xfail(e, {"mysql", "clickhouse"}, FASE_BOOLEAN) for e in ENGINE])
+@pytest.mark.parametrize("engine", ENGINE)
 def test_kontradiksi_dataset_dikenali_pada_semua_sumber(engine):
     dialek, _, retur = SUMBER[engine]
     katalog = _katalog(engine)
@@ -242,3 +235,19 @@ def test_rujukan_dataset_di_metadata_diterjemahkan_ke_nama_fisik(engine):
         assert upd.metric_sources["omzet"].source == f"{tabel}.hjakhir"
         assert interpretation_source_error(fisikkan_rujukan_dataset(asli, katalog, _skema_penjualan(engine)),
                                            _skema_penjualan(engine)) is None
+
+
+# --- kontrak bulanan fanout ---------------------------------------------------------------------------------
+
+PERIODE_BULAN = {"postgresql": "DATE_TRUNC('month', p.tanggal)", "mysql": "DATE_FORMAT(p.tanggal, '%Y-%m')",
+                 "sqlserver": "DATETRUNC(month, p.tanggal)", "clickhouse": "toStartOfMonth(p.tanggal)"}
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_kontrak_penjualan_bulanan_menerima_periode_bulan_semua_dialek(engine):
+    from app.services.agen.vanna_agen import validasi_kontrak_sql
+    bulan = PERIODE_BULAN[engine]
+    sql = (f"SELECT {bulan} AS periode_bulan, COUNT(p.nomor) AS unit_terjual, SUM(p.hjakhir) AS total_omzet "
+           f"FROM untt_penjualan p WHERE p.batal = FALSE GROUP BY {bulan}")
+    with source_scope({"db_engine": engine}):
+        assert validasi_kontrak_sql(sql, "sales_monthly") == {"ok": True, "reason": None}
