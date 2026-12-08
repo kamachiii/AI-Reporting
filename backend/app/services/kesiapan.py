@@ -34,6 +34,15 @@ LABEL = {"penjualan_unit": "penjualan unit", "pembelian": "pembelian", "servis":
 # Nama domain di `request_semantics.domain_specs` -> domain kesiapan. `part` (suku cadang) di luar keempatnya.
 _DOMAIN_PERTANYAAN = {"penjualan": "penjualan_unit", "pembelian": "pembelian", "servis": "servis"}
 _POLA_STOK = re.compile(r"\b(?:stok|stock|persediaan|inventori|inventory)\b")
+# Kata yang tidak dikenali `domain_specs` (mis. "unit terjual"). Gerbang hanya menolak bila semua domain
+# pertanyaan Belum, jadi domain yang terlewat membuat pertanyaan campuran ditolak keliru. Ditambahkan di sini,
+# bukan di `request_semantics`, supaya hanya gerbang kesiapan yang berubah. Lebih banyak cocok berarti lebih
+# sedikit penolakan, arah yang aman.
+_POLA_DOMAIN = {
+    "penjualan_unit": re.compile(r"\b(?:penjualan|jual|terjual|dijual|menjual|omzet|omset|sales)\b"),
+    "pembelian": re.compile(r"\b(?:pembelian|beli|dibeli|membeli|pengadaan)\b"),
+    "servis": re.compile(r"\b(?:servis|service|bengkel|mekanik|teknisi|wo|work\s*orders?)\b"),
+}
 
 
 # ---------------------------------------------------------------- murni
@@ -47,7 +56,10 @@ def domain_pertanyaan(request_spec: dict | None, pertanyaan: str) -> list[str]:
     if "part" in domains:
         return []
     hasil = [_DOMAIN_PERTANYAAN[d] for d in domains if d in _DOMAIN_PERTANYAAN]
-    if _POLA_STOK.search(str(pertanyaan or "").lower()):
+    teks = str(pertanyaan or "").lower()
+    if _POLA_STOK.search(teks):
+        # Hanya bila stok disebut: tanpa stok, pola tambahan tidak pernah membuat penolakan baru.
+        hasil += [d for d, pola in _POLA_DOMAIN.items() if pola.search(teks)]
         hasil.append("stok")
     return list(dict.fromkeys(hasil))
 

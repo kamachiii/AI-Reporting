@@ -25,6 +25,33 @@ def test_domain_pertanyaan():
     assert ks.domain_pertanyaan(None, "halo") == []
 
 
+@pytest.mark.parametrize("pertanyaan,domain", [
+    # Uji hidup 8 Des: "unit terjual" tidak dikenali domain_specs, pertanyaan campuran ditolak keliru.
+    ("Berapa stok parts dan jumlah unit terjual tahun 2023?", ["penjualan_unit", "stok"]),
+    ("stok unit dan pembelian unit 2024", ["pembelian", "stok"]),
+    ("stok bahan dan jumlah WO bulan ini", ["servis", "stok"]),
+    ("Berapa stok parts saat ini?", ["stok"]),
+    # Tanpa stok, pola tambahan tidak dipakai: perilaku lama (dari request_spec saja).
+    ("Berapa jumlah unit terjual tahun 2023?", []),
+])
+def test_domain_pertanyaan_campuran_dengan_stok(pertanyaan, domain):
+    assert ks.domain_pertanyaan({"domains": {}}, pertanyaan) == domain
+
+
+def test_pertanyaan_campuran_tidak_ditolak_bila_ada_domain_siap(monkeypatch):
+    async def status(_pool, _sid):
+        return {"penjualan_unit": "siap", "pembelian": "siap", "servis": "siap", "stok": "belum"}
+
+    monkeypatch.setattr(ks, "status_sumber", status)
+    tenant = {"kesiapan_wajib": True, "db_connection_id": 44}
+
+    def tanya(q):
+        return asyncio.run(ks.gerbang_chat(None, tenant, {"domains": {}}, q))
+
+    assert tanya("Berapa stok parts dan jumlah unit terjual tahun 2023?") is None
+    assert "stok" in tanya("Berapa stok parts saat ini?")
+
+
 def test_nilai_domain_siap_sebagian_belum():
     assert ks.nilai_domain([]) == ("belum", ["Belum ada dataset aktif untuk domain ini."])
     assert ks.nilai_domain([_ds(aktif=False)])[0] == "belum"
