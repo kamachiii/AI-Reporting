@@ -51,6 +51,11 @@ def kanonikkan(tree):
                 return _potong(arg, _POTONG[nama])
             if nama in _LITERAL and isinstance(arg, exp.Literal) and arg.is_string:
                 return exp.Cast(this=arg.copy(), to=exp.DataType.build(_LITERAL[nama]))
+        # toDateTime64('2023-01-01 00:00:00', 3): argumen kedua hanya presisi; zona waktu (string) tidak diratakan.
+        if (isinstance(node, exp.Anonymous) and node.name.lower() == 'todatetime64' and len(node.expressions) == 2
+                and isinstance(node.expressions[0], exp.Literal) and node.expressions[0].is_string
+                and isinstance(node.expressions[1], exp.Literal) and not node.expressions[1].is_string):
+            return exp.Cast(this=node.expressions[0].copy(), to=exp.DataType.build(_LITERAL['todatetime64']))
         for cls,unit in ((exp.Year,'YEAR'),(exp.Month,'MONTH'),(exp.Day,'DAY')):
             if isinstance(node,cls):
                 return exp.Extract(this=exp.Var(this=unit),expression=_tanpa_pembungkus(node.this).copy())

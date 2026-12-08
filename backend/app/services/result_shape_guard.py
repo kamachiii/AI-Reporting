@@ -10,7 +10,7 @@ from __future__ import annotations
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect
 from app.services.kamus_nama import kamus_nama
-from app.services.kalender_ast import bentuk_kalender, punya_grain, sama_dengan_tahun
+from app.services.kalender_ast import bentuk_kalender, literal_tanggal, punya_grain, sama_dengan_tahun
 import logging
 import re
 
@@ -1676,8 +1676,10 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
                 key=(left.sql(dialect=current_dialect()).lower(),frozenset(o for _t,_c,o in refs))
                 expected_lower=bounds['start'] if bounds else date(int(year),window[0],1).isoformat() if window else f'{year}-01-01'
                 expected_upper=bounds['end_exclusive'] if bounds else date(int(year)+(window[1]==12),window[1]%12+1,1).isoformat() if window else f'{int(year)+1}-01-01'
-                if op is exp.GTE and right.this==expected_lower:lower.add(key)
-                if op is exp.LT and right.this==expected_upper:upper.add(key)
+                # '2023-01-01 00:00:00' (bentuk ClickHouse/T-SQL) sama dengan batas '2023-01-01'.
+                batas=literal_tanggal(right.this)
+                if op is exp.GTE and batas==expected_lower:lower.add(key)
+                if op is exp.LT and batas==expected_upper:upper.add(key)
                 if isinstance(predicate,exp.EQ) and isinstance(left,exp.Extract) and str(left.this).upper()=='YEAR' and right.this==year:
                     matched_year=True
                     bounded_facts.update(o for _t,_c,o in refs)
@@ -1750,10 +1752,13 @@ def transaction_status_error(sql: str, question: str, schema: dict,
         p=next((p for p in projections if p.alias_or_name.lower()==node.name.lower()),None)
         if p is None and any(p.is_star for p in projections):return ref(source,exp.column(node.name),path|{key})
         return ref(source,p,path|{key}) if p is not None else set()
+    # Flag 0/1 (MySQL tinyint(1), ClickHouse Bool/UInt8) setara FALSE/TRUE; nilai angka lain bukan flag.
     def false_value(node):
-        return isinstance(node,exp.Boolean) and node.this is False
+        return (isinstance(node,exp.Boolean) and node.this is False) or (
+            isinstance(node,exp.Literal) and not node.is_string and node.this=='0')
     def true_value(node):
-        return isinstance(node,exp.Boolean) and node.this is True
+        return (isinstance(node,exp.Boolean) and node.this is True) or (
+            isinstance(node,exp.Literal) and not node.is_string and node.this=='1')
     def exclusions(scope,node):
         if node is None:return set()
         if isinstance(node,(exp.Where,exp.Paren)):return exclusions(scope,node.this)

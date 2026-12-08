@@ -65,6 +65,19 @@ def test_transaksi_valid_wajib_mengecualikan_semua_flag(engine):
 
 
 @pytest.mark.parametrize("engine", ENGINE)
+@pytest.mark.parametrize("flag,lolos", [
+    ("= 0", True), ("<> 1", True), ("= 1", False), ("= 2", False), ("= '0'", False),
+])
+def test_flag_angka_0_1_setara_boolean(engine, flag, lolos):
+    """Eval LCL_CH_02: ClickHouse/MySQL lazim menulis flag sebagai 0/1; batal = 0 sama dengan batal = FALSE."""
+    _, tabel, retur = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        sql = f"SELECT COUNT(nomor) FROM {tabel} WHERE {RENTANG_2025} AND batal {flag} AND {retur} {flag}"
+        hasil = transaction_status_error(sql, "Berapa jumlah penjualan tahun 2025?", _skema_penjualan(engine))
+    assert (hasil is None) is lolos, hasil
+
+
+@pytest.mark.parametrize("engine", ENGINE)
 def test_pesan_transaksi_valid_memakai_nama_fisik_sumber(engine):
     _, tabel, retur = SUMBER[engine]
     with source_scope({"db_engine": engine}):

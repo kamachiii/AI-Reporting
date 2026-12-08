@@ -3,8 +3,9 @@ import pytest
 
 from app.services.database_source import source_scope
 from app.services.kalender_ast import (
-    batas_tanggal, bentuk_kalender, bentuk_kalender_kolom, grain_ekspresi, sama_dengan_tahun,
+    batas_tanggal, bentuk_kalender, bentuk_kalender_kolom, grain_ekspresi, literal_tanggal, sama_dengan_tahun,
 )
+from app.services.result_shape_guard import purchase_semantics_error
 from app.services.sql_analysis import parse_analysis
 
 pytestmark = pytest.mark.contract
@@ -73,3 +74,39 @@ def test_filter_tahun_lain_tidak_dikenali(teks):
 ])
 def test_batas_tanggal(engine, teks, harapan):
     assert batas_tanggal(_where(engine, teks)) == harapan
+
+
+@pytest.mark.parametrize("teks,harapan", [
+    ("2023-01-01", "2023-01-01"), ("2023-01-01 00:00:00", "2023-01-01"), ("2023-01-01T00:00:00", "2023-01-01"),
+    ("2023-01-01 00:00:00.000", "2023-01-01"), (" 2023-01-01 ", "2023-01-01"),
+    ("2023-01-01 12:00:00", None), ("2023-01-01 00:00:01", None), ("2023", None), ("", None), (None, None),
+])
+def test_literal_tanggal_hanya_menerima_tengah_malam(teks, harapan):
+    assert literal_tanggal(teks) == harapan
+
+
+@pytest.mark.parametrize("engine", ["postgresql", "mysql", "sqlserver", "clickhouse"])
+@pytest.mark.parametrize("bawah,atas,lolos", [
+    ("2023-01-01", "2024-01-01", True),
+    ("2023-01-01 00:00:00", "2024-01-01 00:00:00", True),
+    ("2023-01-01 06:00:00", "2024-01-01 00:00:00", False),
+    ("2023-02-01 00:00:00", "2024-01-01 00:00:00", False),
+])
+def test_periode_pembelian_menerima_batas_tengah_malam(engine, bawah, atas, lolos):
+    """Audit LCL_CH_02: model ClickHouse menulis batas '2023-01-01 00:00:00'; itu sama dengan tanggal 2023-01-01."""
+    sql = ("SELECT EXTRACT(YEAR FROM tglinvoice) AS tahun, COUNT(*) AS jumlah FROM untt_pembelian "
+           f"WHERE tglinvoice >= '{bawah}' AND tglinvoice < '{atas}' AND batal = false AND retur = false "
+           "GROUP BY 1")
+    with source_scope({"db_engine": engine}):
+        hasil = purchase_semantics_error(sql, "Pembelian tahun 2023")
+    assert (hasil is None) is lolos, hasil
+
+
+def test_todatetime64_literal_dengan_presisi_menjadi_cast():
+    """Eval LCL_CH_02: toDateTime64('2023-01-01 00:00:00', 3) adalah batas literal, bukan ekspresi asing."""
+    with source_scope({"db_engine": "clickhouse"}):
+        sql = ("SELECT COUNT(nomor) AS n FROM UntT_Pembelian WHERE tglinvoice >= toDateTime64('2023-01-01 00:00:00', 3) "
+               "AND tglinvoice < toDateTime64('2024-01-01 00:00:00', 3) AND batal = false AND Retur = false")
+        assert purchase_semantics_error(sql, "Berapa jumlah transaksi pembelian unit tahun 2023?") is None
+        pohon = parse_analysis("SELECT 1 FROM t WHERE d >= toDateTime64('2023-01-01 00:00:00', 3, 'Asia/Jakarta')")
+        assert "toDateTime64" in pohon.sql("clickhouse")  # argumen zona waktu tidak diratakan

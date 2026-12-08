@@ -7,9 +7,22 @@ dikanonikkan (`sql_analysis.kanonikkan`), jadi vonisnya sama di semua dialek.
 """
 from __future__ import annotations
 
+import re
+
 from sqlglot import exp
 
 from app.services.sql_analysis import kanonikkan
+
+_TANGGAL_LITERAL = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T]00:00:00(?:\.0+)?)?")
+
+
+def literal_tanggal(teks) -> str | None:
+    """'YYYY-MM-DD' atau tengah malamnya ('YYYY-MM-DD 00:00:00', ClickHouse/T-SQL) -> 'YYYY-MM-DD'.
+
+    Jam selain tengah malam bukan batas hari penuh, jadi dikembalikan None.
+    """
+    m = _TANGGAL_LITERAL.fullmatch(str(teks or "").strip())
+    return m.group(1) if m else None
 
 _SINONIM_UNIT = {
     "years": "year", "yy": "year", "yyyy": "year", "y": "year",
