@@ -4,6 +4,9 @@ Menjalankan jalur chat sungguhan (tenant, KB, skema, katalog, tool) lalu merekam
 pertama dan berhenti. Laporan: ukuran prompt sistem per bagian, definisi tool, dan pesan. Token ditaksir
 dari jumlah karakter (/4); cukup untuk membandingkan sebelum/sesudah, bukan tagihan persis.
 
+Semua tulisan ke core DB (audit, percakapan, pesan, insiden) terjadi dalam satu transaksi yang dibatalkan di
+akhir, jadi pengukuran tidak muncul sebagai kegagalan di dashboard atau riwayat chat akun uji.
+
 Contoh:
     .venv/Scripts/python.exe scripts/ukur_prompt.py --cabang TST_01 --akun tester01 \
         --tanya "Berapa total nilai faktur servis tahun 2025?" --simpan prompt.json
@@ -22,6 +25,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 class _Terekam(Exception):
     """Menghentikan permintaan setelah payload pertama direkam."""
+
+
+class _PoolTransaksi:
+    """Core pool di atas satu koneksi bertransaksi; pemanggilan diurutkan karena satu koneksi tidak paralel."""
+
+    def __init__(self, conn):
+        self._conn, self._kunci = conn, asyncio.Lock()
+
+    def __getattr__(self, nama):
+        asli = getattr(self._conn, nama)
+        if nama not in {"fetch", "fetchrow", "fetchval", "execute", "executemany"}:
+            return asli
+
+        async def berurut(*args, **kwargs):
+            async with self._kunci:
+                return await asli(*args, **kwargs)
+        return berurut
+
+    def acquire(self):
+        pool = self
+
+        class _Pinjam:
+            async def __aenter__(self):
+                return pool
+
+            async def __aexit__(self, *_):
+                return False
+        return _Pinjam()
+
+    async def release(self, _conn):
+        return None
 
 
 def _token(teks: str) -> int:
@@ -55,17 +89,23 @@ async def jalankan(cabang: str, akun: str, tanya: str, simpan: str | None, katal
         raise _Terekam()
 
     vanna_agen.panggil_llm_vanna_async_transport = transport_rekam
-    pool = await get_core_pool()
-    user_id = await pool.fetchval("SELECT id FROM users WHERE username = $1", akun)
+    inti = await get_core_pool()
+    user_id = await inti.fetchval("SELECT id FROM users WHERE username = $1", akun)
     if user_id is None:
         print(f"akun '{akun}' tidak ditemukan")
         return 1
-    tester = await ambil_pengguna_eval(pool, user_id, cabang)
-    try:
-        await jalankan_mode_vanna(pool, get_tenant_pool_manager(), {**tester, "_use_vanna_sdk": True},
-                                  tanya, cabang)
-    except Exception:  # permintaan memang dihentikan setelah payload terekam
-        pass
+    async with inti.acquire() as conn:
+        transaksi = conn.transaction()
+        await transaksi.start()
+        try:
+            pool = _PoolTransaksi(conn)
+            tester = await ambil_pengguna_eval(pool, user_id, cabang)
+            await jalankan_mode_vanna(pool, get_tenant_pool_manager(), {**tester, "_use_vanna_sdk": True},
+                                      tanya, cabang)
+        except Exception:  # permintaan memang dihentikan setelah payload terekam
+            pass
+        finally:
+            await transaksi.rollback()
     if not rekaman:
         print("payload tidak terekam (permintaan gagal sebelum memanggil model)")
         return 1

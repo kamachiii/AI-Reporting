@@ -151,7 +151,7 @@ def test_jawab_belum_siap_menyimpan_dan_mengaudit(monkeypatch):
     r = asyncio.run(ks.jawab_belum_siap(None, {"user_id": 1}, "B1", None, "jumlah WO", "Data servis belum.", 0.0))
     assert (r["ringkasan"], r["conversation_id"], r["query_id"], r["result_quality"]) == (
         "Data servis belum.", 77, 9, "domain_belum_siap")
-    assert tercatat == [(77, "user"), ("audit", "kesiapan_domain", "error"), (77, "assistant")]
+    assert tercatat == [(77, "user"), ("audit", "kesiapan_domain", "rejected"), (77, "assistant")]
 
 
 class _PoolKesiapan:

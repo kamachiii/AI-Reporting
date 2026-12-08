@@ -282,10 +282,11 @@ async def jawab_belum_siap(core_pool, user: dict, branch_code: str, conversation
                                                  conversation_id=conversation_id)
     response["conversation_id"] = conv_id
     await simpan_pesan(core_pool, conv_id, "user", pertanyaan)
+    # "rejected", bukan "error": penolakan yang disengaja tidak dihitung sebagai kegagalan dan tidak membuka insiden.
     audit_id = await tulis_audit(
         core_pool, user_id=user["user_id"], branch_code=branch_code, prompt_text=pertanyaan,
         ai_json_filter={"category": "data_query", "mode": "kesiapan_domain", "result_quality": "domain_belum_siap"},
-        generated_sql=None, execution_time_ms=durasi, status="error", error_message=pesan, atomic_id=True)
+        generated_sql=None, execution_time_ms=durasi, status="rejected", error_message=pesan, atomic_id=True)
     if audit_id:
         response["query_id"] = audit_id
     await simpan_pesan(core_pool, conv_id, "assistant", json.dumps(response, ensure_ascii=False, default=str))
