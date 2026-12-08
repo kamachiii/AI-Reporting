@@ -6,15 +6,17 @@ from __future__ import annotations
 import logging
 import re
 
+from app.services.galat_domain import Bentrok, PermintaanDitolak, TidakDitemukan
+
 logger = logging.getLogger(__name__)
 
-class KategoriTidakValid(ValueError):
+class KategoriTidakValid(PermintaanDitolak, ValueError):
     """Input kategori/pemetaan tidak valid (400)."""
 
-class KategoriTidakAda(Exception):
-    """Kategori/objek/role yang dituju tidak ditemukan (404/409)."""
+class KategoriTidakAda(TidakDitemukan):
+    """Kategori/objek/role yang dituju tidak ditemukan (404)."""
 
-class KategoriBentrok(Exception):
+class KategoriBentrok(Bentrok):
     """Operasi tidak boleh dilakukan karena masih dipakai (409)."""
 
 _KODE_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]{0,118}$")

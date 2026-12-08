@@ -22,6 +22,7 @@ import sqlglot
 from sqlglot import exp
 
 from app.services.dialek import dari_sqlglot
+from app.services.galat_domain import PermintaanDitolak
 
 POLA_KODE = re.compile(r"^[a-z][a-z0-9_]{1,59}$")
 SATUAN = ("rupiah", "unit", "dokumen", "persen", "hari", "lainnya")
@@ -44,7 +45,7 @@ _SIMPUL_BOLEH = (
 ) + _AGREGAT + _FUNGSI_SKALAR
 
 
-class DefinisiTidakValid(ValueError):
+class DefinisiTidakValid(PermintaanDitolak, ValueError):
     """Definisi katalog ditolak; pesannya aman ditampilkan ke admin sistem."""
 
 

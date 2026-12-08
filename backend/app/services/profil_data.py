@@ -29,6 +29,7 @@ from typing import Any, Awaitable, Callable
 
 from sqlglot import exp
 
+from app.services.galat_domain import Bentrok
 from app.services.kamus_nama import kamus_nama
 
 logger = logging.getLogger(__name__)
@@ -44,8 +45,8 @@ _TANGGAL_TIDAK_UTAMA = ("update", "create", "input", "edit", "modif", "entry", "
 _TANGGAL_UTAMA = ("tanggal", "tgl", "date")
 
 
-class ProfilTidakTersedia(Exception):
-    """Sumber atau snapshot skema tidak tersedia untuk diprofil."""
+class ProfilTidakTersedia(Bentrok):
+    """Sumber atau snapshot skema tidak tersedia untuk diprofil (409)."""
 
 
 def tipe_dasar(tipe: Any) -> str:

@@ -6,10 +6,11 @@ Definisi divalidasi terhadap katalog skema sumber; SQL hasilnya tetap lewat veri
 import logging
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
+from app.core.galat_http import ke_http
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
 from app.services import kesiapan
@@ -24,14 +25,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/katalog", tags=["Admin - Katalog Data"])
 
 _GALAT = (svc.KatalogTidakAda, svc.KatalogBentrok, DefinisiTidakValid)
-
-
-def _http(e: Exception) -> HTTPException:
-    if isinstance(e, svc.KatalogTidakAda):
-        return HTTPException(status_code=404, detail=str(e))
-    if isinstance(e, svc.KatalogBentrok):
-        return HTTPException(status_code=409, detail=str(e))
-    return HTTPException(status_code=400, detail=str(e))
 
 
 # Satu helper audit admin untuk semua router (review 2.5).
@@ -130,7 +123,7 @@ async def periksa_dataset(db_connection_id: int, payload: DatasetBuat,
     try:
         return await svc.periksa_dataset(pool, db_connection_id, _dump_dataset(payload))
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/dataset", status_code=201)
@@ -142,7 +135,7 @@ async def buat_dataset(db_connection_id: int, payload: DatasetBuat,
                                        user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-dataset-create", payload.kode, "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-dataset-create", f"{hasil['kode']} v{hasil['versi']}")
     return hasil
 
@@ -153,7 +146,7 @@ async def detail_dataset(dataset_id: int, user=Depends(require_platform_admin)):
     try:
         return await svc.detail_dataset(pool, dataset_id)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.put("/dataset/{dataset_id}")
@@ -167,7 +160,7 @@ async def ubah_dataset(dataset_id: int, payload: DatasetUbah,
         hasil = await svc.ubah_dataset(pool, dataset_id, data, user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-dataset-update", str(dataset_id), "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-dataset-update",
                  f"{hasil['kode']} v{hasil['versi']} metrik_kembali_draf={hasil['metrik_kembali_draf']}")
     return hasil
@@ -180,7 +173,7 @@ async def hapus_dataset(dataset_id: int, user=Depends(require_platform_admin)):
         await svc.hapus_dataset(pool, dataset_id)
     except _GALAT as e:
         await _audit(pool, user, "katalog-dataset-delete", str(dataset_id), "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-dataset-delete", str(dataset_id))
     return {"deleted": dataset_id}
 
@@ -195,7 +188,7 @@ async def buat_metrik(dataset_id: int, payload: MetrikBuat,
         hasil = await svc.buat_metrik(pool, dataset_id, payload.model_dump(), user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-metrik-create", payload.kode, "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-metrik-create", f"{hasil['kode']} v{hasil['versi']}")
     return hasil
 
@@ -206,7 +199,7 @@ async def detail_metrik(metrik_id: int, user=Depends(require_platform_admin)):
     try:
         return await svc.detail_metrik(pool, metrik_id)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.put("/metrik/{metrik_id}")
@@ -217,7 +210,7 @@ async def ubah_metrik(metrik_id: int, payload: MetrikUbah,
         hasil = await svc.ubah_metrik(pool, metrik_id, payload.model_dump(), user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-metrik-update", str(metrik_id), "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-metrik-update",
                  f"{hasil['kode']} v{hasil['versi']} kembali_draf={hasil['kembali_draf']}")
     return hasil
@@ -230,7 +223,7 @@ async def sahkan_metrik(metrik_id: int, user=Depends(require_platform_admin)):
         hasil = await svc.sahkan_metrik(pool, metrik_id, user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-metrik-sahkan", str(metrik_id), "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-metrik-sahkan", f"{hasil['kode']} v{hasil['versi']}")
     return hasil
 
@@ -241,7 +234,7 @@ async def cabut_pengesahan(metrik_id: int, user=Depends(require_platform_admin))
     try:
         hasil = await svc.cabut_pengesahan(pool, metrik_id, user.get("user_id"))
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-metrik-cabut", f"{hasil['kode']} v{hasil['versi']}")
     return hasil
 
@@ -252,7 +245,7 @@ async def hapus_metrik(metrik_id: int, user=Depends(require_platform_admin)):
     try:
         await svc.hapus_metrik(pool, metrik_id)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-metrik-delete", str(metrik_id))
     return {"deleted": metrik_id}
 
@@ -274,7 +267,7 @@ async def objek_tabel(db_connection_id: int, nama: str = Query(..., min_length=1
     try:
         return await svc.objek_tabel(pool, db_connection_id, nama)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.get("/sumber/{db_connection_id}/deskripsi")
@@ -294,7 +287,7 @@ async def simpan_deskripsi(db_connection_id: int, payload: DeskripsiSimpan,
                                            payload.deskripsi, user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "katalog-deskripsi-simpan", target, "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-deskripsi-simpan", target)
     return hasil
 
@@ -332,7 +325,7 @@ async def salin_katalog(db_connection_id: int, payload: SalinKatalog,
     except _GALAT as e:
         if payload.terapkan:
             await _audit(pool, user, "katalog-salin", target, "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     if payload.terapkan:
         r = hasil["ringkasan"]
         await _audit(pool, user, "katalog-salin", f"{target} disalin={r['siap']} dilewati={r['sudah_ada']}")
@@ -345,12 +338,6 @@ class ProfilJalankan(BaseModel):
     tabel: list[str] = Field(min_length=1, max_length=profil_data.MAKS_TABEL_PER_PANGGILAN)
 
 
-def _http_profil(e: Exception) -> HTTPException:
-    if isinstance(e, profil_data.ProfilTidakTersedia):
-        return HTTPException(status_code=409, detail=str(e))
-    return HTTPException(status_code=400, detail=str(e))
-
-
 @router.get("/sumber/{db_connection_id}/profil/kandidat")
 async def kandidat_profil(db_connection_id: int, user=Depends(require_platform_admin)):
     """Tabel ber-kolom tanggal dan nominal/flag dari snapshot skema; tidak menyentuh database tenant."""
@@ -358,7 +345,7 @@ async def kandidat_profil(db_connection_id: int, user=Depends(require_platform_a
     try:
         return {"items": await profil_data.kandidat_sumber(pool, db_connection_id)}
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
-        raise _http_profil(e)
+        raise ke_http(e)
 
 
 @router.get("/sumber/{db_connection_id}/profil")
@@ -369,7 +356,7 @@ async def daftar_profil(db_connection_id: int, tabel: str | None = Query(default
     try:
         return {"items": await profil_data.daftar_profil(pool, db_connection_id, tabel)}
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
-        raise _http_profil(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/profil")
@@ -382,7 +369,7 @@ async def jalankan_profil(db_connection_id: int, payload: ProfilJalankan,
         hasil = await profil_data.jalankan_profil(pool, db_connection_id, payload.tabel, user.get("user_id"))
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
         await _audit(pool, user, "katalog-profil", target, "error", str(e))
-        raise _http_profil(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-profil", target)
     return hasil
 
@@ -409,7 +396,7 @@ async def usulan_definisi(db_connection_id: int, user=Depends(require_platform_a
     try:
         return {"items": await usulan.usulan_sumber(pool, db_connection_id)}
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
-        raise _http_profil(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/usulan/dampak")
@@ -419,15 +406,10 @@ async def dampak_usulan(db_connection_id: int, payload: PilihanUsulan, user=Depe
     try:
         return await usulan.dampak_sumber(pool, db_connection_id, payload.model_dump())
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
-        raise _http_profil(e)
+        raise ke_http(e)
 
 
 # ---------------------------------------------------------------- konfirmasi dan uji silang (Fase 2.3)
-
-def _http_definisi(e: Exception) -> HTTPException:
-    """Galat katalog lebih dulu (404/409/400), lalu galat profil/usulan."""
-    return _http(e) if isinstance(e, _GALAT) else _http_profil(e)
-
 
 _GALAT_DEFINISI = _GALAT + (profil_data.ProfilTidakTersedia, ValueError)
 
@@ -457,7 +439,7 @@ async def konfirmasi_usulan(db_connection_id: int, payload: KonfirmasiUsulan,
         hasil = await usulan.konfirmasi_usulan(pool, db_connection_id, payload.model_dump(), user.get("user_id"))
     except _GALAT_DEFINISI as e:
         await _audit(pool, user, "katalog-usulan-konfirmasi", target, "error", str(e))
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-usulan-konfirmasi", f"{target} dataset={hasil['kode']}")
     return hasil
 
@@ -468,7 +450,7 @@ async def daftar_uji_silang(dataset_id: int, user=Depends(require_platform_admin
     try:
         return await uji_silang.daftar(pool, dataset_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
 
 
 @router.post("/dataset/{dataset_id}/uji-silang")
@@ -480,7 +462,7 @@ async def simpan_uji_silang(dataset_id: int, payload: UjiSilangSimpan, user=Depe
         hasil = await uji_silang.simpan(pool, dataset_id, payload.model_dump(), user.get("user_id"))
     except _GALAT_DEFINISI as e:
         await _audit(pool, user, "katalog-uji-silang", target, "error", str(e))
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-uji-silang", target)
     return hasil
 
@@ -491,7 +473,7 @@ async def hapus_uji_silang(dataset_id: int, tahun: int, user=Depends(require_pla
     try:
         await uji_silang.hapus(pool, dataset_id, tahun)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-uji-silang-hapus", f"dataset={dataset_id} tahun={tahun}")
     return {"ok": True}
 
@@ -520,7 +502,7 @@ async def daftar_relasi(db_connection_id: int, user=Depends(require_platform_adm
     try:
         return await relasi.daftar(pool, db_connection_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
 
 
 @router.get("/sumber/{db_connection_id}/relasi/usulan")
@@ -530,7 +512,7 @@ async def usulan_relasi(db_connection_id: int, user=Depends(require_platform_adm
     try:
         return await relasi.usulan_sumber(pool, db_connection_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/relasi/bukti")
@@ -540,7 +522,7 @@ async def bukti_relasi(db_connection_id: int, payload: RelasiPilihan, user=Depen
     try:
         return await relasi.bukti(pool, db_connection_id, payload.model_dump())
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/relasi", status_code=201)
@@ -551,7 +533,7 @@ async def simpan_relasi(db_connection_id: int, payload: RelasiPilihan, user=Depe
         hasil = await relasi.simpan(pool, db_connection_id, payload.model_dump(), user.get("user_id"))
     except _GALAT_DEFINISI as e:
         await _audit(pool, user, "katalog-relasi", target, "error", str(e))
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-relasi", f"{target} relasi={hasil['id']}")
     return hasil
 
@@ -564,7 +546,7 @@ async def status_relasi(relasi_id: int, payload: RelasiStatus, user=Depends(requ
         hasil = await relasi.ubah_status(pool, relasi_id, payload.status, user.get("user_id"))
     except _GALAT_DEFINISI as e:
         await _audit(pool, user, "katalog-relasi-status", target, "error", str(e))
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-relasi-status", target)
     return hasil
 
@@ -575,7 +557,7 @@ async def hapus_relasi(relasi_id: int, user=Depends(require_platform_admin)):
     try:
         await relasi.hapus(pool, relasi_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-relasi-hapus", f"relasi={relasi_id}")
     return {"deleted": relasi_id}
 
@@ -594,7 +576,7 @@ async def kesiapan_sumber(db_connection_id: int, user=Depends(require_platform_a
     try:
         return await kesiapan.ringkasan_sumber(pool, db_connection_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
 
 
 @router.put("/sumber/{db_connection_id}/kesiapan/wajib")
@@ -606,7 +588,7 @@ async def kesiapan_wajib(db_connection_id: int, payload: KesiapanWajib, user=Dep
         await kesiapan.ubah_wajib(pool, db_connection_id, payload.branch_code, payload.aktif)
     except _GALAT_DEFINISI as e:
         await _audit(pool, user, "katalog-kesiapan-wajib", target, "error", str(e))
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-kesiapan-wajib", target)
     return {"branch_code": payload.branch_code, "kesiapan_wajib": payload.aktif}
 
@@ -618,6 +600,6 @@ async def terima_sidik_tipe(dataset_id: int, user=Depends(require_platform_admin
     try:
         hasil = await kesiapan.terima_tipe(pool, dataset_id)
     except _GALAT_DEFINISI as e:
-        raise _http_definisi(e)
+        raise ke_http(e)
     await _audit(pool, user, "katalog-terima-tipe", f"dataset={dataset_id}")
     return hasil

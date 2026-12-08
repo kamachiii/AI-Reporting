@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
+from app.core.galat_http import ke_http
 from app.core.security import require_platform_admin
 from app.services import kategori_akses as svc
 from app.services.admin_audit import catat_admin
@@ -19,14 +20,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/kategori", tags=["Admin - Kategori Akses"])
 
 _GALAT = (svc.KategoriBentrok, svc.KategoriTidakAda, svc.KategoriTidakValid)
-
-
-def _http(e: Exception) -> HTTPException:
-    if isinstance(e, svc.KategoriBentrok):
-        return HTTPException(status_code=409, detail=str(e))
-    if isinstance(e, svc.KategoriTidakAda):
-        return HTTPException(status_code=404, detail=str(e))
-    return HTTPException(status_code=400, detail=str(e))
 
 
 # Satu helper audit admin untuk semua router (review 2.5).
@@ -99,7 +92,7 @@ async def buat_kategori(payload: KategoriBuat,
             user_id=user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "kategori-create", payload.nama, "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-create", hasil["kode"])
     return hasil
 
@@ -117,7 +110,7 @@ async def ubah_kategori(kategori_id: int, payload: KategoriUbah,
     except _GALAT as e:
         await _audit(pool, user, "kategori-update", str(kategori_id),
                      "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-update", hasil.get("kode", str(kategori_id)))
     return hasil
 
@@ -130,7 +123,7 @@ async def hapus_kategori(kategori_id: int, user=Depends(require_platform_admin))
     except _GALAT as e:
         await _audit(pool, user, "kategori-delete", str(kategori_id),
                      "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-delete", str(kategori_id))
     return {"deleted": kategori_id}
 
@@ -168,7 +161,7 @@ async def katalog_objek(db_connection_id: int, cari: str | None = None,
             pool, db_connection_id=db_connection_id, cari=cari,
             hanya_belum=hanya_belum, tipe=tipe, limit=limit, offset=offset)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.get("/sumber/{db_connection_id}/objek")
@@ -197,7 +190,7 @@ async def cari_objek(db_connection_id: int, cari: str | None = None,
             kategori_id=kategori_id, kategori_ids=ids,
             tipe=tipe, limit=limit, offset=offset)
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
 
 
 @router.post("/sumber/{db_connection_id}/pemetaan")
@@ -214,7 +207,7 @@ async def petakan_objek(db_connection_id: int, payload: PemetaanBulk,
         await _audit(pool, user, "kategori-peta-objek",
                      f"sumber={db_connection_id} n={len(payload.objek)}",
                      "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-peta-objek",
                  f"sumber={db_connection_id} kategori={payload.kategori_id} "
                  f"n={len(payload.objek)}")
@@ -230,7 +223,7 @@ async def lepas_pemetaan(db_connection_id: int, payload: PemetaanHapus,
             pool, db_connection_id=db_connection_id,
             objek_list=[o.model_dump() for o in payload.objek])
     except _GALAT as e:
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-lepas-objek",
                  f"sumber={db_connection_id} n={len(payload.objek)} dilepas={total}")
     return {"diminta": len(payload.objek), "dilepas": total}
@@ -267,7 +260,7 @@ async def ubah_mode(db_connection_id: int, payload: ModeSumber,
     except _GALAT as e:
         await _audit(pool, user, "kategori-mode-sumber",
                      f"sumber={db_connection_id}->{payload.mode}", "error", str(e))
-        raise _http(e)
+        raise ke_http(e)
     await _audit(pool, user, "kategori-mode-sumber",
                  f"sumber={db_connection_id}->{payload.mode}")
     return hasil

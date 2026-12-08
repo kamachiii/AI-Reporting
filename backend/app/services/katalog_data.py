@@ -12,15 +12,16 @@ from __future__ import annotations
 import json
 
 from app.services import katalog_definisi as kd
+from app.services.galat_domain import Bentrok, TidakDitemukan
 from app.services.database_source import ENGINES
 from app.services.kategori_pohon import katalog_tabel_sumber
 
 
-class KatalogTidakAda(LookupError):
+class KatalogTidakAda(TidakDitemukan, LookupError):
     pass
 
 
-class KatalogBentrok(ValueError):
+class KatalogBentrok(Bentrok, ValueError):
     pass
 
 
