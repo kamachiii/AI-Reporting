@@ -594,4 +594,10 @@ export const api = {
   getUjiSilang: async (datasetId, signal) => (await apiClient.get(`/admin/katalog/dataset/${datasetId}/uji-silang`, { signal })).data,
   simpanUjiSilang: async (datasetId, payload) => (await apiClient.post(`/admin/katalog/dataset/${datasetId}/uji-silang`, payload)).data,
   hapusUjiSilang: async (datasetId, tahun) => (await apiClient.delete(`/admin/katalog/dataset/${datasetId}/uji-silang/${tahun}`)).data,
+  getRelasiDataset: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/relasi`, { signal })).data,
+  getUsulanRelasi: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/relasi/usulan`, { signal })).data,
+  buktiRelasi: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/relasi/bukti`, payload)).data,
+  simpanRelasi: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/relasi`, payload)).data,
+  ubahStatusRelasi: async (id, status) => (await apiClient.post(`/admin/katalog/relasi/${id}/status`, { status })).data,
+  hapusRelasi: async (id) => (await apiClient.delete(`/admin/katalog/relasi/${id}`)).data,
 };

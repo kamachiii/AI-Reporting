@@ -60,6 +60,8 @@ GET /admin/katalog/metrik/{metrik_id}
 PUT /admin/katalog/metrik/{metrik_id}
 POST /admin/katalog/metrik/{metrik_id}/cabut
 POST /admin/katalog/metrik/{metrik_id}/sahkan
+DELETE /admin/katalog/relasi/{relasi_id}
+POST /admin/katalog/relasi/{relasi_id}/status
 GET /admin/katalog/sumber/{db_connection_id}/dataset
 POST /admin/katalog/sumber/{db_connection_id}/dataset
 POST /admin/katalog/sumber/{db_connection_id}/dataset/periksa
@@ -69,6 +71,10 @@ PUT /admin/katalog/sumber/{db_connection_id}/deskripsi
 GET /admin/katalog/sumber/{db_connection_id}/profil
 POST /admin/katalog/sumber/{db_connection_id}/profil
 GET /admin/katalog/sumber/{db_connection_id}/profil/kandidat
+GET /admin/katalog/sumber/{db_connection_id}/relasi
+POST /admin/katalog/sumber/{db_connection_id}/relasi
+POST /admin/katalog/sumber/{db_connection_id}/relasi/bukti
+GET /admin/katalog/sumber/{db_connection_id}/relasi/usulan
 POST /admin/katalog/sumber/{db_connection_id}/salin
 GET /admin/katalog/sumber/{db_connection_id}/tabel
 GET /admin/katalog/sumber/{db_connection_id}/usulan

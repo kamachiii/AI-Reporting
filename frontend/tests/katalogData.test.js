@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   formDariDataset, formDariMetrik, formDatasetKosong, formMetrikKosong, nilaiDariTeks,
   namaButirSalin, payloadDataset, payloadMetrik, pesanGalatApi, ringkasSalin, teksDariNilai,
-  angkaDariTeks, barisDampak, payloadPilihan, payloadUjiSilang, pilihanDariUsulan,
+  angkaDariTeks, barisDampak, payloadPilihan, payloadUjiSilang, pilihanDariUsulan, ringkasBukti, teksPasangan,
 } from '../src/utils/katalogData.js';
 
 test('nilai filter: angka, boolean, dan teks berkutip tetap teks', () => {
@@ -147,4 +147,16 @@ test('payload uji silang: wajib sumber dan salah satu angka', () => {
   assert.deepEqual(payload, { tahun: 2023, jumlah_pembanding: 2695, nominal_pembanding: 141858487432,
     sumber_pembanding: 'Laporan DMS', penjelasan: null });
   assert.deepEqual(payloadUjiSilang({ tahun: '2023', jumlah: '2,5', sumber: 'x' }).galat, ['Jumlah harus bilangan bulat.']);
+});
+
+test('ringkasan bukti relasi: tidak layak, cakupan rendah, dan layak', () => {
+  assert.equal(ringkasBukti(null), null);
+  assert.deepEqual(ringkasBukti({ kardinalitas: null, alasan: 'Kunci tujuan tidak unik' }),
+    { layak: false, nada: 'error', pesan: 'Kunci tujuan tidak unik' });
+  const rendah = ringkasBukti({ kardinalitas: 'n:1', persen_cocok: 21.75 });
+  assert.equal(rendah.layak, true);
+  assert.equal(rendah.nada, 'warning');
+  assert.match(rendah.pesan, /21.75%/);
+  assert.equal(ringkasBukti({ kardinalitas: '1:1', persen_cocok: 100 }).nada, 'success');
+  assert.equal(teksPasangan([{ asal: 'kode_cabang', tujuan: 'kode' }, { asal: 'a', tujuan: 'b' }]), 'kode_cabang = kode, a = b');
 });

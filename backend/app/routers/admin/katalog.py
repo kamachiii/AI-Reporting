@@ -13,6 +13,7 @@ from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
 from app.services import profil_data
+from app.services import relasi_dataset as relasi
 from app.services import uji_silang
 from app.services import usulan_definisi as usulan
 from app.services.katalog_definisi import DefinisiTidakValid
@@ -489,3 +490,87 @@ async def hapus_uji_silang(dataset_id: int, tahun: int, user=Depends(require_pla
         raise _http_definisi(e)
     await _audit(pool, user, "katalog-uji-silang-hapus", f"dataset={dataset_id} tahun={tahun}")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- relasi antar dataset (Fase 2.4)
+
+class PasanganKolom(BaseModel):
+    asal: str = Field(min_length=1, max_length=200)
+    tujuan: str = Field(min_length=1, max_length=200)
+
+
+class RelasiPilihan(BaseModel):
+    dataset_asal_id: int
+    dataset_tujuan_id: int
+    pasangan_kolom: list[PasanganKolom] = Field(min_length=1, max_length=relasi.MAKS_PASANGAN)
+    sumber_usulan: Literal["foreign_key", "profil", "manual"] = "manual"
+
+
+class RelasiStatus(BaseModel):
+    status: Literal["usulan", "disahkan", "ditolak"]
+
+
+@router.get("/sumber/{db_connection_id}/relasi")
+async def daftar_relasi(db_connection_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        return await relasi.daftar(pool, db_connection_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+
+
+@router.get("/sumber/{db_connection_id}/relasi/usulan")
+async def usulan_relasi(db_connection_id: int, user=Depends(require_platform_admin)):
+    """Usulan relasi dari foreign key dan nama kolom kunci; tidak menyentuh database tenant."""
+    pool = await get_core_pool()
+    try:
+        return await relasi.usulan_sumber(pool, db_connection_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+
+
+@router.post("/sumber/{db_connection_id}/relasi/bukti")
+async def bukti_relasi(db_connection_id: int, payload: RelasiPilihan, user=Depends(require_platform_admin)):
+    """Hitung keunikan kunci tujuan dan baris asal yang cocok (baca-saja, lewat verifier)."""
+    pool = await get_core_pool()
+    try:
+        return await relasi.bukti(pool, db_connection_id, payload.model_dump())
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+
+
+@router.post("/sumber/{db_connection_id}/relasi", status_code=201)
+async def simpan_relasi(db_connection_id: int, payload: RelasiPilihan, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    target = f"sumber={db_connection_id} asal={payload.dataset_asal_id} tujuan={payload.dataset_tujuan_id}"
+    try:
+        hasil = await relasi.simpan(pool, db_connection_id, payload.model_dump(), user.get("user_id"))
+    except _GALAT_DEFINISI as e:
+        await _audit(pool, user, "katalog-relasi", target, "error", str(e))
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-relasi", f"{target} relasi={hasil['id']}")
+    return hasil
+
+
+@router.post("/relasi/{relasi_id}/status")
+async def status_relasi(relasi_id: int, payload: RelasiStatus, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    target = f"relasi={relasi_id} status={payload.status}"
+    try:
+        hasil = await relasi.ubah_status(pool, relasi_id, payload.status, user.get("user_id"))
+    except _GALAT_DEFINISI as e:
+        await _audit(pool, user, "katalog-relasi-status", target, "error", str(e))
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-relasi-status", target)
+    return hasil
+
+
+@router.delete("/relasi/{relasi_id}")
+async def hapus_relasi(relasi_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        await relasi.hapus(pool, relasi_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-relasi-hapus", f"relasi={relasi_id}")
+    return {"deleted": relasi_id}

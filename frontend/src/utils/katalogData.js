@@ -284,3 +284,30 @@ export function payloadUjiSilang(form) {
     galat: [],
   };
 }
+
+// Relasi antar dataset (Fase 2.4). Bukti dari POST /relasi/bukti; cakupan rendah tanda kunci kurang tepat.
+export const AMBANG_COCOK = 95;
+
+export const STATUS_RELASI = {
+  usulan: { label: 'Usulan', nada: 'warning' },
+  disahkan: { label: 'Disahkan', nada: 'success' },
+  ditolak: { label: 'Ditolak', nada: 'muted' },
+};
+
+export function teksPasangan(pasangan) {
+  return (pasangan || []).map((p) => `${p.asal} = ${p.tujuan}`).join(', ');
+}
+
+export function ringkasBukti(b) {
+  if (!b) return null;
+  if (!b.kardinalitas) return { layak: false, nada: 'error', pesan: b.alasan || 'Relasi tidak layak.' };
+  const persen = b.persen_cocok ?? 0;
+  if (persen < AMBANG_COCOK) {
+    return {
+      layak: true,
+      nada: 'warning',
+      pesan: `Kardinalitas ${b.kardinalitas}, tetapi hanya ${persen}% baris asal menemukan pasangan. Periksa format kunci sebelum mengesahkan.`,
+    };
+  }
+  return { layak: true, nada: 'success', pesan: `Kardinalitas ${b.kardinalitas}; ${persen}% baris asal menemukan pasangan.` };
+}

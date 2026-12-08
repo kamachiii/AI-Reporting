@@ -8,6 +8,7 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
+import RelasiPanel from './RelasiPanel';
 import SalinPanel from './SalinPanel';
 import UjiSilangPanel from './UjiSilangPanel';
 import UsulanPanel from './UsulanPanel';
@@ -16,6 +17,7 @@ const BAGIAN = [
   { id: 'dataset', label: 'Dataset & metrik' },
   { id: 'usulan', label: 'Usulan definisi' },
   { id: 'uji-silang', label: 'Uji silang' },
+  { id: 'relasi', label: 'Relasi' },
   { id: 'deskripsi', label: 'Deskripsi objek' },
   { id: 'salin', label: 'Salin dari sumber lain' },
 ];
@@ -108,6 +110,7 @@ export default function KatalogDataTab() {
         <UjiSilangPanel key={aktif.id} sumberId={aktif.id} datasetId={searchParams.get('dataset') || ''}
           onPilihDataset={(v) => ganti('dataset', v)} />
       )}
+      {aktif && bagian === 'relasi' && <RelasiPanel key={aktif.id} sumberId={aktif.id} />}
       {aktif && bagian === 'salin' && <SalinPanel key={aktif.id} tujuan={aktif} semuaSumber={sumber || []} />}
     </div>
   );

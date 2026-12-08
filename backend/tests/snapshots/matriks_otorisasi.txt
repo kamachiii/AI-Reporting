@@ -162,3 +162,9 @@ POST /chat/templates/{template_id}/runs user
 GET /chat/usage user
 GET /health publik
 GET /redoc publik
+DELETE /admin/katalog/relasi/{relasi_id} platform
+POST /admin/katalog/relasi/{relasi_id}/status platform
+GET /admin/katalog/sumber/{db_connection_id}/relasi platform
+POST /admin/katalog/sumber/{db_connection_id}/relasi platform
+POST /admin/katalog/sumber/{db_connection_id}/relasi/bukti platform
+GET /admin/katalog/sumber/{db_connection_id}/relasi/usulan platform

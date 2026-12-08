@@ -181,6 +181,11 @@ async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None
                     "UPDATE metrik SET status = 'draf', disahkan_oleh = NULL, disahkan_pada = NULL, "
                     " updated_by = $2, updated_at = CURRENT_TIMESTAMP "
                     "WHERE dataset_id = $1 AND status = 'disahkan'", dataset_id, user_id)).split()[-1])
+                # Relasi disahkan terhadap definisi lama; kunci gabungnya perlu diperiksa ulang (Fase 2.4).
+                await conn.execute(
+                    "UPDATE relasi_dataset SET status = 'usulan', disahkan_oleh = NULL, disahkan_pada = NULL, "
+                    " updated_at = now() WHERE status = 'disahkan' AND $1 IN (dataset_asal_id, dataset_tujuan_id)",
+                    dataset_id)
     hasil = await detail_dataset(pool, dataset_id)
     hasil["metrik_kembali_draf"] = turun
     return hasil
