@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from app.services.query_planner import AIConfigError
+from app.services.galat_domain import AIConfigError
 from app.services.conversation_intent import VannaOutputError
 from app.services.sql_guard import SqlGuardError
 

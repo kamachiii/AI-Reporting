@@ -90,7 +90,7 @@ def konfigurasi_llm(ai_config: dict | None) -> dict:
     adalah galat konfigurasi yang dilaporkan, bukan alasan diam-diam memakai kunci lain (dan bukan `sys.exit`,
     yang di dalam request web mematikan worker). Cadangan `POC_LLM_*` hanya untuk harness POC (`ai_config=None`).
     """
-    from app.services.query_planner import AIConfigError
+    from app.services.galat_domain import AIConfigError
     if ai_config is not None:
         if not ai_config.get("api_key") or not ai_config.get("model"):
             raise AIConfigError("Konfigurasi AI untuk cabang ini belum lengkap (API key atau model kosong).")

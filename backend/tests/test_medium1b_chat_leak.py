@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 
 from app.core.security import require_user_role
 from app.main import app
-from app.services.query_planner import PlanningError
-from app.services.sql_composer import SqlComposerError
+from app.services.galat_domain import PlanningError
+from app.services.galat_domain import SqlComposerError
 from app.services.tenant_pool import TenantPoolError
 
 PESAN_POOL = "Database tenant tidak tersedia. Silakan coba lagi."

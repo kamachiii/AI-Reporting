@@ -6,9 +6,7 @@ Strategi:
   diuji terpisah pada TestGuardUserRole dengan token JWT nyata).
 - `get_core_pool` & `get_tenant_pool_manager` pada modul router di-patch ke
   fake (pool core in-memory + fake pool tenant).
-- `plan_query` pada modul chat_pipeline di-patch (fake planner; planner sendiri
-  diuji di test_query_planner.py) — EXPLAIN verifier tetap jalan lewat fake
-  koneksi sehingga "verifier tetap jalan" bisa dibuktikan dari catatan fetch.
+- Koneksi tenant dipalsukan sehingga catatan fetch membuktikan verifier tetap jalan.
 """
 import asyncio
 import copy
@@ -32,8 +30,6 @@ from app.services.chat_pipeline import (
     normalisasi_pertanyaan,
 )
 from app.services.knowledge_base import validate_kb
-from app.services.query_planner import build_user_prompt
-from app.services.sql_composer import compose_sql
 
 PAYLOAD_USER = {"user_id": 7, "username": "user_jkt", "role": "user",
                 "allowed_branches": ["JKT_01"]}

@@ -7,6 +7,7 @@ pytest-asyncio tidak tersedia — skenario async dibungkus asyncio.run.
 """
 import asyncio
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -17,7 +18,6 @@ try:
     from app.services.query_executor import (
         ExecutorError, execute_tenant_query, verify_and_execute,
         _konversi_nilai, _petakan_sql_eksekusi)
-    from app.services.sql_composer import compose_sql, ganti_placeholder_null
     HAS_EXECUTOR = True
 except ImportError:
     HAS_EXECUTOR = False
@@ -26,6 +26,11 @@ from conftest import SCHEMA_CONFIG_DEALER
 
 SQL_MURAH = "SELECT merek FROM kendaraan WHERE tahun > 2023"
 SQL_BERPARAM = "SELECT merek FROM kendaraan WHERE tahun = $1 LIMIT 10"
+
+
+def ganti_placeholder_null(sql: str) -> str:
+    """Salinan cek offline: placeholder $n diganti NULL (dulu di sql_composer)."""
+    return re.sub(r"\$\d+", "NULL", sql)
 
 
 def _plan_explain(cost=100.0, rows=10):
@@ -248,22 +253,16 @@ class TestKonversiJSON:
 
 
 @pytest.mark.skipif(not HAS_EXECUTOR, reason="query_executor belum ada")
-class TestComposerIntegration:
-    def test_compose_lalu_verify_and_execute_end_to_end_fake(self):
-        # jalur persis seperti chat_pipeline: compose -> verify_and_execute
-        plan = {
-            "tables": ["penjualan"],
-            "columns": [{"agg": "SUM", "column": "penjualan.harga_deal",
-                         "alias": "total"}],
-            "time_range": {"field": "penjualan.tanggal", "preset": "this_month"},
-        }
-        from datetime import datetime
-        composed = compose_sql(plan, SCHEMA_CONFIG_DEALER,
-                               now=datetime(2026, 9, 1))
+class TestSqlBerparameterEndToEnd:
+    def test_sql_berparameter_lalu_verify_and_execute_end_to_end_fake(self):
+        # SQL berparameter $1/$2 (bentuk yang dulu dihasilkan composer) -> verify_and_execute
+        from datetime import date
+        sql = ('SELECT SUM("penjualan"."harga_deal") AS "total" FROM "penjualan" '
+               'WHERE "penjualan"."tanggal" >= $1 AND "penjualan"."tanggal" < $2 LIMIT 200')
+        params = [date(2026, 9, 1), date(2026, 10, 1)]
         conn = FakeConn(hasil=[(Decimal("9000000"),)], kolom=("total",))
-        out = _run(verify_and_execute(FakePool(conn), composed["sql"],
-                                      SCHEMA_CONFIG_DEALER,
-                                      params=composed["params"]))
+        out = _run(verify_and_execute(FakePool(conn), sql, SCHEMA_CONFIG_DEALER,
+                                      params=params))
         assert out["verdict"]["ok"] is True
         assert out["result"]["rows"] == [[9000000.0]]
         # EXPLAIN and execution both bind the actual values after offline checks.

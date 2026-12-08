@@ -107,9 +107,9 @@ class TestKnownConciseMessages:
     """Snapshot pesan kunci — mencegah regresi ke pesan panjang/teknis (live-proven 2026-09-02)."""
 
     def test_planner_provider_error_mapped(self):
-        src = (APP / "services" / "query_planner.py").read_text(encoding="utf-8", errors="replace")
+        src = (APP / "services" / "llm_config.py").read_text(encoding="utf-8", errors="replace")
         assert "API Key tidak valid untuk provider ini" in src, (
-            "query_planner harus memetakan 401 provider ke pesan ringkas")
+            "llm_config harus memetakan 401 provider ke pesan ringkas")
         # dan TIDAK lagi raise dengan resp.text
         assert not re.search(r'PlanningError\([^)]*resp\.text', src, re.DOTALL)
 

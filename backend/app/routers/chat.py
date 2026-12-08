@@ -38,9 +38,8 @@ from app.core.security import require_user_role
 from app.services.chat_pipeline import (
     KuotaTokenHabis, SkemaTidakTersedia, TenantTidakAda, VerifierDitolak,
     resolve_tenant)
-from app.services.query_planner import AIConfigError, PlanningError
+from app.services.galat_domain import AIConfigError, PlanningError, SqlComposerError
 from app.services.query_executor import ExecutorError, verify_and_execute
-from app.services.sql_composer import SqlComposerError
 from app.services.sql_guard import SqlGuardError
 from app.services.knowledge_base import KnowledgeBaseUnavailable
 from app.services.vanna_conversation_store import NativeContextUnavailable, NativeContextConflict

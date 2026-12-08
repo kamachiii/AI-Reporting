@@ -47,7 +47,7 @@ async def test_jalankan_mode_vanna_memory_replay():
              "result": {"columns": ["tahun", "total"], "rows": [[2025, 2000]],
                         "row_count": 1, "duration_ms": 5, "truncated": False}}), \
          patch("app.services.vanna_engine.muat_kb_gabungan", return_value={"tabel_dilarang": []}):
-        from app.services.query_planner import AIConfigError
+        from app.services.galat_domain import AIConfigError
         with pytest.raises(AIConfigError):
             await jalankan_mode_vanna(fake_core_pool, fake_tpm, user,
                 "berikan data penjualan 2025 vs 2026", "TST_01")

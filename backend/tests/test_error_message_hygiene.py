@@ -2,7 +2,7 @@
 
 Latar: 2026-09-02 dua keluhan user — (1) popup logout palsu (provider 401 diteruskan),
 (2) popup 300+ chars berisi JSON provider. Audit 143 HTTPException menemukan pola sama
-di query_planner. Test ini mencegah kelas bug itu terulang:
+di pemanggil LLM (kini llm_config). Test ini mencegah kelas bug itu terulang:
 
   A. Statis: tidak ada detail user-facing yang memuat resp.text / body JSON mentah
   B. Statis: semua HTTPException detail = string pendek ATAU dict terstruktur
@@ -88,8 +88,8 @@ class TestErrorMessageHygiene:
         assert not bad, "Detail literal terlalu panjang (popup user):\n" + "\n".join(bad)
 
     def test_planner_messages_are_mapped_not_raw(self):
-        """C. query_planner memetakan status provider ke pesan ringkas (regresi 69c18ca)."""
-        src = (APP / "services" / "query_planner.py").read_text(encoding="utf-8", errors="replace")
+        """C. llm_config memetakan status provider ke pesan ringkas (regresi 69c18ca)."""
+        src = (APP / "services" / "llm_config.py").read_text(encoding="utf-8", errors="replace")
         assert "API Key tidak valid untuk provider ini" in src, "mapping pesan planner hilang"
         # dan tidak ada lagi pola lama
         assert 'merespons {resp.status_code}: {resp.text' not in src

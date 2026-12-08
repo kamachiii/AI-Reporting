@@ -621,7 +621,7 @@ def suntikkan_relasi_ke_skema(schema_config: dict, relasi_tabel: list[dict]) -> 
     """Suntikkan relasi foreign keys virtual dari KB ke schema_config['tables'].
 
     Menambahkan entri ke tabels[tabel]['foreign_keys'] secara non-mutatif
-    (mengembalikan salinan baru) agar sql_composer dapat melakukan BFS FK path
+    (mengembalikan salinan baru) agar penyusun join (verifier dan prompt) melihat relasi
     bahkan saat database fisik tidak memiliki constraint FOREIGN KEY DDL.
     """
     if not schema_config or not isinstance(schema_config, dict):

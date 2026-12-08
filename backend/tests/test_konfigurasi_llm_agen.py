@@ -8,7 +8,7 @@ import inspect
 import pytest
 
 from app.services.agen import vanna_agen
-from app.services.query_planner import AIConfigError
+from app.services.galat_domain import AIConfigError
 
 
 def test_konfigurasi_web_dipakai_apa_adanya(monkeypatch):

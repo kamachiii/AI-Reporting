@@ -43,7 +43,8 @@ from app.services.role_guard import (
 from app.services.knowledge_base import muat_kb_gabungan
 from app.services.query_executor import _konversi_nilai, verify_and_execute
 from app.services.presenter import angka_melanggar, kumpulkan_angka_diizinkan
-from app.services.query_planner import AIConfigError, panggil_llm_default, resolve_ai_config
+from app.services.galat_domain import AIConfigError
+from app.services.llm_config import panggil_llm_default, resolve_ai_config
 from app.services.conversation_intent import (
     CONVERSATION_REPLIES, REFUSAL_REPLIES, VannaOutputError, pure_social_kind,
 )

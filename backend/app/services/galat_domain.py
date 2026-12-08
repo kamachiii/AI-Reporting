@@ -33,3 +33,17 @@ class TidakValid(GalatDomain):
 
 class Terlarang(GalatDomain):
     status_code = 403
+
+
+# Galat jalur chat. Tidak diturunkan dari GalatDomain: router chat memetakan ketiganya sendiri
+# (AIConfigError -> 503, PlanningError/SqlComposerError -> 502 dengan pesan generik).
+class AIConfigError(Exception):
+    """Config AI tidak tersedia (user > tenant > global) atau API key rusak."""
+
+
+class PlanningError(Exception):
+    """Gateway AI gagal atau keluarannya tidak terbaca."""
+
+
+class SqlComposerError(ValueError):
+    """Penyusunan query gagal. Subclass ValueError agar penanganan HTTP 400 lama tetap bekerja."""

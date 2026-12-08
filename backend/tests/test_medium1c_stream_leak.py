@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 
 from app.core.security import require_user_role
 from app.main import app
-from app.services.query_planner import PlanningError
-from app.services.sql_composer import SqlComposerError
+from app.services.galat_domain import PlanningError
+from app.services.galat_domain import SqlComposerError
 
 PESAN_PLAN = "Perencana AI gagal. Silakan coba lagi."
 PESAN_COMPOSE = "Perencana AI gagal menyusun query. Silakan coba lagi."

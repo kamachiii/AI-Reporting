@@ -23,7 +23,6 @@ from app.core.security import require_user_role
 from app.services.presenter import (
     angka_lolos, angka_melanggar, buat_ringkasan, ekstrak_angka,
     kumpulkan_angka_diizinkan)
-from app.services.sql_composer import compose_sql
 from conftest import SCHEMA_CONFIG_DEALER
 from test_chat_api import (
     FakeCorePool, FakeTenantConn, FakeTenantPoolManager, NOW_TETAP,
@@ -241,7 +240,7 @@ class TestBuatRingkasan:
         assert hasil["saran"] == ["a", "b", "c"]  # maks 3, kosong dibuang
 
     def test_llm_exception_fail_open_template(self):
-        from app.services.query_planner import PlanningError
+        from app.services.galat_domain import PlanningError
         catatan = []
         hasil = self._panggil([], catatan, error=PlanningError("gateway down"))
         assert hasil == {"ringkasan": None, "saran": [], "metode": "template"}

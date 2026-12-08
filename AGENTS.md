@@ -22,7 +22,9 @@ dengan tugas, dan cocokkan dengan kode sebelum mengikutinya. Versi panjang lama 
 
 - Backend FastAPI + asyncpg (`backend/app`), frontend React/Vite (`frontend/src`).
 - Chat: `routers/chat.py` -> `services/vanna_engine.py` (orkestrasi) -> `services/agen/vanna_agen.py`
-  (Agent Vanna, tool `run_sql`, verifier, prompt). Selalu Vanna; mesin Tier 1/2 dan SQL memory sudah dihapus.
+  (Agent Vanna, tool `run_sql`, verifier, prompt). Selalu Vanna; mesin Tier 1/2, SQL memory, `query_planner`, dan
+  `sql_composer` sudah dihapus. Pemanggil LLM dan resolusi config AI ada di `services/llm_config.py`; galat jalur
+  chat (`AIConfigError`, `PlanningError`, `SqlComposerError`) di `services/galat_domain.py`.
 - Gerbang verifier ada dua jenis:
   - keamanan: `query_verifier.verify_query` (tidak boleh dilonggarkan);
   - makna: `vanna_agen.periksa_makna_sql` -> `result_shape_guard.py` (aturan bentuk hasil, periode, transaksi
@@ -47,6 +49,8 @@ Satu environment Python: `backend/.venv`. Dependency: `pip install -r requiremen
 1. Tes unit/kontrak (gratis), dari `backend/`:
    - `.venv/Scripts/python.exe -m pytest tests/ -q -p no:cacheprovider`
    - gate CI: `-m contract`, `tests/test_route_snapshot.py`, `tests/test_contract_inventory.py`
+   - `tests/test_kesehatan_kode.py` (contract) menahan ukuran modul, `except Exception`, siklus impor, perbandingan
+     engine literal, dan regex gerbang agar tidak naik; turunkan batasnya saat angka membaik.
    - frontend dari `frontend/`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`
 2. Gerbang makna (gratis, tanpa model): `scripts/korpus_gerbang.py`.
    - `bangun` sekali (SQL kandidat dari audit, diberi label lewat SQL acuan golden set, baca-saja);

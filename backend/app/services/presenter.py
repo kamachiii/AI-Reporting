@@ -25,7 +25,7 @@ ribuan (pola \d{1,3}(\.\d{3})+, mis. "73.708" == 73708), koma = desimal
 tepat 3 digit setelah titik).
 
 llm_call_fn injectable: `async (system, user, ai_config) -> str`; default
-panggil_llm_default (query_planner) — pola sama dengan planner panggilan #1.
+panggil_llm_default (llm_config) — pola sama dengan planner panggilan #1.
 Test memakai fake tanpa jaringan. ai_config falsy (resolve gagal di
 pipeline) -> TANPA panggilan LLM: langsung jalur template.
 """
@@ -34,7 +34,7 @@ import logging
 import re
 from decimal import Decimal
 
-from app.services.query_planner import panggil_llm_default
+from app.services.llm_config import panggil_llm_default
 
 logger = logging.getLogger(__name__)
 
