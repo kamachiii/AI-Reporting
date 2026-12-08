@@ -1828,6 +1828,9 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
             # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
             request_spec = st.request_spec
         intent_question, prior_result = st.intent_question, st.prior_result
+        from app.services.kesiapan import gerbang_chat, jawab_belum_siap  # Fase 2.5: domain Belum tanpa model
+        if (tolak := await gerbang_chat(core_pool, tenant, request_spec, question)) is not None:
+            return await jawab_belum_siap(core_pool, user, branch_code, conversation_id, question, tolak, mulai, lapor)
         runtime_kb, katalog_runtime = await _muat_konteks_runtime(
             core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden, dibatasi_role)
         from app.services.chat_deadline import track_request_context
@@ -1836,16 +1839,13 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
         jenis_fanout = "3s" if rencana_fanout else None
         if not rencana_fanout:
             rencana_fanout = _fanout_multi_domain_vanna(intent_question, request_spec=request_spec)
-            if rencana_fanout:
-                jenis_fanout = "multi_domain"
+            jenis_fanout = "multi_domain" if rencana_fanout else jenis_fanout
         if not rencana_fanout and settings.vanna_answer_checks_enabled:
             preflight = await _preflight_mekanik_terisi(
                 pool_tenant, schema, kb_forbidden, question)
             if preflight is not None and not preflight["available"]:
                 sql = preflight["sql"]
-                verifier_trace = {
-                    "checked": 1, "passed": 1, "rejected": 0, "reasons": [],
-                }
+                verifier_trace = {"checked": 1, "passed": 1, "rejected": 0, "reasons": []}
                 return await _jawab_dimensi_mekanik_kosong(
                     core_pool, user, branch_code, conversation_id, question, sql,
                     verifier_trace, mulai, lapor)

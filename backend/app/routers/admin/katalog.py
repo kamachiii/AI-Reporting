@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
+from app.services import kesiapan
 from app.services import profil_data
 from app.services import relasi_dataset as relasi
 from app.services import uji_silang
@@ -57,6 +58,7 @@ class DatasetBuat(BaseModel):
     kolom_tanggal: str | None = Field(default=None, max_length=200)
     grain: str = Field(min_length=1, max_length=300)
     dimensi: list[Dimensi] = Field(default_factory=list, max_length=40)
+    domain: Literal["penjualan_unit", "pembelian", "servis", "stok"] | None = None
 
 
 class DatasetUbah(BaseModel):
@@ -69,6 +71,8 @@ class DatasetUbah(BaseModel):
     grain: str | None = Field(default=None, max_length=300)
     dimensi: list[Dimensi] | None = Field(default=None, max_length=40)
     aktif: bool | None = None
+    # "" melepas domain kesiapan; None tidak mengubah.
+    domain: Literal["penjualan_unit", "pembelian", "servis", "stok", ""] | None = None
 
 
 class MetrikBuat(BaseModel):
@@ -574,3 +578,46 @@ async def hapus_relasi(relasi_id: int, user=Depends(require_platform_admin)):
         raise _http_definisi(e)
     await _audit(pool, user, "katalog-relasi-hapus", f"relasi={relasi_id}")
     return {"deleted": relasi_id}
+
+
+# ---------------------------------------------------------------- kesiapan per domain (Fase 2.5-2.6)
+
+class KesiapanWajib(BaseModel):
+    branch_code: str = Field(min_length=1, max_length=50)
+    aktif: bool
+
+
+@router.get("/sumber/{db_connection_id}/kesiapan")
+async def kesiapan_sumber(db_connection_id: int, user=Depends(require_platform_admin)):
+    """Hitung ulang status Siap/Sebagian/Belum keempat domain beserta alasannya, dan saklar wajib tiap tenant."""
+    pool = await get_core_pool()
+    try:
+        return await kesiapan.ringkasan_sumber(pool, db_connection_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+
+
+@router.put("/sumber/{db_connection_id}/kesiapan/wajib")
+async def kesiapan_wajib(db_connection_id: int, payload: KesiapanWajib, user=Depends(require_platform_admin)):
+    """Aktifkan atau matikan penolakan pertanyaan domain Belum untuk satu tenant sumber ini."""
+    pool = await get_core_pool()
+    target = f"sumber={db_connection_id} tenant={payload.branch_code} aktif={payload.aktif}"
+    try:
+        await kesiapan.ubah_wajib(pool, db_connection_id, payload.branch_code, payload.aktif)
+    except _GALAT_DEFINISI as e:
+        await _audit(pool, user, "katalog-kesiapan-wajib", target, "error", str(e))
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-kesiapan-wajib", target)
+    return {"branch_code": payload.branch_code, "kesiapan_wajib": payload.aktif}
+
+
+@router.post("/dataset/{dataset_id}/sidik-tipe/terima")
+async def terima_sidik_tipe(dataset_id: int, user=Depends(require_platform_admin)):
+    """Terima tipe kolom saat ini sebagai acuan setelah admin memeriksa dampak perubahan skema."""
+    pool = await get_core_pool()
+    try:
+        hasil = await kesiapan.terima_tipe(pool, dataset_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-terima-tipe", f"dataset={dataset_id}")
+    return hasil

@@ -205,6 +205,7 @@ _SQL_TENANT = (
     "       t.knowledge_base, t.is_active AS tenant_aktif, "
     # Zona data (migrasi 051) dibaca opsional supaya chat tetap jalan sebelum migrasi diterapkan.
     "       to_jsonb(t)->>'zona_waktu_data' AS zona_waktu_data, "
+    "       coalesce((to_jsonb(t)->>'kesiapan_wajib')::boolean, FALSE) AS kesiapan_wajib, "
     "       b.is_active AS branch_aktif, c.is_active AS company_aktif, "
     "       dc.id AS db_connection_id, dc.db_host, dc.db_port, dc.db_name, "
     "       dc.db_username, dc.db_password, dc.db_engine, dc.db_schemas, dc.connection_options, dc.source_revision, dc.is_active AS koneksi_aktif, "

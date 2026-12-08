@@ -417,6 +417,7 @@ def payload_konfirmasi(domain: str, pilihan: dict, *, kode: str | None = None,
         "deskripsi": "Diusulkan dari profil data dan dikonfirmasi admin.",
         "sumber_sql_from": pilihan["tabel"], "filter_wajib": filter_wajib,
         "kolom_tanggal": pilihan["kolom_tanggal"].lower(), "grain": aturan["grain"], "dimensi": [],
+        "domain": domain,
     }
     metrik = [{"kode": "jumlah_transaksi", "nama": f"Jumlah {aturan['label'].lower()}", "sinonim": [],
                "deskripsi": "Metrik dasar dari usulan definisi.", "ekspresi": "COUNT(*)", "aditif": True,

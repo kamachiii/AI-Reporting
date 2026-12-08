@@ -600,4 +600,9 @@ export const api = {
   simpanRelasi: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/relasi`, payload)).data,
   ubahStatusRelasi: async (id, status) => (await apiClient.post(`/admin/katalog/relasi/${id}/status`, { status })).data,
   hapusRelasi: async (id) => (await apiClient.delete(`/admin/katalog/relasi/${id}`)).data,
+  getKesiapan: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/kesiapan`, { signal })).data,
+  ubahKesiapanWajib: async (sumberId, branchCode, aktif) => (await apiClient.put(
+    `/admin/katalog/sumber/${sumberId}/kesiapan/wajib`, { branch_code: branchCode, aktif },
+  )).data,
+  terimaSidikTipe: async (datasetId) => (await apiClient.post(`/admin/katalog/dataset/${datasetId}/sidik-tipe/terima`)).data,
 };

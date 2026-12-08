@@ -28,7 +28,8 @@ _DEFINISI_DATASET = ("sumber_sql_from", "filter_wajib", "kolom_tanggal", "dimens
 _DEFINISI_METRIK = ("ekspresi", "aditif", "satuan")
 _KOLOM_DATASET = ("id", "db_connection_id", "kode", "nama", "deskripsi", "sumber_sql_from",
                   "filter_wajib", "kolom_tanggal", "grain", "dimensi", "versi", "aktif",
-                  "created_at", "updated_at")
+                  "created_at", "updated_at", "domain")
+DOMAIN_KESIAPAN = ("penjualan_unit", "pembelian", "servis", "stok")
 _KOLOM_METRIK = ("id", "dataset_id", "kode", "nama", "sinonim", "deskripsi", "ekspresi", "aditif",
                  "satuan", "status", "disahkan_oleh", "disahkan_pada", "versi", "aktif",
                  "created_at", "updated_at")
@@ -145,11 +146,11 @@ async def buat_dataset(pool, db_connection_id: int, payload: dict, user_id: int 
                 raise KatalogBentrok(f"Kode dataset '{d['kode']}' sudah dipakai di sumber ini.")
             dataset_id = await conn.fetchval(
                 "INSERT INTO dataset (db_connection_id, kode, nama, deskripsi, sumber_sql_from, "
-                " filter_wajib, kolom_tanggal, grain, dimensi, created_by, updated_by) "
-                "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $10) RETURNING id",
+                " filter_wajib, kolom_tanggal, grain, dimensi, created_by, updated_by, domain) "
+                "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $10, $11) RETURNING id",
                 db_connection_id, d["kode"], d["nama"], d["deskripsi"], d["sumber_sql_from"],
                 json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
-                json.dumps(d["dimensi"], ensure_ascii=False), user_id)
+                json.dumps(d["dimensi"], ensure_ascii=False), user_id, _domain(payload.get("domain")))
             await _simpan_versi(conn, "dataset", dataset_id, 1, _definisi_dataset(d), user_id)
     return await detail_dataset(pool, dataset_id)
 
@@ -162,17 +163,18 @@ async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None
     d = kd.periksa_dataset(gabung, katalog, dialect)
     definisi_berubah = any(not _setara(d.get(k), lama.get(k)) for k in _DEFINISI_DATASET)
     aktif = lama["aktif"] if payload.get("aktif") is None else bool(payload["aktif"])
+    domain = lama.get("domain") if payload.get("domain") is None else _domain(payload["domain"])
     versi = lama["versi"] + 1 if definisi_berubah else lama["versi"]
     async with pool.acquire() as conn:
         async with conn.transaction():
             hasil_update = await conn.execute(
                 "UPDATE dataset SET nama = $2, deskripsi = $3, sumber_sql_from = $4, "
                 " filter_wajib = $5::jsonb, kolom_tanggal = $6, grain = $7, dimensi = $8::jsonb, "
-                " versi = $9, aktif = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP "
+                " versi = $9, aktif = $10, updated_by = $11, updated_at = CURRENT_TIMESTAMP, domain = $13 "
                 "WHERE id = $1 AND versi = $12",
                 dataset_id, d["nama"], d["deskripsi"], d["sumber_sql_from"],
                 json.dumps(d["filter_wajib"]), d["kolom_tanggal"], d["grain"],
-                json.dumps(d["dimensi"], ensure_ascii=False), versi, aktif, user_id, lama["versi"])
+                json.dumps(d["dimensi"], ensure_ascii=False), versi, aktif, user_id, lama["versi"], domain)
             _pastikan_tidak_bentrok(hasil_update)
             turun = 0
             if definisi_berubah:
@@ -189,6 +191,15 @@ async def ubah_dataset(pool, dataset_id: int, payload: dict, user_id: int | None
     hasil = await detail_dataset(pool, dataset_id)
     hasil["metrik_kembali_draf"] = turun
     return hasil
+
+
+def _domain(nilai) -> str | None:
+    """Domain kesiapan dataset (Fase 2.5); "" atau None berarti tidak mewakili domain mana pun."""
+    if not nilai:
+        return None
+    if nilai not in DOMAIN_KESIAPAN:
+        raise kd.DefinisiTidakValid(f"Domain harus salah satu dari: {', '.join(DOMAIN_KESIAPAN)}.")
+    return nilai
 
 
 def _pastikan_tidak_bentrok(status_update: str) -> None:

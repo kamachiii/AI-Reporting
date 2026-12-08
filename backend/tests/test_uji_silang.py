@@ -61,6 +61,7 @@ def test_payload_konfirmasi_memakai_nama_kolom_dataset():
     assert pilihan["tabel"] == "UntT_Penjualan"
     assert dataset["sumber_sql_from"] == "UntT_Penjualan"
     assert dataset["kolom_tanggal"] == "tanggal"
+    assert dataset["domain"] == "penjualan_unit"
     assert {f["kolom"] for f in dataset["filter_wajib"]} <= {"batal", "retur"}
     assert [(m["kode"], m["ekspresi"], m["satuan"]) for m in metrik] == [
         ("jumlah_transaksi", "COUNT(*)", "unit"), ("total_nominal", "SUM(hjakhir)", "rupiah")]

@@ -5,6 +5,7 @@ import {
   formDariDataset, formDariMetrik, formDatasetKosong, formMetrikKosong, nilaiDariTeks,
   namaButirSalin, payloadDataset, payloadMetrik, pesanGalatApi, ringkasSalin, teksDariNilai,
   angkaDariTeks, barisDampak, payloadPilihan, payloadUjiSilang, pilihanDariUsulan, ringkasBukti, teksPasangan,
+  DOMAIN_KESIAPAN, infoStatusKesiapan,
 } from '../src/utils/katalogData.js';
 
 test('nilai filter: angka, boolean, dan teks berkutip tetap teks', () => {
@@ -159,4 +160,20 @@ test('ringkasan bukti relasi: tidak layak, cakupan rendah, dan layak', () => {
   assert.match(rendah.pesan, /21.75%/);
   assert.equal(ringkasBukti({ kardinalitas: '1:1', persen_cocok: 100 }).nada, 'success');
   assert.equal(teksPasangan([{ asal: 'kode_cabang', tujuan: 'kode' }, { asal: 'a', tujuan: 'b' }]), 'kode_cabang = kode, a = b');
+});
+
+test('domain kesiapan: dataset baru tanpa domain tidak mengirim domain, ubah mengirim "" untuk melepas', () => {
+  const dasar = { ...formDatasetKosong(), kode: 'ds_x', nama: 'X', grain: 'g', sumber_sql_from: 't' };
+  assert.equal('domain' in payloadDataset(dasar).payload, false);
+  assert.equal(payloadDataset({ ...dasar, domain: 'servis' }).payload.domain, 'servis');
+  const form = formDariDataset({ kode: 'ds_x', nama: 'X', grain: 'g', sumber_sql_from: 't', domain: 'stok' });
+  assert.equal(form.domain, 'stok');
+  assert.equal(payloadDataset(form, { ubah: true }).payload.domain, 'stok');
+  assert.equal(payloadDataset({ ...form, domain: '' }, { ubah: true }).payload.domain, '');
+});
+
+test('status kesiapan: empat domain sesuai backend dan status tak dikenal dibaca Belum', () => {
+  assert.deepEqual(DOMAIN_KESIAPAN.map((d) => d.nilai), ['penjualan_unit', 'pembelian', 'servis', 'stok']);
+  assert.equal(infoStatusKesiapan('siap').nada, 'success');
+  assert.equal(infoStatusKesiapan('aneh').label, 'Belum');
 });

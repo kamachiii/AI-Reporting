@@ -8,6 +8,7 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
+import KesiapanPanel from './KesiapanPanel';
 import RelasiPanel from './RelasiPanel';
 import SalinPanel from './SalinPanel';
 import UjiSilangPanel from './UjiSilangPanel';
@@ -18,6 +19,7 @@ const BAGIAN = [
   { id: 'usulan', label: 'Usulan definisi' },
   { id: 'uji-silang', label: 'Uji silang' },
   { id: 'relasi', label: 'Relasi' },
+  { id: 'kesiapan', label: 'Kesiapan' },
   { id: 'deskripsi', label: 'Deskripsi objek' },
   { id: 'salin', label: 'Salin dari sumber lain' },
 ];
@@ -84,8 +86,9 @@ export default function KatalogDataTab() {
           </div>
         )}
         <p className="basis-full text-xs leading-relaxed text-muted lg:ml-auto lg:basis-auto lg:max-w-md">
-          Definisi di sini disimpan dan diberi versi, tetapi belum dipakai chat. AI mulai
-          memakainya pada fase berikutnya, setelah diuji terhadap golden set.
+          Definisi di sini disimpan dan diberi versi. Chat baru memakai status kesiapan per domain
+          (bila kesiapan wajib aktif untuk tenant); penyusunan SQL dari definisi menyusul setelah diuji
+          terhadap golden set.
         </p>
       </section>
 
@@ -111,6 +114,7 @@ export default function KatalogDataTab() {
           onPilihDataset={(v) => ganti('dataset', v)} />
       )}
       {aktif && bagian === 'relasi' && <RelasiPanel key={aktif.id} sumberId={aktif.id} />}
+      {aktif && bagian === 'kesiapan' && <KesiapanPanel key={aktif.id} sumberId={aktif.id} />}
       {aktif && bagian === 'salin' && <SalinPanel key={aktif.id} tujuan={aktif} semuaSumber={sumber || []} />}
     </div>
   );

@@ -66,6 +66,16 @@ async def _validate_active_branch(pool, branch_code: str) -> None:
             detail=f"Cabang '{branch_code}' sedang nonaktif — aktifkan dulu sebelum menghubungkan database.")
 
 
+async def _hitung_ulang_kesiapan(pool, db_connection_id: int) -> None:
+    """Fase 2.6: setelah refresh skema, dataset diperiksa ulang; kolom hilang/tipe berubah -> domain Sebagian."""
+    from app.services import kesiapan
+    from app.services.profil_data import ProfilTidakTersedia
+    try:
+        await kesiapan.hitung_sumber(pool, db_connection_id)
+    except (ProfilTidakTersedia, ValueError, LookupError) as error:
+        logger.warning('Kesiapan sumber %s gagal dihitung ulang: %s', db_connection_id, type(error).__name__)
+
+
 async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
     from app.services.source_introspection import introspect_source
     from app.services.tenant_pool import get_tenant_pool_manager
@@ -76,6 +86,8 @@ async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
         schema=await introspect_source(tenant_pool,row)
         status=await data.simpan_skema(pool,branch_code,json.dumps(schema),row['id'],row['source_revision'])
         if status=='UPDATE 0':raise RuntimeError('Sumber berubah selama introspeksi')
+        # Di latar: introspeksi dibungkus wait_for 4 detik; hitung ulang tidak boleh memicu introspeksi ganda.
+        asyncio.create_task(_hitung_ulang_kesiapan(pool,row['id']))
         return len(schema['tables'])
     except Exception as error:
         logger.warning('Introspeksi cabang %s gagal: %s',branch_code,type(error).__name__)

@@ -50,7 +50,7 @@ function pisahDaftar(teks) {
 export function formDatasetKosong() {
   return {
     kode: '', nama: '', deskripsi: '', grain: '', sumber_sql_from: '', kolom_tanggal: '',
-    filter: [], dimensi: [],
+    domain: '', filter: [], dimensi: [],
   };
 }
 
@@ -62,6 +62,7 @@ export function formDariDataset(d) {
     grain: d.grain || '',
     sumber_sql_from: d.sumber_sql_from || '',
     kolom_tanggal: d.kolom_tanggal || '',
+    domain: d.domain || '',
     filter: (d.filter_wajib || []).map((f) => ({
       kolom: f.kolom, operator: f.operator, nilai: teksDariNilai(f.nilai),
     })),
@@ -107,6 +108,9 @@ export function payloadDataset(form, { ubah = false } = {}) {
     filter_wajib,
     dimensi,
   };
+  // Saat mengubah, domain kosong dikirim "" agar dataset dilepas dari domain kesiapan.
+  if (ubah) payload.domain = form.domain || '';
+  else if (form.domain) payload.domain = form.domain;
   const tanggal = form.kolom_tanggal.trim();
   if (ubah) {
     if (tanggal) payload.kolom_tanggal = tanggal;
@@ -310,4 +314,22 @@ export function ringkasBukti(b) {
     };
   }
   return { layak: true, nada: 'success', pesan: `Kardinalitas ${b.kardinalitas}; ${persen}% baris asal menemukan pasangan.` };
+}
+
+// Fase 2.5: domain kesiapan. Urutan sama dengan backend (kesiapan.DOMAIN).
+export const DOMAIN_KESIAPAN = [
+  { nilai: 'penjualan_unit', label: 'Penjualan unit' },
+  { nilai: 'pembelian', label: 'Pembelian' },
+  { nilai: 'servis', label: 'Servis' },
+  { nilai: 'stok', label: 'Stok' },
+];
+
+export const STATUS_KESIAPAN = {
+  siap: { label: 'Siap', nada: 'success' },
+  sebagian: { label: 'Sebagian', nada: 'warning' },
+  belum: { label: 'Belum', nada: 'muted' },
+};
+
+export function infoStatusKesiapan(status) {
+  return STATUS_KESIAPAN[status] || STATUS_KESIAPAN.belum;
 }

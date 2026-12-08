@@ -52,6 +52,7 @@ DELETE /admin/katalog/dataset/{dataset_id}
 GET /admin/katalog/dataset/{dataset_id}
 PUT /admin/katalog/dataset/{dataset_id}
 POST /admin/katalog/dataset/{dataset_id}/metrik
+POST /admin/katalog/dataset/{dataset_id}/sidik-tipe/terima
 GET /admin/katalog/dataset/{dataset_id}/uji-silang
 POST /admin/katalog/dataset/{dataset_id}/uji-silang
 DELETE /admin/katalog/dataset/{dataset_id}/uji-silang/{tahun}
@@ -68,6 +69,8 @@ POST /admin/katalog/sumber/{db_connection_id}/dataset/periksa
 DELETE /admin/katalog/sumber/{db_connection_id}/deskripsi
 GET /admin/katalog/sumber/{db_connection_id}/deskripsi
 PUT /admin/katalog/sumber/{db_connection_id}/deskripsi
+GET /admin/katalog/sumber/{db_connection_id}/kesiapan
+PUT /admin/katalog/sumber/{db_connection_id}/kesiapan/wajib
 GET /admin/katalog/sumber/{db_connection_id}/profil
 POST /admin/katalog/sumber/{db_connection_id}/profil
 GET /admin/katalog/sumber/{db_connection_id}/profil/kandidat

@@ -168,3 +168,6 @@ GET /admin/katalog/sumber/{db_connection_id}/relasi platform
 POST /admin/katalog/sumber/{db_connection_id}/relasi platform
 POST /admin/katalog/sumber/{db_connection_id}/relasi/bukti platform
 GET /admin/katalog/sumber/{db_connection_id}/relasi/usulan platform
+GET /admin/katalog/sumber/{db_connection_id}/kesiapan platform
+PUT /admin/katalog/sumber/{db_connection_id}/kesiapan/wajib platform
+POST /admin/katalog/dataset/{dataset_id}/sidik-tipe/terima platform

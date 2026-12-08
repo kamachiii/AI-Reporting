@@ -12,10 +12,11 @@ def test_update_nol_baris_jadi_bentrok():
     svc._pastikan_tidak_bentrok("UPDATE 1")
 
 
-@pytest.mark.parametrize("fungsi", [svc.ubah_dataset, svc.ubah_metrik])
-def test_suntingan_bersyarat_versi_lama(fungsi):
+@pytest.mark.parametrize("fungsi, ekor", [(svc.ubah_dataset, 'lama["versi"], domain)'),
+                                         (svc.ubah_metrik, 'lama["versi"])')])
+def test_suntingan_bersyarat_versi_lama(fungsi, ekor):
     src = inspect.getsource(fungsi)
-    assert "AND versi = $12" in src and 'lama["versi"])' in src
+    assert "AND versi = $12" in src and ekor in src
     assert "_pastikan_tidak_bentrok(hasil_update)" in src
 
 

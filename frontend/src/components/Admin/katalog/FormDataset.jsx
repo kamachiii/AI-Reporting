@@ -3,7 +3,7 @@ import { Loader2, Plus, ScanSearch, Trash2 } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import {
-  OPERATOR_FILTER, formDariDataset, formDatasetKosong, infoOperator, payloadDataset, pesanGalatApi,
+  DOMAIN_KESIAPAN, OPERATOR_FILTER, formDariDataset, formDatasetKosong, infoOperator, payloadDataset, pesanGalatApi,
 } from '../../../utils/katalogData';
 import ModalFrame from '../common/ModalFrame';
 import { INPUT, INPUT_DASAR, INPUT_MONO, INPUT_MONO_DASAR, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
@@ -95,6 +95,15 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
       <label className={LABEL}>Grain: arti satu baris
         <input value={form.grain} onChange={(e) => set('grain', e.target.value)}
           placeholder="satu unit kendaraan terjual" className={INPUT} />
+      </label>
+      <label className={LABEL}>Domain kesiapan
+        <select value={form.domain} onChange={(e) => set('domain', e.target.value)} className={INPUT}>
+          <option value="">Tidak dihitung untuk kesiapan</option>
+          {DOMAIN_KESIAPAN.map((d) => <option key={d.nilai} value={d.nilai}>{d.label}</option>)}
+        </select>
+        <span className="mt-1 block font-normal">
+          Dataset ini menjadi acuan status Siap/Sebagian/Belum untuk domain yang dipilih.
+        </span>
       </label>
       <label className={LABEL}>Deskripsi (opsional)
         <textarea value={form.deskripsi} onChange={(e) => set('deskripsi', e.target.value)} rows={2}
