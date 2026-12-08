@@ -93,3 +93,30 @@ def test_clickhouse_readiness_reports_each_failed_setting_and_broad_grant():
     assert any('max_rows_to_read' in issue for issue in issues)
     assert any('max_memory_usage' in issue for issue in issues)
     assert any('Grant harus SELECT langsung' in issue for issue in issues)
+
+
+_FUNGSI_PROMPT_BOLEH = {
+    'toYear': "SELECT toYear(tanggal) AS t, COUNT(*) AS n FROM sales GROUP BY t",
+    'toMonth': "SELECT toMonth(tanggal) AS b, COUNT(*) AS n FROM sales GROUP BY b",
+    'toDate': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= toDate('2024-01-01')",
+    'toStartOfMonth': "SELECT toStartOfMonth(tanggal) AS b, COUNT(*) AS n FROM sales GROUP BY b",
+    'formatDateTime': "SELECT formatDateTime(tanggal, '%Y-%m') AS b, COUNT(*) AS n FROM sales GROUP BY b",
+}
+_FUNGSI_PROMPT_DITOLAK = {
+    'toDateTime': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= toDateTime('2024-01-01 00:00:00')",
+    'toDateTime64': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= toDateTime64('2024-01-01 00:00:00', 3)",
+    'toStartOfYear': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= toStartOfYear(toDate('2024-03-01'))",
+    'toString': "SELECT toString(tanggal) AS s FROM sales",
+    'now()': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= now()",
+    'today()': "SELECT COUNT(*) AS n FROM sales WHERE tanggal >= today()",
+}
+
+
+def test_petunjuk_tanggal_clickhouse_di_prompt_sesuai_profil_verifier():
+    """Prompt tidak boleh menyarankan fungsi yang ditolak verifier, dan larangannya harus nyata ditolak."""
+    with source_scope(SourceConfig(db_engine='clickhouse', db_name='fixture')):
+        teks = dialect_instruction()
+        for nama, sql in _FUNGSI_PROMPT_BOLEH.items():
+            assert nama in teks and verify_sql(sql, schema())['ok'], nama
+        for nama, sql in _FUNGSI_PROMPT_DITOLAK.items():
+            assert nama in teks and not verify_sql(sql, schema())['ok'], nama

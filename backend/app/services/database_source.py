@@ -218,7 +218,9 @@ def dialect_instruction():
         'mysql':'LIMIT, YEAR/MONTH/DATE, backtick identifiers; use LOWER(column) LIKE LOWER(pattern) when case-insensitive matching is required',
         'mariadb':'LIMIT, YEAR/MONTH/DATE, backtick identifiers; use LOWER(column) LIKE LOWER(pattern) when case-insensitive matching is required',
         'sqlserver':'TOP or OFFSET/FETCH, YEAR/MONTH/CAST AS date, square-bracket identifiers, bit=0/1; no ILIKE, LIMIT, :: casts, DATE_TRUNC, EXTRACT or GENERATE_SERIES',
-        'clickhouse':'LIMIT, toYear/toMonth/toDate/formatDateTime, backtick identifiers; use count/sum/CASE or supported native aggregates. Preserve NULLs and fact grain. No SETTINGS, FORMAT, external/table functions, system catalog queries or cross-database access'}[source.db_engine]
+        'clickhouse':'LIMIT, toYear/toMonth/toDate/toStartOfMonth/formatDateTime, backtick identifiers; use count/sum/CASE or supported native aggregates. '
+            "Date bounds are plain literals ('2023-01-01') or toDate('2023-01-01'); toDateTime, toDateTime64, toStartOfYear, toString, now() and today() are outside the verifier profile and get rejected. "
+            'Preserve NULLs and fact grain. No SETTINGS, FORMAT, external/table functions, system catalog queries or cross-database access'}[source.db_engine]
     return ('\nDATABASE SOURCE (authoritative): '+profile['name']+'; version='+str(source.server_version or 'not recorded')+'; database='+source.db_name+
         '; schemas='+json.dumps(source.db_schemas)+'; dialect='+source.dialect+'.\n'
         'Generate native read-only SQL for this source: '+syntax+'. '
