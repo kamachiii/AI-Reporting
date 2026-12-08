@@ -125,3 +125,49 @@ def test_jawab_belum_siap_menyimpan_dan_mengaudit(monkeypatch):
     assert (r["ringkasan"], r["conversation_id"], r["query_id"], r["result_quality"]) == (
         "Data servis belum.", 77, 9, "domain_belum_siap")
     assert tercatat == [(77, "user"), ("audit", "kesiapan_domain", "error"), (77, "assistant")]
+
+
+class _PoolKesiapan:
+    """Core pool tiruan: satu dataset domain penjualan, satu metrik disahkan."""
+
+    def __init__(self):
+        self.update = []
+
+    async def fetch(self, sql, *args):
+        if "FROM dataset WHERE db_connection_id" in sql:
+            return [{"id": 7, "domain": "penjualan_unit", "sidik_tipe": None}]
+        return [{"id": 1, "dataset_id": 7, "kode": "omzet", "ekspresi": "SUM(hjakhir)", "aditif": True,
+                 "status": "disahkan", "aktif": True}]
+
+    async def execute(self, sql, *args):
+        self.update.append(sql)
+
+
+@pytest.mark.parametrize("kolom,status", [
+    (["nomor", "tanggal", "hjakhir", "batal", "retur"], "siap"),
+    (["nomor", "tanggal", "hjakhir", "retur"], "sebagian"),
+])
+def test_kolom_dihapus_dari_skema_menurunkan_domain_ke_sebagian(monkeypatch, kolom, status):
+    """Uji akhir Fase 2 butir 5: refresh skema tanpa kolom filter -> definisi tidak valid -> Sebagian."""
+    from app.services import katalog_data, uji_silang
+
+    async def dataset(_pool, _id):
+        return {"id": 7, "db_connection_id": 44, "kode": "penjualan_unit_valid", "nama": "Penjualan unit valid",
+                "grain": "satu unit terjual", "sumber_sql_from": "untt_penjualan p", "kolom_tanggal": "tanggal",
+                "filter_wajib": [{"kolom": "batal", "operator": "bukan_benar"}], "dimensi": [], "aktif": True}
+
+    async def konteks(_pool, _sid):
+        return {"untt_penjualan": {"nama": "untt_penjualan", "tipe": "tabel", "kolom": kolom}}, "postgres"
+
+    async def uji(_pool, _id):
+        return {"items": [{"tahun": 2023, "status": "cocok"}]}
+
+    monkeypatch.setattr(katalog_data, "_ambil_dataset", dataset)
+    monkeypatch.setattr(katalog_data, "konteks_sumber", konteks)
+    monkeypatch.setattr(uji_silang, "daftar", uji)
+    skema = {"tables": {"untt_penjualan": {"columns": [{"name": k, "type": "text"} for k in kolom]}}}
+    hasil = asyncio.run(ks._dataset_domain(_PoolKesiapan(), 44, skema, "postgres"))
+    nilai, alasan = ks.nilai_domain(hasil)
+    assert nilai == status
+    if status == "sebagian":
+        assert "tidak valid terhadap skema saat ini" in alasan[0] and "batal" in alasan[0]
