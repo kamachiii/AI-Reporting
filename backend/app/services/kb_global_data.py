@@ -120,7 +120,7 @@ async def ambil_item(pool, item_id: int) -> dict:
     if isinstance(meta, str):
         try:
             meta = json.loads(meta)
-        except Exception:
+        except ValueError:
             pass
     return {
         "id": row["id"],

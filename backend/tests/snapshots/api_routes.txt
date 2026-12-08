@@ -63,6 +63,9 @@ POST /admin/katalog/sumber/{db_connection_id}/dataset/periksa
 DELETE /admin/katalog/sumber/{db_connection_id}/deskripsi
 GET /admin/katalog/sumber/{db_connection_id}/deskripsi
 PUT /admin/katalog/sumber/{db_connection_id}/deskripsi
+GET /admin/katalog/sumber/{db_connection_id}/profil
+POST /admin/katalog/sumber/{db_connection_id}/profil
+GET /admin/katalog/sumber/{db_connection_id}/profil/kandidat
 POST /admin/katalog/sumber/{db_connection_id}/salin
 GET /admin/katalog/sumber/{db_connection_id}/tabel
 GET /admin/katalog/{entitas}/{entitas_id}/riwayat

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
+from app.services import profil_data
 from app.services.katalog_definisi import DefinisiTidakValid
 from app.services.admin_audit import catat_admin
 
@@ -328,4 +329,52 @@ async def salin_katalog(db_connection_id: int, payload: SalinKatalog,
     if payload.terapkan:
         r = hasil["ringkasan"]
         await _audit(pool, user, "katalog-salin", f"{target} disalin={r['siap']} dilewati={r['sudah_ada']}")
+    return hasil
+
+
+# ---------------------------------------------------------------- profil data (Fase 2.1)
+
+class ProfilJalankan(BaseModel):
+    tabel: list[str] = Field(min_length=1, max_length=profil_data.MAKS_TABEL_PER_PANGGILAN)
+
+
+def _http_profil(e: Exception) -> HTTPException:
+    if isinstance(e, profil_data.ProfilTidakTersedia):
+        return HTTPException(status_code=409, detail=str(e))
+    return HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/sumber/{db_connection_id}/profil/kandidat")
+async def kandidat_profil(db_connection_id: int, user=Depends(require_platform_admin)):
+    """Tabel ber-kolom tanggal dan nominal/flag dari snapshot skema; tidak menyentuh database tenant."""
+    pool = await get_core_pool()
+    try:
+        return {"items": await profil_data.kandidat_sumber(pool, db_connection_id)}
+    except (profil_data.ProfilTidakTersedia, ValueError) as e:
+        raise _http_profil(e)
+
+
+@router.get("/sumber/{db_connection_id}/profil")
+async def daftar_profil(db_connection_id: int, tabel: str | None = Query(default=None, max_length=255),
+                        user=Depends(require_platform_admin)):
+    """Profil tersimpan; `basi` menandai tabel yang kolomnya sudah berubah sejak diprofil."""
+    pool = await get_core_pool()
+    try:
+        return {"items": await profil_data.daftar_profil(pool, db_connection_id, tabel)}
+    except (profil_data.ProfilTidakTersedia, ValueError) as e:
+        raise _http_profil(e)
+
+
+@router.post("/sumber/{db_connection_id}/profil")
+async def jalankan_profil(db_connection_id: int, payload: ProfilJalankan,
+                          user=Depends(require_platform_admin)):
+    """Jalankan profil baca-saja untuk tabel terpilih. Setiap SQL lewat verifier keamanan; penolakan dicatat."""
+    pool = await get_core_pool()
+    target = f"sumber={db_connection_id} tabel={','.join(payload.tabel)}"[:300]
+    try:
+        hasil = await profil_data.jalankan_profil(pool, db_connection_id, payload.tabel, user.get("user_id"))
+    except (profil_data.ProfilTidakTersedia, ValueError) as e:
+        await _audit(pool, user, "katalog-profil", target, "error", str(e))
+        raise _http_profil(e)
+    await _audit(pool, user, "katalog-profil", target)
     return hasil
