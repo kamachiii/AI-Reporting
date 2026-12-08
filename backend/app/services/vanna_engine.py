@@ -11,7 +11,7 @@ from app.services.database_source import (
     current_tenant_row,
     validate_snapshot,
     current_source,
-    current_dialect,
+    current_dialect, DIALEK,
     source_fingerprint,
     tenant_dialect,
     source_metadata,
@@ -360,7 +360,7 @@ async def _preflight_mekanik_terisi(
         return None
     sql = " UNION ALL ".join(clauses) + " LIMIT 1"
     params = [int(year)] if year else None
-    if current_source().db_engine!='postgresql':
+    if not current_source().profil.template_asli:
         from app.services.internal_sql import compile_internal_sql
         sql,params=compile_internal_sql(sql,params or [],current_source())
     try:
@@ -860,7 +860,7 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
           'cancelled' if code in {'query_cancelled','request_cancelled'} else
           'provider' if code=='provider_failure' else
           'generation' if code=='generation_failure' else
-          'database' if evidence.get('component') in {'postgresql','mysql','mariadb','sqlserver','clickhouse'} else
+          'database' if evidence.get('component') in DIALEK else
           'verifier' if isinstance(exc,SqlGuardError) else 'application')
     error={
         'source':'vanna_error','conversation_kind':'technical_failure',

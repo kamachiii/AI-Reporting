@@ -10,6 +10,7 @@ import json
 import asyncpg
 
 from app.services.database_source import SourceConfig, validate_connection_options
+from app.services.dialek import dialek
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan, TidakValid
 
 
@@ -19,7 +20,7 @@ def merge_connection_source(payload, previous):
         if key not in payload.model_fields_set and key in previous:incoming[key]=previous[key]
     if incoming['db_engine']!=previous.get('db_engine','postgresql') and 'db_schemas' not in payload.model_fields_set:
         incoming['db_schemas']=None
-    if incoming['db_engine'] in {'mysql','mariadb','clickhouse'} and 'db_schemas' not in payload.model_fields_set:
+    if dialek(incoming['db_engine']).satu_database and 'db_schemas' not in payload.model_fields_set:
         incoming['db_schemas']=[incoming['db_name']]
     return SourceConfig(**incoming)
 

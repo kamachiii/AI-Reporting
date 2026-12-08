@@ -10,13 +10,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ENGINES = {
-    'postgresql': {'name':'PostgreSQL','port':5432,'dialect':'postgres','driver':'asyncpg','schema':'public'},
-    'mysql': {'name':'MySQL','port':3306,'dialect':'mysql','driver':'aiomysql','schema':None},
-    'mariadb': {'name':'MariaDB','port':3306,'dialect':'mysql','driver':'aiomysql','schema':None},
-    'sqlserver': {'name':'SQL Server','port':1433,'dialect':'tsql','driver':'pyodbc','schema':'dbo'},
-    'clickhouse': {'name':'ClickHouse','port':8443,'dialect':'clickhouse','driver':'clickhouse_connect','schema':None},
-}
+from app.services.dialek import DIALEK, dialek
+
+# Bentuk lama profil engine (katalog admin, pesan galat); sumber kebenarannya paket dialek (K3).
+ENGINES = {kode: d.profil() for kode, d in DIALEK.items()}
 
 class ConnectionOptions(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -25,10 +22,11 @@ class ConnectionOptions(BaseModel):
     server_hostname: str | None=None
 
 def validate_connection_options(db_engine,options):
-    if db_engine=='sqlserver' and options.ca_file:
-        raise ValueError('SQL Server memakai trust store sistem operasi; ca_file tidak didukung')
-    if db_engine in {'postgresql','mysql','mariadb','clickhouse'} and options.server_hostname:
-        raise ValueError(f'{ENGINES[db_engine]["name"]} memverifikasi hostname dari Host; server_hostname tidak didukung')
+    profil=dialek(db_engine)
+    if not profil.ca_file and options.ca_file:
+        raise ValueError(f'{profil.nama} memakai trust store sistem operasi; ca_file tidak didukung')
+    if not profil.hostname_sertifikat and options.server_hostname:
+        raise ValueError(f'{profil.nama} memverifikasi hostname dari Host; server_hostname tidak didukung')
     if options.tls_mode!='verify' and options.ca_file:
         raise ValueError('Berkas CA hanya dapat diatur pada mode Verifikasi sertifikat')
     if options.tls_mode!='verify' and options.server_hostname:
@@ -58,27 +56,30 @@ class SourceConfig(BaseModel):
 
     @model_validator(mode='after')
     def defaults(self):
-        profile=ENGINES[self.db_engine]
-        port = 8123 if self.db_engine == 'clickhouse' and self.connection_options.tls_mode == 'disable' else profile['port']
+        profil=dialek(self.db_engine)
+        port=(profil.port_tanpa_tls or profil.port) if self.connection_options.tls_mode=='disable' else profil.port
         object.__setattr__(self,'db_port',self.db_port or port)
-        if self.db_schemas is None:object.__setattr__(self,'db_schemas',[profile['schema'] or self.db_name])
+        if self.db_schemas is None:object.__setattr__(self,'db_schemas',[profil.skema_bawaan or self.db_name])
         if not self.db_schemas or any(not s or '\x00' in s or len(s)>128 for s in self.db_schemas):
             # A name is optional only before the admin has selected a database.
             if not (self.db_schemas==[''] and not self.db_name):raise ValueError('Cakupan skema tidak valid')
-        if self.db_engine in {'mysql','mariadb','clickhouse'} and self.db_schemas != [self.db_name]:
+        if profil.satu_database and self.db_schemas != [self.db_name]:
             raise ValueError('Engine ini dibatasi ke database yang dipilih')
         return self
 
     @property
-    def dialect(self):return ENGINES[self.db_engine]['dialect']
+    def dialect(self):return dialek(self.db_engine).sqlglot
+
+    @property
+    def profil(self):return dialek(self.db_engine)
 
     @property
     def exact_tables(self):
-        return self.table_case_sensitive if self.table_case_sensitive is not None else self.db_engine!='sqlserver'
+        return self.table_case_sensitive if self.table_case_sensitive is not None else self.profil.tabel_peka_huruf
 
     @property
     def exact_columns(self):
-        return self.column_case_sensitive if self.column_case_sensitive is not None else self.db_engine in {'postgresql','clickhouse'}
+        return self.column_case_sensitive if self.column_case_sensitive is not None else self.profil.kolom_peka_huruf
 
 _source=ContextVar('tenant_database_source',default=None)
 _tenant=ContextVar('tenant_database_row',default=None)
@@ -136,7 +137,7 @@ def validate_snapshot(row,schema):
     config=SourceConfig(**dict(row))
     if source.get('fingerprint'):
         if source['fingerprint']!=source_fingerprint(row):raise ValueError('Sumber berubah; refresh skema diperlukan')
-    elif config.db_engine!='postgresql' or config.source_revision!=1 or config.db_schemas!=['public']:
+    elif not config.profil.skema_warisan or config.source_revision!=1 or config.db_schemas!=['public']:
         raise ValueError('Skema engine ini belum diverifikasi; refresh skema diperlukan')
     return source
 
@@ -210,18 +211,12 @@ def audit_source_matches(stored,active):
         return stored['fingerprint']==(active or {}).get('fingerprint')
     # Old audits predate source identity. Only the original PostgreSQL source
     # revision is eligible for rerun; switching to another engine is not.
-    return not active or active.get('db_engine','postgresql')=='postgresql' and active.get('revision',1)==1
+    return not active or dialek(active.get('db_engine','postgresql')).skema_warisan and active.get('revision',1)==1
 
 def dialect_instruction():
-    source=current_source();profile=ENGINES[source.db_engine]
-    syntax={'postgresql':'LIMIT, EXTRACT, ILIKE, TRUE/FALSE',
-        'mysql':'LIMIT, YEAR/MONTH/DATE, backtick identifiers; use LOWER(column) LIKE LOWER(pattern) when case-insensitive matching is required',
-        'mariadb':'LIMIT, YEAR/MONTH/DATE, backtick identifiers; use LOWER(column) LIKE LOWER(pattern) when case-insensitive matching is required',
-        'sqlserver':'TOP or OFFSET/FETCH, YEAR/MONTH/CAST AS date, square-bracket identifiers, bit=0/1; no ILIKE, LIMIT, :: casts, DATE_TRUNC, EXTRACT or GENERATE_SERIES',
-        'clickhouse':'LIMIT, toYear/toMonth/toDate/toStartOfMonth/formatDateTime, backtick identifiers; use count/sum/CASE or supported native aggregates. '
-            "Date bounds are plain literals ('2023-01-01') or toDate('2023-01-01'); toDateTime, toDateTime64, toStartOfYear, toString, now() and today() are outside the verifier profile and get rejected. "
-            'Preserve NULLs and fact grain. No SETTINGS, FORMAT, external/table functions, system catalog queries or cross-database access'}[source.db_engine]
-    return ('\nDATABASE SOURCE (authoritative): '+profile['name']+'; version='+str(source.server_version or 'not recorded')+'; database='+source.db_name+
+    source=current_source();profil=source.profil
+    syntax=profil.sintaks_prompt
+    return ('\nDATABASE SOURCE (authoritative): '+profil.nama+'; version='+str(source.server_version or 'not recorded')+'; database='+source.db_name+
         '; schemas='+json.dumps(source.db_schemas)+'; dialect='+source.dialect+'.\n'
         'Generate native read-only SQL for this source: '+syntax+'. '
         'Do not use syntax from other database examples. Keep metrics, physical sources, periods, filters, ranking and dimensions unchanged. '
@@ -232,7 +227,7 @@ def engine_catalog():
     for engine,profile in ENGINES.items():
         available=importlib.util.find_spec(profile['driver']) is not None
         odbc=None
-        if engine=='sqlserver' and available:
+        if DIALEK[engine].odbc and available:
             import pyodbc
             odbc='ODBC Driver 18 for SQL Server' in pyodbc.drivers()
             available=available and odbc

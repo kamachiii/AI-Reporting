@@ -1,97 +1,12 @@
 """Connection health is separate from permissions, schema and preflight readiness."""
 import json
-import re
 
 from app.services.database_adapters import AdapterConnection, set_query_timeout
 from app.services.database_source import SourceConfig, validate_snapshot
+# Cek akun baca-saja per engine ada di paket dialek (K3); nama lama diekspor ulang untuk pemanggil dan tes.
+from app.services.dialek.mysql import alasan_hak_mysql  # noqa: F401
+from app.services.dialek.postgres import SQL_HAK_AKUN as _SQL_HAK_AKUN_PG, alasan_hak_berlebih  # noqa: F401
 from app.services.tenant_pool import get_tenant_pool_manager
-
-# Review 1.19: verifier SQL menjaga baca-saja, tapi akun superuser atau berizin tulis tetap memperbesar dampak
-# bila ada celah. Probe PostgreSQL melaporkannya seperti jalur SQL Server (akun SELECT-only disarankan).
-_SQL_HAK_AKUN_PG = """
-SELECT r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls,
-       EXISTS (
-         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE c.relkind IN ('r', 'p') AND n.nspname = ANY($1::text[])
-           AND (has_table_privilege(c.oid, 'INSERT') OR has_table_privilege(c.oid, 'UPDATE')
-                OR has_table_privilege(c.oid, 'DELETE') OR has_table_privilege(c.oid, 'TRUNCATE')
-                OR has_table_privilege(c.oid, 'TRIGGER'))
-       ) AS bisa_tulis,
-       EXISTS (
-         SELECT 1 FROM pg_namespace n WHERE n.nspname = ANY($1::text[]) AND has_schema_privilege(n.oid, 'CREATE')
-       ) AS bisa_buat
-FROM pg_roles r WHERE r.rolname = current_user
-"""
-
-
-def alasan_hak_berlebih(baris) -> list[str]:
-    if not baris:
-        return []
-    alasan = [nama for kolom, nama in (('rolsuper', 'superuser'), ('rolcreaterole', 'createrole'),
-                                       ('rolcreatedb', 'createdb'), ('rolbypassrls', 'bypassrls'))
-              if baris[kolom]]
-    if baris['bisa_tulis']:
-        alasan.append('izin tulis tabel')
-    if baris.get('bisa_buat'):
-        alasan.append('izin CREATE skema')
-    return alasan
-
-
-# Fase 2.7: MySQL/MariaDB. Hak dibaca dari SHOW GRANTS akun saat ini; hanya hak baca yang diterima.
-_HAK_BACA_MYSQL = frozenset({'SELECT', 'SHOW VIEW', 'USAGE', 'SHOW DATABASES'})
-_HAK_TULIS_MYSQL = frozenset({
-    'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP', 'ALTER', 'INDEX', 'CREATE VIEW', 'CREATE TEMPORARY TABLES',
-    'TRIGGER', 'EVENT', 'CREATE ROUTINE', 'ALTER ROUTINE', 'EXECUTE', 'REFERENCES', 'LOCK TABLES',
-    'DELETE HISTORY', 'FILE'})
-_POLA_GRANT_MYSQL = re.compile(r'^GRANT\s+(?P<hak>.+?)\s+ON\s+(?P<objek>.+?)\s+TO\s+', re.I | re.S)
-
-
-def alasan_hak_mysql(grants, peran_aktif=None) -> list[str]:
-    """Alasan akun MySQL/MariaDB bukan SELECT-only, dari baris SHOW GRANTS dan CURRENT_ROLE()."""
-    alasan = []
-
-    def tambah(nama):
-        if nama not in alasan:
-            alasan.append(nama)
-
-    for baris in grants:
-        teks = ' '.join(str(baris).split())
-        if re.search(r'\bWITH\s+GRANT\s+OPTION\b', teks, re.I):
-            tambah('grant option')
-        cocok = _POLA_GRANT_MYSQL.match(teks)
-        if not cocok:
-            continue  # GRANT `peran` TO akun: hak peran hanya berlaku bila aktif (diperiksa lewat CURRENT_ROLE).
-        hak = re.sub(r'\([^)]*\)', '', cocok['hak'])
-        global_ = cocok['objek'].replace('`', '').strip() == '*.*'
-        for h in (x.strip().upper() for x in hak.split(',') if x.strip()):
-            if h in _HAK_BACA_MYSQL:
-                continue
-            if h in {'ALL', 'ALL PRIVILEGES', 'SUPER'}:
-                tambah('superuser' if global_ or h == 'SUPER' else 'izin tulis')
-            elif h in _HAK_TULIS_MYSQL:
-                tambah('izin tulis')
-            else:
-                tambah('hak administrasi')
-    if peran_aktif and str(peran_aktif).strip().upper() not in {'NONE', ''}:
-        tambah('peran aktif')
-    return alasan
-
-
-async def _alasan_akun_pg(conn, config) -> list[str]:
-    if isinstance(conn, AdapterConnection):
-        return []
-    return alasan_hak_berlebih(await conn.fetchrow(_SQL_HAK_AKUN_PG, config.db_schemas or ['public']))
-
-
-async def _alasan_akun_mysql(conn, config) -> list[str]:
-    grants = [next(iter(r.values())) for r in await conn.fetch('SHOW GRANTS') if r]
-    peran = await conn.fetchval('SELECT CURRENT_ROLE()')
-    return alasan_hak_mysql(grants, peran)
-
-
-# SQL Server dan ClickHouse memeriksa akunnya sendiri di adapter (setiap transaksi baca).
-_PEMERIKSA_AKUN = {'postgresql': _alasan_akun_pg, 'mysql': _alasan_akun_mysql, 'mariadb': _alasan_akun_mysql}
-_NAMA_ENGINE = {'postgresql': 'PostgreSQL', 'mysql': 'MySQL', 'mariadb': 'MariaDB'}
 
 
 async def probe_source(row,*,schema_loaded=False,manager=None):
@@ -105,10 +20,9 @@ async def probe_source(row,*,schema_loaded=False,manager=None):
             await set_query_timeout(conn,5000,local=False)
             async with conn.transaction(readonly=True):
                 result['permissions_ready']=True
-                version=await conn.fetchval("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128))" if config.db_engine=='sqlserver' else 'SELECT version()')
+                version=await conn.fetchval(config.profil.sql_versi)
                 result['server_version']=str(version)
-                pemeriksa=_PEMERIKSA_AKUN.get(config.db_engine)
-                alasan=await pemeriksa(conn,config) if pemeriksa else []
+                alasan=await config.profil.alasan_akun(conn,config)
                 if alasan:
                     result.update(permissions_ready=False,account_requirement='select_only',permission_reason=alasan)
                 if isinstance(conn,AdapterConnection):await conn.explain_checked('SELECT 1 AS source_probe')
@@ -116,8 +30,7 @@ async def probe_source(row,*,schema_loaded=False,manager=None):
                 result['preflight_ready']=True
             result['vanna_ready']=bool(schema_loaded) and result['permissions_ready']
             if result.get('account_requirement')=='select_only':
-                nama=_NAMA_ENGINE.get(config.db_engine,config.db_engine)
-                result['message']=(f'Koneksi berhasil; akun {nama} memiliki hak berlebih ('+', '.join(result['permission_reason'])
+                result['message']=(f'Koneksi berhasil; akun {config.profil.nama} memiliki hak berlebih ('+', '.join(result['permission_reason'])
                                    +'). Gunakan akun SELECT-only untuk Vanna.')
     except Exception as error:
         # Driver bodies can contain connection strings. Return identity only.

@@ -29,6 +29,9 @@ dengan tugas, dan cocokkan dengan kode sebelum mengikutinya. Versi panjang lama 
   - keamanan: `query_verifier.verify_query` (tidak boleh dilonggarkan);
   - makna: `vanna_agen.periksa_makna_sql` -> `result_shape_guard.py` (aturan bentuk hasil, periode, transaksi
     valid). Gerbang makna boleh diubah, tetapi ukur dulu dengan korpus (lihat bawah).
+- Engine sumber: profil per engine di `services/dialek/` (kutip identifier, cakupan skema, aturan huruf, SQL
+  introspeksi, cek akun baca-saja, flag verifier). Tanya ke profil (`config.profil`, `dialek(engine)`), jangan
+  membandingkan nama engine; `test_kesehatan_kode.py` menahan perbandingan literal di nol.
 - KB tenant: kolom `tenants.knowledge_base`; konteks prompt disusun di `services/vanna_context.py` dan
   `services/agen/kb_context.py`.
 - Katalog data (dataset + metrik buatan admin): tabel `dataset`, `metrik`, `objek_deskripsi`;

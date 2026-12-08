@@ -3,6 +3,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 from app.services.database_source import current_dialect
+from app.services.dialek import dari_sqlglot
 from app.services.native_sql_dialect import parser_dialect, render_dialect
 from datetime import date, datetime
 from decimal import Decimal
@@ -60,7 +61,7 @@ def _petakan_sql_eksekusi(sql: str, final_sql: str, params) -> str:
         raise ExecutorError(
             "struktur SQL eksekusi tidak cocok dengan SQL terverifikasi "
             "(fail-closed) — jangan eksekusi")
-    if added_limit and current_dialect() == 'clickhouse':
+    if added_limit and dari_sqlglot(current_dialect()).placeholder_posisional:
         # sqlglot 26 renders anonymous placeholders as invalid {?: } for CH.
         # Keep positional application binds until the adapter adds native types.
         from sqlglot.dialects.clickhouse import ClickHouse

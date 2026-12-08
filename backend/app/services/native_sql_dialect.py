@@ -79,6 +79,10 @@ class PlatformMariaDB(PlatformMySQL):
                       exp.RegexpLike: lambda generator, node: generator.binary(node, 'REGEXP')}
 
 
+# Generator khusus satu engine yang berbagi dialek sqlglot dengan engine lain.
+_VARIAN_ENGINE = {('mysql', 'mariadb'): PlatformMariaDB}
+
+
 def parser_dialect(dialect=None, *, engine=None):
     if dialect is None:
         from app.services.database_source import current_dialect
@@ -86,7 +90,8 @@ def parser_dialect(dialect=None, *, engine=None):
     if engine is None:
         from app.services.database_source import current_source
         engine=current_source().db_engine
-    if dialect=='mysql' and engine=='mariadb':return PlatformMariaDB
+    varian=_VARIAN_ENGINE.get((dialect,engine))
+    if varian is not None:return varian
     return {'tsql': PlatformTSQL, 'postgres': PlatformPostgres, 'clickhouse': PlatformClickHouse,
             'mysql': PlatformMySQL}.get(dialect, dialect)
 

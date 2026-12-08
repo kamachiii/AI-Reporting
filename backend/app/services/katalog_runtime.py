@@ -391,8 +391,8 @@ def _memilih_baris_ditandai(kolom: str, konjungsi: set[str], dialect: str) -> bo
     bisa dijawab lewat dataset dan boleh membaca tabel sumber. Hanya bentuk yang jelas memilih TRUE yang diterima;
     bentuk yang memilih FALSE tetap wajib lewat dataset karena penanganan NULL-nya bisa berbeda.
     """
-    benar = "TRUE" if dialect == "postgres" else "1"
-    palsu = "FALSE" if dialect == "postgres" else "0"
+    asli = kd.dari_sqlglot(dialect).boolean_asli
+    benar, palsu = ("TRUE", "FALSE") if asli else ("1", "0")
     bentuk = (f"{kolom} = {benar}", f"{benar} = {kolom}", f"{kolom} IS TRUE",
               f"COALESCE({kolom}, {palsu}) = {benar}", f"COALESCE({kolom}, {palsu})", kolom)
     for teks in bentuk:

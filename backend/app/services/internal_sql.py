@@ -5,7 +5,8 @@ from sqlglot import exp
 
 
 def compile_internal_sql(sql,params,source):
-    if source.db_engine=='postgresql':return sql,params
+    profil=source.profil
+    if profil.template_asli:return sql,params
     if '__dms_bind_' in sql:raise ValueError('Reserved bind marker')
     tree=sqlglot.parse_one(sql,read='postgres')
     values=[]
@@ -43,7 +44,7 @@ def compile_internal_sql(sql,params,source):
         else:
             aggregate.set('this',conditional(exp.Literal.number(1) if isinstance(target,exp.Star) else target))
         filtered.replace(aggregate)
-    if source.db_engine=='sqlserver':
+    if profil.predikat_bit:
         def bit_predicate(node):
             if isinstance(node,(exp.And,exp.Or)):
                 return type(node)(this=bit_predicate(node.this),expression=bit_predicate(node.expression))
@@ -59,14 +60,14 @@ def compile_internal_sql(sql,params,source):
             if isinstance(node,(exp.Where,exp.Having,exp.If)) and node.this is not None:
                 node.set('this',bit_predicate(node.this))
         tree=tree.transform(lambda node:exp.Literal.number(1 if node.this else 0) if isinstance(node,exp.Boolean) else node)
-    if source.db_engine=='sqlserver':
+    if profil.qualifikasi_skema:
         from sqlglot.optimizer.scope import build_scope,Scope
         root=build_scope(tree)
         for scope in root.traverse() if root is not None else []:
             for node,selected in scope.selected_sources.values():
                 if isinstance(node,exp.Table) and isinstance(node.this,exp.Identifier) and not isinstance(selected,Scope) and not node.db:
                     node.set('db',exp.to_identifier(source.db_schemas[0],quoted=True))
-    if source.db_engine in {'sqlserver','mariadb'}:
+    if profil.perluas_alias_order:
         # Native generators emulate PostgreSQL NULL ordering with CASE. An
         # aggregate alias is legal alone in ORDER BY, not inside that CASE on
         # these engines. Expand current-select aliases in trusted templates only.

@@ -14,6 +14,7 @@ from typing import Any
 import xml.etree.ElementTree as ET
 
 from app.services.database_source import SourceConfig
+from app.services.dialek import dialek, dialek_longgar
 from app.services.query_failure import failure
 from app.services.source_timing import source_stage, record_source_time
 
@@ -77,28 +78,17 @@ class TenantDatabaseError(RuntimeError):
         native=args[0] if args and isinstance(args[0],(int,str)) else None
         state=native if isinstance(native,str) and len(native)==5 else None
         errno=native if type(native) is int else None
-        if engine == 'clickhouse' and type(getattr(error, 'code', None)) is int:
-            errno = error.code
-        if engine=='sqlserver' and len(args)>1:
-            codes=re.findall(r'\((\d+)\)',str(args[1]))
-            errno=int(codes[-1]) if codes else None
+        profil=dialek_longgar(engine)
+        errno=profil.nomor_galat(error,args,errno)
         code=('database_tls_failed' if is_tls_failure(error) else
               'query_timeout' if state in {'HYT00','HYT01'} or errno in {3024,1969} else
               'access_denied' if isinstance(error,PermissionError) or state=='28000' or errno in {229,230,262,297,916,1044,1045,1142,1143,18456,18452,4060} else
               'sql_invalid' if state in {'42S02','42S22','22018'} or errno in {102,207,208,1054,1064,1146} else
               'preflight_unavailable' if stage=='preflight' else 'application_failure')
-        if engine == 'clickhouse':
-            if errno in {159, 160}:
-                code = 'query_timeout'
-            elif isinstance(error, PermissionError) or errno in {192, 193, 194, 195, 196, 197, 198, 497, 516}:
-                code = 'access_denied'
-            elif errno in {6, 47, 60, 62, 81, 184, 215}:
-                code = 'sql_invalid'
-            elif errno == 394:
-                code = 'query_cancelled'
+        code=profil.klasifikasi_galat(error,errno,code)
         super().__init__(f'{engine}: {code}')
         self.failure_info=failure(code,stage,engine,sql_executed=executed,
-            **({'cause':'invalid_value_conversion'} if state=='22018' or engine=='clickhouse' and errno==6 else {}),
+            **({'cause':'invalid_value_conversion'} if state=='22018' or profil.galat_konversi(errno) else {}),
             admin_detail={'exception_type':type(error).__name__,'sqlstate':state,'native_code':errno,
                 **({'required_permission':error.required_permission} if getattr(error,'required_permission',None) else {}),
                 **({'account_requirement':error.account_requirement,'permission_reason':error.permission_reason}
@@ -106,10 +96,7 @@ class TenantDatabaseError(RuntimeError):
 
 
 def quote_identifier(name,engine):
-    if not isinstance(name,str) or not name or '\x00' in name:raise ValueError('Identifier tidak valid')
-    if engine=='sqlserver':return '['+name.replace(']',']]')+']'
-    if engine in {'mysql','mariadb'}:return '`'+name.replace('`','``')+'`'
-    return '"'+name.replace('"','""')+'"'
+    return dialek_longgar(engine).kutip(name)
 
 
 def _odbc_value(value):
@@ -131,7 +118,7 @@ def odbc_connection_string(row,password):
 
 def parse_plan(engine,payload):
     """Native cost is optional; never manufacture zero for unavailable estimates."""
-    if engine=='sqlserver':
+    if dialek_longgar(engine).rencana_xml:
         if '<!DOCTYPE' in payload.upper():raise ValueError('SHOWPLAN DTD tidak diizinkan')
         root=ET.fromstring(payload)
         estimates=[float(n.attrib['EstimateRows']) for n in root.iter() if 'EstimateRows' in n.attrib]
@@ -172,6 +159,7 @@ class AdapterConnection:
     def __init__(self,pool,raw):
         self.pool,self.raw=pool,raw
         self.engine=pool.config.db_engine
+        self.odbc=dialek(self.engine).odbc
         self.broken=False
         self._cursor=None
         self._last_sql=None
@@ -235,7 +223,7 @@ class AdapterConnection:
 
     async def query(self,sql,params=(),*,max_rows=100001):
         try:
-            if self.engine=='sqlserver':
+            if self.odbc:
                 await self._check_schema_resolution(sql)
                 def run():
                     cursor=self.raw.cursor();self._cursor=cursor
@@ -276,7 +264,7 @@ class AdapterConnection:
             return [dict(zip(self._columns,row)) for row in rows]
         except asyncio.CancelledError:
             self.broken=True
-            if self.engine!='sqlserver':self.raw.close()
+            if not self.odbc:self.raw.close()
             raise
         except TenantDatabaseError:raise
         except Exception as error:
@@ -300,17 +288,15 @@ class AdapterConnection:
 
     async def set_statement_timeout(self,milliseconds):
         self.timeout_ms=int(milliseconds)
-        if self.engine=='sqlserver':
+        if self.odbc:
             await self._odbc(lambda:setattr(self.raw,'timeout',max(1,math.ceil(milliseconds/1000))))
-        elif self.engine=='mysql':
-            await self.execute('SET SESSION MAX_EXECUTION_TIME = %s',int(milliseconds))
         else:
-            await self.execute('SET SESSION max_statement_time = %s',milliseconds/1000)
+            await self.execute(*dialek(self.engine).sql_batas_waktu(milliseconds))
 
     @asynccontextmanager
     async def transaction(self,readonly=True):
         if not readonly:raise ValueError('Adapter tenant hanya mengizinkan sesi baca-saja')
-        if self.engine=='sqlserver':
+        if self.odbc:
             try:
                 with source_stage('sql_permission_ms'):
                     await self.check_read_permissions()
@@ -319,7 +305,7 @@ class AdapterConnection:
         try:yield self
         finally:
             if not self.broken:
-                if self.engine=='sqlserver':
+                if self.odbc:
                     with source_stage('sql_cleanup_ms'):
                         await self._odbc(self.raw.rollback)
                 else:await self.raw.rollback()
@@ -358,7 +344,7 @@ class AdapterConnection:
 
     async def explain_checked(self,sql,params=()):
         try:
-            if self.engine=='sqlserver':
+            if self.odbc:
                 # SCHEMA_NAME() must execute before SHOWPLAN changes SELECT into XML.
                 await self._check_schema_resolution(sql)
                 from app.services.sql_parameters import sqlserver_plan_sql
@@ -404,7 +390,7 @@ class AdapterPool:
         self.server_version=None
 
     async def initialize(self):
-        if self.config.db_engine!='sqlserver':
+        if not self.config.profil.odbc:
             opts=self.config.connection_options
             if opts.server_hostname:
                 raise ValueError('MySQL/MariaDB memverifikasi hostname db_host; server_hostname tidak didukung')

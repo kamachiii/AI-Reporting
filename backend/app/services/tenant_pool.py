@@ -185,10 +185,11 @@ class TenantPoolManager:
     async def _buat_pool(self, row: dict, cid) -> Any:
         password = self._dekripsi_password(row)
         try:
-            if SourceConfig(**row).db_engine == 'clickhouse':
+            jenis=SourceConfig(**row).profil.jenis_pool
+            if jenis == 'http':
                 from app.services.clickhouse_adapter import ClickHousePool
                 return await ClickHousePool(row,password,self._pool_max_size).initialize()
-            if SourceConfig(**row).db_engine != 'postgresql':
+            if jenis != 'asyncpg':
                 from app.services.database_adapters import AdapterPool
                 return await AdapterPool(row,password,self._pool_max_size).initialize()
             from app.services.database_adapters import quote_identifier

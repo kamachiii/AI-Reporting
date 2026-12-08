@@ -21,6 +21,8 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
+from app.services.dialek import dari_sqlglot
+
 POLA_KODE = re.compile(r"^[a-z][a-z0-9_]{1,59}$")
 SATUAN = ("rupiah", "unit", "dokumen", "persen", "hari", "lainnya")
 OPERATOR_FILTER = ("=", "<>", "in", "not_in", "is_null", "is_not_null", "bukan_benar")
@@ -306,7 +308,7 @@ def _kondisi_filter(f: dict, dialect: str) -> exp.Expression:
     if op == "is_not_null":
         return exp.Not(this=exp.Is(this=kol, expression=exp.Null()))
     # bukan_benar: nilai salah ATAU kosong. Tanpa COALESCE baris NULL ikut terbuang.
-    palsu = exp.Boolean(this=False) if dialect == "postgres" else exp.Literal.number(0)
+    palsu = exp.Boolean(this=False) if dari_sqlglot(dialect).boolean_asli else exp.Literal.number(0)
     return exp.EQ(this=exp.Coalesce(this=kol, expressions=[palsu]), expression=palsu.copy())
 
 

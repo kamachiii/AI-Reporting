@@ -529,9 +529,9 @@ def _norm_identifier(node) -> str:
     if node is None:
         return ""
     if isinstance(node, str):
-        return node if current_source().db_engine == 'clickhouse' else node.lower()
+        return node if current_source().profil.nama_string_peka_huruf else node.lower()
     nama = node.name
-    if current_source().db_engine in {'sqlserver','clickhouse'} and current_source().exact_columns:return nama
+    if current_source().profil.kolom_ikut_snapshot and current_source().exact_columns:return nama
     return nama if getattr(node, "quoted", False) else nama.lower()
 
 
@@ -636,11 +636,11 @@ class _KonteksSkema:
 
     # -- gerbang 2a: tabel ----------------------------------------------------
     def _alias_key(self,node):
-        return _norm_identifier(node) if self.source.db_engine=='postgresql' else self._key(node.name)
+        return _norm_identifier(node) if self.source.profil.identifier_sqlglot else self._key(node.name)
 
     def _table_key(self, tb):
-        name = _norm_identifier(tb.this) if self.source.db_engine=='postgresql' else self._key(tb.name)
-        schema = (tb.db if self.source.db_engine!='postgresql' else _norm_identifier(tb.args.get('db'))) or self.source.db_schemas[0]
+        name = _norm_identifier(tb.this) if self.source.profil.identifier_sqlglot else self._key(tb.name)
+        schema = (_norm_identifier(tb.args.get('db')) if self.source.profil.identifier_sqlglot else tb.db) or self.source.db_schemas[0]
         qualified = f'{schema}.{name}'
         if self._key(qualified) in self.kolom_tabel:return self._key(qualified)
         # Legacy snapshots contain bare names only, within the default schema.
@@ -1005,7 +1005,7 @@ class _KonteksSkema:
 
     def _cek_unqualified(self, col, nama_kol: str) -> str | None:
         # (1) ORDER BY dan GROUP BY boleh merujuk alias proyeksi SELECT yang sama
-        targets=(exp.Order,exp.Group,exp.Having) if self.source.db_engine in {'mysql','mariadb','clickhouse'} else (exp.Order,exp.Group)
+        targets=(exp.Order,exp.Group,exp.Having) if self.source.profil.alias_di_having else (exp.Order,exp.Group)
         target_node = col.find_ancestor(*targets)
         if target_node is not None:
             pemilik = target_node.parent
@@ -1146,7 +1146,7 @@ def verify_sql(sql: str, schema_config: dict,
     except (ValueError,RecursionError) as error:
         return _verdict(False,'profil','Resolusi scope SQL belum didukung.',exception_type=type(error).__name__)
     for tb in tree.find_all(exp.Table):
-        if current_source().db_engine == 'clickhouse':
+        if current_source().profil.tolak_fungsi_tabel:
             if not isinstance(tb.this, exp.Identifier):
                 return _verdict(False, 'whitelist', 'Fungsi sumber tabel ClickHouse tidak diizinkan', failure_code='access_denied')
             source_info = (schema_config.get('tables') or {}).get(tb.name, {})
@@ -1164,7 +1164,7 @@ def verify_sql(sql: str, schema_config: dict,
             return _verdict(False, "whitelist", pesan, objek=nama_objek(col))
 
     # --- Gerbang 3: profil fitur SQL versi aktif -----------------------------
-    if current_source().db_engine == 'clickhouse' and any(
+    if current_source().profil.tolak_settings_format and any(
             node.args.get('settings') or isinstance(node, exp.Query) and node.args.get('format') for node in tree.walk()):
         return _verdict(False, 'profil', 'SETTINGS/FORMAT tidak diizinkan pada SQL AI')
     denied_function=next((n.name.lower() for n in tree.find_all(exp.Anonymous) if n.name.lower() in _DENYLIST_FUNGSI),None) or _has_dangerous_function(tree)
@@ -1266,9 +1266,7 @@ def _verifikasi_profil(tree, ctx: _KonteksSkema) -> str | None:
             continue
         if isinstance(n, exp.Anonymous):
             nama = n.name.lower()
-            if current_source().db_engine == 'clickhouse' and nama in {
-                'toyear', 'tomonth', 'todate', 'tostartofmonth', 'formatdatetime',
-            }:
+            if nama in current_source().profil.fungsi_native:
                 continue
             if nama in _FUNGSI_ANONIM_WHITELIST:
                 if nama in {'rank','dense_rank'} and (n.expressions
