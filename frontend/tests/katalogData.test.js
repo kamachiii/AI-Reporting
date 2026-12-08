@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   formDariDataset, formDariMetrik, formDatasetKosong, formMetrikKosong, nilaiDariTeks,
   namaButirSalin, payloadDataset, payloadMetrik, pesanGalatApi, ringkasSalin, teksDariNilai,
+  angkaDariTeks, barisDampak, payloadPilihan, payloadUjiSilang, pilihanDariUsulan,
 } from '../src/utils/katalogData.js';
 
 test('nilai filter: angka, boolean, dan teks berkutip tetap teks', () => {
@@ -100,4 +101,50 @@ test('nama butir salin per jenis', () => {
   assert.equal(namaButirSalin({ jenis: 'deskripsi', tabel: 'UNTT', kolom: null }), 'UNTT');
   assert.equal(namaButirSalin({ jenis: 'dataset', kode: 'penjualan' }), 'penjualan');
   assert.equal(namaButirSalin({ jenis: 'metrik', dataset: 'penjualan', kode: 'omzet' }), 'penjualan · omzet');
+});
+
+test('pilihan usulan: filter tercentang, NULL perlu dipilih ditandai, payload sesuai operator', () => {
+  const p = pilihanDariUsulan({ usulan: {
+    tabel: 'UntT_Penjualan', kolom_tanggal: 'Tanggal', kolom_nominal: null, kode: 'penjualan_unit_valid', nama: 'Penjualan',
+    filter_wajib: [{ kolom: 'Batal', arti_null: 'perlu_dipilih', sebaran: { true: 1, false: 2, null: 3 } },
+      { kolom: 'Retur', arti_null: 'tidak_ada_null' }] } });
+  assert.equal(pilihanDariUsulan({ usulan: null }), null);
+  assert.equal(p.filter[0].perluPilihNull, true);
+  p.filter[0].operator = '=';
+  p.filter[1].aktif = false;
+  assert.deepEqual(payloadPilihan(p), {
+    tabel: 'UntT_Penjualan', kolom_tanggal: 'Tanggal', kolom_nominal: null,
+    filter_wajib: [{ kolom: 'Batal', operator: '=', nilai: false }] });
+  const k = payloadPilihan({ ...p, kode: ' jual ', nama: '' }, 'penjualan_unit');
+  assert.equal(k.domain, 'penjualan_unit');
+  assert.equal(k.kode, 'jual');
+  assert.equal('nama' in k, false);
+});
+
+test('baris dampak: urut tahun menurun, tanpa tanggal di akhir, dibuang dihitung', () => {
+  const b = barisDampak({ 2022: { jumlah_semua: 10, jumlah_sah: 8 }, null: { jumlah_semua: 1, jumlah_sah: 1 },
+    2023: { jumlah_semua: 5, jumlah_sah: 5, nominal_semua: 9, nominal_sah: 9 } });
+  assert.deepEqual(b.map((x) => x.tahun), ['2023', '2022', 'null']);
+  assert.equal(b[1].dibuang, 2);
+  assert.deepEqual(barisDampak({ status: 'ditolak' }), []);
+});
+
+test('angka dari teks: ribuan titik, koma desimal, kosong null', () => {
+  assert.equal(angkaDariTeks('141.858.487.432'), 141858487432);
+  assert.equal(angkaDariTeks('2.695'), 2695);
+  assert.equal(angkaDariTeks('1.234,50'), 1234.5);
+  assert.equal(angkaDariTeks('2695'), 2695);
+  assert.equal(angkaDariTeks('  '), null);
+  assert.ok(Number.isNaN(angkaDariTeks('abc')));
+});
+
+test('payload uji silang: wajib sumber dan salah satu angka', () => {
+  assert.deepEqual(payloadUjiSilang({ tahun: '2023', jumlah: '', nominal: '', sumber: '' }).galat,
+    ['Isi jumlah atau nominal dari laporan resmi.', 'Sumber angka pembanding wajib diisi.']);
+  const { payload, galat } = payloadUjiSilang({ tahun: '2023', jumlah: '2.695', nominal: '141.858.487.432',
+    sumber: ' Laporan DMS ', penjelasan: ' ' });
+  assert.deepEqual(galat, []);
+  assert.deepEqual(payload, { tahun: 2023, jumlah_pembanding: 2695, nominal_pembanding: 141858487432,
+    sumber_pembanding: 'Laporan DMS', penjelasan: null });
+  assert.deepEqual(payloadUjiSilang({ tahun: '2023', jumlah: '2,5', sumber: 'x' }).galat, ['Jumlah harus bilangan bulat.']);
 });

@@ -116,7 +116,10 @@ def periksa_sumber(sumber_sql_from: str, katalog: dict, dialect: str) -> dict:
         if alias in alias_dipakai:
             raise DefinisiTidakValid(f"Alias '{alias}' dipakai lebih dari sekali; beri alias berbeda.")
         alias_dipakai.add(alias)
-        tabel.append({"alias": alias, "nama": info["nama"], "kolom": list(info["kolom"])})
+        # `rujukan` = alias/nama persis seperti ditulis; dialek peka huruf (ClickHouse) menolak kualifikasi
+        # berhuruf kecil untuk tabel seperti `UntT_Penjualan`.
+        tabel.append({"alias": alias, "rujukan": node.alias or node.name, "nama": info["nama"],
+                      "kolom": list(info["kolom"])})
 
     for join in pohon.args.get("joins") or []:
         sisi = (join.args.get("side") or "").upper()
@@ -181,7 +184,8 @@ def kolom_dataset(sumber: dict) -> list[dict]:
             if urutan and nama in dipakai:
                 continue
             dipakai.add(nama)
-            hasil.append({"nama": nama, "alias": t["alias"], "kolom": kolom, "tabel": t["nama"]})
+            hasil.append({"nama": nama, "alias": t["alias"], "rujukan": t.get("rujukan", t["alias"]),
+                          "kolom": kolom, "tabel": t["nama"]})
     return hasil
 
 
@@ -310,7 +314,7 @@ def susun_sql_dataset(definisi: dict, dialect: str) -> str:
     """SQL dataset virtual: proyeksi kolom bernama unik + filter wajib, tanpa objek di tenant."""
     sumber = definisi["_sumber"]
     proyeksi = ", ".join(
-        exp.alias_(exp.column(k["kolom"], table=k["alias"]), k["nama"]).sql(dialect=dialect)
+        exp.alias_(exp.column(k["kolom"], table=k.get("rujukan", k["alias"])), k["nama"]).sql(dialect=dialect)
         for k in definisi["_kolom"])
     dalam = _parse(f"SELECT {proyeksi} FROM {sumber['sql']}", dialect, "Sumber dataset")
     luar = exp.select("*").from_(exp.Subquery(this=dalam, alias=exp.TableAlias(

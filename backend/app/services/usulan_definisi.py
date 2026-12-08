@@ -391,3 +391,53 @@ async def dampak_sumber(core_pool, db_connection_id: int, pilihan: dict, *, pool
                                        dialect=current_dialect(), jalankan=jalankan)
     finally:
         _tenant.reset(token)
+
+
+# ---------------------------------------------------------------- konfirmasi (2.3)
+
+SATUAN_JUMLAH = {"penjualan_unit": "unit", "pembelian": "unit", "servis": "dokumen", "stok": "lainnya"}
+
+
+def payload_konfirmasi(domain: str, pilihan: dict, *, kode: str | None = None,
+                       nama: str | None = None) -> tuple[dict, list[dict]]:
+    """(payload dataset, payload metrik dasar) dari pilihan yang sudah diperiksa `periksa_pilihan`.
+
+    Nama kolom dataset adalah nama kolom sumber berhuruf kecil (`katalog_definisi.kolom_dataset`)."""
+    if domain not in DOMAIN:
+        raise ValueError(f"Domain '{domain}' tidak dikenal.")
+    aturan = DOMAIN[domain]
+    filter_wajib = []
+    for f in pilihan.get("filter_wajib") or []:
+        item = {"kolom": f["kolom"].lower(), "operator": f["operator"]}
+        if f["operator"] == "=":
+            item["nilai"] = f.get("nilai", False)
+        filter_wajib.append(item)
+    dataset = {
+        "kode": kode or f"{domain}_valid", "nama": nama or f"{aturan['label']} valid",
+        "deskripsi": "Diusulkan dari profil data dan dikonfirmasi admin.",
+        "sumber_sql_from": pilihan["tabel"], "filter_wajib": filter_wajib,
+        "kolom_tanggal": pilihan["kolom_tanggal"].lower(), "grain": aturan["grain"], "dimensi": [],
+    }
+    metrik = [{"kode": "jumlah_transaksi", "nama": f"Jumlah {aturan['label'].lower()}", "sinonim": [],
+               "deskripsi": "Metrik dasar dari usulan definisi.", "ekspresi": "COUNT(*)", "aditif": True,
+               "satuan": SATUAN_JUMLAH[domain]}]
+    if pilihan.get("kolom_nominal"):
+        metrik.append({"kode": "total_nominal", "nama": f"Total nilai {aturan['label'].lower()}", "sinonim": [],
+                       "deskripsi": "Metrik dasar dari usulan definisi.",
+                       "ekspresi": f"SUM({pilihan['kolom_nominal'].lower()})", "aditif": True,
+                       "satuan": "rupiah"})
+    return dataset, metrik
+
+
+async def konfirmasi_usulan(core_pool, db_connection_id: int, payload: dict, user_id: int | None) -> dict:
+    """Buat dataset dan metrik dasar (draf) dari pilihan admin. Validasi penuh tetap oleh katalog_data."""
+    from app.services import katalog_data
+
+    _tenant, skema, _efektif, _dilarang = await pd._konteks_tenant(core_pool, db_connection_id)
+    pilihan = periksa_pilihan(payload, skema)
+    dataset, metrik = payload_konfirmasi(payload.get("domain"), pilihan, kode=payload.get("kode"),
+                                         nama=payload.get("nama"))
+    hasil = await katalog_data.buat_dataset(core_pool, db_connection_id, dataset, user_id)
+    for m in metrik:
+        await katalog_data.buat_metrik(core_pool, hasil["id"], m, user_id)
+    return await katalog_data.detail_dataset(core_pool, hasil["id"])

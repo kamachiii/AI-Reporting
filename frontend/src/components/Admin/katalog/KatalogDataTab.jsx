@@ -9,9 +9,13 @@ import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
 import SalinPanel from './SalinPanel';
+import UjiSilangPanel from './UjiSilangPanel';
+import UsulanPanel from './UsulanPanel';
 
 const BAGIAN = [
   { id: 'dataset', label: 'Dataset & metrik' },
+  { id: 'usulan', label: 'Usulan definisi' },
+  { id: 'uji-silang', label: 'Uji silang' },
   { id: 'deskripsi', label: 'Deskripsi objek' },
   { id: 'salin', label: 'Salin dari sumber lain' },
 ];
@@ -91,6 +95,19 @@ export default function KatalogDataTab() {
       )}
       {aktif && bagian === 'dataset' && <DatasetPanel key={aktif.id} sumberId={aktif.id} />}
       {aktif && bagian === 'deskripsi' && <DeskripsiPanel key={aktif.id} sumberId={aktif.id} />}
+      {aktif && bagian === 'usulan' && (
+        <UsulanPanel key={aktif.id} sumberId={aktif.id}
+          onTersimpan={(hasil) => {
+            const berikut = new URLSearchParams(searchParams);
+            berikut.set('bagian', 'uji-silang');
+            berikut.set('dataset', String(hasil.id));
+            setSearchParams(berikut, { replace: true });
+          }} />
+      )}
+      {aktif && bagian === 'uji-silang' && (
+        <UjiSilangPanel key={aktif.id} sumberId={aktif.id} datasetId={searchParams.get('dataset') || ''}
+          onPilihDataset={(v) => ganti('dataset', v)} />
+      )}
       {aktif && bagian === 'salin' && <SalinPanel key={aktif.id} tujuan={aktif} semuaSumber={sumber || []} />}
     </div>
   );

@@ -193,3 +193,94 @@ export function ringkasSalin(laporan) {
   }
   return { bolehTerapkan: true, pesan: `${r.siap} butir siap disalin${r.sudah_ada ? `, ${r.sudah_ada} sudah ada dan dilewati` : ''}. Metrik masuk sebagai draf.` };
 }
+
+// Usulan definisi per domain (Fase 2.2-2.3). Pilihan awal = usulan backend; NULL pada flag diputuskan admin.
+export const KEYAKINAN = {
+  tinggi: { label: 'Keyakinan tinggi', nada: 'success' },
+  sedang: { label: 'Keyakinan sedang', nada: 'warning' },
+  rendah: { label: 'Keyakinan rendah', nada: 'error' },
+};
+
+export function pilihanDariUsulan(u) {
+  const x = u?.usulan;
+  if (!x) return null;
+  return {
+    tabel: x.tabel,
+    kolom_tanggal: x.kolom_tanggal || '',
+    kolom_nominal: x.kolom_nominal || '',
+    kode: x.kode,
+    nama: x.nama,
+    filter: (x.filter_wajib || []).map((f) => ({
+      kolom: f.kolom, aktif: true, operator: 'bukan_benar', perluPilihNull: f.arti_null === 'perlu_dipilih',
+      sebaran: f.sebaran || null,
+    })),
+  };
+}
+
+// Body POST dampak/konfirmasi. Filter yang tidak dicentang tidak dikirim; "=" berarti NULL dibuang.
+export function payloadPilihan(p, domain = null) {
+  const body = {
+    tabel: p.tabel,
+    kolom_tanggal: p.kolom_tanggal.trim(),
+    kolom_nominal: p.kolom_nominal.trim() || null,
+    filter_wajib: p.filter.filter((f) => f.aktif).map((f) => (
+      f.operator === '=' ? { kolom: f.kolom, operator: '=', nilai: false } : { kolom: f.kolom, operator: 'bukan_benar' })),
+  };
+  if (domain) {
+    body.domain = domain;
+    if (p.kode?.trim()) body.kode = p.kode.trim();
+    if (p.nama?.trim()) body.nama = p.nama.trim();
+  }
+  return body;
+}
+
+// Baris tabel dampak per tahun (urut menurun); "null" = baris tanpa tanggal.
+export function barisDampak(dampak) {
+  if (!dampak || typeof dampak !== 'object' || dampak.status) return [];
+  return Object.entries(dampak)
+    .map(([tahun, v]) => ({
+      tahun,
+      jumlahSemua: v.jumlah_semua ?? null,
+      jumlahSah: v.jumlah_sah ?? null,
+      dibuang: v.jumlah_semua != null && v.jumlah_sah != null ? v.jumlah_semua - v.jumlah_sah : null,
+      nominalSemua: v.nominal_semua ?? null,
+      nominalSah: v.nominal_sah ?? null,
+    }))
+    .sort((a, b) => (a.tahun === 'null' ? 1 : b.tahun === 'null' ? -1 : Number(b.tahun) - Number(a.tahun)));
+}
+
+export const STATUS_UJI_SILANG = {
+  cocok: { label: 'Cocok', nada: 'success' },
+  dijelaskan: { label: 'Selisih dijelaskan', nada: 'warning' },
+  selisih: { label: 'Selisih', nada: 'error' },
+  belum_diisi: { label: 'Belum diisi', nada: 'muted' },
+};
+
+// Angka dari isian teks: titik ribuan dan spasi dibuang, koma desimal diterima. Kosong = null.
+export function angkaDariTeks(teks) {
+  const t = String(teks ?? '').trim().replace(/\s/g, '');
+  if (!t) return null;
+  const normal = /,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/[.,](?=\d{3}(\D|$))/g, '');
+  const n = Number(normal);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+export function payloadUjiSilang(form) {
+  const galat = [];
+  const tahun = Number(form.tahun);
+  if (!Number.isInteger(tahun) || tahun < 1900 || tahun > 2200) galat.push('Tahun tidak valid.');
+  const jumlah = angkaDariTeks(form.jumlah);
+  const nominal = angkaDariTeks(form.nominal);
+  if (Number.isNaN(jumlah) || (jumlah != null && (!Number.isInteger(jumlah) || jumlah < 0))) galat.push('Jumlah harus bilangan bulat.');
+  if (Number.isNaN(nominal)) galat.push('Nominal harus angka.');
+  if (jumlah == null && nominal == null) galat.push('Isi jumlah atau nominal dari laporan resmi.');
+  if (!form.sumber?.trim()) galat.push('Sumber angka pembanding wajib diisi.');
+  if (galat.length) return { payload: null, galat };
+  return {
+    payload: {
+      tahun, jumlah_pembanding: jumlah, nominal_pembanding: nominal,
+      sumber_pembanding: form.sumber.trim(), penjelasan: form.penjelasan?.trim() || null,
+    },
+    galat: [],
+  };
+}

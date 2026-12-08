@@ -13,6 +13,7 @@ from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
 from app.services import profil_data
+from app.services import uji_silang
 from app.services import usulan_definisi as usulan
 from app.services.katalog_definisi import DefinisiTidakValid
 from app.services.admin_audit import catat_admin
@@ -414,3 +415,77 @@ async def dampak_usulan(db_connection_id: int, payload: PilihanUsulan, user=Depe
         return await usulan.dampak_sumber(pool, db_connection_id, payload.model_dump())
     except (profil_data.ProfilTidakTersedia, ValueError) as e:
         raise _http_profil(e)
+
+
+# ---------------------------------------------------------------- konfirmasi dan uji silang (Fase 2.3)
+
+def _http_definisi(e: Exception) -> HTTPException:
+    """Galat katalog lebih dulu (404/409/400), lalu galat profil/usulan."""
+    return _http(e) if isinstance(e, _GALAT) else _http_profil(e)
+
+
+_GALAT_DEFINISI = _GALAT + (profil_data.ProfilTidakTersedia, ValueError)
+
+
+class KonfirmasiUsulan(PilihanUsulan):
+    domain: Literal["penjualan_unit", "pembelian", "servis", "stok"]
+    kode: str | None = Field(default=None, min_length=2, max_length=60)
+    nama: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class UjiSilangSimpan(BaseModel):
+    tahun: int = Field(ge=1900, le=2200)
+    jumlah_pembanding: int | None = Field(default=None, ge=0)
+    nominal_pembanding: float | None = None
+    sumber_pembanding: str = Field(min_length=1, max_length=300)
+    penjelasan: str | None = Field(default=None, max_length=2000)
+    metrik_kode: str | None = Field(default=None, max_length=60)
+
+
+@router.post("/sumber/{db_connection_id}/usulan/konfirmasi", status_code=201)
+async def konfirmasi_usulan(db_connection_id: int, payload: KonfirmasiUsulan,
+                            user=Depends(require_platform_admin)):
+    """Simpan pilihan admin sebagai dataset beserta metrik dasar berstatus draf."""
+    pool = await get_core_pool()
+    target = f"sumber={db_connection_id} domain={payload.domain} tabel={payload.tabel}"
+    try:
+        hasil = await usulan.konfirmasi_usulan(pool, db_connection_id, payload.model_dump(), user.get("user_id"))
+    except _GALAT_DEFINISI as e:
+        await _audit(pool, user, "katalog-usulan-konfirmasi", target, "error", str(e))
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-usulan-konfirmasi", f"{target} dataset={hasil['kode']}")
+    return hasil
+
+
+@router.get("/dataset/{dataset_id}/uji-silang")
+async def daftar_uji_silang(dataset_id: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        return await uji_silang.daftar(pool, dataset_id)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+
+
+@router.post("/dataset/{dataset_id}/uji-silang")
+async def simpan_uji_silang(dataset_id: int, payload: UjiSilangSimpan, user=Depends(require_platform_admin)):
+    """Hitung angka dataset untuk tahun itu (baca-saja, lewat verifier) dan simpan bersama angka laporan resmi."""
+    pool = await get_core_pool()
+    target = f"dataset={dataset_id} tahun={payload.tahun}"
+    try:
+        hasil = await uji_silang.simpan(pool, dataset_id, payload.model_dump(), user.get("user_id"))
+    except _GALAT_DEFINISI as e:
+        await _audit(pool, user, "katalog-uji-silang", target, "error", str(e))
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-uji-silang", target)
+    return hasil
+
+
+@router.delete("/dataset/{dataset_id}/uji-silang/{tahun}")
+async def hapus_uji_silang(dataset_id: int, tahun: int, user=Depends(require_platform_admin)):
+    pool = await get_core_pool()
+    try:
+        await uji_silang.hapus(pool, dataset_id, tahun)
+    except _GALAT_DEFINISI as e:
+        raise _http_definisi(e)
+    await _audit(pool, user, "katalog-uji-silang-hapus", f"dataset={dataset_id} tahun={tahun}")
+    return {"ok": True}

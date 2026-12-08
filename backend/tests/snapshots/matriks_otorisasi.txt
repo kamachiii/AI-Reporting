@@ -51,6 +51,9 @@ DELETE /admin/katalog/dataset/{dataset_id} platform
 GET /admin/katalog/dataset/{dataset_id} platform
 PUT /admin/katalog/dataset/{dataset_id} platform
 POST /admin/katalog/dataset/{dataset_id}/metrik platform
+DELETE /admin/katalog/dataset/{dataset_id}/uji-silang/{tahun} platform
+GET /admin/katalog/dataset/{dataset_id}/uji-silang platform
+POST /admin/katalog/dataset/{dataset_id}/uji-silang platform
 DELETE /admin/katalog/metrik/{metrik_id} platform
 GET /admin/katalog/metrik/{metrik_id} platform
 PUT /admin/katalog/metrik/{metrik_id} platform
@@ -69,6 +72,7 @@ POST /admin/katalog/sumber/{db_connection_id}/salin platform
 GET /admin/katalog/sumber/{db_connection_id}/tabel platform
 GET /admin/katalog/sumber/{db_connection_id}/usulan platform
 POST /admin/katalog/sumber/{db_connection_id}/usulan/dampak platform
+POST /admin/katalog/sumber/{db_connection_id}/usulan/konfirmasi platform
 GET /admin/katalog/{entitas}/{entitas_id}/riwayat platform
 GET /admin/kategori platform
 POST /admin/kategori platform

@@ -587,4 +587,11 @@ export const api = {
   simpanKatalogDeskripsi: async (sumberId, payload) => (await apiClient.put(`/admin/katalog/sumber/${sumberId}/deskripsi`, payload)).data,
   hapusKatalogDeskripsi: async (sumberId, payload) => (await apiClient.delete(`/admin/katalog/sumber/${sumberId}/deskripsi`, { data: payload })).data,
   salinKatalog: async (tujuanId, payload) => (await apiClient.post(`/admin/katalog/sumber/${tujuanId}/salin`, payload)).data,
+  jalankanProfilData: async (sumberId, tabel) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/profil`, { tabel })).data,
+  getUsulanDefinisi: async (sumberId, signal) => (await apiClient.get(`/admin/katalog/sumber/${sumberId}/usulan`, { signal })).data,
+  hitungDampakUsulan: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/usulan/dampak`, payload)).data,
+  konfirmasiUsulan: async (sumberId, payload) => (await apiClient.post(`/admin/katalog/sumber/${sumberId}/usulan/konfirmasi`, payload)).data,
+  getUjiSilang: async (datasetId, signal) => (await apiClient.get(`/admin/katalog/dataset/${datasetId}/uji-silang`, { signal })).data,
+  simpanUjiSilang: async (datasetId, payload) => (await apiClient.post(`/admin/katalog/dataset/${datasetId}/uji-silang`, payload)).data,
+  hapusUjiSilang: async (datasetId, tahun) => (await apiClient.delete(`/admin/katalog/dataset/${datasetId}/uji-silang/${tahun}`)).data,
 };
