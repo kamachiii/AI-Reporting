@@ -13,6 +13,7 @@ from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import katalog_data as svc
 from app.services import profil_data
+from app.services import usulan_definisi as usulan
 from app.services.katalog_definisi import DefinisiTidakValid
 from app.services.admin_audit import catat_admin
 
@@ -378,3 +379,38 @@ async def jalankan_profil(db_connection_id: int, payload: ProfilJalankan,
         raise _http_profil(e)
     await _audit(pool, user, "katalog-profil", target)
     return hasil
+
+
+# ---------------------------------------------------------------- usulan definisi (Fase 2.2)
+
+class FilterUsulan(BaseModel):
+    kolom: str = Field(min_length=1, max_length=255)
+    operator: Literal["bukan_benar", "="] = "bukan_benar"
+    nilai: bool | None = None
+
+
+class PilihanUsulan(BaseModel):
+    tabel: str = Field(min_length=1, max_length=255)
+    kolom_tanggal: str = Field(min_length=1, max_length=255)
+    kolom_nominal: str | None = Field(default=None, max_length=255)
+    filter_wajib: list[FilterUsulan] = Field(default_factory=list, max_length=10)
+
+
+@router.get("/sumber/{db_connection_id}/usulan")
+async def usulan_definisi(db_connection_id: int, user=Depends(require_platform_admin)):
+    """Usulan dataset per domain dari snapshot skema dan profil tersimpan; tidak menyentuh database tenant."""
+    pool = await get_core_pool()
+    try:
+        return {"items": await usulan.usulan_sumber(pool, db_connection_id)}
+    except (profil_data.ProfilTidakTersedia, ValueError) as e:
+        raise _http_profil(e)
+
+
+@router.post("/sumber/{db_connection_id}/usulan/dampak")
+async def dampak_usulan(db_connection_id: int, payload: PilihanUsulan, user=Depends(require_platform_admin)):
+    """Angka per tahun dengan/tanpa filter dan baris contoh untuk satu pilihan definisi (baca-saja, lewat verifier)."""
+    pool = await get_core_pool()
+    try:
+        return await usulan.dampak_sumber(pool, db_connection_id, payload.model_dump())
+    except (profil_data.ProfilTidakTersedia, ValueError) as e:
+        raise _http_profil(e)

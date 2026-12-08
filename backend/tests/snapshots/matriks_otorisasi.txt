@@ -67,6 +67,8 @@ POST /admin/katalog/sumber/{db_connection_id}/profil platform
 GET /admin/katalog/sumber/{db_connection_id}/profil/kandidat platform
 POST /admin/katalog/sumber/{db_connection_id}/salin platform
 GET /admin/katalog/sumber/{db_connection_id}/tabel platform
+GET /admin/katalog/sumber/{db_connection_id}/usulan platform
+POST /admin/katalog/sumber/{db_connection_id}/usulan/dampak platform
 GET /admin/katalog/{entitas}/{entitas_id}/riwayat platform
 GET /admin/kategori platform
 POST /admin/kategori platform
