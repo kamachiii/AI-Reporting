@@ -24,6 +24,26 @@ def literal_tanggal(teks) -> str | None:
     m = _TANGGAL_LITERAL.fullmatch(str(teks or "").strip())
     return m.group(1) if m else None
 
+_KONVERSI_TANGGAL = frozenset({"todate", "todate32", "todatetime", "todatetime64"})
+
+
+def buka_literal(node):
+    """Lepas CAST/kurung dan konversi tanggal ClickHouse di atas literal teks.
+
+    `toDateTime64('2023-01-01 00:00:00', 3)` dibaca sqlglot sebagai fungsi anonim, padahal artinya sama dengan
+    literal tanggalnya. Hanya bentuk berargumen pertama literal teks yang dibuka; `toDate(kolom)` tetap utuh.
+    """
+    while True:
+        if isinstance(node, (exp.Cast, exp.Paren)):
+            node = node.this
+            continue
+        if (isinstance(node, exp.Anonymous) and str(node.this).lower() in _KONVERSI_TANGGAL
+                and node.expressions and isinstance(node.expressions[0], exp.Literal)
+                and node.expressions[0].is_string):
+            return node.expressions[0]
+        return node
+
+
 _SINONIM_UNIT = {
     "years": "year", "yy": "year", "yyyy": "year", "y": "year",
     "quarters": "quarter", "qq": "quarter", "q": "quarter",
@@ -141,3 +161,10 @@ def batas_tanggal(predikat: exp.Expression) -> tuple[str, str, str, str] | None:
         return None
     tanggal = str(kanan.this).strip().split(" ")[0].split("T")[0]
     return op, (kiri.table or "").lower(), (kiri.name or "").lower(), tanggal
+
+
+def kondisi_agregat_bersyarat(node) -> list:
+    """Syarat agregat bersyarat ClickHouse: countIf(syarat), sumIf(x, syarat) setara SUM(CASE WHEN syarat ...)."""
+    kondisi = [a.this for a in node.find_all(exp.CountIf)]
+    return kondisi + [a.expressions[-1] for a in node.find_all(exp.CombinedAggFunc)
+                      if str(a.this).lower().endswith("if") and len(a.expressions) >= 2]

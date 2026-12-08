@@ -339,3 +339,14 @@ def domain_specs(question: str) -> dict:
         if spec.get('date_range'):
             spec['period_kind'] = 'date_range'
     return domains
+
+
+# "datanya rill asli?": menanyakan keaslian hasil yang sudah tampil, bukan meminta data baru (audit 19589).
+_KEASLIAN = r"(?:asli|riil|rill|real|nyata|dummy|palsu|fiktif|sungguhan|beneran)"
+KEASLIAN_DATA = re.compile(
+    rf"\b(?:data|angka|hasil)\w*\b.{{0,30}}\b{_KEASLIAN}\b|\b{_KEASLIAN}\b.{{0,30}}\b(?:data|angka|hasil)\w*\b", re.I)
+
+
+def tanpa_nya(kata: str, kata_dasar: set[str]) -> str:
+    """"bulannya" -> "bulan" bila kata dasarnya dikenal; kata lain ("punya") dibiarkan."""
+    return kata[:-3] if kata.endswith("nya") and kata[:-3] in kata_dasar else kata

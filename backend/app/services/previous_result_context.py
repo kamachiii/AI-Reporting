@@ -3,10 +3,10 @@ from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect, result_dialect,source_metadata
 import re
 from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from app.services.supporting_evidence import SupportingAnswer
 from app.services.batas_hasil import MAX_LIMIT
+from app.services.request_semantics import KEASLIAN_DATA
 
 
 def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False):
@@ -229,8 +229,8 @@ def asks_to_explain_result(question: str, context: dict | None = None) -> bool:
         if any(re.search(pattern, question, re.I) and not re.search(pattern, previous_scope, re.I)
                for pattern in domains.values()):
             return False
-    interpretation = bool(context and re.search(
-        r'\b(?:berarti|bermakna|maksudnya|apa\s+artinya|bisa\s+(?:disimpulkan|dikatakan)|kesimpulan(?:nya)?)\b', question, re.I))
+    interpretation = bool(context and (re.search(
+        r'\b(?:berarti|bermakna|maksudnya|apa\s+artinya|bisa\s+(?:disimpulkan|dikatakan)|kesimpulan(?:nya)?)\b', question, re.I) or KEASLIAN_DATA.search(question)))
     return (interpretation or bool(re.search(r"\b(?:kenapa|mengapa|kok|jelaskan|penjelasan|alasan|"
                           r"apa maksud|bagaimana bisa|dari mana|darimana|sumber data|asal data|"
                           r"cara (?:hitung\w*|menghitung\w*|perhitungan\w*)|dasar perhitungan)\b", question, re.I))) and not bool(
@@ -828,7 +828,7 @@ def build_previous_result_tools(context, question, records, attempts, executions
         def description(self):
             from app.services.summary_evidence import OBSERVATION_MEANING
             return (
-                "Jawab pertanyaan yang meminta penjelasan hasil sebelumnya, misalnya 'kok bisa 0 rupiah?'. "
+                "Jawab pertanyaan yang meminta penjelasan hasil sebelumnya, misalnya 'kok bisa 0 rupiah?' atau 'datanya asli?' (asal data: tabel sumber tenant pada tab itu). "
                 "Tulis explanation dalam bahasa pengguna berdasarkan bukti tab_ids saja. "
                 "Gunakan judul tab dan istilah kunjungan/faktur/omzet, tanpa nama field internal "
                 "Penjelasan pemeriksaan supporting_results dikirim terpisah melalui supporting_answers "

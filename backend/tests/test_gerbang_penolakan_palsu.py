@@ -51,3 +51,54 @@ def test_perbandingan_yang_digabung_satu_total_tetap_ditolak():
            f"AND NOT COALESCE(p.retur, false) AND {_RENTANG_JANUARI}")
     assert "perbandingan harus mempertahankan setiap tahun" in (
         validate_vanna_result_shape(sql, JANUARI, request_spec=None) or "")
+
+
+# Chat nyata LCL_CH_02 (ClickHouse), audit 19507 dan 19640, 8 Des 2026.
+PEMBELIAN_2023 = "Berapa jumlah transaksi pembelian unit tahun 2023?"
+_BELI = ("SELECT COUNT(nomor) AS jumlah FROM `UntT_Pembelian` WHERE tglinvoice >= {lo} AND tglinvoice < {hi} "
+         "AND batal = false AND Retur = false")
+
+
+def _clickhouse(sql, pertanyaan):
+    from app.services.database_source import source_scope
+    with source_scope({"db_engine": "clickhouse"}):
+        return validate_vanna_result_shape(sql, pertanyaan, request_spec=None)
+
+
+def test_konversi_tanggal_clickhouse_diterima_sebagai_batas_tahun():
+    for lo, hi in (("toDateTime64('2023-01-01 00:00:00', 3)", "toDateTime64('2024-01-01 00:00:00', 3)"),
+                   ("toDate('2023-01-01')", "toDate('2024-01-01')"),
+                   ("toDateTime('2023-01-01 00:00:00')", "toDateTime('2024-01-01 00:00:00')")):
+        assert _clickhouse(_BELI.format(lo=lo, hi=hi), PEMBELIAN_2023) is None
+
+
+def test_konversi_tanggal_clickhouse_dengan_rentang_salah_tetap_ditolak():
+    for lo, hi in (("toDateTime64('2023-01-01 00:00:00', 3)", "toDateTime64('2025-01-01 00:00:00', 3)"),
+                   ("toDateTime64('2023-01-01 08:00:00', 3)", "toDateTime64('2024-01-01 00:00:00', 3)")):
+        assert "harus membatasi untt_pembelian.tglinvoice" in (
+            _clickhouse(_BELI.format(lo=lo, hi=hi), PEMBELIAN_2023) or "")
+
+
+BULANNYA = "data perbandingan 2022 vs 2023 dgn per bulannya"
+_BULANAN = ("SELECT toMonth(tanggal) AS bulan, {a} AS unit_2022, {b} AS unit_2023 FROM UntT_Penjualan "
+            "WHERE toYear(tanggal) IN (2022, 2023) AND batal = FALSE AND Retur = FALSE GROUP BY bulan ORDER BY bulan")
+
+
+def test_akhiran_nya_pada_dimensi_dibaca_sebagai_dimensi_dasar():
+    from app.services.result_shape_guard import requested_group_dimensions
+    assert requested_group_dimensions(BULANNYA) == ["month"]
+    assert requested_group_dimensions("omzet per cabangnya 2023") == requested_group_dimensions("omzet per cabang 2023")
+    sql = ("SELECT toYear(tanggal) AS tahun, toMonth(tanggal) AS bulan, count(nomor) AS jumlah_unit FROM UntT_Penjualan "
+           "WHERE toYear(tanggal) IN (2022, 2023) AND batal = FALSE AND Retur = FALSE GROUP BY tahun, bulan")
+    assert _clickhouse(sql, BULANNYA) is None
+
+
+def test_agregat_bersyarat_clickhouse_memisahkan_tahun():
+    assert _clickhouse(_BULANAN.format(a="countIf(toYear(tanggal) = 2022)", b="countIf(toYear(tanggal) = 2023)"),
+                       BULANNYA) is None
+    assert _clickhouse(_BULANAN.format(a="sumIf(hjakhir, toYear(tanggal) = 2022)",
+                                       b="sumIf(hjakhir, toYear(tanggal) = 2023)"), BULANNYA) is None
+    for a, b in (("countIf(toYear(tanggal) = 2022)", "countIf(toYear(tanggal) = 2022)"),
+                 ("count(nomor)", "count(nomor)")):
+        assert "perbandingan harus mempertahankan setiap tahun" in (
+            _clickhouse(_BULANAN.format(a=a, b=b), BULANNYA) or "")

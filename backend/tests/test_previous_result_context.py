@@ -40,6 +40,15 @@ def test_interpretation_hypotheses_are_explanations_but_explicit_new_data_is_not
     assert not asks_to_explain_result('Saya mau laporan penjualan 2025', ctx)
 
 
+def test_pertanyaan_keaslian_data_adalah_penjelasan_bukan_data_baru():
+    # Audit 19589: "datanya rill asli?" ditolak sebagai permintaan data baru, lalu gagal dijawab.
+    ctx = evidence()
+    for q in ('datanya rill asli?', 'apakah data ini real?', 'ini data dummy ya?', 'angkanya beneran?'):
+        assert asks_to_explain_result(q, ctx), q
+    assert not asks_to_explain_result('tampilkan data asli penjualan 2025', ctx)
+    assert not asks_to_explain_result('datanya rill asli?', None)
+
+
 def test_ai_declared_owned_explanation_is_not_blocked_by_lexical_gate_when_checks_off():
     records = []
     tool, _ = build_previous_result_tools(evidence(), 'Aktivitasnya gimana menurut hasil tadi?', records, [], [],

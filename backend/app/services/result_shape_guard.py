@@ -10,7 +10,7 @@ from __future__ import annotations
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect
 from app.services.kamus_nama import kamus_nama
-from app.services.kalender_ast import bentuk_kalender, literal_tanggal, punya_grain, sama_dengan_tahun
+from app.services.kalender_ast import bentuk_kalender, buka_literal, kondisi_agregat_bersyarat, literal_tanggal, punya_grain, sama_dengan_tahun
 import logging
 import re
 
@@ -222,7 +222,9 @@ def _canonical_dimension(phrase: str) -> str | None:
 
 
 def _clean_dimension_phrase(phrase: str) -> str:
-    raw_words = re.findall(r"[a-z0-9]+", phrase.lower())
+    from app.services.request_semantics import tanpa_nya
+    dasar = set().union(*(_tokens(alias) for aliases in _DIMENSION_GROUPS.values() for alias in aliases))
+    raw_words = [tanpa_nya(w, dasar) for w in re.findall(r"[a-z0-9]+", phrase.lower())]
     words = [word for word in raw_words
              if word not in _NON_DIMENSION_WORDS and not word.isdigit()]
     return " ".join(words).strip()
@@ -956,6 +958,7 @@ def _conditional_measure_years(tree, select, projection):
     for node in nodes:
         for filtered in node.expression.find_all(exp.Filter):
             if filtered.this.find(exp.AggFunc):measured.update(predicate_years(filtered.expression))
+        for kondisi in kondisi_agregat_bersyarat(node.expression):measured.update(predicate_years(kondisi))
         for aggregate in node.expression.find_all(exp.AggFunc):
             case=aggregate.this if isinstance(aggregate.this,exp.Case) else aggregate.this.find(exp.Case) if isinstance(aggregate.this,exp.Distinct) else None
             if case is None:continue
@@ -1177,9 +1180,7 @@ def _has_year_filter(
         return aliases.get(column.table.casefold()) == required_table.casefold()
 
     def unwrap(node):
-        while isinstance(node, (exp.Cast, exp.Paren)):
-            node = node.this
-        return node
+        return buka_literal(node)
 
     def split_and(node: exp.Expression) -> list[exp.Expression]:
         node = unwrap(node)
@@ -1652,8 +1653,7 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
                     # An inclusive date range ends at Dec 31 only after date casting.
                     is_date=isinstance(left,exp.Cast) and left.args['to'].sql().upper()=='DATE'
                     lo,hi=predicate.args.get('low'),predicate.args.get('high')
-                    while isinstance(lo,(exp.Cast,exp.Paren)):lo=lo.this
-                    while isinstance(hi,(exp.Cast,exp.Paren)):hi=hi.this
+                    lo,hi=buka_literal(lo),buka_literal(hi)
                     refs=set().union(*(physical(scope,c) for c in left.find_all(exp.Column)))
                     if (is_date and {(t,c) for t,c,_origin in refs}=={expected}
                             and isinstance(lo,exp.Literal) and isinstance(hi,exp.Literal)
@@ -1662,8 +1662,8 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
                     continue
                 if not isinstance(predicate,(exp.GTE,exp.GT,exp.LTE,exp.LT,exp.EQ)):continue
                 left,right=predicate.this,predicate.expression
-                while isinstance(left,(exp.Cast,exp.Paren)):left=left.this
-                while isinstance(right,(exp.Cast,exp.Paren)):right=right.this
+                left=buka_literal(left)
+                right=buka_literal(right)
                 op=type(predicate)
                 if isinstance(left,exp.Literal):
                     left,right=right,left
@@ -1671,7 +1671,7 @@ def purchase_semantics_error(sql: str, question: str, *, request_spec: dict | No
                 if left.find(exp.Add,exp.Sub,exp.Interval):continue
                 refs=set().union(*(physical(scope,c) for c in left.find_all(exp.Column)))
                 if {(t,c) for t,c,_origin in refs}!={expected}:continue
-                while isinstance(right,(exp.Cast,exp.Paren)):right=right.this
+                right=buka_literal(right)
                 if not isinstance(right,exp.Literal):continue
                 key=(left.sql(dialect=current_dialect()).lower(),frozenset(o for _t,_c,o in refs))
                 expected_lower=bounds['start'] if bounds else date(int(year),window[0],1).isoformat() if window else f'{year}-01-01'
