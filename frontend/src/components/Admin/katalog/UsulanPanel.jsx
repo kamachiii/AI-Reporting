@@ -55,7 +55,11 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   const { tanya, dialog } = useKonfirmasi();
   const x = u.usulan;
 
-  const ubah = (kunci, nilai) => { setPilihan((p) => ({ ...p, [kunci]: nilai })); setDampak(null); };
+  // Kode/nama tidak mengubah angka; hanya pilihan definisi yang membatalkan hasil dampak.
+  const ubah = (kunci, nilai) => {
+    setPilihan((p) => ({ ...p, [kunci]: nilai }));
+    if (kunci !== 'kode' && kunci !== 'nama') setDampak(null);
+  };
   const ubahFilter = (i, isi) => {
     setPilihan((p) => ({ ...p, filter: p.filter.map((f, j) => (j === i ? { ...f, ...isi } : f)) }));
     setDampak(null);
