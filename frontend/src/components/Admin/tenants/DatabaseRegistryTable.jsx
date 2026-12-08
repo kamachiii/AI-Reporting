@@ -5,6 +5,7 @@ import { CheckCircle, XCircle, Loader2, Wifi, Pencil, Trash2, Power } from 'luci
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
+import { alasanHakAkun } from '../../../utils/databaseSourceForm';
 
 const PAGE_SIZE = 10; // sinkron dengan TenantConnectionsTable (ukuran halaman tabel admin)
 
@@ -162,6 +163,11 @@ export default function DatabaseRegistryTable({
                         <div className="space-y-1">
                           <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium"><CheckCircle size={13} /> Terhubung</span>
                           <p className="text-xs text-muted">{st.vanna_ready ? 'Skema dan preflight siap' : st.permissions_ready === undefined ? 'Kesiapan belum tercatat' : st.account_requirement === 'select_only' ? 'Akun punya hak berlebih, pakai akun SELECT-only' : !st.permissions_ready ? 'Izin baca perlu diperiksa' : !st.preflight_ready ? 'Preflight belum siap' : !st.schema_loaded ? 'Skema belum dimuat atau perlu diperbarui' : 'Kesiapan belum tercatat'}</p>
+                          {alasanHakAkun(st).length > 0 && (
+                            <ul className="max-w-xs list-disc space-y-0.5 pl-4 text-xs text-warning" aria-label={`Hak berlebih akun ${c.name}`}>
+                              {alasanHakAkun(st).map(alasan => <li key={alasan}>{alasan}</li>)}
+                            </ul>
+                          )}
                           {Array.isArray(st.readiness_issues) && st.readiness_issues.length > 0 && (
                             <ul className="max-w-xs list-disc space-y-0.5 pl-4 text-xs text-error" aria-label={`Rincian kesiapan ${c.name}`}>
                               {st.readiness_issues.map(issue => <li key={issue}>{issue}</li>)}

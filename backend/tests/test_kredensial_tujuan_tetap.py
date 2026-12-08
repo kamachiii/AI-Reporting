@@ -59,6 +59,12 @@ class PoolDB:
     async def acquire(self):
         yield self.koneksi
 
+    async def fetchrow(self, sql, *args):
+        return self.koneksi.lama
+
+    async def fetchval(self, sql, *args):
+        return None
+
 
 LAMA = {"id": 3, "name": "TST", "db_host": "10.1.1.1", "db_port": 5432, "db_name": "dms", "db_username": "ro",
         "db_password": "enkripsi-lama", "db_engine": "postgresql", "db_schemas": ["public"],
@@ -68,6 +74,8 @@ LAMA = {"id": 3, "name": "TST", "db_host": "10.1.1.1", "db_port": 5432, "db_name
 def _ubah(monkeypatch, pool, **ubah):
     from unittest.mock import AsyncMock
     monkeypatch.setattr(db_connections, "get_core_pool", AsyncMock(return_value=pool))
+    from app.services import source_probe
+    monkeypatch.setattr(source_probe, "periksa_akun_calon", AsyncMock(return_value={"status": "disconnected"}))
     data = {"name": "TST", "db_host": "10.1.1.1", "db_port": 5432, "db_name": "dms", "db_username": "ro",
             "db_password": "", **ubah}
     payload = db_connections.DbConnectionCreate(**data)

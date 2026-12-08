@@ -70,3 +70,19 @@ export function databaseFormErrors(form,{step=1,isEdit=false}={}) {
   }
   return errors;
 }
+
+// Fase 2.7: alasan akun ditandai "hak berlebih" pada hasil probe. PostgreSQL/MySQL/MariaDB mengirim daftar,
+// SQL Server satu kode.
+const ALASAN_SQLSERVER = {
+  elevated_role: 'peran administrator (sysadmin/db_owner/db_securityadmin)',
+  database_write_permission: 'izin tulis database',
+  schema_write_permission: 'izin tulis skema',
+  object_write_permission: 'izin tulis objek',
+};
+
+export function alasanHakAkun(status) {
+  if (status?.account_requirement !== 'select_only') return [];
+  const alasan = status.permission_reason;
+  const butir = Array.isArray(alasan) ? alasan : alasan ? [alasan] : [];
+  return butir.map((a) => ALASAN_SQLSERVER[a] || a);
+}

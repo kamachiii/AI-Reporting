@@ -91,3 +91,13 @@ test('leaving ClickHouse HTTP uses the next engine default instead of retaining 
   assert.equal(changeDatabaseEngine(http,'sqlserver').db_port,'1433');
   assert.equal(changeDatabaseEngine({...http,db_port:'18123'},'sqlserver').db_port,'18123');
 });
+
+test('alasan hak akun: daftar dan kode SQL Server ditampilkan, akun SELECT-only kosong', async () => {
+  const { alasanHakAkun } = await import('../src/utils/databaseSourceForm.js');
+  assert.deepEqual(alasanHakAkun({ account_requirement: 'select_only', permission_reason: ['superuser', 'izin tulis tabel'] }),
+    ['superuser', 'izin tulis tabel']);
+  assert.deepEqual(alasanHakAkun({ account_requirement: 'select_only', permission_reason: 'elevated_role' }),
+    ['peran administrator (sysadmin/db_owner/db_securityadmin)']);
+  assert.deepEqual(alasanHakAkun({ permissions_ready: true }), []);
+  assert.deepEqual(alasanHakAkun(undefined), []);
+});

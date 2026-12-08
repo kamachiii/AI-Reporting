@@ -33,6 +33,39 @@ class DbConnectionStatusUpdate(BaseModel):
     is_active: bool
 
 
+_KOLOM_AKUN = ('db_host', 'db_name', 'db_username')
+_KOLOM_SUMBER = ('db_engine', 'db_port', 'db_schemas', 'connection_options')
+
+
+async def _tolak_akun_berhak_lebih(row: dict) -> None:
+    """Fase 2.7: konfigurasi baru/ubahan yang tersambung dengan akun berhak lebih ditolak sebelum disimpan.
+
+    Koneksi lama yang belum disimpan ulang tidak disentuh: probe status hanya menandainya."""
+    from app.services.source_probe import alasan_tolak_akun, periksa_akun_calon
+    alasan = alasan_tolak_akun(await periksa_akun_calon(row))
+    if alasan:
+        raise HTTPException(status_code=422, detail=(
+            'Akun database ditolak: ' + '; '.join(alasan) + '. Gunakan akun SELECT-only tanpa izin tulis atau '
+            'administrasi.'))
+
+
+def _calon_ubahan(previous: dict, payload: DbConnectionCreate, encrypted_baru: str | None) -> dict | None:
+    """Baris calon bila kredensial atau tujuan berubah; None bila tidak perlu diperiksa ulang (mis. ganti nama)."""
+    source = merge_connection_source(payload, previous)
+    lama = SourceConfig(**previous).model_dump()
+    baru = source.model_dump()
+    berubah = (encrypted_baru is not None or any(getattr(payload, k) != previous.get(k) for k in _KOLOM_AKUN)
+               or any(baru.get(k) != lama.get(k) for k in _KOLOM_SUMBER))
+    if not berubah:
+        return None
+    tujuan_berubah = (payload.db_host != previous.get('db_host') or baru.get('db_port') != lama.get('db_port')
+                      or baru.get('db_engine') != lama.get('db_engine'))
+    if tujuan_berubah and encrypted_baru is None:
+        return None  # layanan menolak: password wajib diisi ulang
+    return {**previous, **{k: getattr(payload, k) for k in _KOLOM_AKUN}, **baru,
+            'db_password': encrypted_baru if encrypted_baru is not None else previous.get('db_password')}
+
+
 @router.get('/db-engines')
 async def get_db_engines(user: dict = Depends(require_admin_role)):
     return engine_catalog()
@@ -57,6 +90,7 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
         raise HTTPException(status_code=422,detail=str(error))
     pool = await get_core_pool()
     encrypted = encrypt_credential(payload.db_password)
+    await _tolak_akun_berhak_lebih({**payload.model_dump(), 'db_password': encrypted})
     with galat_http():
         new_id = await svc.buat_koneksi(pool, payload, encrypted)
     return {"message": f"Database '{payload.name}' berhasil didaftarkan", "id": new_id}
@@ -69,6 +103,14 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
     pool = await get_core_pool()
     if not payload.name.strip():raise HTTPException(400,detail='Nama database wajib diisi')
     encrypted_baru = encrypt_credential(payload.db_password) if payload.db_password.strip() else None
+    try:
+        with galat_http():
+            previous, _snapshot = await svc.ambil_untuk_tes(pool, conn_id)
+        calon = _calon_ubahan(dict(previous), payload, encrypted_baru)
+    except ValidationError:
+        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.')
+    if calon is not None:
+        await _tolak_akun_berhak_lebih(calon)
     try:
         with galat_http():
             await svc.ubah_koneksi(pool, conn_id, payload, encrypted_baru)
