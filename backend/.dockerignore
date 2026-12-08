@@ -1,0 +1,15 @@
+# Konteks build backend: hanya kode aplikasi, SQL migrasi, dan dependensi.
+.env
+.env.*
+!.env.example
+.venv*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backups/
+data/
+docs/
+tests/
+scripts/
+poc_vanna/
+*.log

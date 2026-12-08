@@ -1,4 +1,5 @@
 version: '3.8'
+# Lingkungan development (APP_ENV=development): hanya Postgres + Redis. Staging/production: lihat deploy/README.md.
 # Port hanya diikat ke 127.0.0.1: database core dan Redis tidak boleh terbuka ke jaringan (review 1.18).
 # Kredensial dibaca dari .env di folder ini. Nilai bawaan postgres/postgres hanya untuk pengembangan lokal.
 services:

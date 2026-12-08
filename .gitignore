@@ -105,3 +105,6 @@ frontend/.playwright-cli/
 /backend/tests/fixtures/supporting-summary-audit-13382.json
 /backend/tests/fixtures/tenant-failure-audit-13477.json
 /backend/tests/fixtures/tool-argument-audit-13429.json
+
+# Berkas env server (deploy/env.contoh adalah contoh yang di-commit)
+deploy/*.env

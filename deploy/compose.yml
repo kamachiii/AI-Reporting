@@ -1,0 +1,103 @@
+# Tumpukan server DMS AI Platform: core DB, Redis, migrasi, backend, frontend (nginx).
+# Jangan dipakai langsung; gabungkan dengan berkas lingkungan:
+#   docker compose -f deploy/compose.yml -f deploy/compose.staging.yml --env-file deploy/staging.env up -d --build
+#   docker compose -f deploy/compose.yml -f deploy/compose.production.yml --env-file deploy/production.env up -d --build
+# Pengembangan lokal tetap memakai docker-compose.yml di akar repo (hanya Postgres + Redis).
+name: dms-${APP_ENV:?APP_ENV wajib diisi di berkas env}
+
+x-backend: &backend
+  build:
+    context: ../backend
+  image: dms-backend:${DMS_TAG:-latest}
+  environment: &backend-env
+    APP_ENV: ${APP_ENV}
+    CORE_DB_HOST: postgres
+    CORE_DB_PORT: "5432"
+    CORE_DB_NAME: ${POSTGRES_DB:-ai-dms}
+    CORE_DB_USER: ${POSTGRES_USER:-postgres}
+    CORE_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}
+    REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi}@redis:6379/0
+    RATE_LIMIT_BACKEND: redis
+    # Hanya nginx frontend di jaringan ini yang boleh menentukan IP klien lewat X-Forwarded-For.
+    TRUSTED_PROXY_IPS: ${DMS_SUBNET:-172.30.57.0/24}
+    ROOT_PATH: /api
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ai-dms}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Sekali jalan sebelum backend: backup pg_dump lalu migrasi (init_db.py). Gagal backup = migrasi batal.
+  migrate:
+    <<: *backend
+    command: ["python", "init_db.py"]
+    environment:
+      <<: *backend-env
+      BACKUP_PG_DUMP: langsung
+    volumes:
+      - db_backups:/app/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_URL: /api
+    image: dms-frontend:${DMS_TAG:-latest}
+    environment:
+      BACKEND_URL: http://backend:8000
+    # Hanya ke 127.0.0.1: TLS dan nama domain dipasang reverse proxy di host.
+    ports:
+      - "127.0.0.1:${DMS_HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DMS_SUBNET:-172.30.57.0/24}
+
+volumes:
+  postgres_data:
+  redis_data:
+  db_backups:

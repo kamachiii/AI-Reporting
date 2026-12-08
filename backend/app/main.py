@@ -47,12 +47,15 @@ app = FastAPI(
     **opsi_dokumentasi(settings.api_docs_enabled),
 )
 
+# Asal localhost hanya untuk development. Staging/production melayani frontend dari asal yang sama (nginx
+# meneruskan /api), jadi CORS hanya berisi CORS_ORIGINS yang diisi eksplisit.
+_LOKAL = not settings.lingkungan_server
 _default_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
-]
+] if _LOKAL else []
 if settings.cors_origins:
     _extra = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
     _default_origins = list(dict.fromkeys(_default_origins + _extra))
@@ -63,7 +66,7 @@ app.add_middleware(GalatTerpusatMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_default_origins,
-    allow_origin_regex=r"^http:\/\/(localhost|127\.0\.0\.1):(517\d|8000)$",
+    allow_origin_regex=r"^http:\/\/(localhost|127\.0\.0\.1):(517\d|8000)$" if _LOKAL else None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

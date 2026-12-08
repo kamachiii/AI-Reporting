@@ -1,0 +1,28 @@
+# Production: dua worker bawaan, batas memori, dan log berotasi.
+# docker compose -f deploy/compose.yml -f deploy/compose.production.yml --env-file deploy/production.env up -d --build
+x-log: &log
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  postgres:
+    <<: *log
+  redis:
+    <<: *log
+  migrate:
+    <<: *log
+    env_file: [production.env]
+  backend:
+    <<: *log
+    env_file: [production.env]
+    environment:
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKEND_MEMORY_LIMIT:-2g}
+  frontend:
+    <<: *log

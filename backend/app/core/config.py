@@ -4,13 +4,30 @@ import logging
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 from pydantic import Field
+from urllib.parse import urlparse
+
+from cryptography.fernet import Fernet
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
 
+LINGKUNGAN = ("development", "staging", "production")
+# Asal dev server (Vite, uvicorn lokal) hanya masuk CSP bawaan di development.
+_CONNECT_LOKAL = (" http://127.0.0.1:8000 http://localhost:8000 ws://127.0.0.1:5173 ws://localhost:5173"
+                  if os.getenv("APP_ENV", "development").strip().lower() == "development" else "")
+
+
 class Settings(BaseSettings):
+    # Lingkungan: development (bawaan, lokal), staging, production. Staging dan production menolak start bila
+    # konfigurasi masih memakai nilai yang hanya aman di lokal (lihat periksa_konfigurasi).
+    app_env: str = os.getenv("APP_ENV", "development").strip().lower()
+
+    @property
+    def lingkungan_server(self) -> bool:
+        return self.app_env in ("staging", "production")
+
     # Database Core
     core_db_host: str = os.getenv("CORE_DB_HOST", "localhost")
     core_db_port: int = int(os.getenv("CORE_DB_PORT", "5433"))
@@ -122,8 +139,7 @@ class Settings(BaseSettings):
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "
-        "connect-src 'self' http://127.0.0.1:8000 http://localhost:8000 "
-        "ws://127.0.0.1:5173 ws://localhost:5173; "
+        f"connect-src 'self'{_CONNECT_LOKAL}; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "frame-ancestors 'none'; "
@@ -179,27 +195,61 @@ def periksa_secret_jwt(nilai: str | None) -> list[str]:
     return galat
 
 
-_errors = periksa_secret_jwt(settings.secret_key)
-if not settings.fernet_key:
-    _errors.append(
-        "FERNET_KEY belum diisi. Generate dengan: "
-        "python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
-    )
+_PASSWORD_DB_LEMAH = ("", "postgres", "password", "admin", "root", "123456")
 
+
+def _galat_lingkungan(cfg: Settings) -> list[str]:
+    """Aturan tambahan staging/production: nilai bawaan lokal tidak boleh ikut ke server."""
+    if cfg.app_env not in LINGKUNGAN:
+        return [f"APP_ENV tidak dikenal: {cfg.app_env!r}. Pilih salah satu: {', '.join(LINGKUNGAN)}."]
+    if not cfg.lingkungan_server:
+        return []
+    env = cfg.app_env
+    galat = []
+    if not cfg.auth_cookie_secure:
+        galat.append(f"AUTH_COOKIE_SECURE wajib true di {env} (cookie sesi hanya lewat HTTPS).")
+    if cfg.core_db_password.lower() in _PASSWORD_DB_LEMAH or len(cfg.core_db_password) < 12:
+        galat.append(f"CORE_DB_PASSWORD di {env} wajib diisi minimal 12 karakter dan bukan nilai bawaan.")
+    if cfg.rate_limit_backend != "redis":
+        galat.append(f"RATE_LIMIT_BACKEND wajib redis di {env} (batas memori tidak dibagi antar-worker).")
+    if not urlparse(cfg.redis_url).password:
+        galat.append(f"REDIS_URL di {env} wajib memakai password (redis://:<password>@host:6379/0).")
+    if not cfg.security_headers_enabled:
+        galat.append(f"SECURITY_HEADERS_ENABLED tidak boleh dimatikan di {env}.")
+    asal_http = [o.strip() for o in cfg.cors_origins.split(",") if o.strip().startswith("http://")]
+    if asal_http:
+        galat.append(f"CORS_ORIGINS di {env} hanya boleh https://: {', '.join(asal_http)}")
+    if env == "production":
+        if cfg.api_docs_enabled:
+            galat.append("API_DOCS_ENABLED harus false di production.")
+        if not cfg.hsts_enabled:
+            galat.append("SECURITY_HSTS_ENABLED wajib true di production.")
+    return galat
+
+
+def periksa_konfigurasi(cfg: Settings) -> list[str]:
+    """Semua galat konfigurasi startup; kosong berarti backend boleh jalan."""
+    galat = periksa_secret_jwt(cfg.secret_key)
+    if not cfg.fernet_key:
+        galat.append(
+            "FERNET_KEY belum diisi. Generate dengan: "
+            "python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
+        )
+    else:
+        try:
+            Fernet(cfg.fernet_key.encode())
+        except ValueError as e:
+            galat.append(f"FERNET_KEY tidak valid: {e}")
+    return galat + _galat_lingkungan(cfg)
+
+
+_errors = periksa_konfigurasi(settings)
 if _errors:
     for err in _errors:
         logger.critical(f"FATAL CONFIG: {err}")
     print("=" * 60)
-    print("FATAL: Konfigurasi backend tidak valid:")
+    print(f"FATAL: Konfigurasi backend tidak valid (APP_ENV={settings.app_env}):")
     for err in _errors:
         print(f"  - {err}")
     print("=" * 60)
-    sys.exit(1)
-
-# Validasi FERNET_KEY benar-benar usable (bukan string random)
-try:
-    from cryptography.fernet import Fernet
-    Fernet(settings.fernet_key.encode())
-except Exception as e:
-    print(f"FATAL: FERNET_KEY tidak valid: {e}")
     sys.exit(1)

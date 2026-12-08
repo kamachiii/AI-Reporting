@@ -39,7 +39,7 @@ BATAS_BARIS = {
     "services/previous_result_context.py": 939,
     "services/eval_runner.py": 842,
 }
-BATAS_EXCEPT_EXCEPTION = 186
+BATAS_EXCEPT_EXCEPTION = 185
 BATAS_SIKLUS = 4
 BATAS_MODUL_DALAM_SIKLUS = 32
 BATAS_PERBANDINGAN_ENGINE = 0

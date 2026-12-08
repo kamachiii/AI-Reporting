@@ -192,6 +192,15 @@ def _allow_backup_rotation() -> bool:
     }
 
 
+def perintah_dump(db_name: str) -> list[str]:
+    """pg_dump lewat kontainer dms_pg (lokal) atau langsung ke CORE_DB_HOST (image backend, BACKUP_PG_DUMP=langsung)."""
+    user = os.getenv('CORE_DB_USER', 'postgres')
+    if os.getenv("BACKUP_PG_DUMP", "docker").strip().lower() == "langsung":
+        return ["pg_dump", "-h", os.getenv('CORE_DB_HOST', 'localhost'), "-p", os.getenv('CORE_DB_PORT', '5432'),
+                "-U", user, "-d", db_name]
+    return ["docker", "exec", "dms_pg", "pg_dump", "-U", user, "-d", db_name]
+
+
 def _enforce_backup_policy(backup_succeeded: bool, backup_dir: str) -> None:
     if backup_succeeded:
         if _allow_backup_rotation():
@@ -242,10 +251,7 @@ async def init_db():
     dump_path = os.path.join(backup_dir, f"{db_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.sql")
     env = os.environ.copy()
     env["PGPASSWORD"] = os.getenv('CORE_DB_PASSWORD', '')
-    dump_cmd = [
-        "docker", "exec", "dms_pg", "pg_dump",
-        "-U", os.getenv('CORE_DB_USER', 'postgres'), "-d", db_name,
-    ]
+    dump_cmd = perintah_dump(db_name)
     backup_succeeded = False
     try:
         backup_succeeded, return_code, backup_size = await asyncio.to_thread(
@@ -256,7 +262,7 @@ async def init_db():
         else:
             print(f"[WARN] Backup gagal (rc={return_code}).")
     except FileNotFoundError:
-        print("[WARN] Docker CLI tidak tersedia untuk membuat backup.")
+        print("[WARN] pg_dump atau Docker CLI tidak tersedia untuk membuat backup.")
 
     _enforce_backup_policy(backup_succeeded, backup_dir)
 
