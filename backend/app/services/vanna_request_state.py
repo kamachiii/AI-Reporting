@@ -170,7 +170,19 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
                 table=exp.Table(this=node.args['table'],db=node.args.get('db'),catalog=node.args.get('catalog'))
                 sql='SELECT '+node.sql(dialect=dialect)+' FROM '+table.sql(dialect=dialect)
             return bool(verify_sql(sql,schema,kb_forbidden=kb_forbidden)['ok'])
-        except (ValueError,TypeError,sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False
+        except (ValueError,TypeError,AttributeError,sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False  # AttributeError: `SUM(x)` bukan Column
+    def ekspresi_ok(reference):
+        # Ekspresi katalog (`t.stockawal + t.masuk - t.keluar`, eval #1095): hanya kolom sah, angka, dan + - * /.
+        import sqlglot
+        from sqlglot import exp
+        from app.services.database_source import source_from_schema
+        if not isinstance(reference,str) or not reference.strip():return False
+        try:node=sqlglot.parse_one(reference,read=source_from_schema(schema).dialect)
+        except (sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False
+        boleh=(exp.Column,exp.Identifier,exp.Literal,exp.Paren,exp.Add,exp.Sub,exp.Mul,exp.Div,exp.Neg)
+        kolom=list(node.find_all(exp.Column))
+        return (not isinstance(node,exp.Column) and bool(kolom) and all(isinstance(n,boleh) for n in node.walk())
+                and all(check(k.sql(dialect=source_from_schema(schema).dialect)) for k in kolom))
     for updates in interpretation.domain_updates.values():
         salah=[r for r,t in ((updates.fact_source,True),(updates.date_source,False)) if not check(r,t)]
         if salah:
@@ -180,7 +192,7 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
             # than an invented/non-null surrogate column. Column-based COUNT
             # remains valid; SUM/AVG/DISTINCT still require physical columns.
             row_count = str(metric.aggregation or '').strip().casefold() in {'count', 'count_rows', 'row_count', 'count(*)'}
-            source_ok = check(metric.source) or (row_count and check(metric.source, True))
+            source_ok = check(metric.source) or (row_count and check(metric.source, True)) or ekspresi_ok(metric.source)
             refs=[metric.date_source]+(metric.sources or [])
             salah=[r for r in ([] if source_ok else [metric.source])+[r for r in refs if not check(r)]]
             if salah:

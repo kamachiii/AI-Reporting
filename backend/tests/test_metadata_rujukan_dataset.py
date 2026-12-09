@@ -105,3 +105,17 @@ def test_nama_fisik_beda_huruf_disamakan_dengan_skema():
 def test_nama_ambigu_atau_tidak_ada_dibiarkan_supaya_tetap_ditolak(sumber):
     asli = _interp(date_source=sumber)
     assert fisikkan_rujukan_dataset(asli, KATALOG, SKEMA_CH).domain_updates["servis"].date_source == sumber
+
+
+@pytest.mark.parametrize("sumber, lolos", [
+    ("srvt_faktur.grandtotal - srvt_faktur.batal", True),           # eval #1095: ekspresi katalog stok
+    ("(srvt_faktur.grandtotal + srvt_faktur.nomor) * 2", True),
+    ("srvt_faktur.grandtotal - srvt_faktur.tidak_ada", False),      # satu kolom tidak ada -> tetap ditolak
+    ("SUM(srvt_faktur.grandtotal)", False),                         # fungsi bukan ekspresi kolom
+    ("srvt_faktur.grandtotal + (SELECT 1)", False),
+    ("1 + 2", False),                                               # tanpa kolom
+])
+def test_sumber_metrik_ekspresi_aritmetika_kolom_sah(sumber, lolos):
+    interp = _interp(fact_source="srvt_faktur",
+                     metric_sources={"m": {"source": sumber, "aggregation": "sum"}})
+    assert (interpretation_source_error(interp, SCHEMA) is None) is lolos
