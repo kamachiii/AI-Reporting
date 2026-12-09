@@ -78,6 +78,22 @@ def test_flag_angka_0_1_setara_boolean(engine, flag, lolos):
 
 
 @pytest.mark.parametrize("engine", ENGINE)
+@pytest.mark.parametrize("flag,lolos", [
+    ("COALESCE({k}, 0) = 0", True), ("COALESCE({k}, FALSE) = FALSE", True), ("NOT COALESCE({k}, 0)", True),
+    ("COALESCE({k}, 1) = 0", False), ("COALESCE({k}, 2) = 0", False),
+])
+def test_flag_coalesce_angka_setara_bentuk_katalog(engine, flag, lolos):
+    """Chat LCL_CH_02 9 Des 2026: syarat katalog `COALESCE(Batal, 0) = 0` ditolak gerbang intent, lalu `Batal = FALSE`
+    ditolak gerbang katalog. Default NULL harus 0/FALSE; default lain tidak menyatakan baris itu valid."""
+    _, tabel, retur = SUMBER[engine]
+    with source_scope({"db_engine": engine}):
+        sql = (f"SELECT COUNT(nomor) FROM {tabel} WHERE {RENTANG_2025} AND {flag.format(k='batal')} "
+               f"AND {flag.format(k=retur)}")
+        hasil = transaction_status_error(sql, "Berapa jumlah penjualan tahun 2025?", _skema_penjualan(engine))
+    assert (hasil is None) is lolos, hasil
+
+
+@pytest.mark.parametrize("engine", ENGINE)
 def test_pesan_transaksi_valid_memakai_nama_fisik_sumber(engine):
     _, tabel, retur = SUMBER[engine]
     with source_scope({"db_engine": engine}):

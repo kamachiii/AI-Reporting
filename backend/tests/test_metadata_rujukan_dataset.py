@@ -83,3 +83,25 @@ def test_agen_menerjemahkan_sebelum_pemeriksaan_sumber_bila_katalog_aktif():
     teks = inspect.getsource(vanna_agen)
     assert teks.index("fisikkan_rujukan_dataset(interpretation,katalog_runtime") < \
         teks.index("source_error=interpretation_source_error(interpretation,penghubung.schema_config")
+
+
+SKEMA_CH = {"tables": {
+    "SrvT_Faktur": {"columns": [{"name": "GrandTotal"}, {"name": "Tanggal"}, {"name": "Batal"}]},
+    "UntT_Penjualan": {"columns": [{"name": "retur"}, {"name": "Retur"}, {"name": "tanggal"}]},
+}}
+
+
+def test_nama_fisik_beda_huruf_disamakan_dengan_skema():
+    """Chat LCL_CH_02 9 Des 2026: `srvt_faktur` di metadata ditolak karena tabel ClickHouse-nya `SrvT_Faktur`."""
+    asli = _interp(fact_source="srvt_faktur", date_source="srvt_faktur.tanggal",
+                   metric_sources={"nilai": {"source": "srvt_faktur.grandtotal", "aggregation": "sum"}})
+    upd = fisikkan_rujukan_dataset(asli, KATALOG, SKEMA_CH).domain_updates["servis"]
+    assert upd.fact_source == "SrvT_Faktur" and upd.date_source == "SrvT_Faktur.Tanggal"
+    assert upd.metric_sources["nilai"].source == "SrvT_Faktur.GrandTotal"
+
+
+@pytest.mark.parametrize("sumber", ["untt_penjualan.RETUR", "srvt_faktur.tidak_ada", "tabel_lain.kolom",
+                                    "a.b.c"])
+def test_nama_ambigu_atau_tidak_ada_dibiarkan_supaya_tetap_ditolak(sumber):
+    asli = _interp(date_source=sumber)
+    assert fisikkan_rujukan_dataset(asli, KATALOG, SKEMA_CH).domain_updates["servis"].date_source == sumber

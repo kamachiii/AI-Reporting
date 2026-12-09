@@ -109,9 +109,19 @@ def fisikkan_rujukan_dataset(interpretation, katalog, schema):
         if not isinstance(rujukan, str) or not rujukan.strip():
             return rujukan
         bagian = rujukan.strip().split('.')
-        ds = katalog.get(bagian[0].lower())
-        if ds is None or len(bagian) > 2:
+        if len(bagian) > 2:
             return rujukan
+        ds = katalog.get(bagian[0].lower())
+        if ds is None:
+            # Nama fisik beda huruf (`srvt_faktur` untuk ClickHouse `SrvT_Faktur`, chat LCL_CH_02 9 Des 2026)
+            # disamakan lewat kamus; nama yang tidak ada atau ambigu dibiarkan sehingga tetap ditolak.
+            tabel = kamus.tabel(bagian[0])
+            if tabel is None:
+                return rujukan
+            if hanya_tabel or len(bagian) == 1:
+                return tabel
+            kolom = kamus.kolom(tabel, bagian[1])
+            return f'{tabel}.{kolom}' if kolom else rujukan
         # Nama fisik lewat kamus (Fase 1.2) supaya hasilnya cocok dengan sumber case-sensitive.
         sumber = [t for t in (kamus.tabel(n) for n in ds.get('tabel_sumber') or []) if t]
         if hanya_tabel or len(bagian) == 1:

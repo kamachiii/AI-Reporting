@@ -331,6 +331,14 @@ def test_ekspresi_fisik_yang_tidak_terbaca_dikembalikan_utuh():
     assert kr.ekspresi_fisik("SUM(", ds, "postgres") == "SUM("
 
 
+def test_ekspresi_fisik_memakai_huruf_kolom_fisik_di_sumber_peka_huruf():
+    """LCL_CH_02: prompt menulis SUM(grandtotal) padahal kolom ClickHouse-nya GrandTotal (kolom tidak ditemukan)."""
+    ds = {"kolom_fisik": {"grandtotal": "GrandTotal", "stockawal": "StockAwal", "masuk": "Masuk", "keluar": "Keluar"}}
+    assert kr.ekspresi_fisik("SUM(grandtotal)", ds, "clickhouse") == "SUM(GrandTotal)"
+    assert kr.ekspresi_fisik("SUM(stockawal + masuk - keluar)", ds, "clickhouse") == "SUM(StockAwal + Masuk - Keluar)"
+    assert kr.ekspresi_fisik("SUM(hjakhir)", {"kolom_fisik": {"hjakhir": "hjakhir"}}, "clickhouse") == "SUM(hjakhir)"
+
+
 def test_syarat_bukan_benar_tidak_dipenuhi_bentuk_yang_membuang_null(katalog):
     """`batal = FALSE` membuang baris NULL, padahal definisi menghitung NULL sebagai tidak batal."""
     sql = "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE p.batal = FALSE AND COALESCE(p.retur, FALSE) = FALSE"

@@ -283,7 +283,8 @@ def syarat_fisik(f: dict, ds: dict, dialect: str) -> str:
 def ekspresi_fisik(ekspresi: str, ds: dict, dialect: str) -> str:
     """Ekspresi metrik dengan nama kolom dataset diganti nama kolom fisik (identik untuk dataset satu tabel)."""
     peta = _peta_fisik(ds)
-    if all(str(k).lower() == str(v).lower() for k, v in peta.items()):
+    # Perbandingan peka huruf: di ClickHouse `grandtotal` dan `GrandTotal` adalah kolom berbeda (LCL_CH_02).
+    if all(str(k) == str(v) for k, v in peta.items()):
         return ekspresi
     try:
         node = sqlglot.parse_one(ekspresi, read=dialect)

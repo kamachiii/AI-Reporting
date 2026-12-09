@@ -1738,7 +1738,7 @@ def transaction_status_error(sql: str, question: str, schema: dict,
         path=path or set()
         while isinstance(node,(exp.Cast,exp.Paren,exp.Alias)):node=node.this
         if isinstance(node,exp.Coalesce):
-            if not all(isinstance(v,exp.Boolean) and v.this is False for v in node.expressions):return set()
+            if not all(false_value(v) for v in node.expressions):return set()  # COALESCE(flag,0): bentuk katalog ClickHouse
             return ref(scope,node.this,path)
         if not isinstance(node,exp.Column):return set()
         sources=[(a,s) for a,(_n,s) in scope.selected_sources.items()
