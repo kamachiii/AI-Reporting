@@ -53,6 +53,8 @@ def cari_bentrok(kb: dict, metrik: list[dict]) -> list[str]:
 
 async def bentrok_kb_tenant(pool, branch_code: str, kb: dict) -> list[str]:
     """Peringatan untuk KB cabang ini terhadap metrik disahkan pada sumber datanya (baca core DB saja)."""
+    if not istilah_kb(kb):
+        return []
     baris = await pool.fetch(
         "SELECT m.nama, m.sinonim, d.kode AS dataset FROM tenants t "
         "JOIN dataset d ON d.db_connection_id = t.db_connection_id AND d.aktif "

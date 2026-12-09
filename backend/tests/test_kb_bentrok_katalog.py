@@ -58,3 +58,9 @@ def test_router_kb_mengembalikan_peringatan_saat_simpan_dan_validasi():
     from app.routers.admin import knowledge_base as r
     assert '"peringatan": await bentrok_kb_tenant(pool, branch_code, clean)' in inspect.getsource(r.put_knowledge_base)
     assert '"peringatan": peringatan' in inspect.getsource(r.validate_knowledge_base)
+
+
+def test_kb_tanpa_istilah_tidak_membaca_core_db():
+    pool = _Pool(METRIK)
+    assert asyncio.run(kbk.bentrok_kb_tenant(pool, "TST_01", {"knowledge_items": [{"kind": "example"}]})) == []
+    assert pool.args is None

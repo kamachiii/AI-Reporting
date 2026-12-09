@@ -25,7 +25,7 @@ def test_save_invalid_metadata_returns_validation_error_not_server_crash(invalid
 
 def test_correct_branch_clickhouse_example_is_valid():
     payload={'knowledge_items':[dict(item({'kb_scope':'tenant','branch_code':'FIX_CH','db_engine':'clickhouse'}),kind='example',question='Total?',sql_example='SELECT count() FROM fixture')]}
-    assert asyncio.run(validate_knowledge_base('FIX_CH',payload,user={}))=={'ok':True,'errors':[]}
+    assert asyncio.run(validate_knowledge_base('FIX_CH',payload,user={}))=={'ok':True,'errors':[],'peringatan':[]}
 
 
 @pytest.mark.parametrize('invalid',[None,17,'text'])

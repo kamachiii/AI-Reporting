@@ -14,7 +14,7 @@ from app.core.galat_http import galat_http
 from app.core.security import require_admin_role
 from app.services.knowledge_base import ambil_baris_kb_tenant, parse_stored_kb, simpan_kb_tenant, validate_kb
 from app.services.admin_audit import audit_admin
-from app.services.kb_bentrok_katalog import bentrok_kb_tenant
+from app.services.kb_bentrok_katalog import bentrok_kb_tenant, istilah_kb
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Knowledge Base"])
@@ -111,5 +111,5 @@ async def validate_knowledge_base(branch_code: str, payload: dict,
     bentrok dengan metrik katalog disahkan) tidak menghalangi penyimpanan. Hanya membaca core DB.
     """
     clean, errors = _validate_for_branch(payload, branch_code)
-    peringatan = await bentrok_kb_tenant(await get_core_pool(), branch_code, clean) if not errors else []
+    peringatan = [] if errors or not istilah_kb(clean) else await bentrok_kb_tenant(await get_core_pool(), branch_code, clean)
     return {"ok": len(errors) == 0, "errors": errors, "peringatan": peringatan}
