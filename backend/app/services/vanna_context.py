@@ -299,33 +299,43 @@ def runtime_kb_items(schema: dict, kb: dict, *, full_schema: dict | None = None,
          "Jangan COALESCE dua tanggal atau mengganti dasar tanggal pada lanjutan. "
          "Default transaksi valid non-batal dan non-retur. Laporan neto termasuk retur adalah definisi berbeda: "
          "gunakan aturan ledger/KB yang terkonfirmasi, jangan sekadar menjumlah transaksi valid. "
-         "Pembelian pelanggan berasal dari penjualan dealer dan relasi pelanggan, bukan untt_pembelian."),
+         "Pembelian pelanggan berasal dari penjualan dealer dan relasi pelanggan, bukan untt_pembelian.",
+         "Pembelian unit dealer = pengadaan dari pemasok; pembelian pelanggan berasal dari penjualan dealer, bukan "
+         "untt_pembelian. DPP = SUM(hpdpp), PPN = SUM(hpppn), jangan mengganti hpunit dengan DPP/PPN. "
+         "untt_pembelian.tanggal hanya bila diminta eksplisit; jangan COALESCE dua tanggal. "
+         "Laporan neto termasuk retur adalah definisi berbeda dari transaksi valid."),
         ("kunjungan servis", "srvt_wo", {"nomor", "tanggal", "batal"},
-         "Kunjungan servis = COUNT(DISTINCT srvt_wo.nomor), tanggal WO srvt_wo.tanggal, WO non-batal."),
+         "Kunjungan servis = COUNT(DISTINCT srvt_wo.nomor), tanggal WO srvt_wo.tanggal, WO non-batal.", ""),
         ("faktur dan omzet servis", "srvt_faktur", {"nomor", "tanggal", "batal", "grandtotal"},
          "Jumlah faktur = COUNT(DISTINCT srvt_faktur.nomor). Omzet total servis = SUM(srvt_faktur.grandtotal). "
          "Keduanya memakai tanggal faktur srvt_faktur.tanggal, faktur non-batal. "
-         "Omzet total faktur berbeda dari komponen pendapatan jasa."),
+         "Omzet total faktur berbeda dari komponen pendapatan jasa.", ""),
         ("pendapatan jasa sebagai komponen", "srvt_faktur", {"total_jasa", "tanggal", "batal"},
          "Jika pengguna secara eksplisit memilih pendapatan jasa sebagai ukuran, gunakan komponen "
          "SUM(srvt_faktur.total_jasa), tanggal faktur, non-batal. Jangan menggantinya dengan grandtotal. "
-         "Nilai jasa detail WO srvt_wodetail.jasa adalah sumber/detail berbeda dan bukan total faktur."),
+         "Nilai jasa detail WO srvt_wodetail.jasa adalah sumber/detail berbeda dan bukan total faktur.",
+         "Nilai jasa detail WO srvt_wodetail.jasa adalah sumber/detail berbeda dari pendapatan jasa faktur."),
     ]
-    for label, table, required, text in definitions:
+    # Teks kedua dipakai bila katalog aktif mencakup tabelnya (`saring_kb_tercakup_katalog`): rumus dan syarat
+    # valid sudah ada di katalog, jadi hanya nuansa di luar katalog yang tersisa; kosong = item dibuang.
+    for label, table, required, text, teks_katalog in definitions:
         actual_table = app_table(table)
         if not has_columns(actual_table, required):
             continue
         text = kamus.fisikkan(text)
         if safe(text):
             items.append({"id": f"definition:{actual_table}:{label}", "jenis": "glosarium",
-                "judul": label, "isi": text, "tabel": [actual_table], "sumber": "application_metric_definition"})
+                "judul": label, "isi": text, "tabel": [actual_table], "sumber": "application_metric_definition",
+                "isi_bila_katalog": kamus.fisikkan(teks_katalog)})
     for table,flags in {'untt_penjualan':['batal','retur'],'untt_pembelian':['batal','retur'],
                         'srvt_wo':['batal'],'srvt_faktur':['batal']}.items():
         actual_table=app_table(table)
         available=[app_column(actual_table,flag) for flag in flags
                    if actual_table in tables and app_column(actual_table,flag) is not None]
         if available:
-            items[0]['isi'] += f' Transaksi valid {actual_table} default mengecualikan '+', '.join(available)+'.'
+            kalimat=f' Transaksi valid {actual_table} default mengecualikan '+', '.join(available)+'.'
+            items[0]['isi'] += kalimat
+            items[0].setdefault('kalimat_tabel', {})[actual_table] = kalimat  # dibuang bila katalog mencakupnya
     items[0]['isi'] += ' Permintaan status lain yang eksplisit tetap diikuti tanpa mengubah definisi neto.'
     if (canonical_has('srvt_fakturdetail',{'nomor_faktur','jenis','subtotal','kode_mechanic'})
             and canonical_has('srvt_faktur',{'nomor','tanggal','batal'})):

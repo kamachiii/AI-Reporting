@@ -499,5 +499,22 @@ def saring_kb_tercakup_katalog(item_kb: list[dict], katalog: dict) -> list[dict]
             kunci.add(kunci_judul(m.get("nama")))
             kunci.update(kunci_judul(s) for s in m.get("sinonim") or [])
     kunci.discard("")
-    return [i for i in item_kb
-            if i.get("selalu") or i.get("jenis") != "glosarium" or kunci_judul(i.get("judul")) not in kunci]
+    # Definisi bawaan aplikasi dan kalimat "transaksi valid" untuk tabel sumber dataset berbermetrik sudah ada di
+    # katalog (rumus + syarat wajib); sisakan hanya `isi_bila_katalog` (nuansa di luar katalog) bila ada.
+    tabel = {str(t).casefold() for d in katalog.values() if d.get("metrik") for t in d.get("tabel_sumber") or []}
+    hasil = []
+    for i in item_kb:
+        tercakup = bool(tabel) and bool(i.get("tabel")) and all(str(t).casefold() in tabel for t in i["tabel"])
+        if "isi_bila_katalog" in i and tercakup:
+            if i["isi_bila_katalog"]:
+                hasil.append({**i, "isi": i["isi_bila_katalog"]})
+            continue
+        if i.get("kalimat_tabel"):
+            isi = i["isi"]
+            for t, kalimat in i["kalimat_tabel"].items():
+                if str(t).casefold() in tabel:
+                    isi = isi.replace(kalimat, "")
+            i = {**i, "isi": isi}
+        if i.get("selalu") or i.get("jenis") != "glosarium" or kunci_judul(i.get("judul")) not in kunci:
+            hasil.append(i)
+    return hasil
