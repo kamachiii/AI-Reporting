@@ -310,7 +310,7 @@ async def _eksekusi_bandingkan(conn, sql: str) -> tuple[list, list]:
 
 
 def _case(case, status, *, sql=None, reason=None, conversation_id=None,
-          query_id=None, durasi_s=None, llm_calls=None, llm_tokens=None) -> dict:
+          query_id=None, durasi_s=None, llm_calls=None, llm_tokens=None, konfigurasi=None) -> dict:
     return {
         "id": case["id"], "pertanyaan": case["pertanyaan"],
         "kategori": case.get("kategori"),
@@ -320,8 +320,7 @@ def _case(case, status, *, sql=None, reason=None, conversation_id=None,
         # Angka pengukuran disimpan apa adanya; kosong berarti belum terukur.
         **({"durasi_s": durasi_s} if durasi_s is not None else {}),
         **({"llm_calls": llm_calls} if llm_calls is not None else {}),
-        **({"llm_tokens": llm_tokens} if llm_tokens is not None else {}),
-    }
+        **({"llm_tokens": llm_tokens} if llm_tokens is not None else {}), **({"konfigurasi": konfigurasi} if konfigurasi else {})}
 
 
 async def _tag_chat_side_effects(core_pool, branch_code: str, user: dict,
@@ -484,12 +483,9 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
     # hanya tersimpan di audit, bukan di respons chat.
     ukur = {"durasi_s": round(float(response.get("duration_ms") or 0) / 1000, 1)}
     if type(side_effects.get("query_id")) is int:
-        tahap = await core_pool.fetchval(
-            "SELECT ai_json_filter->'stage_timing' FROM audit_logs WHERE id = $1",
-            side_effects["query_id"])
-        tahap = json.loads(tahap) if isinstance(tahap, str) else (tahap or {})
-        ukur["llm_calls"] = int(tahap.get("llm_calls") or 0)
-        ukur["llm_tokens"] = int(tahap.get("llm_total_tokens") or 0)
+        from app.services.eval_biaya import ukur_dari_audit  # konfigurasi run ikut dicatat (pembanding setara)
+        ukur.update(ukur_dari_audit(await core_pool.fetchval(
+            "SELECT ai_json_filter FROM audit_logs WHERE id = $1", side_effects["query_id"])))
     side_effects = {**side_effects, **ukur}
     if jenis in _KIND_HARAPAN:
         return _nilai_harapan_non_data(case, jenis, response, side_effects)

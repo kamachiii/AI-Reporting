@@ -15,6 +15,22 @@ BATAS_KENAIKAN_PERSEN = 25
 UKURAN = (("panggilan_ai", "llm_calls"), ("token", "llm_tokens"), ("durasi_s", "durasi_s"))
 
 
+def ukur_dari_audit(ai_json_filter) -> dict:
+    """Panggilan AI, token, dan konfigurasi (status katalog, provider/model) dari ai_json_filter satu audit."""
+    isi = json.loads(ai_json_filter) if isinstance(ai_json_filter, str) else (ai_json_filter or {})
+    tahap = isi.get("stage_timing") or {}
+    katalog = isi.get("katalog_runtime") or {}
+    return {"llm_calls": int(tahap.get("llm_calls") or 0), "llm_tokens": int(tahap.get("llm_total_tokens") or 0),
+            "konfigurasi": {"katalog": katalog.get("status") == "dimuat",
+                            "model": f"{isi.get('provider') or '-'}/{isi.get('model') or '-'}"}}
+
+
+def konfigurasi_run(detail: list[dict]) -> dict | None:
+    """Konfigurasi yang dipakai mayoritas kasus; None bila belum tercatat (run lama)."""
+    nilai = [json.dumps(c["konfigurasi"], sort_keys=True) for c in detail or [] if c.get("konfigurasi")]
+    return json.loads(max(set(nilai), key=nilai.count)) if nilai else None
+
+
 def _angka(nilai) -> float | None:
     return float(nilai) if isinstance(nilai, (int, float)) and not isinstance(nilai, bool) else None
 
@@ -51,8 +67,12 @@ def banding_biaya(detail: list[dict], pembanding: list[dict] | None) -> dict:
             "batas_persen": BATAS_KENAIKAN_PERSEN}
 
 
-async def ambil_pembanding(pool, tenant_id: int, detail: list[dict], kecuali_run_id: int) -> tuple:
-    """Run sah terakhir sebelum run ini di tenant yang sama, dengan himpunan kasus sama persis.
+async def ambil_pembanding(pool, tenant_id: int, detail: list[dict], kecuali_run_id: int,
+                           konfigurasi: dict | None = None) -> tuple:
+    """Run sah terakhir sebelum run ini di tenant yang sama, dengan himpunan kasus dan konfigurasi sama.
+
+    Konfigurasi = status katalog runtime + provider/model (`konfigurasi_run`). Tanpa syarat ini katalog nyala
+    dibandingkan dengan katalog nyala sebelumnya, dan pergantian model di provider terbaca sebagai efek perubahan.
 
     Mengembalikan (run_id, detail) atau (None, None).
     """
@@ -63,18 +83,37 @@ async def ambil_pembanding(pool, tenant_id: int, detail: list[dict], kecuali_run
         "SELECT id, detail FROM eval_runs WHERE tenant_id = $1 AND id < $2 AND total = $3 "
         "AND COALESCE(kesehatan, 'sah') IN ('sah', 'perhatian') ORDER BY id DESC LIMIT 50",
         tenant_id, kecuali_run_id, len(ids))
+    konfigurasi = konfigurasi or konfigurasi_run(detail)
     for b in baris:
         isi = b["detail"]
         isi = json.loads(isi) if isinstance(isi, str) else (isi or [])
+        # Run tanpa konfigurasi tercatat tidak dipakai: tidak bisa dipastikan setara (mis. katalog nyala vs mati).
+        if konfigurasi is not None and konfigurasi_run(isi) != konfigurasi:
+            continue
         if sorted(c.get("id") for c in isi if c.get("id") is not None) == ids:
             return b["id"], isi
     return None, None
 
 
+async def laporan_biaya(pool, tenant_id: int, detail: list[dict], run_id: int) -> list[str]:
+    """Baris laporan: konfigurasi run, biaya vs run setara, dan (bila katalog nyala) vs katalog mati model sama."""
+    konfigurasi = konfigurasi_run(detail)
+    baris = [] if konfigurasi is None else [
+        f"konfigurasi: katalog {'nyala' if konfigurasi['katalog'] else 'mati'}, model {konfigurasi['model']}"]
+    run, pembanding = await ambil_pembanding(pool, tenant_id, detail, run_id)
+    baris += teks_banding(banding_biaya(detail, pembanding), run)
+    if konfigurasi and konfigurasi["katalog"]:
+        run, pembanding = await ambil_pembanding(pool, tenant_id, detail, run_id, {**konfigurasi, "katalog": False})
+        if pembanding:
+            baris += [t.replace("biaya vs run", "biaya vs katalog MATI run", 1)
+                      for t in teks_banding(banding_biaya(detail, pembanding), run)]
+    return baris
+
+
 def teks_banding(banding: dict, run_pembanding) -> list[str]:
     """Baris laporan untuk skrip eval."""
     if banding["status"] == "tanpa_pembanding":
-        return ["biaya: belum ada run pembanding dengan kasus yang sama"]
+        return ["biaya: belum ada run pembanding dengan kasus dan konfigurasi (katalog, model) yang sama"]
     label = {"panggilan_ai": "panggilan AI", "token": "token", "durasi_s": "detik"}
     rincian = ", ".join(
         f"{label[n]} {banding['pembanding'][n]} -> {banding['sekarang'][n]} ({p:+d}%)"

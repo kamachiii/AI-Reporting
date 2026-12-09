@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import get_core_pool  # noqa: E402
-from app.services.eval_biaya import ambil_pembanding, banding_biaya, teks_banding  # noqa: E402
+from app.services.eval_biaya import laporan_biaya  # noqa: E402
 from app.services.eval_ringkasan import ringkas_ulangan  # noqa: E402
 from app.services.eval_runner import (  # noqa: E402
     ambil_pengguna_eval, jalankan_eval, nilai_kesehatan_run, simpan_metrik,
@@ -139,10 +139,9 @@ async def jalankan(branch_code: str, batas: int | None, username: str,
                                      penguji=tester.get("username"))
         kesehatan = nilai_kesehatan_run(hasil['detail'])
         cetak_putaran(hasil, simpan['run_id'], branch_code, kesehatan, rinci=ulang <= 1)
-        # Regresi biaya (panggilan AI, token, waktu) terhadap run sah terakhir dengan kasus yang sama.
+        # Regresi biaya terhadap run sah terakhir dengan kasus dan konfigurasi (katalog, model) yang sama.
         tenant_id = await pool.fetchval("SELECT tenant_id FROM eval_runs WHERE id = $1", simpan['run_id'])
-        run_banding, detail_banding = await ambil_pembanding(pool, tenant_id, hasil['detail'], simpan['run_id'])
-        for baris in teks_banding(banding_biaya(hasil['detail'], detail_banding), run_banding):
+        for baris in await laporan_biaya(pool, tenant_id, hasil['detail'], simpan['run_id']):
             print(baris)
         run_ids.append(simpan['run_id'])
         # Putaran tidak sah/diragukan tidak dicampur ke rentang akurasi.

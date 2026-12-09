@@ -37,7 +37,7 @@ BATAS_BARIS = {
     "routers/chat.py": 1082,
     "services/summary_evidence.py": 1009,
     "services/previous_result_context.py": 939,
-    "services/eval_runner.py": 842,
+    "services/eval_runner.py": 838,
 }
 BATAS_EXCEPT_EXCEPTION = 185
 BATAS_SIKLUS = 4
