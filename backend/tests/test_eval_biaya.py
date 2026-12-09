@@ -1,0 +1,59 @@
+"""Regresi biaya eval: panggilan AI, token, dan waktu dibanding run dengan kasus yang sama (eval #1025/#1026)."""
+import asyncio
+
+import pytest
+
+from app.services import eval_biaya as eb
+
+pytestmark = pytest.mark.contract
+
+
+def _kasus(i, panggilan, token, durasi=8.0):
+    return {"id": i, "llm_calls": panggilan, "llm_tokens": token, "durasi_s": durasi, "status": "semantik"}
+
+
+DULU = [_kasus(1, 1, 23000), _kasus(2, 1, 24000), _kasus(3, 2, 48000)]
+
+
+def test_kenaikan_panggilan_ai_dan_token_ditandai_naik():
+    sekarang = [_kasus(1, 2, 55000), _kasus(2, 2, 55000), _kasus(3, 2, 56000)]
+    hasil = eb.banding_biaya(sekarang, DULU)
+    assert hasil["status"] == "naik" and set(hasil["naik"]) == {"panggilan_ai", "token"}
+    assert hasil["perubahan_persen"]["panggilan_ai"] == 50 and hasil["kasus_sama"] == 3
+    teks = eb.teks_banding(hasil, 1010)
+    assert teks[0].startswith("biaya vs run #1010 (3 kasus sama)") and teks[1].startswith("PERINGATAN BIAYA")
+
+
+def test_variasi_kecil_wajar_dan_hanya_kasus_yang_sama_dibandingkan():
+    sekarang = [_kasus(1, 1, 25000), _kasus(2, 1, 24000), _kasus(3, 2, 49000), _kasus(99, 5, 900000)]
+    hasil = eb.banding_biaya(sekarang, DULU)
+    assert hasil["status"] == "wajar" and hasil["kasus_sama"] == 3 and hasil["sekarang"]["kasus"] == 3
+
+
+def test_tanpa_pembanding_atau_tanpa_angka():
+    assert eb.banding_biaya(DULU, None)["status"] == "tanpa_pembanding"
+    assert eb.banding_biaya(DULU, [_kasus(7, 1, 1)])["status"] == "tanpa_pembanding"
+    tanpa_angka = [{"id": 1}, {"id": 2}]
+    assert eb.banding_biaya(tanpa_angka, DULU)["perubahan_persen"] == {}
+    assert eb.teks_banding(eb.banding_biaya(DULU, None), None) == [
+        "biaya: belum ada run pembanding dengan kasus yang sama"]
+
+
+class _Pool:
+    def __init__(self, baris):
+        self.baris, self.args = baris, None
+
+    async def fetch(self, sql, *args):
+        self.args = (sql, args)
+        return self.baris
+
+
+def test_pembanding_adalah_run_sah_terakhir_dengan_himpunan_kasus_sama():
+    pool = _Pool([{"id": 1020, "detail": [{"id": 1}, {"id": 2}, {"id": 4}]},
+                  {"id": 1010, "detail": '[{"id": 2}, {"id": 1}, {"id": 3}]'}])
+    run, detail = asyncio.run(eb.ambil_pembanding(pool, 3, DULU, 1026))
+    assert run == 1010 and len(detail) == 3
+    sql, args = pool.args
+    assert "kesehatan" in sql and args == (3, 1026, 3)
+    assert asyncio.run(eb.ambil_pembanding(_Pool([]), 3, DULU, 1026)) == (None, None)
+    assert asyncio.run(eb.ambil_pembanding(_Pool([]), 3, [], 1026)) == (None, None)
