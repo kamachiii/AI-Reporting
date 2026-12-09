@@ -63,6 +63,15 @@ def test_rujukan_yang_tidak_bisa_diterjemahkan_tetap_ditolak(sumber):
     assert interpretation_source_error(fisik, SCHEMA)
 
 
+def test_tolakan_menyebut_rujukan_yang_salah():
+    """Eval #1025: tolakan tanpa nama rujukan membuat model mengulang kesalahan yang sama tiga kali."""
+    galat = interpretation_source_error(_interp(fact_source="srvt_faktur", date_source="ds.tanggal"), SCHEMA)
+    assert "'ds.tanggal'" in galat
+    galat = interpretation_source_error(
+        _interp(metric_sources={"m": {"source": "faktur_servis_valid.nilai_faktur_servis"}}), SCHEMA)
+    assert "'faktur_servis_valid.nilai_faktur_servis'" in galat and "kode metrik" in galat
+
+
 @pytest.mark.parametrize("katalog", [None, {}])
 def test_tanpa_katalog_tidak_ada_perubahan(katalog):
     asli = _interp(fact_source="faktur_servis_valid")

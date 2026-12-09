@@ -162,8 +162,9 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
             return bool(verify_sql(sql,schema,kb_forbidden=kb_forbidden)['ok'])
         except (ValueError,TypeError,sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False
     for updates in interpretation.domain_updates.values():
-        if not check(updates.fact_source,True) or not check(updates.date_source):
-            return 'Sumber pada request_interpretation tidak tersedia pada skema efektif/izin cabang. Gunakan nama fisik yang tersedia dari tool KB, bukan alias SQL atau tebakan.'
+        salah=[r for r,t in ((updates.fact_source,True),(updates.date_source,False)) if not check(r,t)]
+        if salah:
+            return f'Sumber pada request_interpretation tidak tersedia pada skema efektif/izin cabang: {salah[0]!r}. Gunakan nama fisik yang tersedia dari tool KB (tabel sumber katalog, bukan kode dataset), bukan alias SQL atau tebakan.'
         for metric in (updates.metric_sources or {}).values():
             # COUNT(*) counts physical rows, so its source is a table rather
             # than an invented/non-null surrogate column. Column-based COUNT
@@ -171,8 +172,9 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
             row_count = str(metric.aggregation or '').strip().casefold() in {'count', 'count_rows', 'row_count', 'count(*)'}
             source_ok = check(metric.source) or (row_count and check(metric.source, True))
             refs=[metric.date_source]+(metric.sources or [])
-            if not source_ok or any(not check(reference) for reference in refs):
-                return 'Sumber metrik pada request_interpretation tidak tersedia pada skema efektif/izin cabang. Gunakan kolom fisik yang tersedia dari tool KB, bukan alias SQL atau tebakan.'
+            salah=[r for r in ([] if source_ok else [metric.source])+[r for r in refs if not check(r)]]
+            if salah:
+                return f'Sumber metrik pada request_interpretation tidak tersedia pada skema efektif/izin cabang: {salah[0]!r}. Gunakan kolom fisik yang tersedia dari tool KB (tabel.kolom sumber, bukan kode metrik), bukan alias SQL atau tebakan.'
     return None
 
 

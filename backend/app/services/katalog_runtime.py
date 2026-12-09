@@ -519,3 +519,26 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
                     f"metriknya wajib dibaca lewat `FROM {kode}` supaya filter wajib ({'; '.join(hilang)}) "
                     "tidak terlewat.")
     return None
+
+
+def _judul_kunci(teks: str) -> str:
+    return " ".join(str(teks or "").lower().split())
+
+
+def saring_kb_tercakup_katalog(item_kb: list[dict], katalog: dict) -> list[dict]:
+    """Buang item glosarium KB yang mendefinisikan ulang metrik katalog yang disahkan.
+
+    Katalog adalah satu-satunya rumah definisi angka resmi saat runtime katalog aktif; salinan di KB
+    (sering dengan rumus berbeda) hanya menambah prompt dan bisa bertentangan. Pencocokan sengaja
+    sempit: judul item harus sama persis dengan nama atau sinonim metrik. Item `selalu` tidak disentuh.
+    """
+    if not katalog:
+        return item_kb
+    kunci: set[str] = set()
+    for d in katalog.values():
+        for m in d.get("metrik") or []:
+            kunci.add(_judul_kunci(m.get("nama")))
+            kunci.update(_judul_kunci(s) for s in m.get("sinonim") or [])
+    kunci.discard("")
+    return [i for i in item_kb
+            if i.get("selalu") or i.get("jenis") != "glosarium" or _judul_kunci(i.get("judul")) not in kunci]

@@ -1723,11 +1723,13 @@ async def _muat_konteks_runtime(core_pool, tenant, schema, merged_kb, full_schem
     # Katalog data resmi (fase 4): hanya bila diaktifkan, dan selalu dibatasi skema efektif role.
     katalog_runtime = {}
     if settings.katalog_runtime_enabled:
-        from app.services.katalog_runtime import muat_katalog_runtime
+        from app.services.katalog_runtime import muat_katalog_runtime, saring_kb_tercakup_katalog
         # Review 1.17 (CR-H7): nama kolom dataset dihitung dari skema penuh sumber; role hanya memangkas.
         katalog_runtime = await muat_katalog_runtime(
             core_pool, tenant.get('db_connection_id'), _skema_efektif, current_dialect(),
             skema_penuh=((full_schema or {}).get('tables') if dibatasi_role else None))
+        # Katalog satu-satunya rumah definisi angka resmi: glosarium KB yang mengulang metriknya dibuang.
+        runtime_kb = saring_kb_tercakup_katalog(runtime_kb, katalog_runtime)
     return runtime_kb, katalog_runtime
 
 
