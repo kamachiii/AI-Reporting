@@ -6,8 +6,8 @@
 
 - Chat selalu lewat Agent Vanna (`app/services/agen/`). Tier 1/2, SQL memory, antrean promosi KB, dan latih
   pgvector sudah dihapus.
-- Katalog data (dataset + metrik admin) selesai; pemakaian di chat di belakang `KATALOG_RUNTIME_ENABLED`
-  (default false). Bila menyala, kebijakan batal/retur gerbang makna diambil dari dataset katalog.
+- Katalog data (dataset + metrik admin) selesai dan dipakai chat secara bawaan (`KATALOG_RUNTIME_ENABLED`,
+  default true sejak 9 Des 2026). Kebijakan batal/retur gerbang makna diambil dari dataset katalog.
 - Rencana perbaikan review fase 1–3 selesai; fase 4 tersisa 3.14 (A/B katalog) dan 4.6 (keputusan bisnis).
 
 ## Perubahan 2026-12-04
@@ -21,7 +21,7 @@
 
 ## Flag
 
-`KATALOG_RUNTIME_ENABLED` (false), `API_DOCS_ENABLED` (false; lokal true), `VANNA_ANSWER_CHECKS_ENABLED` (true),
+`KATALOG_RUNTIME_ENABLED` (true), `API_DOCS_ENABLED` (false; lokal true), `VANNA_ANSWER_CHECKS_ENABLED` (true),
 `RATE_LIMIT_BACKEND` (redis), `TRUSTED_PROXY_IPS` (kosong = abaikan X-Forwarded-For),
 `VANNA_NATIVE_CONTEXT_ENABLED` (false; lokal true).
 

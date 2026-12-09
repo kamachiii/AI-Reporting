@@ -35,7 +35,7 @@ dengan tugas, dan cocokkan dengan kode sebelum mengikutinya. Versi panjang lama 
 - KB tenant: kolom `tenants.knowledge_base`; konteks prompt disusun di `services/vanna_context.py` dan
   `services/agen/kb_context.py`.
 - Katalog data (dataset + metrik buatan admin): tabel `dataset`, `metrik`, `objek_deskripsi`;
-  runtime `services/katalog_runtime.py`, aktif bila `KATALOG_RUNTIME_ENABLED=true`.
+  runtime `services/katalog_runtime.py`, aktif secara bawaan (`KATALOG_RUNTIME_ENABLED=false` mematikannya).
 
 ## Menjalankan lokal (PowerShell)
 

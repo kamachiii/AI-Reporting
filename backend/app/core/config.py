@@ -80,9 +80,10 @@ class Settings(BaseSettings):
     vanna_answer_checks_enabled: bool = True
     # Enable after applying migration 019. Uses core DB, never SQL Memory replay.
     vanna_native_context_enabled: bool = False
-    # Fase 4 katalog data: dataset/metrik disahkan masuk prompt dan rujukan dataset diperluas sebelum
-    # verifier. Default mati sampai A/B golden set membuktikan tidak ada penurunan.
-    katalog_runtime_enabled: bool = False
+    # Fase 4 katalog data: dataset/metrik disahkan masuk prompt (tabel fisik + syarat wajib) dan gerbang sumber.
+    # Default nyala sejak 9 Des 2026: asap TST_01 setara katalog mati (#1059 vs #1060, kegagalan #84/#86 sudah
+    # diperbaiki), biaya panggilan AI +2%, token +9%, median waktu +7%.
+    katalog_runtime_enabled: bool = True
     # /docs, /redoc dan /openapi.json. Default tertutup supaya server production tidak membuka peta API.
     # Aktifkan di lokal lewat API_DOCS_ENABLED=true.
     api_docs_enabled: bool = False

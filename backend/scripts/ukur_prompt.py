@@ -72,10 +72,10 @@ def bagian_prompt(teks: str) -> list[tuple[str, int]]:
     return sorted(hasil, key=lambda x: -x[1])
 
 
-async def jalankan(cabang: str, akun: str, tanya: str, simpan: str | None, katalog: bool) -> int:
+async def jalankan(cabang: str, akun: str, tanya: str, simpan: str | None, katalog: bool | None) -> int:
     import os
-    if katalog:
-        os.environ["KATALOG_RUNTIME_ENABLED"] = "true"
+    if katalog is not None:
+        os.environ["KATALOG_RUNTIME_ENABLED"] = "true" if katalog else "false"
     from app.core.database import get_core_pool
     from app.services.agen import vanna_agen
     from app.services.eval_runner import ambil_pengguna_eval
@@ -138,7 +138,8 @@ def main() -> int:
     p.add_argument("--akun", default="tester01")
     p.add_argument("--tanya", default="Berapa total nilai faktur servis tahun 2025?")
     p.add_argument("--simpan")
-    p.add_argument("--katalog", action="store_true", help="nyalakan katalog runtime untuk pengukuran ini")
+    p.add_argument("--katalog", action="store_true", default=None, help="paksa katalog runtime nyala")
+    p.add_argument("--tanpa-katalog", dest="katalog", action="store_false", help="paksa katalog runtime mati")
     a = p.parse_args()
     return asyncio.run(jalankan(a.cabang, a.akun, a.tanya, a.simpan, a.katalog))
 

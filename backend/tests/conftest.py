@@ -34,8 +34,8 @@ def isolated_vanna_runtime_defaults(monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings,'vanna_native_context_enabled',False)
     monkeypatch.setattr(settings,'vanna_answer_checks_enabled',True)
-    # Flag perilaku lain juga dikunci ke bawaan kode: .env pengembang yang menyalakannya (mis. lengan B eval)
-    # tidak boleh mengubah hasil unit test. Tes yang menguji flag menyalakannya sendiri (review 2.6).
+    # Flag perilaku lain dikunci: .env pengembang tidak boleh mengubah hasil unit test. Katalog dikunci mati
+    # walau bawaannya nyala, karena memuatnya butuh core DB; tes yang menguji katalog menyalakannya sendiri.
     monkeypatch.setattr(settings,'katalog_runtime_enabled',False)
     monkeypatch.setattr(settings,'vanna_deterministic_bypass_native',False)
     monkeypatch.setattr(settings,'vanna_narrative_brief',False)
