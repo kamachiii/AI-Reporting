@@ -114,51 +114,27 @@ def katalog():
     return _muat([_ds()], [_m()])
 
 
-def test_sql_tanpa_rujukan_dataset_dikembalikan_utuh(katalog):
-    sql = "select   sum(hjakhir) from untt_penjualan where batal = false"
-    assert kr.perluas_rujukan(sql, katalog, "postgres") == (sql, [])
-
-
-def test_rujukan_dataset_diperluas_dengan_filter_wajib_dan_alias(katalog):
-    sql = ("SELECT EXTRACT(YEAR FROM d.tanggal) AS thn, SUM(d.hjakhir) AS omzet FROM penjualan_unit_valid d "
-           "WHERE d.tanggal >= '2025-01-01' GROUP BY 1")
-    baru, dipakai = kr.perluas_rujukan(sql, katalog, "postgres")
-    assert dipakai == [{"dataset_id": 1, "kode": "penjualan_unit_valid", "versi": 3}]
-    assert "penjualan_unit_valid" not in baru.lower()
-    assert "COALESCE(ds.batal, FALSE) = FALSE" in baru and ") AS d" in baru
-    tabel = {t.name for t in sqlglot.parse_one(baru, read="postgres").find_all(sqlglot.exp.Table)}
-    assert tabel == {"untt_penjualan"}
-
-
-def test_rujukan_tanpa_alias_memakai_kode_sebagai_alias(katalog):
-    baru, _ = kr.perluas_rujukan("SELECT COUNT(nomor) FROM penjualan_unit_valid", katalog, "postgres")
-    assert baru.endswith(") AS penjualan_unit_valid")
-
-
-def test_cte_bernama_sama_dan_nama_berskema_tidak_diperluas(katalog):
-    cte = ("WITH penjualan_unit_valid AS (SELECT 1 AS x) SELECT x FROM penjualan_unit_valid")
-    assert kr.perluas_rujukan(cte, katalog, "postgres") == (cte, [])
-    berskema = "SELECT 1 FROM public.penjualan_unit_valid"
-    assert kr.perluas_rujukan(berskema, katalog, "postgres") == (berskema, [])
-
-
-def test_join_dataset_dengan_tabel_fisik_dan_sql_rusak(katalog):
-    baru, dipakai = kr.perluas_rujukan(
-        "SELECT s.nama, SUM(d.hjakhir) FROM penjualan_unit_valid d JOIN untm_salesman s "
-        "ON s.kode = d.kode_salesman GROUP BY s.nama", katalog, "postgres")
-    assert len(dipakai) == 1 and "JOIN untm_salesman AS s" in baru
-    rusak = "SELECT FROM penjualan_unit_valid WHERE ("
-    assert kr.perluas_rujukan(rusak, katalog, "postgres") == (rusak, [])
+def test_dataset_dibaca_mencatat_dataset_yang_tabel_sumbernya_dibaca(katalog):
+    sql = "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE COALESCE(p.batal, FALSE) = FALSE"
+    assert kr.dataset_dibaca(sql, katalog, "postgres") == [
+        {"dataset_id": 1, "kode": "penjualan_unit_valid", "versi": 3}]
+    assert kr.dataset_dibaca("SELECT nama FROM untm_salesman", katalog, "postgres") == []
+    assert kr.dataset_dibaca("SELECT FROM (", katalog, "postgres") == []
+    assert kr.dataset_dibaca(sql, {}, "postgres") == []
 
 
 def test_teks_prompt_memuat_metrik_filter_dan_kosong_bila_tanpa_katalog(katalog):
+    """Pendekatan B: prompt memakai kosakata fisik yang sama dengan skema dan gerbang, tanpa `FROM <kode_dataset>`."""
     teks = kr.teks_prompt(katalog)
-    assert "penjualan_unit_valid" in teks and "Omzet: `SUM(hjakhir) AS omzet`" in teks
-    assert "Kode metrik BUKAN kolom" in teks
-    assert "batal bukan TRUE" in teks and "satu unit terjual" in teks and "sinonim: penjualan rupiah" in teks
-    # request_interpretation divalidasi terhadap skema fisik: prompt menyebut sumber fisik dan melarang kode dataset.
-    assert "sumber fisik: untt_penjualan p" in teks and "request_interpretation tetap memakai tabel/kolom fisik" in teks
+    assert "Penjualan unit valid (penjualan_unit_valid)" in teks and "Omzet: `SUM(hjakhir) AS omzet`" in teks
+    assert "sumber: untt_penjualan p" in teks and "satu unit terjual" in teks and "sinonim: penjualan rupiah" in teks
+    assert "syarat wajib: COALESCE(batal, FALSE) = FALSE AND COALESCE(retur, FALSE) = FALSE" in teks
+    assert "FROM <kode_dataset>" not in teks and "kolom:" not in teks
     assert kr.teks_prompt({}) == ""
+
+
+def test_teks_prompt_mengikuti_dialek_untuk_syarat_wajib(katalog):
+    assert "COALESCE(batal, 0) = 0" in kr.teks_prompt(katalog, "clickhouse")
 
 
 def test_teks_prompt_dibatasi_total_karakter_dan_menyebut_dataset_terlewat(katalog, monkeypatch):
@@ -168,8 +144,8 @@ def test_teks_prompt_dibatasi_total_karakter_dan_menyebut_dataset_terlewat(katal
     monkeypatch.setattr(kr, "MAKS_KARAKTER_PROMPT", len(utuh) // 2)
     teks = kr.teks_prompt(banyak)
     assert len(teks) <= len(utuh) // 2 + 200
-    assert "* ds_0:" in teks and "* ds_11:" not in teks
-    terlewat = sum(1 for i in range(12) if f"* ds_{i}:" not in teks)
+    assert "(ds_0):" in teks and "(ds_11):" not in teks
+    terlewat = sum(1 for i in range(12) if f"(ds_{i}):" not in teks)
     assert f"{terlewat} dataset lain tidak dimuat" in teks
     # Di bawah batas, prompt tidak berubah: tidak ada catatan terlewat.
     monkeypatch.setattr(kr, "MAKS_KARAKTER_PROMPT", 10 ** 6)
@@ -285,11 +261,12 @@ def test_kolom_tanggal_atau_dimensi_tidak_terlihat_membuang_dataset_utuh():
 ])
 def test_gerbang_menolak_kolom_metrik_dari_tabel_sumber_tanpa_filter_wajib(katalog, sql):
     alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
-    assert alasan and "FROM penjualan_unit_valid" in alasan and "untt_penjualan" in alasan
+    assert alasan and "Tambahkan ke WHERE: " in alasan and "untt_penjualan" in alasan
+    assert "COALESCE(retur, FALSE) = FALSE" in alasan
 
 
 @pytest.mark.parametrize("sql", [
-    "SELECT SUM(d.hjakhir) FROM penjualan_unit_valid d",
+    "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE p.batal IS NOT TRUE AND NOT COALESCE(p.retur, FALSE)",
     "SELECT SUM(p.hjakhir) FROM untt_penjualan p "
     "WHERE COALESCE(p.batal, FALSE) = FALSE AND (COALESCE(p.retur, FALSE) = FALSE) AND p.tanggal >= '2025-01-01'",
     "SELECT COUNT(nomor) FROM untt_penjualan",
@@ -318,67 +295,72 @@ def test_pilihan_baris_batal_yang_tidak_tegas_tetap_ditolak(katalog, sql):
     assert kr.periksa_tabel_sumber(sql, katalog, "postgres")
 
 
-@pytest.mark.parametrize("sql", [
-    # Eval run #733 kasus 37: dataset sudah membuang baris batal, jadi hasilnya selalu 0.
-    "SELECT COUNT(d.nomor) FROM penjualan_unit_valid d WHERE d.batal IS TRUE AND d.tanggal >= '2025-01-01'",
-    "SELECT COUNT(*) FROM penjualan_unit_valid WHERE batal = TRUE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE COALESCE(d.retur, FALSE) = TRUE",
-    "SELECT COUNT(*) FROM (SELECT * FROM penjualan_unit_valid d WHERE d.batal) x",
-    "SELECT COUNT(*) FROM untm_salesman s JOIN penjualan_unit_valid d ON d.kode_salesman = s.kode AND d.batal = TRUE",
-])
-def test_gerbang_menolak_memilih_baris_yang_sudah_dibuang_dataset(katalog, sql):
-    alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
-    assert alasan and "nol baris" in alasan and "untt_penjualan" in alasan
+def test_tolakan_hanya_menyebut_syarat_yang_belum_ada(katalog):
+    alasan = kr.periksa_tabel_sumber(
+        "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE COALESCE(p.batal, FALSE) = FALSE", katalog, "postgres")
+    assert alasan.endswith("Tambahkan ke WHERE: COALESCE(retur, FALSE) = FALSE.")
 
 
-@pytest.mark.parametrize("sql", [
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal = FALSE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal IS NOT TRUE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal = TRUE OR d.tanggal >= '2025-01-01'",
-    # Kolom batal milik tabel lain di join, bukan kolom dataset.
-    "SELECT COUNT(*) FROM penjualan_unit_valid d JOIN srvt_wo w ON w.nomor = d.nomor WHERE w.batal = TRUE",
-    # Tanpa alias saat ada dua sumber: tidak pasti milik dataset, tidak ditolak oleh gerbang ini.
-    "SELECT COUNT(*) FROM penjualan_unit_valid d JOIN srvt_wo w ON w.nomor = d.nomor WHERE batal = TRUE",
-    # CTE bernama sama dengan dataset adalah objek lain.
-    "WITH penjualan_unit_valid AS (SELECT * FROM x) SELECT COUNT(*) FROM penjualan_unit_valid WHERE batal = TRUE",
-])
-def test_syarat_yang_tidak_pasti_bertentangan_tidak_ditolak_gerbang_kontradiksi(katalog, sql):
-    alasan = kr.periksa_tabel_sumber(sql, katalog, "postgres")
-    assert not alasan or "nol baris" not in alasan
-
-
-def test_prompt_katalog_mengarahkan_pertanyaan_baris_dibuang_ke_tabel_fisik(katalog):
+def test_prompt_katalog_mengarahkan_pertanyaan_baris_dibuang_ke_kondisi_kebalikan(katalog):
     teks = kr.teks_prompt(katalog)
-    assert "tidak memuat baris X = TRUE" in teks and "bukan dari dataset" in teks
+    assert "memakai kondisi kebalikannya, mis. `batal = TRUE`, tanpa syarat wajib itu" in teks
 
 
 def test_gerbang_tidak_aktif_tanpa_katalog():
     assert kr.periksa_tabel_sumber("SELECT SUM(hjakhir) FROM untt_penjualan", {}, "postgres") is None
 
 
-def test_teks_prompt_mendaftar_kolom_dataset_termasuk_kolom_berawalan_alias():
+def test_teks_prompt_dataset_join_memakai_nama_kolom_fisik():
     kat = _muat_role([_ds_join()], [_m()], SKEMA_BENTROK)
-    teks = kr.teks_prompt(kat)
-    assert "  kolom: nomor, kode, tanggal, hjakhir, batal, retur, kode_salesman, s_kode, nama" in teks
+    ds = next(iter(kat.values()))
+    assert kr.ekspresi_fisik("COUNT(DISTINCT s_kode)", ds, "postgres") == "COUNT(DISTINCT kode)"
+    assert kr.ekspresi_fisik("SUM(hjakhir)", ds, "postgres") == "SUM(hjakhir)"
 
 
-def test_teks_prompt_membatasi_jumlah_kolom(monkeypatch):
-    monkeypatch.setattr(kr, "MAKS_KOLOM_PROMPT", 3)
-    teks = kr.teks_prompt(_muat([_ds()], [_m()]))
-    assert "  kolom: nomor, tanggal, hjakhir (+3 lainnya)" in teks
+def test_teks_prompt_menulis_tanggal_dan_dimensi_dengan_nama_fisik(katalog):
+    teks = kr.teks_prompt(katalog)
+    assert "tanggal: tanggal" in teks and "dimensi: kode_salesman (Salesman)" in teks
 
 
-def test_alias_kolom_dan_quote_alias_dipertahankan(katalog):
-    baru, dipakai = kr.perluas_rujukan(
-        "SELECT a FROM penjualan_unit_valid AS d(a, b, c, e, f, g)", katalog, "postgres")
-    assert dipakai and baru.endswith(") AS d(a, b, c, e, f, g)")
-    baru, _ = kr.perluas_rujukan('SELECT "D".hjakhir FROM penjualan_unit_valid AS "D"', katalog, "postgres")
-    assert baru.endswith(') AS "D"')
+def test_ekspresi_fisik_yang_tidak_terbaca_dikembalikan_utuh():
+    ds = {"kolom_fisik": {"s_kode": "kode"}}
+    assert kr.ekspresi_fisik("SUM(", ds, "postgres") == "SUM("
 
 
-def test_identifier_berquote_tidak_diperluas(katalog):
-    sql = 'SELECT 1 FROM "penjualan_unit_valid"'
-    assert kr.perluas_rujukan(sql, katalog, "postgres") == (sql, [])
+def test_syarat_bukan_benar_tidak_dipenuhi_bentuk_yang_membuang_null(katalog):
+    """`batal = FALSE` membuang baris NULL, padahal definisi menghitung NULL sebagai tidak batal."""
+    sql = "SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE p.batal = FALSE AND COALESCE(p.retur, FALSE) = FALSE"
+    assert kr.periksa_tabel_sumber(sql, katalog, "postgres").endswith(
+        "Tambahkan ke WHERE: COALESCE(batal, FALSE) = FALSE.")
+
+
+@pytest.mark.parametrize("kondisi", ["p.batal IS NOT TRUE", "NOT COALESCE(p.batal, FALSE)",
+                                     "p.batal IS DISTINCT FROM TRUE", "COALESCE(p.batal, FALSE) <> TRUE"])
+def test_bentuk_setara_bukan_benar_diterima(katalog, kondisi):
+    sql = f"SELECT SUM(p.hjakhir) FROM untt_penjualan p WHERE {kondisi} AND COALESCE(p.retur, FALSE) = FALSE"
+    assert kr.periksa_tabel_sumber(sql, katalog, "postgres") is None
+
+
+def test_dataset_dibaca_lewat_join_dicatat_sekali(katalog):
+    sql = ("SELECT s.nama, SUM(p.hjakhir) FROM untt_penjualan p JOIN untm_salesman s ON s.kode = p.kode_salesman "
+           "JOIN untt_penjualan q ON q.nomor = p.nomor GROUP BY s.nama")
+    assert [d["kode"] for d in kr.dataset_dibaca(sql, katalog, "postgres")] == ["penjualan_unit_valid"]
+
+
+def test_agen_tidak_lagi_menulis_ulang_sql_model():
+    import inspect
+
+    from app.services.agen import vanna_agen
+    sumber = inspect.getsource(vanna_agen._verifikasi_argumen_sql)
+    assert "perluas_rujukan" not in sumber and "args.sql = sql" not in sumber
+    assert "dataset_dibaca(sql, katalog_runtime, current_dialect())" in sumber
+    assert "teks_prompt_katalog(katalog_runtime or {}, current_dialect())" in inspect.getsource(vanna_agen.bangun_agent)
+
+
+def test_tanpa_syarat_wajib_tabel_sumber_bebas_dibaca():
+    kat = _muat([_ds(filter_wajib="[]")], [_m()])
+    assert kr.periksa_tabel_sumber("SELECT SUM(hjakhir) FROM untt_penjualan", kat, "postgres") is None
+    assert "syarat wajib" not in kr.teks_prompt(kat).split("Topik di luar katalog")[1]
 
 
 def test_gagal_muat_dicatat_ke_state_dan_audit_permintaan():

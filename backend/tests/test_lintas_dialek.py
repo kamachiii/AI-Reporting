@@ -222,13 +222,15 @@ def test_pesan_katalog_memakai_nama_fisik_sumber(engine):
 
 
 @pytest.mark.parametrize("engine", ENGINE)
-def test_kontradiksi_dataset_dikenali_pada_semua_sumber(engine):
-    dialek, _, retur = SUMBER[engine]
+def test_tolakan_katalog_menyebut_syarat_wajib_dengan_nama_fisik_sumber(engine):
+    """Pendekatan B: model menambahkan kondisi persis dari tolakan, jadi kolom harus ditulis seperti di sumber."""
+    dialek, tabel, retur = SUMBER[engine]
     katalog = _katalog(engine)
     with source_scope({"db_engine": engine}):
-        alasan = kr.periksa_tabel_sumber(f"SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.{retur} = TRUE",
-                                         katalog, dialek)
-    assert alasan and "nol baris" in alasan
+        alasan = kr.periksa_tabel_sumber(f"SELECT SUM(p.hjakhir) FROM {tabel} p", katalog, dialek)
+        teks = kr.teks_prompt(katalog, dialek)
+    assert alasan and f"COALESCE({retur}," in alasan and tabel in alasan
+    assert f"COALESCE({retur}," in teks and f"sumber: {tabel} p" in teks
 
 
 @pytest.mark.parametrize("engine", ENGINE)

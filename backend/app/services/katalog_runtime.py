@@ -4,15 +4,13 @@ Tiga tugas, semuanya deterministik:
 1. `muat_katalog_runtime`: dataset aktif + metrik **disahkan** untuk satu sumber, divalidasi ulang terhadap
    skema efektif pengguna (izin role). Dataset yang tabel/kolom/filter-nya di luar izin, atau tidak lagi cocok
    dengan skema, dilewati utuh: filter wajib tidak boleh setengah diterapkan.
-2. `teks_prompt`: ringkasan katalog untuk system prompt (nama, grain, tanggal, dimensi, metrik).
-3. `perluas_rujukan`: SQL model yang menulis `FROM <kode_dataset>` diganti subquery dataset (proyeksi kolom
-   yang diizinkan + filter wajib) **sebelum** verifier. Jadi filter batal/retur tidak bisa terlupa, dan SQL
-   hasil perluasan tetap melewati verifier yang sama dengan SQL bebas.
-
-Tanpa rujukan dataset, SQL dikembalikan apa adanya (tidak di-render ulang oleh sqlglot).
-4. `periksa_tabel_sumber` (review 1.17, CR-H8): gerbang untuk SQL yang membaca tabel fisik sumber dataset. Bila kolom
-   metrik dataset dibaca dari tabel itu tanpa semua filter wajibnya, SQL ditolak dan model diarahkan ke kode
-   dataset. Tanpa gerbang ini filter batal/retur bisa dilewati cukup dengan `FROM untt_penjualan`.
+2. `teks_prompt`: definisi resmi untuk system prompt dalam kosakata fisik yang sama dengan skema dan gerbang:
+   tabel sumber, syarat wajib sebagai kondisi SQL, kolom tanggal, dimensi, dan ekspresi metrik. Model menulis SQL
+   langsung dari tabel fisik; tidak ada nama dataset yang perlu diterjemahkan (pendekatan B, 9 Des 2026: nama
+   alias `FROM <kode_dataset>` menambah satu panggilan AI per pertanyaan dan galat rujukan di metadata).
+3. `periksa_tabel_sumber` (review 1.17, CR-H8): SQL yang membaca kolom metrik dari tabel sumber dataset wajib
+   memuat semua syarat wajibnya; bila ada yang hilang, tolakan menyebut kondisi persis yang harus ditambahkan.
+4. `dataset_dibaca`: kode dataset yang tabel sumbernya dibaca SQL, untuk audit pemakaian katalog.
 
 Nama kolom dataset dihitung dari skema PENUH sumber, bukan skema role (review 1.17, CR-H7). Dengan skema role, kolom
 bentrok yang tidak terlihat membuat nama lain bergeser (`s.kode` menjadi `kode`), sehingga filter dan metrik menempel
@@ -31,12 +29,12 @@ import sqlglot
 from sqlglot import exp
 
 from app.services import katalog_definisi as kd
+from app.services.kb_bentrok_katalog import kunci_judul
 
 logger = logging.getLogger(__name__)
 
 MAKS_DATASET_PROMPT = 20
 MAKS_METRIK_PER_DATASET = 15
-MAKS_KOLOM_PROMPT = 60
 # Batas total teks katalog di system prompt. Dataset yang melewati batas tidak dimuat dan disebut jumlahnya,
 # supaya katalog besar tidak menggusur skema efektif dan instruksi lain dari konteks model.
 MAKS_KARAKTER_PROMPT = 12000
@@ -266,53 +264,72 @@ def _teks_filter(f: dict) -> str:
     return f"{f['kolom']} {op.replace('_', ' ').upper()} {teks}"
 
 
-def teks_prompt(katalog: dict) -> str:
-    """Bagian system prompt. Stabil per sumber+role, jadi ramah cache."""
+def _peta_fisik(ds: dict) -> dict:
+    return {str(k).lower(): v for k, v in (ds.get("kolom_fisik") or {}).items()}
+
+
+def _kolom_fisik(nama: str, ds: dict) -> str:
+    return _peta_fisik(ds).get(str(nama).lower(), nama)
+
+
+def syarat_fisik(f: dict, ds: dict, dialect: str) -> str:
+    """Satu syarat wajib sebagai kondisi SQL pada kolom fisik, tanpa alias tabel."""
+    kondisi = kd._kondisi_filter({**f, "kolom": _kolom_fisik(f["kolom"], ds)}, dialect)
+    for kolom in kondisi.find_all(exp.Column):
+        kolom.set("table", None)
+    return kondisi.sql(dialect=dialect)
+
+
+def ekspresi_fisik(ekspresi: str, ds: dict, dialect: str) -> str:
+    """Ekspresi metrik dengan nama kolom dataset diganti nama kolom fisik (identik untuk dataset satu tabel)."""
+    peta = _peta_fisik(ds)
+    if all(str(k).lower() == str(v).lower() for k, v in peta.items()):
+        return ekspresi
+    try:
+        node = sqlglot.parse_one(ekspresi, read=dialect)
+    except sqlglot.errors.ParseError:
+        return ekspresi
+    for kolom in node.find_all(exp.Column):
+        fisik = peta.get((kolom.name or "").lower())
+        if fisik and fisik != kolom.name:
+            kolom.set("this", exp.to_identifier(fisik))
+    return node.sql(dialect=dialect)
+
+
+def teks_prompt(katalog: dict, dialect: str = "postgres") -> str:
+    """Bagian system prompt dalam kosakata fisik. Stabil per sumber+role, jadi ramah cache."""
     if not katalog:
         return ""
     baris = [
         "",
-        "KATALOG DATA RESMI (dataset dan metrik yang disahkan admin; utamakan untuk topik yang tercakup):",
-        "- Tulis kode dataset sebagai nama tabel di FROM/JOIN, mis. `FROM <kode_dataset> d`. Aplikasi mengganti "
-        "nama itu dengan sumber dan filter wajibnya sebelum query diperiksa. Jangan menulis ulang filter wajib, dan "
-        "jangan memakai tabel fisik sumbernya untuk metrik yang sama.",
-        "- Kolom dataset dirujuk dengan namanya (lihat daftar kolom di skema sumber; kolom bentrok antar tabel "
-        "diberi awalan alias). Periode memakai kolom tanggal dataset.",
-        "- Kode metrik BUKAN kolom: tulis ekspresinya lalu beri alias kode, mis. `SUM(hjakhir) AS omzet_penjualan`, "
-        "jangan `SUM(omzet_penjualan)`.",
-        "- Pakai ekspresi metrik persis seperti tertulis. Metrik tidak aditif jangan dijumlahkan antar kelompok "
-        "atau periode; hitung ulang dari baris dataset.",
-        "- request_interpretation tetap memakai tabel/kolom fisik sumber dataset (mis. tabel sumber.kolom), bukan kode "
-        "dataset; kode dataset hanya untuk SQL.",
-        "- Dataset yang sudah difilter `X bukan TRUE` tidak memuat baris X = TRUE. Pertanyaan tentang baris itu "
-        "(mis. yang dibatalkan atau diretur) dijawab dari tabel fisik sumbernya dengan `X = TRUE`, bukan dari dataset.",
-        "- Topik di luar katalog: tulis SQL biasa dari skema efektif seperti biasa.",
+        "KATALOG DATA RESMI (definisi angka yang disahkan admin; wajib dipakai untuk topik yang tercakup):",
+        "- Tulis SQL langsung dari tabel sumber fisik di bawah. Untuk metrik katalog, pakai ekspresinya persis dan "
+        "masukkan SEMUA syarat wajib dataset ke WHERE (boleh diberi alias tabel). Periode memakai kolom tanggalnya.",
+        "- Beri alias kode metrik pada ekspresinya, mis. `SUM(hjakhir) AS omzet_penjualan`. Metrik tidak aditif "
+        "jangan dijumlahkan antar kelompok atau periode; hitung ulang dari baris sumber.",
+        "- Pertanyaan tentang baris yang dibuang syarat wajib (mis. yang dibatalkan atau diretur) memakai kondisi "
+        "kebalikannya, mis. `batal = TRUE`, tanpa syarat wajib itu.",
+        "- Topik di luar katalog: tulis SQL dari skema efektif seperti biasa.",
     ]
     panjang = sum(len(b) + 1 for b in baris)
     daftar = list(katalog.values())[:MAKS_DATASET_PROMPT]
     for urutan, d in enumerate(daftar):
-        blok = []
-        info = [f"satu baris = {d['grain']}"]
-        if d.get("sumber"):
-            info.append(f"sumber fisik: {d['sumber']}")
+        info = [f"sumber: {d.get('sumber') or ', '.join(d.get('tabel_sumber') or [])}",
+                f"satu baris = {d['grain']}"]
         if d.get("kolom_tanggal"):
-            info.append(f"tanggal: {d['kolom_tanggal']}")
+            info.append(f"tanggal: {_kolom_fisik(d['kolom_tanggal'], d)}")
         if d["dimensi"]:
             info.append("dimensi: " + ", ".join(
-                f"{x['kolom']} ({x['label']})" if x.get("label") else x["kolom"] for x in d["dimensi"]))
+                f"{_kolom_fisik(x['kolom'], d)} ({x['label']})" if x.get("label") else _kolom_fisik(x["kolom"], d)
+                for x in d["dimensi"]))
+        blok = [f"* {d['nama']} ({d['kode']}): " + "; ".join(info) + "."]
         if d["filter_wajib"]:
-            info.append("sudah difilter: " + "; ".join(_teks_filter(f) for f in d["filter_wajib"]))
-        blok.append(f"* {d['kode']}: {d['nama']}. " + ". ".join(info) + ".")
-        if d.get("kolom"):
-            # Review 1.17 (CR-M9): kolom bentrok diberi awalan alias (mis. s_kode); tanpa daftar ini model menebak.
-            kolom = d["kolom"][:MAKS_KOLOM_PROMPT]
-            sisa = len(d["kolom"]) - len(kolom)
-            blok.append("  kolom: " + ", ".join(kolom) + (f" (+{sisa} lainnya)" if sisa > 0 else ""))
+            blok.append("  syarat wajib: " + " AND ".join(syarat_fisik(f, d, dialect) for f in d["filter_wajib"]))
         if d.get("deskripsi"):
             blok.append(f"  {d['deskripsi'][:300]}")
         for m in d["metrik"][:MAKS_METRIK_PER_DATASET]:
             sinonim = f"; sinonim: {', '.join(m['sinonim'])}" if m.get("sinonim") else ""
-            blok.append(f"  - {m['nama']}: `{m['ekspresi']} AS {m['kode']}` "
+            blok.append(f"  - {m['nama']}: `{ekspresi_fisik(m['ekspresi'], d, dialect)} AS {m['kode']}` "
                         f"[{m['satuan']}, {'aditif' if m['aditif'] else 'tidak aditif'}{sinonim}]")
         tambahan = sum(len(b) + 1 for b in blok)
         if panjang + tambahan > MAKS_KARAKTER_PROMPT:
@@ -324,38 +341,16 @@ def teks_prompt(katalog: dict) -> str:
     return "\n".join(baris) + "\n"
 
 
-def perluas_rujukan(sql: str, katalog: dict, dialect: str) -> tuple[str, list[dict]]:
-    """Ganti rujukan tabel bernama kode dataset dengan subquery dataset.
-
-    Mengembalikan (sql, dataset_dipakai). Tanpa rujukan: SQL asli utuh. Nama yang juga dipakai sebagai CTE,
-    ditulis dengan skema/katalog (`public.x`), atau ber-quote (`"x"`, identifier persis), dianggap objek fisik dan
-    tidak disentuh. Alias pengguna dipertahankan utuh, termasuk quote dan daftar kolomnya (`d(a, b)`).
-    """
-    if not katalog or not sql or not sql.strip():
-        return sql, []
-    kode = set(katalog)
-    if not any(k in sql.lower() for k in kode):
-        return sql, []
+def dataset_dibaca(sql: str, katalog: dict, dialect: str) -> list[dict]:
+    """Dataset katalog yang tabel sumbernya dibaca SQL (untuk audit; tidak memutuskan apa pun)."""
+    if not katalog or not sql:
+        return []
     try:
-        pohon = sqlglot.parse_one(sql, read=dialect)
+        tabel = {(t.name or "").lower() for t in sqlglot.parse_one(sql, read=dialect).find_all(exp.Table)}
     except sqlglot.errors.ParseError:
-        return sql, []  # biarkan verifier yang menolak SQL yang tidak bisa dibaca
-    nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
-    dipakai: dict[str, dict] = {}
-    for t in list(pohon.find_all(exp.Table)):
-        nama = (t.name or "").lower()
-        if (nama not in kode or nama in nama_cte or t.args.get("db") or t.args.get("catalog")
-                or getattr(t.this, "quoted", False)):
-            continue
-        ds = katalog[nama]
-        alias = t.args.get("alias")
-        alias = alias.copy() if alias is not None else exp.TableAlias(this=exp.to_identifier(t.name))
-        sub = exp.Subquery(this=sqlglot.parse_one(ds["sql"], read=dialect), alias=alias)
-        t.replace(sub)
-        dipakai[nama] = {"dataset_id": ds["id"], "kode": nama, "versi": ds["versi"]}
-    if not dipakai:
-        return sql, []
-    return pohon.sql(dialect=dialect), list(dipakai.values())
+        return []
+    return [{"dataset_id": ds["id"], "kode": kode, "versi": ds["versi"]} for kode, ds in katalog.items()
+            if tabel & {str(t).lower() for t in ds.get("tabel_sumber") or []}]
 
 
 def _ternormalisasi(node: exp.Expression, dialect: str) -> str:
@@ -404,66 +399,32 @@ def _memilih_baris_ditandai(kolom: str, konjungsi: set[str], dialect: str) -> bo
     return False
 
 
-def _sumber_langsung(sel: exp.Select) -> list[exp.Expression]:
-    """Sumber FROM/JOIN milik SELECT ini saja (bukan subquery di dalamnya)."""
-    dari = sel.args.get("from") or sel.args.get("from_")
-    sumber = [dari.this] if dari is not None else []
-    return sumber + [j.this for j in sel.args.get("joins") or []]
+def _bentuk_setara(f: dict, kolom: str, dialect: str) -> set[str]:
+    """Bentuk ternormalisasi yang dianggap memenuhi satu syarat wajib.
 
-
-def periksa_kontradiksi_dataset(pohon: exp.Expression, katalog: dict, dialect: str) -> str | None:
-    """Alasan penolakan bila SQL memilih baris yang sudah dibuang filter wajib dataset yang dibacanya.
-
-    Contoh eval run #733 kasus 37: `FROM work_order_valid w WHERE w.batal IS TRUE` selalu 0 baris karena dataset itu
-    sudah membuang WO batal; jawaban 0 lolos semua gerbang padahal salah. Hanya syarat yang pasti merujuk kolom
-    dataset (beralias dataset, atau tanpa alias saat dataset satu-satunya sumber) yang diperiksa.
+    `bukan_benar` berarti nilai salah ATAU kosong; selain bentuk kanonik `COALESCE(x, FALSE) = FALSE` diterima
+    `x IS NOT TRUE`, `NOT COALESCE(x, FALSE)`, dan `x IS DISTINCT FROM TRUE` yang memperlakukan NULL sama.
+    `x = FALSE` tidak diterima karena membuang baris NULL.
     """
-    nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
-    for sel in pohon.find_all(exp.Select):
-        sumber = _sumber_langsung(sel)
-        alias_ds: dict[str, str] = {}
-        for node in sumber:
-            nama = (node.name or "").lower() if isinstance(node, exp.Table) else ""
-            if (nama in katalog and nama not in nama_cte and not node.args.get("db")
-                    and not getattr(node.this, "quoted", False)):
-                alias_ds[node.alias_or_name.lower()] = nama
-        if not alias_ds:
-            continue
-        syarat = list(_konjungsi((sel.args.get("where") or exp.Where()).this))
-        for j in sel.args.get("joins") or []:
-            syarat.extend(_konjungsi(j.args.get("on")))
-        for k in syarat:
-            if k is None:
+    bentuk = {_ternormalisasi(kd._kondisi_filter({**f, "kolom": kolom}, dialect), dialect)}
+    if f.get("operator") == "bukan_benar":
+        palsu = "FALSE" if kd.dari_sqlglot(dialect).boolean_asli else "0"
+        benar = "TRUE" if palsu == "FALSE" else "1"
+        for teks in (f"{kolom} IS NOT TRUE", f"NOT COALESCE({kolom}, {palsu})",
+                     f"{kolom} IS DISTINCT FROM {benar}", f"COALESCE({kolom}, {palsu}) <> {benar}"):
+            try:
+                bentuk.add(_ternormalisasi(sqlglot.parse_one(teks, read=dialect), dialect))
+            except sqlglot.errors.ParseError:
                 continue
-            teks = {_ternormalisasi(k, dialect)}
-            for alias, kode in alias_ds.items():
-                ds = katalog[kode]
-                for f in ds.get("filter_wajib") or []:
-                    kolom = str(f.get("kolom") or "").lower()
-                    if f.get("operator") != "bukan_benar" or not kolom:
-                        continue
-                    rujukan = [c for c in k.find_all(exp.Column) if (c.name or "").lower() == kolom]
-                    if not rujukan or not all((c.table or "").lower() == alias
-                                              or (not c.table and len(sumber) == 1) for c in rujukan):
-                        continue
-                    if not _memilih_baris_ditandai(kolom, teks, dialect):
-                        continue
-                    fisik = (ds.get("kolom_fisik") or {}).get(f["kolom"], kolom)
-                    tabel = ", ".join(ds.get("tabel_sumber") or []) or "tabel sumbernya"
-                    return (f"Dataset {kode} sudah membuang baris {kolom} = TRUE (filter wajib), jadi syarat "
-                            f"`{k.sql(dialect=dialect)}` pasti menghasilkan nol baris. Untuk menghitung baris "
-                            f"{kolom} = TRUE, baca tabel sumber langsung ({tabel}) dengan syarat `{fisik} = TRUE`, "
-                            "bukan lewat dataset.")
-    return None
+    return bentuk
 
 
 def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
-    """Alasan penolakan bila SQL membaca kolom metrik dari tabel sumber dataset tanpa semua filter wajibnya.
+    """Alasan penolakan bila SQL membaca kolom metrik dari tabel sumber dataset tanpa semua syarat wajibnya.
 
-    Dipanggil pada SQL tulisan model (sebelum perluasan dataset). Rujukan lewat kode dataset tidak dihitung karena
-    filternya sudah ditempel `perluas_rujukan`. Filter dianggap ada bila kondisinya muncul utuh sebagai salah satu
-    konjungsi WHERE/ON (alias tabel diabaikan). Penulisan lain yang setara ditolak; jalan yang benar adalah
-    `FROM <kode_dataset>`.
+    Syarat dianggap ada bila kondisinya (atau bentuk setara yang memperlakukan NULL sama, lihat `_bentuk_setara`)
+    muncul utuh sebagai salah satu konjungsi WHERE/ON, alias tabel diabaikan. Tolakan menyebut kondisi persis yang
+    belum ada supaya model bisa menambahkannya pada percobaan berikutnya.
     """
     if not katalog or not sql or not sql.strip():
         return None
@@ -473,9 +434,6 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
         return None  # verifier menolak SQL yang tidak terbaca
     if pohon is None:
         return None
-    kontradiksi = periksa_kontradiksi_dataset(pohon, katalog, dialect)
-    if kontradiksi:
-        return kontradiksi
     nama_cte = {c.alias_or_name.lower() for c in pohon.find_all(exp.CTE)}
     tabel_fisik = set()
     for t in pohon.find_all(exp.Table):
@@ -508,21 +466,13 @@ def periksa_tabel_sumber(sql: str, katalog: dict, dialect: str) -> str | None:
                and _memilih_baris_ditandai(fisik.get(f["kolom"], f["kolom"]), konjungsi, dialect)
                for f in ds["filter_wajib"]):
             continue
-        hilang = []
-        for f in ds["filter_wajib"]:
-            kondisi = kd._kondisi_filter({**f, "kolom": fisik.get(f["kolom"], f["kolom"])}, dialect)
-            if _ternormalisasi(kondisi, dialect) not in konjungsi:
-                hilang.append(_teks_filter(f))
+        hilang = [syarat_fisik(f, ds, dialect) for f in ds["filter_wajib"]
+                  if not _bentuk_setara(f, fisik.get(f["kolom"], f["kolom"]), dialect) & konjungsi]
         if hilang:
             return (f"Tabel {', '.join(sorted(sumber_asli[t] for t in tabel_fisik & sumber))} adalah sumber "
-                    f"dataset resmi {kode}; kolom "
-                    f"metriknya wajib dibaca lewat `FROM {kode}` supaya filter wajib ({'; '.join(hilang)}) "
-                    "tidak terlewat.")
+                    f"dataset resmi {kode} ({ds['nama']}); metriknya wajib memakai semua syarat wajib. Tambahkan "
+                    f"ke WHERE: {' AND '.join(hilang)}.")
     return None
-
-
-def _judul_kunci(teks: str) -> str:
-    return " ".join(str(teks or "").lower().split())
 
 
 def saring_kb_tercakup_katalog(item_kb: list[dict], katalog: dict) -> list[dict]:
@@ -537,8 +487,8 @@ def saring_kb_tercakup_katalog(item_kb: list[dict], katalog: dict) -> list[dict]
     kunci: set[str] = set()
     for d in katalog.values():
         for m in d.get("metrik") or []:
-            kunci.add(_judul_kunci(m.get("nama")))
-            kunci.update(_judul_kunci(s) for s in m.get("sinonim") or [])
+            kunci.add(kunci_judul(m.get("nama")))
+            kunci.update(kunci_judul(s) for s in m.get("sinonim") or [])
     kunci.discard("")
     return [i for i in item_kb
-            if i.get("selalu") or i.get("jenis") != "glosarium" or _judul_kunci(i.get("judul")) not in kunci]
+            if i.get("selalu") or i.get("jenis") != "glosarium" or kunci_judul(i.get("judul")) not in kunci]

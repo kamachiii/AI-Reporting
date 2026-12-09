@@ -1,9 +1,9 @@
-"""Tes langsung dua pengaman katalog runtime yang sebelumnya hanya teruji lewat `muat_katalog_runtime`.
+"""Tes langsung pengaman katalog runtime yang sebelumnya hanya teruji lewat `muat_katalog_runtime`.
 
 - `_batasi_ke_role`: dataset yang memakai tabel/kolom di luar izin role ditolak utuh; kolom yang tidak dipakai
   definisi hanya dibuang dari proyeksi. Kebocoran di sini berarti role melihat kolom yang tidak diizinkan.
-- `periksa_kontradiksi_dataset`: syarat yang memilih baris yang sudah dibuang filter wajib dataset (hasil pasti 0)
-  ditolak; syarat lain tidak.
+
+`periksa_kontradiksi_dataset` dihapus bersama rujukan `FROM <kode_dataset>` (pendekatan B, 9 Des 2026).
 """
 import pytest
 import sqlglot
@@ -75,40 +75,3 @@ def test_kolom_join_di_luar_izin_ditolak_walau_tidak_diproyeksikan():
                          untm_salesman=("kode", "nama"))
     with pytest.raises(kd.DefinisiTidakValid, match="JOIN"):
         kr._batasi_ke_role(definisi, terlihat, "postgres")
-
-
-# --- periksa_kontradiksi_dataset ---------------------------------------------------------------------------
-
-KATALOG = {"penjualan_unit_valid": {
-    "filter_wajib": FILTER_FLAG + [{"kolom": "tanggal", "operator": "is_not_null"}],
-    "kolom_fisik": {"batal": "batal", "retur": "retur"}, "tabel_sumber": ["untt_penjualan"],
-}}
-
-
-def _periksa(sql):
-    return kr.periksa_kontradiksi_dataset(sqlglot.parse_one(sql, read="postgres"), KATALOG, "postgres")
-
-
-@pytest.mark.parametrize("sql", [
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.retur = TRUE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.tanggal >= '2025-01-01' AND d.batal IS TRUE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid WHERE batal",
-])
-def test_memilih_baris_flag_dari_dataset_ditolak_dengan_arahan_tabel_fisik(sql):
-    alasan = _periksa(sql)
-    assert alasan and "penjualan_unit_valid" in alasan and "untt_penjualan" in alasan and "= TRUE" in alasan
-
-
-@pytest.mark.parametrize("sql", [
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.batal = FALSE",
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.retur IS NOT TRUE",
-    # Filter non-flag (is_not_null) bukan penanda baris tidak valid.
-    "SELECT COUNT(*) FROM penjualan_unit_valid d WHERE d.tanggal IS NULL",
-    # Nama berkualifikasi skema atau ber-quote adalah objek fisik, bukan dataset.
-    "SELECT COUNT(*) FROM public.penjualan_unit_valid d WHERE d.batal = TRUE",
-    'SELECT COUNT(*) FROM "penjualan_unit_valid" d WHERE d.batal = TRUE',
-    # Tabel fisik sumber boleh memilih baris batal.
-    "SELECT COUNT(*) FROM untt_penjualan p WHERE p.batal = TRUE",
-])
-def test_syarat_yang_tidak_bertentangan_tidak_ditolak(sql):
-    assert _periksa(sql) is None

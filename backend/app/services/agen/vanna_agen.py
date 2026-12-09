@@ -1079,7 +1079,7 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     minta_telusuri = ctx.minta_telusuri
     penghubung = ctx.penghubung
     periksa_tabel_sumber = ctx.periksa_tabel_sumber
-    perluas_rujukan = ctx.perluas_rujukan
+    dataset_dibaca = ctx.dataset_dibaca
     previous_result = ctx.previous_result
     rekam = ctx.rekam
     required_choice = ctx.required_choice
@@ -1089,16 +1089,9 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     if not isinstance(sql, str) or not sql.strip():
         return args
     await lapor_progres('Memeriksa keamanan dan ketepatan query...')
-    # Rujukan dataset katalog diganti subquery dataset (dengan filter wajib) sebelum verifier,
-    # sehingga yang diperiksa, dijalankan, dan diaudit adalah SQL fisik yang sebenarnya.
-    sql_model, katalog_dipakai = sql, []
-    if katalog_runtime:
-        sql, katalog_dipakai = perluas_rujukan(sql, katalog_runtime, current_dialect())
-        if katalog_dipakai:
-            try:
-                args.sql = sql
-            except Exception:
-                sql, katalog_dipakai = sql_model, []
+    # Pendekatan B: model menulis SQL fisik dengan syarat wajib katalog; tidak ada penulisan ulang SQL.
+    sql_model = sql
+    katalog_dipakai = dataset_dibaca(sql, katalog_runtime, current_dialect()) if katalog_runtime else []
 
     catatan = {
         'attempt_id':'a_'+uuid.uuid4().hex,
@@ -1108,7 +1101,6 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
         'result_role':'supporting' if tool.name=='diagnose_previous_result' else getattr(args,'result_role',None),
     }
     if katalog_dipakai:
-        catatan['sql_model'] = sql_model
         catatan['katalog_dipakai'] = katalog_dipakai
     for executed in eksekusi:executed.pop('selected_for_answer',None)
     rekam.append(catatan)
@@ -1124,8 +1116,8 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     if source_error:
         catatan.update({'ok':False,'gate':'arguments','reason':source_error})
         return ToolRejection(reason=source_error)
-    # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib lewat kode dataset (atau
-    # memuat semua filter wajib), supaya filter batal/retur tidak bisa dilewati.
+    # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib memuat semua syarat wajib,
+    # supaya filter batal/retur tidak bisa dilewati.
     alasan_katalog = periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) if katalog_runtime else None
     if alasan_katalog:
         catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
@@ -1673,8 +1665,8 @@ def bangun_agent(
     from app.services.vanna_context import definisi_untuk_klarifikasi
     conversation_records = conversation_records if conversation_records is not None else []
     from app.services.katalog_runtime import (
-        perluas_rujukan, periksa_tabel_sumber, teks_prompt as teks_prompt_katalog)
-    teks_katalog = teks_prompt_katalog(katalog_runtime or {})
+        dataset_dibaca, periksa_tabel_sumber, teks_prompt as teks_prompt_katalog)
+    teks_katalog = teks_prompt_katalog(katalog_runtime or {}, current_dialect())
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
     # the model's guessed cohort while an identical new chat asks the user.
@@ -1777,7 +1769,7 @@ def bangun_agent(
                     has_known_zero_reference=has_known_zero_reference, initial_request_spec=initial_request_spec,
                     intent_question=intent_question, interpretation_source_error=interpretation_source_error,
                     katalog_runtime=katalog_runtime, minta_telusuri=minta_telusuri, penghubung=penghubung,
-                    periksa_tabel_sumber=periksa_tabel_sumber, perluas_rujukan=perluas_rujukan,
+                    periksa_tabel_sumber=periksa_tabel_sumber, dataset_dibaca=dataset_dibaca,
                     previous_result=previous_result, rekam=rekam, required_choice=required_choice,
                     runtime_kb=runtime_kb, timing=timing))
 

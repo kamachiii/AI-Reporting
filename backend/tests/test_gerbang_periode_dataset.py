@@ -6,9 +6,11 @@ sehingga semua pertanyaan servis bertahun ditolak. Filter di luar subquery lewat
 mengubah baris atau tanggal (agregat, GROUP BY, LIMIT, JOIN, tanggal turunan) tetap tidak diangkat.
 """
 import pytest
+import sqlglot
+from sqlglot import exp
 
 from app.services import katalog_definisi as kd
-from app.services.katalog_runtime import katalog_dari_skema, perluas_rujukan
+from app.services.katalog_runtime import katalog_dari_skema
 from app.services.result_shape_guard import validate_vanna_result_shape
 
 pytestmark = pytest.mark.contract
@@ -29,8 +31,19 @@ def _katalog():
     return hasil
 
 
+def _perluas(sql, katalog):
+    """Bentuk subquery dataset (dulu `perluas_rujukan`; sejak pendekatan B model menulis subquery sendiri)."""
+    pohon = sqlglot.parse_one(sql, read="postgres")
+    for t in list(pohon.find_all(exp.Table)):
+        ds = katalog.get((t.name or "").lower())
+        if ds:
+            alias = t.args.get("alias") or exp.TableAlias(this=exp.to_identifier(t.name))
+            t.replace(exp.Subquery(this=sqlglot.parse_one(ds["sql"], read="postgres"), alias=alias.copy()))
+    return pohon.sql(dialect="postgres")
+
+
 def _gerbang(sql, pertanyaan):
-    diperluas, _ = perluas_rujukan(sql, _katalog(), "postgres")
+    diperluas = _perluas(sql, _katalog())
     return validate_vanna_result_shape(diperluas, pertanyaan, request_spec=None)
 
 
