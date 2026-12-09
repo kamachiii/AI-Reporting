@@ -296,3 +296,18 @@ def test_kontrak_penjualan_bulanan_menerima_periode_bulan_semua_dialek(engine):
            f"FROM untt_penjualan p WHERE p.batal = FALSE GROUP BY {bulan}")
     with source_scope({"db_engine": engine}):
         assert validasi_kontrak_sql(sql, "sales_monthly") == {"ok": True, "reason": None}
+
+
+@pytest.mark.parametrize("engine, sql, lolos", [
+    ("clickhouse", "SELECT LokasiCabang AS cabang, SUM(StockAwal + Masuk - Keluar) AS sisa FROM SrvT_StockParts "
+                   "WHERE Periode = '202610' GROUP BY LokasiCabang", True),   # run #1086 kasus #98
+    ("postgresql", "SELECT lokasicabang, SUM(stockawal + masuk - keluar) AS sisa FROM srvt_stockparts "
+                   "WHERE periode = '202610' GROUP BY lokasicabang", True),
+    ("clickhouse", "SELECT SUM(StockAwal + Masuk - Keluar) AS sisa FROM SrvT_StockParts WHERE Periode = '202610'", False),
+    ("clickhouse", "SELECT Kode_Parts AS cabang, SUM(StockAwal) AS s FROM SrvT_StockParts GROUP BY Kode_Parts", False),
+])
+def test_lokasi_cabang_stok_memenuhi_dimensi_cabang(engine, sql, lolos):
+    from app.services.result_shape_guard import validate_requested_result_shape
+    with source_scope({"db_engine": engine}):
+        alasan = validate_requested_result_shape(sql, "Berapa sisa stok part per cabang pada periode terakhir?")
+    assert (alasan is None) is lolos, alasan

@@ -38,7 +38,7 @@ _DIMENSION_GROUPS = {
         "kode_salesman",
     },
     "dealer": {
-        "dealer", "cabang", "branch", "nama_cabang", "kode_cabang",
+        "dealer", "cabang", "branch", "nama_cabang", "kode_cabang", "lokasicabang", "lokasi_cabang",
     },
     "sparepart": {
         "sparepart", "suku_cadang", "onderdil", "part", "nama_part",

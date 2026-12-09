@@ -114,6 +114,9 @@ def test_nama_ambigu_atau_tidak_ada_dibiarkan_supaya_tetap_ditolak(sumber):
     ("SUM(srvt_faktur.grandtotal)", False),                         # fungsi bukan ekspresi kolom
     ("srvt_faktur.grandtotal + (SELECT 1)", False),
     ("1 + 2", False),                                               # tanpa kolom
+    ("srvt_faktur.grandtotal, srvt_faktur.batal", True),            # run #1096: daftar kolom = isi `sources`
+    ("srvt_faktur.grandtotal, srvt_faktur.tidak_ada", False),
+    ("srvt_faktur.grandtotal,", False),
 ])
 def test_sumber_metrik_ekspresi_aritmetika_kolom_sah(sumber, lolos):
     interp = _interp(fact_source="srvt_faktur",

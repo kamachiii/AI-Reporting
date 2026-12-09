@@ -177,6 +177,9 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
         from sqlglot import exp
         from app.services.database_source import source_from_schema
         if not isinstance(reference,str) or not reference.strip():return False
+        if ',' in reference:  # daftar kolom (`t.a, t.b`, run #1096) = isi `sources`; tiap bagian wajib kolom sah
+            bagian=[r.strip() for r in reference.split(',')]
+            return len(bagian)>1 and all(bagian) and all(check(r) for r in bagian)
         try:node=sqlglot.parse_one(reference,read=source_from_schema(schema).dialect)
         except (sqlglot.errors.ParseError,sqlglot.errors.TokenError):return False
         boleh=(exp.Column,exp.Identifier,exp.Literal,exp.Paren,exp.Add,exp.Sub,exp.Mul,exp.Div,exp.Neg)
