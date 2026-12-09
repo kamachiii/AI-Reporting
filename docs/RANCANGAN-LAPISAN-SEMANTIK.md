@@ -53,6 +53,20 @@ karena kalau tidak, kita membangun ulang hal yang sudah dibuang:
 3. Ada angka: berapa persen pertanyaan golden set yang seluruhnya tercakup katalog. Kalau di bawah ~30%,
    manfaatnya tidak sebanding dengan jalur kedua.
 
+## Status prasyarat (9 Des 2026)
+
+1. B stabil: asap #1098 (katalog nyala) 15/15; token per pertanyaan -10% vs #1060 dan -2% vs katalog mati #1059.
+2. KB bentrok: TST_01 bersih (bentrok = []); rumus metrik di dokumen domain KB diganti rujukan katalog
+   (commit 36cfec2).
+3. Cakupan (klasifikasi SQL acuan/SQL akhir dengan sqlglot: satu tabel sumber dataset, tanpa JOIN/CTE/window/
+   CASE, agregat = ekspresi metrik katalog):
+   - golden set aktif TST_01 + LCL_CH_02: 54 dari 62 kasus data (87%) tercakup penuh; bias, karena banyak kasus
+     dibuat bersama katalog;
+   - chat sungguhan 60 hari (bukan akun eval, 47 pertanyaan unik): 22 (47%) tercakup ketat, sekitar 68% bila
+     ekspresi setara (`COUNT(nomor)` di ClickHouse, `COUNT(DISTINCT nomor_customer)`) dihitung;
+   - yang tidak tercakup hampir semua butuh JOIN ke master (nama salesman/customer/mekanik) atau detail WO
+     (servis 20K), yaitu persis wilayah yang membuat cakupan C melebar.
+
 ## Keputusan yang dibutuhkan
 
 - Lanjut ke prototipe C (tool `tanya_katalog` di agen, cakupan sempit, di balik flag), atau
