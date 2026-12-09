@@ -1,0 +1,247 @@
+"""Rancangan C (prototipe, di balik flag `KATALOG_TANYA_ENABLED`): tool `tanya_katalog`.
+
+Model tidak menulis SQL untuk pertanyaan yang seluruhnya tercakup katalog. Ia hanya memilih dataset, metrik,
+dimensi, periode, dan filter sama-dengan; aplikasi menyusun SQL satu tabel dari definisi katalog (ekspresi metrik,
+syarat wajib, kolom tanggal). Panggilan itu lalu diteruskan sebagai `run_sql` biasa, jadi verifier keamanan dan
+gerbang makna tetap berlaku dan hasilnya tampil seperti hasil query lain.
+
+Batas cakupan sengaja sempit dan dikunci tes (`tests/test_katalog_tanya.py`): satu dataset bersumber satu tabel;
+SQL keluaran tanpa JOIN, CTE, subquery, window, atau CASE; dimensi hanya kolom dimensi dataset, tahun, atau bulan;
+filter hanya sama-dengan/IN pada kolom dimensi. Di luar itu model memakai run_sql. Melebarkan batas ini berarti
+membangun ulang `sql_composer` yang sudah dihapus (commit 029452e); lihat docs/RANCANGAN-LAPISAN-SEMANTIK.md.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+
+import sqlglot
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlglot import exp
+
+from app.services import katalog_definisi as kd
+from app.services.dialek import dari_sqlglot
+from app.services.katalog_runtime import _kolom_fisik, ekspresi_fisik, syarat_fisik
+
+NAMA_TOOL = "tanya_katalog"
+MAKS_METRIK = 6
+MAKS_DIMENSI = 3
+MAKS_FILTER = 5
+MAKS_NILAI = 50
+MAKS_BATAS = 500
+WAKTU = ("tahun", "bulan")
+_TANGGAL = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+DESKRIPSI = (
+    "Jawab pertanyaan angka yang SELURUHNYA tercakup satu dataset KATALOG DATA RESMI tanpa menulis SQL: pilih "
+    "dataset, metrik, dimensi (kolom dimensi dataset, 'tahun', atau 'bulan'), periode, filter sama-dengan pada "
+    "kolom dimensi, urutan, dan batas. Aplikasi menyusun SQL dari definisi katalog (syarat wajib dan kolom "
+    "tanggal otomatis) lalu menjalankannya seperti run_sql. Pakai run_sql bila butuh tabel lain atau JOIN "
+    "(mis. nama salesman/customer dari master), baris yang dibuang syarat wajib (batal/retur), daftar baris "
+    "rincian, periode terakhir yang tersedia, atau rumus di luar metrik katalog."
+)
+
+
+class FilterKatalog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dimensi: str = Field(description="Nama kolom dimensi dataset.")
+    nilai: list[str | int] = Field(min_length=1, max_length=MAKS_NILAI,
+                                   description="Nilai yang diterima (sama dengan, atau IN bila lebih dari satu).")
+
+
+class TanyaKatalogArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset: str = Field(description="Kode dataset katalog, mis. penjualan_unit_valid.")
+    metrik: list[str] = Field(min_length=1, max_length=MAKS_METRIK, description="Kode metrik dari dataset itu.")
+    dimensi: list[str] = Field(default_factory=list, max_length=MAKS_DIMENSI,
+                               description="Kolom dimensi dataset, atau 'tahun'/'bulan' dari kolom tanggal dataset. "
+                                           "'bulan' selalu disertai tahun.")
+    dari: str | None = Field(default=None, description="Awal periode inklusif YYYY-MM-DD.")
+    sampai: str | None = Field(default=None, description="Akhir periode eksklusif YYYY-MM-DD.")
+    filter: list[FilterKatalog] = Field(default_factory=list, max_length=MAKS_FILTER)
+    urut: str | None = Field(default=None, description="Kode metrik atau nama dimensi untuk urutan hasil.")
+    menurun: bool = Field(default=True, description="Urutan menurun (terbesar dulu).")
+    batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas (ranking).")
+
+
+class DiLuarCakupan(ValueError):
+    """Permintaan tidak bisa disusun dari katalog; pesannya mengarahkan model ke run_sql atau pilihan yang sah."""
+
+
+def _tanggal(teks: str | None, label: str) -> str | None:
+    if teks is None:
+        return None
+    if not _TANGGAL.fullmatch(teks):
+        raise DiLuarCakupan(f"{label} harus berbentuk YYYY-MM-DD.")
+    try:
+        date.fromisoformat(teks)
+    except ValueError:
+        raise DiLuarCakupan(f"{label} bukan tanggal yang sah: {teks}.") from None
+    return teks
+
+
+def _dimensi_dataset(ds: dict) -> dict[str, str]:
+    """Nama dimensi dataset (huruf kecil) -> nama dimensi resmi."""
+    return {str(x["kolom"]).lower(): str(x["kolom"]) for x in ds.get("dimensi") or []}
+
+
+def _bagian_waktu(kolom: exp.Expression, bagian: str, dialect: str) -> exp.Expression:
+    native = dari_sqlglot(dialect).fungsi_tahun_bulan
+    if native:
+        return exp.Anonymous(this=native[WAKTU.index(bagian)], expressions=[kolom])
+    return (exp.Year if bagian == "tahun" else exp.Month)(this=kolom)
+
+
+def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
+    """SQL satu tabel dari definisi katalog. DiLuarCakupan bila permintaan melewati batas prototipe."""
+    ds = (katalog or {}).get(args.dataset)
+    if ds is None:
+        raise DiLuarCakupan(f"Dataset {args.dataset!r} tidak ada di katalog. Pilihan: "
+                            + ", ".join(sorted(katalog or {})) + ". Topik di luar katalog memakai run_sql.")
+    tabel = ds.get("tabel_sumber") or []
+    sumber = sqlglot.parse_one(f"SELECT 1 FROM {ds.get('sumber') or ''}", read=dialect)
+    if len(tabel) != 1 or sumber.find(exp.Join):
+        raise DiLuarCakupan(f"Dataset {args.dataset} bersumber lebih dari satu tabel; pakai run_sql.")
+
+    metrik = {m["kode"]: m for m in ds["metrik"]}
+    tidak_ada = [k for k in args.metrik if k not in metrik]
+    if tidak_ada:
+        raise DiLuarCakupan(f"Metrik {', '.join(tidak_ada)} tidak ada di dataset {args.dataset}. Pilihan: "
+                            + ", ".join(metrik) + ". Rumus di luar katalog memakai run_sql.")
+    if len(set(args.metrik)) != len(args.metrik):
+        raise DiLuarCakupan("Metrik tidak boleh diulang.")
+
+    kolom_tanggal = ds.get("kolom_tanggal")
+    tanggal = exp.column(_kolom_fisik(kolom_tanggal, ds)) if kolom_tanggal else None
+    dimensi_ds = _dimensi_dataset(ds)
+    diminta = [d.strip().lower() for d in args.dimensi]
+    if "bulan" in diminta and "tahun" not in diminta:
+        diminta.insert(diminta.index("bulan"), "tahun")  # bulan tanpa tahun menggabungkan Januari lintas tahun
+    if len(set(diminta)) != len(diminta):
+        raise DiLuarCakupan("Dimensi tidak boleh diulang.")
+    kelompok: list[tuple[str, exp.Expression]] = []
+    for d in diminta:
+        if d in WAKTU:
+            if tanggal is None:
+                raise DiLuarCakupan(f"Dataset {args.dataset} tidak punya kolom tanggal; dimensi {d} memakai run_sql.")
+            kelompok.append((d, _bagian_waktu(tanggal.copy(), d, dialect)))
+        elif d in dimensi_ds:
+            kelompok.append((dimensi_ds[d], exp.column(_kolom_fisik(dimensi_ds[d], ds))))
+        else:
+            raise DiLuarCakupan(f"Dimensi {d!r} bukan dimensi dataset {args.dataset}. Pilihan: "
+                                + ", ".join(list(dimensi_ds.values()) + list(WAKTU))
+                                + ". Nama dari tabel master (JOIN) memakai run_sql.")
+
+    pilih = [exp.alias_(ekspr, nama) for nama, ekspr in kelompok]
+    for kode in args.metrik:
+        node = sqlglot.parse_one(ekspresi_fisik(metrik[kode]["ekspresi"], ds, dialect), read=dialect)
+        pilih.append(exp.alias_(node, kode))
+    query = exp.select(*pilih).from_(exp.to_table(tabel[0], dialect=dialect))
+
+    for f in ds.get("filter_wajib") or []:
+        query = query.where(sqlglot.parse_one(syarat_fisik(f, ds, dialect), read=dialect), append=True)
+    dari, sampai = _tanggal(args.dari, "dari"), _tanggal(args.sampai, "sampai")
+    if dari or sampai:
+        if tanggal is None:
+            raise DiLuarCakupan(f"Dataset {args.dataset} tidak punya kolom tanggal; periode memakai run_sql.")
+        if dari and sampai and dari >= sampai:
+            raise DiLuarCakupan("dari harus sebelum sampai (sampai bersifat eksklusif).")
+        if dari:
+            query = query.where(exp.GTE(this=tanggal.copy(), expression=exp.Literal.string(dari)), append=True)
+        if sampai:
+            query = query.where(exp.LT(this=tanggal.copy(), expression=exp.Literal.string(sampai)), append=True)
+    for f in args.filter:
+        nama = dimensi_ds.get(f.dimensi.strip().lower())
+        if nama is None:
+            raise DiLuarCakupan(f"Filter hanya pada kolom dimensi dataset ({', '.join(dimensi_ds.values())}); "
+                                f"{f.dimensi!r} memakai run_sql.")
+        kolom = exp.column(_kolom_fisik(nama, ds))
+        nilai = [kd._literal(v) for v in f.nilai]
+        query = query.where(exp.EQ(this=kolom, expression=nilai[0]) if len(nilai) == 1
+                            else exp.In(this=kolom, expressions=nilai), append=True)
+
+    if kelompok:
+        query = query.group_by(*[ekspr.copy() for _, ekspr in kelompok])
+    if args.urut:
+        sah = [n for n, _ in kelompok] + list(args.metrik)
+        cocok = [n for n in sah if n.lower() == args.urut.strip().lower()]
+        if not cocok:
+            raise DiLuarCakupan(f"urut harus salah satu dari: {', '.join(sah)}.")
+        query = query.order_by(exp.Ordered(this=exp.column(cocok[0]), desc=args.menurun))
+    elif any(n in WAKTU for n, _ in kelompok):
+        query = query.order_by(*[exp.column(n) for n, _ in kelompok if n in WAKTU])
+    if args.batas:
+        query = query.limit(args.batas)
+
+    if query.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Case, exp.Union):
+        raise DiLuarCakupan("Bentuk ini di luar cakupan tanya_katalog; pakai run_sql.")  # pagar batas prototipe
+    return query.sql(dialect=dialect)
+
+
+def ke_run_sql(tool_call, katalog: dict, dialect: str):
+    """(tool_call run_sql, None) dari panggilan tanya_katalog, atau (None, alasan) bila tidak bisa disusun."""
+    try:
+        args = TanyaKatalogArgs.model_validate(tool_call.arguments or {})
+        sql = susun_sql(args, katalog, dialect)
+    except ValidationError as e:
+        pesan = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
+        return None, f"Argumen tanya_katalog tidak valid ({pesan})."
+    except (DiLuarCakupan, sqlglot.errors.ParseError) as e:
+        return None, str(e)
+    return tool_call.model_copy(update={"name": "run_sql",
+                                        "arguments": {"sql": sql, "result_role": "answer"}}), None
+
+
+def buat_tool():
+    """Tool untuk didaftarkan ke agen. Eksekusinya dialihkan registry ke run_sql (`ke_run_sql`)."""
+    from vanna.core.tool import Tool, ToolResult
+
+    class TanyaKatalogTool(Tool[TanyaKatalogArgs]):
+        @property
+        def name(self):
+            return NAMA_TOOL
+
+        @property
+        def description(self):
+            return DESKRIPSI
+
+        def get_args_schema(self):
+            return TanyaKatalogArgs
+
+        async def execute(self, context, args):  # hanya tercapai bila registry tidak mengalihkan
+            alasan = "tanya_katalog tidak tersedia pada permintaan ini; pakai run_sql."
+            return ToolResult(success=False, error=alasan, result_for_llm=alasan)
+
+    return TanyaKatalogTool()
+
+
+ARAHAN_PROMPT = (
+    "- Pertanyaan angka yang seluruhnya tercakup SATU dataset di atas (metrik katalog, dimensi dataset/tahun/bulan, "
+    "periode, filter sama-dengan pada dimensi): panggil tanya_katalog, jangan menulis SQL. Selain itu pakai run_sql.\n"
+)
+
+
+def aktif(katalog: dict | None) -> bool:
+    """Tool hanya ditawarkan bila flag nyala dan katalog runtime untuk permintaan ini tidak kosong."""
+    from app.core.config import settings
+    return bool(settings.katalog_tanya_enabled and katalog)
+
+
+def arahan_prompt(katalog: dict | None) -> str:
+    return ARAHAN_PROMPT if aktif(katalog) else ""
+
+
+def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult):
+    """Badan pengalihan di registry: (tool_call run_sql, None) atau (tool_call, ToolResult penolakan)."""
+    from app.services.database_source import current_dialect
+    if not aktif(katalog):
+        baru, alasan = None, "tanya_katalog tidak aktif pada permintaan ini; pakai run_sql."
+    else:
+        baru, alasan = ke_run_sql(tool_call, katalog, current_dialect())
+    if alasan:
+        timing.setdefault("tool_rejections", []).append({"tool": NAMA_TOOL, "reason": alasan[:600], "kind": "tool"})
+        timing["_penolakan_tertunda"] = True
+        return tool_call, ToolResult(success=False, error=alasan, result_for_llm=alasan,
+                                     metadata={"sql_executed": False})
+    timing["tanya_katalog"] = int(timing.get("tanya_katalog") or 0) + 1
+    return baru, None

@@ -39,6 +39,7 @@ class Dialek:
     kolom_ikut_snapshot = False     # kolom dibandingkan persis bila snapshot peka huruf
     alias_di_having = False         # alias proyeksi boleh dirujuk di HAVING
     fungsi_native = frozenset()     # fungsi anonim (huruf kecil) yang termasuk profil verifier
+    fungsi_tahun_bulan = None       # (tahun, bulan) native bila YEAR/MONTH standar di luar profil verifier
     tolak_fungsi_tabel = False      # sumber tabel berupa fungsi ditolak
     tolak_settings_format = False   # klausa SETTINGS/FORMAT ditolak
     placeholder_posisional = False  # LIMIT tambahan perlu generator placeholder posisional

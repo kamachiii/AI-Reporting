@@ -71,3 +71,31 @@ karena kalau tidak, kita membangun ulang hal yang sudah dibuang:
 
 - Lanjut ke prototipe C (tool `tanya_katalog` di agen, cakupan sempit, di balik flag), atau
 - Tetap dengan B dan memperkuat gerbang/pesan tolakan saja.
+
+## Prototipe C (9 Des 2026)
+
+Dibangun di balik flag `KATALOG_TANYA_ENABLED` (mati bawaan; hanya aktif bila katalog runtime nyala dan tidak kosong).
+
+- `app/services/katalog_tanya.py`: tool `tanya_katalog` menerima dataset, metrik, dimensi (kolom dimensi dataset,
+  `tahun`, `bulan`), periode `dari`/`sampai`, filter sama-dengan/IN pada dimensi, urut, dan batas. SQL disusun
+  sqlglot dari ekspresi fisik katalog dan syarat wajib; literal di-escape sqlglot, bukan disambung teks.
+- Registry agen mengalihkan panggilan itu menjadi `run_sql` biasa (`result_role=answer`), jadi verifier keamanan,
+  gerbang makna, audit, dan tampilan hasil tetap satu jalur. Jumlah pemakaian tercatat di
+  `stage_timing.tanya_katalog`.
+- Batas cakupan dikunci `tests/test_katalog_tanya.py`: satu tabel; tanpa JOIN, CTE, subquery, window, CASE, UNION;
+  dimensi master, kebalikan syarat wajib, daftar baris, dan periode terakhir ditolak dengan arahan ke `run_sql`.
+  Melebarkan batas ini adalah keputusan rancangan (risiko membangun ulang `sql_composer`).
+- Biaya prompt: definisi tool +~659 token per panggilan (prompt contoh 24.612 -> 25.331).
+
+Eval tertarget, TST_01, akun tester01, satu putaran, kasus tercakup 16,17,18,22,30,34,35,36,43,80:
+
+| | B (run #1098, 5 kasus yang ada di asap) | C (run #1102) |
+|---|---|---|
+| Akurasi | 5/5 | 10/10 |
+| Jalur | run_sql | tanya_katalog 10/10, satu SQL per kasus |
+| Panggilan AI | sama (1, kasus 80: 2) | sama |
+| Token | basis | +2-3% (definisi tool) |
+| Waktu | 25-58 dtk | 19-34 dtk (provider berfluktuasi; bukan bukti) |
+
+Belum diukur: pertanyaan di luar cakupan dengan flag nyala (apakah model tetap memilih run_sql dengan benar),
+LCL_CH_02 (ClickHouse), dan asap penuh. Keputusan berikutnya: nyalakan untuk asap penuh, atau biarkan mati.

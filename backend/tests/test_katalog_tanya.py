@@ -1,0 +1,154 @@
+"""Rancangan C (prototipe): tanya_katalog menyusun SQL satu tabel dari katalog, dan batas cakupannya dikunci di sini.
+
+Bila tes batas di bawah perlu dilonggarkan (JOIN master, CTE, periode terakhir, dsb.), itu keputusan rancangan,
+bukan perbaikan tes: lihat docs/RANCANGAN-LAPISAN-SEMANTIK.md (risiko membangun ulang sql_composer).
+"""
+import asyncio
+
+import pytest
+import sqlglot
+from sqlglot import exp
+
+from app.services import katalog_runtime as kr
+from app.services.database_source import source_scope
+from app.services.katalog_tanya import DiLuarCakupan, TanyaKatalogArgs, ke_run_sql, susun_sql
+from app.services.result_shape_guard import validate_requested_result_shape
+from app.services.sql_guard import verify_sql
+
+pytestmark = pytest.mark.contract
+
+SUMBER = {
+    "postgresql": ("postgres", "untt_penjualan", "retur"),
+    "mysql": ("mysql", "UntT_Penjualan", "Retur"),
+    "sqlserver": ("tsql", "UntT_Penjualan", "Retur"),
+    "clickhouse": ("clickhouse", "UntT_Penjualan", "Retur"),
+}
+ENGINE = list(SUMBER)
+
+
+class _PoolPalsu:
+    def __init__(self, dataset, metrik):
+        self.dataset, self.metrik = dataset, metrik
+
+    async def fetchval(self, sql, *a):
+        return True
+
+    async def fetchrow(self, sql, *a):
+        return {"jumlah_dataset": 1, "ubah_dataset": "t1", "jumlah_metrik": 2, "ubah_metrik": "t1"}
+
+    async def fetch(self, sql, *a):
+        return self.dataset if "FROM dataset" in sql else self.metrik
+
+
+def _skema(engine):
+    _, tabel, retur = SUMBER[engine]
+    return {"db_engine": engine, "tables": {tabel: {"columns": [
+        {"name": c} for c in ("nomor", "tanggal", "hjakhir", "batal", retur, "kode_salesman")]}}}
+
+
+def _katalog(engine):
+    dialek, tabel, retur = SUMBER[engine]
+    dataset = {"id": 1, "kode": "penjualan_unit_valid", "nama": "Penjualan unit valid", "deskripsi": "",
+               "sumber_sql_from": f"{tabel} p", "kolom_tanggal": "tanggal", "grain": "satu unit terjual",
+               "filter_wajib": ('[{"kolom": "batal", "operator": "bukan_benar"}, '
+                                f'{{"kolom": "{retur.lower()}", "operator": "bukan_benar"}}]'),
+               "dimensi": '[{"kolom": "kode_salesman", "label": "Salesman"}]', "versi": 1}
+    metrik = [{"id": 9, "dataset_id": 1, "kode": "omzet", "nama": "Omzet", "sinonim": "[]", "deskripsi": "",
+               "ekspresi": "SUM(hjakhir)", "aditif": True, "satuan": "rupiah", "versi": 1},
+              {"id": 10, "dataset_id": 1, "kode": "jumlah_unit", "nama": "Jumlah unit", "sinonim": "[]",
+               "deskripsi": "", "ekspresi": "COUNT(nomor)", "aditif": True, "satuan": "unit", "versi": 1}]
+    kr.kosongkan_cache_katalog()
+    with source_scope({"db_engine": engine}):
+        return asyncio.run(kr.muat_katalog_runtime(_PoolPalsu([dataset], metrik), 17,
+                                                   _skema(engine)["tables"], dialek))
+
+
+@pytest.fixture(autouse=True)
+def _cache_bersih():
+    kr.kosongkan_cache_katalog()
+    yield
+    kr.kosongkan_cache_katalog()
+
+
+def _susun(engine, **kw):
+    dialek = SUMBER[engine][0]
+    katalog = _katalog(engine)
+    with source_scope({"db_engine": engine}):
+        return susun_sql(TanyaKatalogArgs(dataset="penjualan_unit_valid", **kw), katalog, dialek), katalog
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_per_bulan_lolos_verifier_dan_semua_gerbang_makna(engine):
+    dialek = SUMBER[engine][0]
+    sql, katalog = _susun(engine, metrik=["omzet", "jumlah_unit"], dimensi=["bulan"],
+                          dari="2025-01-01", sampai="2026-01-01")
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql
+        assert kr.periksa_tabel_sumber(sql, katalog, dialek) is None, sql
+        assert validate_requested_result_shape(sql, "omzet dan jumlah unit per bulan tahun 2025") is None, sql
+    pohon = sqlglot.parse_one(sql, read=dialek)
+    assert [p.alias for p in pohon.expressions] == ["tahun", "bulan", "omzet", "jumlah_unit"]  # bulan + tahun
+    assert "'2025-01-01'" in sql and "'2026-01-01'" in sql
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_ranking_dimensi_dataset_dengan_filter_nilai_berkutip(engine):
+    sql, _ = _susun(engine, metrik=["omzet"], dimensi=["kode_salesman"], urut="omzet", batas=5,
+                    filter=[{"dimensi": "kode_salesman", "nilai": ["S'01", "S02"]}])
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql
+    assert "'S''01'" in sql  # literal di-escape sqlglot, bukan disambung teks
+
+
+@pytest.mark.parametrize("kw, pesan", [
+    ({"metrik": ["laba"]}, "tidak ada di dataset"),
+    ({"metrik": ["omzet"], "dimensi": ["nama_salesman"]}, "run_sql"),          # nama dari master = JOIN
+    ({"metrik": ["omzet"], "filter": [{"dimensi": "batal", "nilai": [1]}]}, "run_sql"),  # kebalikan syarat wajib
+    ({"metrik": ["omzet"], "dari": "2025-13-01"}, "bukan tanggal"),
+    ({"metrik": ["omzet"], "dari": "2026-01-01", "sampai": "2025-01-01"}, "sebelum"),
+    ({"metrik": ["omzet"], "urut": "hjakhir"}, "urut harus"),
+])
+def test_batas_cakupan_ditolak_dengan_arah_perbaikan(kw, pesan):
+    with pytest.raises(DiLuarCakupan, match=pesan):
+        _susun("postgresql", **kw)
+
+
+def test_dataset_lain_dan_dataset_multi_tabel_ditolak():
+    katalog = _katalog("postgresql")
+    with pytest.raises(DiLuarCakupan, match="tidak ada di katalog"):
+        susun_sql(TanyaKatalogArgs(dataset="faktur", metrik=["omzet"]), katalog, "postgres")
+    ds = katalog["penjualan_unit_valid"]
+    gabung = {"x": {**ds, "tabel_sumber": ["untt_penjualan", "glbm_customer"]}}
+    with pytest.raises(DiLuarCakupan, match="lebih dari satu tabel"):
+        susun_sql(TanyaKatalogArgs(dataset="x", metrik=["omzet"]), gabung, "postgres")
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+@pytest.mark.parametrize("kw", [
+    {"metrik": ["omzet"]},
+    {"metrik": ["omzet", "jumlah_unit"], "dimensi": ["tahun", "kode_salesman"], "urut": "jumlah_unit", "batas": 3},
+    {"metrik": ["jumlah_unit"], "dimensi": ["bulan"], "dari": "2024-01-01", "sampai": "2026-01-01"},
+])
+def test_keluaran_selalu_satu_tabel_tanpa_join_cte_subquery_window_case(engine, kw):
+    sql, _ = _susun(engine, **kw)
+    pohon = sqlglot.parse_one(sql, read=SUMBER[engine][0])
+    assert not pohon.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Case, exp.Union), sql
+    assert len(list(pohon.find_all(exp.Table))) == 1
+
+
+def test_ke_run_sql_mengalihkan_ke_run_sql_atau_memberi_alasan():
+    from types import SimpleNamespace
+
+    class Panggilan(SimpleNamespace):
+        def model_copy(self, update):
+            return Panggilan(**{**vars(self), **update})
+
+    katalog = _katalog("postgresql")
+    with source_scope({"db_engine": "postgresql"}):
+        baru, alasan = ke_run_sql(Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"]}), katalog, "postgres")
+        assert alasan is None and baru.name == "run_sql" and baru.id == "c1"
+        assert baru.arguments["result_role"] == "answer" and "SUM(hjakhir)" in baru.arguments["sql"]
+        kosong, alasan = ke_run_sql(Panggilan(id="c2", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "sql": "SELECT 1"}), katalog, "postgres")
+        assert kosong is None and "tidak valid" in alasan

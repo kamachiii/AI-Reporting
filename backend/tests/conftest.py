@@ -37,6 +37,7 @@ def isolated_vanna_runtime_defaults(monkeypatch):
     # Flag perilaku lain dikunci: .env pengembang tidak boleh mengubah hasil unit test. Katalog dikunci mati
     # walau bawaannya nyala, karena memuatnya butuh core DB; tes yang menguji katalog menyalakannya sendiri.
     monkeypatch.setattr(settings,'katalog_runtime_enabled',False)
+    monkeypatch.setattr(settings,'katalog_tanya_enabled',False)
     monkeypatch.setattr(settings,'vanna_deterministic_bypass_native',False)
     monkeypatch.setattr(settings,'vanna_narrative_brief',False)
 

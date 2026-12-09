@@ -1277,6 +1277,8 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
     eksekusi = ctx.eksekusi
     previous_result = ctx.previous_result
     timing = ctx.timing
+    katalog_runtime = ctx.katalog_runtime
+    katalog_tanya = ctx.katalog_tanya
     terminal=timing.get('_terminal_sql_failure')
     if terminal:
         # Also stop later calls in the SAME model tool-call batch.
@@ -1284,6 +1286,9 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
         reason=public_failure(terminal)['safe_reason']
         return ToolResult(success=False,error=reason,result_for_llm=reason,
             metadata={'failure':public_failure(terminal),'requires_new_request':True})
+    if tool_call.name=='tanya_katalog':  # rancangan C: susun SQL dari katalog, lalu jalur run_sql biasa
+        tool_call,ditolak=katalog_tanya.alihkan(tool_call,katalog_runtime,timing,ToolResult)
+        if ditolak is not None:return ditolak
     from app.services.tool_arguments import argument_issue,argument_feedback
     issue=argument_issue(tool_call.arguments)
     if issue:
@@ -1667,6 +1672,8 @@ def bangun_agent(
     from app.services.katalog_runtime import (
         dataset_dibaca, periksa_tabel_sumber, teks_prompt as teks_prompt_katalog)
     teks_katalog = teks_prompt_katalog(katalog_runtime or {}, current_dialect())
+    from app.services import katalog_tanya
+    teks_katalog += katalog_tanya.arahan_prompt(katalog_runtime)  # rancangan C, di balik flag
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
     # the model's guessed cohort while an identical new chat asks the user.
@@ -1756,7 +1763,7 @@ def bangun_agent(
                 self, tool_call, context,
                 SimpleNamespace(
                     _super=super(), ToolResult=ToolResult, eksekusi=eksekusi, previous_result=previous_result,
-                    timing=timing))
+                    timing=timing, katalog_runtime=katalog_runtime, katalog_tanya=katalog_tanya))
 
         async def transform_args(self, tool, args, user, context):
             return await _verifikasi_argumen_sql(
@@ -1872,6 +1879,7 @@ def bangun_agent(
             ),
         )
     registry.register_local_tool(sql_tool_chat, [])
+    if katalog_tanya.aktif(katalog_runtime):registry.register_local_tool(katalog_tanya.buat_tool(), [])
     if allow_conversation and previous_result:
         for tool in build_previous_result_tools(
                 previous_result, current_question, conversation_records, rekam, eksekusi, sql_tool_chat,

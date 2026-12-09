@@ -230,6 +230,8 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
             **({'argument_error':argument_audit(r['argument_error'])} if isinstance(r.get('argument_error'),dict) else {}),
             **({'validation':validation_audit(r['validation'])} if isinstance(r.get('validation'),dict) else {})}
             for r in durations['tool_rejections'][:32] if isinstance(r,dict)]
+    if isinstance(durations.get('tanya_katalog'), int):  # rancangan C: jumlah SQL yang disusun dari katalog
+        timing['tanya_katalog'] = durations['tanya_katalog']
     if isinstance(durations.get('ignored_arguments'), list):
         # Field tak terpakai yang dibuang (bukan ditolak); nama saja, tanpa isi.
         timing['ignored_arguments'] = [

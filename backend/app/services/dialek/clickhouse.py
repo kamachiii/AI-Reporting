@@ -17,6 +17,7 @@ class ClickHouse(Dialek):
     kolom_ikut_snapshot = True
     alias_di_having = True
     fungsi_native = frozenset({'toyear', 'tomonth', 'todate', 'tostartofmonth', 'formatdatetime'})
+    fungsi_tahun_bulan = ('toYear', 'toMonth')
     tolak_fungsi_tabel = True
     tolak_settings_format = True
     placeholder_posisional = True
