@@ -306,6 +306,8 @@ def test_prompt_katalog_mengarahkan_pertanyaan_baris_dibuang_ke_kondisi_kebalika
     assert "memakai kondisi kebalikannya, mis. `batal = TRUE`, tanpa syarat wajib itu" in teks
     # Eval #1049 kasus #86: daftar 5 faktur terbesar ditulis SUM(grandtotal) GROUP BY nomor lalu ditolak.
     assert "Daftar atau rincian baris (mis. 5 faktur terbesar) menampilkan kolom fisik per baris tanpa SUM/COUNT" in teks
+    # Eval #1060 kasus #84: Januari 2024 vs 2025 dipecah jadi dua SQL tanpa kolom periode, hanya satu dipilih.
+    assert "Perbandingan beberapa periode ditulis dalam satu SQL dengan kolom periode" in teks
 
 
 def test_gerbang_tidak_aktif_tanpa_katalog():

@@ -311,6 +311,8 @@ def teks_prompt(katalog: dict, dialect: str = "postgres") -> str:
         "kebalikannya, mis. `batal = TRUE`, tanpa syarat wajib itu.",
         "- Daftar atau rincian baris (mis. 5 faktur terbesar) menampilkan kolom fisik per baris tanpa SUM/COUNT dan "
         "tanpa GROUP BY; syarat wajib tetap di WHERE. Ekspresi agregat metrik hanya untuk total atau per kelompok.",
+        "- Perbandingan beberapa periode ditulis dalam satu SQL dengan kolom periode (mis. tahun atau bulan) di "
+        "SELECT dan GROUP BY, bukan SQL terpisah per periode tanpa label periode.",
         "- Topik di luar katalog: tulis SQL dari skema efektif seperti biasa.",
     ]
     panjang = sum(len(b) + 1 for b in baris)
