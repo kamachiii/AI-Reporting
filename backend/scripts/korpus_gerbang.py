@@ -183,9 +183,13 @@ def putar_ulang(data: dict, kebijakan: str = "cadangan") -> list[dict]:
 
 
 def ringkas(data: dict, keputusan: list[dict]) -> dict:
+    from app.services.mutu_pesan_gerbang import bisa_ditindaklanjuti
     stat = Counter()
     per_alasan = defaultdict(Counter)
+    buram = Counter()
     for it, k in zip(data["items"], keputusan):
+        if not k["ok"] and not bisa_ditindaklanjuti(k["alasan"], it["sql"], it["pertanyaan"]):
+            buram[kunci_alasan(k["alasan"])] += 1
         label = it.get("label")
         if label not in {"benar", "salah"}:
             stat["tanpa_label_" + ("lolos" if k["ok"] else "ditolak")] += 1
@@ -195,7 +199,7 @@ def ringkas(data: dict, keputusan: list[dict]) -> dict:
         stat[kel] += 1
         if not k["ok"]:
             per_alasan[kunci_alasan(k["alasan"])][kel] += 1
-    return {"stat": stat, "per_alasan": per_alasan}
+    return {"stat": stat, "per_alasan": per_alasan, "buram": buram}
 
 
 def ukur(cabang: str, kebijakan: str, simpan: str | None, banding: str | None, rinci: int) -> int:
@@ -215,6 +219,10 @@ def ukur(cabang: str, kebijakan: str, simpan: str | None, banding: str | None, r
     urut = sorted(r["per_alasan"].items(), key=lambda kv: (-kv[1]["tolak_palsu"], -kv[1]["tolak_benar"]))
     for alasan, c in urut[:rinci]:
         print(f"  {c['tolak_palsu']:>4} / {c['tolak_benar']:<4} {alasan}")
+    # Tolakan yang tidak menyebut subjek konkret atau perbaikan (app/services/mutu_pesan_gerbang.py).
+    print(f"\npesan tolakan yang tidak bisa ditindaklanjuti: {sum(r['buram'].values())}")
+    for alasan, n in r["buram"].most_common(rinci):
+        print(f"  {n:>4}  {alasan}")
     if simpan:
         Path(simpan).write_text(json.dumps(keputusan, ensure_ascii=False), encoding="utf-8")
         print(f"\nkeputusan disimpan: {simpan}")
