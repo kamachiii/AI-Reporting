@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from app.core.database import get_core_pool
 from app.core.security import require_admin_role
 from app.services import eval_data
-from app.services.chat_pipeline import TenantTidakAda, resolve_tenant, \
+from app.services.chat_pipeline import TenantTidakAda, VerifierDitolak, resolve_tenant, \
     tulis_audit
 from app.services.eval_runner import (
     _MAX_ROWS, _eksekusi_bandingkan, ambil_pengguna_eval, jalankan_eval,
@@ -114,6 +114,12 @@ async def _audit(pool, user, branch_code: str, aksi: str, status: str,
             status=status, error_message=pesan)
     except Exception as e:  # audit tidak pernah menggagalkan operasi
         logger.error("eval router: gagal menulis audit: %s", e)
+
+
+def _tolak_skema(e: VerifierDitolak) -> HTTPException:
+    """Skema tenant belum bisa dipakai (mis. allowlist KB tidak cocok): 422 dengan alasannya, bukan 500."""
+    return HTTPException(status_code=422, detail={"gate": e.verdict.get("gate", "skema"),
+                                                  "reason": e.verdict.get("reason", str(e))})
 
 
 async def _resolve_tenant_atau_404(pool, branch_code: str) -> dict:
@@ -215,6 +221,8 @@ async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
         raise
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except VerifierDitolak as e:
+        raise _tolak_skema(e)
 
 
 @router.post("/tenants/{branch_code}/eval-cases")
@@ -251,6 +259,8 @@ async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
         return _case_response(row)
     except HTTPException:
         raise
+    except VerifierDitolak as e:
+        raise _tolak_skema(e)
     except Exception as e:
         if "duplicate key" in str(e).lower():
             raise HTTPException(
@@ -339,6 +349,8 @@ async def update_eval_case(branch_code: str, case_id: int,
         return _case_response(row)
     except HTTPException:
         raise
+    except VerifierDitolak as e:
+        raise _tolak_skema(e)
     except Exception as e:
         if "duplicate key" in str(e).lower():
             raise HTTPException(
@@ -450,6 +462,8 @@ async def run_eval(branch_code: str,
             "run_id": e.run_id})
     except TenantTidakAda as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except VerifierDitolak as e:
+        raise _tolak_skema(e)
     except PermissionError as e:
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",

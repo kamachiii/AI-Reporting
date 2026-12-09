@@ -362,6 +362,10 @@ def _ternormalisasi(node: exp.Expression, dialect: str) -> str:
     salin = node.copy()
     for kolom in salin.find_all(exp.Column):
         kolom.set("table", None)
+    # Kutip identifier tidak mengubah makna di pembanding ini (`Batal` = Batal); prompt ClickHouse menyuruh backtick
+    # (eval #1085 kasus #95 ditolak walau kedua syarat ada).
+    for nama in salin.find_all(exp.Identifier):
+        nama.set("quoted", False)
     # Predikat boolean kanonik (Fase 1.3): TRUE/FALSE dan 1/0 setara untuk pembanding ini, karena MySQL dan
     # ClickHouse menyimpan flag sebagai 0/1 sementara model bisa menulis `= TRUE`. Kedua sisi perbandingan
     # melewati fungsi ini, jadi bentuknya tetap sejajar di semua dialek.

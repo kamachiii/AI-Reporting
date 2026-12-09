@@ -216,14 +216,14 @@ def normalisasi_sql(sql: str) -> str:
 
 
 def verifikasi_sql_harapan(tenant_row: dict, sql_harapan: str) -> dict:
-    """Verify expected SQL against the tenant's effective schema and KB."""
+    """SQL acuan vs skema efektif+KB; ambang tabel (prompt) dilewati, run eval cek ulang dgn skema role."""
     schema_config = _parse_schema_config(tenant_row["schema_config_json"])
     validate_snapshot(tenant_row, schema_config)
     kb = parse_stored_kb(tenant_row.get("knowledge_base"))
     forbidden = kb.get("tabel_dilarang") or []
     schema_config, _ = _siapkan_skema_efektif(
         schema_config, forbidden, kb.get("tabel_diizinkan") or [],
-        kb.get("kolom_dikecualikan") or [])
+        kb.get("kolom_dikecualikan") or [], allow_large_schema=True)
     if kb.get("relasi_tabel"):
         from app.services.knowledge_base import suntikkan_relasi_ke_skema
         schema_config = suntikkan_relasi_ke_skema(

@@ -250,6 +250,20 @@ def test_tolakan_katalog_menyebut_syarat_wajib_dengan_nama_fisik_sumber(engine):
 
 
 @pytest.mark.parametrize("engine", ENGINE)
+def test_syarat_katalog_dengan_identifier_berkutip_dikenali(engine):
+    """Eval #1085 kasus #95: `COALESCE(`Batal`, 0) = 0` (backtick, sesuai arahan prompt ClickHouse) ditolak."""
+    import sqlglot
+    dialek, tabel, _ = SUMBER[engine]
+    katalog = _katalog(engine)
+    with source_scope({"db_engine": engine}):
+        kosong = f"SELECT SUM(p.hjakhir) FROM {tabel} p"
+        syarat = kr.periksa_tabel_sumber(kosong, katalog, dialek).split("Tambahkan ke WHERE: ")[1].rstrip(".")
+        berkutip = sqlglot.parse_one(f"{kosong} WHERE {syarat}", read=dialek).sql(dialect=dialek, identify=True)
+        assert berkutip != f"{kosong} WHERE {syarat}"
+        assert kr.periksa_tabel_sumber(berkutip, katalog, dialek) is None, berkutip
+
+
+@pytest.mark.parametrize("engine", ENGINE)
 def test_rujukan_dataset_di_metadata_diterjemahkan_ke_nama_fisik(engine):
     from app.services.vanna_request_state import (
         RequestInterpretation, fisikkan_rujukan_dataset, interpretation_source_error,

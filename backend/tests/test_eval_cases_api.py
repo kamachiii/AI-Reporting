@@ -636,3 +636,29 @@ def test_rincian_run_memuat_rincian_kesehatan_termasuk_latensi(monkeypatch):
     assert rincian["median_durasi_s"] == 6 and rincian["ambang_lambat_detik"] == 60
     _rincian(monkeypatch, _baris_run(detail="rusak{"))
     assert asyncio.run(r.get_eval_run_detail("TST_01", 9, user=ADMIN))["kesehatan_rincian"] is None
+
+
+def _tolak_skema(*_):
+    from app.services.chat_pipeline import VerifierDitolak
+    raise VerifierDitolak({"ok": False, "gate": "skema", "reason": "tabel_diizinkan tidak cocok dengan skema tenant"})
+
+
+def test_skema_tenant_tidak_bisa_dipakai_422_bukan_500(pratinjau, lingkungan, monkeypatch):
+    """LCL_CH_02 9 Des 2026: VerifierDitolak dari penyusunan skema lolos sebagai 500 tanpa alasan."""
+    monkeypatch.setattr(r, "verifikasi_sql_harapan", _tolak_skema)
+    with pytest.raises(HTTPException) as e:
+        _pratinjau("SELECT 1")
+    assert e.value.status_code == 422 and e.value.detail["gate"] == "skema"
+    with pytest.raises(HTTPException) as e:
+        _tambah(pertanyaan="Berapa?", sql_harapan="SELECT 1")
+    assert e.value.status_code == 422 and lingkungan[0].insert is None
+
+
+def test_sql_acuan_skema_besar_tanpa_allowlist_tetap_diverifikasi(monkeypatch):
+    """Ambang 150 tabel membatasi prompt model, bukan SQL acuan admin; tabel dilarang tetap ditolak."""
+    import app.services.eval_runner as er
+    monkeypatch.setattr(er, "validate_snapshot", lambda *_: None)
+    tabel = {f"t{i}": {"columns": [{"name": "id"}]} for i in range(200)}
+    tenant = {"schema_config_json": {"tables": tabel}, "knowledge_base": {"tabel_dilarang": ["t1"]}}
+    assert er.verifikasi_sql_harapan(tenant, "SELECT id FROM t5")["ok"]
+    assert not er.verifikasi_sql_harapan(tenant, "SELECT id FROM t1")["ok"]
