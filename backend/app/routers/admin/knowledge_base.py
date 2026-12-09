@@ -14,6 +14,7 @@ from app.core.galat_http import galat_http
 from app.core.security import require_admin_role
 from app.services.knowledge_base import ambil_baris_kb_tenant, parse_stored_kb, simpan_kb_tenant, validate_kb
 from app.services.admin_audit import audit_admin
+from app.services.kb_bentrok_katalog import bentrok_kb_tenant
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Knowledge Base"])
@@ -90,6 +91,8 @@ async def put_knowledge_base(branch_code: str, payload: dict,
     return {
         "message": f"Knowledge base cabang {branch_code} berhasil disimpan",
         "knowledge_base": clean,
+        # Istilah yang mendefinisikan ulang metrik katalog: disimpan, tetapi admin diberi tahu.
+        "peringatan": await bentrok_kb_tenant(pool, branch_code, clean),
         "perubahan": {
             "sections_berubah": sections_berubah,
             "sebelum": ringkas_lama,
@@ -104,7 +107,9 @@ async def validate_knowledge_base(branch_code: str, payload: dict,
     """Dry-run validasi KB: TIDAK menyimpan apa pun, TIDAK menyentuh DB tenant.
 
     Dipakai tombol 'Validasi' di form admin; juga berguna untuk pemeriksaan
-    massal via API. Return {ok, errors} — errors kosong berarti valid.
+    massal via API. Return {ok, errors, peringatan} — errors kosong berarti valid; peringatan (istilah yang
+    bentrok dengan metrik katalog disahkan) tidak menghalangi penyimpanan. Hanya membaca core DB.
     """
-    _, errors = _validate_for_branch(payload, branch_code)
-    return {"ok": len(errors) == 0, "errors": errors}
+    clean, errors = _validate_for_branch(payload, branch_code)
+    peringatan = await bentrok_kb_tenant(await get_core_pool(), branch_code, clean) if not errors else []
+    return {"ok": len(errors) == 0, "errors": errors, "peringatan": peringatan}

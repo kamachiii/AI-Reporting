@@ -17,7 +17,7 @@ const problemMessages=error=>{
 export default function TenantKbEditor({branchCode,engine='postgresql',onStateChange}) {
   const [kb,setKb]=useState({}),[saved,setSaved]=useState({});
   const [meta,setMeta]=useState(null),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
-  const [busy,setBusy]=useState(''),[errors,setErrors]=useState([]),[valid,setValid]=useState(false);
+  const [busy,setBusy]=useState(''),[errors,setErrors]=useState([]),[valid,setValid]=useState(false),[warnings,setWarnings]=useState([]);
   const [active,setActive]=useState('glossary'),[search,setSearch]=useState(''),[page,setPage]=useState(1),[editing,setEditing]=useState(null);
   const [jsonText,setJsonText]=useState(''),[rawDirty,setRawDirty]=useState(false);
   const [confirmation,setConfirmation]=useState(null);
@@ -48,7 +48,7 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
     window.addEventListener('beforeunload',handler);
     return ()=>window.removeEventListener('beforeunload',handler);
   },[dirty,editing,busy]);
-  const replace=next=>{setKb(next);setValid(false);setErrors([]);};
+  const replace=next=>{setKb(next);setValid(false);setErrors([]);setWarnings([]);};
   const pindahBagian=key=>{
     setRawDirty(false);setActive(key);setPage(1);setSearch('');
     if(key==='json')setJsonText(JSON.stringify(kb,null,2));
@@ -64,12 +64,14 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
     return undefined;
   };
   const validate=async(save=false)=>{
-    setBusy(save ? 'save' : 'validate');setErrors([]);setValid(false);
+    setBusy(save ? 'save' : 'validate');setErrors([]);setValid(false);setWarnings([]);
     try{
       const result=await api.validateTenantKnowledgeBase(branchCode,kb);
       if(!result.ok){setErrors(result.errors || ['Struktur KB belum valid.']);return;}
+      setWarnings(result.peringatan || []);
       if(save){
         const response=await api.saveTenantKnowledgeBase(branchCode,kb),normalized=response.knowledge_base || kb;
+        setWarnings(response.peringatan || []);
         setKb(normalized);setSaved(normalized);setJsonText(JSON.stringify(normalized,null,2));
         setMeta(previous=>({...previous,sumber:'tersimpan'}));
         notify.success(`KB ${branchCode} berhasil disimpan`);
@@ -84,7 +86,7 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
     try{
       const result=await api.validateTenantKnowledgeBase(branchCode,parsed);
       if(!result.ok){setErrors(result.errors || ['JSON belum valid.']);return;}
-      replace(parsed);setJsonText(JSON.stringify(parsed,null,2));setRawDirty(false);setValid(true);
+      replace(parsed);setJsonText(JSON.stringify(parsed,null,2));setRawDirty(false);setValid(true);setWarnings(result.peringatan || []);
     }catch(error){setErrors(problemMessages(error));}finally{setBusy('');}
   };
   const reset=()=>setConfirmation({title:'Batalkan perubahan?',message:'Seluruh rancangan cabang ini dikembalikan ke versi terakhir yang dimuat atau disimpan.',confirmLabel:'Batalkan perubahan',destructive:false,onConfirm:()=>{replace(saved);setRawDirty(false);setJsonText(JSON.stringify(saved,null,2));}});
@@ -116,6 +118,7 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
       </div>
     </fieldset>
     {errors.length>0 && <div role="alert" className="mx-4 mb-4 rounded-lg border border-error/20 bg-error/5 p-4 text-sm text-error sm:mx-6"><p className="font-medium">Belum dapat diterapkan</p><ul className="mt-2 list-inside list-disc space-y-1 break-words">{errors.map((error,i)=><li key={i}>{error}</li>)}</ul></div>}
+    {warnings.length>0 && <div role="status" className="mx-4 mb-4 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm text-body sm:mx-6"><p className="font-medium">Bentrok dengan Katalog Data</p><p className="mt-1 text-xs text-muted">Definisi angka resmi ada di Katalog Data. Entri berikut tetap tersimpan, tetapi tidak dikirim ke AI saat katalog aktif.</p><ul className="mt-2 list-inside list-disc space-y-1 break-words">{warnings.map((warning,i)=><li key={i}>{warning}</li>)}</ul></div>}
     {valid && <p role="status" className="mx-6 mb-4 flex items-start gap-2 text-xs leading-relaxed text-muted"><Check size={15} className="shrink-0 text-success" aria-hidden="true" />Struktur KB valid. Definisi bisnis dan ketepatan contoh SQL tetap perlu bukti sumber.</p>}
     {dirty ? <footer className="kb-savebar"><div className="min-w-0"><p className="kb-savebar-text">{rawDirty ? 'JSON belum diterapkan' : `${changes.length} bagian berubah`}</p><p className="kb-savebar-note">{rawDirty ? 'Periksa & terapkan JSON sebelum menyimpan.' : changes.map(c=>c.label).join(' · ')}</p></div><div className="kb-save-actions flex flex-wrap items-center gap-2"><button type="button" disabled={Boolean(busy)} onClick={reset} className="kb-button">Batalkan perubahan</button><button type="button" disabled={Boolean(busy) || rawDirty} onClick={()=>validate(true)} className="kb-button kb-button-primary">{busy==='save' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}Simpan perubahan</button></div></footer>
       : <footer className="kb-saved-footer"><span>KB ini hanya berlaku untuk cabang {branchCode}.</span><button type="button" disabled={Boolean(busy)} onClick={()=>validate()} className="kb-button">{busy==='validate' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}Validasi</button></footer>}
