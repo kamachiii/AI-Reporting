@@ -228,8 +228,13 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
             'kind':r.get('kind') if r.get('kind') in {'arguments','tool'} else 'tool',
             'reason':str(r.get('reason',''))[:600],
             **({'argument_error':argument_audit(r['argument_error'])} if isinstance(r.get('argument_error'),dict) else {}),
-            **({'validation':validation_audit(r['validation'])} if isinstance(r.get('validation'),dict) else {})}
+            **({'validation':validation_audit(r['validation'])} if isinstance(r.get('validation'),dict) else {}),
+            # Potongan teks penjelasan yang ditolak (teks model, bukan data tenant mentah), untuk diagnosis tolakan.
+            **({'rejected_text':[str(t)[:300] for t in r['rejected_text'][:8]]} if isinstance(r.get('rejected_text'),list) else {})}
             for r in durations['tool_rejections'][:32] if isinstance(r,dict)]
+    for kunci in ('supporting_rejections', 'supporting_dropped'):  # putaran penjelasan pendukung
+        if isinstance(durations.get(kunci), int):
+            timing[kunci] = durations[kunci]
     if isinstance(durations.get('tanya_katalog'), int):  # rancangan C: jumlah SQL yang disusun dari katalog
         timing['tanya_katalog'] = durations['tanya_katalog']
     if isinstance(durations.get('ignored_arguments'), list):

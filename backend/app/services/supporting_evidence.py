@@ -40,6 +40,29 @@ def validate_supporting_answers(claims, available, *, question=''):
     return output
 
 
+MAKS_TOLAK_PENDUKUNG = 1
+
+
+def validasi_pendukung_terbatas(claims, available, timing, *, question=''):
+    """Validasi penjelasan pendukung dengan batas putaran perbaikan.
+
+    Penjelasan pendukung bersifat tambahan; jawaban utama divalidasi terpisah. Setelah MAKS_TOLAK_PENDUKUNG
+    tolakan, penjelasan yang masih tidak terbukti dibuang (tidak ditampilkan) alih-alih ditolak lagi: LCL_CH_02 #98
+    (run #1110/#1126) menghabiskan 3-4 panggilan AI hanya untuk penjelasan tambahan padahal jawabannya sudah benar.
+    Teks yang ditolak disimpan pendek di `_teks_ditolak` untuk audit (sebelumnya hanya alasannya).
+    """
+    try:
+        return validate_supporting_answers(claims, available, question=question)
+    except ValueError:
+        if timing.get('supporting_rejections', 0) >= MAKS_TOLAK_PENDUKUNG:
+            timing['supporting_dropped'] = timing.get('supporting_dropped', 0) + 1
+            return []
+        timing['supporting_rejections'] = timing.get('supporting_rejections', 0) + 1
+        timing['_teks_ditolak'] = [str(c.get('answer', '') if isinstance(c, dict) else getattr(c, 'answer', ''))[:300]
+                                   for c in claims[:8]]
+        raise
+
+
 def append_supporting_answers(message, claims):
     if not claims:return message
     return message+'\n\n**Pemeriksaan tambahan:**\n'+'\n'.join('- '+claim['answer'] for claim in claims)

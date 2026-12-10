@@ -1321,7 +1321,7 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
         result=result.model_copy(update={'error':reason,'result_for_llm':reason})
         rejection={
             'tool':tool_call.name,'reason':str(reason or '')[:600],
-            'kind':'arguments' if invalid_arguments else 'tool',
+            'kind':'arguments' if invalid_arguments else 'tool',**({'rejected_text':t} if (t:=timing.pop('_teks_ditolak',None)) else {}),
         }
         if invalid_arguments:
             # Field/aturan yang dilanggar, tanpa nilai argumen: dasar
@@ -1689,9 +1689,9 @@ def bangun_agent(
     from app.services.anomali import minta_telusuri
 
     async def select_answer_result(result_id,*,supporting_answers=None,additional_result_ids=None,result_titles=None,dugaan=None):
-        from app.services.supporting_evidence import validate_supporting_answers
-        claims=validate_supporting_answers(supporting_answers or [],supporting_result_evidence(rekam,eksekusi),
-            question=intent_question or current_question)
+        from app.services.supporting_evidence import validasi_pendukung_terbatas
+        claims=validasi_pendukung_terbatas(supporting_answers or [],supporting_result_evidence(rekam,eksekusi),
+            timing,question=intent_question or current_question)
         if penghubung.answer_checks_enabled:
             from app.services.result_shape_guard import comparison_coverage_error
             dipilih = {result_id, *(additional_result_ids or [])}
