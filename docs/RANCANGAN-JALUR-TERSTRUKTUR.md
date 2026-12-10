@@ -1,0 +1,156 @@
+# Rancangan: angka resmi lewat jalur terstruktur, bukan SQL tulisan model
+
+Status: usulan untuk dinilai pengguna (10 Des 2026). Belum ada kode yang diubah untuk rancangan ini.
+Dokumen ini sengaja tidak mengikuti rencana fase di `RANCANGAN-DATASET-DAN-METRIK.md`; ia mempertanyakan
+bentuk arsitekturnya.
+
+## 1. Masalah yang terus berulang
+
+Pola yang sama muncul berkali-kali: eval turun tanpa perubahan kode yang jelas, lalu ditambal dengan gerbang
+atau kalimat prompt baru, lalu turun lagi di tempat lain.
+
+Bukti 10 Des 2026 (model `9Router/free-use`, katalog nyala):
+
+- Set penuh TST_01 49/59; pembanding 5 Des 51-54/59. Ranking 0/5, klarifikasi lanjutan 0/2, perbandingan 3/5.
+- A/B terkendali pada 10 kasus yang gagal: kode sebelum fase 5 lulus 2/10, sesudah 3/10. Bukan akibat kode hari itu.
+- Empat kasus yang gagal siang hari lulus pada pagi yang sama (run #1109) dengan kode yang setara.
+- Bentuk gagalnya: ranking tunggal tanpa `LIMIT 1`, syarat batal/retur terlupa di percobaan pertama, dimensi
+  tahun hilang, argumen `respond_to_conversation` tidak valid enam kali berturut-turut.
+
+## 2. Akar masalah
+
+1. **Model menulis SQL bebas untuk angka resmi.** Cara salahnya tak terbatas; gerbang makna
+   (`result_shape_guard.py` 2.996 baris, `vanna_agen.py` 2.346 baris) hanya mengenali pola yang sudah pernah
+   dirumuskan. Setiap perubahan perilaku model membuka pola baru. Menambah gerbang tidak pernah selesai.
+2. **Sebagian gerbang hanya aktif bila model sendiri menyatakan maksudnya.** Contoh: gerbang ranking membaca
+   `ranking.count` dari interpretasi model; bila kosong, SQL tanpa `LIMIT 1` lolos.
+3. **Fondasi model tidak tetap.** `free-use` adalah router: model di baliknya bisa berganti kapan saja, dan audit
+   hanya mencatat nama router. Sistem yang menuntut angka benar tidak bisa stabil di atas model yang tidak
+   diketahui dan tidak dikunci. Ini bukan soal kode.
+4. **Alat ukur gratis tidak melihat perilaku model.** Tes dan korpus gerbang hanya menguji kode. Penurunan akibat
+   model baru terlihat saat eval berbayar dijalankan, lalu waktu habis untuk menebak penyebabnya.
+
+## 3. Prinsip rancangan
+
+- Yang bisa dihitung aplikasi tidak diserahkan ke model. Model memilih, aplikasi menyusun.
+- Angka resmi hanya keluar dari definisi katalog. Jawaban di luar itu diberi tanda, bukan disamarkan.
+- Kesalahan model harus jatuh ke ruang yang kecil dan bisa diperiksa habis, bukan ke ruang SQL bebas.
+- Perubahan model harus terlihat di hari yang sama, dari audit, bukan dari eval yang turun.
+
+## 4. Arsitektur sasaran
+
+```
+pertanyaan
+   |
+   v
+[model] -> permintaan terstruktur (dataset, metrik, dimensi, periode, filter, urut, batas)
+   |                |
+   |                v
+   |        [pemeriksa isian vs teks pertanyaan]  deterministik, kecil
+   |                |
+   |                v
+   |        [penyusun SQL dari katalog] -> verifier keamanan -> eksekusi -> jawaban "angka resmi"
+   |
+   +--> topik di luar katalog: SQL bebas -> verifier keamanan + gerbang makna -> jawaban bertanda "belum disahkan"
+```
+
+### 4.1 Jalur utama: permintaan terstruktur
+
+Dasarnya sudah ada: `services/katalog_tanya.py` (tool `tanya_katalog`, di balik flag `KATALOG_TANYA_ENABLED`, mati).
+Model mengisi dataset, metrik, dimensi (termasuk `tahun`/`bulan`), `dari`/`sampai`, filter, `urut`, `batas`; SQL
+disusun sqlglot dari ekspresi fisik dan syarat wajib katalog.
+
+Hasil ukur yang sudah ada (9-10 Des): eval tertarget 10/10 lewat jalur ini; asap 14/15 dengan 9 dari 15 kasus
+lewat `tanya_katalog` dan tanpa satu pun tolakan verifier; ClickHouse 4/4; biaya sekitar +2% token per panggilan.
+
+Pada jalur ini kelas kegagalan berikut tidak bisa terjadi (bukan "ditangkap"):
+
+| Kegagalan | Kenapa hilang |
+|---|---|
+| Ranking tanpa batas N | `batas` adalah isian; aplikasi menulis `LIMIT` |
+| Syarat batal/retur terlupa | syarat wajib dipasang penyusun |
+| Kolom tanggal keliru | diambil dari katalog |
+| Dimensi waktu hilang dari hasil | dimensi adalah isian, masuk SELECT dan GROUP BY |
+| Rumus metrik menyimpang | ekspresi metrik disalin dari katalog |
+
+Yang perlu diubah dari prototipe:
+
+1. **Menjadi jalur utama, bukan tool tambahan.** SQL bebas yang membaca metrik katalog dari tabel sumber dataset
+   ditolak dengan arahan "pakai tanya_katalog" (gerbang katalog sudah mengenali tabel dan metriknya). Tanpa ini model
+   tetap bisa memilih jalur bebas dan seluruh manfaatnya opsional.
+2. **Cakupan dilebarkan secukupnya, satu bentuk per langkah, masing-masing dengan bukti kebutuhan:**
+   perbandingan periode tak bersebelahan (Januari 2024 vs Januari 2025), kebalikan syarat wajib ("yang dibatalkan"),
+   daftar baris (N faktur terbesar). Dimensi master (model/tipe/mekanik) lewat dataset katalog yang memang
+   mendefinisikan JOIN-nya, bukan JOIN karangan penyusun.
+   Batasnya tegas: penyusun tidak pernah menerima potongan SQL dari model.
+3. **Pemeriksa isian vs teks pertanyaan.** Kecil dan deterministik, atas isian terstruktur (bukan atas SQL):
+   tahun dan bulan yang disebut ada di periode; "N teratas"/"paling"/"bulan apa ... tertinggi" punya `batas` dan
+   `urut`; "per bulan"/"per tahun" punya dimensinya. Memeriksa lima isian jauh lebih sederhana daripada memeriksa
+   SQL, dan tidak bergantung pada interpretasi yang ditulis model.
+
+### 4.2 Jalur bebas: tetap ada, tetapi jujur
+
+Topik di luar katalog (rincian faktur detail, servis per kilometer, analisis lintas tabel) tetap memakai `run_sql`
+dengan verifier keamanan dan gerbang makna yang ada. Bedanya:
+
+- Jawaban diberi tanda yang terlihat pengguna: "di luar katalog, belum disahkan admin".
+- Audit mencatat jalur tiap jawaban. Topik bebas yang sering ditanyakan menjadi daftar kerja admin untuk dijadikan
+  dataset/metrik. Perbaikannya memperluas katalog, bukan menambah gerbang.
+
+### 4.3 Gerbang makna menyusut
+
+Tidak ada penghapusan di muka. Setelah jalur utama berjalan, audit menunjukkan gerbang mana yang masih dilalui
+lalu lintas nyata. Gerbang yang hanya melayani bentuk yang kini disusun aplikasi dihapus bertahap, diukur dengan
+korpus (keputusan pada kandidat jalur bebas tidak boleh berubah). Verifier keamanan tidak disentuh.
+
+### 4.4 Protokol tool
+
+Kegagalan klarifikasi 10 Des bukan soal SQL: argumen `respond_to_conversation` gagal validasi skema berulang.
+Perbaikan: galat yang dikembalikan ke model menyebut field dan nilai yang salah; setelah dua kali gagal pada tool
+yang sama, berhenti dengan jawaban yang jelas alih-alih menghabiskan enam panggilan. (Perlu dibaca dulu apa yang
+sekarang dikirim balik ke model.)
+
+## 5. Model: keputusan pengguna, tetapi menentukan segalanya
+
+Rancangan di atas mengecilkan akibat perubahan model; ia tidak menghilangkan perubahan itu.
+
+- **Usul:** pakai model tetap dengan nama versi yang dikunci, bukan router gratis. Pengaturannya tetap lewat web
+  (user > tenant > global); aplikasi tidak menggantinya.
+- **Catat nama model sebenarnya** dari respons provider di audit dan laporan eval, terpisah dari nama konfigurasi.
+- **Uji penerimaan model:** sebelum model dipakai, set penuh `--ulang 3`. Hasilnya menjadi pembanding resmi untuk
+  model itu. Tanpa pembanding per model, angka eval tidak bisa dibaca (pembanding 5 Des tidak mencatat modelnya).
+- **Pemicu otomatis:** bila nama model di audit berubah dari yang terakhir diuji, jalankan uji terarah kecil
+  (sekitar 10 kasus, satu per kelas kegagalan) dan tandai di dashboard. Ini satu-satunya eval yang berjalan tanpa
+  diminta, dan hanya saat ada perubahan.
+
+## 6. Yang tidak diselesaikan rancangan ini
+
+- Model memilih isian yang salah tetapi sah (metrik keliru, dataset keliru). Ruangnya kecil dan sebagian tertangkap
+  pemeriksa isian, tetapi tidak nol.
+- Topik di luar katalog tetap setara hari ini; yang berubah hanya kejujuran labelnya.
+- Mutu narasi jawaban tetap bergantung pada model dan validasi bukti yang ada.
+- Katalog yang salah menghasilkan angka salah secara konsisten. Uji silang dataset (`uji_silang.py`) tetap perlu.
+
+## 7. Tahapan, masing-masing dengan bukti dan titik berhenti
+
+| Tahap | Isi | Lulus bila | Biaya model hidup |
+|---|---|---|---|
+| 0 | Nyalakan flag, jalankan 10 kasus yang gagal 10 Des | Kasus ranking dan perbandingan yang tercakup lulus lewat `tanya_katalog` | 10 kasus |
+| 1 | Catat nama model sebenarnya di audit dan laporan eval | Terlihat di audit run berikutnya | 0 |
+| 2 | Pemeriksa isian vs teks; tes dari kasus gagal 10 Des | Tes gratis; isian salah ditolak dengan arahan | 0 |
+| 3 | Tutup jalur bebas untuk metrik katalog; flag jadi bawaan | Asap tidak turun; persen jawaban lewat jalur utama tercatat | asap 15 |
+| 4 | Lebarkan cakupan: perbandingan periode, kebalikan syarat, daftar baris | Tiap bentuk: tes + kasus golden terkait | kasus terkait |
+| 5 | Perbaiki protokol `respond_to_conversation` | Kasus klarifikasi 93, 94 | 2 kasus |
+| 6 | Label "belum disahkan" pada jalur bebas (frontend + audit) | Terlihat di UI; kontrak rute tetap | 0 |
+| 7 | Susutkan gerbang makna berdasarkan lalu lintas audit | Korpus jalur bebas 0 keputusan berubah | 0 |
+| 8 | Set penuh `--ulang 3` pada model yang dikunci | Menjadi pembanding resmi | set penuh x3 |
+
+Berhenti dan nilai ulang bila tahap 0 gagal: itu berarti model yang dipakai tidak mampu mengisi permintaan
+terstruktur dengan benar, dan urutan pertama yang harus diputuskan adalah model (bagian 5), bukan kode.
+
+## 8. Keputusan yang dibutuhkan dari pengguna
+
+1. Model: tetap memakai router `free-use`, atau memilih model tetap yang dikunci?
+2. Setuju `tanya_katalog` menjadi jalur wajib untuk metrik katalog (jalur bebas ditolak untuk topik itu)?
+3. Setuju jawaban di luar katalog diberi tanda "belum disahkan" di tampilan pengguna?
+4. Setuju ada satu eval kecil otomatis yang hanya berjalan saat nama model berubah?
