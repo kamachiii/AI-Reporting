@@ -54,6 +54,8 @@ def request_context(original: str, resolved: str, *, tab_id: str | None = None) 
         "constraints_text": resolved,
         "scope_source": "current_message_and_owned_history" if resolved != original else "current_message",
         "requested_count": requested_count(resolved),
+        # Salinan yang hanya dari teks: `requested_count` bisa ditimpa interpretasi model, ini tidak.
+        "jumlah_ranking_teks": requested_count(resolved),
         "ranking": ranking_context(resolved),
         "presentation_aggregation": presentation_aggregation(resolved),
         "month_window": month_window(resolved),

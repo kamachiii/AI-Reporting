@@ -162,6 +162,9 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
 
     if kelompok:
         query = query.group_by(*[ekspr.copy() for _, ekspr in kelompok])
+    if (args.urut or args.batas) and not kelompok:
+        raise DiLuarCakupan("urut/batas tanpa dimensi tidak membentuk peringkat (hasilnya satu baris). Isi dimensi "
+                            "yang diperingkat, mis. 'bulan' untuk 'bulan apa', atau kosongkan urut dan batas.")
     if args.urut:
         sah = [n for n, _ in kelompok] + list(args.metrik)
         cocok = [n for n in sah if n.lower() == args.urut.strip().lower()]
@@ -179,10 +182,18 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     return query.sql(dialect=dialect)
 
 
-def ke_run_sql(tool_call, katalog: dict, dialect: str):
-    """(tool_call run_sql, None) dari panggilan tanya_katalog, atau (None, alasan) bila tidak bisa disusun."""
+def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None, catatan: list | None = None):
+    """(tool_call run_sql, None) dari panggilan tanya_katalog, atau (None, alasan) bila tidak bisa disusun.
+
+    `spec` (konteks permintaan) melengkapi isian dari maksud yang dibaca dari teks (`katalog_isian`);
+    perubahannya ditambahkan ke `catatan`.
+    """
+    from app.services import katalog_isian
     try:
         args = TanyaKatalogArgs.model_validate(tool_call.arguments or {})
+        args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
+        if catatan is not None:
+            catatan.extend(diubah)
         sql = susun_sql(args, katalog, dialect)
     except ValidationError as e:
         pesan = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
@@ -232,13 +243,16 @@ def arahan_prompt(katalog: dict | None) -> str:
     return ARAHAN_PROMPT if aktif(katalog) else ""
 
 
-def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult):
+def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult, spec: dict | None = None):
     """Badan pengalihan di registry: (tool_call run_sql, None) atau (tool_call, ToolResult penolakan)."""
     from app.services.database_source import current_dialect
     if not aktif(katalog):
         baru, alasan = None, "tanya_katalog tidak aktif pada permintaan ini; pakai run_sql."
     else:
-        baru, alasan = ke_run_sql(tool_call, katalog, current_dialect())
+        catatan: list[str] = []
+        baru, alasan = ke_run_sql(tool_call, katalog, current_dialect(), spec, catatan)
+        if catatan:
+            timing.setdefault("tanya_katalog_dilengkapi", []).append(catatan)
     if alasan:
         timing.setdefault("tool_rejections", []).append({"tool": NAMA_TOOL, "reason": alasan[:600], "kind": "tool"})
         timing["_penolakan_tertunda"] = True

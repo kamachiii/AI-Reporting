@@ -1,0 +1,82 @@
+"""Isian tanya_katalog dilengkapi dari maksud teks (10 Des 2026, run #1176).
+
+Model mengulang isian yang sama tujuh kali untuk "Bulan apa work order servis paling banyak pada tahun 2025?":
+urut tanpa dimensi bulan, tanpa batas, tanpa awal periode. Yang sudah pasti dari kata-kata pengguna kini diisi
+aplikasi, bukan diserahkan ke model.
+"""
+import pytest
+
+from app.services.katalog_isian import lengkapi
+from app.services.katalog_tanya import MAKS_DIMENSI, TanyaKatalogArgs, susun_sql
+from app.services.vanna_context import request_context
+
+from tests.test_katalog_tanya import _katalog
+
+pytestmark = pytest.mark.contract
+
+
+def _isi(tanya, **kw):
+    args = TanyaKatalogArgs(dataset="penjualan_unit_valid", **kw)
+    return lengkapi(args, request_context(tanya, tanya), MAKS_DIMENSI)
+
+
+def test_bulan_apa_tertinggi_dilengkapi_dimensi_batas_dan_periode():
+    # Isian persis seperti model di run #1176: urut tanpa dimensi, tanpa batas, hanya akhir periode.
+    args, catatan = _isi("Bulan apa omzet penjualan unit tertinggi pada tahun 2025?",
+                         metrik=["omzet"], urut="omzet", sampai="2026-01-01")
+    assert args.dimensi == ["bulan"] and args.batas == 1 and args.menurun is True
+    assert (args.dari, args.sampai) == ("2025-01-01", "2026-01-01")
+    assert catatan
+    sql = susun_sql(args, _katalog("postgresql"), "postgres")
+    assert "GROUP BY" in sql and sql.rstrip().endswith("LIMIT 1") and "'2025-01-01'" in sql
+
+
+def test_paling_sedikit_mengurutkan_naik_dan_mengisi_urut():
+    args, _ = _isi("Bulan apa penjualan unit paling sedikit pada tahun 2024?", metrik=["jumlah_unit"])
+    assert (args.dimensi, args.urut, args.menurun, args.batas) == (["bulan"], "jumlah_unit", False, 1)
+
+
+def test_tahun_berapa_atas_rentang_mengganti_batas_model():
+    args, catatan = _isi("Tahun berapa omzet penjualan unit tertinggi antara 2019 sampai 2025?",
+                         metrik=["omzet"], dimensi=["tahun"], urut="omzet", batas=7)
+    assert (args.batas, args.dari, args.sampai) == (1, "2019-01-01", "2026-01-01")
+    assert "batas 7 -> 1" in catatan
+
+
+def test_jumlah_eksplisit_dan_isian_model_yang_sudah_ada_dihormati():
+    args, _ = _isi("Tampilkan 3 bulan dengan omzet tertinggi tahun 2025", metrik=["omzet"], dimensi=["bulan"],
+                   dari="2025-03-01", sampai="2025-07-01")
+    assert args.batas == 3 and (args.dari, args.sampai) == ("2025-03-01", "2025-07-01")
+
+
+@pytest.mark.parametrize("tanya", [
+    "Berapa omzet penjualan unit sejak 2020?",         # batas terbuka, bukan satu tahun penuh
+    "Berapa omzet penjualan unit Juni 2025?",          # bulan: bentuknya bukan setahun
+    "Bandingkan omzet penjualan unit 2024 dan 2025",   # perbandingan dua tahun
+    "Berapa omzet penjualan unit?",
+])
+def test_periode_yang_tidak_tunggal_tidak_diisi(tanya):
+    args, _ = _isi(tanya, metrik=["omzet"])
+    assert (args.dari, args.sampai) == (None, None)
+
+
+def test_bukan_ranking_tidak_menyentuh_batas_dan_dimensi():
+    args, catatan = _isi("Berapa omzet penjualan unit per bulan tahun 2025?", metrik=["omzet"], dimensi=["bulan"])
+    assert args.batas is None and args.urut is None and args.dimensi == ["bulan"]
+    assert catatan == ["dari 2025-01-01", "sampai 2026-01-01"]
+
+
+def test_tanpa_konteks_isian_tidak_berubah():
+    args = TanyaKatalogArgs(dataset="penjualan_unit_valid", metrik=["omzet"])
+    assert lengkapi(args, None, MAKS_DIMENSI) == (args, [])
+
+
+def test_per_tahun_dilengkapi_dimensi_tahun_dan_rentang():
+    # Run #1191 kasus 79: model mengirim urut tanpa dimensi empat kali untuk "per tahun".
+    args, catatan = _isi("Tampilkan omzet penjualan unit per tahun dari 2021 sampai 2025",
+                         metrik=["omzet"], urut="omzet")
+    assert args.dimensi == ["tahun"] and args.batas is None
+    assert (args.dari, args.sampai) == ("2021-01-01", "2026-01-01")
+    assert "dimensi +tahun" in catatan
+    sql = susun_sql(args, _katalog("postgresql"), "postgres")
+    assert "GROUP BY" in sql

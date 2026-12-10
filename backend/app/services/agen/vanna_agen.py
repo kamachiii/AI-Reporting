@@ -1279,6 +1279,7 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
     timing = ctx.timing
     katalog_runtime = ctx.katalog_runtime
     katalog_tanya = ctx.katalog_tanya
+    penghubung = ctx.penghubung
     terminal=timing.get('_terminal_sql_failure')
     if terminal:
         # Also stop later calls in the SAME model tool-call batch.
@@ -1287,7 +1288,7 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
         return ToolResult(success=False,error=reason,result_for_llm=reason,
             metadata={'failure':public_failure(terminal),'requires_new_request':True})
     if tool_call.name=='tanya_katalog':  # rancangan C: susun SQL dari katalog, lalu jalur run_sql biasa
-        tool_call,ditolak=katalog_tanya.alihkan(tool_call,katalog_runtime,timing,ToolResult)
+        tool_call,ditolak=katalog_tanya.alihkan(tool_call,katalog_runtime,timing,ToolResult,penghubung.request_spec)
         if ditolak is not None:return ditolak
     from app.services.tool_arguments import argument_issue,argument_feedback
     issue=argument_issue(tool_call.arguments)
@@ -1303,8 +1304,7 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
         argumen_bersih,dibuang=buang_field_interpretasi_asing(tool_call.arguments)
         if dibuang:
             tool_call=tool_call.model_copy(update={'arguments':argumen_bersih})
-            timing.setdefault('ignored_arguments',[]).append({
-                'tool':tool_call.name,'fields':['request_interpretation.'+f for f in dibuang]})
+            timing.setdefault('ignored_arguments',[]).append({'tool':tool_call.name,'fields':['request_interpretation.'+f for f in dibuang]})
     if tool_call.name=='respond_to_conversation':
         from app.services.conversation_intent import conversation_fields_to_ignore
         diabaikan=conversation_fields_to_ignore(tool_call.arguments)
@@ -1763,7 +1763,7 @@ def bangun_agent(
                 self, tool_call, context,
                 SimpleNamespace(
                     _super=super(), ToolResult=ToolResult, eksekusi=eksekusi, previous_result=previous_result,
-                    timing=timing, katalog_runtime=katalog_runtime, katalog_tanya=katalog_tanya))
+                    timing=timing, katalog_runtime=katalog_runtime, katalog_tanya=katalog_tanya, penghubung=penghubung))
 
         async def transform_args(self, tool, args, user, context):
             return await _verifikasi_argumen_sql(

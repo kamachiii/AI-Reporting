@@ -109,7 +109,8 @@ def test_ranking_dimensi_dataset_dengan_filter_nilai_berkutip(engine):
     ({"metrik": ["omzet"], "filter": [{"dimensi": "batal", "nilai": [1]}]}, "run_sql"),  # kebalikan syarat wajib
     ({"metrik": ["omzet"], "dari": "2025-13-01"}, "bukan tanggal"),
     ({"metrik": ["omzet"], "dari": "2026-01-01", "sampai": "2025-01-01"}, "sebelum"),
-    ({"metrik": ["omzet"], "urut": "hjakhir"}, "urut harus"),
+    ({"metrik": ["omzet"], "dimensi": ["tahun"], "urut": "hjakhir"}, "urut harus"),
+    ({"metrik": ["omzet"], "urut": "omzet", "batas": 1}, "tanpa dimensi"),  # satu baris bukan peringkat
 ])
 def test_batas_cakupan_ditolak_dengan_arah_perbaikan(kw, pesan):
     with pytest.raises(DiLuarCakupan, match=pesan):

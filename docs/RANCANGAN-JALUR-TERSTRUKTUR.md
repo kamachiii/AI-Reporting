@@ -200,3 +200,31 @@ Kesimpulan: menolak lalu menunggu model memperbaiki isian masih bergantung pada 
 yang struktural: maksud yang sudah dibaca deterministik dari teks (batas ranking, dimensi waktu yang ditanyakan,
 periode tahun) dilengkapi aplikasi ke isian `tanya_katalog` yang kosong; isian yang bertentangan dengan teks
 ditolak dengan isian pengganti yang persis. Penyusun juga menolak `urut` tanpa dimensi.
+
+### 9.1 Isian tanya_katalog dilengkapi aplikasi (10 Des 2026)
+
+`app/services/katalog_isian.py`, dipanggil `katalog_tanya.ke_run_sql` dengan konteks permintaan:
+
+- batas ranking dari teks (`jumlah_ranking_teks`, tidak ditimpa interpretasi model) menggantikan angka model; arah
+  urut dan metrik yang diurutkan diisi bila kosong;
+- dimensi waktu: "bulan apa"/"tahun berapa" pada ranking, dan "per tahun"/"per bulan" dari
+  `requested_group_dimensions`;
+- periode: satu tahun penuh atau "antara/dari X sampai Y", hanya bila model tidak mengisi; tidak menyentuh nama bulan,
+  "sejak/sampai" terbuka, atau perbandingan beberapa tahun.
+- Perubahan dicatat di `stage_timing.tanya_katalog_dilengkapi`. Penyusun menolak `urut`/`batas` tanpa dimensi.
+
+Uji hidup run #1191 (10 kasus tahap 0): 2/10. Penyebab yang terlihat di audit:
+
+- kasus 79 ("per tahun dari 2021 sampai 2025"): model mengirim urut tanpa dimensi empat kali dan aturan baru
+  menolaknya. Sudah diperbaiki (dimensi dari "per tahun"), belum diuji hidup ulang.
+- 4 kasus ranking: `tanya_katalog` pertama sudah benar (`LIMIT 1`), tetapi jawaban cepat hanya berlaku untuk hasil
+  tanpa GROUP BY, sehingga model dipanggil lagi, menulis query pendukung (daftar semua bulan) yang ditolak gerbang
+  ranking, lalu memilih rujukan yang ditolak.
+- 93, 94, 84: model gagal mengisi argumen klarifikasi atau rujukan pendukung; tidak menyentuh `tanya_katalog`.
+
+Run #1192 dan #1193 (flag mati) gagal seluruhnya di panggilan pertama: provider mengembalikan HTTP 400. Hasil hidup
+perbaikan ini belum terukur.
+
+Langkah struktural berikutnya: hasil `tanya_katalog` disusun aplikasi, jadi strukturnya diketahui (dimensi, metrik,
+urut, batas). Jawabannya bisa disusun deterministik dari baris hasil, misalnya untuk ranking dan rekap per periode,
+tanpa panggilan model kedua. Model tidak punya kesempatan berkeliaran setelah jawaban benar.
