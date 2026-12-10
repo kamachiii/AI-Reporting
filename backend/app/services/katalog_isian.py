@@ -99,3 +99,25 @@ def _periode(teks: str, spec: dict) -> tuple[str | None, str | None]:
         y = int(tahun.pop())
         return f"{y}-01-01", f"{y + 1}-01-01"
     return None, None
+
+
+_PENYANGKAL = re.compile(r"\b(?:tanpa|selain|kecuali|bukan|tidak|non)\s+(?:\w+\s+){0,2}$", re.I)
+
+
+def baris_dibuang_diminta(spec: dict | None, ds: dict | None) -> str | None:
+    """Kolom syarat wajib yang barisnya justru ditanyakan ("yang dibatalkan", "unit diretur"), atau None.
+
+    Asap #1233: "Berapa jumlah work order servis yang dibatalkan" dijawab lewat tanya_katalog dengan populasi sah
+    (tidak batal), jadi angkanya salah. "tanpa/selain yang batal" tetap populasi sah.
+    """
+    teks = str((spec or {}).get("resolved_question") or (spec or {}).get("original_question") or "")
+    if not teks or not ds:
+        return None
+    for f in ds.get("filter_wajib") or []:
+        kolom = str(f.get("kolom") or "").lower()
+        if len(kolom) < 4:
+            continue
+        for m in re.finditer(rf"\b\w*{re.escape(kolom)}\w*\b", teks, re.I):
+            if not _PENYANGKAL.search(teks[:m.start()]):
+                return kolom
+    return None

@@ -195,6 +195,11 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
         args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
         if catatan is not None:
             catatan.extend(diubah)
+        dibuang = katalog_isian.baris_dibuang_diminta(spec, (katalog or {}).get(args.dataset))
+        if dibuang:
+            raise DiLuarCakupan(f"Pertanyaan menanyakan baris yang dibuang syarat wajib dataset {args.dataset} "
+                                f"({dibuang}); tanya_katalog hanya menghitung baris yang sah. Pakai run_sql dengan "
+                                "kondisi kebalikannya.")
         sql = susun_sql(args, katalog, dialect)
         if jejak is not None:
             jejak["args"] = args
@@ -214,10 +219,14 @@ def wajib_lewat_tanya(sql: str, katalog: dict | None, timing: dict, dialect: str
                       result_role: str | None) -> str | None:
     """Alasan menolak SQL bebas yang seharusnya lewat tanya_katalog (tahap 3, keputusan pengguna 10 Des 2026).
 
-    Ditolak hanya bila bentuknya jelas bisa disusun penyusun: satu SELECT agregat dari tabel sumber dataset
-    bertabel tunggal, tanpa JOIN, CTE, subquery, window, atau UNION. Tidak berlaku untuk SQL yang disusun
-    tanya_katalog sendiri, hasil pendukung, tool selain run_sql, atau setelah penyusun menyatakan bentuk
-    pertanyaan di luar cakupannya pada permintaan ini (pintu keluar).
+    Ditolak hanya bila SQL itu jelas bisa disusun penyusun (`_bisa_disusun`): satu SELECT agregat dari tabel sumber
+    dataset bertabel tunggal, semua syarat wajib ada dalam bentuk positifnya, kondisi lain hanya rentang tanggal atau
+    sama-dengan/IN pada dimensi dataset, dan pengelompokan hanya tahun/bulan/dimensi. Kebalikan syarat ("yang
+    dibatalkan"), OR, periode tak bersebelahan, atau filter kolom lain tetap boleh lewat run_sql (asap #1233: menolak
+    `batal = TRUE` membuat model menjawab jumlah yang TIDAK batal lewat tanya_katalog).
+
+    Tidak berlaku untuk SQL susunan tanya_katalog sendiri, hasil pendukung, tool selain run_sql, atau setelah
+    penyusun menyatakan bentuk pertanyaan di luar cakupannya pada permintaan ini (pintu keluar).
     """
     if (tool_name != "run_sql" or result_role == "supporting" or not aktif(katalog)
             or timing.get("_tanya_katalog_di_luar")):
@@ -235,12 +244,65 @@ def wajib_lewat_tanya(sql: str, katalog: dict | None, timing: dict, dialect: str
     tabel = {t.name.lower() for t in pohon.find_all(exp.Table)}
     for kode, ds in (katalog or {}).items():
         sumber = [str(t).lower() for t in ds.get("tabel_sumber") or []]
-        if len(sumber) == 1 and tabel == set(sumber):
+        if len(sumber) == 1 and tabel == set(sumber) and _bisa_disusun(pohon, ds, dialect):
             metrik = ", ".join(m["kode"] for m in ds.get("metrik") or [])
             return (f"Angka dari tabel {sumber[0]} tercakup dataset katalog {kode} (metrik: {metrik}). Panggil "
                     "tanya_katalog, jangan menulis SQL: syarat wajib, kolom tanggal, dan batas ranking disusun "
                     "aplikasi. Bila bentuk pertanyaan di luar cakupan tanya_katalog, penolakannya membuka run_sql.")
     return None
+
+
+def _bisa_disusun(pohon: exp.Select, ds: dict, dialect: str) -> bool:
+    from app.services.katalog_runtime import _bentuk_setara, _konjungsi, _ternormalisasi
+    fisik = ds.get("kolom_fisik") or {}
+    tanggal = str(_kolom_fisik(ds["kolom_tanggal"], ds)).lower() if ds.get("kolom_tanggal") else None
+    dimensi = {str(_kolom_fisik(d, ds)).lower() for d in _dimensi_dataset(ds).values()}
+    where = pohon.args.get("where")
+    konjungsi = list(_konjungsi(where.this)) if where else []
+    sisa = list(konjungsi)
+    for f in ds.get("filter_wajib") or []:
+        setara = _bentuk_setara(f, fisik.get(f["kolom"], f["kolom"]), dialect)
+        cocok = [k for k in sisa if _ternormalisasi(k, dialect) in setara]
+        if not cocok:
+            return False  # populasi lain (mis. yang dibatalkan): bukan dataset ini
+        sisa.remove(cocok[0])
+
+    def nama_kolom(node):
+        return {(c.name or "").lower() for c in node.find_all(exp.Column)}
+
+    for k in sisa:
+        if isinstance(k, (exp.GTE, exp.GT, exp.LT, exp.LTE)):
+            kiri = k.this.this if isinstance(k.this, exp.Cast) else k.this
+            if not (isinstance(kiri, exp.Column) and kiri.name.lower() == tanggal and not nama_kolom(k.expression)):
+                return False
+        elif isinstance(k, exp.Between):
+            if not (isinstance(k.this, exp.Column) and k.this.name.lower() == tanggal
+                    and not nama_kolom(k.args["low"]) and not nama_kolom(k.args["high"])):
+                return False
+        elif isinstance(k, (exp.EQ, exp.In)):
+            kiri = k.this
+            kanan = [k.expression] if isinstance(k, exp.EQ) else k.expressions
+            if not (isinstance(kiri, exp.Column) and kiri.name.lower() in dimensi
+                    and kanan and all(isinstance(v, exp.Literal) for v in kanan)):
+                return False
+        else:
+            return False
+
+    pilih = {e.alias_or_name.lower(): (e.this if isinstance(e, exp.Alias) else e) for e in pohon.expressions}
+    group = pohon.args.get("group")
+    for g in (group.expressions if group else []):
+        if isinstance(g, exp.Literal) and g.is_int and 0 < int(g.this) <= len(pohon.expressions):
+            e = pohon.expressions[int(g.this) - 1]
+            g = e.this if isinstance(e, exp.Alias) else e
+        elif isinstance(g, exp.Column) and not g.table and g.name.lower() in pilih and g.name.lower() not in dimensi:
+            g = pilih[g.name.lower()]
+        kolom = nama_kolom(g)
+        if isinstance(g, exp.Column):
+            if g.name.lower() not in dimensi:
+                return False
+        elif kolom != {tanggal}:
+            return False  # pengelompokan selain bagian waktu dari kolom tanggal dataset
+    return True
 
 
 def buat_tool():

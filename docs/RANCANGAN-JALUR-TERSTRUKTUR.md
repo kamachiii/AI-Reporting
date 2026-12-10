@@ -274,3 +274,29 @@ Gabungan lima kasus ranking/rekap: lulus, satu panggilan AI per pertanyaan (run 
   karena argumen tidak valid), SQL bebas diizinkan untuk sisa permintaan itu.
 - Bukti gratis: semua tes lulus, korpus 0 keputusan berubah (aturan ini di luar gerbang makna). Syarat lulus tahap
   (asap 15 tidak turun, persen jawaban lewat jalur utama) belum diukur: butuh model hidup.
+
+### 10.1 Asap tahap 3 dan penyempitan aturan wajib (10 Des 2026)
+
+Asap #1233 (flag bawaan menyala): 11/15. Keempat kegagalan adalah tolakan aturan wajib yang terlalu kasar
+(semua agregat satu tabel ditolak):
+
+- 37 "work order yang dibatalkan": SQL bebas `batal = TRUE` sudah benar; setelah ditolak model memakai
+  tanya_katalog yang memasang syarat "tidak batal", jadi angkanya salah.
+- 91 "Kalau yang dibatalkan": ditolak tiga kali sebelum model memakai CTE.
+- 84 Januari 2024 vs Januari 2025: periode tak bersebelahan (OR), tidak bisa disusun.
+- 45 "Bagaimana dengan tahun 2024?": agregat biasa; hanya tolakan yang membuat eval menilai pelanggaran.
+
+Perbaikan:
+
+- `wajib_lewat_tanya` menolak hanya SQL yang bisa disusun: semua syarat wajib ada dalam bentuk positif (bentuk
+  setara `_bentuk_setara`), kondisi lain hanya rentang kolom tanggal atau sama-dengan/IN pada dimensi dataset,
+  pengelompokan hanya bagian waktu dari kolom tanggal atau dimensi. Putar ulang 1.503 SQL `run_sql` dari audit
+  TST_01 tujuh hari: 306 akan diarahkan ke tanya_katalog, tidak satu pun memakai OR atau kebalikan syarat.
+- `katalog_isian.baris_dibuang_diminta`: pertanyaan yang menyebut kolom syarat wajib ("dibatalkan", "diretur")
+  tanpa penyangkal ("tanpa", "selain") ditolak tanya_katalog sebagai di luar cakupan, sehingga pintu keluar ke
+  run_sql terbuka.
+
+Run #1241 (kasus 37, 45, 84, 91): 4/4, masing-masing satu panggilan AI tanpa tolakan. Bersama 11 kasus asap #1233
+yang lulus: 15/15 pada kode ini, tetapi dari dua run terpisah; asap utuh berikutnya menjadi pembanding resmi.
+Biaya asap #1233 vs #1109: panggilan AI +20%, token +29%, waktu +85%; empat kasus gagal menyumbang sebagian besar
+panggilan tambahan.
