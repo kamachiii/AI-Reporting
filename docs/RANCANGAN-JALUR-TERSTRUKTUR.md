@@ -261,3 +261,16 @@ Dua gagal:
 Run #1218 (kasus 27, 81): 2/2, masing-masing satu panggilan AI dan jawaban dari aplikasi. Pada run ini model
 mengisi dengan benar sendiri, jadi dua perbaikan di atas belum terpakai di uji hidup; keduanya dikunci tes.
 Gabungan lima kasus ranking/rekap: lulus, satu panggilan AI per pertanyaan (run #1191: sampai 6 panggilan).
+
+## 10. Tahap 3: tanya_katalog menjadi jalur bawaan (10 Des 2026)
+
+- `KATALOG_TANYA_ENABLED` bawaan `true` (`app/core/config.py`); `.env` dapat mematikannya.
+- `katalog_tanya.wajib_lewat_tanya`, dipasang bersama `periksa_tabel_sumber` di gerbang katalog: SQL bebas `run_sql`
+  yang berupa satu SELECT agregat dari tabel sumber dataset bertabel tunggal, tanpa JOIN/CTE/subquery/window/UNION,
+  ditolak dengan arahan memanggil tanya_katalog.
+- Tidak berlaku untuk: SQL susunan tanya_katalog sendiri, `result_role` supporting, tool selain `run_sql`, daftar
+  baris tanpa agregat, bentuk lintas tabel.
+- Pintu keluar: begitu penyusun menolak sebuah panggilan tanya_katalog karena bentuknya di luar cakupan (bukan
+  karena argumen tidak valid), SQL bebas diizinkan untuk sisa permintaan itu.
+- Bukti gratis: semua tes lulus, korpus 0 keputusan berubah (aturan ini di luar gerbang makna). Syarat lulus tahap
+  (asap 15 tidak turun, persen jawaban lewat jalur utama) belum diukur: butuh model hidup.

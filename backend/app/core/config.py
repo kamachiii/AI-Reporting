@@ -84,9 +84,10 @@ class Settings(BaseSettings):
     # Default nyala sejak 9 Des 2026: asap TST_01 setara katalog mati (#1059 vs #1060, kegagalan #84/#86 sudah
     # diperbaiki), biaya panggilan AI +2%, token +9%, median waktu +7%.
     katalog_runtime_enabled: bool = True
-    # Rancangan C (prototipe 9 Des 2026): tool `tanya_katalog` menyusun SQL satu tabel dari katalog. Mati bawaan;
-    # hanya berlaku bila katalog runtime juga nyala. Lihat docs/RANCANGAN-LAPISAN-SEMANTIK.md.
-    katalog_tanya_enabled: bool = False
+    # Tool `tanya_katalog` menyusun SQL satu tabel dari katalog. Nyala bawaan sejak tahap 3 (10 Des 2026): angka dari
+    # dataset katalog wajib lewat tool ini; hanya berlaku bila katalog runtime juga nyala.
+    # Lihat docs/RANCANGAN-JALUR-TERSTRUKTUR.md.
+    katalog_tanya_enabled: bool = True
     # /docs, /redoc dan /openapi.json. Default tertutup supaya server production tidak membuka peta API.
     # Aktifkan di lokal lewat API_DOCS_ENABLED=true.
     api_docs_enabled: bool = False

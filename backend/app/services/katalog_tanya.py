@@ -200,11 +200,47 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
             jejak["args"] = args
     except ValidationError as e:
         pesan = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
-        return None, f"Argumen tanya_katalog tidak valid ({pesan})."
+        return None, f"{_ARGUMEN_TIDAK_VALID} ({pesan})."
     except (DiLuarCakupan, sqlglot.errors.ParseError) as e:
         return None, str(e)
     return tool_call.model_copy(update={"name": "run_sql",
                                         "arguments": {"sql": sql, "result_role": "answer"}}), None
+
+
+_ARGUMEN_TIDAK_VALID = "Argumen tanya_katalog tidak valid"
+
+
+def wajib_lewat_tanya(sql: str, katalog: dict | None, timing: dict, dialect: str, tool_name: str,
+                      result_role: str | None) -> str | None:
+    """Alasan menolak SQL bebas yang seharusnya lewat tanya_katalog (tahap 3, keputusan pengguna 10 Des 2026).
+
+    Ditolak hanya bila bentuknya jelas bisa disusun penyusun: satu SELECT agregat dari tabel sumber dataset
+    bertabel tunggal, tanpa JOIN, CTE, subquery, window, atau UNION. Tidak berlaku untuk SQL yang disusun
+    tanya_katalog sendiri, hasil pendukung, tool selain run_sql, atau setelah penyusun menyatakan bentuk
+    pertanyaan di luar cakupannya pada permintaan ini (pintu keluar).
+    """
+    if (tool_name != "run_sql" or result_role == "supporting" or not aktif(katalog)
+            or timing.get("_tanya_katalog_di_luar")):
+        return None
+    from app.services.jawaban_katalog import _KUNCI, _sql_kunci
+    if _sql_kunci(sql) in (timing.get(_KUNCI) or {}):
+        return None
+    try:
+        pohon = sqlglot.parse_one(sql, read=dialect)
+    except sqlglot.errors.ParseError:
+        return None  # verifier menolak SQL yang tidak terbaca
+    if (not isinstance(pohon, exp.Select) or not pohon.find(exp.AggFunc)
+            or pohon.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Union)):
+        return None
+    tabel = {t.name.lower() for t in pohon.find_all(exp.Table)}
+    for kode, ds in (katalog or {}).items():
+        sumber = [str(t).lower() for t in ds.get("tabel_sumber") or []]
+        if len(sumber) == 1 and tabel == set(sumber):
+            metrik = ", ".join(m["kode"] for m in ds.get("metrik") or [])
+            return (f"Angka dari tabel {sumber[0]} tercakup dataset katalog {kode} (metrik: {metrik}). Panggil "
+                    "tanya_katalog, jangan menulis SQL: syarat wajib, kolom tanggal, dan batas ranking disusun "
+                    "aplikasi. Bila bentuk pertanyaan di luar cakupan tanya_katalog, penolakannya membuka run_sql.")
+    return None
 
 
 def buat_tool():
@@ -260,6 +296,8 @@ def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult, spec: dic
             jawaban_katalog.catat(timing, baru.arguments["sql"], jejak["args"], katalog)
         if catatan:
             timing.setdefault("tanya_katalog_dilengkapi", []).append(catatan)
+        if alasan and not alasan.startswith(_ARGUMEN_TIDAK_VALID):
+            timing["_tanya_katalog_di_luar"] = True  # pintu keluar: SQL bebas diizinkan untuk permintaan ini
     if alasan:
         timing.setdefault("tool_rejections", []).append({"tool": NAMA_TOOL, "reason": alasan[:600], "kind": "tool"})
         timing["_penolakan_tertunda"] = True

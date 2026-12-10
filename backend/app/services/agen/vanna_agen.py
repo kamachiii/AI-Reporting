@@ -1089,7 +1089,7 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     if not isinstance(sql, str) or not sql.strip():
         return args
     await lapor_progres('Memeriksa keamanan dan ketepatan query...')
-    # Pendekatan B: model menulis SQL fisik dengan syarat wajib katalog; tidak ada penulisan ulang SQL.
+    from app.services import katalog_tanya  # Pendekatan B/C: SQL fisik dengan syarat wajib, atau tanya_katalog
     sql_model = sql
     katalog_dipakai = dataset_dibaca(sql, katalog_runtime, current_dialect()) if katalog_runtime else []
 
@@ -1116,9 +1116,9 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
     if source_error:
         catatan.update({'ok':False,'gate':'arguments','reason':source_error})
         return ToolRejection(reason=source_error)
-    # Review 1.17 (CR-H8): kolom metrik dataset dari tabel fisik sumbernya wajib memuat semua syarat wajib,
-    # supaya filter batal/retur tidak bisa dilewati.
-    alasan_katalog = periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) if katalog_runtime else None
+    # Review 1.17 (CR-H8): metrik dari tabel sumber dataset wajib memuat syarat wajib (batal/retur); tahap 3: tanya_katalog.
+    alasan_katalog = (periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) or katalog_tanya.wajib_lewat_tanya(
+        sql_model, katalog_runtime, timing, current_dialect(), tool.name, catatan['result_role'])) if katalog_runtime else None
     if alasan_katalog:
         catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
         return ToolRejection(reason=alasan_katalog)
