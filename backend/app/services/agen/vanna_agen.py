@@ -951,7 +951,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
         natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec
     )
     explaining=bool(previous_result and asks_to_explain_result(current_question,previous_result))
-    from app.services.anomali import ingin_analisis
+    from app.services.anomali import ingin_analisis; from app.services import jawaban_katalog
     analisis_diminta=ingin_analisis(current_question or intent_question or '')
     if jawaban_deterministik is None and selected and not selected.get("n_baris"):
         # An executed, verified empty result is evidence. Do not change
@@ -963,7 +963,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
         if unavailable_result_dimensions(last_result.get("sql", ""), intent_question,
                 last_result.get("kolom", []), last_result.get("baris", [])):
             jawaban_deterministik = jawaban_fanout_terverifikasi(presentation_results, presentation_attempts, ada_hasil_tool)
-    if jawaban_deterministik is None:
+    if jawaban_deterministik is None and (jawaban_deterministik:=jawaban_katalog.dari_hasil(timing,selected)) is None:
         jawaban_deterministik = jawaban_agregat_satu_baris(
             presentation_results, presentation_attempts, ada_hasil_tool,
             natural=True, pertanyaan=teks_periode, spesifikasi=penghubung.request_spec

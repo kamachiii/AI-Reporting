@@ -182,11 +182,12 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     return query.sql(dialect=dialect)
 
 
-def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None, catatan: list | None = None):
+def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None, catatan: list | None = None,
+               jejak: dict | None = None):
     """(tool_call run_sql, None) dari panggilan tanya_katalog, atau (None, alasan) bila tidak bisa disusun.
 
     `spec` (konteks permintaan) melengkapi isian dari maksud yang dibaca dari teks (`katalog_isian`);
-    perubahannya ditambahkan ke `catatan`.
+    perubahannya ditambahkan ke `catatan`. `jejak['args']` menerima isian akhir yang dipakai menyusun SQL.
     """
     from app.services import katalog_isian
     try:
@@ -195,6 +196,8 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
         if catatan is not None:
             catatan.extend(diubah)
         sql = susun_sql(args, katalog, dialect)
+        if jejak is not None:
+            jejak["args"] = args
     except ValidationError as e:
         pesan = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
         return None, f"Argumen tanya_katalog tidak valid ({pesan})."
@@ -250,7 +253,11 @@ def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult, spec: dic
         baru, alasan = None, "tanya_katalog tidak aktif pada permintaan ini; pakai run_sql."
     else:
         catatan: list[str] = []
-        baru, alasan = ke_run_sql(tool_call, katalog, current_dialect(), spec, catatan)
+        jejak: dict = {}
+        baru, alasan = ke_run_sql(tool_call, katalog, current_dialect(), spec, catatan, jejak)
+        if baru is not None:
+            from app.services import jawaban_katalog  # jawaban disusun dari isian ini, tanpa model kedua
+            jawaban_katalog.catat(timing, baru.arguments["sql"], jejak["args"], katalog)
         if catatan:
             timing.setdefault("tanya_katalog_dilengkapi", []).append(catatan)
     if alasan:

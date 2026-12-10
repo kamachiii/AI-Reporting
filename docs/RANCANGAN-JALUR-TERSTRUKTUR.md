@@ -228,3 +228,22 @@ perbaikan ini belum terukur.
 Langkah struktural berikutnya: hasil `tanya_katalog` disusun aplikasi, jadi strukturnya diketahui (dimensi, metrik,
 urut, batas). Jawabannya bisa disusun deterministik dari baris hasil, misalnya untuk ranking dan rekap per periode,
 tanpa panggilan model kedua. Model tidak punya kesempatan berkeliaran setelah jawaban benar.
+
+### 9.2 Jawaban disusun aplikasi dari hasil tanya_katalog (10 Des 2026)
+
+`app/services/jawaban_katalog.py`: saat pengalihan, isian akhir dan nama/satuan metrik dicatat per SQL; bila hasil
+terpilih adalah SQL itu (atau SQL itu plus batas tampilan `MAX_LIMIT` dari verifier, hasil tidak terpotong), kalimat
+jawaban disusun dari baris hasil, tanpa panggilan model kedua. Dipasang di rantai jawaban deterministik
+`vanna_agen` sebelum `jawaban_agregat_satu_baris`.
+
+Cakupan: dimensi tahun/bulan saja, paling banyak 24 baris, semua baris tersedia; ranking (urut metrik + batas) dan
+rekap per periode (opsional diurutkan menurut metrik). Dimensi dataset lain (kode, butuh nama dari master), batas
+tanpa urutan metrik, atau kolom hasil yang tidak cocok dengan isian: None, jalur lama berlaku.
+
+Pemeriksaan tanpa model (isian persis seperti model di run #1191, katalog TST_01 hidup, verifier, eksekusi
+baca-saja): 6/6 bentuk (4 ranking tunggal, rekap per tahun, 3 bulan teratas) terjawab; SQL susunan identik dengan
+SQL yang dieksekusi di audit 20207. Contoh: "Bulan dengan jumlah work order tertinggi pada tahun 2025 adalah
+Maret 2025: jumlah work order 1.571."
+
+Uji hidup belum dilakukan: kuota provider habis (run #1192-#1194 HTTP 400). Saat kuota tersedia: satu kali, kasus
+27,38,79,81,82 dengan `KATALOG_TANYA_ENABLED=true`.
