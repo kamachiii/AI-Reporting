@@ -97,5 +97,18 @@ Eval tertarget, TST_01, akun tester01, satu putaran, kasus tercakup 16,17,18,22,
 | Token | basis | +2-3% (definisi tool) |
 | Waktu | 25-58 dtk | 19-34 dtk (provider berfluktuasi; bukan bukti) |
 
-Belum diukur: pertanyaan di luar cakupan dengan flag nyala (apakah model tetap memilih run_sql dengan benar),
-LCL_CH_02 (ClickHouse), dan asap penuh. Keputusan berikutnya: nyalakan untuk asap penuh, atau biarkan mati.
+Asap 15 kasus dengan flag nyala (run #1109, 10 Des 2026): 14/15, tanpa satu pun tolakan verifier.
+
+- 9 kasus lewat `tanya_katalog` (total, per bulan, perbandingan tahun, ranking 3 bulan, tahun 2030 kosong, dan
+  tindak lanjut "Bagaimana dengan tahun 2024?"). 6 kasus di luar cakupan tetap memakai `run_sql` dengan benar:
+  batal (#37, #91), daftar 5 faktur (#86), Januari vs Januari (#84), tipe kendaraan (#44), dan "Berapa nilainya?".
+- Gagal: #44 "jumlah tipe kendaraan yang aktif" (bukan topik katalog, jalur run_sql). Model menulis
+  `GROUP BY aktif` alih-alih `WHERE aktif = TRUE`. Bentuk jawabannya sudah melebar sejak #1060/#1098, jadi ini
+  variasi model, bukan akibat C.
+- Biaya vs B (#1098, 15 kasus sama): panggilan AI 1,20 -> 1,33 (+11%), token +14%, waktu -45%. Dibanding katalog
+  mati (#1059): token +12%, waktu +9%. Kenaikan token berasal dari definisi tool (~659 token per panggilan) dan
+  tiga kasus yang memakai panggilan kedua untuk menyusun jawaban. Selisih waktu didominasi fluktuasi provider.
+
+Kesimpulan sementara: C tidak menurunkan akurasi di TST_01 dan model memilah cakupan dengan benar, tetapi pada
+golden set ini B sudah 15/15, sehingga C belum terbukti lebih akurat; biayanya +12-14% token. Belum diukur:
+LCL_CH_02 (ClickHouse). Flag tetap mati sampai ada keputusan.
