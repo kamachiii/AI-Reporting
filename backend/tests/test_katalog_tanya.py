@@ -34,7 +34,7 @@ class _PoolPalsu:
         return True
 
     async def fetchrow(self, sql, *a):
-        return {"jumlah_dataset": 1, "ubah_dataset": "t1", "jumlah_metrik": 2, "ubah_metrik": "t1"}
+        return {"jumlah_dataset": 1, "ubah_dataset": "t1", "jumlah_metrik": 3, "ubah_metrik": "t1"}
 
     async def fetch(self, sql, *a):
         return self.dataset if "FROM dataset" in sql else self.metrik
@@ -56,7 +56,10 @@ def _katalog(engine):
     metrik = [{"id": 9, "dataset_id": 1, "kode": "omzet", "nama": "Omzet", "sinonim": "[]", "deskripsi": "",
                "ekspresi": "SUM(hjakhir)", "aditif": True, "satuan": "rupiah", "versi": 1},
               {"id": 10, "dataset_id": 1, "kode": "jumlah_unit", "nama": "Jumlah unit", "sinonim": "[]",
-               "deskripsi": "", "ekspresi": "COUNT(nomor)", "aditif": True, "satuan": "unit", "versi": 1}]
+               "deskripsi": "", "ekspresi": "COUNT(nomor)", "aditif": True, "satuan": "unit", "versi": 1},
+              {"id": 11, "dataset_id": 1, "kode": "unit_berharga", "nama": "Unit berharga", "sinonim": "[]",
+               "deskripsi": "", "ekspresi": "COUNT(CASE WHEN hjakhir > 0 THEN nomor END)", "aditif": True,
+               "satuan": "unit", "versi": 1}]
     kr.kosongkan_cache_katalog()
     with source_scope({"db_engine": engine}):
         return asyncio.run(kr.muat_katalog_runtime(_PoolPalsu([dataset], metrik), 17,
@@ -134,6 +137,15 @@ def test_keluaran_selalu_satu_tabel_tanpa_join_cte_subquery_window_case(engine, 
     pohon = sqlglot.parse_one(sql, read=SUMBER[engine][0])
     assert not pohon.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Case, exp.Union), sql
     assert len(list(pohon.find_all(exp.Table))) == 1
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_case_hanya_dari_metrik_disahkan_dan_lolos_verifier(engine):
+    # LCL_CH_02 #97: spk_batal memakai CASE; pagar lama menolaknya dan model jatuh ke run_sql.
+    sql, _ = _susun(engine, metrik=["unit_berharga"], dimensi=["tahun"])
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql
+    assert len(list(sqlglot.parse_one(sql, read=SUMBER[engine][0]).find_all(exp.Case))) == 1
 
 
 def test_ke_run_sql_mengalihkan_ke_run_sql_atau_memberi_alasan():

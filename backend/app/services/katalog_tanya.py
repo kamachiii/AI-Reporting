@@ -6,7 +6,7 @@ syarat wajib, kolom tanggal). Panggilan itu lalu diteruskan sebagai `run_sql` bi
 gerbang makna tetap berlaku dan hasilnya tampil seperti hasil query lain.
 
 Batas cakupan sengaja sempit dan dikunci tes (`tests/test_katalog_tanya.py`): satu dataset bersumber satu tabel;
-SQL keluaran tanpa JOIN, CTE, subquery, window, atau CASE; dimensi hanya kolom dimensi dataset, tahun, atau bulan;
+SQL keluaran tanpa JOIN, CTE, subquery, window, atau UNION (CASE hanya dari ekspresi metrik yang disahkan); dimensi hanya kolom dimensi dataset, tahun, atau bulan;
 filter hanya sama-dengan/IN pada kolom dimensi. Di luar itu model memakai run_sql. Melebarkan batas ini berarti
 membangun ulang `sql_composer` yang sudah dihapus (commit 029452e); lihat docs/RANCANGAN-LAPISAN-SEMANTIK.md.
 """
@@ -173,7 +173,8 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     if args.batas:
         query = query.limit(args.batas)
 
-    if query.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Case, exp.Union):
+    # CASE tidak dipagari: penyusun tidak pernah membuatnya, dan metrik disahkan boleh memakainya (spk_batal).
+    if query.find(exp.Join, exp.CTE, exp.Subquery, exp.Window, exp.Union):
         raise DiLuarCakupan("Bentuk ini di luar cakupan tanya_katalog; pakai run_sql.")  # pagar batas prototipe
     return query.sql(dialect=dialect)
 

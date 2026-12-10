@@ -82,7 +82,8 @@ Dibangun di balik flag `KATALOG_TANYA_ENABLED` (mati bawaan; hanya aktif bila ka
 - Registry agen mengalihkan panggilan itu menjadi `run_sql` biasa (`result_role=answer`), jadi verifier keamanan,
   gerbang makna, audit, dan tampilan hasil tetap satu jalur. Jumlah pemakaian tercatat di
   `stage_timing.tanya_katalog`.
-- Batas cakupan dikunci `tests/test_katalog_tanya.py`: satu tabel; tanpa JOIN, CTE, subquery, window, CASE, UNION;
+- Batas cakupan dikunci `tests/test_katalog_tanya.py`: satu tabel; tanpa JOIN, CTE, subquery, window, UNION (CASE hanya
+  dari ekspresi metrik yang disahkan);
   dimensi master, kebalikan syarat wajib, daftar baris, dan periode terakhir ditolak dengan arahan ke `run_sql`.
   Melebarkan batas ini adalah keputusan rancangan (risiko membangun ulang `sql_composer`).
 - Biaya prompt: definisi tool +~659 token per panggilan (prompt contoh 24.612 -> 25.331).
@@ -112,3 +113,15 @@ Asap 15 kasus dengan flag nyala (run #1109, 10 Des 2026): 14/15, tanpa satu pun 
 Kesimpulan sementara: C tidak menurunkan akurasi di TST_01 dan model memilah cakupan dengan benar, tetapi pada
 golden set ini B sudah 15/15, sehingga C belum terbukti lebih akurat; biayanya +12-14% token. Belum diukur:
 LCL_CH_02 (ClickHouse). Flag tetap mati sampai ada keputusan.
+
+LCL_CH_02 (ClickHouse, akun lclch02, kasus 95-99, run #1110 lalu #97 diulang di #1111):
+
+- #95, #96, #99 lewat `tanya_katalog` (`toYear`/`toMonth`, kolom fisik peka huruf), satu panggilan AI, token setara
+  B (#1085).
+- #97 (SPK batal) di #1110 ditolak pagar CASE prototipe, padahal metrik `spk_batal` yang disahkan memakai CASE;
+  model jatuh ke run_sql (2 panggilan, 42.583 token). Pagar diperbaiki: CASE hanya boleh dari ekspresi metrik
+  (validasi metrik sudah menolak subquery/window). Ulang #1111: lewat `tanya_katalog`, 1 panggilan, 21.161 token
+  (B 20.948).
+- #98 (sisa stok periode terakhir) di luar cakupan C, tetap run_sql, dan pelanggaran seperti B (#1087-#1097):
+  gerbang `request_interpretation` dan angka jawaban pendukung. Kasus ini yang membuat rata-rata biaya #1110 naik
+  (148.018 token dari 6 panggilan); bukan akibat C.
