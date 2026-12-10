@@ -100,3 +100,41 @@ laba unit. Pembelian menunggu keputusan pemilik data (hpdpp vs hpunit).
 - Pertanyaan di luar katalog tetap bergantung pada model.
 - Metrik `draf` tetap belum disahkan pemilik bisnis; sistem harus menyebut status itu.
 - Besar perbaikan belum diketahui sampai diukur di fase 4 terhadap baseline fase 1.
+
+## 8. Fase 5: inventaris aturan gerbang (10 Des 2026)
+
+Aturan DMS yang tertanam di kode gerbang makna dan cakupannya oleh katalog TST_01:
+
+| Aturan | Lokasi | Cakupan katalog |
+|---|---|---|
+| Transaksi valid mengecualikan batal/retur | `result_shape_guard.transaction_status_error`, `KEBIJAKAN_STATUS_CADANGAN` | Sudah dibaca dari syarat wajib katalog bila dimuat (`katalog_runtime.kebijakan_status_transaksi`); kamus hanya cadangan |
+| Pembelian: tanggal `tglinvoice`, nilai `hpunit` (bukan DPP/PPN) | `purchase_semantics_error` | Tercakup `pembelian_unit_valid` (kolom tanggal, metrik), tetapi gerbang masih memakai nama di kode |
+| Periode servis memakai tanggal WO/faktur | `_period_scope_error`, `_service_date_relations` | Tercakup `work_order_valid`, `faktur_servis_valid` (kolom tanggal); gerbang masih di kode |
+| Komponen faktur detail (jasa/part/OPL/bahan) | `service_jasa_component_error`, `service_fact_aggregation_error`, `result_semantics._measure_component` | Tidak (`srvt_fakturdetail` di luar katalog) |
+| Servis berkala per kilometer, paket tasklist | `_service_interval_scope_error`, `service_package_result_error` | Tidak (`srvt_wodetail`) |
+| Sumber fakta dari KB (customer, stok part, part counter) | `kb_fact_source_error` | Sebagian (`stok_parts`) |
+| Dimensi model/tipe/warna lewat `untt_datakendaraan` | `sales_dimension_coverage_error`, `validate_vanna_result_shape` | Tidak (JOIN master) |
+| Dimensi master dan identitas mekanik | `_projection_matches_dimension`, `_has_grouped_mechanic_identity`, `_groups_transaction_mechanic_name` | Tidak (dimensi katalog hanya kolom kode di tabel sumber) |
+| Domain dan fanout per tabel | `request_semantics.domain_specs`, `fanout_engine`, `vanna_fanout_domain`, `public_result_scope._source_domain` | Bisa dipetakan ke dataset kelak; bukan gerbang |
+
+Teks prompt dan KB dengan nama tabel terbanyak: `agen/kb_context.py` (455 rujukan), `automotive_thesaurus.py`
+(133), `vanna_context.py` (61); bahan langkah perampingan KB.
+
+Penolakan palsu korpus TST_01 (45 dari 2.987 kandidat, keputusan gerbang saat ini), diperiksa per SQL:
+
+| Jumlah | Jenis | Arti |
+|---|---|---|
+| 12 | SQL dari jalur ekspansi dataset (`SELECT * FROM (SELECT srvt_faktur.nomor ...`) | Jalur dihapus 9 Des (`359225e`); tidak terjadi lagi |
+| 11 | Tahun tanpa data (2030): SQL apa pun bernilai 0 | Label kebetulan; gerbang batal/retur benar |
+| 7 | Pembelian memakai `tanggal`, bukan `tglinvoice` | Label kebetulan (data TST_01 sama); gerbang benar |
+| 7 | "WO yang dibatalkan" dijawab bersama total WO termasuk batal | Tolakan wajar (kolom total tidak diminta dan memuat batal) |
+| 8 | Lainnya | Sekitar 6 bug gerbang generik: `NOT COALESCE(batal, false) = true` tidak dikenali; perbandingan tahun berlabel literal (`SELECT 2024 AS tahun ... UNION ALL`, `VALUES`), atau tahun dengan filter bulan; ranking `RANK() ... WHERE rnk = 1`; ranking tahun tunggal dari rentang |
+
+Kesimpulan:
+
+- Gerbang definisi DMS (batal/retur, tanggal pembelian, tanggal servis) praktis tidak punya penolakan palsu nyata
+  pada jalur sekarang. Fase 5 tidak perlu melonggarkannya; nilainya adalah memindahkan sumber aturan ke katalog
+  supaya berlaku di tenant lain dengan nama fisik berbeda (mis. LCL_CH_02), dengan korpus 0 keputusan berubah.
+- Penolakan palsu nyata ada di gerbang bentuk generik (sekitar 6), bukan di aturan DMS.
+- Korpus perlu dibangun ulang: kandidat jalur ekspansi lama dibuang, dan pasangan yang hasil acuannya kosong/nol
+  ditandai tak terbedakan, supaya angka penolakan palsu mencerminkan gerbang, bukan kebetulan data.
