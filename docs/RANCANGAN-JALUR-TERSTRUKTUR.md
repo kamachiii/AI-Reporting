@@ -158,9 +158,16 @@ Diputuskan 10 Des 2026:
   Model produksi tetap perlu uji penerimaan (bagian 5) sebelum rilis.
 - Tanda "di luar katalog" hanya untuk admin, tidak ditampilkan ke pengguna.
 
-Masih terbuka:
-
-1. Model: tetap memakai router `free-use`, atau memilih model tetap yang dikunci?
-2. Setuju `tanya_katalog` menjadi jalur wajib untuk metrik katalog (jalur bebas ditolak untuk topik itu)?
-3. Setuju jawaban di luar katalog diberi tanda "belum disahkan" di tampilan pengguna?
-4. Setuju ada satu eval kecil otomatis yang hanya berjalan saat nama model berubah?
+- `tanya_katalog` menjadi jalur wajib untuk metrik katalog, dengan satu pintu keluar: bila penyusun menyatakan
+  bentuk pertanyaan di luar cakupannya, SQL bebas diizinkan untuk permintaan itu. Diwajibkan setelah tahap 0
+  terbukti.
+- Eval tidak disiapkan per database. Yang diuji dipisah dua:
+  - Sistem (model memilih isian, aplikasi menyusun SQL): eval model hidup tetap di TST_01 sebagai database acuan,
+    saat kode atau model berubah; penyusun SQL per engine diuji tes gratis. Database baru tidak menambah eval.
+  - Definisi angka per database: bagian dari pengesahan katalog oleh admin. Saat pengesahan sistem memeriksa
+    otomatis tanpa model (syarat wajib berjalan, kolom tanggal terisi, angka tidak kosong, uji silang), lalu admin
+    mencocokkan satu-dua angka dengan laporan yang sudah dipercaya. Tidak ada golden set tulisan tangan per database.
+  - Eval otomatis saat nama model berubah (bagian 5, "Pemicu otomatis") tidak dipakai selama pengembangan dengan
+    router campuran; nama model sebenarnya tetap dicatat di audit.
+  - Uji penilai eval (SQL yang sengaja disalahkan harus gagal, SQL benar bergaya lain harus lulus) hanya untuk golden
+    set TST_01 sebagai alat ukur pengembangan; tidak mendesak.
