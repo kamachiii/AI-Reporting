@@ -171,3 +171,17 @@ Langkah 2 (10 Des 2026): perampingan KB teks.
   snapshot itu (`02c`, `02d`, `run_demo`, `_uji_kb_injector`, `_bandingkan_skenario`, peluncur demo). Jalur
   produksi selalu memakai KB runtime, jadi snapshot tidak pernah dikirim ke model; payload prompt identik
   sebelum/sesudah. Sepuluh tes yang memeriksa isi snapshot atau generatornya ikut dihapus.
+
+A/B penutup fase 5 (10 Des 2026, model 9Router/free-use, katalog nyala):
+
+- Set penuh TST_01 satu putaran (run #1165): 49/59. Pembanding set penuh 5 Des (#763-#768, konfigurasi sebelum
+  katalog, model tidak tercatat): 51-54/59. Turun di ranking (0/5, dulu 3-5/5), klarifikasi lanjutan (0/2, dulu
+  2/2), perbandingan (3/5); naik di angka (16/16) dan lanjutan (11/11).
+- A/B terkendali pada 10 kasus yang gagal, dijalankan berurutan: kode sebelum fase 5 (`97ec938`) 2/10, kode
+  sesudah fase 5 3/10. Penurunan sudah ada sebelum fase 5; perubahan fase 5 tidak menurunkan kategori mana pun
+  (selaras dengan korpus 0 keputusan berubah dan payload prompt identik).
+- Penyebab yang terlihat, di luar fase 5:
+  - Ranking tunggal ("Bulan apa ... tertinggi", "Tahun berapa ...") ditulis tanpa `LIMIT 1`; `ranking.count`
+    dari interpretasi model kosong sehingga gerbang ranking tidak memeriksa. 5 Des model menulis `LIMIT 1` sendiri.
+  - Kasus klarifikasi lanjutan: `respond_to_conversation` ditolak validasi skema berulang (6 kali), padahal pagi
+    yang sama lulus dalam satu panggilan; dugaan perilaku model di balik router free-use.
