@@ -17,7 +17,7 @@ import re
 import sqlglot
 from sqlglot import exp
 from app.services.batas_hasil import MAX_LIMIT
-from app.services import pesan_gerbang
+from app.services import pesan_gerbang, kebijakan_tanggal
 
 
 _DIMENSION_GROUPS = {
@@ -1171,7 +1171,7 @@ def _has_year_filter(
     def required_column(column, select):
         if not required_table:
             return True
-        if column.name.casefold() not in {"tanggal", "tgl"} or select is None:
+        if column.name.casefold() not in {kebijakan_tanggal.kolom_tanggal(required_table) or "tanggal", "tgl"} or select is None:
             return False
         aliases = _aliases_for_select(select)
         if required_alias:
@@ -1209,7 +1209,7 @@ def _has_year_filter(
             if select is not None
             and (required_select is None or select is required_select)
             and any(
-                (column.name or "").casefold() in {"tanggal", "tgl"}
+                (column.name or "").casefold() in {kebijakan_tanggal.kolom_tanggal(required_table) or "tanggal", "tgl"}
                 and (
                     ((column.table or "").casefold() == (required_alias or "").casefold()
                      or (not column.table and len(_aliases_for_select(select)) == 1
@@ -1428,8 +1428,8 @@ def _period_scope_error(tree: exp.Expression, question: str) -> str | None:
         ]
         if missing:
             source_labels = {
-                "srvt_wo": "tanggal WO (srvt_wo.tanggal)",
-                "srvt_faktur": "tanggal faktur (srvt_faktur.tanggal)",
+                "srvt_wo": f"tanggal WO (srvt_wo.{kebijakan_tanggal.kolom_tanggal('srvt_wo')})",
+                "srvt_faktur": f"tanggal faktur (srvt_faktur.{kebijakan_tanggal.kolom_tanggal('srvt_faktur')})",
             }
             labels = " dan ".join(dict.fromkeys(
                 source_labels[source] for _alias, source in missing

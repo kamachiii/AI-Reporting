@@ -53,7 +53,11 @@ def purchase_date_basis(question: str) -> str:
 
 
 def purchase_date_column(question: str) -> str | None:
-    """Known legacy candidates only; other business dates need schema/KB binding."""
+    """Tanpa sebutan dasar tanggal: kolom tanggal pembelian dari katalog (cadangan tglinvoice); sebutan eksplisit
+    hanya kandidat lama, dasar lain perlu pemetaan skema/KB."""
+    from app.services.kebijakan_tanggal import kolom_tanggal
+    if not DATE_BASIS_CUE.search(question or ''):
+        return kolom_tanggal('untt_pembelian')
     return {'purchase':'tanggal','invoice':'tglinvoice'}.get(purchase_date_basis(question))
 
 

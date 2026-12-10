@@ -6,7 +6,7 @@ eksperimen POC (verdict domain, ground truth, `main`) tetap di berkas lama dan
 memakai modul ini. Dimuat oleh `vanna_engine._muat_agent_vanna_sdk`.
 """
 from __future__ import annotations
-from app.services.database_adapters import set_query_timeout
+from app.services.database_adapters import set_query_timeout; from app.services import kebijakan_tanggal
 from app.services.database_source import current_dialect, dialect_instruction, schema_dialect
 
 import asyncio
@@ -627,7 +627,7 @@ Batas izin role data (instruksi server, wajib ditaati):
 
 
 def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None, schema_config: dict, *,
-                      kebijakan_status: dict | None = None, sql_contract: str | None = None,
+                      kebijakan_status: dict | None = None, sql_contract: str | None = None, kebijakan_tgl: dict | None = None,
                       allow_implicit_report_monthly: bool = True,
                       diagnostic_tab: dict | None = None) -> dict | None:
     """Gerbang makna verifier (bukan keamanan): penolakan pertama, atau None bila lolos.
@@ -649,7 +649,7 @@ def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None,
         if status_error:
             return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
         # Reuse the same annual/monthly + explicit-dimension contract, including year-scope checks.
-        alasan_bentuk = validate_vanna_result_shape(
+        with kebijakan_tanggal.cakupan(kebijakan_tgl): alasan_bentuk = validate_vanna_result_shape(
             sql, question, request_spec=spec, allow_implicit_report_monthly=allow_implicit_report_monthly)
         if alasan_bentuk:
             return {"ok": False, "gate": "intent", "reason": alasan_bentuk, "detail": {}}
@@ -684,7 +684,7 @@ class PenghubungVerifier:
                  request_spec: dict | None = None,
                  answer_checks_enabled: bool = True,
                  role_scope_schema: dict | None = None,
-                 kebijakan_status: dict | None = None) -> None:
+                 kebijakan_status: dict | None = None, kebijakan_tgl: dict | None = None) -> None:
         self.cfg_db = cfg_db
         self.schema_config = schema_config
         self.kb_forbidden = kb_forbidden
@@ -695,7 +695,7 @@ class PenghubungVerifier:
         self.request_spec=request_spec
         self.answer_checks_enabled = answer_checks_enabled
         self.role_scope_schema = role_scope_schema
-        self.kebijakan_status = kebijakan_status  # review 4.2: None = kamus cadangan gerbang
+        self.kebijakan_status, self.kebijakan_tgl = kebijakan_status, kebijakan_tgl  # None = kamus cadangan gerbang
         self._conn = None
         self._conn_dari_pool = False
         self.dipanggil = 0
@@ -744,7 +744,7 @@ class PenghubungVerifier:
         if self.answer_checks_enabled:
             tolak = periksa_makna_sql(
                 sql, self.result_shape_question, self.request_spec, self.schema_config,
-                kebijakan_status=self.kebijakan_status, sql_contract=self.sql_contract,
+                kebijakan_status=self.kebijakan_status, sql_contract=self.sql_contract, kebijakan_tgl=self.kebijakan_tgl,
                 allow_implicit_report_monthly=self.allow_implicit_report_monthly, diagnostic_tab=diagnostic_tab)
             if tolak:
                 return tolak
@@ -1998,7 +1998,7 @@ async def jalankan_satu(
                                         allow_implicit_report_monthly), request_spec=request_spec,
                                     answer_checks_enabled=answer_checks_enabled,
                                     role_scope_schema=role_scope_schema,
-                                    kebijakan_status=_kebijakan_status_katalog(katalog_runtime))
+                                    kebijakan_status=_kebijakan_status_katalog(katalog_runtime), kebijakan_tgl=kebijakan_tanggal.dari_katalog(katalog_runtime))
     batas_iterasi = int(os.getenv(
         "POC_MAX_ITER", "8" if len((request_spec or {}).get('domains') or {}) > 1 else "6"))
     timing = {

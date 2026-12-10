@@ -167,7 +167,7 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
             it["alasan_label"] = type(e).__name__
         berlabel += it["label"] is not None
 
-    kebijakan_katalog = None
+    kebijakan_katalog = tanggal_katalog = None
     try:
         from app.services.agen.vanna_agen import _kebijakan_status_katalog
         from app.services.katalog_runtime import muat_katalog_runtime
@@ -175,6 +175,8 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
         katalog = await muat_katalog_runtime(pool, tenant.get("db_connection_id"), schema.get("tables") or {},
                                              current_dialect())
         kebijakan_katalog = _kebijakan_status_katalog(katalog)
+        from app.services.kebijakan_tanggal import dari_katalog
+        tanggal_katalog = dari_katalog(katalog)
     except Exception as e:  # katalog opsional; korpus tetap berguna tanpa kebijakan katalog
         print(f"kebijakan katalog tidak dimuat: {type(e).__name__}")
 
@@ -182,6 +184,7 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
     data = {"cabang": cabang, "dibuat": datetime.now().isoformat(timespec="seconds"), "hari": hari,
             "skema": {"tables": schema.get("tables") or {}},
             "kebijakan_katalog": {k: list(v) for k, v in (kebijakan_katalog or {}).items()} or None,
+            "tanggal_katalog": tanggal_katalog,
             "items": items}
     _berkas(cabang).write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
     label = Counter(it["label"] or "tanpa_label" for it in items)
@@ -193,14 +196,15 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
 def putar_ulang(data: dict, kebijakan: str = "cadangan") -> list[dict]:
     """Keputusan gerbang makna saat ini untuk tiap kandidat: {'ok', 'alasan'}."""
     from app.services.agen.vanna_agen import periksa_makna_sql
-    pol = None
+    pol = tgl = None
     if kebijakan == "katalog" and data.get("kebijakan_katalog"):
         pol = {k: tuple(v) for k, v in data["kebijakan_katalog"].items()}
+        tgl = data.get("tanggal_katalog")
     hasil = []
     for it in data["items"]:
         try:
             r = periksa_makna_sql(it["sql"], it["pertanyaan"], it.get("request_context"), data["skema"],
-                                  kebijakan_status=pol)
+                                  kebijakan_status=pol, kebijakan_tgl=tgl)
         except Exception as e:  # gerbang yang meledak di produksi = tolak (fail-closed)
             r = {"ok": False, "reason": f"galat gerbang: {type(e).__name__}"}
         hasil.append({"ok": r is None, "alasan": "" if r is None else str(r.get("reason") or "")})

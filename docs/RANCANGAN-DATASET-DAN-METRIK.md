@@ -150,3 +150,13 @@ Korpus dibangun ulang (10 Des 2026, 60 hari audit TST_01, `scripts/korpus_gerban
   tolakan wajar, lihat di atas), sisanya gerbang bentuk generik (perbandingan tahun 4, ranking 3, lain-lain).
   Korpus ini dipakai sebagai alat ukur langkah fase 5 berikutnya: setiap pemindahan aturan ke katalog harus
   0 keputusan berubah.
+
+Langkah 1 (10 Des 2026): dasar tanggal gerbang dibaca dari katalog (`services/kebijakan_tanggal.py`).
+
+- Kolom tanggal per tabel diambil dari dataset katalog bersumber satu tabel (`dari_katalog`); tabel dengan dua
+  dataset yang kolom tanggalnya berbeda tetap memakai kamus `TANGGAL_CADANGAN`.
+- Dipakai oleh gerbang periode servis (`_has_year_filter`, label pesan) dan dasar tanggal bawaan pembelian
+  (`purchase_date_column` saat pertanyaan tidak menyebut dasar tanggal). Sebutan eksplisit ("berdasarkan tanggal
+  pembelian") tetap memakai pemetaan lama.
+- Dipasang lewat `PenghubungVerifier` (`kebijakan_tgl`) dan korpus (`tanggal_katalog`).
+- Korpus TST_01 dengan kebijakan katalog: 0 keputusan berubah (katalog TST_01 memberi kolom yang sama dengan kamus).
