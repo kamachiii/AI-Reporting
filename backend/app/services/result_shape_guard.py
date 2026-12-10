@@ -1858,7 +1858,7 @@ def _is_ranking_function(node):
 def _ranking_cohort_error(root, spec, count):
     """Check the scope used to select groups, independently of display rows."""
     cohort=(spec.get('ranking') or {}).get('cohort')
-    if cohort not in {'shared','per_period'} or not count:return None
+    if cohort not in {'shared','per_period'} or not count or (spec.get('ranking') or {}).get('kelompok_periode'):return None  # periode itu sendiri yang diperingkat
     if len(spec.get('periods') or [])<2 and not set(spec.get('dimensions') or []) & {'month','week','quarter','day'}:return None
     from app.services.sqlglot_kompat import lineage
     from sqlglot.optimizer.scope import Scope

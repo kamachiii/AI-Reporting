@@ -171,3 +171,32 @@ Diputuskan 10 Des 2026:
     router campuran; nama model sebenarnya tetap dicatat di audit.
   - Uji penilai eval (SQL yang sengaja disalahkan harus gagal, SQL benar bergaya lain harus lulus) hanya untuk golden
     set TST_01 sebagai alat ukur pengembangan; tidak mendesak.
+
+## 9. Hasil tahap 0 dan langkah pertama tahap 2 (10 Des 2026)
+
+Tahap 0, 10 kasus yang gagal di run #1165, flag `KATALOG_TANYA_ENABLED` menyala hanya untuk proses eval (run #1168):
+
+- 6/10 lulus; kode yang sama tanpa flag 3/10, kode sebelum fase 5 2/10.
+- 7 kasus SQL semuanya lewat `tanya_katalog`, satu percobaan, tanpa tolakan verifier. Biaya vs tanpa flag:
+  panggilan AI -36%, token -36%, waktu -23%.
+- 4 yang gagal semuanya ranking tunggal ("Bulan apa ... tertinggi"): model mengisi `urut` tetapi tidak `batas`.
+  Kasus klarifikasi 93 dan 94 lulus.
+
+Langkah pertama tahap 2 (pembaca maksud, `vanna_context.requested_count` dan `ranking_context`):
+
+- "Bulan/tahun/tipe/... apa|berapa|mana" atau "siapa" + superlatif ("tertinggi", "paling banyak", ...) berarti
+  ranking 1; "apa saja"/"siapa saja" tetap daftar. "paling sedikit/kecil/rendah" memberi arah naik.
+- "Tahun berapa ... tertinggi antara 2019 sampai 2025": tahun itu sendiri yang diperingkat, jadi satu kumpulan
+  (`cohort=shared`, `kelompok_periode`); gerbang cohort dilewati dan tidak ada pertanyaan klarifikasi.
+- Pesan tolakan ranking menyebut isian `tanya_katalog` (`urut`, `batas`).
+- Korpus dengan konteks ranking dihitung ulang dari teks: 53 SQL salah yang dulu lolos kini ditolak, 0 SQL benar
+  ditolak. Korpus standar 0 keputusan berubah. Tes `tests/test_ranking_tunggal.py`.
+- Hidup, 4 kasus ranking (run #1176): gerbang kini menolak SQL tanpa `LIMIT 1` pada keempatnya; 3 kasus
+  memperbaiki diri dan berakhir dengan jawaban satu baris yang benar, tetapi eval menghitung setiap tolakan sebagai
+  pelanggaran. Kasus "Bulan apa work order servis paling banyak" mengulang isian yang sama tujuh kali: `urut` tanpa
+  dimensi `bulan`, tanpa `batas`, tanpa awal periode.
+
+Kesimpulan: menolak lalu menunggu model memperbaiki isian masih bergantung pada model. Langkah berikutnya
+yang struktural: maksud yang sudah dibaca deterministik dari teks (batas ranking, dimensi waktu yang ditanyakan,
+periode tahun) dilengkapi aplikasi ke isian `tanya_katalog` yang kosong; isian yang bertentangan dengan teks
+ditolak dengan isian pengganti yang persis. Penyusun juga menolak `urut` tanpa dimensi.

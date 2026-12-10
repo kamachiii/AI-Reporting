@@ -47,7 +47,8 @@ def ranking_belum_diterapkan(count) -> str:
         dialect=_dialek())
     return (f"Ranking {count} yang diminta belum diterapkan. Gunakan batas ranking yang sesuai, bukan cap tampilan "
             f"500: urutkan menurut ukuran yang diminta lalu batasi {count} kelompok, mis. `{contoh}` (per periode: "
-            f"fungsi peringkat dengan PARTITION BY periode dan filter peringkat <= {count}).")
+            f"fungsi peringkat dengan PARTITION BY periode dan filter peringkat <= {count}). Pada tanya_katalog: isi "
+            f"`urut` dengan metrik yang diminta dan `batas` = {count}.")
 
 
 def perbandingan_tahun(years, sql: str) -> str:

@@ -80,7 +80,23 @@ def requested_count(text: str) -> int | None:
         r'\b(?:top|ambil|pilih|daftar|tampilkan|lihat)\s+(\d+)\b'
         r'|\b(\d+)\s+(?:(?:tipe|model|mobil|pelanggan|mekanik)\s+){0,3}'
         r'(?:terlaku|terlaris|teratas|terbanyak|tertinggi)\b', text, re.I))
-    return int(next(g for g in matches[-1].groups() if g)) if matches else None
+    if matches:
+        return int(next(g for g in matches[-1].groups() if g))
+    # Ranking tunggal tanpa angka: "Bulan apa ... tertinggi", "Tahun berapa ... terbanyak", "Siapa ... paling laku".
+    # Dibaca dari teks supaya batas 1 tidak bergantung pada interpretasi model (10 Des 2026: model mengosongkan
+    # count dan SQL tanpa LIMIT 1 lolos). "apa saja"/"siapa saja" meminta daftar, bukan satu kelompok.
+    if _SATU_KELOMPOK.search(text) and _SUPERLATIF.search(text):
+        return 1
+    return None
+
+
+_SATU_KELOMPOK = re.compile(
+    r'\b(?:bulan|tahun|hari|minggu|kuartal|tipe|model|mobil|merek|warna|cabang|salesman|sales|mekanik|'
+    r'pelanggan|customer|kota|produk|part|sparepart|leasing)\s+(?:apa|berapa|mana)\b(?!\s+saja)'
+    r'|\bsiapa\b(?!\s+saja)', re.I)
+_PALING = r'\bpaling\s+(?:banyak|besar|tinggi|laku|laris|sedikit|kecil|rendah)\b'
+_SUPERLATIF = re.compile(
+    r'\b(?:tertinggi|terbesar|terbanyak|terlaku|terlaris|teratas|terendah|terkecil|tersedikit)\b|' + _PALING, re.I)
 
 
 def month_window(text: str) -> list[int] | None:
@@ -99,8 +115,14 @@ def ranking_context(text: str) -> dict:
         basis="quantity" if re.search(r'\bterlaku\b|\bterlaris\b|\bpaling\s+laku\b',text,re.I) else None
     cohorts=list(re.finditer(r'\b(?:tiap|setiap|masing-masing)\s+(?:per\s+)?(?:tahun|bulan|periode)\b|\b(?:gabungan|kelompok yang sama|tipe yang sama)\b|\b(?:dihitung|hitung|peringkat)\s+terpisah\b',text,re.I))
     cohort=('shared' if re.match(r'(?:gabungan|kelompok yang sama|tipe yang sama)\b',cohorts[-1][0],re.I) else 'per_period') if cohorts else None
+    # "Tahun berapa ... tertinggi antara 2019 sampai 2025": yang diperingkat adalah tahunnya sendiri, jadi seluruh
+    # rentang adalah satu kumpulan; tidak ada pilihan ranking per periode yang perlu ditanyakan.
+    kelompok_periode=bool(re.search(r'\btahun\s+(?:apa|berapa|mana)\b(?!\s+saja)',text,re.I))
+    if cohort is None and kelompok_periode:
+        cohort='shared'
     directions=list(re.finditer(r'\b(?:terendah|terkecil|tersedikit|tertinggi|terbesar|terbanyak|terlaku|terlaris|teratas)\b',text,re.I))
-    direction=('asc' if directions[-1][0].casefold() in {'terendah','terkecil','tersedikit'} else 'desc') if directions else ('desc' if re.search(r'\btop\s+\d+\b',text,re.I) else None)
+    directions=directions or list(re.finditer(_PALING,text,re.I))
+    direction=('asc' if re.search(r'terendah|terkecil|tersedikit|sedikit|kecil|rendah',directions[-1][0],re.I) else 'desc') if directions else ('desc' if re.search(r'\btop\s+\d+\b',text,re.I) else None)
     other_mentions=list(re.finditer(r'\b(?:other|sisanya|selebihnya)\b',text,re.I))
     include_other=bool(other_mentions)
     if other_mentions:
@@ -108,7 +130,7 @@ def ranking_context(text: str) -> dict:
         if re.search(r'\btanpa\s*$|\b(?:jangan|tidak\s+usah|tidak\s+mau)\s+(?:(?:lagi|ada)\s+)?(?:gabungkan|masukkan|sertakan|tampilkan)?\s*(?:kategori\s+)?$',prefix,re.I):include_other=False
     return {"count":requested_count(text),"include_other":include_other,
             "basis": basis, "direction":direction,
-            "cohort": cohort}
+            "cohort": cohort, **({"kelompok_periode": True} if kelompok_periode else {})}
 
 
 def project_request_context(parent: dict, tab_id: str, text: str) -> dict:
