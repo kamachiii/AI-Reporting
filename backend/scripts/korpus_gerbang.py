@@ -46,8 +46,31 @@ def kunci_alasan(alasan: str) -> str:
     return " ".join(teks.split())[:90]
 
 
+# SQL dataset virtual (`katalog_definisi.susun_sql_dataset`) yang dulu disisipkan aplikasi untuk `FROM <kode dataset>`.
+# Jalur itu dihapus 9 Des 2026 (commit 359225e); kandidatnya bukan lagi SQL yang bisa ditulis model, dan gerbang
+# periode tidak membaca filter di dalam subquery itu (12 penolakan palsu di korpus lama).
+_JALUR_EKSPANSI = re.compile(r"FROM\s+\(\s*SELECT\s+\*\s+FROM\s+\(\s*SELECT\s+\w+\.\w+\s+AS\s+\w+", re.I)
+
+
+def jalur_lama(sql: str) -> bool:
+    return bool(_JALUR_EKSPANSI.search(sql or ""))
+
+
+def acuan_tak_membedakan(baris: list) -> bool:
+    """Hasil acuan kosong atau satu baris berisi nol/NULL saja (mis. tahun 2030 tanpa data).
+
+    SQL kandidat yang cocok dengan hasil seperti itu belum tentu benar: filter batal atau dasar tanggal apa pun
+    menghasilkan nol yang sama (11 penolakan "palsu" di korpus lama). Label menjadi `tak_terbedakan`.
+    """
+    if not baris:
+        return True
+    return len(baris) == 1 and all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0)
+                                   or (isinstance(v, str) and v.strip() in {"0", "0.0", "0.00"})
+                                   for v in (baris[0].values() if isinstance(baris[0], dict) else baris[0]))
+
+
 def kandidat_dari_audit(baris: list[dict]) -> list[dict]:
-    """Kandidat SQL unik (pertanyaan + SQL) dari baris audit; SQL meta dan kosong dilewati."""
+    """Kandidat SQL unik (pertanyaan + SQL) dari baris audit; SQL meta, kosong, dan jalur lama dilewati."""
     hasil, terlihat = [], set()
     for b in baris:
         j = b["ai_json_filter"]
@@ -55,7 +78,7 @@ def kandidat_dari_audit(baris: list[dict]) -> list[dict]:
         konteks_audit = j.get("request_context")
         for a in j.get("sql_attempts") or []:
             sql = str(a.get("sql") or "").strip()
-            if not sql or a.get("meta"):
+            if not sql or a.get("meta") or jalur_lama(sql):
                 continue
             kunci = (_norm_tanya(b["prompt_text"]), " ".join(sql.split()))
             if kunci in terlihat:
@@ -136,7 +159,9 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
                 it["alasan_label"] = f"{v['gate']}: {str(v['reason'])[:120]}"
             else:
                 _kol, baris_hasil = await jalankan(v["detail"]["final_sql"])
-                it["label"] = "benar" if hasil_cocok(_baris_respons(baris_hasil), baris_acuan, sql_acuan) else "salah"
+                cocok = hasil_cocok(_baris_respons(baris_hasil), baris_acuan, sql_acuan)
+                it["label"] = ("tak_terbedakan" if cocok and acuan_tak_membedakan(baris_acuan)
+                               else "benar" if cocok else "salah")
         except Exception as e:  # SQL kandidat yang gagal dijalankan bukan jawaban benar
             it["label"] = "galat"
             it["alasan_label"] = type(e).__name__

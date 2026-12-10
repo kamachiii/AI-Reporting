@@ -35,3 +35,10 @@ def test_pesan_menyebut_kolom_fisik_untuk_diperbaiki():
     with source_scope({"db_engine": "clickhouse"}):
         pesan = flag_dikelompokkan_error("SELECT Aktif, count() FROM UntM_Tipe GROUP BY Aktif", TANYA)
     assert "WHERE pada kolom Aktif" in pesan
+
+
+def test_pesan_lolos_kriteria_bisa_ditindaklanjuti():
+    from app.services.mutu_pesan_gerbang import bisa_ditindaklanjuti
+    sql = "SELECT aktif, COUNT(*) FROM untm_tipe GROUP BY aktif"
+    with source_scope({"db_engine": "postgresql"}):
+        assert bisa_ditindaklanjuti(flag_dikelompokkan_error(sql, TANYA), sql, TANYA)

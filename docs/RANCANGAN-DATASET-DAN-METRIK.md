@@ -138,3 +138,15 @@ Kesimpulan:
 - Penolakan palsu nyata ada di gerbang bentuk generik (sekitar 6), bukan di aturan DMS.
 - Korpus perlu dibangun ulang: kandidat jalur ekspansi lama dibuang, dan pasangan yang hasil acuannya kosong/nol
   ditandai tak terbedakan, supaya angka penolakan palsu mencerminkan gerbang, bukan kebetulan data.
+
+Korpus dibangun ulang (10 Des 2026, 60 hari audit TST_01, `scripts/korpus_gerbang.py bangun`):
+
+- Kandidat jalur ekspansi dataset lama dibuang (`jalur_lama`).
+- Pasangan yang hasil acuannya kosong atau satu baris nol/NULL diberi label `tak_terbedakan`, bukan `benar`
+  (`acuan_tak_membedakan`): 59 kandidat.
+- Baseline baru (kebijakan katalog): 2.190 kandidat; benar lolos 1.388, penolakan palsu 24 (sebelumnya 45),
+  salah ditolak 93, salah lolos 200; pesan tolakan buram 4.
+- Sisa 24 palsu: 7 dasar tanggal pembelian dan sekitar 7 "WO yang dibatalkan + total" (label kebetulan atau
+  tolakan wajar, lihat di atas), sisanya gerbang bentuk generik (perbandingan tahun 4, ranking 3, lain-lain).
+  Korpus ini dipakai sebagai alat ukur langkah fase 5 berikutnya: setiap pemindahan aturan ke katalog harus
+  0 keputusan berubah.

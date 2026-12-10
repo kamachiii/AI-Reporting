@@ -35,8 +35,8 @@ def flag_dikelompokkan_error(sql: str, question: str | None) -> str | None:
                 nama = kolom.name.casefold()
                 if nama in kata and nama not in disaring and not re.search(
                         rf"\b(?:tidak|tak|bukan|non)[\s-]?{re.escape(nama)}\b", question or "", re.I):
-                    return (f"Pertanyaan meminta yang {nama} saja: saring dengan WHERE pada kolom {kolom.name}, "
-                            f"bukan mengelompokkan hasil per {kolom.name}.")
+                    return (f"Pertanyaan meminta yang {nama} saja: tambahkan WHERE pada kolom {kolom.name}, "
+                            f"jangan mengelompokkan hasil per {kolom.name}.")
     return None
 
 
