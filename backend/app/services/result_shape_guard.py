@@ -17,6 +17,7 @@ import re
 import sqlglot
 from sqlglot import exp
 from app.services.batas_hasil import MAX_LIMIT
+from app.services import pesan_gerbang
 
 
 _DIMENSION_GROUPS = {
@@ -1503,9 +1504,7 @@ def validate_requested_result_shape(sql: str, question: str) -> str | None:
         for branch in branches
     ) and not _union_cabang_memisahkan_tahun(tree, comparison_years) \
             and not _single_year_part(tree, comparison_years, question):
-        return ("perbandingan harus mempertahankan setiap tahun yang diminta "
-                "sebagai baris tahun atau kolom metrik terpisah; jangan gabungkan "
-                "beberapa tahun menjadi satu total")
+        return pesan_gerbang.perbandingan_tahun(comparison_years, sql)
 
     for dimension in dimensions:
         for select in branches:
@@ -1978,7 +1977,7 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
             for node in select.find_all(exp.LTE):
                 if isinstance(node.expression,exp.Literal):bounds.append(str(node.expression.this))
         if str(count) not in bounds:
-            pesan=f'Ranking {count} yang diminta belum diterapkan. Gunakan batas ranking yang sesuai, bukan cap tampilan 500.'
+            pesan=pesan_gerbang.ranking_belum_diterapkan(count)
             if spec.get('ranking_origin')=='inherited':
                 # Penolakan tetap berlaku (default-deny), tetapi model diberi
                 # jalan resmi bila batas warisan tidak relevan untuk topik baru.
@@ -2221,7 +2220,7 @@ def validate_vanna_result_shape(
             if _projection_matches_dimension(projection, select, "month")
         ]
         if not month_projections:
-            return "SQL harus mengembalikan dimensi bulan yang diminta"
+            return pesan_gerbang.dimensi_bulan(sql)
         grouped_month = any(
             _projection_is_grouped(select, projection, index)
             for index, projection in month_projections
