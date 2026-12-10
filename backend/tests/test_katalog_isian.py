@@ -80,3 +80,26 @@ def test_per_tahun_dilengkapi_dimensi_tahun_dan_rentang():
     assert "dimensi +tahun" in catatan
     sql = susun_sql(args, _katalog("postgresql"), "postgres")
     assert "GROUP BY" in sql
+
+
+def test_urut_kolom_waktu_pada_ranking_diganti_metrik():
+    # Run #1210 kasus 81: panggilan kedua model mengurutkan menurut bulan.
+    args, catatan = _isi("Bulan apa penjualan unit paling sedikit pada tahun 2024?", metrik=["jumlah_unit"],
+                         dimensi=["bulan"], urut="bulan", batas=1)
+    assert (args.urut, args.menurun) == ("jumlah_unit", False)
+    assert "urut bulan -> jumlah_unit" in catatan
+
+
+def test_filter_tahun_menjadi_periode():
+    # Run #1210 kasus 27: model mengisi filter tahun = 2025, penyusun hanya menerima filter dimensi dataset.
+    args, catatan = _isi("Bulan apa omzet penjualan unit tertinggi pada tahun 2025?", metrik=["omzet"],
+                         filter=[{"dimensi": "tahun", "nilai": [2025]}])
+    assert args.filter == [] and (args.dari, args.sampai) == ("2025-01-01", "2026-01-01")
+    assert args.dimensi == ["bulan"] and args.batas == 1
+    assert "'2025-01-01'" in susun_sql(args, _katalog("postgresql"), "postgres")
+
+
+def test_filter_tahun_tidak_berurutan_dibiarkan():
+    args, _ = _isi("Bandingkan omzet penjualan unit 2021 dan 2023", metrik=["omzet"],
+                   filter=[{"dimensi": "tahun", "nilai": [2021, 2023]}])
+    assert len(args.filter) == 1

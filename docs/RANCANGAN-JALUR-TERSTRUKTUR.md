@@ -247,3 +247,17 @@ Maret 2025: jumlah work order 1.571."
 
 Uji hidup belum dilakukan: kuota provider habis (run #1192-#1194 HTTP 400). Saat kuota tersedia: satu kali, kasus
 27,38,79,81,82 dengan `KATALOG_TANYA_ENABLED=true`.
+
+### 9.3 Uji hidup setelah model pulih (10 Des 2026)
+
+Run #1210 (kasus 27, 38, 79, 81, 82; flag menyala): 3/5. Ketiganya satu panggilan AI, jawaban disusun aplikasi.
+Dua gagal:
+
+- 27: model mengisi filter `tahun = 2025`; penyusun hanya menerima filter dimensi dataset. Pelengkap kini
+  mengubah filter tahun yang berurutan menjadi periode.
+- 81: dua panggilan paralel; yang kedua mengurutkan menurut `bulan`. Pada pertanyaan ranking, urut selain metrik
+  satu-satunya kini diganti metrik itu.
+
+Run #1218 (kasus 27, 81): 2/2, masing-masing satu panggilan AI dan jawaban dari aplikasi. Pada run ini model
+mengisi dengan benar sendiri, jadi dua perbaikan di atas belum terpakai di uji hidup; keduanya dikunci tes.
+Gabungan lima kasus ranking/rekap: lulus, satu panggilan AI per pertanyaan (run #1191: sampai 6 panggilan).

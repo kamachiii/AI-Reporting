@@ -49,9 +49,11 @@ def lengkapi(args, spec: dict | None, maks_dimensi: int):
         if args.batas != jumlah:
             ubah["batas"] = jumlah
             catatan.append(f"batas {args.batas} -> {jumlah}")
-        if args.urut is None and len(args.metrik) == 1:
+        # Superlatif di teks memeringkat ukuran, bukan kolom waktu: urut "bulan" pada "bulan apa ... paling
+        # sedikit" (run #1210 kasus 81) diganti metrik satu-satunya.
+        if len(args.metrik) == 1 and (args.urut or "").strip().lower() != args.metrik[0].lower():
             ubah["urut"] = args.metrik[0]
-            catatan.append(f"urut {args.metrik[0]}")
+            catatan.append(f"urut {args.urut} -> {args.metrik[0]}")
         arah = ((spec or {}).get("ranking") or {}).get("direction")
         if arah in {"asc", "desc"} and args.menurun != (arah == "desc"):
             ubah["menurun"] = arah == "desc"
@@ -59,6 +61,17 @@ def lengkapi(args, spec: dict | None, maks_dimensi: int):
 
     if dimensi != [d.strip().lower() for d in args.dimensi]:
         ubah["dimensi"] = dimensi
+    # Filter "tahun = 2025" (run #1210 kasus 27) adalah periode; penyusun hanya menerima filter dimensi dataset.
+    sisa, tahun = [], []
+    for f in args.filter:
+        if f.dimensi.strip().lower() == "tahun" and all(str(v).isdigit() for v in f.nilai):
+            tahun += [int(v) for v in f.nilai]
+        else:
+            sisa.append(f)
+    if tahun and sorted(tahun) == list(range(min(tahun), max(tahun) + 1)) and args.dari is None and args.sampai is None:
+        ubah.update(filter=sisa, dari=f"{min(tahun)}-01-01", sampai=f"{max(tahun) + 1}-01-01")
+        catatan.append(f"filter tahun -> periode {min(tahun)}-{max(tahun)}")
+        return args.model_copy(update=ubah), catatan
     dari, sampai = _periode(teks, spec or {})
     if dari and args.dari is None:
         ubah["dari"] = dari
