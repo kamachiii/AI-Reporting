@@ -298,6 +298,11 @@ def result_column_metadata(sql: str, columns: list[str], *, request_spec=None,qu
                         label={'1':'Nilai Part Faktur','2':'Nilai OPL Faktur','3':'Pendapatan Jasa','4':'Nilai Bahan Faktur'}.get(next(iter(components)),label)
                 if aggregation=='avg':label='Rata-rata '+label
                 result[col]={'kind':'money','label':label_with_year(label),'money_priority':priority,**semantics}
+            elif not money and aggregation=='sum' and (kolom:={c.name.casefold() for c in local if isinstance(c,exp.Column)}) \
+                    and not kolom & set(MONEY_FIELDS) and not re.search(_DASAR_MONEY,str(col).replace('_',' '),re.I):
+                # SUM kolom bukan uang (stok `StockAwal + Masuk - Keluar`, LCL_CH_02 #98) adalah kuantitas. Tanpa jenis,
+                # nilainya tidak masuk bukti dan setiap penjelasan yang menyebutnya ditolak berulang.
+                result[col]={'kind':'quantity','label':label_with_year(str(col).replace('_',' ').capitalize()),**semantics}
         except Exception:
             continue  # Unknown lineage keeps the old presentation, not a made-up type.
     if request_spec is not None or question:

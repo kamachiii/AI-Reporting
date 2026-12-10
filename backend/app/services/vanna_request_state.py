@@ -153,6 +153,9 @@ def interpretation_source_error(interpretation,schema,kb_forbidden=None):
     if interpretation is None or not interpretation.domain_updates:return None
     def check(reference,table_only=False):
         if not reference:return True
+        # Keterangan model setelah nama (`SrvT_StockParts.Periode (snapshot periode YYYYMM)`, LCL_CH_02 #98) bukan
+        # bagian identifier; fungsi `SUM(x)` tidak terkena karena butuh spasi sebelum kurung.
+        reference=re.sub(r'^([\w."`\[\]]+)\s+\([^()]*\)\s*$',lambda m:m.group(1),reference) if isinstance(reference,str) else reference
         import sqlglot
         from sqlglot import exp,TokenType
         from app.services.database_source import source_from_schema

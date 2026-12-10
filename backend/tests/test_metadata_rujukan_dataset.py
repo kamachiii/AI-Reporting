@@ -122,3 +122,15 @@ def test_sumber_metrik_ekspresi_aritmetika_kolom_sah(sumber, lolos):
     interp = _interp(fact_source="srvt_faktur",
                      metric_sources={"m": {"source": sumber, "aggregation": "sum"}})
     assert (interpretation_source_error(interp, SCHEMA) is None) is lolos
+
+
+@pytest.mark.parametrize("tanggal, lolos", [
+    ("srvt_faktur.tanggal (snapshot periode YYYYMM)", True),        # run #1110 kasus 98: keterangan model
+    ("srvt_faktur.tanggal (catatan) ", True),
+    ("srvt_faktur.tidak_ada (catatan)", False),                     # keterangan tidak menolong kolom palsu
+    ("srvt_faktur.tanggal (a) (b)", False),
+    ("srvt_faktur.tanggal; DROP (x)", False),
+])
+def test_keterangan_dalam_kurung_setelah_nama_diabaikan(tanggal, lolos):
+    interp = _interp(fact_source="srvt_faktur (tabel faktur)", date_source=tanggal)
+    assert (interpretation_source_error(interp, SCHEMA) is None) is lolos
