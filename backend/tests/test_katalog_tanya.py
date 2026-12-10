@@ -164,3 +164,16 @@ def test_ke_run_sql_mengalihkan_ke_run_sql_atau_memberi_alasan():
         kosong, alasan = ke_run_sql(Panggilan(id="c2", name="tanya_katalog", arguments={
             "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "sql": "SELECT 1"}), katalog, "postgres")
         assert kosong is None and "tidak valid" in alasan
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_total_tanpa_dimensi_memakai_coalesce_nol_dan_lolos_verifier(engine):
+    # Asap #1109 kasus 88: SUM tahun tanpa data = NULL membatalkan jawaban cepat; per kelompok tidak perlu.
+    sql, katalog = _susun(engine, metrik=["omzet", "jumlah_unit"], dari="2030-01-01", sampai="2031-01-01")
+    pohon = sqlglot.parse_one(sql, read=SUMBER[engine][0])
+    assert isinstance(pohon.expressions[0].this, exp.Coalesce) and not isinstance(pohon.expressions[1].this, exp.Coalesce)
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql
+        assert kr.periksa_tabel_sumber(sql, katalog, SUMBER[engine][0]) is None, sql
+    per_tahun, _ = _susun(engine, metrik=["omzet"], dimensi=["tahun"])
+    assert "COALESCE(SUM" not in per_tahun.upper().replace(" ", "")

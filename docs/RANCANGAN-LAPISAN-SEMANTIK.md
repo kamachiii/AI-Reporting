@@ -125,3 +125,17 @@ LCL_CH_02 (ClickHouse, akun lclch02, kasus 95-99, run #1110 lalu #97 diulang di 
 - #98 (sisa stok periode terakhir) di luar cakupan C, tetap run_sql, dan pelanggaran seperti B (#1087-#1097):
   gerbang `request_interpretation` dan angka jawaban pendukung. Kasus ini yang membuat rata-rata biaya #1110 naik
   (148.018 token dari 6 panggilan); bukan akibat C.
+
+Sumber biaya C dan pemangkasan (10 Des 2026):
+
+- Urai asap #1109 vs #1098 per kasus: definisi tool hanya +460-1.000 token per panggilan (2-3%). Sebagian besar
+  +14% berasal dari dua kasus dengan panggilan AI tambahan: #44 (bukan topik katalog, variasi model) dan #88.
+- #88 (tahun 2030 tanpa data): `SUM(grandtotal)` menghasilkan NULL, dan jawaban cepat satu baris
+  (`jawaban_agregat_satu_baris`) mundur pada NULL sehingga butuh panggilan kedua. B menulis `COALESCE(SUM(...), 0)`.
+  Penyusun C kini membungkus metrik SUM dengan COALESCE 0 bila tanpa dimensi (rasio tidak disentuh). Ulang #88
+  (run #1135): 1 panggilan, 30.256 token (sebelumnya 62.663; B 29.811).
+- Deskripsi tool dan field dipendekkan: tool 659 -> 503 token; prompt contoh 24.612 (mati) -> 25.175 (nyala),
+  tambahan +2,3% (sebelumnya +2,9%).
+
+Perkiraan biaya C sekarang: sekitar +2% token per panggilan, tanpa panggilan tambahan pada kasus tercakup. Belum
+dikonfirmasi dengan asap penuh ulang.

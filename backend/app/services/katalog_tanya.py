@@ -33,35 +33,31 @@ WAKTU = ("tahun", "bulan")
 _TANGGAL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 DESKRIPSI = (
-    "Jawab pertanyaan angka yang SELURUHNYA tercakup satu dataset KATALOG DATA RESMI tanpa menulis SQL: pilih "
-    "dataset, metrik, dimensi (kolom dimensi dataset, 'tahun', atau 'bulan'), periode, filter sama-dengan pada "
-    "kolom dimensi, urutan, dan batas. Aplikasi menyusun SQL dari definisi katalog (syarat wajib dan kolom "
-    "tanggal otomatis) lalu menjalankannya seperti run_sql. Pakai run_sql bila butuh tabel lain atau JOIN "
-    "(mis. nama salesman/customer dari master), baris yang dibuang syarat wajib (batal/retur), daftar baris "
-    "rincian, periode terakhir yang tersedia, atau rumus di luar metrik katalog."
+    "Angka dari SATU dataset katalog tanpa menulis SQL; aplikasi menyusun SQL (syarat wajib otomatis) dan "
+    "menjalankannya seperti run_sql. Pakai run_sql untuk JOIN/tabel master, baris batal/retur, daftar baris, "
+    "periode terakhir, atau rumus di luar katalog."
 )
 
 
 class FilterKatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    dimensi: str = Field(description="Nama kolom dimensi dataset.")
+    dimensi: str
     nilai: list[str | int] = Field(min_length=1, max_length=MAKS_NILAI,
-                                   description="Nilai yang diterima (sama dengan, atau IN bila lebih dari satu).")
+                                   description="Satu nilai (=) atau beberapa (IN).")
 
 
 class TanyaKatalogArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    dataset: str = Field(description="Kode dataset katalog, mis. penjualan_unit_valid.")
-    metrik: list[str] = Field(min_length=1, max_length=MAKS_METRIK, description="Kode metrik dari dataset itu.")
+    dataset: str = Field(description="Kode dataset.")
+    metrik: list[str] = Field(min_length=1, max_length=MAKS_METRIK, description="Kode metrik dataset itu.")
     dimensi: list[str] = Field(default_factory=list, max_length=MAKS_DIMENSI,
-                               description="Kolom dimensi dataset, atau 'tahun'/'bulan' dari kolom tanggal dataset. "
-                                           "'bulan' selalu disertai tahun.")
-    dari: str | None = Field(default=None, description="Awal periode inklusif YYYY-MM-DD.")
-    sampai: str | None = Field(default=None, description="Akhir periode eksklusif YYYY-MM-DD.")
+                               description="Kolom dimensi dataset, 'tahun', atau 'bulan'.")
+    dari: str | None = Field(default=None, description="YYYY-MM-DD, inklusif.")
+    sampai: str | None = Field(default=None, description="YYYY-MM-DD, eksklusif.")
     filter: list[FilterKatalog] = Field(default_factory=list, max_length=MAKS_FILTER)
-    urut: str | None = Field(default=None, description="Kode metrik atau nama dimensi untuk urutan hasil.")
-    menurun: bool = Field(default=True, description="Urutan menurun (terbesar dulu).")
-    batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas (ranking).")
+    urut: str | None = Field(default=None, description="Kode metrik atau dimensi.")
+    menurun: bool = True
+    batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas.")
 
 
 class DiLuarCakupan(ValueError):
@@ -135,6 +131,10 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     pilih = [exp.alias_(ekspr, nama) for nama, ekspr in kelompok]
     for kode in args.metrik:
         node = sqlglot.parse_one(ekspresi_fisik(metrik[kode]["ekspresi"], ds, dialect), read=dialect)
+        if not kelompok and isinstance(node, exp.Sum):
+            # Total tanpa baris (tahun 2030, asap #1109 kasus 88) = 0, bukan NULL. NULL membatalkan jawaban cepat
+            # satu baris sehingga butuh panggilan AI kedua. Rasio (SUM/NULLIF) tidak disentuh: NULL di sana bermakna.
+            node = exp.Coalesce(this=node, expressions=[exp.Literal.number(0)])
         pilih.append(exp.alias_(node, kode))
     query = exp.select(*pilih).from_(exp.to_table(tabel[0], dialect=dialect))
 
