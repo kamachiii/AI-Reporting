@@ -644,8 +644,8 @@ def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None,
         ranking=spec.get('ranking') or {}
         if ranking.get('count') and len((request_spec or {}).get('periods',[]))>1 and not ranking.get('cohort'):
             return {'ok':False,'gate':'ambiguity','reason':'Periode perbandingan sudah diketahui. Minta klarifikasi spesifik: ranking tipe yang sama dari gabungan periode, atau ranking terpisah setiap periode? Jangan mengubah domain/tahun yang sudah diminta.','detail':{}}
-        from app.services.result_shape_guard import transaction_status_error
-        status_error=transaction_status_error(sql,question,schema_config,policy=kebijakan_status)
+        from app.services.result_shape_guard import transaction_status_error;from app.services.gerbang_flag import flag_dikelompokkan_error
+        status_error=transaction_status_error(sql,question,schema_config,policy=kebijakan_status) or flag_dikelompokkan_error(sql,question)
         if status_error:
             return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
         # Reuse the same annual/monthly + explicit-dimension contract, including year-scope checks.
