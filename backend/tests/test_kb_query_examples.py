@@ -98,23 +98,6 @@ def test_review_metadata_reaches_runtime_context_without_expanding_schema():
     assert not any(i['jenis']=='skema' for i in items)
 
 
-def test_generated_snapshot_does_not_retrieve_clone_statistics_as_current_facts():
-    from app.services.agen.kb_context import ambil_kb_relevan,KB_FAKTA
-    assert KB_FAKTA
-    assert all(i.get('kb_review',{}).get('category')=='archived' for i in KB_FAKTA)
-    assert not any(i['id'].startswith('FK-') for i in ambil_kb_relevan('berapa omzet servis 2025'))
-
-
-def test_golden_examples_keep_identity_scope_and_do_not_substitute_jobs_or_ready_stock():
-    from poc_vanna._gen_kb_context import buat_contoh_golden
-    items={i['id']:i for i in buat_contoh_golden()}
-    assert 'nama_tasklist' not in items['GS-04']['isi']
-    assert 'srvt_fakturdetail' in items['GS-04']['tabel']
-    assert 'total_unit_dibeli DESC' in items['GS-05']['isi']
-    assert 'periode' in items['GS-06']['isi']
-    assert 'ready FROM' not in items['GS-06']['isi']
-
-
 def test_seeder_templates_do_not_reintroduce_estimates_fake_columns_or_historical_stock():
     from seed_kb_3s import GOLDEN_TEMPLATES
     all_sql=' '.join(i['sql'] for i in GOLDEN_TEMPLATES)

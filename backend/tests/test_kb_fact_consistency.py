@@ -101,11 +101,3 @@ def test_uncertain_definitions_are_not_marked_as_approved_business_truth():
     assert GLOBAL_TEXT_CORRECTIONS[9649][0] == 'unconfirmed_metric'
     assert not review_metadata('definition')['kb_review']['business_authority_approved']
 
-
-def test_generated_glossary_uses_same_profit_and_total_definitions_as_fact_review():
-    from poc_vanna._gen_kb_context import buat_glosarium
-    from app.services.kb_corrections import GLOBAL_TEXT_CORRECTIONS
-    items = {i['id']: i for i in buat_glosarium()}
-    for key, source in [('GL-11', 9656), ('GL-12', 9656), ('GL-18', 16895),
-                        ('GL-20', 9649), ('GL-17', 9646)]:
-        assert items[key]['isi'] == GLOBAL_TEXT_CORRECTIONS[source][1]

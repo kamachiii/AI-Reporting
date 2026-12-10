@@ -30,7 +30,7 @@ Tujuannya satu: penjaga tetap ketat, tetapi pengguna tidak terjebak melihat pesa
 | Jalur | Kapan dipakai | Contoh nyata | Konsekuensi |
 |---|---|---|---|
 | **A. Tambah bukti eksplisit** | Angka benar memang ada di hasil, tetapi tidak diketahui validator (mis. angka putaran sebelumnya) | `narrative_comparisons.previous_result_evidence()` + `_bukti_putaran_sebelumnya()` di `vanna_engine.py` | Angka putaran sebelumnya hanya masuk `allowed_numbers` bila narasi memuat penanda komparatif — guard tetap menolak komparasi tanpa bukti |
-| **B. Perbaiki hulu (prompt)** | Model menghasilkan klaim yang tidak pernah ada di data (tanggal "hari ini", persentase, "tahun berjalan") | `NARRATIVE_EVIDENCE_INSTRUCTION` di `poc_vanna/02d_generate_withkb_verifier.py` | Menurunkan frekuensi penolakan tanpa menyentuh guard |
+| **B. Perbaiki hulu (prompt)** | Model menghasilkan klaim yang tidak pernah ada di data (tanggal "hari ini", persentase, "tahun berjalan") | `NARRATIVE_EVIDENCE_INSTRUCTION` di `app/services/agen/vanna_agen.py` | Menurunkan frekuensi penolakan tanpa menyentuh guard |
 | **C. Biarkan ditolak + ukur** | Klaim memang tidak dapat dibuktikan dari data mana pun | metrik `summary_validation` di `/admin/ai-metrics/overview` | Pengguna tetap menerima hasil query + catatan; tim memantau tren penolakan |
 
 Jangan memilih jalur keempat yang pernah dicoba dan dibatalkan: **menghapus kalimat
@@ -119,7 +119,7 @@ menyembunyikan kesalahan model alih-alih melaporkannya.
 | Ringkasan & bukti lintas putaran | `app/services/vanna_engine.py` (`_ringkasan_vanna_sdk_aman`, `_bukti_putaran_sebelumnya`), `app/services/narrative_comparisons.py` |
 | Angka turunan (selisih & total bucket) | `vanna_engine.py`: `_selisih_antar_putaran`, `_total_seluruh_baris`, `_satu_nilai` |
 | Guard SQL & bentuk hasil | `app/services/sql_guard.py`, `app/services/result_shape_guard.py` |
-| Instruksi hulu ke model | `poc_vanna/02d_generate_withkb_verifier.py` (`NARRATIVE_EVIDENCE_INSTRUCTION`) |
+| Instruksi hulu ke model | `app/services/agen/vanna_agen.py` (`NARRATIVE_EVIDENCE_INSTRUCTION`) |
 | Ulangan otomatis | `vanna_engine.py`: `_kegagalan_generasi_tanpa_sql`, `_tab_perlu_diulang` |
 | Metrik penolakan & ulangan | `app/routers/admin/ai_metrics.py` (`/overview`) |
 | Smoke end-to-end | `backend/scripts/smoke_chat.py` |

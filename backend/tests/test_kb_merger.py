@@ -29,15 +29,6 @@ class _StubPool:
 
 
 class TestKbMerger:
-    def test_kb_vanna_tidak_mengirim_larangan_having_yang_usang(self):
-        from app.services.agen.kb_context import KB_SEMUA
-
-        having = next(item for item in KB_SEMUA if item["id"] == "TER-06")
-
-        assert having["jenis"] == "aturan_domain"
-        assert "didukung" in having["isi"].lower()
-        assert "ditolak oleh verifier" not in having["isi"].lower()
-
     def test_override_kb_gr_bp_lama_yang_mappingnya_belum_terverifikasi(self):
         global_rows = [
             {

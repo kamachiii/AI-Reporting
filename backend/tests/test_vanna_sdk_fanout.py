@@ -276,45 +276,6 @@ def test_kontrak_analitik_tahunan_mewajibkan_breakdown_bulanan_tanpa_join_kartes
         sql_service_20k_all_months_scalar, "service_20k_monthly")["ok"]
 
 
-def test_retrieval_kb_servis_memilih_definisi_tepat_tanpa_domain_lain():
-    from app.services.agen.kb_context import ambil_kb_relevan
-
-    service_prompt = _fanout_analitik_3s("hasil analitik 2023")[1]["prompt"]
-    items = ambil_kb_relevan(service_prompt)
-    ids = {item["id"] for item in items}
-
-    assert "GL-03" in ids  # omzet resmi dari srvt_faktur.grandtotal
-    assert "GL-04" in ids  # kunjungan WO distinct
-    assert "AD-servis_bengkel-04" in ids  # WO batal
-    assert "REL-07" in ids  # relasi WO-faktur
-    assert "GL-01" not in ids  # rumus omzet unit tidak bocor ke tab servis
-    assert "GL-18" not in ids and "GL-20" not in ids
-    assert "CS-09" not in ids and "GS-04" not in ids
-    assert "CS-21" not in ids  # contoh rata-rata jasa/parts tidak diminta
-    assert not {"AD-servis_bengkel-03", "AD-servis_bengkel-06",
-                "AD-servis_bengkel-07", "REL-05", "REL-06"} & ids
-    assert not any(item_id.startswith("AD-suku_cadang_inventori-") for item_id in ids)
-    assert not any(item_id.startswith("AD-komparasi_performa_tahunan-") for item_id in ids)
-    assert not any(item_id.startswith("AD-bengkel_gr_bp_dan_sa-") for item_id in ids)
-    assert len(items) <= 25
-
-
-def test_retrieval_kb_mekanik_memuat_detail_faktur_master_dan_larangan_foreman():
-    from app.services.agen.kb_context import ambil_kb_relevan, susun_teks_kb
-
-    items = ambil_kb_relevan(
-        "laporan jumlah servis per mekanik tahun 2025")
-    tables = {table for item in items for table in item.get("tabel", [])}
-    text = susun_teks_kb(items)
-
-    assert "srvt_fakturdetail" in tables
-    assert "srvm_mechanic" in tables
-    assert "Table srvt_fakturdetail columns" in text
-    assert "Table srvm_mechanic columns" in text
-    assert "COUNT(DISTINCT srvt_faktur.nomor_wo)" in text
-    assert "JANGAN menganggap srvt_wo.nama_foreman" in text
-
-
 def test_pertanyaan_domain_spesifik_tetap_single_query():
     assert _fanout_analitik_3s("hasil analitik servis bengkel 2023") is None
     assert _fanout_analitik_3s("hasil analitik 2023") is not None
@@ -440,35 +401,6 @@ def test_perbandingan_beberapa_paket_servis_tidak_dibatasi_ke_20k():
     assert "year 2024" in service["prompt"]
     assert "2024" in service["title"]
     assert "year 2024" in domains[1]["prompt"]
-
-
-def test_kb_servis_multi_interval_mengganti_aturan_eksklusi_20k_yang_konflik():
-    from app.services.agen.kb_context import KB_SEMUA, ambil_kb_relevan
-
-    prompt_multi = _fanout_multi_domain_vanna(
-        "bandingkan servis 20.000 km dan servis 120.000 km plus penjualan 2024"
-    )[0]["prompt"]
-    aturan_multi = next(
-        item for item in ambil_kb_relevan(prompt_multi)
-        if item["id"] == "AD-servis_bengkel-06"
-    )
-    aturan_sumber = next(
-        item for item in KB_SEMUA if item["id"] == "AD-servis_bengkel-06"
-    )
-    prompt_tunggal = "jumlah servis 20.000 KM tahun 2023 srvt_wo srvt_wodetail"
-    aturan_tunggal = next(
-        item for item in ambil_kb_relevan(prompt_tunggal)
-        if item["id"] == "AD-servis_bengkel-06"
-    )
-
-    assert "20.000 KM, 120.000 KM" in aturan_multi["isi"]
-    assert "pertahankan semua interval" in aturan_multi["isi"]
-    assert "jangan menerapkan aturan pengecualian" in aturan_multi["isi"].lower()
-    assert "d.nama_tasklist ILIKE '% 20.000%'" in aturan_multi["isi"]
-    assert "d.nama_tasklist ILIKE '% 120.000%'" in aturan_multi["isi"]
-    assert "WAJIB mengecualikan '120K'" in aturan_sumber["isi"]
-    assert "WAJIB mengecualikan '120K'" in aturan_tunggal["isi"]
-    assert aturan_multi is not aturan_sumber
 
 
 def test_kontrak_sql_servis_20k_menolak_hasil_audit_yang_salah():

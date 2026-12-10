@@ -160,3 +160,14 @@ Langkah 1 (10 Des 2026): dasar tanggal gerbang dibaca dari katalog (`services/ke
   pembelian") tetap memakai pemetaan lama.
 - Dipasang lewat `PenghubungVerifier` (`kebijakan_tgl`) dan korpus (`tanggal_katalog`).
 - Korpus TST_01 dengan kebijakan katalog: 0 keputusan berubah (katalog TST_01 memberi kolom yang sama dengan kamus).
+
+Langkah 2 (10 Des 2026): perampingan KB teks.
+
+- KB teks di prompt sudah dirampingkan 9 Des (`36cfec2`, `saring_kb_tercakup_katalog`): prompt "nilai faktur
+  servis 2025" tetap ~24.612 token. Sisa pengulangan katalog sekitar 100 token (catatan `srvt_wo.batal`,
+  rumus rata-rata jasa, daftar kolom tanggal di glosarium "filter periode"); dibiarkan, tidak sepadan dengan risiko.
+- Snapshot KB statis POC M6 dihapus: data `KB_SEMUA`/`ambil_kb_relevan` di `agen/kb_context.py` (2.284 -> 131
+  baris, tinggal penyusun teks), generator `poc_vanna/_gen_kb_context.py`, dan harness POC yang hanya memakai
+  snapshot itu (`02c`, `02d`, `run_demo`, `_uji_kb_injector`, `_bandingkan_skenario`, peluncur demo). Jalur
+  produksi selalu memakai KB runtime, jadi snapshot tidak pernah dikirim ke model; payload prompt identik
+  sebelum/sesudah. Sepuluh tes yang memeriksa isi snapshot atau generatornya ikut dihapus.

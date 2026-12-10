@@ -420,53 +420,6 @@ def test_all_rejected_has_no_data_answer():
     assert status == "DITOLAK" and "999" not in answer
 
 
-def test_kb_servis_mengikat_scope_tabel_per_aturan_dan_filter_km():
-    from app.services.agen.kb_context import KB_SEMUA
-
-    unit_entry = next(item for item in KB_SEMUA if item.get("id") == "AD-servis_bengkel-05")
-    filter_km = next(item for item in KB_SEMUA if item.get("id") == "AD-servis_bengkel-06")
-    assert "COUNT(DISTINCT srvt_wo.nomor)" in unit_entry["isi"]
-    assert "srvt_wo" in unit_entry["tabel"]
-    assert "glbm_customer" not in unit_entry["tabel"]
-    assert "NOT ILIKE '%120K%'" in filter_km["isi"]
-    assert "JANGAN gunakan '%20K%' polos" in filter_km["isi"]
-    assert "srvt_wodetail" in filter_km["tabel"]
-    assert "glbm_customer" not in filter_km["tabel"]
-
-
-def test_kb_vanna_menyelaraskan_omzet_faktur_dan_mapping_gr_bp():
-    from app.services.agen.kb_context import KB_SEMUA
-
-    omzet = next(item for item in KB_SEMUA if item["id"] == "GL-03")
-    gr_bp = next(item for item in KB_SEMUA if item["id"] == "GB-15")
-    contoh_faktur = next(item for item in KB_SEMUA if item["id"] == "GS-03")
-
-    assert "SUM(srvt_faktur.grandtotal)" in omzet["isi"]
-    assert "belum terverifikasi" in gr_bp["isi"].lower()
-    assert "bodypaint" in gr_bp["isi"] and "jangan menyimpulkan" in gr_bp["isi"].lower()
-    assert "Jumlah faktur dan omzet faktur servis" in contoh_faktur["judul"]
-    assert "Unit entry" not in contoh_faktur["judul"]
-
-
-def test_generator_kb_melewati_contoh_global_opsional_yang_sudah_dihapus():
-    from poc_vanna._gen_kb_context import buat_contoh
-
-    hasil = buat_contoh({
-        9631: {
-            "question": "contoh",
-            "sql_example": "SELECT * FROM srvt_faktur",
-        },
-        9632: {
-            "question": "contoh berikutnya",
-            "sql_example": "SELECT * FROM srvt_wo",
-        },
-    })
-
-    assert [item["id"] for item in hasil] == ["CS-06", "CS-07"]
-    assert hasil[0]["tabel"] == ["srvt_faktur"]
-    assert hasil[1]["tabel"] == ["srvt_wo"]
-
-
 @pytest.mark.parametrize("value", ["0", "0.1", "1", "2"])
 def test_temperature_demo_accepts_documented_range(monkeypatch, value):
     monkeypatch.setenv("POC_TEMPERATURE", value)

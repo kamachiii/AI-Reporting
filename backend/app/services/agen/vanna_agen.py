@@ -2272,7 +2272,7 @@ async def jalankan_satu(
         "kb_item_diinjeksi": injeksi_enhancer[0]["jumlah_item"] if injeksi_enhancer else 0,
         "kb_panjang_prompt": injeksi_enhancer[0]["panjang_teks"] if injeksi_enhancer else 0,
         "kb_ids": injeksi_enhancer[0]["ids"] if injeksi_enhancer else [],
-        "kb_source": "runtime_tenant_kb" if runtime_kb is not None else "poc_snapshot",
+        "kb_source": "runtime_tenant_kb" if runtime_kb is not None else "kosong",
         "kb_delivery": [{key: record[key] for key in ('sumber', 'panjang_teks', 'delivery') if key in record}
                         for record in catatan_kb if isinstance(record.get('delivery'), dict)],
         "kb_tool_dipanggil_llm": any(c["sumber"] == "tool" for c in catatan_kb),

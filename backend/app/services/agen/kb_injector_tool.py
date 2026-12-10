@@ -16,14 +16,14 @@ pintu RESMI yang sudah dikonfirmasi ada di M7 (`docs/POC-VANNA-API-EKSPLORASI.md
                              LLM pertama, sehingga KB dijamin ada di system prompt
                              tanpa bergantung pada keputusan LLM.
 
-Keduanya memakai satu mesin retrieval yang sama (`kb_context.py`, hasil M6), jadi
-tidak ada dua sumber kebenaran.
+Keduanya memakai item KB runtime tenant yang sama (`vanna_context.retrieve_runtime_items`) dan penyusun teks
+`kb_context.py`, jadi tidak ada dua sumber kebenaran. Tanpa item runtime, KB kosong (snapshot statis M6 dihapus).
 
 TIDAK ADA file di `vanna/core/...` yang diubah, dan tidak ada monkey-patching.
 
 Catatan integritas
 ------------------
-`kb_context.KB_FAKTA_GROUND_TRUTH` (angka jawaban) SENGAJA tidak pernah disuntikkan.
+Angka jawaban (fakta hasil query) tidak pernah disuntikkan.
 Yang disuntikkan hanya aturan, skema, glosarium, relasi, larangan, dan contoh SQL
 approved — yaitu pengetahuan "BAGAIMANA", bukan "BERAPA".
 """
@@ -104,7 +104,7 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         self.maks_item = maks_item
         self.catatan = catatan
         self.kecuali_jenis = kecuali_jenis
-        self.runtime_items = runtime_items
+        self.runtime_items = list(runtime_items or [])
         # Tool dibuat per permintaan (bangun_agent), jadi hitungan ini per
         # permintaan. Lihat MAKS_PANGGILAN_KB_DEFAULT.
         self.jumlah_panggilan = 0
@@ -139,19 +139,15 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
                               error=INSTRUKSI_BATAS_KB,
                               metadata={"error_code": "kb_tool_limit", "batas": batas})
         terakhir = self.jumlah_panggilan == batas
-        items = kb_context.ambil_kb_relevan(
-            args.pertanyaan, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis
-        ) if self.runtime_items is None else self._runtime_retrieve(args.pertanyaan)
-        page_metadata = {}
-        if self.runtime_items is not None:
-            schemas = [item for item in items if item['jenis'] == 'skema']
-            page = schemas[args.schema_offset:args.schema_offset + args.schema_limit]
-            page_ids = {item['id'] for item in page}
-            items = [item for item in items if item['jenis'] != 'skema' or item['id'] in page_ids]
-            following = args.schema_offset + len(page)
-            page_metadata = {'schema_count': len(page), 'schema_total': len(schemas),
-                'schema_ids': [item['id'] for item in page], 'schema_offset': args.schema_offset,
-                'next_schema_offset': following if following < len(schemas) else None}
+        items = self._runtime_retrieve(args.pertanyaan)
+        schemas = [item for item in items if item['jenis'] == 'skema']
+        page = schemas[args.schema_offset:args.schema_offset + args.schema_limit]
+        page_ids = {item['id'] for item in page}
+        items = [item for item in items if item['jenis'] != 'skema' or item['id'] in page_ids]
+        following = args.schema_offset + len(page)
+        page_metadata = {'schema_count': len(page), 'schema_total': len(schemas),
+            'schema_ids': [item['id'] for item in page], 'schema_offset': args.schema_offset,
+            'next_schema_offset': following if following < len(schemas) else None}
         teks = kb_context.susun_teks_kb(items)
         if page_metadata:
             teks += (f"\n\nSkema lengkap pada halaman ini: {page_metadata['schema_count']} "
@@ -165,10 +161,8 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
         if terakhir:
             teks += "\n\n" + INSTRUKSI_BATAS_KB
         ids = [it["id"] for it in items]
-        delivery = None
-        if self.runtime_items is not None:
-            from app.services.kb_evidence import delivery_evidence
-            delivery = delivery_evidence(self.runtime_items, items)
+        from app.services.kb_evidence import delivery_evidence
+        delivery = delivery_evidence(self.runtime_items, items)
 
         if self.catatan is not None:
             self.catatan.append({
@@ -185,7 +179,7 @@ class KBInjectorTool(Tool[KBInjectorArgs]):
             result_for_llm=teks,
             ui_component=None,
             metadata={"jumlah_item": len(items), "ids": ids,
-                      "sumber": "runtime_tenant_kb" if self.runtime_items is not None else "kb_context",
+                      "sumber": "runtime_tenant_kb",
                       **page_metadata},
         )
 
@@ -218,7 +212,7 @@ class KBInjectorEnhancer(LlmContextEnhancer):
         self.catatan = catatan
         self.aktif = aktif
         self.kecuali_jenis = kecuali_jenis
-        self.runtime_items = runtime_items
+        self.runtime_items = list(runtime_items or [])
 
     async def enhance_system_prompt(
         self, system_prompt: str, user_message: str, user: User
@@ -226,30 +220,23 @@ class KBInjectorEnhancer(LlmContextEnhancer):
         if not self.aktif or not (user_message or "").strip():
             return system_prompt
 
-        if self.runtime_items is None:
-            items = kb_context.ambil_kb_relevan(
-                user_message, maks=self.maks_item, kecuali_jenis=self.kecuali_jenis)
-            blok = kb_context.susun_teks_kb(items)
-        else:
-            # Susunan berawalan stabil: item inti dulu (urutan baku), item khas
-            # pertanyaan setelah penanda, agar provider dapat men-cache awalan
-            # yang sama antar-pertanyaan. Item yang dikirim tidak berubah.
-            from app.services.conversation_intent import PENANDA_KB_DOMAIN, PENANDA_KB_KHAS
-            from app.services.vanna_context import item_dasar_ids
-            khas: set = set()
-            items = KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(
-                user_message, search_columns=False, khas_ids=khas)
-            indeks = {it["id"]: n for n, it in enumerate(self.runtime_items)}
-            # Himpunan dasar (tanpa melihat pertanyaan) di depan agar dapat dibagi
-            # lintas domain; tambahan domain dan item khas menyusul.
-            blok = kb_context.susun_teks_kb_stabil(
-                items, khas, indeks, PENANDA_KB_KHAS,
-                dasar_ids=item_dasar_ids(self.runtime_items), penanda_domain=PENANDA_KB_DOMAIN)
+        # Susunan berawalan stabil: item inti dulu (urutan baku), item khas
+        # pertanyaan setelah penanda, agar provider dapat men-cache awalan
+        # yang sama antar-pertanyaan. Item yang dikirim tidak berubah.
+        from app.services.conversation_intent import PENANDA_KB_DOMAIN, PENANDA_KB_KHAS
+        from app.services.vanna_context import item_dasar_ids
+        khas: set = set()
+        items = KBInjectorTool(runtime_items=self.runtime_items)._runtime_retrieve(
+            user_message, search_columns=False, khas_ids=khas)
+        indeks = {it["id"]: n for n, it in enumerate(self.runtime_items)}
+        # Himpunan dasar (tanpa melihat pertanyaan) di depan agar dapat dibagi
+        # lintas domain; tambahan domain dan item khas menyusul.
+        blok = kb_context.susun_teks_kb_stabil(
+            items, khas, indeks, PENANDA_KB_KHAS,
+            dasar_ids=item_dasar_ids(self.runtime_items), penanda_domain=PENANDA_KB_DOMAIN)
         ids = [it["id"] for it in items]
-        delivery = None
-        if self.runtime_items is not None:
-            from app.services.kb_evidence import delivery_evidence
-            delivery = delivery_evidence(self.runtime_items, items)
+        from app.services.kb_evidence import delivery_evidence
+        delivery = delivery_evidence(self.runtime_items, items)
 
         if self.catatan is not None:
             self.catatan.append({
