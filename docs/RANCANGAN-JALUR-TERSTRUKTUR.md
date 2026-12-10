@@ -93,7 +93,8 @@ Yang perlu diubah dari prototipe:
 Topik di luar katalog (rincian faktur detail, servis per kilometer, analisis lintas tabel) tetap memakai `run_sql`
 dengan verifier keamanan dan gerbang makna yang ada. Bedanya:
 
-- Jawaban diberi tanda yang terlihat pengguna: "di luar katalog, belum disahkan admin".
+- Jawaban ditandai "di luar katalog" hanya untuk admin (audit dan dashboard admin). Pengguna tidak melihat tanda
+  apa pun (keputusan pengguna, 10 Des 2026).
 - Audit mencatat jalur tiap jawaban. Topik bebas yang sering ditanyakan menjadi daftar kerja admin untuk dijadikan
   dataset/metrik. Perbaikannya memperluas katalog, bukan menambah gerbang.
 
@@ -141,14 +142,23 @@ Rancangan di atas mengecilkan akibat perubahan model; ia tidak menghilangkan per
 | 3 | Tutup jalur bebas untuk metrik katalog; flag jadi bawaan | Asap tidak turun; persen jawaban lewat jalur utama tercatat | asap 15 |
 | 4 | Lebarkan cakupan: perbandingan periode, kebalikan syarat, daftar baris | Tiap bentuk: tes + kasus golden terkait | kasus terkait |
 | 5 | Perbaiki protokol `respond_to_conversation` | Kasus klarifikasi 93, 94 | 2 kasus |
-| 6 | Label "belum disahkan" pada jalur bebas (frontend + audit) | Terlihat di UI; kontrak rute tetap | 0 |
+| 6 | Tanda "di luar katalog" pada jalur bebas, hanya di audit dan dashboard admin | Terlihat admin; tampilan pengguna tidak berubah | 0 |
 | 7 | Susutkan gerbang makna berdasarkan lalu lintas audit | Korpus jalur bebas 0 keputusan berubah | 0 |
 | 8 | Set penuh `--ulang 3` pada model yang dikunci | Menjadi pembanding resmi | set penuh x3 |
 
 Berhenti dan nilai ulang bila tahap 0 gagal: itu berarti model yang dipakai tidak mampu mengisi permintaan
 terstruktur dengan benar, dan urutan pertama yang harus diputuskan adalah model (bagian 5), bukan kode.
 
-## 8. Keputusan yang dibutuhkan dari pengguna
+## 8. Keputusan pengguna
+
+Diputuskan 10 Des 2026:
+
+- Model: `9Router/free-use` (campuran model) hanya untuk pengembangan dan pengetesan. Akibatnya angka eval selama
+  pengembangan memang bergoyang; penurunan baru dianggap regresi bila terbukti lewat A/B terkendali pada kode.
+  Model produksi tetap perlu uji penerimaan (bagian 5) sebelum rilis.
+- Tanda "di luar katalog" hanya untuk admin, tidak ditampilkan ke pengguna.
+
+Masih terbuka:
 
 1. Model: tetap memakai router `free-use`, atau memilih model tetap yang dikunci?
 2. Setuju `tanya_katalog` menjadi jalur wajib untuk metrik katalog (jalur bebas ditolak untuk topik itu)?
