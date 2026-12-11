@@ -99,10 +99,35 @@ def test_filter_tahun_menjadi_periode():
     assert "'2025-01-01'" in susun_sql(args, _katalog("postgresql"), "postgres")
 
 
-def test_filter_tahun_tidak_berurutan_dibiarkan():
+def test_filter_tahun_tidak_berurutan_menjadi_periode_banding():
     args, _ = _isi("Bandingkan omzet penjualan unit 2021 dan 2023", metrik=["omzet"],
                    filter=[{"dimensi": "tahun", "nilai": [2021, 2023]}])
-    assert len(args.filter) == 1
+    assert args.filter == [] and [(p.dari, p.sampai) for p in args.periode] == [
+        ("2021-01-01", "2022-01-01"), ("2023-01-01", "2024-01-01")]
+
+
+@pytest.mark.parametrize("tanya, periode", [
+    ("Bandingkan omzet penjualan unit Januari 2024 dengan Januari 2025",
+     [("2024-01-01", "2024-02-01"), ("2025-01-01", "2025-02-01")]),
+    ("Bandingkan omzet Maret dan Juni 2025", [("2025-03-01", "2025-04-01"), ("2025-06-01", "2025-07-01")]),
+    ("Bandingkan omzet 2021 vs 2023", [("2021-01-01", "2022-01-01"), ("2023-01-01", "2024-01-01")]),
+])
+def test_periode_banding_dibaca_dari_teks_menggantikan_rentang_model(tanya, periode):
+    # Asap #1233 kasus 84: model mengisi satu rentang Januari 2024 - Februari 2025 (13 bulan).
+    args, catatan = _isi(tanya, metrik=["omzet"], dari="2024-01-01", sampai="2025-02-01")
+    assert [(p.dari, p.sampai) for p in args.periode] == periode and (args.dari, args.sampai) == (None, None)
+    sql = susun_sql(args, _katalog("postgresql"), "postgres")
+    assert " OR " in sql and "GROUP BY" in sql
+
+
+@pytest.mark.parametrize("tanya", [
+    "Bandingkan jumlah work order servis tahun 2024 dengan 2025",   # bersebelahan: satu rentang
+    "Omzet dari Januari 2024 sampai Maret 2025",                     # rentang, bukan perbandingan
+    "Bandingkan Januari dengan Februari",                            # tanpa tahun
+])
+def test_bukan_periode_banding(tanya):
+    args, _ = _isi(tanya, metrik=["omzet"])
+    assert args.periode == []
 
 
 

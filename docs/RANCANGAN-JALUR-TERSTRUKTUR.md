@@ -300,3 +300,26 @@ Run #1241 (kasus 37, 45, 84, 91): 4/4, masing-masing satu panggilan AI tanpa tol
 yang lulus: 15/15 pada kode ini, tetapi dari dua run terpisah; asap utuh berikutnya menjadi pembanding resmi.
 Biaya asap #1233 vs #1109: panggilan AI +20%, token +29%, waktu +85%; empat kasus gagal menyumbang sebagian besar
 panggilan tambahan.
+
+## 11. Tahap 4, bentuk pertama: perbandingan periode tak bersebelahan (11 Des 2026)
+
+Bukti kebutuhan: kasus 84 (Januari 2024 vs Januari 2025) gagal di run #1165, #1191, dan asap #1233; di #1233 model
+mengisi satu rentang Januari 2024 - Februari 2025 yang menggabungkan 13 bulan.
+
+- Isian baru `periode`: daftar rentang (`dari` inklusif, `sampai` eksklusif), menggantikan `dari`/`sampai`.
+  Penyusun menulis `(r1 OR r2 ...)` dan menambahkan dimensi waktu yang memisahkan tiap periode di hasil: `tahun`
+  bila beda tahun; `bulan` bila satu tahun dan tiap periode satu bulan penuh (ditambah batas tahun penutup supaya
+  tahun yang diminta tegas). Periode lintas tahun, tumpang tindih, atau beberapa bulan dalam satu tahun yang bukan
+  bulan penuh: di luar cakupan, pintu keluar ke run_sql.
+- Pelengkap membaca periode banding dari teks (isyarat banding, tanpa "sampai/hingga/sejak"): "Januari 2024
+  dengan Januari 2025", "Maret dan Juni 2025", "2021 vs 2023"; menggantikan rentang tunggal dari model. Filter
+  `tahun` tak berurutan juga menjadi periode. Pelengkap kini memvalidasi ulang isian (sebelumnya `model_copy` tidak
+  memvalidasi, sehingga periode berupa dict akan membuat penyusun galat).
+- Jawaban aplikasi: "Perbandingan omzet penjualan:" dengan label baris bulan periodenya ("Januari 2024").
+
+Bukti: tanpa model, isian 13 bulan dari asap #1233 dilengkapi menjadi dua periode; hasilnya identik dengan SQL acuan
+golden 84 (2024: 19.950.000.000; 2025: 11.770.500.000); ketiga bentuk lolos verifier dan gerbang makna; tes per
+engine. Korpus 0 keputusan berubah, semua tes lulus. Hidup run #1281 kasus 84: lulus, satu panggilan AI, jawaban dari
+aplikasi.
+
+`wajib_lewat_tanya` belum menolak SQL bebas yang berisi OR periode; perbandingan masih boleh lewat run_sql.

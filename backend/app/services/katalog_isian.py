@@ -68,10 +68,22 @@ def lengkapi(args, spec: dict | None, maks_dimensi: int):
             tahun += [int(v) for v in f.nilai]
         else:
             sisa.append(f)
-    if tahun and sorted(tahun) == list(range(min(tahun), max(tahun) + 1)) and args.dari is None and args.sampai is None:
-        ubah.update(filter=sisa, dari=f"{min(tahun)}-01-01", sampai=f"{max(tahun) + 1}-01-01")
-        catatan.append(f"filter tahun -> periode {min(tahun)}-{max(tahun)}")
-        return args.model_copy(update=ubah), catatan
+    if tahun and args.dari is None and args.sampai is None and not args.periode:
+        tahun = sorted(set(tahun))
+        if tahun == list(range(tahun[0], tahun[-1] + 1)):
+            ubah.update(filter=sisa, dari=f"{tahun[0]}-01-01", sampai=f"{tahun[-1] + 1}-01-01")
+        else:
+            ubah.update(filter=sisa, periode=[{"dari": f"{y}-01-01", "sampai": f"{y + 1}-01-01"} for y in tahun])
+        catatan.append(f"filter tahun -> periode {', '.join(map(str, tahun))}")
+        return args.model_validate({**args.model_dump(), **ubah}), catatan
+    # Perbandingan periode tak bersebelahan ("Januari 2024 dengan Januari 2025", "2021 vs 2023"): asap #1233
+    # kasus 84, model mengisi satu rentang Januari 2024 - Februari 2025 yang menggabungkan 13 bulan.
+    banding = _periode_banding(teks, spec or {})
+    if banding and not args.periode:
+        ubah.update(periode=[{"dari": a, "sampai": b} for a, b in banding], dari=None, sampai=None)
+        catatan.append("periode banding " + ", ".join(a for a, _ in banding)
+                       + (f" (menggantikan {args.dari} - {args.sampai})" if args.dari or args.sampai else ""))
+        return args.model_validate({**args.model_dump(), **ubah}), catatan
     dari, sampai = _periode(teks, spec or {})
     if dari and args.dari is None:
         ubah["dari"] = dari
@@ -79,7 +91,46 @@ def lengkapi(args, spec: dict | None, maks_dimensi: int):
     if sampai and args.sampai is None:
         ubah["sampai"] = sampai
         catatan.append(f"sampai {sampai}")
-    return (args.model_copy(update=ubah) if ubah else args), catatan
+    return (args.model_validate({**args.model_dump(), **ubah}) if ubah else args), catatan
+
+
+_NAMA_BULAN = ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober",
+               "november", "desember")
+_BULAN_TAHUN = re.compile(r"\b(" + "|".join(_NAMA_BULAN) + r")\b(?:\s+(20\d{2}))?|\b(20\d{2})\b", re.I)
+_BANDING = re.compile(r"\b(?:bandingkan|perbandingan(?:nya)?|membandingkan|komparasi|vs|versus|dibandingkan|"
+                      r"dibanding|berbanding|selisih)\b", re.I)
+
+
+def _periode_banding(teks: str, spec: dict) -> list[tuple[str, str]] | None:
+    """Periode yang dibandingkan bila teks menyebut dua atau lebih bulan/tahun yang tidak bersebelahan."""
+    if not _BANDING.search(teks) or _TERBUKA.search(teks):
+        return None
+    bulan: list[list] = []  # [nomor bulan, tahun | None]
+    tahun_saja: list[int] = []
+    for m in _BULAN_TAHUN.finditer(teks):
+        if m[1]:
+            bulan.append([_NAMA_BULAN.index(m[1].lower()) + 1, int(m[2]) if m[2] else None])
+            if m[2]:
+                for b in bulan:  # "Maret dan Juni 2025": tahun berlaku untuk bulan sebelumnya yang belum bertahun
+                    if b[1] is None:
+                        b[1] = int(m[2])
+        elif bulan and bulan[-1][1] is None:
+            for b in bulan:  # "Maret dan Juni 2025": tahun berlaku untuk bulan sebelumnya yang belum bertahun
+                if b[1] is None:
+                    b[1] = int(m[3])
+        else:
+            tahun_saja.append(int(m[3]))
+    if bulan:
+        if any(t is None for _, t in bulan) or tahun_saja:
+            return None
+        unik = sorted({(t, b) for b, t in bulan})
+        if len(unik) < 2:
+            return None
+        return [(f"{t}-{b:02d}-01", f"{t + b // 12}-{b % 12 + 1:02d}-01") for t, b in unik]
+    tahun = sorted(set(tahun_saja))
+    if len(tahun) < 2 or tahun == list(range(tahun[0], tahun[-1] + 1)):
+        return None  # tahun bersebelahan cukup satu rentang dengan dimensi tahun
+    return [(f"{y}-01-01", f"{y + 1}-01-01") for y in tahun]
 
 
 def _periode(teks: str, spec: dict) -> tuple[str | None, str | None]:

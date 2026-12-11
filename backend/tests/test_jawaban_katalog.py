@@ -94,3 +94,11 @@ def test_batas_tampilan_verifier_dikenali_bila_hasil_tidak_terpotong():
     assert jk.dari_hasil(timing, _hasil(sql + " LIMIT 2", baris)) is None    # bukan batas tampilan verifier
     timing, sql = _siapkan(metrik=["omzet"], dimensi=["tahun"], urut="omzet", batas=1)
     assert jk.dari_hasil(timing, _hasil(sql + " LIMIT 500", baris[:1])) is None  # batas isian sudah ada di SQL
+
+
+
+def test_perbandingan_bulan_beda_tahun_berlabel_bulan():
+    timing, sql = _siapkan(metrik=["omzet"], periode=[{"dari": "2024-01-01", "sampai": "2024-02-01"},
+                                                      {"dari": "2025-01-01", "sampai": "2025-02-01"}])
+    teks = jk.dari_hasil(timing, _hasil(sql, [{"tahun": 2024, "omzet": 10}, {"tahun": 2025, "omzet": 12}]))
+    assert teks == "Perbandingan omzet:\n- Januari 2024: omzet Rp 10\n- Januari 2025: omzet Rp 12"

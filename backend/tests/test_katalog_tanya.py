@@ -178,3 +178,22 @@ def test_total_tanpa_dimensi_memakai_coalesce_nol_dan_lolos_verifier(engine):
         assert kr.periksa_tabel_sumber(sql, katalog, SUMBER[engine][0]) is None, sql
     per_tahun, _ = _susun(engine, metrik=["omzet"], dimensi=["tahun"])
     assert "COALESCE(SUM" not in per_tahun.upper().replace(" ", "")
+
+
+
+@pytest.mark.parametrize("periode, pesan", [
+    ([("2025-01-01", "2025-04-01"), ("2025-07-01", "2025-10-01")], "per bulan penuh"),
+    ([("2024-12-01", "2025-02-01"), ("2025-12-01", "2026-02-01")], "satu tahun kalender"),
+    ([("2024-01-01", "2024-03-01"), ("2024-02-01", "2024-04-01")], "tumpang tindih"),
+])
+def test_periode_banding_di_luar_cakupan(periode, pesan):
+    with pytest.raises(DiLuarCakupan, match=pesan):
+        _susun("postgresql", metrik=["omzet"], periode=[{"dari": a, "sampai": b} for a, b in periode])
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_periode_banding_lolos_verifier_semua_engine(engine):
+    sql, _ = _susun(engine, metrik=["omzet"], periode=[{"dari": "2024-01-01", "sampai": "2024-02-01"},
+                                                       {"dari": "2025-01-01", "sampai": "2025-02-01"}])
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql

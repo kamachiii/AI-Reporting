@@ -114,9 +114,18 @@ def dari_hasil(timing: dict, hasil: dict | None) -> str | None:
     if not baris or n != len(baris) or n > MAKS_BARIS or not all(isinstance(b, dict) for b in baris):
         return None
 
+    # Perbandingan bulan beda tahun dikelompokkan per tahun; label baris memakai bulan periodenya ("Januari 2024").
+    label_tahun = {}
+    if kolom_waktu == ["tahun"]:
+        for p in args.get("periode") or []:
+            a, b = p["dari"], p["sampai"]
+            if a.endswith("-01") and b.endswith("-01") and a[:4] == b[:4] and int(b[5:7]) == int(a[5:7]) + 1 \
+                    or a[5:] == "12-01" and b == f"{int(a[:4]) + 1}-01-01":
+                label_tahun[a[:4]] = f"{BULAN[int(a[5:7]) - 1]} {a[:4]}"
     rincian = []
     for b in baris:
         label = _label(b, kolom_waktu)
+        label = label_tahun.get(label, label)
         nilai = [(metrik[k]["nama"], _angka(b.get(k), metrik[k]["satuan"])) for k in kode_metrik]
         if label is None or any(v is None for _, v in nilai):
             return None
@@ -136,7 +145,8 @@ def dari_hasil(timing: dict, hasil: dict | None) -> str | None:
     if batas or (urut and urut not in metrik and urut not in kolom_waktu):
         return None  # batas tanpa urutan metrik: biarkan jalur lama
     nama = " dan ".join(metrik[k]["nama"].lower() for k in kode_metrik)
-    kepala = f"{nama[:1].upper()}{nama[1:]} per {satuan_waktu}{periode}"
+    kepala = (f"Perbandingan {nama}" if args.get("periode")
+              else f"{nama[:1].upper()}{nama[1:]} per {satuan_waktu}{periode}")
     if urut in metrik:
         kepala += f", diurutkan dari {metrik[urut]['nama'].lower()} " + (
             "tertinggi" if args.get("menurun", True) else "terendah")

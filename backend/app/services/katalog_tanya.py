@@ -29,6 +29,7 @@ MAKS_DIMENSI = 3
 MAKS_FILTER = 5
 MAKS_NILAI = 50
 MAKS_BATAS = 500
+MAKS_PERIODE = 6
 WAKTU = ("tahun", "bulan")
 _TANGGAL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -46,6 +47,12 @@ class FilterKatalog(BaseModel):
                                    description="Satu nilai (=) atau beberapa (IN).")
 
 
+class PeriodeKatalog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dari: str = Field(description="YYYY-MM-DD, inklusif.")
+    sampai: str = Field(description="YYYY-MM-DD, eksklusif.")
+
+
 class TanyaKatalogArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dataset: str = Field(description="Kode dataset.")
@@ -55,6 +62,10 @@ class TanyaKatalogArgs(BaseModel):
     dari: str | None = Field(default=None, description="YYYY-MM-DD, inklusif.")
     sampai: str | None = Field(default=None, description="YYYY-MM-DD, eksklusif.")
     filter: list[FilterKatalog] = Field(default_factory=list, max_length=MAKS_FILTER)
+    periode: list[PeriodeKatalog] = Field(
+        default_factory=list, max_length=MAKS_PERIODE,
+        description="Beberapa periode tak bersebelahan yang dibandingkan (mis. Januari 2024 dan Januari 2025); "
+                    "dipakai menggantikan dari/sampai.")
     urut: str | None = Field(default=None, description="Kode metrik atau dimensi.")
     menurun: bool = True
     batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas.")
@@ -88,6 +99,41 @@ def _bagian_waktu(kolom: exp.Expression, bagian: str, dialect: str) -> exp.Expre
     return (exp.Year if bagian == "tahun" else exp.Month)(this=kolom)
 
 
+def _rentang_periode(args: TanyaKatalogArgs, ada_tanggal: bool) -> tuple[list[tuple[str, str]], list[str]]:
+    """Periode perbandingan yang sah dan dimensi waktu yang memisahkannya di hasil.
+
+    Cakupan: tiap periode di dalam satu tahun kalender; periode berbeda tahun dipisah dimensi `tahun`, periode
+    dalam tahun yang sama harus masing-masing satu bulan penuh dan dipisah `bulan`. Selain itu run_sql.
+    """
+    if not args.periode:
+        return [], []
+    if args.dari or args.sampai:
+        raise DiLuarCakupan("Isi periode atau dari/sampai, bukan keduanya.")
+    if not ada_tanggal:
+        raise DiLuarCakupan(f"Dataset {args.dataset} tidak punya kolom tanggal; periode memakai run_sql.")
+    rentang = sorted((_tanggal(p.dari, "periode.dari"), _tanggal(p.sampai, "periode.sampai")) for p in args.periode)
+    for (a, b), berikut in zip(rentang, rentang[1:] + [None]):
+        if a >= b:
+            raise DiLuarCakupan("Pada tiap periode, dari harus sebelum sampai (sampai bersifat eksklusif).")
+        if berikut and b > berikut[0]:
+            raise DiLuarCakupan("Periode yang dibandingkan tidak boleh tumpang tindih.")
+        akhir = date.fromisoformat(b)
+        tahun_akhir = akhir.year if (akhir.month, akhir.day) != (1, 1) else akhir.year - 1
+        if a[:4] != str(tahun_akhir):
+            raise DiLuarCakupan("Tiap periode harus di dalam satu tahun kalender; periode lintas tahun memakai run_sql.")
+    tahun = [a[:4] for a, _ in rentang]
+    if len(set(tahun)) == len(tahun):
+        return rentang, ["tahun"]
+
+    def sebulan(a: str, b: str) -> bool:
+        awal = date.fromisoformat(a)
+        return awal.day == 1 and b == (date(awal.year + awal.month // 12, awal.month % 12 + 1, 1)).isoformat()
+
+    if all(sebulan(a, b) for a, b in rentang):
+        return rentang, ["bulan"]
+    raise DiLuarCakupan("Periode dalam tahun yang sama hanya bisa dibandingkan per bulan penuh; selain itu run_sql.")
+
+
 def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     """SQL satu tabel dari definisi katalog. DiLuarCakupan bila permintaan melewati batas prototipe."""
     ds = (katalog or {}).get(args.dataset)
@@ -111,6 +157,10 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     tanggal = exp.column(_kolom_fisik(kolom_tanggal, ds)) if kolom_tanggal else None
     dimensi_ds = _dimensi_dataset(ds)
     diminta = [d.strip().lower() for d in args.dimensi]
+    rentang, waktu_wajib = _rentang_periode(args, tanggal is not None)
+    for d in waktu_wajib:
+        if d not in diminta:
+            diminta.append(d)  # tiap periode tetap terpisah di hasil (perbandingan tidak boleh digabung)
     if "bulan" in diminta and "tahun" not in diminta:
         diminta.insert(diminta.index("bulan"), "tahun")  # bulan tanpa tahun menggabungkan Januari lintas tahun
     if len(set(diminta)) != len(diminta):
@@ -140,6 +190,18 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
 
     for f in ds.get("filter_wajib") or []:
         query = query.where(sqlglot.parse_one(syarat_fisik(f, ds, dialect), read=dialect), append=True)
+    if rentang:
+        query = query.where(exp.Paren(this=exp.or_(*[
+            exp.and_(exp.GTE(this=tanggal.copy(), expression=exp.Literal.string(a)),
+                     exp.LT(this=tanggal.copy(), expression=exp.Literal.string(b)))
+            for a, b in rentang])), append=True)
+        if len({a[:4] for a, _ in rentang}) == 1:
+            # Batas tahun penutup tidak mengubah hasil, tetapi menyatakan tahun yang diminta secara tegas
+            # (gerbang makna laporan bulanan memeriksa batas tahun, bukan isi rentang OR).
+            y = int(rentang[0][0][:4])
+            query = query.where(exp.and_(
+                exp.GTE(this=tanggal.copy(), expression=exp.Literal.string(f"{y}-01-01")),
+                exp.LT(this=tanggal.copy(), expression=exp.Literal.string(f"{y + 1}-01-01"))), append=True)
     dari, sampai = _tanggal(args.dari, "dari"), _tanggal(args.sampai, "sampai")
     if dari or sampai:
         if tanggal is None:
