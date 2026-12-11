@@ -270,3 +270,43 @@ def test_periode_dari_model_tidak_ditimpa_rentang_dari_teks():
             "periode": [{"dari": "2025-01-01", "sampai": "2026-01-01"}]}), katalog, "postgres", spec=spec)
     assert alasan is None, alasan
     assert "'2025-01-01'" in baru.arguments["sql"] and "'2026-01-01'" in baru.arguments["sql"]
+
+
+@pytest.mark.parametrize("isian, dari, sampai", [
+    ({"tahun": 2024}, "2024-01-01", "2025-01-01"),
+    ({"tahun": 2024, "bulan": 12}, "2024-12-01", "2025-01-01"),
+    ({"tahun": 2024, "bulan": 2}, "2024-02-01", "2024-03-01"),
+    ({"dari": "2024-01-01", "sampai_tanggal": "2024-12-31"}, "2024-01-01", "2025-01-01"),  # akhir inklusif
+])
+def test_periode_satuan_kalender_dihitung_aplikasi(isian, dari, sampai):
+    # Batas eksklusif tulisan model meleset sehari (sampai 2024-12-31 untuk tahun 2024) di beberapa run.
+    from app.services.katalog_tanya import PeriodeKatalog
+    p = PeriodeKatalog(**isian)
+    assert (p.dari, p.sampai) == (dari, sampai)
+    assert PeriodeKatalog.model_validate(p.model_dump()) == p  # validasi ulang (lengkapi) tidak menolak
+
+
+@pytest.mark.parametrize("isian", [{"tahun": 2024, "dari": "2024-01-01"}, {"bulan": 3}, {"dari": "2024-01-01"}, {}])
+def test_periode_tidak_lengkap_atau_ganda_ditolak_sebagai_isian(isian):
+    with source_scope({"db_engine": "postgresql"}):
+        baru, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "periode": [isian]}),
+            _katalog("postgresql"), "postgres")
+    assert baru is None and alasan.startswith("Argumen tanya_katalog tidak valid")  # bukan pintu keluar
+
+
+def test_skema_model_tidak_menawarkan_batas_eksklusif():
+    from app.services.katalog_tanya import skema_argumen
+    periode = skema_argumen(_katalog("postgresql"))["$defs"]["PeriodeKatalog"]["properties"]
+    assert set(periode) == {"tahun", "bulan", "dari", "sampai_tanggal"}
+
+
+def test_tahun_dari_model_sama_dengan_acuan_rentang():
+    with source_scope({"db_engine": "postgresql"}):
+        lewat_tahun, _ = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "periode": [{"tahun": 2024}]}),
+            _katalog("postgresql"), "postgres")
+        lewat_rentang, _ = ke_run_sql(_Panggilan(id="c2", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "dari": "2024-01-01", "sampai": "2025-01-01"}),
+            _katalog("postgresql"), "postgres")
+    assert lewat_tahun.arguments["sql"] == lewat_rentang.arguments["sql"]

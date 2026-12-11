@@ -525,3 +525,20 @@ Dua kelas tersisa, dibaca dari audit, bukan per kasus:
 - Kasus 84 (model mengisi `di_luar_cakupan` untuk perbandingan Januari, yang sebenarnya didukung) baru terlihat
   sekali: dicatat, tidak ditangani.
 - Efek samping: definisi tool di jalur katalog turun dari ~5,1 ribu ke ~1,8 ribu token per panggilan.
+
+## 23. Asap #1373 dan dua kelas yang ditutup: isian lintas dataset, batas akhir tanggal (11 Des 2026)
+
+Asap #1373 (deepseek-v4.1-flash): 13/15, rata-rata 1,8 panggilan AI. Kabur ke percakapan tidak terjadi lagi; pintu
+keluar `di_luar_cakupan` dipakai dan lulus (daftar baris); lanjutan dirutekan (`jalur_asal` = lanjutan). Dua kelas
+tersisa, dari audit:
+
+- **Isian lintas dataset** (kasus 35, 80, 86 di #1373; kasus 45 di #1339): pilihan tertutup bagian 21 adalah gabungan
+  nama semua dataset, jadi model memasang dimensi `kode_cabang` pada work order atau metrik pembelian untuk faktur
+  servis; penyusun menyatakan di luar cakupan, run_sql terbuka, model berputar. Ditutup: di jalur katalog skema
+  `tanya_katalog` dipersempit ke dataset yang dipilih aplikasi (`saring_skema`). Pencegahan: tes kontrak skema
+  jalur katalog hanya memuat nama dataset terpilih.
+- **Batas akhir tanggal** (audit 20435, 20442, 20475, 20481 di tiga run): model mengisi `sampai` 31 Desember
+  sebagai batas eksklusif, jadi tanggal terakhir hilang; tiga di antaranya kebetulan cocok karena tidak ada
+  transaksi 31 Desember. Ditutup: `PeriodeKatalog` diisi `tahun`/`bulan`, atau `dari` + `sampai_tanggal` inklusif;
+  batas `[dari, sampai)` dihitung aplikasi dan batas eksklusif tidak ditawarkan ke model. Pencegahan: tes konversi
+  satuan kalender dan rentang inklusif menghasilkan batas yang sama.

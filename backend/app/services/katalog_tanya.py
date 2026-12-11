@@ -16,7 +16,7 @@ import re
 from datetime import date
 
 import sqlglot
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlglot import exp
 
 from app.services import katalog_definisi as kd
@@ -48,10 +48,39 @@ class FilterKatalog(BaseModel):
                                    description="Satu nilai (=) atau beberapa (IN).")
 
 
+# Satu periode. Model mengisi satuan kalender (tahun, bulan) atau rentang dengan tanggal akhir inklusif; batas
+# `[dari, sampai)` yang dipakai penyusun dihitung di sini. Batas eksklusif tulisan model meleset sehari
+# (sampai 2024-12-31 untuk tahun 2024) di beberapa run (rancangan bagian 23).
 class PeriodeKatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    dari: str = Field(description="YYYY-MM-DD, inklusif.")
-    sampai: str = Field(description="YYYY-MM-DD, eksklusif.")
+    tahun: int | None = Field(default=None, ge=1900, le=2100, description="Tahun kalender, mis. 2024.")
+    bulan: int | None = Field(default=None, ge=1, le=12, description="Bulan 1-12 di tahun itu; kosong = setahun.")
+    dari: str | None = Field(default=None, description="Rentang bebas: tanggal awal YYYY-MM-DD.")
+    sampai_tanggal: str | None = Field(default=None,
+                                       description="Rentang bebas: tanggal akhir YYYY-MM-DD, ikut dihitung.")
+    sampai: str | None = Field(default=None, description="Batas eksklusif (diisi aplikasi).")
+
+    @model_validator(mode="after")
+    def _batas(self):
+        if self.tahun is not None:
+            if self.dari or self.sampai or self.sampai_tanggal:
+                raise ValueError("isi tahun/bulan atau dari/sampai_tanggal, bukan keduanya")
+            if self.bulan is None:
+                self.dari, self.sampai = f"{self.tahun}-01-01", f"{self.tahun + 1}-01-01"
+            else:
+                awal = date(self.tahun, self.bulan, 1)
+                self.dari = awal.isoformat()
+                self.sampai = date(awal.year + awal.month // 12, awal.month % 12 + 1, 1).isoformat()
+        elif self.bulan is not None:
+            raise ValueError("bulan butuh tahun")
+        elif self.sampai_tanggal:
+            if self.sampai or not self.dari:
+                raise ValueError("rentang bebas butuh dari dan sampai_tanggal")
+            self.sampai = date.fromordinal(date.fromisoformat(self.sampai_tanggal).toordinal() + 1).isoformat()
+        if not (self.dari and self.sampai):
+            raise ValueError("periode butuh tahun (dan bulan) atau dari dan sampai_tanggal")
+        self.tahun = self.bulan = self.sampai_tanggal = None  # bentuk kanonik: hanya [dari, sampai)
+        return self
 
 
 class TanyaKatalogArgs(BaseModel):
@@ -612,8 +641,10 @@ def skema_argumen(katalog: dict | None) -> dict:
     prop["urut"] = {"type": "string", "enum": sorted(set(metrik) | set(dimensi)),
                     "description": prop["urut"].get("description", "")}
     prop["periode"]["description"] = (
-        "Rentang tanggal. Satu item = satu rentang (mis. tahun 2025: dari 2025-01-01 sampai 2026-01-01); "
-        "beberapa item = periode tak bersebelahan yang dibandingkan (mis. Januari 2024 dan Januari 2025).")
+        "Periode. Satu item = satu periode, mis. {\"tahun\": 2025} atau {\"tahun\": 2024, \"bulan\": 1}; rentang "
+        "lain {\"dari\": \"2025-03-15\", \"sampai_tanggal\": \"2025-04-14\"} (tanggal akhir ikut dihitung). "
+        "Beberapa item = periode yang dibandingkan (mis. Januari 2024 dan Januari 2025).")
+    skema["$defs"]["PeriodeKatalog"]["properties"].pop("sampai", None)  # batas eksklusif hanya diisi aplikasi
     if tanda:
         prop["kebalikan"]["items"] = {"type": "string", "enum": tanda}
     else:

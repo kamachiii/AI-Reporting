@@ -39,8 +39,9 @@ def test_pilih_dataset_dari_istilah_metrik_katalog(teks, kode):
     assert pilih_dataset(teks, KATALOG) == kode
 
 
-class _Skema(SimpleNamespace):
-    pass
+def _Skema(name):
+    from vanna.core.tool.models import ToolSchema
+    return ToolSchema(name=name, description="", parameters={})
 
 
 def _skema():
@@ -172,3 +173,20 @@ def test_lanjutan_tanpa_hasil_satu_dataset_tetap_jalur_biasa():
     assert pilih_jalur(katalog, spec, "Bagaimana dengan tahun 2024?", None, "postgres") == (None, None)
     lain = _hasil_sebelumnya("SELECT COUNT(*) FROM glbm_tipe")
     assert pilih_jalur(katalog, spec, "Bagaimana dengan tahun 2024?", lain, "postgres") == (None, None)
+
+
+def test_skema_jalur_katalog_hanya_memuat_nama_dataset_terpilih(monkeypatch):
+    # Pencegahan isian lintas dataset: dimensi/metrik dataset lain tidak bisa ditulis di jalur katalog.
+    from app.services.katalog_tanya import skema_argumen
+    monkeypatch.setattr(settings, "katalog_tanya_enabled", True)
+    katalog = {**KATALOG, "penjualan_unit_valid": {**KATALOG["penjualan_unit_valid"],
+                                                   "dimensi": [{"kolom": "kode_salesman"}]},
+               "work_order_valid": {**KATALOG["work_order_valid"], "dimensi": [{"kolom": "penerima"}]}}
+    skema = [_Skema(n) for n in ("run_sql", "tanya_katalog")]
+    skema[1] = skema[1].model_copy(update={"parameters": skema_argumen(katalog)})
+    daftar = saring_skema(skema, katalog, None, "Berapa jumlah work order tahun 2025?", {})
+    prop = next(s for s in daftar if s.name == "tanya_katalog").parameters["properties"]
+    assert prop["dataset"]["enum"] == ["work_order_valid"]
+    assert prop["metrik"]["items"]["enum"] == ["jumlah_wo"]
+    assert prop["dimensi"]["items"]["enum"] == ["bulan", "penerima", "tahun"]
+    assert skema[1].parameters["properties"]["dataset"]["enum"] == sorted(katalog)  # skema asal tidak berubah

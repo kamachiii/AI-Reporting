@@ -95,7 +95,12 @@ def saring_skema(skema: list, katalog: dict | None, spec: dict | None, pertanyaa
     kode, asal = pilih_jalur(katalog, spec, pertanyaan, previous_result, current_dialect())
     if kode is None:
         return skema
-    daftar = DaftarAlat([s for s in skema if s.name not in ALAT_DITAHAN], [s for s in skema if s.name in ALAT_DITAHAN])
+    # Dataset sudah dipilih aplikasi: pilihan metrik/dimensi hanya dari dataset itu, jadi isian lintas dataset
+    # (dimensi atau metrik dataset lain) tidak bisa ditulis (rancangan bagian 23).
+    sempit = katalog_tanya.skema_argumen({kode: katalog[kode]})
+    tawaran = [s.model_copy(update={"parameters": sempit}) if s.name == katalog_tanya.NAMA_TOOL else s
+               for s in skema if s.name not in ALAT_DITAHAN]
+    daftar = DaftarAlat(tawaran, [s for s in skema if s.name in ALAT_DITAHAN])
     timing["jalur_dipilih"] = kode
     timing["jalur_asal"] = asal
     timing["_daftar_alat"] = daftar
