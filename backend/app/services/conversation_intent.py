@@ -40,7 +40,7 @@ respond_to_conversation tidak menjalankan SQL. Kind:
   provider. Batas scope adalah izin server, bukan alasan memakai skema lebih luas. Bila hanya sebagian di luar
   scope, jawab bagian yang bisa dijawab dari skema efektif dan nyatakan bagian yang tidak disertakan karena batas
   hak akses. Jangan mengganti metrik atau sumber terlarang dengan proxy.
-- clarification: satu pertanyaan spesifik plus missing_information, hanya bila beberapa makna masih mungkin dan
+- clarification: satu pertanyaan spesifik (clarification_question), hanya bila beberapa makna masih mungkin dan
   KB/riwayat tidak menentukan (definisi metrik, sumber/tanggal, arti pembelian, cakupan, kriteria ranking). Jangan
   membuat query dari tebakan, dan jangan bertanya ulang hal yang sudah ada di konteks. Kegagalan provider, SQL,
   verifier, atau metadata bukan ambiguitas pengguna. 'data ini' tanpa rujukan di riwayat -> clarification; bila
@@ -123,6 +123,24 @@ def pertanyaan_klarifikasi(informasi: str) -> str:
     return f"Agar datanya tepat, mohon sebutkan {informasi.strip().rstrip('.?')}."
 
 
+def _lengkapi_klarifikasi(data: dict) -> dict:
+    """Isi pasangan clarification_question/missing_information dari yang dikirim model."""
+    tanya, info = data.get("clarification_question"), data.get("missing_information")
+    tanya = tanya.strip() if isinstance(tanya, str) else ""
+    info = info.strip() if isinstance(info, str) else ""
+    if not tanya and len(info) >= 3:
+        return {**data, "clarification_question": pertanyaan_klarifikasi(info)}
+    if len(tanya) >= 8 and not info:
+        return {**data, "missing_information": informasi_dari_pertanyaan(tanya)}
+    return data
+
+
+def informasi_dari_pertanyaan(pertanyaan: str) -> str:
+    """Label informasi yang kurang (penanda klarifikasi tertunda dan teks cadangan narasi) dari pertanyaannya."""
+    teks = " ".join(pertanyaan.split()).rstrip("?.! ")
+    return teks if len(teks) <= 160 else teks[:157].rstrip() + "..."
+
+
 class ConversationResponseArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: ConversationKind
@@ -154,12 +172,11 @@ class ConversationResponseArgs(BaseModel):
             buang = conversation_fields_to_ignore(data)
             if buang:
                 data = {k: v for k, v in data.items() if k not in buang}
-            # Model kadang mengirim missing_information tanpa clarification_question dan mengulanginya walau
-            # ditolak (audit 20163-20217: enam kali per pertanyaan). Teks pertanyaannya disusun aplikasi.
-            info = data.get("missing_information")
-            if (data.get("kind") == "clarification" and not data.get("clarification_question")
-                    and isinstance(info, str) and len(info.strip()) >= 3):
-                data = {**data, "clarification_question": pertanyaan_klarifikasi(info)}
+            # Klarifikasi cukup salah satu dari pertanyaan atau informasi yang kurang; yang lain disusun aplikasi.
+            # Kewajiban mengisi keduanya bersamaan ditolak berulang di banyak run, dari kedua arah (hanya
+            # missing_information, lalu hanya clarification_question + clarification_options), rancangan bagian 24.
+            if data.get("kind") == "clarification":
+                data = _lengkapi_klarifikasi(data)
         return data
 
     @model_validator(mode="after")
@@ -176,8 +193,6 @@ class ConversationResponseArgs(BaseModel):
             raise ValueError("Pertanyaan spesifik hanya untuk klarifikasi")
         if self.request_interpretation is not None and self.kind!='clarification':
             raise ValueError('Pemahaman permintaan hanya dipakai pada klarifikasi, bukan sapaan atau penjelasan kegagalan')
-        if bool(self.clarification_question) != bool(self.missing_information):
-            raise ValueError("Klarifikasi spesifik wajib menyebut informasi yang belum jelas")
         if (self.kind == 'refusal') != bool(self.refusal_reason):
             raise ValueError('Penolakan harus menyebut kategori alasan, hanya untuk kind refusal')
         return self
@@ -205,7 +220,7 @@ CONVERSATION_TOOL_SHORT_DESCRIPTION = (
     "(kind data_answer + result_id). Ikuti aturan 'Pilih tool berdasarkan MAKSUD "
     "SELURUH PESAN BARU' serta bagian definisi dan konteks pada system prompt. "
     "Kirim hanya argumen yang sesuai kind: greeting/thanks/help cukup kind; "
-    "clarification wajib clarification_question dan missing_information; "
+    "clarification wajib clarification_question (missing_information opsional); "
     "refusal wajib refusal_reason; data_answer wajib result_id.")
 
 

@@ -542,3 +542,18 @@ tersisa, dari audit:
   transaksi 31 Desember. Ditutup: `PeriodeKatalog` diisi `tahun`/`bulan`, atau `dari` + `sampai_tanggal` inklusif;
   batas `[dari, sampai)` dihitung aplikasi dan batas eksklusif tidak ditawarkan ke model. Pencegahan: tes konversi
   satuan kalender dan rentang inklusif menghasilkan batas yang sama.
+
+## 24. Kelas klarifikasi: isian berpasangan yang wajib bersamaan dihapus (11 Des 2026)
+
+Laporan `scripts/laporan_kegagalan.py` menandai LAYAK kelas `respond_to_conversation argumen | kind clarification
+wajib mengisi clarification_question dan missing_information` (run 1191, 1339, 1365, 1373). Audit menunjukkan dua
+arah: sebelum 10 Des model mengirim `missing_information` saja (sudah disusun pertanyaannya oleh aplikasi); sesudahnya
+model mengirim `clarification_question` + `clarification_options` tanpa `missing_information` (audit 20456, 20483,
+dua sampai empat tolakan per pertanyaan).
+
+Akar: dua isian yang wajib bersamaan padahal salah satunya bisa diturunkan dari yang lain. `missing_information`
+hanya dipakai sebagai label (penanda klarifikasi tertunda, teks cadangan narasi). Ditutup: kewajiban bersamaan
+dihapus; aplikasi menyusun pertanyaan dari informasi, atau label informasi dari pertanyaan
+(`conversation_intent._lengkapi_klarifikasi`). Aturan validator dan pesan tolakannya ikut dihapus karena tidak
+bisa terjadi lagi (batas baris `vanna_agen.py` turun ke 2345). Deskripsi tool dan prompt tidak lagi mewajibkan
+`missing_information`.

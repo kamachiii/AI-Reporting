@@ -280,7 +280,6 @@ def koreksi_argumen_tool_vanna(name,error,previous_result):
             'supporting_only_for_data_answer':'supporting_answers hanya untuk kind data_answer; hapus field itu.',
             'clarification_fields_only_for_clarification':'clarification_question dan missing_information hanya untuk kind clarification; hapus untuk kind lain.',
             'interpretation_only_for_clarification':'request_interpretation hanya untuk kind clarification; hapus untuk kind lain.',
-            'clarification_requires_missing_information':'Kind clarification wajib mengisi clarification_question dan missing_information bersamaan.',
             'refusal_requires_reason':'Kind refusal wajib refusal_reason (credentials, write_operation, atau outside_permissions); kind lain tidak boleh mengisinya.',
         }
         spesifik=[aturan[r] for r in validation_summary(error,None).get('rules',[]) if r in aturan]

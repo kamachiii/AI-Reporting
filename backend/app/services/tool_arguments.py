@@ -63,7 +63,6 @@ _VALIDATOR_CODES = (
     ('supporting_answers hanya untuk kind data_answer', 'supporting_only_for_data_answer'),
     ('Pertanyaan spesifik hanya untuk klarifikasi', 'clarification_fields_only_for_clarification'),
     ('Pemahaman permintaan hanya dipakai pada klarifikasi', 'interpretation_only_for_clarification'),
-    ('Klarifikasi spesifik wajib menyebut informasi', 'clarification_requires_missing_information'),
     ('Penolakan harus menyebut kategori alasan', 'refusal_requires_reason'),
 )
 _FIELD_RE = _re.compile(r'^([A-Za-z_]\w*(?:\.(?:[A-Za-z_]\w*|\d+))*)\s*\n\s*[^\n]*\[type=([a-z_]+),', _re.M)

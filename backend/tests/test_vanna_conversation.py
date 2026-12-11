@@ -541,3 +541,26 @@ def test_klarifikasi_tetap_menolak_result_id_berisi():
     with pytest.raises(ValidationError):
         ConversationResponseArgs.model_validate({
             "kind": "clarification", "missing_information": "periode", "result_id": "hasil_1"})
+
+
+def test_klarifikasi_tanpa_informasi_kurang_disusun_aplikasi():
+    # Kebalikan kasus di atas: model mengirim clarification_question + clarification_options tanpa
+    # missing_information dan ditolak berulang di beberapa run (rancangan bagian 24).
+    from app.services.conversation_intent import ConversationResponseArgs
+    args = ConversationResponseArgs.model_validate({
+        "kind": "clarification", "clarification_question": "Nilai yang dimaksud omzet atau jumlah unit?",
+        "clarification_options": ["omzet", "jumlah unit"]})
+    assert args.missing_information == "Nilai yang dimaksud omzet atau jumlah unit"
+    panjang = ConversationResponseArgs.model_validate({"kind": "clarification", "clarification_question": "x" * 400})
+    assert len(panjang.missing_information) <= 160
+
+
+def test_klarifikasi_lengkap_tidak_diubah_dan_kind_lain_tetap_ditolak():
+    import pytest
+    from pydantic import ValidationError
+    from app.services.conversation_intent import ConversationResponseArgs
+    args = ConversationResponseArgs.model_validate({
+        "kind": "clarification", "clarification_question": "Periode yang mana?", "missing_information": "periode"})
+    assert args.missing_information == "periode"
+    with pytest.raises(ValidationError):
+        ConversationResponseArgs.model_validate({"kind": "greeting", "clarification_question": "Periode yang mana?"})

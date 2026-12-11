@@ -32,7 +32,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 BATAS_MODUL_BARU = 800
 BATAS_BARIS = {
     "services/result_shape_guard.py": 2997,
-    "services/agen/vanna_agen.py": 2346,
+    "services/agen/vanna_agen.py": 2345,
     "services/vanna_engine.py": 2151,
     "services/fanout_engine.py": 1874,
     "services/sql_guard.py": 1409,
