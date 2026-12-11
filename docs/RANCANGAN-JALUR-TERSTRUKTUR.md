@@ -383,3 +383,33 @@ panggilan AI; di run ini model mengirim argumen lengkap, sehingga jalur penyusun
 
 Bukti: tes jalur dan penyaring audit; semua tes lulus (backend 4.420, frontend 463). Hidup run #1306 kasus 84:
 audit 20332 berlabel `katalog`, terlihat di panel detail admin.
+
+## 16. Tahap 7: susutkan gerbang makna. Hasil: belum ada yang dihapus (11 Des 2026)
+
+Ukuran tanpa model: setiap fungsi aturan di `result_shape_guard`/`gerbang_flag` dibungkus penghitung, korpus TST_01
+diputar ulang (kebijakan katalog).
+
+| Aturan | Menolak / dipanggil |
+|---|---|
+| validate_vanna_result_shape (termasuk ranking, periode, dimensi) | 172 / 2144 |
+| validate_requested_result_shape | 96 / 2086 |
+| transaction_status_error | 44 / 2189 |
+| structured_scope_error | 41 / 2144 |
+| purchase_semantics_error | 12 / 2100 |
+| _period_scope_error | 12 / 866 |
+| kb_fact_source_error, _ranking_cohort_error | 2 masing-masing |
+| flag_dikelompokkan_error | 1 / 2145 |
+| sales_dimension_coverage_error, service_fact_aggregation_error, service_jasa_component_error | 0 |
+
+Audit sejak 9 Des: penolakan makna terbanyak "ranking N belum diterapkan" (28), lalu ukuran stok (4); semuanya
+pada SQL bebas.
+
+Keputusan: tidak ada yang dihapus.
+- Aturan yang menolak masih mengubah keputusan pada kandidat jalur bebas; menghapusnya melanggar syarat lulus tahap
+  ini (0 keputusan berubah).
+- Tiga aturan bernilai 0 menjaga definisi angka jalur bebas (total faktur terlipat oleh join detail WO; definisi
+  pendapatan jasa; rincian model yang kehilangan transaksi tanpa pemetaan), bukan bentuk yang kini disusun
+  aplikasi. Nol di korpus berarti model belum membuat kesalahan itu, bukan bahwa kesalahannya mustahil.
+
+Gerbang baru menyusut bila lalu lintas berpindah ke tanya_katalog: ukur ulang setelah periode pemakaian nyata,
+dengan `jalur_jawaban` di audit (bagian 15) sebagai dasar memilih aturan yang hanya dilalui SQL di luar katalog.
