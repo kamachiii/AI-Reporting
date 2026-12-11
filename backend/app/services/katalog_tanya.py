@@ -316,7 +316,7 @@ _ARGUMEN_TIDAK_VALID = "Argumen tanya_katalog tidak valid"
 
 
 def wajib_lewat_tanya(sql: str, katalog: dict | None, timing: dict, dialect: str, tool_name: str,
-                      result_role: str | None) -> str | None:
+                      result_role: str | None, spec: dict | None = None, args=None) -> str | None:
     """Alasan menolak SQL bebas yang seharusnya lewat tanya_katalog (tahap 3, keputusan pengguna 10 Des 2026).
 
     Ditolak hanya bila SQL itu jelas bisa disusun penyusun (`_bisa_disusun`): satu SELECT agregat dari tabel sumber
@@ -345,11 +345,178 @@ def wajib_lewat_tanya(sql: str, katalog: dict | None, timing: dict, dialect: str
     for kode, ds in (katalog or {}).items():
         sumber = [str(t).lower() for t in ds.get("tabel_sumber") or []]
         if len(sumber) == 1 and tabel == set(sumber) and _bisa_disusun(pohon, ds, dialect):
+            if args is not None and _alihkan_sql_bebas(pohon, kode, katalog, dialect, spec, timing, args):
+                return None  # SQL model diganti SQL susunan katalog: tanpa putaran ulang model
             metrik = ", ".join(m["kode"] for m in ds.get("metrik") or [])
             return (f"Angka dari tabel {sumber[0]} tercakup dataset katalog {kode} (metrik: {metrik}). Panggil "
                     "tanya_katalog, jangan menulis SQL: syarat wajib, kolom tanggal, dan batas ranking disusun "
                     "aplikasi. Bila bentuk pertanyaan di luar cakupan tanya_katalog, penolakannya membuka run_sql.")
     return None
+
+
+def _bentuk_agregat(node: exp.Expression, dialect: str) -> set[str]:
+    """Bentuk ternormalisasi satu ekspresi agregat untuk dicocokkan dengan definisi metrik.
+
+    Kualifikasi tabel dibuang; `COALESCE(SUM(x), 0)` setara `SUM(x)` (beda hanya pada himpunan kosong). Metrik
+    `COUNT(kolom)` tanpa DISTINCT juga dianggap setara `COUNT(*)`: kolom yang dihitung metrik baris transaksi adalah
+    nomor dokumen, dan angka yang dijawab memakai definisi katalog, bukan ekspresi model.
+    """
+    node = node.copy()
+    for kolom in node.find_all(exp.Column):
+        kolom.set("table", None)
+    if (isinstance(node, exp.Coalesce) and isinstance(node.this, exp.AggFunc) and len(node.expressions) == 1
+            and isinstance(node.expressions[0], exp.Literal) and node.expressions[0].this == "0"):
+        node = node.this
+    bentuk = {node.sql(dialect=dialect).lower()}
+    if isinstance(node, exp.Count) and isinstance(node.this, exp.Column):
+        bentuk.add("count(*)")
+    return bentuk
+
+
+def _tanggal_literal(node: exp.Expression) -> str | None:
+    teks = node.this if isinstance(node, exp.Literal) and node.is_string else None
+    if isinstance(node, exp.Cast) and isinstance(node.this, exp.Literal) and node.this.is_string:
+        teks = node.this.this
+    return teks if teks and re.fullmatch(r"\d{4}-\d{2}-\d{2}", teks) else None
+
+
+def _hari_berikut(tanggal: str) -> str:
+    import datetime
+    return (datetime.date.fromisoformat(tanggal) + datetime.timedelta(days=1)).isoformat()
+
+
+def _alihkan_sql_bebas(pohon, kode: str, katalog: dict, dialect: str, spec, timing: dict, args) -> bool:
+    """Ganti SQL bebas yang setara katalog dengan SQL susunan tanya_katalog di `args.sql` (asap #1322).
+
+    Model yang enggan memakai tanya_katalog menulis SQL yang benar, ditolak, lalu mengulang sampai batas putaran
+    (kasus 16, 42, 45: enam panggilan). Isian diturunkan dari SQL itu dan disusun lewat jalur yang sama dengan
+    panggilan tanya_katalog (`ke_run_sql`: pelengkap teks, kebalikan syarat, penyusun), sehingga angka dan jawaban
+    aplikasinya sama. Gagal diturunkan atau disusun: False, penolakan lama berlaku.
+    """
+    isian = isian_dari_sql(pohon, kode, katalog[kode], dialect)
+    if isian is None:
+        return False
+
+    class _Panggilan:
+        name, arguments = NAMA_TOOL, isian
+
+        def model_copy(self, update):
+            return type("P", (), update)()
+
+    catatan: list[str] = []
+    jejak: dict = {}
+    baru, alasan = ke_run_sql(_Panggilan(), katalog, dialect, spec, catatan, jejak)
+    if alasan or baru is None:
+        return False
+    try:
+        args.sql = baru.arguments["sql"]
+    except (AttributeError, TypeError, ValueError):
+        return False
+    from app.services import jawaban_katalog
+    jawaban_katalog.catat(timing, args.sql, jejak["args"], katalog)
+    timing["tanya_katalog"] = int(timing.get("tanya_katalog") or 0) + 1
+    timing["tanya_katalog_dialihkan"] = int(timing.get("tanya_katalog_dialihkan") or 0) + 1
+    if catatan:
+        timing.setdefault("tanya_katalog_dilengkapi", []).append(catatan)
+    return True
+
+
+def isian_dari_sql(pohon: exp.Select, kode: str, ds: dict, dialect: str) -> dict | None:
+    """Isian tanya_katalog yang setara SQL bebas yang lolos `_bisa_disusun`, atau None bila ada bagian yang tidak
+    terpetakan pasti (metrik tak dikenal, batas tanggal non-literal, pengelompokan waktu selain tahun/bulan)."""
+    from app.services.katalog_runtime import _bentuk_setara, _konjungsi, _ternormalisasi
+    fisik = ds.get("kolom_fisik") or {}
+    tanggal = str(_kolom_fisik(ds["kolom_tanggal"], ds)).lower() if ds.get("kolom_tanggal") else None
+    dimensi = {str(_kolom_fisik(d, ds)).lower(): nama for nama, d in _dimensi_dataset(ds).items()}
+    metrik = {}
+    for m in ds.get("metrik") or []:
+        try:
+            node = sqlglot.parse_one(ekspresi_fisik(m["ekspresi"], ds, dialect), read=dialect)
+        except (sqlglot.errors.ParseError, KeyError, TypeError):
+            continue
+        for b in _bentuk_agregat(node, dialect):
+            metrik.setdefault(b, m["kode"])
+    isian: dict = {"dataset": kode, "metrik": [], "dimensi": [], "filter": []}
+    where = pohon.args.get("where")
+    sisa = list(_konjungsi(where.this)) if where else []
+    for f in ds.get("filter_wajib") or []:
+        setara = _bentuk_setara(f, fisik.get(f["kolom"], f["kolom"]), dialect)
+        cocok = next((k for k in sisa if _ternormalisasi(k, dialect) in setara), None)
+        if cocok is None:
+            return None
+        sisa.remove(cocok)
+    for k in sisa:
+        if isinstance(k, (exp.GTE, exp.LT, exp.LTE)):
+            nilai = _tanggal_literal(k.expression)
+            if nilai is None:
+                return None
+            kunci = "dari" if isinstance(k, exp.GTE) else "sampai"
+            if kunci in isian:
+                return None
+            isian[kunci] = _hari_berikut(nilai) if isinstance(k, exp.LTE) else nilai
+        elif isinstance(k, exp.Between):
+            bawah, atas = _tanggal_literal(k.args["low"]), _tanggal_literal(k.args["high"])
+            if bawah is None or atas is None or "dari" in isian or "sampai" in isian:
+                return None
+            isian.update(dari=bawah, sampai=_hari_berikut(atas))
+        elif isinstance(k, (exp.EQ, exp.In)):
+            nama = dimensi.get(k.this.name.lower())
+            nilai = [k.expression] if isinstance(k, exp.EQ) else k.expressions
+            isian["filter"].append({"dimensi": nama, "nilai": [v.to_py() for v in nilai]})
+        else:
+            return None  # mis. GT pada tanggal: batas eksklusif bawah tidak punya padanan isian
+    kelompok = {}
+    group = pohon.args.get("group")
+    for g in (group.expressions if group else []):
+        if isinstance(g, exp.Literal) and g.is_int:
+            e = pohon.expressions[int(g.this) - 1]
+            g = e.this if isinstance(e, exp.Alias) else e
+        kelompok[g.sql(dialect=dialect).lower()] = g
+    alias_metrik_model = {}
+    for e in pohon.expressions:
+        inti = e.this if isinstance(e, exp.Alias) else e
+        if inti.find(exp.AggFunc):
+            kode_m = next((metrik[b] for b in _bentuk_agregat(inti, dialect) if b in metrik), None)
+            if kode_m is None or kode_m in isian["metrik"]:
+                return None
+            isian["metrik"].append(kode_m)
+            alias_metrik_model[e.alias_or_name.lower()] = kode_m
+            continue
+        if isinstance(inti, exp.Column) and inti.name.lower() in dimensi:
+            isian["dimensi"].append(dimensi[inti.name.lower()])
+        elif isinstance(inti, (exp.Year, exp.Extract)) or (isinstance(inti, exp.Anonymous)
+                                                          and str(inti.this).lower() in {"year", "month"}):
+            bagian = (str(inti.this).lower() if isinstance(inti, (exp.Extract, exp.Anonymous)) else "year")
+            if bagian not in {"year", "month"}:
+                return None
+            isian["dimensi"].append("tahun" if bagian == "year" else "bulan")
+        elif isinstance(inti, exp.Month):
+            isian["dimensi"].append("bulan")
+        else:
+            return None
+        if inti.sql(dialect=dialect).lower() not in kelompok:
+            return None  # kolom non-agregat tanpa GROUP BY: bukan bentuk rekap
+    if not isian["metrik"] or len(kelompok) != len(isian["dimensi"]):
+        return None
+    order = pohon.args.get("order")
+    if order:
+        pertama = order.expressions[0]
+        inti = pertama.this
+        kode_urut = alias_metrik_model.get(inti.name.lower()) if isinstance(inti, exp.Column) else None
+        if kode_urut is None and inti.find(exp.AggFunc):
+            kode_urut = next((metrik[b] for b in _bentuk_agregat(inti, dialect) if b in metrik), None)
+        if kode_urut:
+            isian.update(urut=kode_urut, menurun=bool(pertama.args.get("desc")))
+        elif not all(o.this.sql(dialect=dialect).lower() in kelompok or (isinstance(o.this, exp.Column) and
+                     o.this.name.lower() in {"tahun", "bulan"}) for o in order.expressions):
+            return None
+    limit = pohon.args.get("limit")
+    if limit is not None:
+        n = limit.expression
+        if not (isinstance(n, exp.Literal) and n.is_int and "urut" in isian):
+            return None
+        isian["batas"] = int(n.this)
+    return isian
 
 
 def _bisa_disusun(pohon: exp.Select, ds: dict, dialect: str) -> bool:

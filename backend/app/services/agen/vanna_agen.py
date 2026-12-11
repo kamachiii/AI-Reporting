@@ -1118,11 +1118,11 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
         return ToolRejection(reason=source_error)
     # Review 1.17 (CR-H8): metrik dari tabel sumber dataset wajib memuat syarat wajib (batal/retur); tahap 3: tanya_katalog.
     alasan_katalog = (periksa_tabel_sumber(sql_model, katalog_runtime, current_dialect()) or katalog_tanya.wajib_lewat_tanya(
-        sql_model, katalog_runtime, timing, current_dialect(), tool.name, catatan['result_role'])) if katalog_runtime else None
+        sql_model, katalog_runtime, timing, current_dialect(), tool.name, catatan['result_role'], penghubung.request_spec, args)) if katalog_runtime else None
     if alasan_katalog:
         catatan.update({'ok':False,'gate':'katalog','reason':alasan_katalog})
         return ToolRejection(reason=alasan_katalog)
-    supporting=catatan['result_role']=='supporting'
+    supporting=catatan['result_role']=='supporting';sql=catatan['sql']=getattr(args,'sql',sql)  # bisa diganti SQL susunan katalog
     working_spec=deepcopy(penghubung.request_spec or {}) if supporting else penghubung.request_spec
     pending=None
     if conversation_store is not None:

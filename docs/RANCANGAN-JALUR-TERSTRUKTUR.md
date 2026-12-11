@@ -439,3 +439,28 @@ yang dikunci) gugur. Penggantinya:
 
 Bukti: tes rantai respons -> jejak -> audit -> konfigurasi eval; semua tes lulus (4.423). Hidup run #1321 kasus 84:
 lulus; audit 20339 mencatat model konfigurasi `free-use`, model sebenarnya `deepseek-v4.1-flash`.
+
+## 19. Asap pembanding #1322 dan pengalihan SQL bebas setara katalog (11 Des 2026)
+
+Asap #1322 (pembanding pertama dengan model tercatat, deepseek-v4.1-flash): 9/15, rata-rata 2,3 panggilan AI.
+Dibanding #1233 (11/15, model tidak tercatat) turun di kasus 16, 42, 44, 88, naik di 37 dan 84. Pola utama: model
+menulis SQL bebas, gerbang wajib-katalog menolak, model mengulang sampai batas enam putaran; `tanya_katalog`
+baru dipanggil di putaran terakhir.
+
+Perbaikan: SQL bebas yang lolos `_bisa_disusun` tidak lagi ditolak bila isiannya bisa diturunkan pasti
+(`isian_dari_sql`: metrik dicocokkan dengan definisi katalog, `COALESCE(SUM(x),0)` ~ `SUM(x)`, `COUNT(*)` ~
+metrik `COUNT(kolom)` tanpa DISTINCT; rentang tanggal literal, `<=`/BETWEEN menjadi batas eksklusif hari
+berikut; filter dimensi; kelompok tahun/bulan/dimensi; ORDER BY metrik + LIMIT menjadi urut/batas). Isian
+disusun lewat `ke_run_sql` yang sama dengan panggilan tanya_katalog, dan SQL model diganti SQL susunan itu
+(`stage_timing.tanya_katalog_dialihkan`). Yang tidak terpetakan pasti tetap ditolak seperti sebelumnya.
+
+Bukti tanpa model: SQL kasus 16 dari audit 20340 dialihkan, lolos verifier dan gerbang makna, angka sama dengan SQL
+acuan (69.825.000.000). Kasus 42 tidak terbantu (SQL model salah: `EXTRACT(YEAR …)` di WHERE, syarat retur hilang).
+Korpus 0 keputusan berubah; semua tes lulus (4.428).
+
+Hidup #1330 (kasus 16, 45): 0/2 dan pengalihan tidak terpakai. Kasus 16 kali ini mencoba `information_schema` tiga
+kali (ditolak verifier keamanan); kasus 45 berakhir lewat tanya_katalog setelah dua penolakan. Model yang sama
+berperilaku berbeda antar-run, jadi satu run hidup tidak cukup untuk menilai perbaikan ini.
+
+Temuan berikutnya: penjelajahan `information_schema` menghabiskan putaran (asap #1322 kasus 42 dan 91, #1330 kasus
+16). Skema sudah ada di prompt; perlu dilihat mengapa model ini tetap mencarinya.
