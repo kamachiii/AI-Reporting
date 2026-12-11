@@ -14,6 +14,7 @@ paling banyak `MAKS_BARIS` baris, dan seluruh baris hasil harus tersedia. Di lua
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -35,6 +36,22 @@ def catat(timing: dict, sql: str, args, katalog: dict) -> None:
     metrik = {m["kode"]: {"nama": m.get("nama") or m["kode"], "satuan": m.get("satuan")}
               for m in ds.get("metrik") or [] if m.get("kode") in args.metrik}
     timing.setdefault(_KUNCI, {})[_sql_kunci(sql)] = {"args": args.model_dump(), "metrik": metrik}
+    timing.setdefault("tanya_katalog_sql", []).append(_sidik(sql))
+
+
+def _sidik(sql: str) -> str:
+    kunci = re.sub(rf" limit {MAX_LIMIT}$", "", _sql_kunci(sql))  # batas tampilan verifier
+    return hashlib.sha256(kunci.encode()).hexdigest()[:16]
+
+
+def jalur_jawaban(generated_sql: str | None, stage_timing: dict | None) -> str | None:
+    """Jalur SQL jawaban untuk audit admin: `katalog` bila SQL final disusun tanya_katalog, selain itu
+    `di_luar_katalog`. None tanpa SQL (percakapan, gagal sebelum SQL). Tidak ditampilkan ke pengguna."""
+    if not (generated_sql or "").strip():
+        return None
+    disusun = set((stage_timing or {}).get("tanya_katalog_sql") or [])
+    bagian = [s for s in re.split(r"\n\s*\n", generated_sql) if s.strip()]
+    return "katalog" if disusun and all(_sidik(s) in disusun for s in bagian) else "di_luar_katalog"
 
 
 def _angka(nilai, satuan) -> str | None:

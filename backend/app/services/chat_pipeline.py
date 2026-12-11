@@ -267,6 +267,9 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
     status_katalog = (request_state.get() or {}).get('katalog_runtime')
     if status_katalog and 'katalog_runtime' not in (ai_json_filter or {}):
         ai_json_filter={**(ai_json_filter or {}),'katalog_runtime':status_katalog}
+    if generated_sql and isinstance(ai_json_filter, dict) and 'jalur_jawaban' not in ai_json_filter:
+        from app.services.jawaban_katalog import jalur_jawaban
+        ai_json_filter={**ai_json_filter,'jalur_jawaban':jalur_jawaban(generated_sql,ai_json_filter.get('stage_timing'))}
     json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
     insert_sql = (
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "

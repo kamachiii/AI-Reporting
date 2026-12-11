@@ -21,7 +21,8 @@ function Summary({log,metadata}) {
     <dl className="grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl border border-hairline bg-surface p-4">{[
       ['Pengguna',log.user_name || (log.user_id ? `#${log.user_id}` : null)],['Cabang',log.branch_code],
       ['Provider',log.ai_provider || metadata.provider],['Model',log.ai_model || metadata.model],
-      ['Kategori',auditCategoryLabel(log.log_category || metadata.category || metadata.mode)],['Durasi',formatDurationMs(log.execution_time_ms)]
+      ['Kategori',auditCategoryLabel(log.log_category || metadata.category || metadata.mode)],['Durasi',formatDurationMs(log.execution_time_ms)],
+      ...((jalur=>jalur ? [['Jalur SQL',jalur==='katalog' ? 'Katalog (tanya_katalog)' : 'Di luar katalog']] : [])(log.jalur_jawaban || metadata.jalur_jawaban))
     ].map(([label,value])=><div key={label} className="min-w-0"><dt className="text-[10px] text-muted">{label}</dt><dd className="mt-1.5 break-words text-xs font-medium">{value || 'Belum tercatat'}</dd></div>)}</dl>
     {log.error_message && <details className="rounded-lg border border-hairline bg-surface p-3"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40">Pesan kesalahan asli</summary><pre className="mt-3 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{log.error_message}</pre></details>}
     {auditStatus(log)==='success' && <p className="text-[11px] leading-relaxed text-muted">Status sukses menandakan operasi selesai, bukan pengesahan ketepatan jawaban.</p>}

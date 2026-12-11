@@ -237,6 +237,9 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
             timing[kunci] = durations[kunci]
     if isinstance(durations.get('tanya_katalog'), int):  # rancangan C: jumlah SQL yang disusun dari katalog
         timing['tanya_katalog'] = durations['tanya_katalog']
+    if isinstance(durations.get('tanya_katalog_sql'), list):  # sidik SQL susunan katalog: dasar jalur_jawaban
+        timing['tanya_katalog_sql'] = [s for s in durations['tanya_katalog_sql'][:16]
+                                       if isinstance(s, str) and re.fullmatch(r'[0-9a-f]{16}', s)]
     if isinstance(durations.get('ignored_arguments'), list):
         # Field tak terpakai yang dibuang (bukan ditolak); nama saja, tanpa isi.
         timing['ignored_arguments'] = [

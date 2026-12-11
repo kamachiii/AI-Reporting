@@ -111,3 +111,21 @@ def test_kebalikan_syarat_diberi_label_yang_dibatalkan():
     teks = jk.dari_hasil(timing, _hasil(sql, [{"tahun": 2025, "bulan": 4, "jumlah_unit_batal": 3}]))
     assert teks == ("Bulan dengan jumlah unit yang dibatalkan tertinggi pada tahun 2025 adalah April 2025: "
                     "jumlah unit yang dibatalkan 3 unit.")
+
+
+def test_jalur_jawaban_untuk_audit_admin():
+    timing, sql = _siapkan(metrik=["omzet"], dimensi=["tahun"])
+    st = {k: v for k, v in timing.items() if not k.startswith("_")}  # yang tersimpan di audit
+    assert jk.jalur_jawaban(sql + " LIMIT 500", st) == "katalog"
+    assert jk.jalur_jawaban("SELECT COUNT(*) FROM untt_penjualan", st) == "di_luar_katalog"
+    assert jk.jalur_jawaban(sql + "\n\nSELECT 1", st) == "di_luar_katalog"
+    assert jk.jalur_jawaban("", st) is None and jk.jalur_jawaban("SELECT 1", {}) == "di_luar_katalog"
+
+
+def test_sidik_katalog_lolos_penyaring_audit():
+    from app.services.vanna_audit import _waktu_tahap_audit_aman
+    timing, sql = _siapkan(metrik=["omzet"], dimensi=["tahun"])
+    timing["tanya_katalog"] = 1
+    st = _waktu_tahap_audit_aman({"durasi_tahap": timing})
+    assert jk.jalur_jawaban(sql + " LIMIT 500", st) == "katalog"
+    assert "_hasil_tanya_katalog" not in st

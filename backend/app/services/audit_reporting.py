@@ -29,4 +29,9 @@ def audit_result_status(status,metadata):
 def public_audit(row):
     value=dict(row)
     value['result_status']=audit_result_status(value.get('status'),value.get('ai_json_filter'))
+    meta=value.get('ai_json_filter')
+    if isinstance(meta,str):
+        try:meta=json.loads(meta)
+        except ValueError:meta=None
+    value['jalur_jawaban']=meta.get('jalur_jawaban') if isinstance(meta,dict) else None
     return value

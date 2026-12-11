@@ -370,3 +370,16 @@ argumen yang sama enam kali. Jadi pesan galat yang lebih rinci (usul 4.4) tidak 
 
 Bukti: tes unit dengan argumen persis dari audit; semua tes lulus. Hidup run #1297 kasus 93, 94: 2/2, satu
 panggilan AI; di run ini model mengirim argumen lengkap, sehingga jalur penyusun belum teruji hidup.
+
+## 15. Tahap 6: tanda "di luar katalog" khusus admin (11 Des 2026)
+
+- `jawaban_katalog.catat` menyimpan sidik (sha256, 16 heksa) SQL susunan tanya_katalog di `stage_timing.tanya_katalog_sql`
+  (masuk daftar putih audit). Saat audit ditulis, `jalur_jawaban` = `katalog` bila setiap SQL final cocok dengan
+  sidik itu (batas tampilan `LIMIT 500` diabaikan), selain itu `di_luar_katalog`; kosong tanpa SQL.
+- Admin: daftar log memberi label "Di luar katalog"; panel detail memuat baris "Jalur SQL". Tampilan chat pengguna
+  tidak berubah.
+- Audit sebelum perubahan ini tidak punya field tersebut. Audit 20330 (run #1305) tertulis sebelum sidik masuk daftar
+  putih, jadi berlabel di luar katalog walau lewat tanya_katalog.
+
+Bukti: tes jalur dan penyaring audit; semua tes lulus (backend 4.420, frontend 463). Hidup run #1306 kasus 84:
+audit 20332 berlabel `katalog`, terlihat di panel detail admin.
