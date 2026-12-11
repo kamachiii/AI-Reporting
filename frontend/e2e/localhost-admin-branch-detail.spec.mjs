@@ -28,6 +28,12 @@ for (const { origin, width } of origins) {
       }
 
       const path = new URL(request.url()).pathname;
+
+      // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+      if (path === '/auth/me') {
+        await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify({ role: 'admin', username: 'e2e-admin', csrf_token: 'e2e-csrf' }) });
+        return;
+      }
       const bodies = {
         '/admin/companies': [{ code: 'MOCK_CO', name: 'Mock Company' }],
         '/admin/branches': [{ code: 'MOCK_BR', name: 'Mock Branch', company_code: 'MOCK_CO', is_active: true }],
@@ -42,7 +48,7 @@ for (const { origin, width } of origins) {
           db_engine: 'postgresql',
         }],
         '/admin/db-connections': [{ id: 1, name: longDatabaseName, db_name: longDatabaseName, engine: 'postgresql', is_active: true, used_by: 1 }],
-        '/admin/db-connections/test-all': { '1': { status: 'connected' } },
+        '/admin/db-connections/status': { '1': { status: 'connected' } },
       };
       await route.fulfill({
         status: 200,

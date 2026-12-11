@@ -10,8 +10,8 @@ const TABS = [
   ['perusahaan-cabang', 'Perusahaan & Cabang'],
   ['database-tenant', 'Database & Tenant'],
   ['ai-config', 'Penyedia & Model AI'],
-  ['pengguna', 'Pengguna & Izin'],
-  ['audit-log', 'Audit Log & Monitoring'],
+  ['pengguna', 'Pengguna'],
+  ['audit-log', 'Log Aktivitas'],
 ];
 
 async function loginAdmin(page) {
@@ -74,20 +74,20 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('QA-A02b halaman Pengetahuan: 4 sub-tab tampil', async ({ page }) => {
+  test('QA-A02b halaman Pengetahuan: 3 sub-tab tampil', async ({ page }) => {
     await loginAdmin(page);
     await page.goto('/admin/basis-pengetahuan');
     await expect(page.getByRole('heading', { name: 'Knowledge Base' }).first()).toBeVisible({ timeout: 15000 });
-    for (const label of ['KB per Tenant', 'KB Global', 'Jawaban Tersimpan', 'Antrean Promosi']) {
-      await page.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }).click();
-      await page.waitForTimeout(800);
-    }
-    await page.getByRole('button', { name: /^Antrean Promosi$/i }).click();
-    await expect(page.getByRole('heading', { name: 'Antrean Promosi' }).first()).toBeVisible();
+    await page.getByRole('button', { name: /^Glosarium Perusahaan$/i }).click();
+    await expect(page.getByRole('heading', { name: /Glosarium Perusahaan/ })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: /^KB Global$/i }).click();
+    await expect(page.getByText('Global Knowledge Base')).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: /^KB per Tenant$/i }).click();
+    await expect(page.getByRole('heading', { name: 'Pengetahuan cabang' })).toBeVisible({ timeout: 15000 });
     await page.screenshot({ path: `${SHOT}/tab-pengetahuan.png` });
   });
 
-  test('QA-A04 aksi admin tercatat + filter kategori admin (QA1-01)', async ({ page }) => {
+  test('QA-A04 aksi admin tercatat di Log Aktivitas (QA1-01)', async ({ page }) => {
     await loginAdmin(page);
     // Review 4.5: token ada di cookie HttpOnly. page.request berbagi cookie dengan halaman; token CSRF dari /auth/me.
     const api = new URL(page.url()).hostname === 'localhost' ? 'http://localhost:8000' : 'http://127.0.0.1:8000';
@@ -96,9 +96,9 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
     await page.request.post(`${api}/admin/companies`, { headers: hdr, data: { code: 'QAE2E', name: 'QA E2E Co' } });
     await page.request.delete(`${api}/admin/companies/QAE2E`, { headers: hdr });
     await page.goto('/admin/audit-log');
-    await expect(page.getByRole('heading', { name: 'Audit Log & Monitoring' }).first()).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: /log aktivitas/i }).click();
-    await page.locator('select[aria-label="Filter Kategori Log"]').selectOption('admin');
+    await expect(page.getByRole('heading', { name: 'Log Aktivitas' }).first()).toBeVisible({ timeout: 15000 });
+    await page.getByRole('searchbox', { name: 'Cari log aktivitas' }).or(page.getByLabel('Cari log aktivitas')).first().fill('QAE2E');
+    await page.getByRole('button', { name: 'Cari', exact: true }).click();
     await expect(page.getByText('[company-create] QAE2E').first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('[company-delete] QAE2E').first()).toBeVisible();
     await page.screenshot({ path: `${SHOT}/tab-audit-admin.png` });
@@ -109,10 +109,8 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
     await page.goto('/admin/basis-pengetahuan');
     await expect(page.getByRole('heading', { name: 'Knowledge Base' }).first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: /KB per Tenant/i })).toBeVisible();
-    await expect(page.getByText('KB Global')).toBeVisible();
     await page.getByRole('button', { name: /^KB Global$/i }).click();
     await expect(page.getByText('Global Knowledge Base')).toBeVisible({ timeout: 15000 });
-    await page.waitForTimeout(1500);
     await page.screenshot({ path: `${SHOT}/tab-basis-pengetahuan.png` });
   });
 
@@ -127,83 +125,60 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
   });
 
   test('QA-A03 role user tidak bisa membuka halaman admin (RBAC UI)', async ({ page }) => {
-    await page.goto('/');
-    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
-    await page.goto('/');
-    await page.locator('input[type="text"], input:not([type])').first().fill('tester03');
-    await page.locator('input[type="password"]').fill('tester123');
-    await page.getByRole('button', { name: /masuk/i }).click();
-    await page.waitForTimeout(1500);
+    // Sesi pengguna biasa ditiru: server tetap menolak lewat guard, yang diuji di sini adalah UI.
+    await page.addInitScript(() => {
+      localStorage.setItem('user_data', JSON.stringify({ role: 'user', username: 'e2e-user', branch_code: 'JKT_01' }));
+    });
+    await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async (route) => {
+      const request = route.request();
+      const headers = {
+        'access-control-allow-origin': request.headers().origin || 'http://localhost:5173',
+        'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+        'content-type': 'application/json',
+      };
+      if (request.method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+      const path = new URL(request.url()).pathname;
+      const body = path === '/auth/me' ? { role: 'user', username: 'e2e-user', branch_code: 'JKT_01', csrf_token: 'e2e-csrf' }
+        : path === '/chat/branches' ? { branches: [{ code: 'JKT_01', name: 'Jakarta' }] }
+          : path === '/chat/conversations' || path === '/chat/templates' ? [] : {};
+      await route.fulfill({ status: 200, headers, body: JSON.stringify(body) });
+    });
     await page.goto('/admin/pengguna');
-    await page.waitForTimeout(1000);
+    await expect(page.getByPlaceholder('Ajukan pertanyaan…')).toBeVisible({ timeout: 10000 });
     const body = (await page.locator('body').innerText()).toLowerCase();
-    expect(body).not.toContain('pengguna & izin');
+    expect(body).not.toContain('panel admin');
     expect(body).not.toContain('tambah pengguna');
     await page.screenshot({ path: `${SHOT}/rbac-user-blokir.png` });
   });
 
-  test('QA-A07 Izin Role Bisnis (RBAC): sub-tab switch, filter, expand/collapse 0 console error', async ({ page }) => {
+  test('QA-A07 Role Perusahaan: pilih role, cari kategori, 0 console error', async ({ page }) => {
     await loginAdmin(page);
-    await page.goto('/admin/pengguna');
-    await expect(page.getByRole('button', { name: /Izin Role Bisnis \(RBAC\)/i })).toBeVisible({ timeout: 15000 });
-
-    // Switch to RBAC sub-tab
-    await page.getByRole('button', { name: /Izin Role Bisnis \(RBAC\)/i }).click();
-    await expect(page.getByText('Matriks Izin Role Bisnis (RBAC Fase C)')).toBeVisible({ timeout: 15000 });
-
-    // Expand / Collapse all
-    const toggleBtn = page.getByRole('button', { name: /(Ciutkan|Bentangkan) Semua/i });
-    await expect(toggleBtn).toBeVisible();
-    await toggleBtn.click();
-    await page.waitForTimeout(300);
-    await toggleBtn.click();
-    await page.waitForTimeout(300);
-
-    // Search filter
-    const searchInput = page.locator('#role-search');
-    await searchInput.fill('direksi');
-    await page.waitForTimeout(300);
-    await expect(page.getByText('Direksi', { exact: false }).first()).toBeVisible();
-
-    // Reset search & filter department
-    await searchInput.fill('');
-    await page.getByRole('button', { name: /Aftersales/i }).click();
-    await page.waitForTimeout(300);
-
-    await page.screenshot({ path: `${SHOT}/tab-rbac-roles.png` });
+    await page.goto('/admin/role-perusahaan');
+    await expect(page.getByRole('heading', { name: 'Role perusahaan' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /^Hak kategori/ })).toBeVisible({ timeout: 15000 });
+    const cari = page.getByLabel('Cari kategori');
+    await cari.fill('keuangan');
+    await expect(page.getByText(/Keuangan/i).first()).toBeVisible();
+    await cari.fill('');
+    await page.screenshot({ path: `${SHOT}/tab-role-perusahaan.png` });
   });
 
-  test('QA-A08 Akun Pengguna: create admin role without branch requirement & user search', async ({ page }) => {
+  test('QA-A08 Pengguna: cari pengguna dan buka-tutup modal Tambah pengguna', async ({ page }) => {
     await loginAdmin(page);
     await page.goto('/admin/pengguna');
+    await expect(page.locator('#user-search')).toBeVisible({ timeout: 15000 });
 
-    // Switch back to Akun Pengguna sub-tab
-    await page.getByRole('button', { name: 'Akun Pengguna' }).click();
-    await expect(page.locator('#user-search')).toBeVisible();
-
-    // Test user search
     await page.locator('#user-search').fill('tester');
-    await page.waitForTimeout(350);
     await expect(page.getByText('tester01').first()).toBeVisible();
     await page.locator('#user-search').fill('');
-    await page.waitForTimeout(350);
 
-    // Open UserModal
-    await page.getByRole('button', { name: /Tambah User/i }).click();
-    const modal = page.locator('.fixed.inset-0').last();
+    // Admin sistem diangkat lewat Delegasi Admin; modal ini hanya untuk akun dan role cabang.
+    await page.getByRole('button', { name: /Tambah pengguna/i }).click();
+    const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
-
-    // Select role Admin
-    const roleSelect = modal.locator('select');
-    await roleSelect.selectOption('admin');
-
-    // Verify admin explanation banner is shown and submit button is enabled
-    await expect(page.getByText('Admin mengelola seluruh sistem')).toBeVisible();
-    const submitBtn = modal.getByRole('button', { name: /Buat User/i });
-    await expect(submitBtn).toBeEnabled();
-
-    // Cancel modal
+    await expect(modal.getByRole('button', { name: /Buat User/i })).toBeVisible();
     await modal.getByRole('button', { name: /Batal/i }).click();
-    await expect(modal).not.toBeVisible();
+    await expect(modal).toBeHidden();
   });
 });

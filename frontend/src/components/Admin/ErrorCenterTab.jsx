@@ -120,6 +120,7 @@ export default function ErrorCenterTab() {
             <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
             <span className="text-xs text-muted">{STATUS_LABELS[incident.status] || incident.status}</span>
           </div>
+          {incident.summary && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
             <div><dt className="text-muted">Cabang</dt><dd className="mt-1 break-words font-medium">{incident.branch_code || 'Global'}</dd></div>
             <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role || 'Tidak diketahui'}</dd></div>

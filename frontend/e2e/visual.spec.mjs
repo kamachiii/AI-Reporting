@@ -22,12 +22,19 @@ const PAGES = [
   ['audit-log', 'audit-log'],
 ];
 
+// Isi yang berubah tiap kali ada aktivitas baru disembunyikan; yang dibandingkan kerangkanya.
+const DATA_HIDUP = {
+  'audit-log': 'section[aria-label="Daftar log"] { display: none !important; }',
+};
+
 for (const [slug] of PAGES) {
   test(`visual: ${slug}`, async ({ page }) => {
     await login(page);
     await page.goto(`/admin/${slug}`);
     await expect(page.locator('main')).toBeVisible();
     await page.waitForTimeout(600); // animasi masuk selesai
+    if (DATA_HIDUP[slug]) await page.addStyleTag({ content: DATA_HIDUP[slug] });
+    if (slug === 'audit-log') await expect(page.getByRole('button', { name: 'Pilih perusahaan dan cabang log' })).toBeEnabled({ timeout: 15000 });
     await expect(page.locator('main')).toHaveScreenshot({ maxDiffPixelRatio: 0.02 });
   });
 }

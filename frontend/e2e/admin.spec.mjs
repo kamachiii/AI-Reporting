@@ -45,8 +45,8 @@ test.describe('Admin — Perusahaan & Cabang', () => {
     for (const [label, path] of [
       ['Database & Tenant', 'database-tenant'],
       ['Penyedia & Model AI', 'ai-config'],
-      ['Pengguna & Izin', 'pengguna'],
-      ['Audit Log & Monitoring', 'audit-log'],
+      ['Pengguna', 'pengguna'],
+      ['Log Aktivitas', 'audit-log'],
       ['Perusahaan & Cabang', 'perusahaan-cabang'],
     ]) {
       await page.locator('nav').getByRole('button', { name: label }).click();
@@ -55,8 +55,9 @@ test.describe('Admin — Perusahaan & Cabang', () => {
   });
 
   test('URL ngawur redirect ke halaman pertama', async ({ page }) => {
+    // Halaman pertama admin sistem adalah Dashboard.
     await page.goto('/admin/halaman-ngawur');
-    await page.waitForURL(/perusahaan-cabang/, { timeout: 10_000 });
-    await expect(page).toHaveURL(/perusahaan-cabang/);
+    await page.waitForURL(/admin\/dashboard/, { timeout: 10_000 });
+    await expect(page).toHaveURL(/admin\/dashboard/);
   });
 });

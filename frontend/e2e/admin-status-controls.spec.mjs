@@ -25,7 +25,13 @@ test('registry and branch mapping can be paused independently of connection heal
     }
 
     const path = new URL(request.url()).pathname;
-    if (request.method() === 'POST' && path === '/admin/db-connections/test-all') healthProbeCount += 1;
+
+    // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+    if (path === '/auth/me') {
+      await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify({ role: 'admin', username: 'e2e-admin', csrf_token: 'e2e-csrf' }) });
+      return;
+    }
+    if (request.method() === 'GET' && path === '/admin/db-connections/status') healthProbeCount += 1;
     if (request.method() === 'PUT' && path === '/admin/db-connections/1/status') {
       databaseActive = request.postDataJSON().is_active;
       await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify({ is_active: databaseActive, used_by: 1 }) });
@@ -48,7 +54,7 @@ test('registry and branch mapping can be paused independently of connection heal
         db_host: '127.0.0.1', db_port: 5432, db_name: 'dms', is_active: mappingActive,
       }],
       '/admin/branches': [{ code: 'BR_01', name: 'Branch 01', company_code: 'CO_01', is_active: true }],
-      '/admin/db-connections/test-all': { '1': { status: 'connected' } },
+      '/admin/db-connections/status': { '1': { status: 'connected' } },
     };
     await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify(bodies[path] ?? {}) });
   });

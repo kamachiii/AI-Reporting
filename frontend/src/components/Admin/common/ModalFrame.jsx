@@ -163,6 +163,11 @@ export default function ModalFrame({
 
   if (!tampil) return null;
 
+  // <dialog> bawaan yang dibuka sebagai modal berada di lapisan teratas browser;
+  // z-index berapa pun tidak bisa menembusnya. Bila ada yang terbuka, modal ini ikut
+  // masuk ke dalam dialog paling atas supaya tidak tertutup dan tetap bisa diklik.
+  const wadah = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+
   // Dirender lewat portal ke body: panel modal memakai transform untuk animasi,
   // dan transform membuat elemen `fixed` di dalamnya (mis. pemilih data di dalam
   // formulir) terkurung di kotak panel, bukan menutupi layar.
@@ -194,6 +199,6 @@ export default function ModalFrame({
         {children}
       </div>
     </div>,
-    document.body,
+    wadah,
   );
 }

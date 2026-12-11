@@ -27,6 +27,11 @@ test('admin receives incident updates and can track a failure through resolution
       return;
     }
     const path = new URL(request.url()).pathname;
+    // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+    if (path === '/auth/me') {
+      await route.fulfill({ status: 200, headers: headers, body: JSON.stringify({ role: 'admin', username: 'e2e-admin', csrf_token: 'e2e-csrf' }) });
+      return;
+    }
     if (path === '/admin/errors/summary') {
       await route.fulfill({ status: 200, headers, body: JSON.stringify({
         open_count: incidentStatus === 'open' ? 1 : 0,

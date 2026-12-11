@@ -17,7 +17,10 @@ const isi = readFileSync(join(AKAR, 'components/Admin/common/ModalFrame.jsx'), '
 test('ModalFrame dirender lewat portal ke document.body', () => {
   assert.match(isi, /import \{ createPortal \} from 'react-dom'/);
   assert.match(isi, /return createPortal\(/);
-  assert.match(isi, /document\.body,\s*\n?\s*\);/);
+  // Bawaannya body. Bila ada <dialog> bawaan yang terbuka (lapisan teratas browser),
+  // modal masuk ke dialog teratas itu; tanpa itu ia tertutup dan tidak bisa diklik.
+  assert.match(isi, /const wadah = \[\.\.\.document\.querySelectorAll\('dialog\[open\]'\)\]\.pop\(\) \|\| document\.body;/);
+  assert.match(isi, /wadah,\s*\n?\s*\);/);
 });
 
 test('Escape hanya ditangani modal teratas di tumpukan', () => {

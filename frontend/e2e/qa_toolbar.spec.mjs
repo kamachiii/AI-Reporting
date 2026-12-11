@@ -1,28 +1,28 @@
 import { test, expect } from '@playwright/test';
 
-// QA cepat: verifikasi toolbar baru Database & Tenant
-// urutan: switch (Database|Koneksi) -> tombol aksi -> refresh
-test('toolbar Database & Tenant: switch -> aksi -> refresh', async ({ page }) => {
-  // login
-  await page.goto('http://localhost:5173/');
-  await page.waitForTimeout(800);
-  await page.getByPlaceholder(/john|user|name/i).fill('admin');
-  await page.getByPlaceholder(/••|password|pass/i).fill('admin123');
+// QA cepat: tab Database | Pemetaan cabang mengganti aksi utama; Perbarui status tetap ada.
+async function masukAdmin(page) {
+  await page.goto('/');
+  await page.locator('input[type="text"], input:not([type])').first().fill('admin');
+  await page.locator('input[type="password"]').fill('admin123');
+  const respons = page.waitForResponse((r) => r.url().includes('/auth/login'));
   await page.getByRole('button', { name: /masuk/i }).click();
-  await page.waitForURL(/admin|dashboard/i, { timeout: 8000 }).catch(() => {});
+  expect((await respons).ok()).toBe(true);
+  await expect(page.locator('aside')).toBeVisible({ timeout: 15000 });
+}
 
-  // buka halaman database-tenant
-  await page.goto('http://localhost:5173/admin/database-tenant');
-  await page.waitForTimeout(1500);
+test('toolbar Database & Tenant: tab -> aksi -> perbarui status', async ({ page }, testInfo) => {
+  await masukAdmin(page);
+  await page.goto('/admin/database-tenant');
+  const tab = page.getByRole('tablist', { name: 'Jenis pengelolaan' });
+  await expect(tab).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('button', { name: /Daftarkan Database/ })).toBeVisible();
 
-  // Ambil semua tombol di toolbar kanan
-  const toolbarButtons = await page.locator('button').allTextContents();
-  console.log('TOOLBAR BUTTONS:', JSON.stringify(toolbarButtons));
+  await tab.getByRole('tab', { name: /Pemetaan cabang/ }).click();
+  await expect(page.getByRole('button', { name: /Hubungkan Cabang/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Daftarkan Database/ })).toBeHidden();
+  // Label tombol menjadi "Memeriksa…" selama status sedang diperiksa.
+  await expect(page.getByRole('button', { name: /Perbarui status|Memeriksa/ })).toBeVisible();
 
-  // verifikasi urutan: switch ada di kiri, refresh di kanan
-  const container = page.locator('div.ml-auto.flex.items-center.gap-3').first();
-  await expect(container).toBeVisible();
-
-  // screenshot toolbar
-  await page.screenshot({ path: 'qa-toolbar.png' });
+  await page.screenshot({ path: testInfo.outputPath('qa-toolbar.png') });
 });

@@ -29,6 +29,11 @@ test('error center pagination reaches incidents beyond the first 100', async ({ 
       return;
     }
     const path = new URL(request.url()).pathname;
+    // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+    if (path === '/auth/me') {
+      await route.fulfill({ status: 200, headers: headers, body: JSON.stringify({ role: 'admin', username: 'e2e-admin', csrf_token: 'e2e-csrf' }) });
+      return;
+    }
     if (path === '/admin/errors/summary') {
       await route.fulfill({ status: 200, headers, body: JSON.stringify({ open_count: 101, latest_activity: { id: 101, occurrence_count: 1, last_seen_at: '2026-11-04T00:00:01Z' } }) });
       return;

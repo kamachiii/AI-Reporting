@@ -31,7 +31,8 @@ async function pilihDivisi(page, label) {
 
 // DILEWATI sementara: dashboard disembunyikan (owner minta fokus chat).
 // Aktifkan lagi (hapus .skip) saat dashboard dinyalakan.
-test.describe.serial.skip('DASHBOARD USER: tab gabungan + filter divisi', () => {
+test.describe.skip('DASHBOARD USER: tab gabungan + filter divisi', () => {
+  test.describe.configure({ mode: 'serial' });
   let consoleErrors;
 
   test.beforeEach(async ({ page }) => {

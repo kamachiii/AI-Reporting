@@ -24,6 +24,12 @@ test('company pause gates access without changing each branch status', async ({ 
     }
 
     const path = new URL(request.url()).pathname;
+
+    // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+    if (path === '/auth/me') {
+      await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify({ role: 'admin', username: 'e2e-admin', csrf_token: 'e2e-csrf' }) });
+      return;
+    }
     if (request.method() === 'PUT' && path === '/admin/companies/CO_01') {
       companyActive = request.postDataJSON().is_active;
       await route.fulfill({ status: 200, headers: corsHeaders, body: JSON.stringify({ message: 'updated' }) });

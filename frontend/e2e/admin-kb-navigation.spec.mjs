@@ -8,7 +8,8 @@ test('browser Back confirms before leaving a KB draft',async ({page})=>{
   });
   await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//,async route=>{
     const cors={
-      'access-control-allow-origin':origin,
+      // Ikuti origin halaman: tes bisa jalan di localhost atau 127.0.0.1 dengan port berapa pun.
+      'access-control-allow-origin':route.request().headers().origin||origin,
       'access-control-allow-headers': 'content-type,x-csrf-token', 'access-control-allow-credentials': 'true',
       'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
     };
@@ -17,7 +18,10 @@ test('browser Back confirms before leaving a KB draft',async ({page})=>{
       return;
     }
     const path=new URL(route.request().url()).pathname;
-    const body=path==='/admin/tenants'
+    // Aplikasi menyegarkan profil dari /auth/me saat dimuat; tanpa jawaban ini profil admin tertimpa kosong.
+    const body=path==='/auth/me'
+      ? {role:'admin',username:'navigation-guard-test',csrf_token:'e2e-csrf'}
+      : path==='/admin/tenants'
       ? {tenants:[{branch_code:'KB_GUARD',branch_name:'KB Guard',db_engine:'postgresql'}]}
       : path==='/admin/tenants/KB_GUARD/knowledge-base'
         ? {branch_code:'KB_GUARD',knowledge_base:{},sumber:'default'}
@@ -31,17 +35,18 @@ test('browser Back confirms before leaving a KB draft',async ({page})=>{
   await page.getByRole('button',{name:'Tambah entri',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 
-  const cancelPrompt=page.waitForEvent('dialog');
+  // Back ditahan modal aplikasi (useBlocker), bukan dialog bawaan browser.
+  const tanyaTinggal=page.getByRole('dialog',{name:'Tinggalkan halaman ini?'});
   await page.evaluate(()=>history.back());
-  const firstDialog=await cancelPrompt;
-  expect(firstDialog.message()).toContain('perubahan KB yang belum disimpan');
-  await firstDialog.dismiss();
+  await expect(tanyaTinggal).toBeVisible();
+  await expect(tanyaTinggal).toContainText('belum disimpan');
+  await tanyaTinggal.getByRole('button',{name:'Batal'}).click();
+  await expect(tanyaTinggal).toBeHidden();
   await expect(page).toHaveURL(/admin\/basis-pengetahuan$/);
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
 
-  const acceptPrompt=page.waitForEvent('dialog');
   await page.evaluate(()=>history.back());
-  const secondDialog=await acceptPrompt;
-  await secondDialog.accept();
+  await expect(tanyaTinggal).toBeVisible();
+  await tanyaTinggal.getByRole('button',{name:'Tinggalkan'}).click();
   await expect(page).toHaveURL(/admin\/dashboard$/);
 });
