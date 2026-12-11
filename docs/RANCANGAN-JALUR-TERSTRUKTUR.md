@@ -413,3 +413,17 @@ Keputusan: tidak ada yang dihapus.
 
 Gerbang baru menyusut bila lalu lintas berpindah ke tanya_katalog: ukur ulang setelah periode pemakaian nyata,
 dengan `jalur_jawaban` di audit (bagian 15) sebagai dasar memilih aturan yang hanya dilalui SQL di luar katalog.
+
+## 17. Keputusan pengguna 11 Des 2026: model tidak dikunci
+
+Model tidak bisa dikunci, sekarang maupun ke depan. Usul bagian 5 (model tetap) dan tahap 8 (set penuh pada model
+yang dikunci) gugur. Penggantinya:
+
+- **Pembanding resmi tanpa model:** tes unit/kontrak, korpus gerbang, dan pemeriksaan end-to-end tanpa model
+  (isian `tanya_katalog` -> SQL -> verifier -> eksekusi -> jawaban aplikasi, dibandingkan dengan SQL acuan golden).
+  Hasilnya tidak berubah karena model berganti, jadi bisa menjadi titik banding antar versi kode.
+- **Eval hidup per model:** setiap run mencatat nama model sebenarnya dari respons provider (tahap 1, belum
+  dikerjakan), dan angka hanya dibandingkan antar run dengan model yang sama. Saat model berganti: asap 15 kasus
+  sebagai uji penerimaan kecil, bukan set penuh.
+- **Arah desain tetap:** makin banyak bagian yang disusun aplikasi (isian terstruktur, jawaban dari hasil), makin
+  kecil pengaruh pergantian model. Ini alasan utama jalur terstruktur, kini tanpa sandaran model tetap.
