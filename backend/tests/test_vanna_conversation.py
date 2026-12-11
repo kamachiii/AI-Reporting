@@ -521,3 +521,23 @@ def test_pilihan_tidak_diulang_bila_sudah_ada_pada_pertanyaan_atau_kosong():
     assert _dengan_pilihan(q, ['Laporan detail profit (aksesori dikurangkan)', 'Dashboard']) == q
     assert _dengan_pilihan('Yang mana?', None) == 'Yang mana?'
     assert _dengan_pilihan('Yang mana?', ['  ', '']) == 'Yang mana?'
+
+
+def test_klarifikasi_tanpa_pertanyaan_disusun_aplikasi():
+    # Audit 20163-20217 (10 Des): model mengirim missing_information tanpa clarification_question, ikut
+    # menyalin result_id/supporting_answers kosong, dan ditolak enam kali berturut-turut.
+    from app.services.conversation_intent import ConversationResponseArgs
+    args = ConversationResponseArgs.model_validate({
+        "kind": "clarification", "missing_information": "metrik dan periode", "result_id": None,
+        "result_titles": [], "supporting_answers": []})
+    assert args.clarification_question == "Agar datanya tepat, mohon sebutkan metrik dan periode."
+    assert args.result_id is None and args.supporting_answers == []
+
+
+def test_klarifikasi_tetap_menolak_result_id_berisi():
+    import pytest
+    from pydantic import ValidationError
+    from app.services.conversation_intent import ConversationResponseArgs
+    with pytest.raises(ValidationError):
+        ConversationResponseArgs.model_validate({
+            "kind": "clarification", "missing_information": "periode", "result_id": "hasil_1"})

@@ -113,7 +113,14 @@ def conversation_fields_to_ignore(arguments) -> list[str]:
         # Field pemilihan beberapa hasil dan dugaan hanya berarti pada data_answer. Model kadang
         # menyalinnya ke kind lain; menolaknya hanya menambah satu putaran provider tanpa mengubah hasil.
         buang.extend(f for f in ("dugaan", "additional_result_ids", "result_titles") if f in arguments)
+        # Kosong/null yang ikut disalin model (audit 20163: result_id, supporting_answers) juga tak bermakna.
+        buang.extend(f for f in ("result_id", "supporting_answers") if f in arguments and not arguments[f])
     return buang
+
+
+def pertanyaan_klarifikasi(informasi: str) -> str:
+    """Pertanyaan klarifikasi susunan aplikasi dari informasi yang belum jelas."""
+    return f"Agar datanya tepat, mohon sebutkan {informasi.strip().rstrip('.?')}."
 
 
 class ConversationResponseArgs(BaseModel):
@@ -147,6 +154,12 @@ class ConversationResponseArgs(BaseModel):
             buang = conversation_fields_to_ignore(data)
             if buang:
                 data = {k: v for k, v in data.items() if k not in buang}
+            # Model kadang mengirim missing_information tanpa clarification_question dan mengulanginya walau
+            # ditolak (audit 20163-20217: enam kali per pertanyaan). Teks pertanyaannya disusun aplikasi.
+            info = data.get("missing_information")
+            if (data.get("kind") == "clarification" and not data.get("clarification_question")
+                    and isinstance(info, str) and len(info.strip()) >= 3):
+                data = {**data, "clarification_question": pertanyaan_klarifikasi(info)}
         return data
 
     @model_validator(mode="after")

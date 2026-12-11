@@ -354,3 +354,19 @@ provider sejak 5 Des.
 Membangun bentuk ini hanya menghemat satu panggilan AI per pertanyaan, tetapi menambah permukaan penyusun (kolom
 baris, urutan pemecah seri, batas baris). Ditunda sampai ada kegagalan nyata. Dengan ini tahap 4 selesai: perbandingan
 periode (bagian 11) dan kebalikan syarat (bagian 12).
+
+## 14. Tahap 5: protokol respond_to_conversation (11 Des 2026)
+
+Sebab kegagalan 93/94 pada 10 Des (audit 20163, 20164, 20173, 20174, 20184, 20217): model mengirim
+`kind=clarification` dengan `missing_information` tetapi tanpa `clarification_question`, sambil menyalin
+`result_id`/`supporting_answers` kosong. Pesan galat sudah menyebut aturan yang dilanggar; model tetap mengulang
+argumen yang sama enam kali. Jadi pesan galat yang lebih rinci (usul 4.4) tidak akan menolong.
+
+- Perbaikan: pertanyaan klarifikasi disusun aplikasi dari `missing_information` bila model tidak mengirimnya
+  ("Agar datanya tepat, mohon sebutkan …"); `result_id`/`supporting_answers` kosong pada kind non-data dibuang,
+  bukan ditolak. `result_id` berisi pada klarifikasi tetap ditolak.
+- Belum: pemutus umum "dua penolakan argumen pada tool yang sama, lalu berhenti". Tidak ada kegagalan lain yang
+  menuntutnya, dan `vanna_agen.py` berada di batas ukuran.
+
+Bukti: tes unit dengan argumen persis dari audit; semua tes lulus. Hidup run #1297 kasus 93, 94: 2/2, satu
+panggilan AI; di run ini model mengirim argumen lengkap, sehingga jalur penyusun belum teruji hidup.
