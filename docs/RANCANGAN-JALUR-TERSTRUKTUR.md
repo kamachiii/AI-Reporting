@@ -343,3 +343,14 @@ Bukti: tanpa model, kasus golden 28, 37, 91 identik dengan SQL acuan (16; 18; 20
 gerbang makna, dan gerbang katalog; tes per engine. Korpus 0 keputusan berubah, semua tes lulus. Hidup run #1289
 kasus 28, 37, 91: 3/3, satu panggilan AI tiap kasus; 37 dan 91 lewat tanya_katalog, 28 lewat run_sql (SQL bebas
 kebalikan syarat masih diizinkan).
+
+## 13. Tahap 4, bentuk ketiga (daftar baris): ditunda karena tidak ada bukti kebutuhan (11 Des 2026)
+
+Kasus golden daftar baris: 20, 86, 87, 89. Semuanya lulus di setiap eval sejak run #1100 (enam kali, termasuk
+asap #1233), dengan dua panggilan AI per kasus. Di audit 14 hari, kegagalannya provider (27), `query_check_failed`
+(6, semuanya 4 Des, sebelum perbaikan gerbang), dan `generation_failure` (3, November). Tidak ada kegagalan selain
+provider sejak 5 Des.
+
+Membangun bentuk ini hanya menghemat satu panggilan AI per pertanyaan, tetapi menambah permukaan penyusun (kolom
+baris, urutan pemecah seri, batas baris). Ditunda sampai ada kegagalan nyata. Dengan ini tahap 4 selesai: perbandingan
+periode (bagian 11) dan kebalikan syarat (bagian 12).
