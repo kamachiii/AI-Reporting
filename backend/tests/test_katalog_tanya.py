@@ -216,3 +216,35 @@ def test_kebalikan_syarat_mengikuti_golden_dan_lolos_verifier(engine):
 def test_kebalikan_hanya_untuk_tanda_syarat_wajib():
     with pytest.raises(DiLuarCakupan, match="kebalikan hanya untuk tanda"):
         _susun("postgresql", metrik=["omzet"], kebalikan=["kode_salesman"])
+
+
+class _Panggilan:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def model_copy(self, update):
+        return _Panggilan(**{**self.__dict__, **update})
+
+
+def test_nama_dataset_dan_metrik_hampir_tepat_dibaca_kode_katalog():
+    # Asap #1339 kasus 45: 'penjualan unit'/'penjualan_unit' dan metrik tanpa akhiran ditolak lima kali.
+    catatan: list = []
+    with source_scope({"db_engine": "postgresql"}):
+        baru, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": "Penjualan Unit", "metrik": ["jumlah"], "urut": "jumlah", "dimensi": ["tahun"],
+            "batas": 3}), _katalog("postgresql"), "postgres", catatan=catatan)
+    assert alasan is None, alasan
+    assert "COUNT(nomor) AS jumlah_unit" in baru.arguments["sql"]
+    assert "dataset Penjualan Unit -> penjualan_unit_valid" in catatan
+    assert "metrik ['jumlah'] -> ['jumlah_unit']" in catatan
+
+
+@pytest.mark.parametrize("dataset, metrik, pesan", [
+    ("penjualan", ["omzet"], "tidak ada di katalog"),            # sisa 'unit_valid' mempersempit, bukan mengulang
+    ("penjualan_unit_valid", ["unit"], "tidak ada di dataset"),  # 'unit' -> unit_berharga tidak ditebak
+])
+def test_nama_yang_mempersempit_makna_tetap_ditolak(dataset, metrik, pesan):
+    with source_scope({"db_engine": "postgresql"}):
+        baru, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": dataset, "metrik": metrik}), _katalog("postgresql"), "postgres")
+    assert baru is None and pesan in alasan

@@ -282,6 +282,47 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     return query.sql(dialect=dialect)
 
 
+def _cocok_tunggal(nama: str, pilihan, kata_ulang: set[str]) -> str | None:
+    """Kode pilihan untuk nama yang hampir tepat, atau None.
+
+    Cocok bila sama setelah dinormalisasi, atau bila nama adalah awalan tepat satu kode dan sisanya hanya kata yang
+    mengulang konteks (`kata_ulang`). Asap #1339 kasus 45: model menulis 'penjualan unit' untuk
+    penjualan_unit_valid dan 'omzet' untuk omzet_penjualan, lalu ditolak lima kali. Sisa yang mempersempit makna
+    ('unit' -> unit_berharga) tidak ditebak.
+    """
+    kunci = re.sub(r"[\s\-]+", "_", (nama or "").strip().lower())
+    pilihan = list(pilihan)
+    if kunci in pilihan:
+        return kunci
+    calon = [p for p in pilihan if kunci and p.startswith(kunci + "_")
+             and set(p[len(kunci) + 1:].split("_")) <= kata_ulang]
+    return calon[0] if len(calon) == 1 else None
+
+
+def _nama_kanonik(args: TanyaKatalogArgs, katalog: dict | None, catatan: list | None) -> TanyaKatalogArgs:
+    """Nama dataset dan metrik yang hampir tepat diganti kode katalog; yang tidak jelas dibiarkan untuk ditolak."""
+    ubah: dict = {}
+    # 'valid' hanya mengulang syarat wajib yang selalu dipasang penyusun.
+    kode_ds = args.dataset if args.dataset in (katalog or {}) else _cocok_tunggal(args.dataset, katalog or {},
+                                                                                  {"valid"})
+    if kode_ds and kode_ds != args.dataset:
+        ubah["dataset"] = kode_ds
+    ds = (katalog or {}).get(kode_ds or args.dataset)
+    if ds:
+        kode_metrik = [m["kode"] for m in ds.get("metrik") or []]
+        kata_ds = set((kode_ds or args.dataset).split("_"))  # 'omzet' + '_penjualan' dari penjualan_unit_valid
+        peta = {k: (k if k in kode_metrik else _cocok_tunggal(k, kode_metrik, kata_ds) or k) for k in args.metrik}
+        if any(k != v for k, v in peta.items()):
+            ubah["metrik"] = [peta[k] for k in args.metrik]
+            if args.urut in peta:
+                ubah["urut"] = peta[args.urut]
+    if not ubah:
+        return args
+    if catatan is not None:
+        catatan.extend(f"{k} {getattr(args, k)} -> {v}" for k, v in ubah.items() if k != "urut")
+    return TanyaKatalogArgs.model_validate({**args.model_dump(), **ubah})
+
+
 def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None, catatan: list | None = None,
                jejak: dict | None = None):
     """(tool_call run_sql, None) dari panggilan tanya_katalog, atau (None, alasan) bila tidak bisa disusun.
@@ -292,6 +333,7 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
     from app.services import katalog_isian
     try:
         args = TanyaKatalogArgs.model_validate(tool_call.arguments or {})
+        args = _nama_kanonik(args, katalog, catatan)
         args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
         if catatan is not None:
             catatan.extend(diubah)
