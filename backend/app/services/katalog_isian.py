@@ -84,7 +84,8 @@ def lengkapi(args, spec: dict | None, maks_dimensi: int):
         catatan.append("periode banding " + ", ".join(a for a, _ in banding)
                        + (f" (menggantikan {args.dari} - {args.sampai})" if args.dari or args.sampai else ""))
         return args.model_validate({**args.model_dump(), **ubah}), catatan
-    dari, sampai = _periode(teks, spec or {})
+    # Model sudah mengisi periode: rentang dari teks akan bertabrakan dengannya ("bukan keduanya").
+    dari, sampai = _periode(teks, spec or {}) if not args.periode else (None, None)
     if dari and args.dari is None:
         ubah["dari"] = dari
         catatan.append(f"dari {dari}")

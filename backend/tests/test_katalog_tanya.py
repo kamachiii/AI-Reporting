@@ -226,25 +226,47 @@ class _Panggilan:
         return _Panggilan(**{**self.__dict__, **update})
 
 
-def test_nama_dataset_dan_metrik_hampir_tepat_dibaca_kode_katalog():
-    # Asap #1339 kasus 45: 'penjualan unit'/'penjualan_unit' dan metrik tanpa akhiran ditolak lima kali.
-    catatan: list = []
+def test_skema_model_hanya_menawarkan_nama_dari_katalog_role():
+    # Asap #1339 kasus 45: nama teks bebas ('penjualan unit', 'omzet') ditolak lima kali; kini pilihan tertutup.
+    import json
+
+    from app.services.katalog_tanya import buat_tool, skema_argumen
+
+    katalog = _katalog("postgresql")
+    skema = skema_argumen(katalog)
+    prop = skema["properties"]
+    assert prop["dataset"]["enum"] == ["penjualan_unit_valid"]
+    assert prop["metrik"]["items"]["enum"] == ["jumlah_unit", "omzet", "unit_berharga"]
+    assert prop["dimensi"]["items"]["enum"] == ["bulan", "kode_salesman", "tahun"]
+    assert set(prop["urut"]["enum"]) == {"jumlah_unit", "omzet", "unit_berharga", "bulan", "kode_salesman", "tahun"}
+    assert prop["kebalikan"]["items"]["enum"] == ["batal", "retur"]
+    assert skema["$defs"]["FilterKatalog"]["properties"]["dimensi"]["enum"] == ["kode_salesman"]
+    assert "dari" not in prop and "sampai" not in prop  # rentang hanya lewat periode: tidak bisa diisi keduanya
+    json.dumps(skema)
+    assert buat_tool(katalog).get_schema().parameters == skema
+    assert TanyaKatalogArgs.model_json_schema()["properties"]["dataset"].get("enum") is None  # model dasar tetap
+
+
+def test_satu_periode_sama_dengan_rentang_dari_sampai():
+    katalog = _katalog("postgresql")
+    with source_scope({"db_engine": "postgresql"}):
+        lewat_periode, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"],
+            "periode": [{"dari": "2025-01-01", "sampai": "2026-01-01"}]}), katalog, "postgres")
+        assert alasan is None, alasan
+        lewat_rentang, _ = ke_run_sql(_Panggilan(id="c2", name="tanya_katalog", arguments={
+            "dataset": "penjualan_unit_valid", "metrik": ["omzet"], "dari": "2025-01-01", "sampai": "2026-01-01"}),
+            katalog, "postgres")
+    assert lewat_periode.arguments["sql"] == lewat_rentang.arguments["sql"]
+
+
+def test_periode_dari_model_tidak_ditimpa_rentang_dari_teks():
+    # Penyebab "Isi periode atau dari/sampai, bukan keduanya" di kasus 45: lengkapi menambah dari/sampai dari teks.
+    katalog = _katalog("postgresql")
+    spec = {"resolved_question": "Berapa jumlah unit terjual tahun 2025?"}
     with source_scope({"db_engine": "postgresql"}):
         baru, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
-            "dataset": "Penjualan Unit", "metrik": ["jumlah"], "urut": "jumlah", "dimensi": ["tahun"],
-            "batas": 3}), _katalog("postgresql"), "postgres", catatan=catatan)
+            "dataset": "penjualan_unit_valid", "metrik": ["jumlah_unit"],
+            "periode": [{"dari": "2025-01-01", "sampai": "2026-01-01"}]}), katalog, "postgres", spec=spec)
     assert alasan is None, alasan
-    assert "COUNT(nomor) AS jumlah_unit" in baru.arguments["sql"]
-    assert "dataset Penjualan Unit -> penjualan_unit_valid" in catatan
-    assert "metrik ['jumlah'] -> ['jumlah_unit']" in catatan
-
-
-@pytest.mark.parametrize("dataset, metrik, pesan", [
-    ("penjualan", ["omzet"], "tidak ada di katalog"),            # sisa 'unit_valid' mempersempit, bukan mengulang
-    ("penjualan_unit_valid", ["unit"], "tidak ada di dataset"),  # 'unit' -> unit_berharga tidak ditebak
-])
-def test_nama_yang_mempersempit_makna_tetap_ditolak(dataset, metrik, pesan):
-    with source_scope({"db_engine": "postgresql"}):
-        baru, alasan = ke_run_sql(_Panggilan(id="c1", name="tanya_katalog", arguments={
-            "dataset": dataset, "metrik": metrik}), _katalog("postgresql"), "postgres")
-    assert baru is None and pesan in alasan
+    assert "'2025-01-01'" in baru.arguments["sql"] and "'2026-01-01'" in baru.arguments["sql"]

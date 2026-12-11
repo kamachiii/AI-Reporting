@@ -1879,7 +1879,7 @@ def bangun_agent(
             ),
         )
     registry.register_local_tool(sql_tool_chat, [])
-    if katalog_tanya.aktif(katalog_runtime):registry.register_local_tool(katalog_tanya.buat_tool(), [])
+    if katalog_tanya.aktif(katalog_runtime):registry.register_local_tool(katalog_tanya.buat_tool(katalog_runtime), [])
     if allow_conversation and previous_result:
         for tool in build_previous_result_tools(
                 previous_result, current_question, conversation_records, rekam, eksekusi, sql_tool_chat,

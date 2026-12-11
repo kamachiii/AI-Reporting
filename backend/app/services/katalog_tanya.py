@@ -282,45 +282,13 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
     return query.sql(dialect=dialect)
 
 
-def _cocok_tunggal(nama: str, pilihan, kata_ulang: set[str]) -> str | None:
-    """Kode pilihan untuk nama yang hampir tepat, atau None.
-
-    Cocok bila sama setelah dinormalisasi, atau bila nama adalah awalan tepat satu kode dan sisanya hanya kata yang
-    mengulang konteks (`kata_ulang`). Asap #1339 kasus 45: model menulis 'penjualan unit' untuk
-    penjualan_unit_valid dan 'omzet' untuk omzet_penjualan, lalu ditolak lima kali. Sisa yang mempersempit makna
-    ('unit' -> unit_berharga) tidak ditebak.
-    """
-    kunci = re.sub(r"[\s\-]+", "_", (nama or "").strip().lower())
-    pilihan = list(pilihan)
-    if kunci in pilihan:
-        return kunci
-    calon = [p for p in pilihan if kunci and p.startswith(kunci + "_")
-             and set(p[len(kunci) + 1:].split("_")) <= kata_ulang]
-    return calon[0] if len(calon) == 1 else None
-
-
-def _nama_kanonik(args: TanyaKatalogArgs, katalog: dict | None, catatan: list | None) -> TanyaKatalogArgs:
-    """Nama dataset dan metrik yang hampir tepat diganti kode katalog; yang tidak jelas dibiarkan untuk ditolak."""
-    ubah: dict = {}
-    # 'valid' hanya mengulang syarat wajib yang selalu dipasang penyusun.
-    kode_ds = args.dataset if args.dataset in (katalog or {}) else _cocok_tunggal(args.dataset, katalog or {},
-                                                                                  {"valid"})
-    if kode_ds and kode_ds != args.dataset:
-        ubah["dataset"] = kode_ds
-    ds = (katalog or {}).get(kode_ds or args.dataset)
-    if ds:
-        kode_metrik = [m["kode"] for m in ds.get("metrik") or []]
-        kata_ds = set((kode_ds or args.dataset).split("_"))  # 'omzet' + '_penjualan' dari penjualan_unit_valid
-        peta = {k: (k if k in kode_metrik else _cocok_tunggal(k, kode_metrik, kata_ds) or k) for k in args.metrik}
-        if any(k != v for k, v in peta.items()):
-            ubah["metrik"] = [peta[k] for k in args.metrik]
-            if args.urut in peta:
-                ubah["urut"] = peta[args.urut]
-    if not ubah:
+def _periode_tunggal(args: TanyaKatalogArgs) -> TanyaKatalogArgs:
+    """Satu periode = rentang biasa (dari/sampai). Skema model hanya punya `periode`, jadi rentang biasa dan
+    perbandingan tidak bisa diisi bersamaan; penyusun dan isian tetap memakai dari/sampai untuk satu rentang."""
+    if len(args.periode) != 1 or args.dari or args.sampai:
         return args
-    if catatan is not None:
-        catatan.extend(f"{k} {getattr(args, k)} -> {v}" for k, v in ubah.items() if k != "urut")
-    return TanyaKatalogArgs.model_validate({**args.model_dump(), **ubah})
+    p = args.periode[0]
+    return TanyaKatalogArgs.model_validate({**args.model_dump(), "periode": [], "dari": p.dari, "sampai": p.sampai})
 
 
 def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None, catatan: list | None = None,
@@ -333,7 +301,7 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
     from app.services import katalog_isian
     try:
         args = TanyaKatalogArgs.model_validate(tool_call.arguments or {})
-        args = _nama_kanonik(args, katalog, catatan)
+        args = _periode_tunggal(args)
         args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
         if catatan is not None:
             catatan.extend(diubah)
@@ -615,9 +583,49 @@ def _bisa_disusun(pohon: exp.Select, ds: dict, dialect: str) -> bool:
     return True
 
 
-def buat_tool():
+def skema_argumen(katalog: dict | None) -> dict:
+    """Skema argumen yang dikirim ke model: semua nama berupa pilihan tertutup dari katalog role ini.
+
+    Asap #1339 kasus 45: dengan nama teks bebas model menulis 'penjualan unit' dan 'omzet' dan ditolak lima kali.
+    Pilihan per permintaan membuat nama di luar katalog tidak bisa ditulis. Rentang tanggal hanya lewat `periode`
+    (dari/sampai tidak ditawarkan), jadi rentang biasa dan perbandingan tidak bisa diisi bersamaan. Kecocokan
+    dataset-metrik tetap diperiksa `susun_sql`.
+    """
+    katalog = katalog or {}
+    dimensi = sorted({n for ds in katalog.values() for n in _dimensi_dataset(ds).values()} | set(WAKTU))
+    metrik = sorted({m["kode"] for ds in katalog.values() for m in ds.get("metrik") or []})
+    tanda = sorted({str(f["kolom"]) for ds in katalog.values() for f in ds.get("filter_wajib") or []
+                    if f.get("operator") == "bukan_benar"})
+    skema = TanyaKatalogArgs.model_json_schema()
+    prop = skema["properties"]
+    for kunci in ("dari", "sampai"):
+        prop.pop(kunci, None)
+    prop["dataset"]["enum"] = sorted(katalog)
+    prop["metrik"]["items"] = {"type": "string", "enum": metrik}
+    prop["dimensi"]["items"] = {"type": "string", "enum": dimensi}
+    prop["urut"] = {"type": "string", "enum": sorted(set(metrik) | set(dimensi)),
+                    "description": prop["urut"].get("description", "")}
+    prop["periode"]["description"] = (
+        "Rentang tanggal. Satu item = satu rentang (mis. tahun 2025: dari 2025-01-01 sampai 2026-01-01); "
+        "beberapa item = periode tak bersebelahan yang dibandingkan (mis. Januari 2024 dan Januari 2025).")
+    if tanda:
+        prop["kebalikan"]["items"] = {"type": "string", "enum": tanda}
+    else:
+        prop.pop("kebalikan", None)
+    skema["$defs"]["FilterKatalog"]["properties"]["dimensi"]["enum"] = [d for d in dimensi if d not in WAKTU]
+    return skema
+
+
+def buat_tool(katalog: dict | None = None):
     """Tool untuk didaftarkan ke agen. Eksekusinya dialihkan registry ke run_sql (`ke_run_sql`)."""
     from vanna.core.tool import Tool, ToolResult
+
+    skema = skema_argumen(katalog)
+
+    class ArgumenKatalog(TanyaKatalogArgs):
+        @classmethod
+        def model_json_schema(cls, *a, **kw):
+            return skema
 
     class TanyaKatalogTool(Tool[TanyaKatalogArgs]):
         @property
@@ -629,7 +637,7 @@ def buat_tool():
             return DESKRIPSI
 
         def get_args_schema(self):
-            return TanyaKatalogArgs
+            return ArgumenKatalog
 
         async def execute(self, context, args):  # hanya tercapai bila registry tidak mengalihkan
             alasan = "tanya_katalog tidak tersedia pada permintaan ini; pakai run_sql."
