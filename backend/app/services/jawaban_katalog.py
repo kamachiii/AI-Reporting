@@ -21,6 +21,7 @@ from app.services.jawaban_natural import BULAN, rapikan_angka
 from app.services.sql_guard import MAX_LIMIT
 
 MAKS_BARIS = 24
+_FRASA_DIBUANG = {"batal": "yang dibatalkan", "retur": "yang diretur"}
 _KUNCI = "_hasil_tanya_katalog"
 
 
@@ -104,8 +105,15 @@ def dari_hasil(timing: dict, hasil: dict | None) -> str | None:
     kolom = [str(k) for k in hasil.get("kolom") or []]
     kolom_waktu = [k for k in kolom if k in {"tahun", "bulan"}]
     kode_metrik = [k for k in args.get("metrik") or [] if k in metrik]
+    akhiran = "".join(f"_{k.strip().lower()}" for k in args.get("kebalikan") or [])  # katalog_tanya.alias_metrik
+    if akhiran:
+        metrik = {k + akhiran: {**v, "nama": f"{v['nama']} {_FRASA_DIBUANG.get(akhiran[1:], 'dengan ' + akhiran[1:])}"}
+                  for k, v in metrik.items()}
+        kode_metrik = [k + akhiran for k in kode_metrik]
+        urut_isian = args.get("urut")
+        args = {**args, "urut": urut_isian + akhiran if urut_isian and urut_isian + akhiran in metrik else urut_isian}
     if (not kolom_waktu or set(kolom) != set(kolom_waktu) | set(kode_metrik)
-            or len(kode_metrik) != len(args.get("metrik") or [])):
+            or len(kode_metrik) != len(jejak["args"].get("metrik") or [])):
         return None  # dimensi non-waktu, atau kolom hasil tidak cocok dengan isian
     baris = hasil.get("baris")
     if baris is None:

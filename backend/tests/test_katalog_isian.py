@@ -145,12 +145,19 @@ def test_pertanyaan_tentang_baris_yang_dibuang(tanya, kolom):
     assert baris_dibuang_diminta(request_context(tanya, tanya), ds) == kolom
 
 
-def test_tanya_katalog_menolak_pertanyaan_yang_dibatalkan():
+def test_tanya_katalog_menghitung_yang_dibatalkan_dengan_kebalikan_syarat():
+    # Asap #1233: dulu populasi sah dihitung diam-diam; lalu ditolak ke run_sql; kini kebalikan dibaca dari teks.
     from app.services.katalog_tanya import ke_run_sql
 
     class Panggilan:
         name, arguments = "tanya_katalog", {"dataset": "penjualan_unit_valid", "metrik": ["jumlah_unit"]}
 
+        def model_copy(self, update):
+            return type("P", (), update)()
+
     tanya = "Berapa jumlah unit yang dibatalkan tahun 2025?"
-    baru, alasan = ke_run_sql(Panggilan(), _katalog("postgresql"), "postgres", request_context(tanya, tanya))
-    assert baru is None and "dibuang" in alasan and "run_sql" in alasan
+    catatan: list = []
+    baru, alasan = ke_run_sql(Panggilan(), _katalog("postgresql"), "postgres", request_context(tanya, tanya), catatan)
+    assert alasan is None and "kebalikan batal" in catatan
+    sql = baru.arguments["sql"]
+    assert "COALESCE(batal, FALSE) = TRUE" in sql and "retur" not in sql and "jumlah_unit_batal" in sql

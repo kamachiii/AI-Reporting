@@ -102,3 +102,12 @@ def test_perbandingan_bulan_beda_tahun_berlabel_bulan():
                                                       {"dari": "2025-01-01", "sampai": "2025-02-01"}])
     teks = jk.dari_hasil(timing, _hasil(sql, [{"tahun": 2024, "omzet": 10}, {"tahun": 2025, "omzet": 12}]))
     assert teks == "Perbandingan omzet:\n- Januari 2024: omzet Rp 10\n- Januari 2025: omzet Rp 12"
+
+
+
+def test_kebalikan_syarat_diberi_label_yang_dibatalkan():
+    timing, sql = _siapkan(metrik=["jumlah_unit"], kebalikan=["batal"], dimensi=["bulan"], urut="jumlah_unit",
+                           batas=1, dari="2025-01-01", sampai="2026-01-01")
+    teks = jk.dari_hasil(timing, _hasil(sql, [{"tahun": 2025, "bulan": 4, "jumlah_unit_batal": 3}]))
+    assert teks == ("Bulan dengan jumlah unit yang dibatalkan tertinggi pada tahun 2025 adalah April 2025: "
+                    "jumlah unit yang dibatalkan 3 unit.")

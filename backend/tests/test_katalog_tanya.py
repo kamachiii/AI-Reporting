@@ -197,3 +197,22 @@ def test_periode_banding_lolos_verifier_semua_engine(engine):
                                                        {"dari": "2025-01-01", "sampai": "2025-02-01"}])
     with source_scope({"db_engine": engine}):
         assert verify_sql(sql, _skema(engine))["ok"], sql
+
+
+
+@pytest.mark.parametrize("engine", ENGINE)
+def test_kebalikan_syarat_mengikuti_golden_dan_lolos_verifier(engine):
+    # Golden TST_01 kasus 28/37/91: yang dibatalkan = tanda batal benar, tanpa tanda bukan-benar lain.
+    sql, _ = _susun(engine, metrik=["jumlah_unit"], kebalikan=["batal"], dimensi=["tahun"], urut="jumlah_unit",
+                    batas=1)
+    pohon = sqlglot.parse_one(sql, read=SUMBER[engine][0])
+    teks = sql.lower()
+    assert "retur" not in teks and "jumlah_unit_batal" in teks
+    assert pohon.args["order"].expressions[0].this.name == "jumlah_unit_batal"
+    with source_scope({"db_engine": engine}):
+        assert verify_sql(sql, _skema(engine))["ok"], sql
+
+
+def test_kebalikan_hanya_untuk_tanda_syarat_wajib():
+    with pytest.raises(DiLuarCakupan, match="kebalikan hanya untuk tanda"):
+        _susun("postgresql", metrik=["omzet"], kebalikan=["kode_salesman"])

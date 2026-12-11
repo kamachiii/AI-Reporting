@@ -62,6 +62,10 @@ class TanyaKatalogArgs(BaseModel):
     dari: str | None = Field(default=None, description="YYYY-MM-DD, inklusif.")
     sampai: str | None = Field(default=None, description="YYYY-MM-DD, eksklusif.")
     filter: list[FilterKatalog] = Field(default_factory=list, max_length=MAKS_FILTER)
+    kebalikan: list[str] = Field(
+        default_factory=list, max_length=1,
+        description="Kolom syarat wajib yang dibalik untuk menghitung baris yang dibuang dataset, mis. ['batal'] "
+                    "untuk 'yang dibatalkan', ['retur'] untuk 'yang diretur'.")
     periode: list[PeriodeKatalog] = Field(
         default_factory=list, max_length=MAKS_PERIODE,
         description="Beberapa periode tak bersebelahan yang dibandingkan (mis. Januari 2024 dan Januari 2025); "
@@ -97,6 +101,38 @@ def _bagian_waktu(kolom: exp.Expression, bagian: str, dialect: str) -> exp.Expre
     if native:
         return exp.Anonymous(this=native[WAKTU.index(bagian)], expressions=[kolom])
     return (exp.Year if bagian == "tahun" else exp.Month)(this=kolom)
+
+
+def alias_metrik(kode: str, args: TanyaKatalogArgs) -> str:
+    """Nama kolom hasil metrik. Pada kebalikan syarat diberi akhiran kolomnya (jumlah_wo_batal), supaya jawaban
+    dan tabel tidak menyebut angka baris yang dibuang dengan nama metrik populasi sah."""
+    return kode + "".join(f"_{k.strip().lower()}" for k in args.kebalikan)
+
+
+def _syarat_populasi(args: TanyaKatalogArgs, ds: dict, dialect: str) -> list[exp.Expression]:
+    """Syarat wajib dataset, atau populasi kebalikannya ("yang dibatalkan").
+
+    Mengikuti golden set TST_01 (kasus 28, 37, 91): baris yang dibatalkan = tanda itu benar, tanpa tanda
+    bukan-benar lain (penjualan batal tidak dibatasi retur). Syarat jenis lain (mis. `tgllunas IS NULL`) tetap.
+    """
+    wajib = ds.get("filter_wajib") or []
+    if not args.kebalikan:
+        return [sqlglot.parse_one(syarat_fisik(f, ds, dialect), read=dialect) for f in wajib]
+    k = args.kebalikan[0].strip().lower()
+    tanda = [f for f in wajib if f.get("operator") == "bukan_benar" and str(f["kolom"]).lower() == k]
+    if not tanda:
+        pilihan = [str(f["kolom"]) for f in wajib if f.get("operator") == "bukan_benar"]
+        raise DiLuarCakupan(f"kebalikan hanya untuk tanda syarat wajib dataset {args.dataset}: "
+                            f"{', '.join(pilihan) or 'tidak ada'}; selain itu run_sql.")
+    asli = dari_sqlglot(dialect).boolean_asli
+    palsu = exp.Boolean(this=False) if asli else exp.Literal.number(0)
+    benar = exp.Boolean(this=True) if asli else exp.Literal.number(1)
+    hasil = [exp.EQ(this=exp.Coalesce(this=exp.column(_kolom_fisik(tanda[0]["kolom"], ds)), expressions=[palsu]),
+                    expression=benar)]
+    for f in wajib:
+        if f.get("operator") != "bukan_benar":
+            hasil.append(sqlglot.parse_one(syarat_fisik(f, ds, dialect), read=dialect))
+    return hasil
 
 
 def _rentang_periode(args: TanyaKatalogArgs, ada_tanggal: bool) -> tuple[list[tuple[str, str]], list[str]]:
@@ -185,11 +221,11 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
             # Total tanpa baris (tahun 2030, asap #1109 kasus 88) = 0, bukan NULL. NULL membatalkan jawaban cepat
             # satu baris sehingga butuh panggilan AI kedua. Rasio (SUM/NULLIF) tidak disentuh: NULL di sana bermakna.
             node = exp.Coalesce(this=node, expressions=[exp.Literal.number(0)])
-        pilih.append(exp.alias_(node, kode))
+        pilih.append(exp.alias_(node, alias_metrik(kode, args)))
     query = exp.select(*pilih).from_(exp.to_table(tabel[0], dialect=dialect))
 
-    for f in ds.get("filter_wajib") or []:
-        query = query.where(sqlglot.parse_one(syarat_fisik(f, ds, dialect), read=dialect), append=True)
+    for kondisi in _syarat_populasi(args, ds, dialect):
+        query = query.where(kondisi, append=True)
     if rentang:
         query = query.where(exp.Paren(this=exp.or_(*[
             exp.and_(exp.GTE(this=tanggal.copy(), expression=exp.Literal.string(a)),
@@ -232,7 +268,8 @@ def susun_sql(args: TanyaKatalogArgs, katalog: dict, dialect: str) -> str:
         cocok = [n for n in sah if n.lower() == args.urut.strip().lower()]
         if not cocok:
             raise DiLuarCakupan(f"urut harus salah satu dari: {', '.join(sah)}.")
-        query = query.order_by(exp.Ordered(this=exp.column(cocok[0]), desc=args.menurun))
+        kolom_urut = alias_metrik(cocok[0], args) if cocok[0] in args.metrik else cocok[0]
+        query = query.order_by(exp.Ordered(this=exp.column(kolom_urut), desc=args.menurun))
     elif any(n in WAKTU for n, _ in kelompok):
         query = query.order_by(*[exp.column(n) for n, _ in kelompok if n in WAKTU])
     if args.batas:
@@ -257,11 +294,12 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
         args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
         if catatan is not None:
             catatan.extend(diubah)
+        # "yang dibatalkan"/"diretur" dibaca dari teks: tanpa ini populasi sah dihitung diam-diam (asap #1233).
         dibuang = katalog_isian.baris_dibuang_diminta(spec, (katalog or {}).get(args.dataset))
-        if dibuang:
-            raise DiLuarCakupan(f"Pertanyaan menanyakan baris yang dibuang syarat wajib dataset {args.dataset} "
-                                f"({dibuang}); tanya_katalog hanya menghitung baris yang sah. Pakai run_sql dengan "
-                                "kondisi kebalikannya.")
+        if dibuang and not args.kebalikan:
+            args = TanyaKatalogArgs.model_validate({**args.model_dump(), "kebalikan": [dibuang]})
+            if catatan is not None:
+                catatan.append(f"kebalikan {dibuang}")
         sql = susun_sql(args, katalog, dialect)
         if jejak is not None:
             jejak["args"] = args

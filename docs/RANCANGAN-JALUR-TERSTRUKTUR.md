@@ -323,3 +323,23 @@ engine. Korpus 0 keputusan berubah, semua tes lulus. Hidup run #1281 kasus 84: l
 aplikasi.
 
 `wajib_lewat_tanya` belum menolak SQL bebas yang berisi OR periode; perbandingan masih boleh lewat run_sql.
+
+## 12. Tahap 4, bentuk kedua: kebalikan syarat wajib (11 Des 2026)
+
+Bukti kebutuhan: asap #1233 kasus 37, jawaban salah (jumlah WO yang tidak batal) setelah model dipaksa ke
+tanya_katalog; kasus 91 ditolak tiga kali.
+
+- Isian `kebalikan` (satu kolom tanda syarat wajib, operator `bukan_benar`): populasi menjadi baris dengan tanda itu
+  benar (`COALESCE(batal, FALSE) = TRUE`, 0/1 pada engine tanpa boolean asli). Tanda bukan-benar lain dilepas,
+  syarat jenis lain tetap. Makna ini mengikuti SQL acuan golden TST_01 kasus 28, 37, 91 (penjualan batal tidak
+  dibatasi retur).
+- Kolom hasil metrik diberi akhiran (`jumlah_wo_batal`), supaya jawaban cepat yang ada dan tabel tidak menyebut
+  angka batal dengan nama metrik populasi sah. Jawaban aplikasi: "jumlah work order yang dibatalkan".
+- Pelengkap: "dibatalkan"/"diretur" di teks (tanpa penyangkal) mengisi `kebalikan` bila model tidak mengisinya.
+  Sebelumnya ini ditolak ke run_sql.
+- Kolom bukan tanda syarat wajib: di luar cakupan, pintu keluar ke run_sql.
+
+Bukti: tanpa model, kasus golden 28, 37, 91 identik dengan SQL acuan (16; 18; 206.351.114) dan lolos verifier,
+gerbang makna, dan gerbang katalog; tes per engine. Korpus 0 keputusan berubah, semua tes lulus. Hidup run #1289
+kasus 28, 37, 91: 3/3, satu panggilan AI tiap kasus; 37 dan 91 lewat tanya_katalog, 28 lewat run_sql (SQL bebas
+kebalikan syarat masih diizinkan).
