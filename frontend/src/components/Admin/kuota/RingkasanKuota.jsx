@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
-import { AlertTriangle, ArrowRight, CalendarClock, Coins, Gauge, Layers, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock } from 'lucide-react';
 
-import { formatQuotaUSD } from '../../../utils/aiQuotaFormat';
+import { formatBiayaRingkas, formatQuotaUSD } from '../../../utils/aiQuotaFormat';
 import {
   persenPakai, ringkasTenant, sisaHari, tingkatPakai, URUTAN_STATUS,
 } from '../../../utils/aiQuotaOverview';
+import { gridKartuAngka } from '../../../utils/adminUi';
+import KartuAngka from '../common/KartuAngka';
 
 const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
 const STATE_META = {
@@ -58,18 +60,6 @@ function Kartu({ judul, deskripsi, children, className = '' }) {
       {deskripsi && <p className="mt-1 text-[11px] leading-relaxed text-muted">{deskripsi}</p>}
       <div className="mt-4">{children}</div>
     </section>
-  );
-}
-
-function Angka({ ikon: Ikon, label, nilai, catatan, nada = 'netral' }) {
-  return (
-    <div className={`min-w-0 rounded-xl border bg-surface p-4 ${nada === 'awas' ? 'border-warning/50' : 'border-hairline'}`}>
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
-        <Ikon size={14} aria-hidden="true" /> {label}
-      </p>
-      <p className="mt-2 wrap-break-word font-mono text-xl font-semibold tabular-nums text-ink">{nilai}</p>
-      {catatan && <p className="mt-1 text-[11px] leading-snug text-muted">{catatan}</p>}
-    </div>
   );
 }
 
@@ -160,18 +150,18 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Angka ikon={Layers} label="Cabang dalam cakupan" nilai={angka(ringkas.jumlah)}
+      <div className={gridKartuAngka}>
+        <KartuAngka label="Cabang dalam cakupan" nilai={angka(ringkas.jumlah)}
           catatan={`${angka(ringkas.status.active)} aktif · ${angka(ringkas.bermasalah)} perlu perhatian`} />
-        <Angka ikon={ShieldAlert} label="Langganan bermasalah" nilai={angka(ringkas.bermasalah)}
+        <KartuAngka label="Langganan bermasalah" nilai={angka(ringkas.bermasalah)}
           nada={ringkas.bermasalah ? 'awas' : 'netral'}
           catatan={ringkas.bermasalah ? 'Masa tenggang, berakhir, ditangguhkan, atau terjadwal' : 'Semua langganan aktif'} />
-        <Angka ikon={Gauge} label="Token periode ini" nilai={angka(ringkas.tokenTerpakai)}
+        <KartuAngka label="Token periode ini" nilai={angka(ringkas.tokenTerpakai)}
           catatan={ringkas.persenToken === null
             ? 'Tidak ada cabang dengan kuota token'
             : `${persenTeks(ringkas.persenToken)} dari kuota ${angka(ringkas.tokenKuota)} (${ringkas.cabangBerkuotaToken} cabang berkuota)`} />
-        <Angka ikon={Coins} label="Biaya periode ini" nilai={formatQuotaUSD(ringkas.biayaSiklusUsd)} catatan="Estimasi tarif tercatat" />
-        <Angka ikon={Coins} label="Biaya bulan ini" nilai={formatQuotaUSD(ringkas.biayaBulanUsd)}
+        <KartuAngka label="Biaya periode ini" nilai={formatBiayaRingkas(ringkas.biayaSiklusUsd) ?? 'Belum tersedia'} judul={`Persis: ${formatQuotaUSD(ringkas.biayaSiklusUsd)}`} catatan="Estimasi tarif tercatat" />
+        <KartuAngka label="Biaya bulan ini" nilai={formatBiayaRingkas(ringkas.biayaBulanUsd) ?? 'Belum tersedia'} judul={`Persis: ${formatQuotaUSD(ringkas.biayaBulanUsd)}`}
           nada={ringkas.mendekatiBatas ? 'awas' : 'netral'}
           catatan={ringkas.mendekatiBatas ? `${ringkas.mendekatiBatas} cabang mendekati batas` : 'Tidak ada cabang mendekati batas'} />
       </div>
@@ -192,12 +182,12 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
                 title={`${STATE_META[kunci].label}: ${ringkas.status[kunci]} cabang`} />
             ))}
           </div>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 xl:grid-cols-3">
             {URUTAN_STATUS.map((kunci) => (
-              <div key={kunci} className="flex items-center justify-between gap-2 text-xs">
-                <dt className="inline-flex min-w-0 items-center gap-1.5 text-muted">
-                  <span aria-hidden="true" className={`size-2 shrink-0 rounded-sm ${STATE_META[kunci].bar}`} />
-                  <span className="truncate">{STATE_META[kunci].label}</span>
+              <div key={kunci} className="flex items-start justify-between gap-2 text-xs">
+                <dt className="inline-flex min-w-0 items-start gap-1.5 leading-snug text-muted">
+                  <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-sm ${STATE_META[kunci].bar}`} />
+                  <span className="min-w-0">{STATE_META[kunci].label}</span>
                 </dt>
                 <dd className="font-mono tabular-nums text-ink">{ringkas.status[kunci]}</dd>
               </div>

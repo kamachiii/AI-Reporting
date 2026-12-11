@@ -1,8 +1,10 @@
 // Bagian tab Kategori (dipindah apa adanya dari KategoriTab.jsx, review 4.4).
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Filter, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import { LABEL_BADGE } from './gayaKategori';
+import { tombolUtama } from '../../../utils/adminUi';
+import TombolMuatUlang from '../common/TombolMuatUlang';
 
 function NodePohon({ node, depth, bisaUbah, paksaBuka, onUbah, onHapus, onTambahSub, onLihatObjek }) {
   const [buka, setBuka] = useState(depth < 2);
@@ -54,19 +56,17 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, onUbah, onHapus, onTambah
 
 export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon, setCariPohon, pohonTampil, pohon, setUbah, hapusKategori, tambahSub, sumberId, lihatObjekKategori }) {
   return (
-      <section className="rounded-lg border border-hairline">
+      <section className="rounded-xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <div>
-            <h3 className="text-sm font-semibold text-ink">Katalog kategori</h3>
-            <p className="text-xs text-muted">Pohon kategori sedalam apa pun. Hanya admin sistem yang boleh menambah/mengubah/menghapus.</p>
+            <h3 className="font-serif text-lg text-ink">Katalog kategori</h3>
+            <p className="mt-1 text-sm text-muted">Pohon kategori sedalam apa pun. Hanya admin sistem yang boleh menambah/mengubah/menghapus.</p>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={bukaTambah} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90">
-              <Plus size={13} aria-hidden="true" /> Tambah kategori
+            <button type="button" onClick={bukaTambah} className={tombolUtama}>
+              <Plus size={16} aria-hidden="true" /> Tambah kategori
             </button>
-            <button type="button" onClick={segarkan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
-              <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
-            </button>
+            <TombolMuatUlang onClick={segarkan} sibuk={sibuk} />
           </div>
         </header>
         <div className="p-4">

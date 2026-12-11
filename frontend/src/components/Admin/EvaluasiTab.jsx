@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, MapPin, Play } from 'lucide-react';
+import { Database, Loader2, Play } from 'lucide-react';
 import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import PemilihData from './common/PemilihData';
@@ -18,6 +18,8 @@ import PanelRingkasan from './evaluasi/PanelRingkasan';
 import TabelRun from './evaluasi/TabelRun';
 import { FOKUS, TOMBOL_UTAMA } from './evaluasi/umum';
 import useTerakhir from '../../hooks/useTerakhir';
+import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../utils/adminUi';
+import MemuatBagian from './common/MemuatBagian';
 
 const BATAS_AWAL = 20;
 const BATAS_MAKS = 50;
@@ -294,7 +296,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     document.getElementById(`tab-eval-${tujuan.id}`)?.focus();
   };
 
-  if (memuatCabang) return <p role="status" aria-live="polite" className="text-sm text-muted">Memuat daftar cabang…</p>;
+  if (memuatCabang) return <MemuatBagian label="Memuat daftar cabang…" />;
   if (galatCabang) {
     return <ResourceError title="Daftar cabang belum berhasil dimuat" onRetry={() => window.location.reload()} />;
   }
@@ -306,9 +308,8 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 flex-1 text-xs text-muted sm:flex-none">
-          <span className="mb-1 block">Cabang</span>
+      <header className={`${bilahHalaman} justify-between`}>
+        <div className="w-full sm:w-auto">
           <PemilihData
             label="Cabang"
             judul="Pilih cabang evaluasi"
@@ -316,11 +317,11 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
             cadangan="Pilih cabang"
             disabled={memulai || formKotor}
             title={formKotor ? 'Simpan atau batalkan form pertanyaan uji sebelum ganti cabang.' : undefined}
-            ikon={MapPin}
-            pilihan={cabang.map((c) => ({ value: c.branch_code, label: c.branch_code, hint: c.db_name_label }))}
+            ikon={Database}
+            pilihan={cabang.map((c) => ({ value: c.branch_code, label: c.branch_code, hint: c.db_name_label, keterangan: c.db_engine ? namaEngine(c.db_engine) : undefined }))}
             onPilih={(nilai) => pilihCabang(nilai)}
             cariPlaceholder="Cari kode atau nama cabang"
-            kelasTombol="min-h-10 w-full sm:min-w-48"
+            kelasTombol={kelasPemilihHalaman}
           />
         </div>
         <button type="button" onClick={() => setModalJalankan(true)} disabled={!bisaJalan} className={`${TOMBOL_UTAMA} shrink-0`}>
@@ -378,7 +379,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
         <div id="panel-eval" role="tabpanel" aria-labelledby={`tab-eval-${tab}`} className="pt-5">
           {memuat && !galatData ? (
-            <p role="status" aria-live="polite" className="py-10 text-center text-sm text-muted">Memuat data evaluasi…</p>
+            <MemuatBagian label="Memuat data evaluasi…" />
           ) : tab === 'ringkasan' ? (
             <PanelRingkasan
               runs={runs} ringkasan={ringkasan} detailTerpercaya={detailTerpercaya}

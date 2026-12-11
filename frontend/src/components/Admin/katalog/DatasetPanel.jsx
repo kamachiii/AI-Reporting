@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  BadgeCheck, ChevronDown, ChevronRight, History, Loader2, Pencil, Plus, Trash2, Undo2,
+  BadgeCheck, ChevronDown, ChevronRight, History, Pencil, Plus, Trash2, Undo2,
 } from 'lucide-react';
 
 import { api } from '../../../services/api';
@@ -12,6 +12,7 @@ import FormDataset from './FormDataset';
 import FormMetrik from './FormMetrik';
 import RiwayatVersi from './RiwayatVersi';
 import { BADGE, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA, badgeStatus } from './gaya';
+import MemuatBagian from '../common/MemuatBagian';
 
 function teksFilter(f) {
   const op = infoOperator(f.operator);
@@ -188,7 +189,13 @@ export default function DatasetPanel({ sumberId }) {
   useEffect(() => {
     const ctrl = new AbortController();
     api.getKatalogDataset(sumberId, ctrl.signal)
-      .then((data) => { setDaftar(data.items || []); setGalatDaftar(''); })
+      .then((data) => {
+        const items = data.items || [];
+        setDaftar(items);
+        setGalatDaftar('');
+        // Panel kanan tidak dibiarkan kosong: tanpa pilihan yang masih ada, pilih dataset pertama.
+        setPilihId((lama) => (items.some((d) => d.id === lama) ? lama : (items[0]?.id ?? null)));
+      })
       .catch((error) => {
         if (!ctrl.signal.aborted) setGalatDaftar(pesanGalatApi(error, 'Daftar dataset gagal dimuat.'));
       });
@@ -297,7 +304,7 @@ export default function DatasetPanel({ sumberId }) {
         </header>
         {galatDaftar && <div className="p-3"><ResourceError title="Dataset gagal dimuat" description={galatDaftar} onRetry={segarkan} /></div>}
         {!galatDaftar && daftar === null && (
-          <p className="flex items-center gap-2 px-4 py-6 text-xs text-muted"><Loader2 size={13} className="animate-spin" aria-hidden="true" /> Memuat dataset</p>
+          <MemuatBagian polos label="Memuat dataset…" />
         )}
         {daftar?.length === 0 && (
           <p className="px-4 py-6 text-xs leading-relaxed text-muted">
@@ -333,7 +340,7 @@ export default function DatasetPanel({ sumberId }) {
           <ResourceError title="Detail dataset gagal dimuat" description={galatDetail} onRetry={segarkan} />
         )}
         {pilihId && !galatDetail && !detailAktif && (
-          <p className="flex items-center gap-2 px-1 py-6 text-xs text-muted"><Loader2 size={13} className="animate-spin" aria-hidden="true" /> Memuat detail</p>
+          <MemuatBagian polos label="Memuat detail…" />
         )}
         {detailAktif && !galatDetail && (
           <DetailDataset

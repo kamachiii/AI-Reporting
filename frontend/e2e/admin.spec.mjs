@@ -29,7 +29,7 @@ test.describe('Admin — Perusahaan & Cabang', () => {
   test('switch ke tab Cabang/Dealer tanpa crash', async ({ page }) => {
     const err = [];
     page.on('pageerror', (e) => err.push(e.message));
-    await page.getByRole('button', { name: 'Cabang / Dealer' }).click();
+    await page.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
     // panel registry + tombol tambah cabang harus tampak
         await expect(page.getByRole('button', { name: /tambah cabang/i })).toBeVisible();
     expect(err, 'tidak boleh ada page error').toEqual([]);

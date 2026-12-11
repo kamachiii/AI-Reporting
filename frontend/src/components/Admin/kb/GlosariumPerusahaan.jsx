@@ -5,6 +5,8 @@ import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
+import { tombolUtamaKecil } from '../../../utils/adminUi';
+import MemuatBagian from '../common/MemuatBagian';
 
 /**
  * Glosarium tingkat perusahaan: satu definisi untuk semua cabangnya.
@@ -25,6 +27,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
   const [form, setForm] = useState(null); // {mode:'tambah'|'ubah', indeks, istilah, arti}
 
   const kotor = JSON.stringify(draf) !== JSON.stringify(tersimpan);
+  const namaPerusahaan = perusahaan.find((p) => p.code === company)?.name || company || 'perusahaan ini';
   const memuat = memuatDaftar || (Boolean(company) && dimuatUntuk !== company);
   const lapor = useCallback((keadaan) => onStateChange?.(keadaan),
                             [onStateChange]);
@@ -156,20 +159,20 @@ export default function GlosariumPerusahaan({ onStateChange }) {
           <p className="text-xs text-muted">
             {kotor
               ? 'Ada perubahan yang belum disimpan.'
-              : `${tersimpan.length} istilah tersimpan untuk ${company || 'perusahaan ini'}.`}
+              : `${tersimpan.length} istilah tersimpan untuk ${namaPerusahaan}.`}
           </p>
           <button
             type="button"
             onClick={bukaTambah}
             disabled={!company || memuat || sibuk}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-active disabled:opacity-50"
+            className={`${tombolUtamaKecil}`}
           >
             <Plus size={14} aria-hidden="true" /> Tambah istilah
           </button>
         </div>
 
         {memuat ? (
-          <p className="px-4 py-6 text-sm text-muted animate-pulse">Memuat glosarium…</p>
+          <MemuatBagian polos label="Memuat glosarium…" />
         ) : draf.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted">
             Belum ada istilah tingkat perusahaan. Istilah yang ditulis di sini terbaca oleh
@@ -223,7 +226,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
               type="button"
               onClick={simpan}
               disabled={!kotor || sibuk}
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-active disabled:opacity-50"
+              className={`${tombolUtamaKecil}`}
             >
               {sibuk ? 'Menyimpan…' : 'Simpan glosarium'}
             </button>
@@ -277,7 +280,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
               <button
                 type="button"
                 onClick={simpanForm}
-                className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-active"
+                className={`${tombolUtamaKecil}`}
               >
                 {form.mode === 'tambah' ? 'Tambahkan' : 'Simpan perubahan'}
               </button>

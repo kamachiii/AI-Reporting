@@ -5,6 +5,8 @@ import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Power } from 'lucide-
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
+import TeksJeda from '../common/TeksJeda';
+import { tabelAksiMenempel } from '../../../utils/adminUi';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
 
@@ -109,7 +111,7 @@ export default function TenantConnectionsTable({
   return (
     <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
       <div className="relative overflow-x-auto">
-        <table className="w-full min-w-205 text-left">
+        <table className={`w-full min-w-205 text-left ${tabelAksiMenempel}`}>
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branch_code')} columnKey="branch_code" sortConfig={sortConfig}>
@@ -139,10 +141,10 @@ export default function TenantConnectionsTable({
                 transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
                 <td className="p-3 text-sm font-medium">{t.branch_code}</td>
                 <td className="p-3 text-sm text-body">
-                  <span className="block max-w-56 wrap-anywhere" title={t.db_name_label}>{t.db_name_label}</span>
+                  <TeksJeda className="block min-w-32 max-w-56" teks={t.db_name_label} />
                 </td>
                 <td className="p-3 text-sm text-muted">
-                  <span className="block max-w-52 wrap-anywhere">{t.db_host}:{t.db_port}</span>
+                  <TeksJeda className="block min-w-36 max-w-52" teks={`${t.db_host}:${t.db_port}`} />
                 </td>
                 <td className="p-3">
                   {(() => {

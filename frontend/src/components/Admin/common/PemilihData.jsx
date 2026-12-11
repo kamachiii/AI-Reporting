@@ -115,7 +115,8 @@ export default function PemilihData({
                       role="option"
                       aria-selected={aktif}
                       onClick={() => pilih(item)}
-                      className={`relative flex h-[128px] w-full min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all hover:border-primary hover:shadow-md ${aktif ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-hairline bg-surface'}`}
+                      title={[item.label, item.hint, item.keterangan].filter(Boolean).join(' · ')}
+                      className={`relative flex min-h-[128px] w-full min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all hover:border-primary hover:shadow-md ${aktif ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-hairline bg-surface'}`}
                     >
                       {aktif && (
                         <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary">
@@ -130,10 +131,13 @@ export default function PemilihData({
                       <span className="line-clamp-2 w-full break-words text-sm font-medium leading-snug text-ink">
                         {item.label}
                       </span>
-                      {(item.hint || item.keterangan) && (
-                        <span className="w-full truncate font-mono text-[10px] text-muted">
-                          {[item.hint, item.keterangan].filter(Boolean).join(' · ')}
-                        </span>
+                      {/* Dua baris terpisah: keterangan (mis. engine) tetap terbaca
+                          walau hint (mis. nama database) panjang dan terpotong. */}
+                      {item.hint && (
+                        <span className="w-full truncate font-mono text-[10px] text-muted">{item.hint}</span>
+                      )}
+                      {item.keterangan && (
+                        <span className="-mt-1.5 w-full truncate text-[10px] font-medium text-body">{item.keterangan}</span>
                       )}
                     </button>
                   );

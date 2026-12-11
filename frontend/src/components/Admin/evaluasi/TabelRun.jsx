@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { filterRuns, pengujiRun, ringkasRun, runLengkap, totalAcuanRun } from '../../../utils/evaluasi';
 import { FOKUS, TOMBOL_SEKUNDER, waktuTeks } from './umum';
 import { LabelKesehatan, SelAkurasi } from './elemen';
+import { kelasPil } from '../../../utils/adminUi';
 
 const FILTER = [
   { id: 'semua', label: 'Semua' },
@@ -17,14 +18,14 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Saring riwayat run" className="inline-flex rounded-md border border-hairline bg-surface p-0.5">
+        <div role="group" aria-label="Saring riwayat run" className="flex flex-wrap gap-1">
           {FILTER.map((f) => (
             <button
               key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
-              className={`rounded px-3 py-1.5 text-sm transition-colors ${FOKUS} ${filter === f.id ? 'bg-canvas font-medium text-ink' : 'text-muted hover:text-ink'}`}
+              className={kelasPil(filter === f.id)}
             >
               {f.label}
-              <span className="ml-1.5 font-mono text-xs tabular-nums text-muted">{filterRuns(runs, f.id).length}</span>
+              <span className="font-mono text-xs tabular-nums text-muted">{filterRuns(runs, f.id).length}</span>
             </button>
           ))}
         </div>

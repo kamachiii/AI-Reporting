@@ -9,6 +9,7 @@ import {
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 import { BADGE, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import MemuatBagian from '../common/MemuatBagian';
 
 const NADA = {
   success: 'border-success/30 bg-success/5 text-success',
@@ -243,7 +244,7 @@ export default function UsulanPanel({ sumberId, onTersimpan }) {
   };
 
   if (galat) return <ResourceError title="Usulan gagal dimuat" description={galat} onRetry={() => setVersi((v) => v + 1)} />;
-  if (!items) return <p className="px-4 py-10 text-center text-xs text-muted">Memuat usulan…</p>;
+  if (!items) return <MemuatBagian label="Memuat usulan…" />;
 
   return (
     <section className="space-y-4">

@@ -7,6 +7,7 @@ import { STATUS_RELASI, pesanGalatApi, ringkasBukti, teksPasangan } from '../../
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 import { BADGE, INPUT_MONO, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
+import MemuatBagian from '../common/MemuatBagian';
 
 const NADA = {
   success: 'border-success/30 bg-success/5 text-success',
@@ -164,7 +165,7 @@ export default function RelasiPanel({ sumberId }) {
   };
 
   if (galat) return <ResourceError title="Relasi gagal dimuat" description={galat} onRetry={segarkan} />;
-  if (!daftar || !usulan) return <p className="px-4 py-10 text-center text-xs text-muted">Memuat relasi…</p>;
+  if (!daftar || !usulan) return <MemuatBagian label="Memuat relasi…" />;
 
   return (
     <section className="space-y-4">

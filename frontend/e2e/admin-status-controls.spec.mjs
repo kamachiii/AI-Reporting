@@ -67,7 +67,7 @@ test('registry and branch mapping can be paused independently of connection heal
   await expect(page.getByText('Boleh dipakai', { exact: true })).toBeVisible();
   expect(healthProbeCount).toBe(probesAfterLoad);
 
-  await page.getByRole('button', { name: /Pemetaan cabang/ }).click();
+  await page.getByRole('tab', { name: /Pemetaan cabang/ }).click();
   await expect(page.getByText('Tes koneksi')).toBeVisible();
   await expect(page.getByText('Terhubung')).toBeVisible();
   await page.getByRole('button', { name: 'Jeda pemetaan BR_01' }).click();

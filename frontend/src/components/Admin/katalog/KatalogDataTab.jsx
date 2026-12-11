@@ -5,6 +5,8 @@ import { Database } from 'lucide-react';
 import { api } from '../../../services/api';
 import { pesanGalatApi } from '../../../utils/katalogData';
 import PemilihData from '../common/PemilihData';
+import TabGaris from '../common/TabGaris';
+import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../../utils/adminUi';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
@@ -54,11 +56,18 @@ export default function KatalogDataTab() {
 
   const aktif = (sumber || []).find((s) => String(s.id) === sumberId);
 
+  // Seperti KB dan Evaluasi: tanpa sumber di URL, buka sumber pertama.
+  useEffect(() => {
+    if (sumberId || !sumber?.length) return;
+    const berikut = new URLSearchParams(searchParams);
+    berikut.set('sumber', String(sumber[0].id));
+    setSearchParams(berikut, { replace: true });
+  }, [sumber, sumberId, searchParams, setSearchParams]);
+
   return (
     <div className="space-y-4">
-      <section className="flex flex-wrap items-end gap-4 rounded-lg border border-hairline bg-surface px-4 py-3">
-        <div className="text-[11px] font-medium text-muted">
-          <span className="mb-1 block">Sumber data</span>
+      <section className={bilahHalaman}>
+        <div className="w-full sm:w-auto">
           <PemilihData
             label="Sumber data"
             judul="Pilih sumber data"
@@ -67,30 +76,25 @@ export default function KatalogDataTab() {
             disabled={!sumber}
             ikon={Database}
             pilihan={(sumber || []).map((s) => ({
-              value: String(s.id), label: s.name, hint: s.db_engine, keterangan: s.db_name,
+              value: String(s.id), label: s.name, hint: s.db_name, keterangan: namaEngine(s.db_engine),
             }))}
             onPilih={(nilai) => ganti('sumber', nilai)}
             cariPlaceholder="Cari nama, engine, atau database"
-            kelasTombol="min-h-10 w-72 max-w-full"
+            kelasTombol={kelasPemilihHalaman}
           />
         </div>
-        {aktif && (
-          <div role="tablist" aria-label="Bagian katalog" className="flex rounded-md border border-hairline p-0.5">
-            {BAGIAN.map((b) => (
-              <button key={b.id} type="button" role="tab" aria-selected={bagian === b.id}
-                onClick={() => ganti('bagian', b.id === 'dataset' ? '' : b.id)}
-                className={`rounded px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${bagian === b.id ? 'bg-primary text-on-primary' : 'text-muted hover:text-ink'}`}>
-                {b.label}
-              </button>
-            ))}
-          </div>
-        )}
         <p className="basis-full text-xs leading-relaxed text-muted lg:ml-auto lg:basis-auto lg:max-w-md">
           Definisi di sini disimpan dan diberi versi. Chat baru memakai status kesiapan per domain
           (bila kesiapan wajib aktif untuk tenant); penyusunan SQL dari definisi menyusul setelah diuji
           terhadap golden set.
         </p>
       </section>
+
+      {aktif && (
+        <TabGaris label="Bagian katalog" idDasar="tab-katalog" nilai={bagian}
+          onPilih={(v) => ganti('bagian', v === 'dataset' ? '' : v)}
+          pilihan={BAGIAN.map((b) => ({ value: b.id, label: b.label }))} />
+      )}
 
       {galat && <ResourceError title="Sumber data gagal dimuat" description={galat} onRetry={() => setMuatUlang((v) => v + 1)} />}
       {sumber && !aktif && !galat && (

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Plus, Search, X, RefreshCw } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
@@ -13,6 +13,9 @@ import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useResource from '../../hooks/useResource';
 import { requireList, connectionStatuses } from '../../utils/resourceStore';
 import ResourceError from './common/ResourceError';
+import TabGaris from './common/TabGaris';
+import TombolMuatUlang from './common/TombolMuatUlang';
+import { tombolUtama } from '../../utils/adminUi';
 
 const EMPTY = [];
 async function loadRegistry(signal) {
@@ -292,14 +295,8 @@ export default function TenantsTab() {
           <h3 className="font-serif text-lg text-ink">Sumber data cabang</h3>
           <p className="mt-1 max-w-2xl text-sm text-muted">Daftarkan koneksi database, lalu petakan koneksi itu ke cabang yang menggunakannya.</p>
         </div>
-        <div role="group" aria-label="Jenis pengelolaan" className="flex w-full border-b border-hairline sm:w-auto">
-          <button type="button" aria-pressed={activeTab === 'database'} onClick={() => setActiveTab('database')} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'database' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
-            Database <span className="ml-1 text-xs tabular-nums">{connections.length}</span>
-          </button>
-          <button type="button" aria-pressed={activeTab === 'koneksi'} onClick={() => setActiveTab('koneksi')} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'koneksi' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
-            Pemetaan cabang <span className="ml-1 text-xs tabular-nums">{tenants.length}</span>
-          </button>
-        </div>
+        <TabGaris label="Jenis pengelolaan" className="w-full sm:w-auto sm:shrink-0" nilai={activeTab} onPilih={setActiveTab}
+          pilihan={[{ value: 'database', label: 'Database', jumlah: connections.length }, { value: 'koneksi', label: 'Pemetaan cabang', jumlah: tenants.length }]} />
       </section>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -325,16 +322,13 @@ export default function TenantsTab() {
         </label>
 
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={fetchStatuses} disabled={statusLoading} title="Perbarui status koneksi" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-hairline px-3 py-2 text-sm font-medium text-body hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-wait disabled:opacity-60">
-            <RefreshCw size={15} aria-hidden="true" className={statusLoading ? 'animate-spin' : ''} />
-            <span>{statusLoading ? 'Memeriksa…' : 'Perbarui status'}</span>
-          </button>
+          <TombolMuatUlang onClick={fetchStatuses} sibuk={statusLoading} label="Perbarui status" labelSibuk="Memeriksa…" title="Perbarui status koneksi" />
           {activeTab === 'database' ? (
-            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className={`${tombolUtama}`}>
               <Plus size={16} aria-hidden="true" /> Daftarkan Database
             </button>
           ) : (
-            <button onClick={openConnectModal} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40">
+            <button onClick={openConnectModal} className={`${tombolUtama}`}>
               <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
             </button>
           )}

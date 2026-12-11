@@ -2,10 +2,11 @@
 import { Filter, Loader2, Search, Undo2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import { LABEL_BADGE } from './gayaKategori';
+import { tombolUtamaKecil } from '../../../utils/adminUi';
 
 export default function KategoriPemetaanPanel({ panelRef, sumberAktif, setSubTab, setKategoriFilter, subTab, setSumberId, setKatalog, setTerpetakan, kategoriFilter, cari, setCari, tipe, setTipe, hanyaBelum, setHanyaBelum, pilihSemuaFilter, memilihSemua, katalog, memuatPanel, galatPanel, setVersi, semuaHalamanDipilih, setDipilih, barisKatalog, kunciObjek, dipilih, cariDebounce, barisTerpetakan, sibuk, lepas, undoLepas, urungkanLepas, setUndoLepas, tujuan, setTujuan, datar, petakan, terpetakan, offset, setOffset, totalHalaman }) {
   return (
-        <section ref={panelRef} className="scroll-mt-4 rounded-lg border border-hairline">
+        <section ref={panelRef} className="scroll-mt-4 rounded-xl border border-hairline bg-surface">
           <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-ink">Pemetaan objek · {sumberAktif.name}</h3>
@@ -137,7 +138,7 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, setSubTab
                 <option value="">Kategori tujuan…</option>
                 {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
               </select>
-              <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className="rounded-md border border-primary bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:opacity-50">Petakan terpilih</button>
+              <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className={`${tombolUtamaKecil}`}>Petakan terpilih</button>
               <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
                 {memilihSemua ? <Loader2 size={13} className="animate-spin" /> : null} Pilih semua {formatAngka(katalog?.total ?? 0)} hasil filter
               </button>

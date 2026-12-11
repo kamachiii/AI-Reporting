@@ -64,7 +64,7 @@ test.describe.serial('QA-1D: Admin aman & sehat', () => {
     await page.getByRole('button', { name: /tambah perusahaan/i }).click();
     await expect(page.locator('.fixed.inset-0').last()).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Cabang / Dealer' }).click();
+    await page.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
     await page.getByRole('button', { name: /tambah cabang/i }).click();
     await expect(page.locator('.fixed.inset-0').last()).toBeVisible();
     await page.keyboard.press('Escape');

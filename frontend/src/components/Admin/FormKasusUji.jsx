@@ -6,6 +6,7 @@ import {
   formKasusKosong, formKasusKotor, infoTipe, periksaFormKasus, pesanGalatEval,
   susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
+import { tombolUtama } from '../../utils/adminUi';
 
 const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
 
@@ -271,7 +272,7 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
       <div className="flex items-center gap-3">
         <button
           type="submit" disabled={sibuk || !periksa.bisa}
-          className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+          className={`${tombolUtama}`}
         >
           {menyimpan && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
           {modeUbah ? 'Simpan perubahan' : 'Simpan kasus'}

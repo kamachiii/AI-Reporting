@@ -3,10 +3,11 @@ import { Loader2, MapPin, Save, Search, Settings2, ShieldCheck, X } from 'lucide
 import { formatAngka } from '../../../utils/kategoriIzin';
 import PemilihData from '../common/PemilihData';
 import { LABEL_BADGE } from './gayaKategori';
+import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 
 export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif, role, adminSistem, bukaSetelan, branch, cabang, pindahScope, setBranch, cabangKhusus, totalEfektif, cari, setCari, setHanyaDiberikan, hanyaDiberikan, dipilih, tampilKategori, datarKategori, hasilCari, pilihSemuaHasil, kosongkanHasil, galatGrant, muatGrant, company, daftarRef, memuatGrant, renderKategoriNode, kotor, setDipilih, awal, setDitolak, awalTolak, mintaSimpan, sibuk }) {
   return (
-        <section ref={kartuRef} className="flex min-h-0 flex-col rounded-lg border border-hairline" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
+        <section ref={kartuRef} className="flex min-h-0 flex-col rounded-xl border border-hairline bg-surface" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
           <header className="flex flex-col gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0">
               <h3 className="wrap-break-word text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
@@ -159,7 +160,7 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
             {datarKategori.length === 0 && <p className="py-6 text-center text-sm text-muted">Katalog kategori masih kosong. Hubungi admin sistem.</p>}
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3">
+          <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-hairline bg-surface px-4 py-3">
             <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <ShieldCheck size={13} />
               <span>{memuatGrant
@@ -170,9 +171,9 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
             </span>
             <div className="flex items-center gap-2">
               {kotor && (
-                <button type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batalkan perubahan</button>
+                <button type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} className={tombolSekunderKecil}>Batalkan perubahan</button>
               )}
-              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold ${sibuk || !role || !kotor ? 'cursor-not-allowed border border-hairline bg-surface-soft text-muted' : 'bg-primary text-on-primary hover:bg-primary/90'}`}>
+              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={tombolUtamaKecil}>
                 <Save size={13} /> Simpan hak kategori
               </button>
             </div>

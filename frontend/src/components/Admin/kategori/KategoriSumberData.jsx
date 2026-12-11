@@ -2,20 +2,21 @@
 import { Database, ShieldCheck } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import { LABEL_BADGE } from './gayaKategori';
+import { tombolSekunder } from '../../../utils/adminUi';
 
 export default function KategoriSumberData({ setBukaSumber, bukaSumber, sumber, bukaPemetaan, sibuk, ubahMode, mintaAktivasi }) {
   return (
-      <section className="rounded-lg border border-hairline">
+      <section className="rounded-xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div>
-            <h3 className="text-sm font-semibold text-ink">Sumber data & status pemetaan</h3>
-            <p className="text-xs text-muted">Migrasi bertahap per sumber: mode “lama” memakai izin role lama; mode “kategori” menutup objek yang belum dipetakan.</p>
+            <h3 className="font-serif text-lg text-ink">Sumber data & status pemetaan</h3>
+            <p className="mt-1 text-sm text-muted">Migrasi bertahap per sumber: mode “lama” memakai izin role lama; mode “kategori” menutup objek yang belum dipetakan.</p>
           </div>
           <button
             type="button"
             onClick={() => setBukaSumber((sekarang) => !sekarang)}
             aria-expanded={bukaSumber}
-            className="rounded-md border border-hairline px-3 py-1.5 text-xs text-body hover:bg-surface-soft"
+            className={tombolSekunder}
           >
             {bukaSumber ? 'Sembunyikan' : `Tampilkan ${sumber.length} sumber`}
           </button>

@@ -17,6 +17,7 @@ import useResource from '../../hooks/useResource';
 import { requireList } from '../../utils/resourceStore';
 import { inisial, warnaAvatar } from '../../utils/inisial';
 import ResourceError from './common/ResourceError';
+import { kelasPil, tombolUtama, tabelAksiMenempel } from '../../utils/adminUi';
 
 const EMPTY = [];
 async function loadUsers(signal) {
@@ -237,7 +238,7 @@ export default function UsersTab() {
       ) : !data ? null : (
         <section className="overflow-hidden rounded-xl border border-hairline bg-surface">
           <div className="flex flex-col gap-3 border-b border-hairline px-4 py-3 lg:flex-row lg:items-center">
-            <label className="relative block min-w-0 lg:max-w-xs lg:flex-1">
+            <label className="relative block min-w-0 lg:min-w-56 lg:max-w-xs lg:flex-1">
               <span className="sr-only">Cari pengguna</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={15} aria-hidden="true" />
               <input
@@ -247,7 +248,7 @@ export default function UsersTab() {
                 placeholder="Cari pengguna..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="min-h-9 w-full rounded-md border border-hairline bg-canvas py-2 pl-9 pr-9 text-sm focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm focus-visible:ring-2 focus-visible:ring-primary/40"
               />
               {searchTerm && (
                 <button
@@ -271,14 +272,10 @@ export default function UsersTab() {
                     type="button"
                     onClick={() => setStatusFilter(item.id)}
                     aria-pressed={aktif}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      aktif
-                        ? 'border-primary/40 bg-primary/5 text-primary'
-                        : 'border-hairline text-muted hover:bg-surface-soft'
-                    }`}
+                    className={kelasPil(aktif)}
                   >
                     {item.label}
-                    <span className={`rounded px-1 tabular-nums text-[11px] ${aktif ? 'bg-surface text-primary' : 'bg-surface-soft text-muted'}`}>
+                    <span className="font-mono text-xs tabular-nums text-muted">
                       {jumlah[item.id]}
                     </span>
                   </button>
@@ -289,9 +286,9 @@ export default function UsersTab() {
             <button
               type="button"
               onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-              className="inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-primary px-3.5 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:ml-auto"
+              className={`${tombolUtama} lg:ml-auto`}
             >
-              <Plus size={14} aria-hidden="true" /> Tambah pengguna
+              <Plus size={16} aria-hidden="true" /> Tambah pengguna
             </button>
           </div>
 
@@ -309,8 +306,8 @@ export default function UsersTab() {
             </div>
           ) : (
             <>
-              <div className="relative max-h-[calc(100vh-22rem)] overflow-auto">
-                <table className="w-full min-w-[820px] table-fixed border-collapse text-left">
+              <div className="relative overflow-x-auto">
+                <table className={`w-full min-w-[820px] table-fixed border-collapse text-left ${tabelAksiMenempel}`}>
                   <colgroup>
                     <col className="w-[26%]" />
                     <col className="w-[21%]" />
@@ -319,22 +316,22 @@ export default function UsersTab() {
                     <col className="w-[14%]" />
                   </colgroup>
                   <thead>
-                    <tr className="sticky top-0 z-10 border-b border-hairline bg-surface-soft text-[11px] uppercase tracking-wide text-muted">
-                      <th scope="col" aria-sort={sortAsc ? 'ascending' : 'descending'} className="bg-surface-soft px-4 py-2.5 font-medium">
+                    <tr className="border-b border-hairline bg-surface-soft text-sm text-muted">
+                      <th scope="col" aria-sort={sortAsc ? 'ascending' : 'descending'} className="bg-surface-soft px-4 py-3 font-medium">
                         <button
                           type="button"
                           onClick={() => setSortAsc((sekarang) => !sekarang)}
                           title={sortAsc ? 'Urutkan nama Z-A' : 'Urutkan nama A-Z'}
-                          className="inline-flex items-center gap-1.5 rounded text-[11px] uppercase tracking-wide text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded font-medium text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
                         >
                           Pengguna
                           {sortAsc ? <ArrowDownAZ size={13} aria-hidden="true" /> : <ArrowUpAZ size={13} aria-hidden="true" />}
                         </button>
                       </th>
-                      <th scope="col" className="bg-surface-soft px-4 py-2.5 font-medium">Peran</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-2.5 font-medium">Akses cabang</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-2.5 font-medium">Status</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-2.5 pr-5 text-right font-medium">Aksi</th>
+                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Peran</th>
+                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Akses cabang</th>
+                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Status</th>
+                      <th scope="col" className="bg-surface-soft px-4 py-3 pr-5 text-right font-medium">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -381,7 +378,9 @@ export default function UsersTab() {
                               {cabang.length > 2 && (
                                 <Chip title={cabang.map((item) => item.title).join(', ')}>+{cabang.length - 2}</Chip>
                               )}
-                              {cabang.length === 0 && <span className="text-xs text-body">Belum ada cabang</span>}
+                              {cabang.length === 0 && (u.role === 'admin'
+                                ? <span className="text-xs text-body" title="Admin sistem tidak dibatasi cabang">Semua cabang</span>
+                                : <span className="text-xs text-body">Belum ada cabang</span>)}
                             </div>
                           </td>
                           <td className="px-4 py-3">

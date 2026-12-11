@@ -1,3 +1,5 @@
+import { formatBiaya, formatBiayaRingkas } from './aiQuotaFormat.js';
+
 export function formatTokenUsage(usage) {
   if (!usage) return null;
   const reported = usage.reported_tokens?.total ?? 0;
@@ -6,9 +8,10 @@ export function formatTokenUsage(usage) {
   return `${number(reported)} token provider${estimated ? ` + ≈${number(estimated)} perkiraan` : ''}${usage.usage_complete ? '' : ' · pemakaian belum lengkap'}`;
 }
 
-export function formatManualCosts(costs) {
+// ringkas: angka dibulatkan untuk kartu; tanpa ringkas: angka persis.
+export function formatManualCosts(costs, { ringkas = false } = {}) {
   return (costs || []).filter((c) => c.currency && c.estimated_cost != null)
-    .map((c) => `${c.currency} ${Number(c.estimated_cost).toLocaleString('id-ID', { maximumFractionDigits: 12 })}`).join(' + ');
+    .map((c) => (ringkas ? formatBiayaRingkas : formatBiaya)(c.estimated_cost, c.currency) ?? `${c.currency} ${c.estimated_cost}`).join(' + ');
 }
 
 export function templateVariables(questions) {

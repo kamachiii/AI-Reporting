@@ -8,6 +8,7 @@ import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
 import GlosariumPerusahaan from './kb/GlosariumPerusahaan';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
+import MemuatBagian from './common/MemuatBagian';
 
 /**
  * Halaman "Pengetahuan" — KB per tenant & KB global.
@@ -116,9 +117,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
       {subTab === 'tenant' && (
         <section className="space-y-3">
           {memuat ? (
-            <div className="bg-surface border border-hairline rounded-xl p-6 text-sm text-muted animate-pulse">
-              Memuat daftar tenant…
-            </div>
+            <MemuatBagian label="Memuat daftar cabang…" />
           ) : cabang ? (
             <TenantKbEditor key={cabang} branchCode={cabang} engine={selectedTenant?.db_engine || 'postgresql'} onStateChange={stateChanged} />
           ) : (

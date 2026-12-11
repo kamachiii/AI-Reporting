@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, RefreshCw } from 'lucide-react';
+import { CalendarDays, ChevronDown } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -8,12 +8,14 @@ import { api } from '../../../services/api';
 import {
   dashboardBucketLabel, dashboardNumber, dashboardParams, dashboardPeriods, dashboardRangeLabel,
 } from '../../../utils/adminDashboard';
-import { formatQuotaUSD } from '../../../utils/aiQuotaFormat';
+import { formatBiaya } from '../../../utils/aiQuotaFormat';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
+import { kelasPil } from '../../../utils/adminUi';
+import TombolMuatUlang from '../common/TombolMuatUlang';
+import MemuatBagian from '../common/MemuatBagian';
 
 const tooltipStyle = { border: '1px solid var(--color-hairline)', borderRadius: 8, fontSize: 12, backgroundColor: 'var(--color-surface)' };
 const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
-const tombol = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40';
 
 // Riwayat pemakaian per rentang waktu. Sumbernya endpoint dashboard (yang
 // sudah mendukung periode dan banyak cabang), bukan endpoint kuota: kuota
@@ -87,7 +89,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
               aria-pressed={periode.period === 'custom'}
               disabled={memuat}
               onClick={() => setModalTanggal(true)}
-              className={`${tombol} max-w-56 ${periode.period === 'custom' ? 'border-primary/30 bg-primary/5 text-primary-active' : 'border-transparent text-muted hover:bg-surface-soft'}`}
+              className={`${kelasPil(periode.period === 'custom')} max-w-56`}
             >
               <CalendarDays size={14} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{periode.period === 'custom' ? labelRentang : label}</span>
@@ -100,19 +102,17 @@ export default function RiwayatPemakaian({ kodeCabang }) {
               aria-pressed={periode.period === nilai}
               disabled={memuat}
               onClick={() => setPeriode({ period: nilai, date_from: '', date_to: '' })}
-              className={`${tombol} ${periode.period === nilai ? 'border-primary/30 bg-primary/5 text-primary-active' : 'border-transparent text-muted hover:bg-surface-soft'}`}
+              className={kelasPil(periode.period === nilai)}
             >
               {label}
             </button>
           )))}
-          <button type="button" onClick={() => setMuatUlang((n) => n + 1)} disabled={memuat} aria-label="Muat ulang riwayat" title="Muat ulang riwayat" className={`${tombol} w-9 border-hairline px-0 text-muted hover:bg-surface-soft`}>
-            <RefreshCw size={14} aria-hidden="true" className={memuat ? 'animate-spin motion-reduce:animate-none' : ''} />
-          </button>
+          <TombolMuatUlang ringkas onClick={() => setMuatUlang((n) => n + 1)} sibuk={memuat} label="Muat ulang riwayat" />
         </nav>
       </header>
 
       <div>
-        {memuat && <p role="status" className="rounded-xl border border-hairline bg-surface py-10 text-center text-sm text-muted">Memuat riwayat {labelRentang?.toLowerCase()}…</p>}
+        {memuat && <MemuatBagian label={`Memuat riwayat ${labelRentang?.toLowerCase() || ''}…`} />}
         {!memuat && state.galat && (
           <p role="alert" className="rounded-md border border-error/30 bg-error/5 px-3 py-2.5 text-sm text-ink">{state.galat}</p>
         )}
@@ -123,7 +123,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                 ['Token dari provider', dashboardNumber(ringkas.reported_tokens), 'Termasuk cache input'],
                 ['Token perkiraan', dashboardNumber(ringkas.estimated_tokens), 'Panggilan tanpa laporan provider'],
                 ['Panggilan AI', dashboardNumber(ringkas.calls), `${dashboardNumber(ringkas.requests)} permintaan`],
-                ['Estimasi biaya', biayaRingkas.length ? biayaRingkas.map((b) => (b.currency === 'USD' ? formatQuotaUSD(b.estimated_cost) : `${b.currency} ${b.estimated_cost}`)).join(' · ') : 'Belum tersedia', tanpaHarga ? `${dashboardNumber(tanpaHarga)} panggilan belum berharga` : 'Tarif saat panggilan'],
+                ['Estimasi biaya', biayaRingkas.length ? biayaRingkas.map((b) => formatBiaya(b.estimated_cost, b.currency) ?? 'Belum tersedia').join(' · ') : 'Belum tersedia', tanpaHarga ? `${dashboardNumber(tanpaHarga)} panggilan belum berharga` : 'Tarif saat panggilan'],
               ].map(([label, nilai, catatan]) => (
                 <div key={label} className="min-w-0 rounded-xl border border-hairline bg-surface p-4">
                   <dt className="text-xs font-medium text-muted">{label}</dt>
@@ -166,7 +166,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
                         <CartesianGrid vertical={false} stroke="var(--color-chart-grid)" />
                         <XAxis dataKey="label" fontSize={10} tickLine={false} axisLine={false} minTickGap={24} />
                         <YAxis fontSize={10} tickLine={false} axisLine={false} tickFormatter={(nilai) => new Intl.NumberFormat('id-ID', { maximumSignificantDigits: 3 }).format(nilai)} />
-                        <Tooltip contentStyle={tooltipStyle} formatter={(nilai, _nama, item) => [`${biaya.mataUang === 'USD' ? formatQuotaUSD(item.payload.estimated_cost) : item.payload.estimated_cost}${item.payload.unpriced_calls ? ' (sebagian)' : ''}`, 'Estimasi biaya']} />
+                        <Tooltip contentStyle={tooltipStyle} formatter={(nilai, _nama, item) => [`${formatBiaya(item.payload.estimated_cost, biaya.mataUang) ?? 'Belum tersedia'}${item.payload.unpriced_calls ? ' (sebagian)' : ''}`, 'Estimasi biaya']} />
                         <Line dataKey="nilai" stroke="var(--color-chart-sage)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
                       </LineChart>
                     </ResponsiveContainer>

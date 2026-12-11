@@ -247,18 +247,18 @@ export default function AdminLayout({ user, onLogout }) {
   return (
     <div className="min-h-screen bg-canvas flex">
       <aside className="w-64 bg-surface border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
-        <div className="p-6 border-b border-hairline">
+        <div className="px-6 py-4 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
           <p className="text-xs text-muted">{`Panel ${labelTingkat(user)}`}</p>
         </div>
-        <nav aria-label="Navigasi admin" className="flex-1 space-y-3 overflow-y-auto p-4">
+        <nav aria-label="Navigasi admin" className="flex-1 space-y-1.5 overflow-y-auto px-4 py-2">
           {NAV_GROUPS.map(group => {
             const items = group.items.filter(id => tabsTersedia.some(t => t.id === id));
             if (!items.length) return null;
             return (
             <div key={group.label}>
-              <p className="px-4 pb-1 pt-2 text-xs font-medium text-muted">{group.label}</p>
-              <div className="space-y-1">
+              <p className="px-4 pb-0.5 pt-1.5 text-[11px] font-medium text-muted">{group.label}</p>
+              <div className="space-y-0.5">
                 {items.map(id => {
                   const tab = TABS.find(item => item.id === id);
                   const Icon = tab.icon;
@@ -267,14 +267,14 @@ export default function AdminLayout({ user, onLogout }) {
                       key={tab.id}
                       aria-current={activeTab === tab.id ? 'page' : undefined}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                      className={`flex h-8 w-full items-center gap-3 rounded-md px-4 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
                         activeTab === tab.id
                           ? 'bg-primary/10 text-primary'
                           : 'text-muted hover:bg-surface-soft hover:text-ink'
                       }`}
                     >
-                      <Icon size={18} aria-hidden="true" />
-                      <span className="min-w-0 flex-1">{tab.label}</span>
+                      <Icon size={16} aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                       {tab.id === 'errors' && openIncidentCount > 0 && <span aria-label={`${openIncidentCount} insiden belum ditangani`} className="rounded-md bg-surface px-2 py-0.5 text-xs tabular-nums text-error">{openIncidentCount > 99 ? '99+' : openIncidentCount}</span>}
                     </button>
                   );
@@ -284,25 +284,25 @@ export default function AdminLayout({ user, onLogout }) {
             );
           })}
         </nav>
-        <div className="p-4 border-t border-hairline space-y-1">
+        <div className="px-4 py-2 border-t border-hairline space-y-0.5">
           {/* Admin perusahaan/cabang juga bertanya ke data perusahaannya. Lewat
               navigate supaya penjaga perubahan belum disimpan tetap berlaku. */}
           {bolehChat(user) && (
             <button
               type="button"
               onClick={() => navigate('/chat')}
-              className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="flex h-8 w-full items-center gap-3 rounded-md px-4 text-left text-sm font-medium text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
             >
-              <MessageSquare size={18} aria-hidden="true" />
+              <MessageSquare size={16} aria-hidden="true" />
               Buka Chat Analitik
             </button>
           )}
           <button
             type="button"
             onClick={() => keluar()}
-            className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 py-2.5 text-left text-sm font-medium text-muted hover:bg-surface-soft hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="flex h-8 w-full items-center gap-3 rounded-md px-4 text-left text-sm font-medium text-muted hover:bg-surface-soft hover:text-ink transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
           >
-            <LogOut size={18} aria-hidden="true" />
+            <LogOut size={16} aria-hidden="true" />
             Keluar
           </button>
         </div>
@@ -344,7 +344,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval'].includes(activeTab) ? '' : 'bg-surface rounded-xl border border-hairline shadow-sm p-6'}>
+          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval','users'].includes(activeTab) ? '' : 'bg-surface rounded-xl border border-hairline shadow-sm p-6'}>
             <Suspense fallback={<SkeletonTable rows={6} columns={4} />}>{renderTabContent()}</Suspense>
           </div>
         </div>

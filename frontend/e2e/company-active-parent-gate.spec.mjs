@@ -48,18 +48,18 @@ test('company pause gates access without changing each branch status', async ({ 
   await expect(page.getByText(/Status aktif\/nonaktif tiap cabang tetap tersimpan/)).toBeVisible();
   await page.getByRole('button', { name: 'Jeda perusahaan' }).click();
 
-  const dataTabs = page.getByRole('group', { name: 'Jenis data' });
-  await dataTabs.getByRole('button', { name: /Cabang \/ Dealer/ }).click();
+  const dataTabs = page.getByRole('tablist', { name: 'Jenis data' });
+  await dataTabs.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
   await expect(page.getByText('Perusahaan dijeda')).toBeVisible();
   await expect(page.getByText('Cabang & perusahaan nonaktif')).toBeVisible();
 
-  await dataTabs.getByRole('button', { name: /^Perusahaan/ }).click();
+  await dataTabs.getByRole('tab', { name: /^Perusahaan/ }).click();
   await page.getByRole('button', { name: 'Aksi lainnya untuk CO_01' }).click();
   await page.getByRole('button', { name: /Aktifkan/ }).click();
   await expect(page.getByText(/Cabang yang statusnya sendiri nonaktif akan tetap nonaktif/)).toBeVisible();
   await page.getByRole('button', { name: 'Aktifkan perusahaan' }).click();
 
-  await dataTabs.getByRole('button', { name: /Cabang \/ Dealer/ }).click();
+  await dataTabs.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
   await expect(page.getByText('Aktif', { exact: true })).toBeVisible();
   await expect(page.getByText('Nonaktif', { exact: true })).toBeVisible();
 });

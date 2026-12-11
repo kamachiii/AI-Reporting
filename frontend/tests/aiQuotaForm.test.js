@@ -4,9 +4,9 @@ import { amountForInput, buildQuotaPayload, createQuotaDraft } from '../src/util
 import { formatQuotaUSD } from '../src/utils/aiQuotaFormat.js';
 
 test('formats usage costs without rounding small or high-precision values', () => {
-  assert.equal(formatQuotaUSD('123456789012.12345678'), '$123,456,789,012.12345678');
-  assert.equal(formatQuotaUSD('0.00000001'), '$0.00000001');
-  assert.equal(formatQuotaUSD('0E-8'), '$0.00');
+  assert.equal(formatQuotaUSD('123456789012.12345678'), 'USD 123.456.789.012,12345678');
+  assert.equal(formatQuotaUSD('0.00000001'), 'USD 0,00000001');
+  assert.equal(formatQuotaUSD('0E-8'), 'USD 0,00');
   assert.equal(formatQuotaUSD(null), 'Belum tersedia');
 });
 
@@ -127,4 +127,14 @@ test('rejects invalid limits, timezone, period, and subscription range before se
   assert.throws(() => buildQuotaPayload({ ...validDraft, period: 'yearly' }), /Periode kuota/);
   assert.throws(() => buildQuotaPayload({ ...validDraft, graceDays: '' }), /Masa tenggang/);
   assert.throws(() => buildQuotaPayload({ ...validDraft, startsAt: '01/11/2026 00:00', endsAt: '01/10/2026 00:00' }), /mendahului/);
+});
+
+test('biaya ringkas untuk kartu: dibulatkan, nilai kecil tidak jadi nol', async () => {
+  const { formatBiayaRingkas } = await import('../src/utils/aiQuotaFormat.js');
+  assert.equal(formatBiayaRingkas('2.4168532181'), 'USD 2,42');
+  assert.equal(formatBiayaRingkas('0.05011403'), 'USD 0,0501');
+  assert.equal(formatBiayaRingkas('0.00000001'), '< USD 0,0001');
+  assert.equal(formatBiayaRingkas('0'), 'USD 0,00');
+  assert.equal(formatBiayaRingkas('1234567.5'), 'USD 1.234.567,50');
+  assert.equal(formatBiayaRingkas(null), null);
 });

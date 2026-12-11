@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Building2, Loader2, RefreshCw, ShieldCheck, ShieldPlus, Trash2, User, UserCog,
+  Building2, Loader2, ShieldCheck, ShieldPlus, Trash2, User, UserCog,
 } from 'lucide-react';
 
 import { api } from '../../../services/api';
@@ -11,6 +11,9 @@ import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
 import { inisial, warnaAvatar } from '../../../utils/inisial';
 import { LABEL_BADGE } from './gayaKategori';
+import TombolMuatUlang from '../common/TombolMuatUlang';
+import { tombolUtamaKecil } from '../../../utils/adminUi';
+import MemuatBagian from '../common/MemuatBagian';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -219,9 +222,7 @@ export default function DelegasiTab({ user }) {
 
   if (memuat) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted">
-        <Loader2 size={16} className="animate-spin" /> Memuat delegasi...
-      </div>
+      <MemuatBagian label="Memuat delegasi…" />
     );
   }
   if (galat) {
@@ -239,14 +240,7 @@ export default function DelegasiTab({ user }) {
             perusahaannya, jadi pengangkatan rangkap ditolak. Cabut dulu tingkat lama.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={segarkan}
-          disabled={sibuk}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs text-body hover:bg-surface-soft disabled:opacity-50"
-        >
-          <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} aria-hidden="true" /> Segarkan
-        </button>
+        <TombolMuatUlang onClick={segarkan} sibuk={sibuk} className="shrink-0" />
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -270,7 +264,7 @@ export default function DelegasiTab({ user }) {
                 onClick={() => setPlatformTerbuka(true)}
                 disabled={!kandidatPlatform.length}
                 title={kandidatPlatform.length ? 'Angkat admin sistem' : 'Semua akun aktif sudah menjadi admin'}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
+                className={`${tombolUtamaKecil} shrink-0`}
               >
                 <ShieldPlus size={13} aria-hidden="true" /> Angkat admin sistem
               </button>
@@ -323,7 +317,7 @@ export default function DelegasiTab({ user }) {
               onClick={() => setCompanyTerbuka(true)}
               disabled={!kandidatPerusahaan.length}
               title={kandidatPerusahaan.length ? 'Angkat admin perusahaan' : 'Semua akun aktif sudah menjadi admin sistem'}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted"
+              className={`${tombolUtamaKecil} shrink-0`}
             >
               <ShieldPlus size={13} aria-hidden="true" /> Angkat admin perusahaan
             </button>
@@ -407,7 +401,7 @@ export default function DelegasiTab({ user }) {
                 Batal
               </button>
               <button type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
+                className={`${tombolUtamaKecil}`}>
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <ShieldPlus size={13} />} Angkat admin
               </button>
             </div>
@@ -464,7 +458,7 @@ export default function DelegasiTab({ user }) {
                 Batal
               </button>
               <button type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
+                className={`${tombolUtamaKecil}`}>
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <UserCog size={13} />} Angkat admin
               </button>
             </div>

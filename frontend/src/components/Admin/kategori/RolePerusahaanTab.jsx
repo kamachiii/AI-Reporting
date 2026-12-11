@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Building2, ChevronDown, ChevronRight, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { Ban, Building2, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
@@ -21,6 +21,9 @@ import RolePerusahaanSimpanModal from './RolePerusahaanSimpanModal';
 import RolePerusahaanBuatModal from './RolePerusahaanBuatModal';
 import RolePerusahaanSetelanModal from './RolePerusahaanSetelanModal';
 import { LABEL_BADGE } from './gayaKategori';
+import { bilahHalaman, tombolUtama } from '../../../utils/adminUi';
+import TombolMuatUlang from '../common/TombolMuatUlang';
+import MemuatBagian from '../common/MemuatBagian';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -543,18 +546,18 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           );
   };
 
-  if (memuat) return <div className="flex items-center gap-2 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Memuat data perusahaan…</div>;
+  if (memuat) return <MemuatBagian label="Memuat data perusahaan…" />;
   if (galat) return <ResourceError title="Panel perusahaan belum bisa dimuat" description={galat} onRetry={() => { setGalat(''); muatPerusahaan(); muatKatalog(); }} busy={sibuk} />;
 
   if (!perusahaan.length) {
-    return <p className="rounded-lg border border-hairline p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</p>;
+    return <p className="rounded-xl border border-hairline bg-surface p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</p>;
   }
 
   const cabangKhusus = Object.entries(grant?.per_cabang || {});
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-hairline p-4">
+      <section className={bilahHalaman}>
         <span className="text-xs text-muted">Perusahaan</span>
         <PemilihData
           label="Perusahaan"
@@ -567,16 +570,14 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           cadangan="Pilih perusahaan…"
         />
         <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
-        {/* Aksi halaman dikumpulkan di kanan header ini: Segarkan dan Buat role.
+        {/* Aksi halaman dikumpulkan di kanan header ini: Buat role dan Muat ulang.
             Sebelumnya "Buat role lokal" menempel di bawah daftar role, jauh dari
             aksi lain, dan terlihat sebagai bagian dari daftar. */}
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={() => setBuatTerbuka(true)} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary">
-            <Plus size={13} /> Buat role
+          <button type="button" onClick={() => setBuatTerbuka(true)} className={tombolUtama}>
+            <Plus size={16} aria-hidden="true" /> Buat role
           </button>
-          <button type="button" onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
-            <RefreshCw size={13} className={sibuk ? 'animate-spin' : ''} /> Segarkan
-          </button>
+          <TombolMuatUlang onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} sibuk={sibuk} />
         </div>
       </section>
 

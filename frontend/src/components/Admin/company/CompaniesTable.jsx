@@ -9,6 +9,7 @@ import {
 import EmptyState from '../common/EmptyState';
 import PaginationBar from '../common/PaginationBar';
 import SortIcon from '../common/SortIcon';
+import { tabelAksiMenempel } from '../../../utils/adminUi';
 
 /**
  * Sub-tabel perusahaan.
@@ -53,7 +54,7 @@ export default function CompaniesTable({
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left">
+            <table className={`w-full min-w-[680px] text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
                   <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')} columnKey="code" sortConfig={sortConfig}>

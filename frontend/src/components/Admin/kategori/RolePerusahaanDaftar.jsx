@@ -4,7 +4,7 @@ import { LABEL_BADGE } from './gayaKategori';
 
 export default function RolePerusahaanDaftar({ batasKartu, roles, kategori, role, kotor, branch, totalDipilih, pindahScope, setRole }) {
   return (
-        <section className="flex min-h-0 flex-col rounded-lg border border-hairline" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
+        <section className="flex min-h-0 flex-col rounded-xl border border-hairline bg-surface" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
           <header className="border-b border-hairline px-4 py-3">
             <h3 className="text-sm font-semibold text-ink">Role perusahaan</h3>
             <p className="text-xs text-muted">Role platform bisa dipakai bersama; role lokal hanya milik perusahaan ini.</p>

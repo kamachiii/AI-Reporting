@@ -5,6 +5,8 @@ import { CheckCircle, XCircle, Loader2, Wifi, Pencil, Trash2, Power } from 'luci
 import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
+import TeksJeda from '../common/TeksJeda';
+import { namaEngine, tabelAksiMenempel } from '../../../utils/adminUi';
 import { alasanHakAkun } from '../../../utils/databaseSourceForm';
 
 const PAGE_SIZE = 10; // sinkron dengan TenantConnectionsTable (ukuran halaman tabel admin)
@@ -99,7 +101,7 @@ export default function DatabaseRegistryTable({
   return (
     <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
       <div className="relative overflow-x-auto">
-        <table className="w-full min-w-225 text-left">
+        <table className={`w-full min-w-225 text-left ${tabelAksiMenempel}`}>
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('name')} columnKey="name" sortConfig={sortConfig}>
@@ -128,14 +130,14 @@ export default function DatabaseRegistryTable({
               <motion.tr key={c.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
                 <td className="p-3 text-sm font-medium">
-                  <span className="block max-w-64 wrap-anywhere" title={c.name}>{c.name}</span>
+                  <span className="block min-w-32 max-w-64 wrap-break-word" title={c.name}>{c.name}</span>
                 </td>
                 <td className="p-3 text-sm text-muted">
-                  <span className="block max-w-52 wrap-anywhere">{c.db_host}:{c.db_port}</span>
+                  <TeksJeda className="block min-w-36 max-w-52" teks={`${c.db_host}:${c.db_port}`} />
                 </td>
                 <td className="p-3 text-sm text-body">
-                  <span className="block max-w-64 wrap-anywhere" title={c.db_name}>{c.db_name}</span>
-                  <span className="block mt-1 text-xs text-muted">{({postgresql:'PostgreSQL',mysql:'MySQL',mariadb:'MariaDB',sqlserver:'SQL Server',clickhouse:'ClickHouse'})[c.db_engine || 'postgresql']}</span>
+                  <TeksJeda className="block min-w-36 max-w-64" teks={c.db_name} />
+                  <span className="block mt-1 text-xs text-muted">{namaEngine(c.db_engine)}</span>
                 </td>
                 <td className="p-3 text-center text-sm text-muted">
                   {(usedByMap[c.id] ?? c.used_by ?? 0)} cabang
@@ -162,11 +164,14 @@ export default function DatabaseRegistryTable({
                       ) : st.status === 'connected' ? (
                         <div className="space-y-1">
                           <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium"><CheckCircle size={13} /> Terhubung</span>
-                          <p className="text-xs text-muted">{st.vanna_ready ? 'Skema dan preflight siap' : st.permissions_ready === undefined ? 'Kesiapan belum tercatat' : st.account_requirement === 'select_only' ? 'Akun punya hak berlebih, pakai akun SELECT-only' : !st.permissions_ready ? 'Izin baca perlu diperiksa' : !st.preflight_ready ? 'Preflight belum siap' : !st.schema_loaded ? 'Skema belum dimuat atau perlu diperbarui' : 'Kesiapan belum tercatat'}</p>
+                          <p className="text-xs text-muted">{st.vanna_ready ? 'Skema dan preflight siap' : st.permissions_ready === undefined ? 'Kesiapan belum tercatat' : st.account_requirement === 'select_only' ? 'Pakai akun SELECT-only' : !st.permissions_ready ? 'Izin baca perlu diperiksa' : !st.preflight_ready ? 'Preflight belum siap' : !st.schema_loaded ? 'Skema belum dimuat atau perlu diperbarui' : 'Kesiapan belum tercatat'}</p>
                           {alasanHakAkun(st).length > 0 && (
-                            <ul className="max-w-xs list-disc space-y-0.5 pl-4 text-xs text-warning" aria-label={`Hak berlebih akun ${c.name}`}>
-                              {alasanHakAkun(st).map(alasan => <li key={alasan}>{alasan}</li>)}
-                            </ul>
+                            <details className="text-xs text-warning">
+                              <summary className="cursor-pointer select-none whitespace-nowrap">{alasanHakAkun(st).length} hak berlebih</summary>
+                              <ul className="mt-1 list-disc space-y-0.5 pl-4" aria-label={`Hak berlebih akun ${c.name}`}>
+                                {alasanHakAkun(st).map(alasan => <li key={alasan}>{alasan}</li>)}
+                              </ul>
+                            </details>
                           )}
                           {Array.isArray(st.readiness_issues) && st.readiness_issues.length > 0 && (
                             <ul className="max-w-xs list-disc space-y-0.5 pl-4 text-xs text-error" aria-label={`Rincian kesiapan ${c.name}`}>

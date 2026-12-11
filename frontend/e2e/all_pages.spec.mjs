@@ -49,7 +49,7 @@ test.describe('Comprehensive End-to-End Page Testing', () => {
     await page.keyboard.press('Escape');
 
     // Switch ke Tab Cabang / Dealer
-    await page.getByRole('button', { name: 'Cabang / Dealer' }).click();
+    await page.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
     await expect(page.getByRole('button', { name: /tambah cabang/i })).toBeVisible();
   });
 

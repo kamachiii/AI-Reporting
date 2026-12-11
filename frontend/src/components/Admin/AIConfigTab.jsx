@@ -20,6 +20,7 @@ import useResource from '../../hooks/useResource';
 import { requireList, connectionStatuses } from '../../utils/resourceStore';
 import ResourceError from './common/ResourceError';
 import { paginate } from '../../utils/pagination';
+import { tombolUtama, tabelAksiMenempel } from '../../utils/adminUi';
 
 const EMPTY = [];
 const PAGE_SIZE = 10;
@@ -220,7 +221,7 @@ export default function AIConfigTab() {
           </span>
         </label>
 
-        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 sm:self-auto">
+        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className={`${tombolUtama} self-start`}>
           <Plus size={16} aria-hidden="true" /> Tambah konfigurasi
         </button>
       </div>
@@ -238,14 +239,14 @@ export default function AIConfigTab() {
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-190 text-left">
+            <table className={`w-full min-w-120 text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
                   <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('scope')} columnKey="scope" sortConfig={sortConfig}>
                     Scope <SortIcon columnKey="scope" sortConfig={sortConfig} />
                   </SortableHeader>
                   <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('provider')} columnKey="provider" sortConfig={sortConfig}>
-                    Provider / Type <SortIcon columnKey="provider" sortConfig={sortConfig} />
+                    Provider <SortIcon columnKey="provider" sortConfig={sortConfig} />
                   </SortableHeader>
                   <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('model')} columnKey="model" sortConfig={sortConfig}>
                     Model <SortIcon columnKey="model" sortConfig={sortConfig} />
@@ -256,7 +257,7 @@ export default function AIConfigTab() {
                   <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
                     Status <SortIcon columnKey="status" sortConfig={sortConfig} />
                   </SortableHeader>
-                  <th className="p-3 w-44 text-center">Aksi</th>
+                  <th className="p-3 w-32 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -296,7 +297,7 @@ export default function AIConfigTab() {
                         </span>
                       )}
                     </td>
-                    <td className="p-2">
+                    <td className="px-1 py-2">
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" onClick={() => { setEditing(c); setShowModal(true); }} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" title="Edit konfigurasi" aria-label={`Edit konfigurasi ${c.provider || c.model}`}>
                           <Pencil size={16} aria-hidden="true" />

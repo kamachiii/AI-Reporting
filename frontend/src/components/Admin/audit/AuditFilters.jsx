@@ -1,11 +1,13 @@
 import {useId,useRef,useState} from 'react';
-import {Search,SlidersHorizontal,RefreshCw,Building2,ChevronDown,X,RotateCcw,CalendarDays} from 'lucide-react';
+import {Search,SlidersHorizontal,Building2,ChevronDown,X,RotateCcw,CalendarDays} from 'lucide-react';
 import WorkspaceModal from '../../User/WorkspaceModal';
 import BranchScopeModal from '../dashboard/BranchScopeModal';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import AuditFilterPicker from './AuditFilterPicker';
 import {dashboardPeriods,dashboardRangeLabel} from '../../../utils/adminDashboard';
 import {auditAppliedCount,auditCategoryLabel,auditControl as control,auditStates,auditFilterChips} from '../../../utils/auditLog';
+import {kelasPil} from '../../../utils/adminUi';
+import TombolMuatUlang from '../common/TombolMuatUlang';
 
 function toggleValue(values,value) {
   return values.includes(value) ? values.filter(item=>item!==value) : [...values,value];
@@ -64,10 +66,10 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
       </form>
       <button type="button" onClick={event=>open('branches',event)} disabled={!options} aria-label="Pilih perusahaan dan cabang log" className={`${control} max-w-52`}><Building2 size={14} aria-hidden="true"/><span className="truncate">{company?.name || scope.company_code || 'Perusahaan & cabang'}</span>{branchCount>0 && <span className="rounded bg-primary/10 px-1.5 font-mono text-primary">{branchCount}</span>}<ChevronDown size={12} aria-hidden="true"/></button>
       <button ref={filterButton} type="button" onClick={event=>open('advanced',event)} className={control}><SlidersHorizontal size={14} aria-hidden="true"/>Filter{count>0 && <span className="rounded bg-primary/10 px-1.5 font-mono text-primary">{count}</span>}</button>
-      <button type="button" aria-label="Muat ulang log" title="Muat ulang log" disabled={loading} onClick={onRefresh} className={`${control} px-2.5`}><RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin motion-reduce:animate-none' : ''}/></button>
+      <TombolMuatUlang ringkas onClick={onRefresh} sibuk={loading} label="Muat ulang log" />
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft px-3 py-2">
-      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{dashboardPeriods.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={`rounded-md px-2.5 py-2 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${scope.period===key ? 'bg-primary/10 text-primary-active' : 'text-muted hover:bg-canvas'}`}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
+      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{dashboardPeriods.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={kelasPil(scope.period===key)}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
       {filtered && <button type="button" onClick={()=>{setSearch({scope:'',value:''});onReset();}} className="inline-flex items-center gap-1 rounded px-2 py-1.5 text-[11px] text-muted focus-visible:ring-2 focus-visible:ring-primary/40"><RotateCcw size={12} aria-hidden="true"/>Reset</button>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft bg-canvas/40 px-3 py-2.5"><p className="text-[11px] leading-relaxed text-muted">{period} · {company?.name || scope.company_code || 'Semua perusahaan'} · {branchCount ? `${branchCount} cabang` : 'Seluruh cabang'} · WIB {loading && <span role="status">· Memuat…</span>}</p>{chips.length>0 && <div className="flex max-w-full flex-wrap gap-1.5" aria-label="Filter tambahan aktif">{chips.map(chip=><button type="button" key={chip.key} title={`Hapus ${chip.label}`} aria-label={`Hapus ${chip.label}`} onClick={()=>{onChange(chip.clear);filterButton.current?.focus({preventScroll:true});}} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-primary/20 bg-surface px-2 py-1 text-[10px] text-body transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40"><span className="min-w-0 break-words">{chip.label}</span><X size={11} className="shrink-0 text-muted" aria-hidden="true"/></button>)}</div>}</div>

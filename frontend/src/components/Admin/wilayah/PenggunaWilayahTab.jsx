@@ -10,6 +10,7 @@ import ConfirmationDialog from '../common/ConfirmationDialog';
 import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
+import { tombolUtama } from '../../../utils/adminUi';
 
 const KARTU = 'rounded-xl border border-hairline bg-surface shadow-kartu';
 const KONTROL = 'rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-kartu';
@@ -160,7 +161,7 @@ export default function PenggunaWilayahTab({ user }) {
           type="button"
           onClick={() => { setDisunting(null); setModalBuka(true); }}
           disabled={Boolean(company) && wilayah !== null && wilayah.length === 0}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-on-primary hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40"
+          className={`${tombolUtama}`}
         >
           <Plus size={14} aria-hidden="true" />
           Pengguna baru

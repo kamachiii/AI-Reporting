@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
+import TombolMuatUlang from './common/TombolMuatUlang';
+import { kelasPil, tombolSekunderKecil } from '../../utils/adminUi';
+import MemuatBagian from './common/MemuatBagian';
+import { judulInsiden } from '../../utils/errorIncident';
+import TeksJeda from './common/TeksJeda';
 
 const PAGE_SIZE = 100;
 const FILTERS = [
@@ -81,21 +86,18 @@ export default function ErrorCenterTab() {
   const openAudit = id => navigate(`/admin/audit-log?period=all&log_id=${encodeURIComponent(id)}`);
 
   return <section className="space-y-5" aria-labelledby="error-center-title">
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-4">
-      <div className="max-w-2xl">
-        <h3 id="error-center-title" className="font-serif text-xl text-ink">Pantau kegagalan aplikasi</h3>
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <h3 id="error-center-title" className="font-serif text-lg text-ink">Pantau kegagalan aplikasi</h3>
         <p className="mt-1 text-sm leading-relaxed text-muted">Insiden dikelompokkan agar kejadian berulang terlihat tanpa membuka detail sensitif di daftar ini.</p>
       </div>
-      <button type="button" onClick={() => setVersion(value => value + 1)} disabled={loading}
-        className="min-h-11 rounded-md border border-hairline bg-surface px-4 py-2 text-sm font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-primary/40">
-        Muat ulang
-      </button>
+      <TombolMuatUlang onClick={() => setVersion(value => value + 1)} sibuk={loading} labelSibuk="Muat ulang" />
     </div>
 
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Filter status insiden">
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Filter status insiden">
       {FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
         onClick={() => { setOffset(0); setFilter(value); }}
-        className={`min-h-11 rounded-md border px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${filter === value ? 'border-primary/40 bg-primary/10 text-primary-active' : 'border-hairline bg-surface text-body hover:bg-surface-soft'}`}>
+        className={kelasPil(filter === value)}>
         {label}
       </button>)}
     </div>
@@ -104,7 +106,7 @@ export default function ErrorCenterTab() {
       <p>{error}</p><button type="button" onClick={() => setVersion(value => value + 1)} className="mt-2 min-h-11 text-sm font-medium text-primary-active underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary/40">Coba lagi</button>
     </div>}
 
-    {loading && !data ? <p role="status" aria-live="polite" className="py-8 text-center text-sm text-muted">Memuat insiden…</p> : null}
+    {loading && !data ? <MemuatBagian polos label="Memuat insiden…" /> : null}
     {!loading && !data && !error ? <p role="status" className="py-8 text-center text-sm text-muted">Pusat error belum memiliki data.</p> : null}
     {data && data.data.length === 0 && !error ? <div className="rounded-md border border-dashed border-hairline bg-surface px-5 py-10 text-center">
       <p className="font-medium text-ink">Tidak ada insiden {filter === 'open' ? 'yang menunggu penanganan' : 'pada status ini'}.</p>
@@ -115,26 +117,26 @@ export default function ErrorCenterTab() {
       {data.data.map(incident => <article key={incident.id} className="grid min-w-0 gap-4 py-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h4 className="font-medium text-ink">{incident.summary}</h4>
+            <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
             <span className="text-xs text-muted">{STATUS_LABELS[incident.status] || incident.status}</span>
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
             <div><dt className="text-muted">Cabang</dt><dd className="mt-1 break-words font-medium">{incident.branch_code || 'Global'}</dd></div>
             <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role || 'Tidak diketahui'}</dd></div>
-            <div><dt className="text-muted">Kode sebab</dt><dd className="mt-1 break-words font-mono">{incident.reason_code || incident.code}</dd></div>
+            <div><dt className="text-muted">Kode sebab</dt><dd className="mt-1 font-mono"><TeksJeda teks={incident.reason_code || incident.code} /></dd></div>
             <div><dt className="text-muted">Kejadian tercatat</dt><dd className="mt-1 font-mono tabular-nums">{Number(incident.occurrence_count).toLocaleString('id-ID')} kali</dd></div>
             <div><dt className="text-muted">Terakhir terjadi</dt><dd className="mt-1 font-mono tabular-nums">{dateLabel(incident.last_seen_at)}</dd></div>
           </dl>
         </div>
         <div className="flex flex-wrap gap-2 md:justify-end">
           {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
-            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Tandai ditangani</button>}
+            className={`${tombolSekunderKecil} min-h-11`}>Tandai ditangani</button>}
           {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
-            className="min-h-11 rounded-md bg-primary px-3 py-2 text-xs font-medium text-on-primary hover:bg-primary-active disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Selesaikan</button>}
+            className={`${tombolSekunderKecil} min-h-11`}>Selesaikan</button>}
           {incident.status === 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'open')}
-            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Buka kembali</button>}
+            className={`${tombolSekunderKecil} min-h-11`}>Buka kembali</button>}
           {incident.last_audit_id && <button type="button" onClick={() => openAudit(incident.last_audit_id)}
-            className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 text-xs font-medium text-primary-active hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">Buka log audit</button>}
+            className={`${tombolSekunderKecil} min-h-11`}>Buka log audit</button>}
         </div>
       </article>)}
     </div>}

@@ -21,6 +21,7 @@ import SortIcon from '../common/SortIcon';
 
 import ModalFrame from '../common/ModalFrame';
 import useTerakhir from '../../../hooks/useTerakhir';
+import MemuatBagian from '../common/MemuatBagian';
 
 const PAGE_SIZE = 15;
 
@@ -344,10 +345,7 @@ export default function GlobalKbManager() {
         {/* ================= ITEMS TABLE ================= */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2 max-h-[62vh]">
           {loading ? (
-            <div className="h-full flex flex-col items-center justify-center text-muted gap-2">
-              <Loader2 size={24} className="animate-spin text-primary" />
-              <p className="text-xs">Memuat data Global KB...</p>
-            </div>
+            <MemuatBagian polos label="Memuat KB global…" />
           ) : items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-muted gap-2 border border-dashed border-hairline rounded-lg p-8">
               <BookOpen size={32} className="text-muted/60" />
@@ -363,14 +361,14 @@ export default function GlobalKbManager() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                     <tr className="sticky top-0 z-10 bg-surface-soft border-b border-hairline text-muted font-medium shadow-kartu">
-                    <SortableHeader className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')} columnKey="id" sortConfig={sortConfig}>
-                      ID <SortIcon columnKey="id" sortConfig={sortConfig} />
+                    <SortableHeader className="py-2.5 px-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('content')} columnKey="content" sortConfig={sortConfig}>
+                      Konten / Aturan / Contoh SQL <SortIcon columnKey="content" sortConfig={sortConfig} />
                     </SortableHeader>
                     <SortableHeader className="py-2.5 px-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('kind')} columnKey="kind" sortConfig={sortConfig}>
                       Jenis <SortIcon columnKey="kind" sortConfig={sortConfig} />
                     </SortableHeader>
-                    <SortableHeader className="py-2.5 px-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('content')} columnKey="content" sortConfig={sortConfig}>
-                      Konten / Aturan / Contoh SQL <SortIcon columnKey="content" sortConfig={sortConfig} />
+                    <SortableHeader className="py-2.5 px-3 w-20 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('id')} columnKey="id" sortConfig={sortConfig}>
+                      ID <SortIcon columnKey="id" sortConfig={sortConfig} />
                     </SortableHeader>
                     <th className="py-2.5 px-3 w-24 text-right">Aksi</th>
                   </tr>
@@ -378,24 +376,6 @@ export default function GlobalKbManager() {
                 <tbody className="divide-y divide-hairline">
                   {sortedItems.map((item) => (
                     <tr key={item.id} className="hover:bg-surface-soft/30 transition-colors group">
-                      {/* ID */}
-                      <td className="py-2.5 px-3 text-muted font-mono text-[11px]">
-                        #{item.id}
-                      </td>
-
-                      {/* Kind Badge */}
-                      <td className="py-2.5 px-3">
-                        {item.kind === 'example' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-positive-50 text-positive-700 border border-positive-200">
-                            <Code2 size={11} /> Example
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-info-50 text-info-700 border border-info-200">
-                            <FileText size={11} /> Text/Rule
-                          </span>
-                        )}
-                      </td>
-
                       {/* Content / Question / SQL */}
                       <td className="py-2.5 px-3">
                         {item.kind === 'example' ? (
@@ -421,6 +401,24 @@ export default function GlobalKbManager() {
                             </p>
                           </div>
                         )}
+                      </td>
+
+                      {/* Kind Badge */}
+                      <td className="py-2.5 px-3">
+                        {item.kind === 'example' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-positive-50 text-positive-700 border border-positive-200">
+                            <Code2 size={11} /> Example
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-info-50 text-info-700 border border-info-200">
+                            <FileText size={11} /> Text/Rule
+                          </span>
+                        )}
+                      </td>
+
+                      {/* ID */}
+                      <td className="py-2.5 px-3 text-muted font-mono text-[11px]">
+                        #{item.id}
                       </td>
 
                       {/* Actions */}

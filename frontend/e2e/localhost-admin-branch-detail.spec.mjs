@@ -53,7 +53,7 @@ for (const { origin, width } of origins) {
 
     await page.goto(`${origin}/admin/perusahaan-cabang`);
     await expect(page.getByRole('heading', { name: 'Perusahaan & Cabang' })).toBeVisible();
-    await page.getByRole('button', { name: /Cabang \/ Dealer/ }).click();
+    await page.getByRole('tab', { name: /Cabang \/ Dealer/ }).click();
     await expect(page.getByText(longDatabaseName, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Aksi lainnya untuk MOCK_BR' }).click();
     await page.getByRole('button', { name: 'Lihat Detail' }).click();

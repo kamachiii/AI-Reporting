@@ -16,6 +16,8 @@ import ConnectDbModal from './tenants/ConnectDbModal';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useCompanyBranchData from '../../hooks/useCompanyBranchData';
 import ResourceError from './common/ResourceError';
+import TabGaris from './common/TabGaris';
+import { tombolUtama } from '../../utils/adminUi';
 
 /**
  * Orkestrator tipis: state data & tabel ada di useCompanyBranchData +
@@ -310,9 +312,12 @@ export default function CompanyBranchesTab() {
         </div>
       </section>
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="w-full sm:w-72">
+      <TabGaris label="Jenis data" className="w-full" nilai={activeTab} onPilih={(v) => { setActiveTab(v); setSearchTerm(''); }}
+        pilihan={[{ value: 'companies', label: 'Perusahaan', jumlah: companies.length }, { value: 'branches', label: 'Cabang / Dealer', jumlah: branches.length }]} />
+
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="w-full sm:max-w-sm">
             <label htmlFor="cb-search" className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'companies' ? 'perusahaan' : 'cabang'}</label>
             <span className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
@@ -333,22 +338,14 @@ export default function CompanyBranchesTab() {
             </span>
           </div>
 
-          <div role="group" aria-label="Jenis data" className="flex w-full border-b border-hairline sm:w-auto">
-            <button type="button" aria-pressed={activeTab === 'companies'} onClick={() => { setActiveTab('companies'); setSearchTerm(''); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'companies' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
-              Perusahaan <span className="ml-1 text-xs tabular-nums">{companies.length}</span>
-            </button>
-            <button type="button" aria-pressed={activeTab === 'branches'} onClick={() => { setActiveTab('branches'); setSearchTerm(''); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${activeTab === 'branches' ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
-              Cabang / Dealer <span className="ml-1 text-xs tabular-nums">{branches.length}</span>
-            </button>
-          </div>
         </div>
 
         {activeTab === 'companies' ? (
-          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className={`${tombolUtama} self-start sm:self-auto`}>
             <Plus size={16} aria-hidden="true" /> Tambah Perusahaan
           </button>
         ) : (
-          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 lg:self-auto">
+          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className={`${tombolUtama} self-start sm:self-auto`}>
             <Plus size={16} aria-hidden="true" /> Tambah Cabang
           </button>
         )}

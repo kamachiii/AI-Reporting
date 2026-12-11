@@ -9,6 +9,7 @@ import { notify } from '../../../utils/notification';
 import EmptyState from '../common/EmptyState';
 import PaginationBar from '../common/PaginationBar';
 import SortIcon from '../common/SortIcon';
+import { tabelAksiMenempel } from '../../../utils/adminUi';
 
 /**
  * Sub-tabel cabang.
@@ -39,7 +40,7 @@ export default function BranchesTable({
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <div ref={tableContainerRef} className="relative overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left">
+            <table className={`w-full min-w-[900px] text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
                   <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')} columnKey="code" sortConfig={sortConfig}>

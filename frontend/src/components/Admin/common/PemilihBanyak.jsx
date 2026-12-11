@@ -3,6 +3,7 @@ import { Check, ChevronDown, Search, X } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { saringPilihan, inisial } from '../../../utils/pemilihData';
+import { tombolUtamaKecil } from '../../../utils/adminUi';
 
 // Pemilih banyak pilihan yang dibuka sebagai modal. Pasangan PemilihData
 // (pilih satu). Daftar yang dicentang disimpan sebagai draf dan baru berlaku
@@ -77,14 +78,13 @@ export default function PemilihBanyak({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-label={`${label}: ${teksTombol}`}
-        className={`inline-flex min-h-10 min-w-0 items-center gap-2 rounded-md border bg-surface px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${jumlah ? 'border-primary/40' : 'border-hairline'} ${kelasTombol}`}
+        title={`${label}: ${teksTombol}`}
+        className={`inline-flex h-9 min-w-0 items-center gap-2 rounded-lg border bg-surface px-3 text-left text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 ${jumlah ? 'border-primary/30 bg-primary/5 text-primary-active' : 'border-hairline'} ${kelasTombol}`}
       >
-        {Ikon && <Ikon size={15} className="shrink-0 text-muted" aria-hidden="true" />}
-        <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">{label}</span>
-          <span className="block truncate">{teksTombol}</span>
-        </span>
-        <ChevronDown size={14} className="shrink-0 text-muted" aria-hidden="true" />
+        {Ikon && <Ikon size={14} className="shrink-0 text-primary" aria-hidden="true" />}
+        <span className="min-w-0 flex-1 truncate">{teksTombol}</span>
+        {jumlah > 1 && <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-primary-active">{jumlah}</span>}
+        <ChevronDown size={12} className="shrink-0 text-muted" aria-hidden="true" />
       </button>
 
       <ModalFrame open={terbuka} onClose={() => setTerbuka(false)} labelId={`pemilih-banyak-${label}`} zClass="z-[70]">
@@ -168,7 +168,7 @@ export default function PemilihBanyak({
             </p>
             <div className="flex gap-2">
               <button type="button" onClick={() => setTerbuka(false)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
-              <button type="button" onClick={terapkan} className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90">Terapkan</button>
+              <button type="button" onClick={terapkan} className={`${tombolUtamaKecil}`}>Terapkan</button>
             </div>
           </footer>
         </div>

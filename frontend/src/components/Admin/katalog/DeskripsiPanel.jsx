@@ -7,6 +7,7 @@ import { pesanGalatApi } from '../../../utils/katalogData';
 import useDebounce from '../../../hooks/useDebounce';
 import ResourceError from '../common/ResourceError';
 import { BADGE, INPUT, INPUT_DASAR, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import MemuatBagian from '../common/MemuatBagian';
 
 const KUNCI_TABEL = '';
 
@@ -62,7 +63,7 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
 
   if (galat) return <ResourceError title={`Tabel ${nama} gagal dimuat`} description={galat} onRetry={() => setMuatUlang((v) => v + 1)} />;
   if (!objek) {
-    return <p className="flex items-center gap-2 px-1 py-6 text-xs text-muted"><Loader2 size={13} className="animate-spin" aria-hidden="true" /> Memuat kolom</p>;
+    return <MemuatBagian label="Memuat kolom…" />;
   }
 
   const nilai = (kunci) => (kunci in draf ? draf[kunci] : asli[kunci] || '');

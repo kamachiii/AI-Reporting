@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
 
 import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
@@ -15,6 +14,7 @@ import KategoriPratinjauAktivasi from './KategoriPratinjauAktivasi';
 import KategoriPemetaanPanel from './KategoriPemetaanPanel';
 import KategoriTambahModal from './KategoriTambahModal';
 import KategoriUbahModal from './KategoriUbahModal';
+import MemuatBagian from '../common/MemuatBagian';
 
 function ratakan(nodes, depth = 0) {
   return nodes.flatMap((node) => [
@@ -420,7 +420,7 @@ export default function KategoriTab() {
     return () => window.removeEventListener('keydown', onKey);
   }, [ubah]);
 
-  if (memuat) return <div className="flex items-center gap-2 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Memuat katalog…</div>;
+  if (memuat) return <MemuatBagian label="Memuat katalog…" />;
   if (galat) return <ResourceError title="Katalog kategori belum bisa dimuat" description={galat} onRetry={segarkan} busy={sibuk} />;
 
   const totalHalaman = Math.max(1, Math.ceil(((subTab === 'katalog' ? katalog?.total : terpetakan?.total) || 0) / 100));

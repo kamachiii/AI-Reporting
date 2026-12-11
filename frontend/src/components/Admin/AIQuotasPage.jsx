@@ -10,6 +10,9 @@ import RiwayatPemakaian from './kuota/RiwayatPemakaian';
 import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../utils/aiQuotaOverview';
 import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
+import TombolMuatUlang from './common/TombolMuatUlang';
+import MemuatBagian from './common/MemuatBagian';
+import { bilahHalaman, kelasPil } from '../../utils/adminUi';
 
 const EMPTY = [];
 const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
@@ -278,7 +281,7 @@ export default function AIQuotasPage() {
   };
 
   if (loading && tenants.length === 0) {
-    return <div role="status" aria-live="polite" className="py-10 text-center text-sm text-muted">Memuat data cabang…</div>;
+    return <MemuatBagian label="Memuat data cabang…" />;
   }
 
   if (loadError && tenants.length === 0) {
@@ -290,7 +293,7 @@ export default function AIQuotasPage() {
       <h3 className="font-serif text-xl text-ink">Belum ada cabang</h3>
       <p className="mt-2 text-sm text-muted">Cabang yang dapat diatur akan muncul di sini.</p>
       {loadError && <p role="alert" className="mt-4 text-sm text-error">{loadError}</p>}
-      <button type="button" onClick={reloadTenants} disabled={loading} className="mt-4 min-h-11 rounded-md border border-hairline px-4 py-2 text-sm font-medium text-ink hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">{loading ? 'Memuat…' : 'Muat ulang'}</button>
+      <TombolMuatUlang onClick={reloadTenants} sibuk={loading} className="mt-4" />
     </section>;
   }
 
@@ -325,7 +328,7 @@ export default function AIQuotasPage() {
         })}
       </div>}
 
-      {!selectedTenant && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-surface p-3 sm:p-4">
+      {!selectedTenant && <div className={bilahHalaman}>
         <PemilihBanyak
           label="Perusahaan"
           judul="Pilih perusahaan"
@@ -336,7 +339,7 @@ export default function AIQuotasPage() {
           nilai={filterPerusahaan}
           pilihan={pilihanPerusahaan}
           onTerapkan={ubahPerusahaan}
-          kelasTombol="w-full sm:w-60"
+          kelasTombol="w-full sm:w-auto sm:max-w-64"
         />
         <PemilihBanyak
           label="Cabang"
@@ -348,10 +351,10 @@ export default function AIQuotasPage() {
           nilai={filterCabang}
           pilihan={pilihanCabang}
           onTerapkan={setFilterCabang}
-          kelasTombol="w-full sm:w-60"
+          kelasTombol="w-full sm:w-auto sm:max-w-64"
         />
         {filterAktif && (
-          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className="ml-auto min-h-10 rounded-md border border-hairline px-3 text-xs text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
+          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className={`${kelasPil(false)} ml-auto`}>
             Atur ulang filter
           </button>
         )}
@@ -370,7 +373,7 @@ export default function AIQuotasPage() {
         <button type="button" onClick={kembaliKeRingkasan} className="inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
           <ArrowLeft size={15} aria-hidden="true" />Semua cabang
         </button>
-        <section aria-labelledby="selected-branch-title" className="rounded-lg border border-hairline bg-surface p-4 sm:p-5">
+        <section aria-labelledby="selected-branch-title" className="rounded-xl border border-hairline bg-surface p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">{selectedTenant.company_name || 'Perusahaan tidak diketahui'} · {selectedTenant.branch_code}</p>
