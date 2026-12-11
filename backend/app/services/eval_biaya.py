@@ -22,7 +22,10 @@ def ukur_dari_audit(ai_json_filter) -> dict:
     katalog = isi.get("katalog_runtime") or {}
     return {"llm_calls": int(tahap.get("llm_calls") or 0), "llm_tokens": int(tahap.get("llm_total_tokens") or 0),
             "konfigurasi": {"katalog": katalog.get("status") == "dimuat",
-                            "model": f"{isi.get('provider') or '-'}/{isi.get('model') or '-'}"}}
+                            "model": f"{isi.get('provider') or '-'}/{isi.get('model') or '-'}",
+                            # Nama model dari respons provider; run hanya dibanding dengan model sebenarnya yang sama.
+                            **({"model_aktual": ", ".join(tahap["model_aktual"])}
+                               if tahap.get("model_aktual") else {})}}
 
 
 def konfigurasi_run(detail: list[dict]) -> dict | None:
@@ -99,7 +102,8 @@ async def laporan_biaya(pool, tenant_id: int, detail: list[dict], run_id: int) -
     """Baris laporan: konfigurasi run, biaya vs run setara, dan (bila katalog nyala) vs katalog mati model sama."""
     konfigurasi = konfigurasi_run(detail)
     baris = [] if konfigurasi is None else [
-        f"konfigurasi: katalog {'nyala' if konfigurasi['katalog'] else 'mati'}, model {konfigurasi['model']}"]
+        f"konfigurasi: katalog {'nyala' if konfigurasi['katalog'] else 'mati'}, model {konfigurasi['model']}"
+        + (f" (sebenarnya {konfigurasi['model_aktual']})" if konfigurasi.get("model_aktual") else "")]
     run, pembanding = await ambil_pembanding(pool, tenant_id, detail, run_id)
     baris += teks_banding(banding_biaya(detail, pembanding), run)
     if konfigurasi and konfigurasi["katalog"]:

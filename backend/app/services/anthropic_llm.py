@@ -240,6 +240,7 @@ def buat_layanan_anthropic_vanna(*, model: str, api_key: str, base_url: str | No
             stop = getattr(resp, "stop_reason", None)
             return LlmResponse(content=teks or None, tool_calls=tool_calls or None,
                                finish_reason=_FINISH.get(stop, stop),
-                               usage=usage_gaya_openai(getattr(resp, "usage", None)))
+                               usage=usage_gaya_openai(getattr(resp, "usage", None)),
+                               metadata={"model": getattr(resp, "model", None)})
 
     return LayananClaudeVanna()

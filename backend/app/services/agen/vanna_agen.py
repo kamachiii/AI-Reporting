@@ -131,11 +131,11 @@ async def panggil_llm_vanna_async_transport(service,request):
     details=getattr(getattr(response,'usage',None),'completion_tokens_details',None)
     reasoning=getattr(details,'reasoning_tokens',None) if details is not None else None
     if usage is not None and type(reasoning) is int and reasoning>=0: usage['reasoning_tokens']=reasoning
-    if not response.choices:return LlmResponse(content=None,tool_calls=None,finish_reason=None,usage=usage)
+    if not response.choices:return LlmResponse(content=None,tool_calls=None,finish_reason=None,usage=usage,metadata={'model':getattr(response,'model',None)})
     choice=response.choices[0]
     return LlmResponse(content=getattr(choice.message,'content',None),
         tool_calls=service._extract_tool_calls_from_message(choice.message) or None,
-        finish_reason=getattr(choice,'finish_reason',None),usage=usage)
+        finish_reason=getattr(choice,'finish_reason',None),usage=usage,metadata={'model':getattr(response,'model',None)})  # nama model sebenarnya dari provider
 
 
 def buat_layanan_llm_vanna(*, api_type='openai', **config):

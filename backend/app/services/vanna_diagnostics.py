@@ -41,12 +41,19 @@ def response_shape(response):
                                        for t in tools or [])
     except Exception:
         pass
+    # Nama model yang benar-benar menjawab (router bisa memilih model berbeda dari nama konfigurasi).
+    model = (getattr(response, 'metadata', None) or {}).get('model')
+    if isinstance(model, str) and model.strip():
+        shape['provider_model'] = model.strip()
     usage = getattr(response, 'usage', None)
     if isinstance(usage, dict):
         for key, name in (('completion_tokens', 'output_tokens'), ('reasoning_tokens', 'reasoning_tokens')):
             if type(usage.get(key)) is int:
                 shape[name] = usage[key]
     return shape
+
+
+NAMA_MODEL = re.compile(r'[A-Za-z0-9][\w.:/@+\-]{0,119}')
 
 
 def safe_call_evidence(item):
@@ -68,6 +75,9 @@ def safe_call_evidence(item):
         value = item.get(key)
         if type(value) is int and low <= value <= high:
             result[key] = value
+    model = item.get('provider_model')
+    if isinstance(model, str) and NAMA_MODEL.fullmatch(model):
+        result['provider_model'] = model
     chars = item.get('prompt_chars')
     if isinstance(chars, dict):
         kept = {k: chars[k] for k in ('system', 'tools', 'tool_count', 'messages', 'message_count')

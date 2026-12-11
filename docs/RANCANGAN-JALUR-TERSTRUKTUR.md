@@ -427,3 +427,15 @@ yang dikunci) gugur. Penggantinya:
   sebagai uji penerimaan kecil, bukan set penuh.
 - **Arah desain tetap:** makin banyak bagian yang disusun aplikasi (isian terstruktur, jawaban dari hasil), makin
   kecil pengaruh pergantian model. Ini alasan utama jalur terstruktur, kini tanpa sandaran model tetap.
+
+## 18. Tahap 1: nama model sebenarnya di audit dan laporan eval (11 Des 2026)
+
+- Layanan OpenAI-kompatibel dan Anthropic meneruskan field `model` dari respons provider di `LlmResponse.metadata`.
+  Jejak tiap panggilan mencatat `provider_model`, disaring ke nama berpola aman (maks 120 karakter);
+  `stage_timing.model_aktual` berisi daftar model unik per permintaan.
+- Konfigurasi eval memuat `model_aktual`; run hanya dibanding dengan run yang model sebenarnya sama. Laporan:
+  "model 9Router/free-use (sebenarnya …)". Run lama tanpa field ini tidak lagi menjadi pembanding run baru, karena
+  modelnya tidak bisa dipastikan sama.
+
+Bukti: tes rantai respons -> jejak -> audit -> konfigurasi eval; semua tes lulus (4.423). Hidup run #1321 kasus 84:
+lulus; audit 20339 mencatat model konfigurasi `free-use`, model sebenarnya `deepseek-v4.1-flash`.
