@@ -36,8 +36,8 @@ _TANGGAL = re.compile(r"\d{4}-\d{2}-\d{2}")
 DESKRIPSI = (
     "Angka dari SATU dataset katalog tanpa menulis SQL; aplikasi menyusun SQL (syarat wajib otomatis) dan "
     "menjalankannya seperti run_sql. Termasuk baris yang dibatalkan/diretur (isi kebalikan) dan perbandingan "
-    "periode tak bersebelahan (isi periode). Pakai run_sql untuk JOIN/tabel master, daftar baris, periode "
-    "terakhir, atau rumus di luar katalog."
+    "periode tak bersebelahan (isi periode). Untuk JOIN/tabel master, daftar baris, periode terakhir, atau rumus "
+    "di luar katalog: isi di_luar_cakupan, lalu tulis SQL dengan run_sql."
 )
 
 
@@ -74,6 +74,10 @@ class TanyaKatalogArgs(BaseModel):
     urut: str | None = Field(default=None, description="Kode metrik atau dimensi.")
     menurun: bool = True
     batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas.")
+    di_luar_cakupan: str | None = Field(
+        default=None, max_length=200,
+        description="Alasan singkat bila pertanyaan tidak bisa dijawab dari katalog (daftar baris, nama dari tabel "
+                    "master, periode terakhir, rumus lain). Bila diisi, SQL tidak disusun dan run_sql tersedia.")
 
 
 class DiLuarCakupan(ValueError):
@@ -301,6 +305,8 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
     from app.services import katalog_isian
     try:
         args = TanyaKatalogArgs.model_validate(tool_call.arguments or {})
+        if args.di_luar_cakupan:  # pintu keluar yang dipilih model, bukan galat isian
+            return None, f"Di luar cakupan katalog ({args.di_luar_cakupan.strip()[:200]}): tulis SQL dengan run_sql."
         args = _periode_tunggal(args)
         args, diubah = katalog_isian.lengkapi(args, spec, MAKS_DIMENSI)
         if catatan is not None:
@@ -662,6 +668,13 @@ def arahan_prompt(katalog: dict | None) -> str:
     return ARAHAN_PROMPT if aktif(katalog) else ""
 
 
+def buka_run_sql(timing: dict) -> None:
+    """Pintu keluar: run_sql yang ditahan jalur katalog (`jalur_katalog.saring_skema`) ditawarkan lagi."""
+    daftar = timing.get("_daftar_alat")
+    if daftar is not None and daftar.buka():
+        timing["run_sql_dibuka"] = 1
+
+
 def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult, spec: dict | None = None):
     """Badan pengalihan di registry: (tool_call run_sql, None) atau (tool_call, ToolResult penolakan)."""
     from app.services.database_source import current_dialect
@@ -678,6 +691,7 @@ def alihkan(tool_call, katalog: dict | None, timing: dict, ToolResult, spec: dic
             timing.setdefault("tanya_katalog_dilengkapi", []).append(catatan)
         if alasan and not alasan.startswith(_ARGUMEN_TIDAK_VALID):
             timing["_tanya_katalog_di_luar"] = True  # pintu keluar: SQL bebas diizinkan untuk permintaan ini
+            buka_run_sql(timing)
     if alasan:
         timing.setdefault("tool_rejections", []).append({"tool": NAMA_TOOL, "reason": alasan[:600], "kind": "tool"})
         timing["_penolakan_tertunda"] = True

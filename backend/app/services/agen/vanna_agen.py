@@ -1672,7 +1672,7 @@ def bangun_agent(
     from app.services.katalog_runtime import (
         dataset_dibaca, periksa_tabel_sumber, teks_prompt as teks_prompt_katalog)
     teks_katalog = teks_prompt_katalog(katalog_runtime or {}, current_dialect())
-    from app.services import katalog_tanya
+    from app.services import jalur_katalog, katalog_tanya
     teks_katalog += katalog_tanya.arahan_prompt(katalog_runtime)  # rancangan C, di balik flag
     # Freeze user-established ambiguity requirements before the model can
     # populate optional interpretation fields. Otherwise one run can accept
@@ -1755,8 +1755,8 @@ def bangun_agent(
                 SimpleNamespace(
                     ai_config=ai_config, catat_durasi=catat_durasi, timing=timing))
 
-    class VerifierRegistry(ToolRegistry):
-        """Merekam + MEMVERIFIKASI (gerbang #1-#5). SQL ditolak TIDAK dieksekusi."""
+    class VerifierRegistry(ToolRegistry):  # merekam + MEMVERIFIKASI (gerbang #1-#5); SQL ditolak TIDAK dieksekusi
+        async def get_schemas(self,user=None):return jalur_katalog.saring_skema(await super().get_schemas(user),katalog_runtime,penghubung.request_spec,current_question,timing)
 
         async def execute(self,tool_call,context):
             return await _jalankan_tool_terverifikasi(
@@ -2266,7 +2266,7 @@ async def jalankan_satu(
             if status.startswith(("PROVIDER_UNAVAILABLE:", "PROVIDER_ACCESS_DENIED:")) else None
         ),
         "durasi_s": round(durasi, 2),
-        "durasi_tahap": timing,
+        "durasi_tahap": {k: v for k, v in timing.items() if k != "_daftar_alat"},  # objek skema tool (jalur_katalog)
         "data_target": os.getenv("POC_DATA_TARGET", "clone"),
         "kb_aktif": PAKAI_KB,
         "kb_item_diinjeksi": injeksi_enhancer[0]["jumlah_item"] if injeksi_enhancer else 0,

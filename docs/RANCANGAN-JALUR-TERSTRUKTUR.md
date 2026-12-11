@@ -485,3 +485,24 @@ Bukti: tes dengan SQL persis dari audit (termasuk tabel terlarang KB tidak terpa
 semua tes lulus (4.433). Hidup #1338: kasus 16 dan 42 lulus dengan satu panggilan AI lewat tanya_katalog (di
 #1322 gagal, enam panggilan); kasus 91 menjelajah sekali lalu menulis SQL yang lolos (dua panggilan, sebelumnya
 lima), tetapi tetap dinilai pelanggaran karena satu tolakan.
+
+## 21. Solusi akar, bukan tambalan: skema tertutup dan jalur dipilih aplikasi (11 Des 2026)
+
+Asap #1233, #1322, #1339: 7 dari 15 kasus bolak-balik lulus/gagal tanpa kode yang menyentuhnya. Menambal kasus
+dari satu run mengejar keacakan model, jadi pengguna memutuskan: tidak ada tambalan per kasus; perbaikan menghapus
+kelas kesalahan yang berulang (AGENTS.md, rem `test_tambalan_per_kasus_tidak_bertambah`).
+
+- **Skema tertutup** (`katalog_tanya.skema_argumen`): dataset, metrik, dimensi, urut, kebalikan, dan dimensi filter
+  dikirim sebagai enum dari katalog role. Rentang tanggal hanya lewat `periode` (satu item = rentang biasa).
+  Menghapus kelas "nama di luar katalog" dan "periode bersama dari/sampai".
+- **Jalur dipilih aplikasi** (`jalur_katalog`): bila istilah metrik di pertanyaan (nama dan sinonim metrik yang
+  ditulis admin) hanya milik satu dataset, run_sql ditahan dari daftar tool. Di jalur ini model tidak bisa menulis
+  SQL, jadi kelas yang berulang di audit 135 permintaan (syarat wajib terlupa 9, penjelajahan information_schema 6,
+  tebakan tabel 3) tidak bisa terjadi. Pintu keluar: penyusun menyatakan permintaan di luar cakupan, atau model
+  mengisi `di_luar_cakupan` (daftar baris, nama dari master, periode terakhir); run_sql lalu ditawarkan di putaran
+  berikutnya. Audit mencatat `jalur_dipilih` dan `run_sql_dibuka`.
+- Ukur tanpa model pada golden set (78 kasus): 51 dirutekan, sekitar 4 di antaranya di luar cakupan penyusun
+  (nama salesman/cabang dari master, leasing, periode terakhir), masing-masing +1 panggilan sebelum run_sql dibuka;
+  17 kasus tersusun tetap lewat jalur biasa (istilahnya tidak ada di kosakata katalog: daftar kerja admin).
+- Belum diukur hidup. Ukuran yang sah: asap berikutnya dengan model sebenarnya yang sama, dibaca per kelas
+  kegagalan, bukan per kasus.
