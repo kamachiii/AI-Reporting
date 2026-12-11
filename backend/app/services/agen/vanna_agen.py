@@ -1756,7 +1756,7 @@ def bangun_agent(
                     ai_config=ai_config, catat_durasi=catat_durasi, timing=timing))
 
     class VerifierRegistry(ToolRegistry):  # merekam + MEMVERIFIKASI (gerbang #1-#5); SQL ditolak TIDAK dieksekusi
-        async def get_schemas(self,user=None):return jalur_katalog.saring_skema(await super().get_schemas(user),katalog_runtime,penghubung.request_spec,current_question,timing)
+        async def get_schemas(self,user=None):return jalur_katalog.saring_skema(await super().get_schemas(user),katalog_runtime,penghubung.request_spec,current_question,timing,previous_result)
 
         async def execute(self,tool_call,context):
             return await _jalankan_tool_terverifikasi(

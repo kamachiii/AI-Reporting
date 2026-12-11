@@ -30,25 +30,74 @@ def istilah_dataset(ds: dict) -> set[str]:
     return hasil
 
 
+# Alat jawab tanpa SQL katalog yang ditahan di jalur katalog. respond_to_conversation ikut ditahan: bila hanya
+# run_sql yang ditahan, model menjawab pertanyaan data sebagai klarifikasi/sapaan tanpa mencoba tanya_katalog
+# (rancangan bagian 22).
+# Jalur ini hanya dipilih untuk pertanyaan data, jadi satu-satunya jalan keluar tanpa data adalah pintu keluar
+# eksplisit (`di_luar_cakupan` atau penyusun menyatakan di luar cakupan) yang tercatat di audit.
+ALAT_DITAHAN = ("run_sql", "respond_to_conversation")
+
+
+def dataset_cocok(teks: str, katalog: dict | None) -> set[str]:
+    """Kode dataset yang istilah metriknya muncul di teks."""
+    isi = _normal(teks)
+    return {kode for kode, ds in (katalog or {}).items() if any(f" {t} " in isi for t in istilah_dataset(ds))}
+
+
 def pilih_dataset(teks: str, katalog: dict | None) -> str | None:
     """Kode dataset bila istilah metrik di teks hanya milik satu dataset; selain itu None (jalur biasa)."""
-    isi = _normal(teks)
-    cocok = {kode for kode, ds in (katalog or {}).items()
-             if any(f" {t} " in isi for t in istilah_dataset(ds))}
+    cocok = dataset_cocok(teks, katalog)
     return next(iter(cocok)) if len(cocok) == 1 else None
 
 
-def saring_skema(skema: list, katalog: dict | None, spec: dict | None, pertanyaan: str | None, timing: dict) -> list:
-    """Skema tool untuk model. Pada jalur katalog run_sql ditahan sampai `buka_run_sql` dipanggil."""
+def dataset_sebelumnya(previous_result: dict | None, katalog: dict | None, dialect: str) -> str | None:
+    """Satu-satunya dataset yang dibaca SQL hasil giliran sebelumnya, atau None."""
+    from app.services.katalog_runtime import dataset_dibaca
+    kode = {d["kode"] for t in (previous_result or {}).get("tabs") or []
+            for d in dataset_dibaca(str(t.get("sql") or ""), katalog or {}, dialect)}
+    return next(iter(kode)) if len(kode) == 1 else None
+
+
+def _permintaan_data(spec: dict | None, ds: dict) -> bool:
+    """Pertanyaan lanjutan meminta angka: menyebut periode, pengelompokan, atau baris yang dibuang dataset.
+    Bacaan teks yang sama dengan yang dipakai `katalog_isian.lengkapi`, bukan pola baru."""
+    from app.services.katalog_isian import baris_dibuang_diminta
+    spec = spec or {}
+    return bool(spec.get("periods") or spec.get("dimensions") or baris_dibuang_diminta(spec, ds))
+
+
+def pilih_jalur(katalog: dict | None, spec: dict | None, pertanyaan: str | None,
+                previous_result: dict | None, dialect: str) -> tuple[str | None, str | None]:
+    """(kode dataset, asal) jalur katalog, atau (None, None) untuk jalur biasa.
+
+    `istilah`: istilah metrik di pertanyaan hanya milik satu dataset. `lanjutan`: pertanyaan tidak menyebut istilah
+    katalog apa pun, meminta angka, dan hasil giliran sebelumnya membaca tepat satu dataset ("Bagaimana dengan tahun
+    2024?", "Kalau yang dibatalkan berapa?"): syarat wajib dataset itu tidak boleh hilang di giliran lanjutan.
+    """
+    teks = str((spec or {}).get("resolved_question") or pertanyaan or "")
+    cocok = dataset_cocok(teks, katalog)
+    if len(cocok) == 1:
+        return next(iter(cocok)), "istilah"
+    if not cocok and previous_result:
+        kode = dataset_sebelumnya(previous_result, katalog, dialect)
+        if kode and _permintaan_data(spec, katalog[kode]):
+            return kode, "lanjutan"
+    return None, None
+
+
+def saring_skema(skema: list, katalog: dict | None, spec: dict | None, pertanyaan: str | None, timing: dict,
+                 previous_result: dict | None = None) -> list:
+    """Skema tool untuk model. Pada jalur katalog ALAT_DITAHAN ditahan sampai `katalog_tanya.buka_run_sql`."""
     from app.services import katalog_tanya
+    from app.services.database_source import current_dialect
     if not katalog_tanya.aktif(katalog) or not any(s.name == katalog_tanya.NAMA_TOOL for s in skema):
         return skema
-    teks = str((spec or {}).get("resolved_question") or pertanyaan or "")
-    kode = pilih_dataset(teks, katalog)
+    kode, asal = pilih_jalur(katalog, spec, pertanyaan, previous_result, current_dialect())
     if kode is None:
         return skema
-    daftar = DaftarAlat([s for s in skema if s.name != "run_sql"], [s for s in skema if s.name == "run_sql"])
+    daftar = DaftarAlat([s for s in skema if s.name not in ALAT_DITAHAN], [s for s in skema if s.name in ALAT_DITAHAN])
     timing["jalur_dipilih"] = kode
+    timing["jalur_asal"] = asal
     timing["_daftar_alat"] = daftar
     return daftar
 

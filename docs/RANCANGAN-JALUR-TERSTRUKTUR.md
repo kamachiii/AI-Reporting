@@ -506,3 +506,22 @@ kelas kesalahan yang berulang (AGENTS.md, rem `test_tambalan_per_kasus_tidak_ber
   17 kasus tersusun tetap lewat jalur biasa (istilahnya tidak ada di kosakata katalog: daftar kerja admin).
 - Belum diukur hidup. Ukuran yang sah: asap berikutnya dengan model sebenarnya yang sama, dibaca per kelas
   kegagalan, bukan per kasus.
+
+## 22. Asap #1365 dan dua kelas yang ditutup: kabur ke percakapan, lanjutan tanpa jalur (11 Des 2026)
+
+Asap #1365 (deepseek-v4.1-flash): 11/15, panggilan AI 2,5 -> 1,5 (-39%), token -35% dibanding #1339. Sebelas kasus
+dirutekan ke jalur katalog; di sana syarat wajib terlupa, penjelajahan skema, dan tebakan tabel tidak terjadi.
+Dua kelas tersisa, dibaca dari audit, bukan per kasus:
+
+- **Kabur ke percakapan** (kasus 42, 86, 84; disebabkan bagian 21): hanya run_sql yang ditahan, jadi model menjawab
+  pertanyaan data lewat `respond_to_conversation` (klarifikasi/sapaan) tanpa mencoba tanya_katalog. Ditutup:
+  `jalur_katalog.ALAT_DITAHAN` menahan run_sql dan respond_to_conversation bersama, dibuka bersama oleh pintu
+  keluar. Pencegahan: tes kontrak bahwa jalur katalog tidak punya jalan keluar tanpa data sebelum pintu keluar.
+- **Lanjutan tanpa jalur** (kasus 45; audit 20266, 20348, 20362, 20447): "Bagaimana dengan tahun 2024?" tidak memuat
+  istilah metrik, jadi lewat jalur biasa dan syarat retur terlupa. Ditutup: `pilih_jalur` asal `lanjutan` mewarisi
+  dataset bila pertanyaan tidak menyebut istilah katalog apa pun, meminta angka (periode, pengelompokan, atau baris
+  yang dibuang dataset: bacaan yang sama dengan `katalog_isian`), dan hasil giliran sebelumnya membaca tepat satu
+  dataset. Audit mencatat `jalur_asal` (`istilah`/`lanjutan`).
+- Kasus 84 (model mengisi `di_luar_cakupan` untuk perbandingan Januari, yang sebenarnya didukung) baru terlihat
+  sekali: dicatat, tidak ditangani.
+- Efek samping: definisi tool di jalur katalog turun dari ~5,1 ribu ke ~1,8 ribu token per panggilan.

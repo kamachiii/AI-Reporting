@@ -51,10 +51,12 @@ def test_run_sql_ditahan_lalu_dibuka_oleh_pintu_keluar(monkeypatch):
     monkeypatch.setattr(settings, "katalog_tanya_enabled", True)
     timing: dict = {}
     daftar = saring_skema(_skema(), KATALOG, {"resolved_question": "Berapa omzet tahun 2025?"}, "", timing)
-    assert [s.name for s in daftar] == ["tanya_katalog", "respond_to_conversation"]
+    assert [s.name for s in daftar] == ["tanya_katalog"]
     assert timing["jalur_dipilih"] == "penjualan_unit_valid" and timing["_daftar_alat"] is daftar
+    assert timing["jalur_asal"] == "istilah"
     buka_run_sql(timing)
-    assert [s.name for s in daftar][-1] == "run_sql" and timing["run_sql_dibuka"] == 1
+    assert sorted(s.name for s in daftar) == ["respond_to_conversation", "run_sql", "tanya_katalog"]
+    assert timing["run_sql_dibuka"] == 1
     buka_run_sql(timing)
     assert [s.name for s in daftar].count("run_sql") == 1
 
@@ -128,3 +130,45 @@ def test_di_luar_cakupan_dari_model_membuka_run_sql_tanpa_menyusun_sql(monkeypat
             katalog, timing, lambda **kw: SimpleNamespace(**kw))
     assert "run_sql" in ditolak.result_for_llm and "daftar baris faktur" in ditolak.result_for_llm
     assert "run_sql" in [s.name for s in daftar] and "tanya_katalog" not in timing
+
+
+def test_jalur_katalog_tidak_punya_jalan_keluar_tanpa_data_sebelum_pintu_keluar(monkeypatch):
+    # Pencegahan: setiap alat yang menjawab tanpa SQL katalog ditahan sampai pintu keluar eksplisit dipakai.
+    monkeypatch.setattr(settings, "katalog_tanya_enabled", True)
+    semua = [_Skema(name=n) for n in ("run_sql", "tanya_katalog", "respond_to_conversation", "temukan_anomali",
+                                      "kb_domain_rules", "explain_previous_result")]
+    timing: dict = {}
+    daftar = saring_skema(semua, KATALOG, None, "Berapa omzet tahun 2025?", timing)
+    nama = {s.name for s in daftar}
+    assert not nama & set(jalur_katalog.ALAT_DITAHAN), nama
+    assert {"run_sql", "respond_to_conversation"} <= set(jalur_katalog.ALAT_DITAHAN)
+    buka_run_sql(timing)
+    assert set(jalur_katalog.ALAT_DITAHAN) <= {s.name for s in daftar}
+
+
+def _hasil_sebelumnya(sql):
+    return {"tabs": [{"id": "t1", "sql": sql}]}
+
+
+@pytest.mark.parametrize("teks, spec, harapan", [
+    ("Bagaimana dengan tahun 2024?", {"periods": ["2024"]}, ("penjualan_unit_valid", "lanjutan")),
+    ("Kalau yang dibatalkan berapa?", {"resolved_question": "Kalau yang dibatalkan berapa?"},
+     ("penjualan_unit_valid", "lanjutan")),
+    ("Terima kasih", {}, (None, None)),                                     # bukan permintaan angka
+    ("Kalau unit berharga tahun 2024?", {"periods": ["2024"]}, ("penjualan_unit_valid", "istilah")),
+])
+def test_pertanyaan_lanjutan_mewarisi_dataset_giliran_sebelumnya(teks, spec, harapan):
+    from app.services.jalur_katalog import pilih_jalur
+    katalog = _katalog("postgresql")
+    sebelumnya = _hasil_sebelumnya("SELECT SUM(hjakhir) FROM untt_penjualan WHERE COALESCE(batal, FALSE) = FALSE")
+    with source_scope({"db_engine": "postgresql"}):
+        assert pilih_jalur(katalog, spec, teks, sebelumnya, "postgres") == harapan
+
+
+def test_lanjutan_tanpa_hasil_satu_dataset_tetap_jalur_biasa():
+    from app.services.jalur_katalog import pilih_jalur
+    katalog = _katalog("postgresql")
+    spec = {"periods": ["2024"]}
+    assert pilih_jalur(katalog, spec, "Bagaimana dengan tahun 2024?", None, "postgres") == (None, None)
+    lain = _hasil_sebelumnya("SELECT COUNT(*) FROM glbm_tipe")
+    assert pilih_jalur(katalog, spec, "Bagaimana dengan tahun 2024?", lain, "postgres") == (None, None)

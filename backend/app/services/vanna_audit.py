@@ -246,6 +246,8 @@ def _waktu_tahap_audit_aman(hasil: dict) -> dict:
     jalur = durations.get('jalur_dipilih')  # kode dataset yang dipilih aplikasi sebelum model (jalur_katalog)
     if isinstance(jalur, str) and re.fullmatch(r'[a-z0-9_]{1,80}', jalur):
         timing['jalur_dipilih'] = jalur
+    if durations.get('jalur_asal') in ('istilah', 'lanjutan'):
+        timing['jalur_asal'] = durations['jalur_asal']
     if durations.get('run_sql_dibuka') == 1:
         timing['run_sql_dibuka'] = 1
     if isinstance(durations.get('ignored_arguments'), list):
