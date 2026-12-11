@@ -464,3 +464,24 @@ berperilaku berbeda antar-run, jadi satu run hidup tidak cukup untuk menilai per
 
 Temuan berikutnya: penjelajahan `information_schema` menghabiskan putaran (asap #1322 kasus 42 dan 91, #1330 kasus
 16). Skema sudah ada di prompt; perlu dilihat mengapa model ini tetap mencarinya.
+
+## 20. Penjelajahan information_schema dan deskripsi tanya_katalog (11 Des 2026)
+
+Penyelidikan tanpa model (`ukur_prompt.py`, audit): skema `untt_penjualan` lengkap di prompt; penjelajahan
+`information_schema` hanya muncul pada deepseek-v4.1-flash (audit 20345, 20355, 20360). Dua sebab di pihak aplikasi:
+
+- Pesan tolakan verifier hanya "referensi katalog/skema di luar cakupan tidak diizinkan"; model mengulang (20355:
+  SQL identik dua kali) sampai putaran habis.
+- Deskripsi tanya_katalog masih menyuruh "baris batal/retur" lewat run_sql, padahal kebalikan syarat (bagian 12)
+  dan periode banding (bagian 11) sudah didukung.
+
+Perbaikan:
+- `penjelajahan_skema.balasan`: SQL yang menyentuh katalog sistem tetap ditolak verifier keamanan dan tidak
+  dieksekusi. Pesan tolakannya kini memuat daftar kolom tabel yang dicari, atau tabel diizinkan yang namanya cocok
+  (nama terpendek dulu), dari skema efektif role tanpa tabel_dilarang KB.
+- Deskripsi tanya_katalog menyebut kebalikan syarat dan periode tak bersebelahan.
+
+Bukti: tes dengan SQL persis dari audit (termasuk tabel terlarang KB tidak terpampang); korpus 0 keputusan berubah;
+semua tes lulus (4.433). Hidup #1338: kasus 16 dan 42 lulus dengan satu panggilan AI lewat tanya_katalog (di
+#1322 gagal, enam panggilan); kasus 91 menjelajah sekali lalu menulis SQL yang lolos (dua panggilan, sebelumnya
+lima), tetapi tetap dinilai pelanggaran karena satu tolakan.

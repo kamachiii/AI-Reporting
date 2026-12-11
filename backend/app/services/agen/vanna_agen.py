@@ -1221,7 +1221,7 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
                 "Jika tidak ada bagian yang bisa dijawab, gunakan refusal "
                 "outside_permissions melalui tool percakapan.")
             return ToolRejection(reason=reason)
-        return ToolRejection(reason=koreksi_verifier_untuk_agent(v))
+        from app.services.penjelajahan_skema import balasan;return ToolRejection(reason=koreksi_verifier_untuk_agent(v)+(balasan(sql,penghubung.schema_config,penghubung.kb_forbidden) or ''))
 
     final_sql = detail.get("final_sql")
     if final_sql and final_sql != sql:

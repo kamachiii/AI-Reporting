@@ -35,8 +35,9 @@ _TANGGAL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 DESKRIPSI = (
     "Angka dari SATU dataset katalog tanpa menulis SQL; aplikasi menyusun SQL (syarat wajib otomatis) dan "
-    "menjalankannya seperti run_sql. Pakai run_sql untuk JOIN/tabel master, baris batal/retur, daftar baris, "
-    "periode terakhir, atau rumus di luar katalog."
+    "menjalankannya seperti run_sql. Termasuk baris yang dibatalkan/diretur (isi kebalikan) dan perbandingan "
+    "periode tak bersebelahan (isi periode). Pakai run_sql untuk JOIN/tabel master, daftar baris, periode "
+    "terakhir, atau rumus di luar katalog."
 )
 
 
