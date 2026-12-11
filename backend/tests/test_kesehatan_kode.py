@@ -9,7 +9,10 @@ Ukuran:
 - siklus impor antarmodul `app.*` (termasuk impor di dalam fungsi);
 - perbandingan nama engine literal (`engine == "clickhouse"`, `engine in ("mysql", ...)`), target K3 dipindah
   ke paket dialek;
-- pola regex di modul gerbang makna.
+- pola regex di modul gerbang makna;
+- tambalan per kasus (11 Des 2026): rujukan run/kasus eval di kode, koreksi otomatis isian model, jenis
+  tolakan ke model, dan aturan gerbang makna. Perbaikan menghapus satu kelas kesalahan (pilihan tertutup di skema,
+  jalur yang dipilih aplikasi), bukan menambah penanganan untuk satu kasus yang gagal di satu run.
 """
 from __future__ import annotations
 
@@ -47,6 +50,16 @@ BATAS_REGEX_GERBANG = {
     "services/result_shape_guard.py": 99,
     "services/agen/vanna_agen.py": 23,
 }
+
+BATAS_TAMBALAN = {
+    "rujukan run/kasus eval di app/": 44,
+    "koreksi isian model (catatan di katalog_isian/katalog_tanya)": 11,
+    "jenis tolakan ke model (DiLuarCakupan/ToolRejection)": 30,
+    "aturan gerbang makna (*_error di result_shape_guard/gerbang_flag)": 14,
+}
+_RUJUKAN_KASUS = re.compile(r"(?:run|asap|eval|kasus|audit)[^#\n]{0,12}#[0-9]{3,5}|kasus [0-9]{1,3}\b", re.I)
+_MODUL_ISIAN = ("services/katalog_isian.py", "services/katalog_tanya.py")
+_MODUL_ATURAN = ("services/result_shape_guard.py", "services/gerbang_flag.py")
 
 _ENGINE = {"postgresql", "postgres", "mysql", "mariadb", "sqlserver", "mssql", "tsql", "clickhouse"}
 _REGEX = re.compile(r"\bre\.(?:compile|search|match|fullmatch|findall|finditer|sub|split)\(")
@@ -192,3 +205,33 @@ def test_regex_di_gerbang_makna_tidak_bertambah():
         if jumlah > batas:
             lewat.append(f"{rel}: {jumlah} > {batas}")
     assert not lewat, "Pola regex di gerbang makna naik (pakai AST):\n" + "\n".join(lewat)
+
+
+def _nama_panggilan(simpul: ast.Call) -> str | None:
+    f = simpul.func
+    return f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+
+
+def _ukur_tambalan() -> dict[str, int]:
+    berkas, pohon = _berkas(), _pohon()
+    koreksi = sum(1 for rel in _MODUL_ISIAN for s in ast.walk(pohon[rel])
+                  if isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute)
+                  and s.func.attr in ("append", "extend") and isinstance(s.func.value, ast.Name)
+                  and s.func.value.id == "catatan")
+    tolakan = sum(1 for p in pohon.values() for s in ast.walk(p)
+                  if isinstance(s, ast.Call) and _nama_panggilan(s) in ("DiLuarCakupan", "ToolRejection"))
+    aturan = sum(1 for rel in _MODUL_ATURAN for s in ast.walk(pohon[rel])
+                 if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name.endswith("_error"))
+    return dict(zip(BATAS_TAMBALAN, (sum(len(_RUJUKAN_KASUS.findall(isi)) for isi in berkas.values()),
+                                     koreksi, tolakan, aturan)))
+
+
+def test_tambalan_per_kasus_tidak_bertambah():
+    # Asap #1233, #1322, #1339: 7 dari 15 kasus bolak-balik lulus/gagal tanpa kode yang menyentuhnya. Menambal
+    # kasus yang gagal di satu run mengejar keacakan model; angka-angka ini menahan siklus itu.
+    lewat = [f"{nama}: {jumlah} > {BATAS_TAMBALAN[nama]}" for nama, jumlah in _ukur_tambalan().items()
+             if jumlah > BATAS_TAMBALAN[nama]]
+    assert not lewat, (
+        "Penanganan khusus bertambah. Hapus kelas kesalahannya (pilihan tertutup di skema tool, jalur dipilih "
+        "aplikasi, definisi di katalog), jangan menambal satu kasus. Kelas harus muncul di >= 2 run atau audit "
+        "trafik nyata dan punya tes tanpa model. Lihat AGENTS.md bagian Menguji.\n" + "\n".join(lewat))

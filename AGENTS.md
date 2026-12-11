@@ -53,7 +53,12 @@ Satu environment Python: `backend/.venv`. Dependency: `pip install -r requiremen
    - `.venv/Scripts/python.exe -m pytest tests/ -q -p no:cacheprovider`
    - gate CI: `-m contract`, `tests/test_route_snapshot.py`, `tests/test_contract_inventory.py`
    - `tests/test_kesehatan_kode.py` (contract) menahan ukuran modul, `except Exception`, siklus impor, perbandingan
-     engine literal, dan regex gerbang agar tidak naik; turunkan batasnya saat angka membaik.
+     engine literal, regex gerbang, dan tambalan per kasus (rujukan run/kasus, koreksi isian model, jenis
+     tolakan ke model, aturan gerbang makna) agar tidak naik; turunkan batasnya saat angka membaik.
+   - Jangan menambal kasus yang gagal di satu run hidup: model yang sama bolak-balik lulus/gagal antar-run.
+     Perbaiki hanya kelas kesalahan yang muncul di >= 2 run atau audit trafik nyata, dengan tes tanpa model, dan
+     dengan menghapus kelasnya (pilihan tertutup di skema tool, jalur dipilih aplikasi), bukan menambah
+     penanganan khusus.
    - frontend dari `frontend/`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`
 2. Gerbang makna (gratis, tanpa model): `scripts/korpus_gerbang.py`.
    - `bangun` sekali (SQL kandidat dari audit, diberi label lewat SQL acuan golden set, baca-saja);
