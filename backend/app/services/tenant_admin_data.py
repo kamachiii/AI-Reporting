@@ -43,7 +43,7 @@ async def daftar_tenant(pool):
                t.is_active, b.is_active AS branch_active,
                c.is_active AS company_active,
                dc.is_active AS db_connection_active,
-               to_jsonb(t)->>'zona_waktu_data' AS zona_waktu_data
+               t.zona_waktu_data
         FROM tenants t
         JOIN branches b ON b.code = t.branch_code
         JOIN companies c ON c.code = b.company_code
@@ -159,7 +159,7 @@ async def hapus_permanen(pool, user: dict, branch_code: str) -> dict:
 
 
 async def sumber_untuk_tes(pool, branch_code: str):
-    return await pool.fetchrow("SELECT dc.*,t.schema_config_json FROM tenants t JOIN db_connections dc ON dc.id=t.db_connection_id WHERE t.branch_code=$1",branch_code)
+    return await pool.fetchrow("SELECT dc.*,(t.schema_config_json IS NOT NULL) AS schema_config_json FROM tenants t JOIN db_connections dc ON dc.id=t.db_connection_id WHERE t.branch_code=$1",branch_code)
 
 
 async def tenant_ada(pool, branch_code: str) -> bool:

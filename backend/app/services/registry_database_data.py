@@ -148,16 +148,26 @@ async def hapus_koneksi(pool, conn_id: int) -> None:
         raise PermintaanDitolak("Tidak dapat menghapus: database ini masih dipakai cabang.") from e
 
 
+# Probe hanya butuh metadata `source` dan apakah `tables` berisi (source_probe.current_schema_loaded); snapshot
+# lengkap (~1 MB per tenant) tidak dikirim dari database. SQL ditulis utuh supaya gerbang
+# test_sql_router_integrasi bisa mem-prepare-nya.
+
+
 async def ambil_untuk_tes(pool, conn_id: int):
     """Baris registry (dengan password terenkripsi) dan snapshot skema tenant pemakainya, untuk probe koneksi."""
     row=await pool.fetchrow("SELECT * FROM db_connections WHERE id=$1",conn_id)
     if not row:raise TidakDitemukan("Database tidak ditemukan")
-    snapshots=await pool.fetchval("SELECT jsonb_agg(schema_config_json) FROM tenants WHERE db_connection_id=$1",conn_id)
+    snapshots=await pool.fetchval(
+        "SELECT jsonb_agg(jsonb_build_object('source', schema_config_json->'source', 'tables', "
+        "COALESCE(schema_config_json->'tables' NOT IN ('{}'::jsonb, '[]'::jsonb, 'null'::jsonb), FALSE))) "
+        "FROM tenants WHERE db_connection_id=$1",conn_id)
     return row, snapshots
 
 
 async def daftar_untuk_probe(pool):
     """Semua entri registry + snapshot skema tenant pemakainya, untuk status koneksi (router admin/db_status)."""
     return await pool.fetch(
-        "SELECT dc.*, (SELECT jsonb_agg(t.schema_config_json) FROM tenants t WHERE t.db_connection_id=dc.id) AS schema_snapshots FROM db_connections dc"
+        "SELECT dc.*, (SELECT jsonb_agg(jsonb_build_object('source', t.schema_config_json->'source', 'tables', "
+        "COALESCE(t.schema_config_json->'tables' NOT IN ('{}'::jsonb, '[]'::jsonb, 'null'::jsonb), FALSE))) "
+        "FROM tenants t WHERE t.db_connection_id=dc.id) AS schema_snapshots FROM db_connections dc"
     )
