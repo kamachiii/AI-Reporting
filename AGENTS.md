@@ -59,6 +59,9 @@ Satu environment Python: `backend/.venv`. Dependency: `pip install -r requiremen
      Perbaiki hanya kelas kesalahan yang muncul di >= 2 run atau audit trafik nyata, dengan tes tanpa model, dan
      dengan menghapus kelasnya (pilihan tertutup di skema tool, jalur dipilih aplikasi), bukan menambah
      penanganan khusus.
+   - Kelas kegagalan dibaca dari audit (gratis): `scripts/laporan_kegagalan.py --cabang TST_01 --hari 7`
+     (`--sejak-id N` untuk mengukur sesudah perubahan, `--tanpa-eval` untuk trafik nyata). Yang ditangani hanya
+     kelas berstatus LAYAK.
    - frontend dari `frontend/`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`
 2. Gerbang makna (gratis, tanpa model): `scripts/korpus_gerbang.py`.
    - `bangun` sekali (SQL kandidat dari audit, diberi label lewat SQL acuan golden set, baca-saja);
