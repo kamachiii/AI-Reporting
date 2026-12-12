@@ -102,7 +102,7 @@ def tiruan(monkeypatch):
 
     monkeypatch.setattr("app.services.vanna_engine._sc_berperan", sc_berperan)
     monkeypatch.setattr("app.services.vanna_engine.jalankan_mode_vanna", jalankan)
-    monkeypatch.setattr("app.routers.chat._with_chat_budget", dengan_batas)
+    monkeypatch.setattr("app.services.chat_anggaran.jalankan_dengan_anggaran", dengan_batas)
     monkeypatch.setattr(eval_runner, "_tag_chat_side_effects", tanpa_efek)
     return catatan
 

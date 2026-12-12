@@ -390,7 +390,7 @@ def test_vanna_exact_case_is_tagged_and_persisted_as_vanna(monkeypatch):
         return await operation
 
     monkeypatch.setattr("app.services.vanna_engine.jalankan_mode_vanna", fake_vanna)
-    monkeypatch.setattr("app.routers.chat._with_chat_budget", run_operation)
+    monkeypatch.setattr("app.services.chat_anggaran.jalankan_dengan_anggaran", run_operation)
 
     result = asyncio.run(eval_runner._proses_satu_case(
         core, {"tenant_id": 3}, user, "JKT_01", case,
@@ -445,7 +445,7 @@ def test_vanna_semantic_case_checks_known_aliases_and_all_values(
         return await operation
 
     monkeypatch.setattr("app.services.vanna_engine.jalankan_mode_vanna", fake_vanna)
-    monkeypatch.setattr("app.routers.chat._with_chat_budget", run_operation)
+    monkeypatch.setattr("app.services.chat_anggaran.jalankan_dengan_anggaran", run_operation)
     conn = FakeConn(
         ["tahun", "unit_terjual", "omzet"], ground_truth_rows)
 

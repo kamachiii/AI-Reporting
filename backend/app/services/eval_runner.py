@@ -420,7 +420,7 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
                         f"{expected_verdict['reason']}"))
         expected_sql = expected_verdict["detail"]["final_sql"]
 
-    from app.routers.chat import _with_chat_budget
+    from app.services import chat_anggaran
     # Giliran awal dijalankan dalam percakapan yang sama (cakupan diwarisi dari sini)
     # dan tidak dinilai. Gagal di sini membuat kasus gagal dengan alasan yang jelas,
     # bukan dinilai atas pertanyaan yang konteksnya tidak terbentuk.
@@ -434,7 +434,7 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
             {**user, "_use_vanna_sdk": True}, pertanyaan_awal, branch_code,
             conversation_id=conversation_id)
         try:
-            awal = await _with_chat_budget(
+            awal = await chat_anggaran.jalankan_dengan_anggaran(
                 operasi_awal, core_pool, payload_awal, user)
         except (KuotaTokenHabis, ChatCleanupError):
             raise
@@ -455,7 +455,7 @@ async def _proses_satu_case(core_pool, tenant, user, branch_code, case,
         {**user, "_use_vanna_sdk": True}, case["pertanyaan"], branch_code,
         conversation_id=conversation_id)
     try:
-        response = await _with_chat_budget(
+        response = await chat_anggaran.jalankan_dengan_anggaran(
             operation, core_pool, payload, user)
     except (KuotaTokenHabis, ChatCleanupError):
         raise

@@ -42,7 +42,8 @@ def test_engine_dan_router_memakai_tenggat():
     assert src.count("timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds)") == 1
     assert src.count("settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK") == 2
     from app.routers import chat
-    budget = inspect.getsource(chat._with_chat_budget)
+    from app.services import chat_anggaran
+    budget = inspect.getsource(chat_anggaran.jalankan_dengan_anggaran)
     assert "'tenggat':time.monotonic()" in budget and "generated_sql=state.get('sql_terakhir')" in budget
 
 
@@ -159,6 +160,7 @@ def test_audit_timeout_luar_memuat_sql_terakhir_setiap_tab(monkeypatch):
     import pytest
 
     from app.routers import chat
+    from app.services import chat_anggaran
     from app.services.chat_deadline import ChatRequestTimeout
 
     audit = AsyncMock()
@@ -172,7 +174,7 @@ def test_audit_timeout_luar_memuat_sql_terakhir_setiap_tab(monkeypatch):
         await asyncio.sleep(30)
     payload = chat.ChatQueryRequest(question="mobil vs servis", branch_code="TST_01", mode="vanna")
     with pytest.raises(ChatRequestTimeout):
-        asyncio.run(chat._with_chat_budget(kerja(), object(), payload, {"user_id": 1}))
+        asyncio.run(chat_anggaran.jalankan_dengan_anggaran(kerja(), object(), payload, {"user_id": 1}))
     kwargs = audit.await_args.kwargs
     assert kwargs["generated_sql"] == "SELECT servis"
     assert kwargs["ai_json_filter"]["sql_terakhir_bagian"] == {"sub_mobil": "SELECT mobil",

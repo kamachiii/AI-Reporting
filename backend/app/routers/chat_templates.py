@@ -195,7 +195,8 @@ async def get_run(run_id: int, user=Depends(require_user_role)):
 
 @router.post('/template-runs/{run_id}/items/{index}')
 async def execute_item(run_id: int, index: int, user=Depends(require_user_role)):
-    from app.routers.chat import ChatQueryRequest, _chat_query_impl, _with_chat_budget, _mask_sql_if_needed, _user_for_branch
+    from app.routers.chat import ChatQueryRequest, _chat_query_impl, _mask_sql_if_needed, _user_for_branch
+    from app.services.chat_anggaran import jalankan_dengan_anggaran
     pool = await get_core_pool()
     preflight_run = await template_data.cabang_run(pool, run_id, user['user_id'])
     if not preflight_run:
@@ -215,7 +216,7 @@ async def execute_item(run_id: int, index: int, user=Depends(require_user_role))
     payload = ChatQueryRequest(question=item['question'], branch_code=row['branch_code'], mode='vanna',template_scope=item.get('template_scope'))
     user = await _user_for_branch(user, row['branch_code'])
     try:
-        response = await _with_chat_budget(_chat_query_impl(payload, user), pool, payload, user)
+        response = await jalankan_dengan_anggaran(_chat_query_impl(payload, user), pool, payload, user)
         if isinstance(response, JSONResponse):
             item.update(status='failed', error=json.loads(response.body), http_status=response.status_code)
         else:

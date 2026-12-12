@@ -29,7 +29,8 @@ from pydantic import BaseModel, Field
 
 from app.services.template_scope import TemplateScope
 from app.services.database_source import result_dialect
-from app.services.ai_usage import UsageSession, usage_context, attach_usage
+from app.services.ai_usage import attach_usage
+from app.services.chat_anggaran import jalankan_dengan_anggaran
 from app.services.ai_entitlements import AIEntitlementError, check_ai_entitlement
 from app.core.config import settings
 from app.core.database import get_core_pool
@@ -467,39 +468,6 @@ async def _chat_query_impl(payload: ChatQueryRequest,
         return _failure_response(e,500,"Terjadi kesalahan internal.")
 
 
-async def _with_chat_budget(operation, core_pool, payload, user, request=None):
-    state={'template_scope':payload.template_scope.model_dump(mode='json') if getattr(payload,'template_scope',None) else None,
-           'tenggat':time.monotonic()+settings.chat_request_timeout_seconds};token=request_state.set(state);started=time.perf_counter()
-    usage_token=usage_context.set(UsageSession(core_pool,user,payload.branch_code))
-    try:
-        return attach_usage(await run_chat_operation(operation,timeout_seconds=settings.chat_request_timeout_seconds,request=request))
-    except (ChatRequestTimeout, ChatClientDisconnected, ChatCleanupError, asyncio.CancelledError) as error:
-        error.usage_summary=usage_context.get().summary()
-        spec=state.get('request_context')
-        from app.services.query_failure import from_exception
-        error.failure_info={**from_exception(error,code='request_cancelled' if isinstance(error,asyncio.CancelledError) else None,
-            sql_executed=state.get('sql_executed')),'cancelled':True,'cleanup_completed':not isinstance(error,ChatCleanupError)}
-        from app.services.chat_pipeline import tulis_audit
-        audit_id=await tulis_audit(core_pool,user_id=user['user_id'],branch_code=payload.branch_code,
-            prompt_text=payload.question,generated_sql=state.get('sql_terakhir'),status='error',
-            error_message='chat_request_timeout' if isinstance(error,ChatRequestTimeout) else 'chat_request_cancelled',
-            execution_time_ms=round((time.perf_counter()-started)*1000),
-            ai_json_filter={'mode':'chat_request_budget','category':'request_timeout' if isinstance(error,ChatRequestTimeout) else 'request_cancelled',
-                            'request_context':spec,'timeout_seconds':settings.chat_request_timeout_seconds,
-                            'failure':error.failure_info,
-                            **({'sql_terakhir_bagian':state['sql_terakhir_bagian']} if len(state.get('sql_terakhir_bagian') or {})>1 else {})},
-                            atomic_id=True)
-        error.failure_evidence={**error.failure_info,**({'audit_id':audit_id} if type(audit_id) is int else {})}
-        if spec:
-            from app.services.vanna_engine import _simpan_konteks_gagal_vanna
-            await _simpan_konteks_gagal_vanna(core_pool,getattr(payload,"conversation_id",None),payload.question,spec,error,
-                user=user,branch_code=payload.branch_code)
-        raise
-    finally:
-        usage_context.reset(usage_token)
-        request_state.reset(token)
-
-
 @router.get('/runtime-config')
 async def chat_runtime_config(user: dict = Depends(require_user_role)):
     """Public timing contract for the authenticated chat client, no secrets."""
@@ -547,7 +515,7 @@ async def chat_query(payload: ChatQueryRequest,user: dict = Depends(require_user
     core_pool=await get_core_pool()
     try:
         await check_ai_entitlement(core_pool, payload.branch_code)
-        return await _with_chat_budget(_chat_query_impl(payload,request_user),core_pool,payload,request_user,request)
+        return await jalankan_dengan_anggaran(_chat_query_impl(payload,request_user),core_pool,payload,request_user,request)
     except AIEntitlementError as error:
         return _failure_response(error, 403, str(error), request_user)
     except ChatRequestTimeout as error:
@@ -765,7 +733,7 @@ async def chat_explain(payload: ChatExplainRequest, user: dict = Depends(require
     except AIEntitlementError as error:
         return _failure_response(error, 403, str(error), user)
     request_user = await _user_for_branch(user, payload.branch_code)
-    return await _with_chat_budget(_chat_explain_impl(payload,request_user),pool,payload,request_user)
+    return await jalankan_dengan_anggaran(_chat_explain_impl(payload,request_user),pool,payload,request_user)
 
 
 async def _konteks_ekspor(core_pool, branch_code: str, user: dict):
@@ -1056,7 +1024,7 @@ async def chat_query_stream(payload: ChatQueryRequest,
         async def jalankan():
             try:
                 # StreamingResponse owns the ASGI disconnect listener.
-                await _with_chat_budget(jalankan_impl(),core_pool,payload,user)
+                await jalankan_dengan_anggaran(jalankan_impl(),core_pool,payload,user)
             except (ChatRequestTimeout,ChatCleanupError) as error:
                 await queue_event({'jenis':'galat','status':500 if isinstance(error,ChatCleanupError) else 504,**_failure_payload(error,'',user)})
             finally:

@@ -36,7 +36,7 @@ BATAS_BARIS = {
     "services/vanna_engine.py": 2151,
     "services/fanout_engine.py": 1874,
     "services/sql_guard.py": 1409,
-    "routers/chat.py": 1082,
+    "routers/chat.py": 1050,
     "services/summary_evidence.py": 1009,
     "services/previous_result_context.py": 939,
     "services/eval_runner.py": 838,

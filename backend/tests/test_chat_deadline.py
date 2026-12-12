@@ -65,6 +65,7 @@ def test_sse_disconnect_awaits_async_cleanup_before_audit(monkeypatch):
     import json
     from app.main import app
     from app.routers import chat
+    from app.services import chat_anggaran
     from app.core.security import require_user_role
     from app.services import vanna_engine,chat_pipeline
     done=[];audit=AsyncMock();save=AsyncMock()
@@ -126,6 +127,7 @@ def test_kb_tool_flag_is_authoritative_while_prompt_context_is_preserved(monkeyp
 
 def test_timeout_retains_resolved_request_context_and_writes_audit(monkeypatch):
     from app.routers import chat
+    from app.services import chat_anggaran
     core=object();spec={'periods':['2024'],'reference':{'query_id':9,'operation':'explain_previous_result'}}
     save=AsyncMock();audit=AsyncMock()
     monkeypatch.setattr(chat.settings,'chat_request_timeout_seconds',.01)
@@ -133,7 +135,7 @@ def test_timeout_retains_resolved_request_context_and_writes_audit(monkeypatch):
     monkeypatch.setattr('app.services.chat_pipeline.tulis_audit',audit)
     async def work():track_request_context(spec);await asyncio.sleep(30)
     payload=chat.ChatQueryRequest(question='kenapa?',branch_code='TST_01',mode='vanna',conversation_id=5)
-    with pytest.raises(ChatRequestTimeout):asyncio.run(chat._with_chat_budget(work(),core,payload,{'user_id':1}))
+    with pytest.raises(ChatRequestTimeout):asyncio.run(chat_anggaran.jalankan_dengan_anggaran(work(),core,payload,{'user_id':1}))
     assert save.await_args.args[3]==spec
     assert audit.await_args.kwargs['ai_json_filter']['request_context']==spec
 
@@ -142,6 +144,7 @@ def test_timeout_retains_resolved_request_context_and_writes_audit(monkeypatch):
 def test_rest_and_sse_deadlines_return_error_after_cleanup_and_audit(monkeypatch,stream):
     from app.main import app
     from app.routers import chat
+    from app.services import chat_anggaran
     from app.core.security import require_user_role
     from app.services import vanna_engine,chat_pipeline
     done=[];core=object();audit=AsyncMock();save=AsyncMock()
