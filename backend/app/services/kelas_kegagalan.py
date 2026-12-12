@@ -53,7 +53,7 @@ def ringkas(baris: dict) -> dict:
     }
 
 
-def laporan(ringkasan: list[dict], run_per_audit: dict[int, int]) -> dict:
+def laporan(ringkasan: list[dict], run_per_audit: dict[int, int], hanya_nyata: bool = False) -> dict:
     """Hitungan jalur dan kelas. `run_per_audit`: id audit -> id run eval (dari eval_runs.detail).
 
     Akun yang pernah tercatat sebagai penguji eval dianggap akun eval: giliran awal kasus lanjutan dan pengecekan
@@ -61,6 +61,10 @@ def laporan(ringkasan: list[dict], run_per_audit: dict[int, int]) -> dict:
     """
     penguji = {r["penguji"] for r in ringkasan if r.get("penguji") is not None}
     ringkasan = [{**r, "eval": r["eval"] or r.get("user_id") in penguji} for r in ringkasan]
+    # Batas "lama" dihitung dari seluruh audit, sebelum eval disaring: trafik nyata tidak membawa run.
+    batas = batas_terbaru(run_per_audit, {r["id"] for r in ringkasan})
+    if hanya_nyata:
+        ringkasan = [r for r in ringkasan if not r["eval"]]
     jalur: dict[str, Counter] = defaultdict(Counter)
     for r in ringkasan:
         j = jalur[r["jalur"]]
@@ -84,7 +88,6 @@ def laporan(ringkasan: list[dict], run_per_audit: dict[int, int]) -> dict:
                 d["nyata"] += 1
             if len(d["contoh"]) < 3:
                 d["contoh"].append(f"#{r['id']} {r['pertanyaan']}")
-    batas = batas_terbaru(run_per_audit, {r["id"] for r in ringkasan})
     for d in kelas.values():
         d["run"] = sorted(d["run"])
         d["lama"] = batas is not None and d["terakhir"] < batas

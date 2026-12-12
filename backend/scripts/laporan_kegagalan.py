@@ -74,10 +74,7 @@ async def utama() -> None:
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     audit, run_per_audit = await _ambil(a.cabang, a.hari, a.sejak_id)
-    ringkasan = [ringkas(b) for b in audit]
-    if a.tanpa_eval:
-        ringkasan = [r for r in ringkasan if not r["eval"]]
-    hasil = laporan(ringkasan, run_per_audit)
+    hasil = laporan([ringkas(b) for b in audit], run_per_audit, hanya_nyata=a.tanpa_eval)
     if a.json:
         print(json.dumps(hasil, ensure_ascii=False, indent=2, default=list))
     else:

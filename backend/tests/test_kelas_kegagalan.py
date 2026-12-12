@@ -85,3 +85,15 @@ def test_tanpa_run_eval_tidak_ada_kelas_lama():
     hasil = laporan(data, {})
     assert hasil["batas_terbaru"] is None
     assert hasil["kelas"]["run_sql intent | nyata"]["layak_ditangani"]
+
+
+def test_hanya_nyata_menyaring_akun_penguji_dan_mempertahankan_batas_lama():
+    # --tanpa-eval dulu menyaring sebelum aturan akun penguji, sehingga giliran awal eval terhitung nyata.
+    data = [_audit(1, "[intent] lama", user=8), _audit(2, "[intent] eval", user=4, case=1, tester=4),
+            _audit(3, "[intent] awal kasus", user=4), _audit(4, "[intent] nyata", user=8)]
+    hasil = laporan(data, {2: 100}, hanya_nyata=True)
+    assert hasil["permintaan"] == 2 and hasil["nyata"] == 2
+    assert hasil["batas_terbaru"] == 2
+    assert set(k.split(" | ")[1] for k in hasil["kelas"]) == {"lama", "nyata"}
+    assert hasil["kelas"]["run_sql intent | lama"]["lama"]
+    assert not hasil["kelas"]["run_sql intent | nyata"]["lama"]
