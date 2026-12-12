@@ -28,7 +28,7 @@ test('template search handles legacy fields and unicode without merging ownershi
   assert.deepEqual(templateQuestionPreview({name:'Lama'},''),[]);
   assert.deepEqual(filterQuestionTemplates([],'nama user lain'),[]);
 });
-import { defaultTemplateSettings, templateError, createSubmissionGuard, moveTemplateQuestion, templateRunSummary, templatePeriodLabel, templateItemStatus } from '../src/utils/templateOptions.js';
+import { bagiIsian, defaultTemplateSettings, templateError, createSubmissionGuard, moveTemplateQuestion, templateRunSummary, templatePeriodLabel, templateItemStatus } from '../src/utils/templateOptions.js';
 test('new templates have no forced date or grain and independent state', () => {
   const a=defaultTemplateSettings(), b=defaultTemplateSettings();
   assert.deepEqual(a,{period:{kind:'question'},grain:'question',question_options:[]});
@@ -80,9 +80,19 @@ test('history distinguishes pending, failed, clarification and fully completed',
   for (const [status,label] of [['pending','Belum dijalankan'],['running','Diproses'],['failed','Gagal'],['clarification','Perlu klarifikasi'],['completed','Selesai']]) {
     assert.equal(templateRunSummary({items:[{status}]}).label,label);
   }
-  assert.equal(templateRunSummary({items:[{status:'completed'},{status:'pending'}]}).label,'Tertunda');
+  assert.equal(templateRunSummary({items:[{status:'completed'},{status:'pending'}]}).label,'Belum selesai');
+  const terhenti=templateRunSummary({items:[{status:'failed'},{status:'pending'}]});
+  assert.equal(terhenti.label,'Terhenti setelah gagal');
+  assert.equal(terhenti.category,'attention');
 });
 test('recurring period labels include duration and fixed choices retain identity', () => {
   assert.equal(templatePeriodLabel({kind:'relative',amount:2,unit:'month',complete:true}),'2 bulan lengkap terakhir');
   assert.equal(templatePeriodLabel({kind:'custom',start:'2024-01-01',end:'2024-02-29'}),'Tanggal tetap');
+});
+
+test('isian template dipisah dari teks agar tampil sebagai penanda', () => {
+  assert.deepEqual(bagiIsian('Bandingkan {{tahun1}} vs {{tahun2}}.'), [
+    { teks: 'Bandingkan ' }, { isian: 'tahun1' }, { teks: ' vs ' }, { isian: 'tahun2' }, { teks: '.' },
+  ]);
+  assert.deepEqual(bagiIsian('Tanpa isian'), [{ teks: 'Tanpa isian' }]);
 });

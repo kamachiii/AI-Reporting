@@ -8,11 +8,14 @@ const TAHUN_BULAN = /^(20\d{2})-(0[1-9]|1[0-2])(?:-\d{2})?(?:[ T].*)?$/;
 
 export { angkaID };
 
-/** Rupiah ringkas: Rp 205,88 M untuk miliar. Di bawah satu juta ditulis utuh. Lihat formatAngka. */
+/**
+ * Rupiah ringkas untuk kartu dan tabel: "Rp 205,88 Miliar", satuan yang sama dengan kalimat jawaban.
+ * "M" sendirian bisa dibaca juta, jadi singkatan hanya dipakai di sumbu grafik yang sempit. Lihat formatAngka.
+ */
 export function uangSingkat(nilai) {
   const n = Number(nilai);
   if (!Number.isFinite(n)) return '—';
-  return nominalRingkas(n, { uang: true });
+  return nominalRingkas(n, { uang: true, gaya: 'panjang' });
 }
 
 export function nilaiBerjenis(nilai, kind, ringkas = false) {

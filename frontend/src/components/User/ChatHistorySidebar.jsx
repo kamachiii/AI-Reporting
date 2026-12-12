@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import useKonfirmasi from '../../hooks/useKonfirmasi';
 import { motion } from 'framer-motion';
 import {
   MessageSquare, MessageSquarePlus, Trash2, Search, PanelLeftClose,
@@ -54,7 +55,7 @@ export default function ChatHistorySidebar({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const { tanya, dialog } = useKonfirmasi();
 
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
@@ -187,9 +188,9 @@ export default function ChatHistorySidebar({
             if (items.length === 0) return null;
             return (
               <div key={groupName} className="space-y-1">
-                <div className="px-2 pt-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-muted font-semibold flex items-center justify-between">
-                  <span>{groupName}</span>
-                  <span className="text-[9px] text-muted font-normal">{items.length}</span>
+                <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted flex items-center justify-between">
+                  <span>{groupName.charAt(0) + groupName.slice(1).toLowerCase()}</span>
+                  <span className="font-normal tabular-nums">{items.length}</span>
                 </div>
                 {items.map((conv) => {
                   const isActive = activeId === conv.id;
@@ -281,44 +282,30 @@ export default function ChatHistorySidebar({
       {/* Footer: Hapus Semua Riwayat & Info Sesi */}
       {conversations.length > 0 && (
         <div className="p-3 border-t border-hairline/80 shrink-0 flex items-center justify-between text-[11px] text-muted font-sans">
-          <span className="font-mono text-[10px]">
-            {conversations.length} sesi tersimpan
+          <span className="tabular-nums">
+            {conversations.length} percakapan tersimpan
           </span>
 
-          {showClearConfirm ? (
-            <div className="flex items-center gap-1.5 animate-fadeIn">
-              <button
-                type="button"
-                onClick={() => {
-                  onClearAll();
-                  setShowClearConfirm(false);
-                }}
-                className="px-2 py-0.5 text-[10px] font-medium bg-alert-600 text-on-danger rounded hover:bg-alert-700 transition-colors cursor-pointer"
-              >
-                Hapus Semua
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowClearConfirm(false)}
-                className="px-1.5 py-0.5 text-[10px] text-muted hover:text-ink transition-colors cursor-pointer"
-              >
-                Batal
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowClearConfirm(true)}
-              className="hover:text-alert-700 transition-colors cursor-pointer flex items-center gap-1"
-              title="Bersihkan seluruh riwayat cabang ini"
-            >
-              <Trash2 size={11} />
-              <span>Bersihkan</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={async () => {
+              const ya = await tanya({
+                judul: 'Hapus semua riwayat?',
+                pesan: `${conversations.length} percakapan di cabang ini akan dihapus permanen dan tidak bisa dikembalikan.`,
+                teksYa: 'Hapus semua',
+              });
+              if (ya) onClearAll();
+            }}
+            className="inline-flex min-h-8 items-center gap-1 rounded px-1.5 hover:text-alert-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/40"
+            title="Hapus seluruh riwayat cabang ini"
+          >
+            <Trash2 size={11} aria-hidden="true" />
+            <span>Bersihkan</span>
+          </button>
         </div>
       )}
       </div>
+      {dialog}
     </motion.aside>
   );
 }

@@ -327,6 +327,10 @@ def jawaban_rincian_bulanan(
             value_text = "Rp " + value_text
         if natural:
             from app.services.jawaban_natural import kalimat_puncak
+            if money:
+                # Kalimat memakai satuan yang sama dengan kartu dan ringkasan; angka utuh ada di tabel.
+                from app.services.format_rupiah import rupiah_singkat
+                value_text = rupiah_singkat(peak)
             return kalimat_puncak(label, value_text, month_text).rstrip(".")
         return f"{label} tertinggi: {value_text} pada {month_text}"
 

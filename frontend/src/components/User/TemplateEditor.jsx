@@ -8,7 +8,8 @@ const action='inline-flex items-center gap-1.5 rounded-lg border border-hairline
 
 export default function TemplateEditor({ draft, mode, onChange, conflicts, preview, variables, onVariablesChange, disabled, onLocationChange }) {
   const keys=templateVariables(draft.questions.join('\n'));
-  const [section,setSection]=useState(preview ? 'questions' : !draft.id || mode==='run' && keys.length ? 'settings' : 'questions');
+  // Template baru dimulai dari pertanyaannya; pengaturan dibuka lebih dulu hanya saat ada isian untuk dijalankan.
+  const [section,setSection]=useState(!preview && mode==='run' && keys.length ? 'settings' : 'questions');
   const [selected,setSelected]=useState(0);
   const index=Math.min(selected,draft.questions.length-1);
   const question=draft.questions[index];
@@ -20,14 +21,14 @@ export default function TemplateEditor({ draft, mode, onChange, conflicts, previ
   const setOption=(next)=>onChange({...draft,settings:{...draft.settings,question_options:draft.questions.map((_,i)=>i===index ? next : draft.settings.question_options[i] || {})}});
   const add=()=>{onChange({...draft,questions:[...draft.questions,''],settings:{...draft.settings,question_options:[...draft.settings.question_options,{}]}});setSelected(draft.questions.length);setSection('questions');onLocationChange(`questions:${draft.questions.length}`);};
   return <div className="space-y-4">
+    {edit && <label className="block text-xs font-medium text-body">Nama template<input aria-label="Nama template" disabled={disabled} className={`${templateControl} mt-2 w-full`} placeholder="Contoh: Laporan operasional berkala" value={draft.name} maxLength={100} onChange={e=>onChange({...draft,name:e.target.value})} /></label>}
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
       <nav aria-label="Bagian editor template" className="flex gap-1">
         {[['questions','Pertanyaan'],['settings','Pengaturan bersama']].map(([key,label])=><button key={key} type="button" aria-current={section===key ? 'page' : undefined} disabled={disabled} onClick={()=>switchSection(key)} className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${section===key ? 'bg-primary/8 text-primary-active' : 'text-muted hover:bg-surface-soft'}`}>{label}</button>)}
-      </nav><p className="min-w-0 max-w-80 truncate text-xs text-muted" title={draft.name}>{draft.name || 'Template baru'}</p>
+      </nav>{!edit && <p className="min-w-0 max-w-80 truncate text-xs text-muted" title={draft.name}>{draft.name}</p>}
     </div>
     {section==='settings' ? <div className="grid md:grid-cols-[1fr_16rem] gap-5 items-start">
       <div className="min-w-0 space-y-4">
-        {edit && <label className="block text-xs font-medium text-body">Nama template<input aria-label="Nama template" disabled={disabled} className={`${templateControl} mt-2 w-full`} placeholder="Contoh: Laporan operasional berkala" value={draft.name} maxLength={100} onChange={e=>onChange({...draft,name:e.target.value})} /></label>}
         <TemplatePeriodControls label="Bersama" period={draft.settings.period} grain={draft.settings.grain} disabled={disabled} onPeriod={period=>onChange({...draft,settings:{...draft.settings,period}})} onGrain={grain=>onChange({...draft,settings:{...draft.settings,grain}})} />
         {!edit && keys.length>0 && <section className="rounded-xl border border-hairline bg-surface p-4 space-y-3"><h3 className="text-sm font-medium">Isian template</h3>{keys.map(key=><label key={key} className="block text-xs text-muted">{key}<input aria-label={`Isian ${key}`} disabled={disabled} className={`${templateControl} mt-1.5 w-full`} maxLength={500} value={variables[key] || ''} onChange={e=>onVariablesChange({...variables,[key]:e.target.value})} /></label>)}</section>}
       </div>

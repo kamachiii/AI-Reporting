@@ -13,6 +13,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Callable
 from app.services.batas_hasil import MAX_LIMIT
+from app.services.format_rupiah import angka_id, rupiah_singkat
 
 MAKS_BLOK_HASIL = 6
 _UKURAN_RINGKAS = 24
@@ -32,22 +33,8 @@ def _desimal(nilai) -> Decimal | None:
     return angka if angka.is_finite() else None
 
 
-def _angka_id(angka: Decimal, desimal: int = 2) -> str:
-    """Format id-ID: titik ribuan, koma pecahan, pecahan nol dibuang."""
-    bulat = angka.quantize(Decimal(1).scaleb(-desimal))
-    teks = f'{bulat:,.{desimal}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
-    if ',' in teks:
-        teks = teks.rstrip('0').rstrip(',')
-    return teks
-
-
-def _rupiah_singkat(angka: Decimal) -> str:
-    besar = abs(angka)
-    for batas, satuan in ((Decimal(10) ** 12, 'Triliun'), (Decimal(10) ** 9, 'Miliar'),
-                          (Decimal(10) ** 6, 'Juta')):
-        if besar >= batas:
-            return f'Rp {_angka_id(angka / batas)} {satuan}'
-    return f'Rp {_angka_id(angka, 0)}'
+_angka_id = angka_id
+_rupiah_singkat = rupiah_singkat
 
 
 def _nilai_teks(angka: Decimal, kind: str | None) -> str:

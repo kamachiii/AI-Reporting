@@ -52,12 +52,20 @@ export function templateRunSummary(run) {
   } else return {total:null,...counts,label:'Status belum tersedia',category:'unknown'};
   let label='Status belum lengkap',category='unknown';
   if (counts.running) {label='Diproses';category='active';}
-  else if (counts.pending) {label=counts.pending===total ? 'Belum dijalankan' : 'Tertunda';category='waiting';}
+  // Eksekusi berjalan di peramban: sisa pertanyaan sesudah kegagalan tidak akan jalan sendiri, jadi itu perlu tindakan.
+  else if (counts.pending && counts.failed) {label='Terhenti setelah gagal';category='attention';}
+  else if (counts.pending) {label=counts.pending===total ? 'Belum dijalankan' : 'Belum selesai';category='waiting';}
   else if (counts.failed===total && total>0) {label='Gagal';category='failed';}
   else if (counts.partial || counts.failed) {label='Hasil parsial';category='attention';}
   else if (counts.clarification) {label='Perlu klarifikasi';category='attention';}
   else if (counts.completed===total && total>0) {label='Selesai';category='success';}
   return {total,...counts,label,category};
+}
+
+/** Pecah pertanyaan menjadi teks biasa dan isian {{nama}}, agar isian tampil sebagai penanda, bukan kurung kurawal. */
+export function bagiIsian(teks) {
+  return String(teks || '').split(/(\{\{[a-zA-Z][a-zA-Z0-9_]{0,39}\}\})/).filter(Boolean)
+    .map((bagian) => { const m = bagian.match(/^\{\{(.+)\}\}$/); return m ? { isian: m[1] } : { teks: bagian }; });
 }
 
 export function templateError(detail) {

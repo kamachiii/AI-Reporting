@@ -13,6 +13,20 @@ export function ringkasanBermakna(teks) {
   return bersih && !BOILERPLATE.some((pola) => pola.test(bersih)) ? bersih : '';
 }
 
+/**
+ * Pembuka jawaban beberapa laporan datang sebagai satu kalimat yang dipisah " • " per laporan.
+ * Dipecah menjadi kepala dan butir agar terbaca sebagai daftar; isinya tidak diubah.
+ */
+export function pecahRingkasan(teks) {
+  const bersih = String(teks || '').trim();
+  const bagian = bersih.split(/\s+•\s+/).map((b) => b.trim()).filter(Boolean);
+  if (bagian.length < 2) return { kepala: bersih, butir: [] };
+  // Kepala hanya bila bagian pertama berbentuk "Kepala: Judul laporan: isi".
+  const kepala = bagian[0].match(/^([^:]{3,60}):\s+(?=[^:]+:\s)/);
+  if (kepala) bagian[0] = bagian[0].slice(kepala[0].length);
+  return { kepala: kepala ? `${kepala[1]}:` : '', butir: bagian };
+}
+
 /** True bila respons membawa daftar blok yang layak ditampilkan berurutan. */
 export function punyaBlok(answer) {
   return Boolean(

@@ -22,7 +22,8 @@ test('nilai yang sama: angka identik di blok/KPI, ringkasan, dan sumbu', () => {
     }).totalFormatted;
     const sumbu = nominalRingkas(nilai, { uang: true, ribuan: true });
     assert.equal(angkaSaja(ringkasan), angkaSaja(blok), `${nilai}: ${ringkasan} vs ${blok}`);
-    assert.equal(sumbu, blok, `${nilai}: sumbu ${sumbu} vs blok ${blok}`);
+    // Sumbu memakai singkatan (ruang sempit), kartu memakai satuan panjang; angkanya tetap identik.
+    assert.equal(angkaSaja(sumbu), angkaSaja(blok), `${nilai}: sumbu ${sumbu} vs blok ${blok}`);
   }
 });
 
@@ -43,7 +44,7 @@ test('satuan dipilih setelah pembulatan, tidak menghasilkan 1.000 jt', () => {
 });
 
 test('minus selalu sebelum Rp, sama dengan sel tabel', () => {
-  assert.equal(uangSingkat(-2500000), '-Rp 2,5 jt');
+  assert.equal(uangSingkat(-2500000), '-Rp 2,5 Juta');
   assert.equal(nominalRingkas(-950, { uang: true }), '-Rp 950');
   assert.equal(nominalRingkas(-1.2e9), '-1,2 M');
 });

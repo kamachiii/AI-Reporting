@@ -606,25 +606,9 @@ def ekstrak_multi_sql(raw_llm_output: str, domain_ids: List[str]) -> Dict[str, s
 
 
 def _format_rupiah_singkat(val: float) -> str:
-    """Format angka besar ke format Rupiah singkat (Triliun / Miliar / Juta)."""
-    try:
-        num = float(val)
-    except (ValueError, TypeError):
-        return f"Rp {val}"
-
-    abs_val = abs(num)
-    if abs_val >= 1_000_000_000_000:
-        formatted = f"{num / 1_000_000_000_000:.2f}".rstrip('0').rstrip('.').replace(".", ",")
-        return f"Rp {formatted} Triliun"
-    elif abs_val >= 1_000_000_000:
-        formatted = f"{num / 1_000_000_000:.2f}".rstrip('0').rstrip('.').replace(".", ",")
-        return f"Rp {formatted} Miliar"
-    elif abs_val >= 1_000_000:
-        formatted = f"{num / 1_000_000:.2f}".rstrip('0').rstrip('.').replace(".", ",")
-        return f"Rp {formatted} Juta"
-    elif abs_val >= 1_000:
-        return f"Rp {num:,.0f}".replace(",", ".")
-    return f"Rp {num:,.0f}"
+    """Format angka besar ke format Rupiah singkat (Triliun / Miliar / Juta). Lihat format_rupiah."""
+    from app.services.format_rupiah import rupiah_singkat
+    return rupiah_singkat(val)
 
 
 def _ekstrak_periode_waktu(question: str) -> List[str]:

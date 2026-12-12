@@ -35,8 +35,8 @@ test('mengenali respons beberapa blok yang utuh saja', () => {
 test('format angka dan rupiah singkat mengikuti id-ID', () => {
   assert.equal(angkaID(1032), '1.032');
   assert.equal(angkaID(7.8333, 1), '7,8');
-  assert.equal(uangSingkat(205884000000), 'Rp 205,88 M');
-  assert.equal(uangSingkat(2500000), 'Rp 2,5 jt');
+  assert.equal(uangSingkat(205884000000), 'Rp 205,88 Miliar');
+  assert.equal(uangSingkat(2500000), 'Rp 2,5 Juta');
   assert.equal(uangSingkat(950), 'Rp 950');
   assert.equal(nilaiBerjenis(13566000000, 'money'), 'Rp 13.566.000.000');
   assert.equal(nilaiBerjenis(null, 'money'), '—');
@@ -117,4 +117,15 @@ test('blok temuan dan dugaan sah tanpa kolom; baris bukti disorot per blok hasil
   const peta = barisDisorot(jawaban.blocks);
   assert.deepEqual([...peta.b1], [11]);
   assert.equal(peta.b2, undefined);
+});
+
+test('pembuka beberapa laporan dipecah menjadi kepala dan butir tanpa mengubah isinya', async () => {
+  const { pecahRingkasan } = await import('../src/utils/blokJawaban.js');
+  const teks = 'Ringkasan sesuai cakupan laporan: Penjualan (2023): 1.032 unit; rincian 12 bulan • Pembelian (2023): 1.113 transaksi.';
+  assert.deepEqual(pecahRingkasan(teks), {
+    kepala: 'Ringkasan sesuai cakupan laporan:',
+    butir: ['Penjualan (2023): 1.032 unit; rincian 12 bulan', 'Pembelian (2023): 1.113 transaksi.'],
+  });
+  assert.deepEqual(pecahRingkasan('Menampilkan 2 hasil: A, B.'), { kepala: 'Menampilkan 2 hasil: A, B.', butir: [] });
+  assert.deepEqual(pecahRingkasan('A: 1 • B: 2'), { kepala: '', butir: ['A: 1', 'B: 2'] });
 });
