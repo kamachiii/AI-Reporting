@@ -557,3 +557,28 @@ dihapus; aplikasi menyusun pertanyaan dari informasi, atau label informasi dari 
 (`conversation_intent._lengkapi_klarifikasi`). Aturan validator dan pesan tolakannya ikut dihapus karena tidak
 bisa terjadi lagi (batas baris `vanna_agen.py` turun ke 2345). Deskripsi tool dan prompt tidak lagi mewajibkan
 `missing_information`.
+
+## 25. Pengukuran sesudah bagian 21-24: asap #1402 (12 Des 2026)
+
+Model sama dengan run sebelumnya (9Router/free-use, deepseek-v4.1-flash), katalog nyala, akun `tester01`.
+
+| Run | Akurasi | Panggilan AI/pertanyaan | Token/pertanyaan | Detik/pertanyaan |
+|---|---|---|---|---|
+| #1339 | 10/15 | - | - | - |
+| #1365 | 11/15 | - | - | - |
+| #1373 | 13/15 | 1,79 | 61 ribu | 17,5 |
+| #1402 | 15/15 | 1,2 | 35 ribu | 11,6 |
+
+Laporan `scripts/laporan_kegagalan.py --sejak-id 20503` (17 permintaan, semuanya eval): jalur istilah 13, lanjutan
+2, biasa 2, tidak ada yang gagal. Kelima kelas yang masih LAYAK sesudah #1373 tidak muncul lagi: klarifikasi
+(bagian 24), filter dimensi dan perbandingan setiap tahun (skema sempit, bagian 23), serta urut/batas tanpa dimensi
+dan tipe argumen `temukan_anomali` yang ikut tertutup tanpa diubah (ikutan isian lintas dataset). Yang tercatat
+hanya dua pintu keluar `di_luar_cakupan` yang sah (WO dibatalkan, daftar 5 faktur terbesar), lalu dijawab lewat
+`run_sql`. Laporan 7 hari tidak menunjukkan kelas LAYAK.
+
+Kelas retur `untt_penjualan` (lanjutan kasus 45) sudah tertutup sebelum run ini oleh lanjutan yang mewarisi dataset
+(bagian 22): di #1373 kasus itu lewat jalur lanjutan tanpa tolakan. Laporan sempat menandainya LAYAK karena batas
+"lama" dihitung dari dua run terakhir; batasnya kini run eval terakhir.
+
+Satu run bukan bukti stabil. Asap berikutnya hanya saat ganti model atau sebelum rilis; di antaranya, ukur dengan
+laporan kegagalan atas trafik nyata (`--tanpa-eval`).
