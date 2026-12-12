@@ -592,3 +592,20 @@ Pembacaan pertama sempat salah: `--tanpa-eval` menyaring sebelum audit akun peng
 kasus lanjutan, pengecekan ulang) ditandai eval, sehingga 117 dari 120 permintaan 7 hari milik `tester01` terhitung
 nyata dan batas kelas lama hilang. Penyaringan kini di `kelas_kegagalan.laporan(..., hanya_nyata=True)` sesudah
 penandaan, dengan batas lama dari seluruh audit.
+
+## 26. Set penuh 3 putaran dan pengalih yang membuang kolom rasio (12 Des 2026)
+
+Set penuh 59 kasus, `--ulang 3` (run #1403, #1404, #1405), model sama dengan bagian 25: lulus 58, 58, 57 (rata-rata
+98%; set penuh terakhir sebelumnya #1165, 10 Des: 49/59). Rata-rata 9 detik dan 1,2 panggilan AI per pertanyaan,
+sekitar 35-40 ribu token. Kategori klarifikasi, lanjutan, batal, kosong, perbandingan, ranking, tren, master 100% di
+ketiga putaran. Goyah: kasus 20 (daftar 5 WO terbaru, 2/3), hanya dicatat. Selalu gagal: kasus 75 (rata-rata harga
+jual per unit 2025).
+
+Kasus 75 bukan keacakan model. Model menulis `SUM(hjakhir) / NULLIF(COUNT(nomor), 0)` dengan syarat wajib lengkap;
+`wajib_lewat_tanya` menolaknya karena `_bisa_disusun` hanya memeriksa WHERE dan GROUP BY, tidak memeriksa kolom
+SELECT. Model lalu memanggil tanya_katalog, yang hanya bisa menyusun omzet dan jumlah unit, sehingga kolom rata-rata
+hilang dari jawaban di ketiga putaran. Kelas: pengalih memaksa jalur katalog untuk agregat yang tidak bisa ditulis
+penyusun (rasio antar-metrik, AVG, MAX). Ditutup: `_bisa_disusun` mensyaratkan tiap kolom agregat sama dengan satu
+metrik katalog utuh (`_bentuk_metrik`, dipakai bersama `isian_dari_sql`); bentuk lain tetap boleh lewat `run_sql`
+dengan gerbang tabel sumber dan gerbang makna seperti biasa. Tes lama yang mengharapkan AVG ditolak ikut diubah karena
+mengunci perilaku yang salah. Belum diukur hidup.

@@ -467,14 +467,9 @@ def _alihkan_sql_bebas(pohon, kode: str, katalog: dict, dialect: str, spec, timi
     return True
 
 
-def isian_dari_sql(pohon: exp.Select, kode: str, ds: dict, dialect: str) -> dict | None:
-    """Isian tanya_katalog yang setara SQL bebas yang lolos `_bisa_disusun`, atau None bila ada bagian yang tidak
-    terpetakan pasti (metrik tak dikenal, batas tanggal non-literal, pengelompokan waktu selain tahun/bulan)."""
-    from app.services.katalog_runtime import _bentuk_setara, _konjungsi, _ternormalisasi
-    fisik = ds.get("kolom_fisik") or {}
-    tanggal = str(_kolom_fisik(ds["kolom_tanggal"], ds)).lower() if ds.get("kolom_tanggal") else None
-    dimensi = {str(_kolom_fisik(d, ds)).lower(): nama for nama, d in _dimensi_dataset(ds).items()}
-    metrik = {}
+def _bentuk_metrik(ds: dict, dialect: str) -> dict[str, str]:
+    """Bentuk agregat ternormalisasi -> kode metrik dataset."""
+    metrik: dict[str, str] = {}
     for m in ds.get("metrik") or []:
         try:
             node = sqlglot.parse_one(ekspresi_fisik(m["ekspresi"], ds, dialect), read=dialect)
@@ -482,6 +477,17 @@ def isian_dari_sql(pohon: exp.Select, kode: str, ds: dict, dialect: str) -> dict
             continue
         for b in _bentuk_agregat(node, dialect):
             metrik.setdefault(b, m["kode"])
+    return metrik
+
+
+def isian_dari_sql(pohon: exp.Select, kode: str, ds: dict, dialect: str) -> dict | None:
+    """Isian tanya_katalog yang setara SQL bebas yang lolos `_bisa_disusun`, atau None bila ada bagian yang tidak
+    terpetakan pasti (metrik tak dikenal, batas tanggal non-literal, pengelompokan waktu selain tahun/bulan)."""
+    from app.services.katalog_runtime import _bentuk_setara, _konjungsi, _ternormalisasi
+    fisik = ds.get("kolom_fisik") or {}
+    tanggal = str(_kolom_fisik(ds["kolom_tanggal"], ds)).lower() if ds.get("kolom_tanggal") else None
+    dimensi = {str(_kolom_fisik(d, ds)).lower(): nama for nama, d in _dimensi_dataset(ds).items()}
+    metrik = _bentuk_metrik(ds, dialect)
     isian: dict = {"dataset": kode, "metrik": [], "dimensi": [], "filter": []}
     where = pohon.args.get("where")
     sisa = list(_konjungsi(where.this)) if where else []
@@ -602,6 +608,12 @@ def _bisa_disusun(pohon: exp.Select, ds: dict, dialect: str) -> bool:
             return False
 
     pilih = {e.alias_or_name.lower(): (e.this if isinstance(e, exp.Alias) else e) for e in pohon.expressions}
+    # Tiap kolom agregat harus satu metrik katalog utuh. Rasio antar-metrik atau agregat lain (AVG, MAX) tidak bisa
+    # ditulis penyusun; menolaknya memaksa tanya_katalog yang membuang kolom itu dari jawaban (rancangan bagian 26).
+    bentuk_metrik = _bentuk_metrik(ds, dialect)
+    if any(inti.find(exp.AggFunc) and not _bentuk_agregat(inti, dialect) & bentuk_metrik.keys()
+           for inti in pilih.values()):
+        return False
     group = pohon.args.get("group")
     for g in (group.expressions if group else []):
         if isinstance(g, exp.Literal) and g.is_int and 0 < int(g.this) <= len(pohon.expressions):

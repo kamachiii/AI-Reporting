@@ -44,6 +44,11 @@ def test_agregat_sql_bebas_dari_tabel_dataset_ditolak_dengan_arahan():
     f"SELECT SUM(hjakhir) FROM untt_penjualan WHERE {SAH} AND EXTRACT(MONTH FROM tanggal) = 1",  # bukan rentang
     f"SELECT SUM(hjakhir) FROM untt_penjualan WHERE {SAH} AND hjakhir > 100000000",              # filter kolom lain
     f"SELECT nomor, SUM(hjakhir) FROM untt_penjualan WHERE {SAH} GROUP BY nomor",                # kelompok bukan dimensi
+    # Kolom agregat yang bukan satu metrik katalog utuh: penyusun tidak bisa menulisnya, jadi pengalihan membuangnya.
+    f"SELECT SUM(hjakhir) / NULLIF(COUNT(nomor), 0) AS rata FROM untt_penjualan WHERE {SAH}",   # rasio dua metrik
+    f"SELECT SUM(hjakhir) AS omzet, SUM(hjakhir) / COUNT(nomor) AS rata FROM untt_penjualan WHERE {SAH}",
+    f"SELECT AVG(hjakhir) FROM untt_penjualan WHERE {SAH}",                                      # agregat lain
+    f"SELECT MAX(hjakhir) FROM untt_penjualan WHERE {SAH}",
 ])
 def test_bentuk_yang_tidak_bisa_disusun_tetap_boleh(sql):
     assert _cek(sql) is None
@@ -114,8 +119,7 @@ def test_ranking_bulanan_dialihkan_dengan_urut_dan_batas():
 
 
 @pytest.mark.parametrize("sql", [
-    # metrik tak dikenal katalog: ekspresi model tidak bisa dipetakan pasti
-    f"SELECT AVG(hjakhir) FROM untt_penjualan WHERE {SAH} AND tanggal >= '2025-01-01'",
+    # Agregat di luar metrik katalog (AVG) tidak lagi ditolak: lihat test_bentuk_yang_tidak_bisa_disusun_tetap_boleh.
     # batas bawah eksklusif tidak punya padanan isian
     f"SELECT SUM(hjakhir) FROM untt_penjualan WHERE {SAH} AND tanggal > '2025-01-01'",
 ])
