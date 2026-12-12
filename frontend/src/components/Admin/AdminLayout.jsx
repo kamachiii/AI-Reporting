@@ -226,7 +226,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <AdminDashboard user={user} halamanTersedia={tabsTersedia.map(t => t.path)} />;
+      case 'dashboard': return <AdminDashboard user={user} halamanTersedia={tabsTersedia.map(t => t.path)} insidenTerbuka={openIncidentCount} />;
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
       case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberTabState} />;

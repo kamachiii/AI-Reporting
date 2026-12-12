@@ -5,6 +5,7 @@ from math import ceil
 from app.services.ai_usage import LOCAL_ZONE,local_day_bounds
 from app.services.usage_reporting import usage_report,usage_period_bounds,_WHERE
 from app.services.audit_reporting import RESULT_STATE_SQL
+from app.services.dashboard_banding import periode_pembanding,ringkasan_pembanding,rincian_cabang
 
 _STATE=RESULT_STATE_SQL
 
@@ -50,11 +51,15 @@ async def dashboard_report(connection,period='month',branch=None,now=None,offset
         COUNT(*) FILTER(WHERE NOT is_admin) AS chat_total,
         COUNT(*) FILTER(WHERE NOT is_admin AND result_state='success') AS chat_success,
         AVG(execution_time_ms) FILTER(WHERE NOT is_admin AND result_state='success' AND execution_time_ms>=0) AS chat_avg_latency_ms,
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY execution_time_ms)
+            FILTER(WHERE NOT is_admin AND result_state='success' AND execution_time_ms>=0) AS chat_p95_latency_ms,
         AVG(execution_time_ms) FILTER(WHERE result_state='success' AND execution_time_ms>=0) AS avg_latency_ms
         FROM scoped""",selected_branch,start,end))
     activity['success_rate']=round(activity['success']/activity['total']*100,1) if activity['total'] else None
     activity['chat_avg_latency_ms']=float(activity['chat_avg_latency_ms']) if activity.get('chat_avg_latency_ms') is not None else None
     activity['avg_latency_ms']=float(activity['avg_latency_ms']) if activity['avg_latency_ms'] is not None else None
+    # p95: 1 dari 20 chat sukses lebih lambat dari angka ini; rata-rata saja menyembunyikan ekor yang lambat.
+    activity['chat_p95_latency_ms']=float(activity['chat_p95_latency_ms']) if activity.get('chat_p95_latency_ms') is not None else None
     earliest=await connection.fetchval(f"""SELECT MIN(first_at) FROM (
         SELECT MIN(created_at) AS first_at FROM audit_logs WHERE {where}
         UNION ALL SELECT MIN(created_at) FROM ai_usage_calls WHERE {where}) source""",selected_branch,start,end)
@@ -125,10 +130,13 @@ async def dashboard_report(connection,period='month',branch=None,now=None,offset
         COALESCE(t.is_active,b.is_active) AS is_active,b.company_code,c.name AS company_name
         FROM branches b FULL JOIN tenants t ON t.branch_code=b.code LEFT JOIN companies c ON c.code=b.company_code ORDER BY 1''')
     companies=await connection.fetch('SELECT code,name,is_active FROM companies ORDER BY name,code')
+    # Pembanding dan rincian memakai klausa cakupan yang sama, jadi tidak keluar dari wilayah admin.
+    comparison=await ringkasan_pembanding(connection,where,selected_branch,periode_pembanding(period,start,end,now))
+    breakdown=await rincian_cabang(connection,where,selected_branch,start,end)
     return {'scope':{'period':period,'branch_code':branch,'start':start,'end_exclusive':end,'timezone':'UTC+07:00',
             'branch_codes':branch_selection if branch_selection is not None else branch_codes,
             'company_code':company_code,'generated_at':now,'grain':grain,'year_stride':stride,'first_recorded_at':earliest},
-        'activity':activity,'usage':usage,
+        'activity':activity,'usage':usage,'comparison':comparison,'branch_breakdown':breakdown,
         'timeline':[timeline[key] for key in sorted(timeline)],
         'cost_timeline':[{'date':public_bucket(row['bucket']),'currency':row['currency'],'estimated_cost':row['estimated_cost'],
             'unpriced_calls':row['unpriced_calls']} for row in prices],

@@ -103,3 +103,88 @@ export function dashboardTokenParts(summary) {
   return [{name:'Input biasa terdata',value:fresh},{name:'Input cache terdata',value:cached},
     {name:'Input dengan cache belum diketahui',value:Math.max(0,input-cached-fresh)}];
 }
+
+// Angka besar diringkas ("141,7 jt") supaya terbaca sekilas dan tidak patah di HP; angka persis ada di title.
+export const dashboardCompact=value=>new Intl.NumberFormat('id-ID',{notation:'compact',maximumFractionDigits:1}).format(Number(value ?? 0));
+
+const tandaSelisih=nilai=>nilai>0 ? '+' : nilai<0 ? '−' : '±';
+
+// Perubahan terhadap periode pembanding. jenis 'jumlah' memberi persen relatif, 'poin' selisih poin persen.
+// arahBaik 'naik'/'turun' memberi nada baik/buruk; 'netral' untuk angka yang naiknya belum tentu buruk
+// (token, biaya, jumlah aktivitas).
+export function dashboardDelta(kini,lalu,{jenis='jumlah',arahBaik='netral'}={}) {
+  if (kini==null || lalu==null) return null;
+  const a=Number(kini),b=Number(lalu);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  let selisih,teks;
+  if (jenis==='poin') {
+    selisih=a-b;
+    teks=`${tandaSelisih(selisih)}${Math.abs(selisih).toLocaleString('id-ID',{maximumFractionDigits:1})} poin`;
+  } else {
+    if (b===0) return a===0 ? {arah:'tetap',teks:'sama',nada:'netral'} : {arah:'naik',teks:'sebelumnya nol',nada:'netral'};
+    selisih=(a-b)/Math.abs(b)*100;
+    // Kenaikan dua kali lipat atau lebih dibaca sebagai kelipatan ("158× lipat"), bukan "+15.742%".
+    teks=a/b>=2 ? `${(a/b).toLocaleString('id-ID',{maximumFractionDigits:a/b<10 ? 1 : 0})}× lipat`
+      : `${tandaSelisih(selisih)}${Math.abs(selisih).toLocaleString('id-ID',{maximumFractionDigits:Math.abs(selisih)<10 ? 1 : 0})}%`;
+  }
+  const arah=Math.abs(selisih)<0.05 ? 'tetap' : selisih>0 ? 'naik' : 'turun';
+  if (arah==='tetap') teks='sama';
+  const nada=arah==='tetap' || arahBaik==='netral' ? 'netral' : arah===arahBaik ? 'baik' : 'buruk';
+  return {arah,teks,nada};
+}
+
+const tanggalWib=(nilai,bulan)=>new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',...(bulan ? {month:'short'} : {})}).format(nilai);
+
+// "dibanding 1–12 Nov" dari jendela pembanding backend (akhir eksklusif).
+export function dashboardComparisonLabel(comparison) {
+  if (!comparison?.start || !comparison?.end_exclusive) return '';
+  const awal=new Date(comparison.start),akhir=new Date(new Date(comparison.end_exclusive).getTime()-1);
+  const sama=tanggalWib(awal,true)===tanggalWib(akhir,true);
+  if (sama) return `dibanding ${tanggalWib(awal,true)}`;
+  const bulanSama=new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',month:'short',year:'numeric'}).format(awal)
+    ===new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',month:'short',year:'numeric'}).format(akhir);
+  return `dibanding ${tanggalWib(awal,!bulanSama)}–${tanggalWib(akhir,true)}`;
+}
+
+// Titik polyline grafik mini (viewBox lebar×tinggi). Nilai null dilewati supaya celah data tidak tampak nol.
+export function dashboardSparkPoints(values,lebar=120,tinggi=28) {
+  const ada=values.map((nilai,indeks)=>[indeks,nilai]).filter(([,nilai])=>nilai!=null && Number.isFinite(Number(nilai)));
+  if (ada.length<2) return '';
+  const angka=ada.map(([,nilai])=>Number(nilai)),min=Math.min(...angka),max=Math.max(...angka),rentang=max-min || 1;
+  const langkah=values.length>1 ? lebar/(values.length-1) : 0;
+  return ada.map(([indeks,nilai])=>`${+(indeks*langkah).toFixed(1)},${+(tinggi-2-(Number(nilai)-min)/rentang*(tinggi-4)).toFixed(1)}`).join(' ');
+}
+
+// Cabang penyumbang kegagalan terbesar, untuk kalimat ringkasan; null bila tidak ada kegagalan.
+export function dashboardTopFailingBranch(rows) {
+  const teratas=[...(rows || [])].filter(row=>row.failed>0).sort((a,b)=>b.failed-a.failed)[0];
+  return teratas ? {nama:teratas.branch_name || teratas.branch_code || 'Aksi tanpa cabang',failed:teratas.failed} : null;
+}
+
+// Perubahan hanya jujur bila periode pembanding punya cukup data. Tanpa ini, periode lalu yang nyaris kosong
+// menghasilkan "161× lipat" yang tampak seperti lonjakan padahal hanya karena data lama belum ada.
+export function dashboardComparable(kini,lalu,{minimum=20,rasio=0.1}={}) {
+  if (kini==null || lalu==null) return false;
+  return Number(lalu)>=Math.max(minimum,Number(kini)*rasio);
+}
+
+// Keberhasilan per kelompok waktu, supaya terlihat apakah penurunan masih berlangsung atau hanya beberapa hari.
+// terendah/terakhir hanya dari kelompok yang punya aktivitas.
+export function dashboardSuccessTrend(timeline) {
+  const titik=(timeline || []).map(row=>({date:row.date,total:row.total || 0,rate:row.total ? (row.success || 0)/row.total*100 : null}));
+  const ada=titik.filter(row=>row.rate!=null);
+  if (ada.length<2) return null;
+  const terendah=ada.reduce((min,row)=>row.rate<min.rate ? row : min);
+  // Sumbu dimulai dari kelipatan 10 di bawah titik terendah (maks. 50) supaya selisih 73% vs 100% terlihat;
+  // dasar ini selalu ditulis di keterangan grafik.
+  const dasar=Math.min(50,Math.max(0,Math.floor((terendah.rate-5)/10)*10));
+  return {titik,terendah,terakhir:ada.at(-1),dasar};
+}
+
+// Kuota hari ini: cabang berbatas diurutkan dari pemakaian tertinggi; nada mengikuti ambang 80% dan 100%.
+export function dashboardQuotaWatch(quotas) {
+  const berbatas=(quotas || []).filter(row=>row.quota>0 || Number(row.usd_quota)>0);
+  const urut=[...berbatas].sort((a,b)=>(b.percentage || 0)-(a.percentage || 0))
+    .map(row=>({...row,nada:row.percentage>=100 ? 'habis' : row.percentage>=80 ? 'awas' : 'aman'}));
+  return {urut,awas:urut.filter(row=>row.nada!=='aman').length,tanpaBatas:(quotas || []).length-berbatas.length};
+}
