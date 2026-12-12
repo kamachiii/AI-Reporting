@@ -83,6 +83,271 @@ def _fanout_analitik_3s(question: str) -> list[dict] | None:
     ]
 
 
+def _aturan_temporal_domain(
+        *, user_scope, scope_spec, domain, date_bounds, date_intervals, tab_combined_total, time_grain,
+        tahun_domain, domain_years, temporal_rule_domain):
+    """Cakupan filter dan aturan periode satu tab domain dari permintaan kanonik."""
+    from app.services.period_scope import scope_range_instruction
+    if scope_spec.get('filters_text'):
+        user_scope=scope_spec['filters_text']
+        domain['user_scope']=user_scope
+    if len(date_intervals)>1:
+        tahun_domain=None
+        temporal_rule_domain=scope_range_instruction(scope_spec)
+        temporal_rule_domain+=('Sajikan satu total gabungan populasi rentang tanpa duplikasi karena irisan.' if tab_combined_total else
+            'Pertahankan setiap rentang sebagai kelompok periode tersendiri dengan label yang jelas.' if not time_grain else
+            'Pertahankan rincian per '+time_grain+' dan identitas rentang/periode yang dibandingkan.')
+    elif date_bounds:
+        tahun_domain = None
+        temporal_rule_domain = ('Tanggal sumber domain ini >= '+date_bounds['start']+
+            ' dan < '+date_bounds['end_exclusive']+'. Batas akhir eksklusif. '
+            'Jangan memperluas ke tahun penuh atau mengubah dasar tanggal. '+
+            ('Pertahankan rincian per '+time_grain+'.' if time_grain else 'Sajikan satu total untuk rentang ini kecuali ada dimensi lain yang diminta.'))
+    elif scope_spec.get('all_periods'):
+        tahun_domain=None
+        temporal_rule_domain=None
+    elif len(scope_spec.get('periods',[]))==1:
+        tahun_domain=scope_spec['periods'][0]
+        temporal_rule_domain=_ekstrak_temporal_dari_pertanyaan('tahun '+tahun_domain)
+    elif len(domain_years)>1:
+        tahun_domain=None
+        grouping = ('satu total gabungan untuk seluruh tahun yang diminta'
+                    if tab_combined_total else 'rincian per '+time_grain+' dengan identitas tahun tetap jelas'
+                    if time_grain in {'hari', 'bulan'} else 'satu kelompok per tahun')
+        temporal_rule_domain=(
+            'Tahun yang diminta untuk domain ini: '+', '.join(domain_years)+'. '
+            'Pertahankan seluruh tahun tersebut, '+grouping+'. '
+            'Jangan menyempitkan ke tahun pertama/terakhir. '
+            'Filter tanggal sumber sesuai seluruh tahun yang diminta.'
+        )
+    return user_scope, tahun_domain, temporal_rule_domain
+
+
+def _bentuk_tab_khusus(
+        *, perbandingan_multi_interval, tahun_domain, domain, rincian_bulanan, kilometer_20k,
+        rincian_bulanan_eksplisit, interval_servis, excluded_intervals, date_intervals, requested_scope, hint):
+    """Judul, kolom harapan, dan hint tab servis berkala atau penjualan mobil."""
+    if domain.get("id") == "sub_servis" and perbandingan_multi_interval:
+        # Hint servis umum menyertakan pengecualian 120K/220K khusus untuk
+        # pertanyaan 20K. Jangan biarkan aturan itu membuang paket yang
+        # memang diminta pengguna dalam perbandingan multi-interval.
+        domain["title"] = "Perbandingan Paket Servis Berkala" + (" per Bulan" if rincian_bulanan else "")
+        if tahun_domain:
+            domain["title"] += f" ({tahun_domain})"
+        labels_interval = [f"{nilai}.000 KM" for nilai in sorted(interval_servis)]
+        period_columns=(["bulan"] if tahun_domain else ["periode_bulan"]) if rincian_bulanan else []
+        domain["_expected_columns"] = period_columns + [
+            f"kunjungan_{nilai}k" for nilai in sorted(interval_servis)
+        ]
+        domain["focus"] = "Bandingkan paket servis berkala " + " dan ".join(labels_interval)
+        requested_scope = domain["focus"]
+        exclusions=", ".join(f"{n//1000}K" for n in sorted(excluded_intervals))
+        grouping=("Pertahankan rincian per bulan, bukan total seluruh periode. "
+            "Kelompokkan berdasarkan tanggal WO, sertakan tahun bila rentang melintasi tahun. "
+            if rincian_bulanan else "Pertahankan setiap dimensi yang diminta pada pertanyaan asli. ")
+        domain["hint"] = (
+            "Gunakan srvt_wo w JOIN srvt_wodetail d ON d.nomor_wo = w.nomor. "
+            + grouping +
+            "Masing-masing interval yang diminta wajib menjadi kolom tersendiri: "
+            + ", ".join(domain["_expected_columns"]) + ". "
+            "Hitung COUNT(DISTINCT w.nomor) per interval melalui agregasi bersyarat native "
+            "dialek sumber aktif. Klasifikasi memakai d.nama_tasklist dengan batas angka, "
+            "bukan odometer. Paket 20K tidak cocok dengan 120K/220K. "
+            "Kecualikan WO batal dan terapkan periode pada w.tanggal. "
+            "Jangan mengganti grain atau menambah paket yang hanya disebut sebagai pengecualian. "
+            + (f"Paket pengecualian yang disebut pengguna: {exclusions}. " if exclusions else "")
+            + "Pertahankan interval yang positif diminta meskipun ada instruksi pembatasan "
+            "untuk interval lain. Jangan menghapus seluruh WO pembanding karena paket berbeda "
+            "pada detail lain kecuali pengguna meminta pengecualian pada tingkat WO."
+        )
+        hint = domain["hint"]
+    elif domain.get("id") == "sub_servis" and kilometer_20k:
+        if rincian_bulanan and tahun_domain:
+            domain["title"] = f"Servis Berkala 20.000 KM per Bulan ({tahun_domain})"
+            domain["_sql_contract"] = f"annual_service_20k_monthly_{tahun_domain}"
+            domain["_expected_columns"] = ["bulan", "kunjungan_20k"]
+            domain["hint"] = (
+                f"Laporan ini WAJIB berupa rincian per bulan pada tahun {tahun_domain}, "
+                "bukan satu total tahunan. Kembalikan kolom bulan (angka 1-12) dan "
+                "kunjungan_20k. Gunakan SELECT EXTRACT(MONTH FROM w.tanggal)::int AS bulan, "
+                "COUNT(DISTINCT w.nomor) AS kunjungan_20k dari srvt_wo w JOIN "
+                "srvt_wodetail d ON d.nomor_wo=w.nomor. Filter w.tanggal dari awal tahun "
+                f"{tahun_domain} sampai sebelum {int(tahun_domain) + 1}-01-01, "
+                "keluarkan WO batal, GROUP BY bulan dan urutkan bulan. Filter tasklist "
+                "dengan (d.nama_tasklist ILIKE '% 20.000%' OR "
+                "d.nama_tasklist ILIKE '20.000%' OR d.nama_tasklist ILIKE '% 20000%' OR "
+                "d.nama_tasklist ILIKE '20000%' OR d.nama_tasklist ILIKE '% 20K%' OR "
+                "d.nama_tasklist ILIKE '20K%' OR d.nama_tasklist ILIKE '%(20K)%') AND "
+                "d.nama_tasklist NOT ILIKE '%120K%' AND "
+                "d.nama_tasklist NOT ILIKE '%220K%' AND "
+                "d.nama_tasklist NOT ILIKE '%120.000%' AND "
+                "d.nama_tasklist NOT ILIKE '%220.000%'. Jangan mengembalikan daftar detail atau satu "
+                "angka untuk seluruh tahun."
+            )
+        elif rincian_bulanan_eksplisit:
+            domain["title"] = "Servis Berkala 20.000 KM per Bulan (seluruh periode)"
+            domain["_sql_contract"] = "service_20k_monthly"
+            domain["_expected_columns"] = ["periode_bulan", "kunjungan_20k"]
+            domain["hint"] = (
+                "Laporan ini WAJIB merinci seluruh periode yang tersedia per bulan, "
+                "bukan satu total keseluruhan. Kembalikan periode_bulan sebagai "
+                "DATE_TRUNC('month', w.tanggal)::date dan kunjungan_20k sebagai "
+                "COUNT(DISTINCT w.nomor). Gunakan srvt_wo w JOIN srvt_wodetail d "
+                "ON d.nomor_wo=w.nomor, kecualikan WO batal, kelompokkan dan urutkan "
+                "berdasarkan periode_bulan. Terapkan filter servis 20.000 KM dengan "
+                "pola ILIKE aman dan kecualikan 120K/220K. Jangan membatasi tanggal "
+                "ke satu tahun karena pengguna meminta seluruh rincian bulanan yang tersedia."
+            )
+        else:
+            domain["title"] = "Servis Berkala 20.000 KM"
+            domain["title"] += (
+                f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
+            )
+            domain["_sql_contract"] = "service_20k"
+            domain["_expected_columns"] = ["kunjungan_20k"]
+            domain["hint"] = (
+                "Buat satu SELECT agregat dengan COUNT(DISTINCT w.nomor) AS "
+                "kunjungan_20k sebagai satu baris hasil dari srvt_wo w "
+                "JOIN srvt_wodetail d ON "
+                "d.nomor_wo=w.nomor. Filter tasklist dengan "
+                "(d.nama_tasklist ILIKE '% 20.000%' OR d.nama_tasklist ILIKE '20.000%' "
+                "OR d.nama_tasklist ILIKE '% 20000%' OR d.nama_tasklist ILIKE '20000%' "
+                "OR d.nama_tasklist ILIKE '% 20K%' OR d.nama_tasklist ILIKE '20K%' "
+                "OR d.nama_tasklist ILIKE '%(20K)%') AND "
+                "d.nama_tasklist NOT ILIKE '%120K%' AND "
+                "d.nama_tasklist NOT ILIKE '%220K%' AND "
+                "d.nama_tasklist NOT ILIKE '%120.000%' AND "
+                "d.nama_tasklist NOT ILIKE '%220.000%'. Kecualikan WO batal. "
+                + (f"Batasi WO dengan w.tanggal >= '{tahun_domain}-01-01' dan "
+                   f"w.tanggal < '{int(tahun_domain) + 1}-01-01'. "
+                   if tahun_domain else
+                   "Terapkan tanggal servis hanya jika cakupan tab ini menyebut periode; "
+                   "jangan mengambil tahun dari domain lain bila tab ini tidak memilikinya. ")
+                +
+                "Jangan menambah kolom atau tabel lain."
+            )
+        hint = domain["hint"]
+    elif domain.get("id") == "sub_mobil":
+        domain["title"] = "Penjualan Mobil"
+        if rincian_bulanan and tahun_domain:
+            domain["title"] = f"Penjualan Mobil per Bulan ({tahun_domain})"
+            domain["_sql_contract"] = f"annual_sales_monthly_{tahun_domain}"
+            domain["_expected_columns"] = ["bulan", "unit_terjual", "total_omzet"]
+            domain["hint"] = (
+                f"Laporan ini WAJIB satu baris per bulan pada tahun {tahun_domain}, "
+                "bukan satu total tahunan. Gunakan untt_penjualan, kolom tanggal untuk "
+                "filter tahun, batal=false dan retur=false. Kembalikan bulan (angka 1-12), "
+                "unit_terjual=COUNT(*) dan total_omzet=SUM(hjakhir), dikelompokkan dan "
+                "diurutkan per bulan."
+            )
+            hint = domain["hint"]
+        elif rincian_bulanan_eksplisit:
+            domain["title"] = "Penjualan Mobil per Bulan"+('' if date_intervals else ' (seluruh periode)')
+            domain["_sql_contract"] = "sales_monthly"
+            domain["_expected_columns"] = [
+                "periode_bulan", "unit_terjual", "total_omzet"
+            ]
+            domain["hint"] = (
+                "Laporan ini WAJIB merinci "+('cakupan periode yang diminta' if date_intervals else 'seluruh periode yang tersedia')+" per bulan, "
+                "bukan satu total keseluruhan. Gunakan untt_penjualan p dan "
+                "DATE_TRUNC('month', p.tanggal)::date AS periode_bulan, "
+                "COUNT(*) AS unit_terjual, SUM(p.hjakhir) AS total_omzet; "
+                "filter batal=false dan retur=false, GROUP BY periode_bulan, lalu urutkan."
+            )
+            hint = domain["hint"]
+        elif tahun_domain:
+            domain["title"] = f"Penjualan Mobil ({tahun_domain})"
+            domain["_expected_columns"] = ["unit_terjual", "total_omzet"]
+            domain["hint"] = (
+                f"Gunakan tabel untt_penjualan p dan buat satu baris agregat "
+                f"penjualan tahun {tahun_domain} dengan "
+                "COUNT(*) AS unit_terjual dan SUM(p.hjakhir) AS total_omzet. "
+                f"Filter p.tanggal >= '{tahun_domain}-01-01' dan "
+                f"p.tanggal < '{int(tahun_domain) + 1}-01-01', serta "
+                "NOT COALESCE(p.batal, FALSE) dan NOT COALESCE(p.retur, FALSE). "
+                "Jangan menambah rincian bulanan kecuali pengguna memintanya."
+            )
+            hint = domain["hint"]
+    return requested_scope, hint
+
+
+def _pertanyaan_bentuk_tab(
+        *, user_scope, requested_scope, question, domain, rincian_bulanan_eksplisit, tahun_domain, date_intervals,
+        tab_combined_total, domain_years, time_grain, date_bounds, scope_spec, temporal_rule_domain):
+    """Pertanyaan bentuk hasil satu tab: cakupan pengguna ditambah rincian, tahun, dan rentang yang diminta."""
+    from app.services.period_scope import scope_range_instruction
+    shape_question = user_scope or requested_scope
+    if (domain.get("id") == "sub_servis"
+            and "mekanik" in requested_group_dimensions(question)
+            and "mekanik" not in requested_group_dimensions(shape_question)):
+        shape_question += "; rincian per mekanik"
+    if rincian_bulanan_eksplisit and not re.search(
+            r"\b(?:per|tiap|setiap)\s+bulan\b|\b(?:bulanan|tren\s+bulanan|"
+            r"perkembangan\s+bulanan)\b", shape_question):
+        shape_question += "; per bulan"
+    if tahun_domain and not re.search(rf"\b{re.escape(tahun_domain)}\b", shape_question):
+        shape_question += f"; tahun {tahun_domain}"
+    if len(domain_years)>1 and not date_intervals:
+        if not all(re.search(rf'\b{year}\b',shape_question) for year in domain_years):
+            shape_question += '; cakupan tahun '+', '.join(domain_years)
+        shape_question += ('; satu total gabungan' if tab_combined_total else '; per '+(time_grain or 'tahun'))
+    if date_bounds:
+        shape_question += '; tanggal sumber >= '+date_bounds['start']+' dan < '+date_bounds['end_exclusive']
+    elif date_intervals:
+        shape_question+='; '+scope_range_instruction(scope_spec)
+    if not temporal_rule_domain and not tahun_domain:
+        shape_question += "; seluruh periode"
+    domain["_shape_question"] = shape_question
+    return shape_question
+
+
+def _susun_prompt_tab(
+        *, date_intervals, domain, domain_years, tab_combined_total, time_grain, question, shape_question,
+        requested_scope, hint, temporal_rule_domain):
+    """Kolom periode yang diharapkan dan prompt lengkap satu tab domain."""
+    if len(domain_years)>1 and not date_intervals:
+        domain['title']=re.sub(r'\s*\(seluruh periode\)\s*$','',domain['title'])
+        domain['title']+=' ('+', '.join(domain_years)+')'
+        if not tab_combined_total and time_grain not in {'hari', 'bulan'}:
+            domain['_expected_columns']=['tahun']+(domain.get('_expected_columns') or [])
+    domain.setdefault('_expected_columns', [])
+    if date_intervals:
+        domain['title'] = re.sub(r'\s*\(seluruh periode\)\s*$', '', domain['title'])
+        domain['title'] += ' ['+'; '.join(r['start']+' s.d. sebelum '+r['end_exclusive'] for r in date_intervals)+']'
+
+    default_shape = ('satu total gabungan dalam cakupan yang diminta' if tab_combined_total
+                     else 'rincian per '+time_grain if time_grain
+                     else 'satu kelompok untuk setiap rentang yang dibandingkan' if len(date_intervals)>1
+                     else 'satu baris agregat per tahun yang dibandingkan atau satu baris per tab bila tidak membandingkan tahun')
+
+    prompt_parts = [
+        f'Pertanyaan asli utuh (rujukan modifier dan negasi, jawab hanya domain tab ini): "{question}".',
+        f'Permintaan pengguna untuk tab ini: "{shape_question}".',
+        f"Buat laporan terpisah untuk tab {domain['title']} sesuai maksud pengguna.",
+        f"Cakupan domain ini: {requested_scope}.",
+        f"Petunjuk skema dan definisi metrik: {hint}",
+        f"Kembalikan satu SQL SELECT read-only dalam dialek {current_dialect()} untuk domain ini saja. "
+        "Pertahankan setiap dimensi atau rincian yang disebut secara eksplisit "
+        "oleh pengguna dan kelompokkan metrik sesuai dimensinya. Jika pengguna "
+        f"tidak meminta dimensi/rincian tambahan, {default_shape} adalah hasil "
+        "yang benar; jangan menambahkan rincian bulanan secara otomatis. Jangan "
+        "menggabungkan tabel domain lain. Gunakan metrik volume yang sesuai; "
+        "sertakan metrik nominal/omzet hanya bila diminta pengguna. "
+        "Definisi metrik pada petunjuk bukan permintaan untuk menambahkan kolom. "
+        "Jika kolom/metrik sudah disebut, kembalikan pilihan itu tanpa menambah "
+        "komponen lain hanya karena tersedia di skema atau KB. "
+        "Kecualikan baris batal/retur sesuai sumber.",
+    ]
+    if temporal_rule_domain:
+        prompt_parts.append(temporal_rule_domain)
+    else:
+        prompt_parts.append(
+            "Jangan memindahkan batas tahun dari domain lain ke laporan ini. "
+            "Terapkan periode hanya bila disebut pada cakupan domain ini."
+        )
+    domain["prompt"] = "\n\n".join(prompt_parts)
+
+
 def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = None) -> list[dict] | None:
     """Pecah permintaan eksplisit lintas-domain sebelum Agent menulis SQL.
 
@@ -145,7 +410,7 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
     tahun_bersama = next(iter(tahun_global)) if len(tahun_global) == 1 else None
     kilometer_20k = 20000 in positive_intervals
     domains = []
-    from app.services.period_scope import normalize_context_periods,scope_ranges,scope_range_instruction
+    from app.services.period_scope import normalize_context_periods,scope_ranges
     canonical_spec=normalize_context_periods(request_spec) if request_spec else {}
     requested_domains = canonical_spec.get('domains') or domain_specs(question)
     for domain in info.get("domains", []):
@@ -169,179 +434,16 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
         date_intervals=scope_ranges(scope_spec)
         date_bounds = date_intervals[0] if len(date_intervals)==1 else None
         tab_combined_total = combined_total or bool(date_bounds and not time_grain)
-        if scope_spec.get('filters_text'):
-            user_scope=scope_spec['filters_text']
-            domain['user_scope']=user_scope
-        if len(date_intervals)>1:
-            tahun_domain=None
-            temporal_rule_domain=scope_range_instruction(scope_spec)
-            temporal_rule_domain+=('Sajikan satu total gabungan populasi rentang tanpa duplikasi karena irisan.' if tab_combined_total else
-                'Pertahankan setiap rentang sebagai kelompok periode tersendiri dengan label yang jelas.' if not time_grain else
-                'Pertahankan rincian per '+time_grain+' dan identitas rentang/periode yang dibandingkan.')
-        elif date_bounds:
-            tahun_domain = None
-            temporal_rule_domain = ('Tanggal sumber domain ini >= '+date_bounds['start']+
-                ' dan < '+date_bounds['end_exclusive']+'. Batas akhir eksklusif. '
-                'Jangan memperluas ke tahun penuh atau mengubah dasar tanggal. '+
-                ('Pertahankan rincian per '+time_grain+'.' if time_grain else 'Sajikan satu total untuk rentang ini kecuali ada dimensi lain yang diminta.'))
-        elif scope_spec.get('all_periods'):
-            tahun_domain=None
-            temporal_rule_domain=None
-        elif len(scope_spec.get('periods',[]))==1:
-            tahun_domain=scope_spec['periods'][0]
-            temporal_rule_domain=_ekstrak_temporal_dari_pertanyaan('tahun '+tahun_domain)
-        elif len(domain_years)>1:
-            tahun_domain=None
-            grouping = ('satu total gabungan untuk seluruh tahun yang diminta'
-                        if tab_combined_total else 'rincian per '+time_grain+' dengan identitas tahun tetap jelas'
-                        if time_grain in {'hari', 'bulan'} else 'satu kelompok per tahun')
-            temporal_rule_domain=(
-                'Tahun yang diminta untuk domain ini: '+', '.join(domain_years)+'. '
-                'Pertahankan seluruh tahun tersebut, '+grouping+'. '
-                'Jangan menyempitkan ke tahun pertama/terakhir. '
-                'Filter tanggal sumber sesuai seluruh tahun yang diminta.'
-            )
-        if domain.get("id") == "sub_servis" and perbandingan_multi_interval:
-            # Hint servis umum menyertakan pengecualian 120K/220K khusus untuk
-            # pertanyaan 20K. Jangan biarkan aturan itu membuang paket yang
-            # memang diminta pengguna dalam perbandingan multi-interval.
-            domain["title"] = "Perbandingan Paket Servis Berkala" + (" per Bulan" if rincian_bulanan else "")
-            if tahun_domain:
-                domain["title"] += f" ({tahun_domain})"
-            labels_interval = [f"{nilai}.000 KM" for nilai in sorted(interval_servis)]
-            period_columns=(["bulan"] if tahun_domain else ["periode_bulan"]) if rincian_bulanan else []
-            domain["_expected_columns"] = period_columns + [
-                f"kunjungan_{nilai}k" for nilai in sorted(interval_servis)
-            ]
-            domain["focus"] = "Bandingkan paket servis berkala " + " dan ".join(labels_interval)
-            requested_scope = domain["focus"]
-            exclusions=", ".join(f"{n//1000}K" for n in sorted(excluded_intervals))
-            grouping=("Pertahankan rincian per bulan, bukan total seluruh periode. "
-                "Kelompokkan berdasarkan tanggal WO, sertakan tahun bila rentang melintasi tahun. "
-                if rincian_bulanan else "Pertahankan setiap dimensi yang diminta pada pertanyaan asli. ")
-            domain["hint"] = (
-                "Gunakan srvt_wo w JOIN srvt_wodetail d ON d.nomor_wo = w.nomor. "
-                + grouping +
-                "Masing-masing interval yang diminta wajib menjadi kolom tersendiri: "
-                + ", ".join(domain["_expected_columns"]) + ". "
-                "Hitung COUNT(DISTINCT w.nomor) per interval melalui agregasi bersyarat native "
-                "dialek sumber aktif. Klasifikasi memakai d.nama_tasklist dengan batas angka, "
-                "bukan odometer. Paket 20K tidak cocok dengan 120K/220K. "
-                "Kecualikan WO batal dan terapkan periode pada w.tanggal. "
-                "Jangan mengganti grain atau menambah paket yang hanya disebut sebagai pengecualian. "
-                + (f"Paket pengecualian yang disebut pengguna: {exclusions}. " if exclusions else "")
-                + "Pertahankan interval yang positif diminta meskipun ada instruksi pembatasan "
-                "untuk interval lain. Jangan menghapus seluruh WO pembanding karena paket berbeda "
-                "pada detail lain kecuali pengguna meminta pengecualian pada tingkat WO."
-            )
-            hint = domain["hint"]
-        elif domain.get("id") == "sub_servis" and kilometer_20k:
-            if rincian_bulanan and tahun_domain:
-                domain["title"] = f"Servis Berkala 20.000 KM per Bulan ({tahun_domain})"
-                domain["_sql_contract"] = f"annual_service_20k_monthly_{tahun_domain}"
-                domain["_expected_columns"] = ["bulan", "kunjungan_20k"]
-                domain["hint"] = (
-                    f"Laporan ini WAJIB berupa rincian per bulan pada tahun {tahun_domain}, "
-                    "bukan satu total tahunan. Kembalikan kolom bulan (angka 1-12) dan "
-                    "kunjungan_20k. Gunakan SELECT EXTRACT(MONTH FROM w.tanggal)::int AS bulan, "
-                    "COUNT(DISTINCT w.nomor) AS kunjungan_20k dari srvt_wo w JOIN "
-                    "srvt_wodetail d ON d.nomor_wo=w.nomor. Filter w.tanggal dari awal tahun "
-                    f"{tahun_domain} sampai sebelum {int(tahun_domain) + 1}-01-01, "
-                    "keluarkan WO batal, GROUP BY bulan dan urutkan bulan. Filter tasklist "
-                    "dengan (d.nama_tasklist ILIKE '% 20.000%' OR "
-                    "d.nama_tasklist ILIKE '20.000%' OR d.nama_tasklist ILIKE '% 20000%' OR "
-                    "d.nama_tasklist ILIKE '20000%' OR d.nama_tasklist ILIKE '% 20K%' OR "
-                    "d.nama_tasklist ILIKE '20K%' OR d.nama_tasklist ILIKE '%(20K)%') AND "
-                    "d.nama_tasklist NOT ILIKE '%120K%' AND "
-                    "d.nama_tasklist NOT ILIKE '%220K%' AND "
-                    "d.nama_tasklist NOT ILIKE '%120.000%' AND "
-                    "d.nama_tasklist NOT ILIKE '%220.000%'. Jangan mengembalikan daftar detail atau satu "
-                    "angka untuk seluruh tahun."
-                )
-            elif rincian_bulanan_eksplisit:
-                domain["title"] = "Servis Berkala 20.000 KM per Bulan (seluruh periode)"
-                domain["_sql_contract"] = "service_20k_monthly"
-                domain["_expected_columns"] = ["periode_bulan", "kunjungan_20k"]
-                domain["hint"] = (
-                    "Laporan ini WAJIB merinci seluruh periode yang tersedia per bulan, "
-                    "bukan satu total keseluruhan. Kembalikan periode_bulan sebagai "
-                    "DATE_TRUNC('month', w.tanggal)::date dan kunjungan_20k sebagai "
-                    "COUNT(DISTINCT w.nomor). Gunakan srvt_wo w JOIN srvt_wodetail d "
-                    "ON d.nomor_wo=w.nomor, kecualikan WO batal, kelompokkan dan urutkan "
-                    "berdasarkan periode_bulan. Terapkan filter servis 20.000 KM dengan "
-                    "pola ILIKE aman dan kecualikan 120K/220K. Jangan membatasi tanggal "
-                    "ke satu tahun karena pengguna meminta seluruh rincian bulanan yang tersedia."
-                )
-            else:
-                domain["title"] = "Servis Berkala 20.000 KM"
-                domain["title"] += (
-                    f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
-                )
-                domain["_sql_contract"] = "service_20k"
-                domain["_expected_columns"] = ["kunjungan_20k"]
-                domain["hint"] = (
-                    "Buat satu SELECT agregat dengan COUNT(DISTINCT w.nomor) AS "
-                    "kunjungan_20k sebagai satu baris hasil dari srvt_wo w "
-                    "JOIN srvt_wodetail d ON "
-                    "d.nomor_wo=w.nomor. Filter tasklist dengan "
-                    "(d.nama_tasklist ILIKE '% 20.000%' OR d.nama_tasklist ILIKE '20.000%' "
-                    "OR d.nama_tasklist ILIKE '% 20000%' OR d.nama_tasklist ILIKE '20000%' "
-                    "OR d.nama_tasklist ILIKE '% 20K%' OR d.nama_tasklist ILIKE '20K%' "
-                    "OR d.nama_tasklist ILIKE '%(20K)%') AND "
-                    "d.nama_tasklist NOT ILIKE '%120K%' AND "
-                    "d.nama_tasklist NOT ILIKE '%220K%' AND "
-                    "d.nama_tasklist NOT ILIKE '%120.000%' AND "
-                    "d.nama_tasklist NOT ILIKE '%220.000%'. Kecualikan WO batal. "
-                    + (f"Batasi WO dengan w.tanggal >= '{tahun_domain}-01-01' dan "
-                       f"w.tanggal < '{int(tahun_domain) + 1}-01-01'. "
-                       if tahun_domain else
-                       "Terapkan tanggal servis hanya jika cakupan tab ini menyebut periode; "
-                       "jangan mengambil tahun dari domain lain bila tab ini tidak memilikinya. ")
-                    +
-                    "Jangan menambah kolom atau tabel lain."
-                )
-            hint = domain["hint"]
-        elif domain.get("id") == "sub_mobil":
-            domain["title"] = "Penjualan Mobil"
-            if rincian_bulanan and tahun_domain:
-                domain["title"] = f"Penjualan Mobil per Bulan ({tahun_domain})"
-                domain["_sql_contract"] = f"annual_sales_monthly_{tahun_domain}"
-                domain["_expected_columns"] = ["bulan", "unit_terjual", "total_omzet"]
-                domain["hint"] = (
-                    f"Laporan ini WAJIB satu baris per bulan pada tahun {tahun_domain}, "
-                    "bukan satu total tahunan. Gunakan untt_penjualan, kolom tanggal untuk "
-                    "filter tahun, batal=false dan retur=false. Kembalikan bulan (angka 1-12), "
-                    "unit_terjual=COUNT(*) dan total_omzet=SUM(hjakhir), dikelompokkan dan "
-                    "diurutkan per bulan."
-                )
-                hint = domain["hint"]
-            elif rincian_bulanan_eksplisit:
-                domain["title"] = "Penjualan Mobil per Bulan"+('' if date_intervals else ' (seluruh periode)')
-                domain["_sql_contract"] = "sales_monthly"
-                domain["_expected_columns"] = [
-                    "periode_bulan", "unit_terjual", "total_omzet"
-                ]
-                domain["hint"] = (
-                    "Laporan ini WAJIB merinci "+('cakupan periode yang diminta' if date_intervals else 'seluruh periode yang tersedia')+" per bulan, "
-                    "bukan satu total keseluruhan. Gunakan untt_penjualan p dan "
-                    "DATE_TRUNC('month', p.tanggal)::date AS periode_bulan, "
-                    "COUNT(*) AS unit_terjual, SUM(p.hjakhir) AS total_omzet; "
-                    "filter batal=false dan retur=false, GROUP BY periode_bulan, lalu urutkan."
-                )
-                hint = domain["hint"]
-            elif tahun_domain:
-                domain["title"] = f"Penjualan Mobil ({tahun_domain})"
-                domain["_expected_columns"] = ["unit_terjual", "total_omzet"]
-                domain["hint"] = (
-                    f"Gunakan tabel untt_penjualan p dan buat satu baris agregat "
-                    f"penjualan tahun {tahun_domain} dengan "
-                    "COUNT(*) AS unit_terjual dan SUM(p.hjakhir) AS total_omzet. "
-                    f"Filter p.tanggal >= '{tahun_domain}-01-01' dan "
-                    f"p.tanggal < '{int(tahun_domain) + 1}-01-01', serta "
-                    "NOT COALESCE(p.batal, FALSE) dan NOT COALESCE(p.retur, FALSE). "
-                    "Jangan menambah rincian bulanan kecuali pengguna memintanya."
-                )
-                hint = domain["hint"]
+        user_scope, tahun_domain, temporal_rule_domain = _aturan_temporal_domain(
+            user_scope=user_scope, scope_spec=scope_spec, domain=domain, date_bounds=date_bounds,
+            date_intervals=date_intervals, tab_combined_total=tab_combined_total, time_grain=time_grain,
+            tahun_domain=tahun_domain, domain_years=domain_years, temporal_rule_domain=temporal_rule_domain)
+        requested_scope, hint = _bentuk_tab_khusus(
+            perbandingan_multi_interval=perbandingan_multi_interval, tahun_domain=tahun_domain, domain=domain,
+            rincian_bulanan=rincian_bulanan, kilometer_20k=kilometer_20k,
+            rincian_bulanan_eksplisit=rincian_bulanan_eksplisit, interval_servis=interval_servis,
+            excluded_intervals=excluded_intervals, date_intervals=date_intervals, requested_scope=requested_scope,
+            hint=hint)
 
         if (domain.get("id") == "sub_servis" and tahun_domain
                 and (not kilometer_20k or perbandingan_multi_interval)):
@@ -379,28 +481,12 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
         # each domain into a report prompt, but that wording must not activate
         # the single-report default of monthly rows. Explicit global modifiers
         # (month/year) are copied into the tab scope so their contracts remain.
-        shape_question = user_scope or requested_scope
-        if (domain.get("id") == "sub_servis"
-                and "mekanik" in requested_group_dimensions(question)
-                and "mekanik" not in requested_group_dimensions(shape_question)):
-            shape_question += "; rincian per mekanik"
-        if rincian_bulanan_eksplisit and not re.search(
-                r"\b(?:per|tiap|setiap)\s+bulan\b|\b(?:bulanan|tren\s+bulanan|"
-                r"perkembangan\s+bulanan)\b", shape_question):
-            shape_question += "; per bulan"
-        if tahun_domain and not re.search(rf"\b{re.escape(tahun_domain)}\b", shape_question):
-            shape_question += f"; tahun {tahun_domain}"
-        if len(domain_years)>1 and not date_intervals:
-            if not all(re.search(rf'\b{year}\b',shape_question) for year in domain_years):
-                shape_question += '; cakupan tahun '+', '.join(domain_years)
-            shape_question += ('; satu total gabungan' if tab_combined_total else '; per '+(time_grain or 'tahun'))
-        if date_bounds:
-            shape_question += '; tanggal sumber >= '+date_bounds['start']+' dan < '+date_bounds['end_exclusive']
-        elif date_intervals:
-            shape_question+='; '+scope_range_instruction(scope_spec)
-        if not temporal_rule_domain and not tahun_domain:
-            shape_question += "; seluruh periode"
-        domain["_shape_question"] = shape_question
+        shape_question = _pertanyaan_bentuk_tab(
+            user_scope=user_scope, requested_scope=requested_scope, question=question, domain=domain,
+            rincian_bulanan_eksplisit=rincian_bulanan_eksplisit, tahun_domain=tahun_domain,
+            date_intervals=date_intervals, tab_combined_total=tab_combined_total, domain_years=domain_years,
+            time_grain=time_grain, date_bounds=date_bounds, scope_spec=scope_spec,
+            temporal_rule_domain=temporal_rule_domain)
         if domain.get('id')=='sub_pembelian':
             from app.services.request_semantics import DATE_BASIS_CUE, purchase_date_column, purchase_date_basis
             bases=[m.group(0) for m in DATE_BASIS_CUE.finditer(question)]
@@ -425,47 +511,11 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
                 domain["title"] += " per Bulan"
             domain["title"] += f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
 
-        if len(domain_years)>1 and not date_intervals:
-            domain['title']=re.sub(r'\s*\(seluruh periode\)\s*$','',domain['title'])
-            domain['title']+=' ('+', '.join(domain_years)+')'
-            if not tab_combined_total and time_grain not in {'hari', 'bulan'}:
-                domain['_expected_columns']=['tahun']+(domain.get('_expected_columns') or [])
-        domain.setdefault('_expected_columns', [])
-        if date_intervals:
-            domain['title'] = re.sub(r'\s*\(seluruh periode\)\s*$', '', domain['title'])
-            domain['title'] += ' ['+'; '.join(r['start']+' s.d. sebelum '+r['end_exclusive'] for r in date_intervals)+']'
-
-        default_shape = ('satu total gabungan dalam cakupan yang diminta' if tab_combined_total
-                         else 'rincian per '+time_grain if time_grain
-                         else 'satu kelompok untuk setiap rentang yang dibandingkan' if len(date_intervals)>1
-                         else 'satu baris agregat per tahun yang dibandingkan atau satu baris per tab bila tidak membandingkan tahun')
-
-        prompt_parts = [
-            f'Pertanyaan asli utuh (rujukan modifier dan negasi, jawab hanya domain tab ini): "{question}".',
-            f'Permintaan pengguna untuk tab ini: "{shape_question}".',
-            f"Buat laporan terpisah untuk tab {domain['title']} sesuai maksud pengguna.",
-            f"Cakupan domain ini: {requested_scope}.",
-            f"Petunjuk skema dan definisi metrik: {hint}",
-            f"Kembalikan satu SQL SELECT read-only dalam dialek {current_dialect()} untuk domain ini saja. "
-            "Pertahankan setiap dimensi atau rincian yang disebut secara eksplisit "
-            "oleh pengguna dan kelompokkan metrik sesuai dimensinya. Jika pengguna "
-            f"tidak meminta dimensi/rincian tambahan, {default_shape} adalah hasil "
-            "yang benar; jangan menambahkan rincian bulanan secara otomatis. Jangan "
-            "menggabungkan tabel domain lain. Gunakan metrik volume yang sesuai; "
-            "sertakan metrik nominal/omzet hanya bila diminta pengguna. "
-            "Definisi metrik pada petunjuk bukan permintaan untuk menambahkan kolom. "
-            "Jika kolom/metrik sudah disebut, kembalikan pilihan itu tanpa menambah "
-            "komponen lain hanya karena tersedia di skema atau KB. "
-            "Kecualikan baris batal/retur sesuai sumber.",
-        ]
-        if temporal_rule_domain:
-            prompt_parts.append(temporal_rule_domain)
-        else:
-            prompt_parts.append(
-                "Jangan memindahkan batas tahun dari domain lain ke laporan ini. "
-                "Terapkan periode hanya bila disebut pada cakupan domain ini."
-            )
-        domain["prompt"] = "\n\n".join(prompt_parts)
+        _susun_prompt_tab(
+            date_intervals=date_intervals, domain=domain, domain_years=domain_years,
+            tab_combined_total=tab_combined_total, time_grain=time_grain, question=question,
+            shape_question=shape_question, requested_scope=requested_scope, hint=hint,
+            temporal_rule_domain=temporal_rule_domain)
         domains.append(domain)
 
     return domains if len(domains) >= 2 else None
