@@ -1,7 +1,10 @@
 """Kelas kegagalan dari audit, untuk memutuskan perbaikan tanpa memanggil model (Pencegahan 3, 11 Des 2026).
 
 Perbaikan hanya untuk kelas yang berulang: muncul di dua run eval atau lebih, atau di dua permintaan nyata atau
-lebih (AGENTS.md bagian Menguji). Kelas dibentuk otomatis dari tolakan yang tercatat di audit (alat, jenis, tag
+lebih (AGENTS.md bagian Menguji). Yang dihitung hanya tolakan di permintaan yang berakhir gagal (status audit bukan
+success, atau kasus eval tidak lulus). Tolakan yang lalu dipulihkan model sampai jawabannya benar, misalnya pintu
+keluar katalog yang sah, hanya biaya satu panggilan AI: dicatat sebagai `berakhir_benar`, tidak menjadi pekerjaan
+(12 Des 2026). Kelas dibentuk otomatis dari tolakan yang tercatat di audit (alat, jenis, tag
 gerbang, dan awal pesan tanpa nama/angka), jadi tidak ada daftar kelas yang perlu dipelihara dan kelas baru
 langsung terlihat.
 """
@@ -12,8 +15,9 @@ from collections import Counter, defaultdict
 
 AMBANG_RUN = 2
 AMBANG_NYATA = 2
-# Kelas yang tidak muncul lagi sejak audit pertama dari RUN_TERBARU run eval terakhir berstatus "lama": jendela laporan
-# mencampur kode lama dan baru, dan kelas yang sudah ditutup tidak boleh tampil sebagai pekerjaan.
+# Kelas yang tidak gagal lagi sejak audit pertama dari RUN_TERBARU run eval terakhir berstatus "lama": jendela laporan
+# mencampur kode lama dan baru, dan kelas yang sudah ditutup tidak boleh tampil sebagai pekerjaan. Kelas yang tidak
+# pernah berakhir gagal diukur dari kemunculan terakhirnya.
 RUN_TERBARU = 1
 _TAG = re.compile(r"^\[([a-z_]+)\]\s*")
 _KUTIP = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
@@ -53,8 +57,10 @@ def ringkas(baris: dict) -> dict:
     }
 
 
-def laporan(ringkasan: list[dict], run_per_audit: dict[int, int], hanya_nyata: bool = False) -> dict:
+def laporan(ringkasan: list[dict], run_per_audit: dict[int, int], hanya_nyata: bool = False,
+            kasus_gagal: set[int] | frozenset[int] = frozenset()) -> dict:
     """Hitungan jalur dan kelas. `run_per_audit`: id audit -> id run eval (dari eval_runs.detail).
+    `kasus_gagal`: id audit yang kasus evalnya tidak lulus.
 
     Akun yang pernah tercatat sebagai penguji eval dianggap akun eval: giliran awal kasus lanjutan dan pengecekan
     ulangnya tidak membawa case_id, tetapi bukan trafik nyata.
@@ -78,19 +84,29 @@ def laporan(ringkasan: list[dict], run_per_audit: dict[int, int], hanya_nyata: b
     kelas: dict[str, dict] = {}
     for r in ringkasan:
         for k in r["kelas"]:
-            d = kelas.setdefault(k, {"permintaan": 0, "nyata": 0, "run": set(), "contoh": [], "terakhir": None})
+            d = kelas.setdefault(k, {"permintaan": 0, "berakhir_benar": 0, "nyata": 0, "run": set(),
+                                     "contoh": [], "_contoh_benar": [], "terakhir": None,
+                                     "terakhir_gagal": None})
             d["permintaan"] += 1
             d["terakhir"] = max(d["terakhir"] or 0, r["id"] or 0)
+            contoh = f"#{r['id']} {r['pertanyaan']}"
+            if not (r["gagal"] or r["id"] in kasus_gagal):
+                d["berakhir_benar"] += 1
+                d["_contoh_benar"].append(contoh)
+                continue
+            d["terakhir_gagal"] = max(d["terakhir_gagal"] or 0, r["id"] or 0)
             if r["eval"]:
                 if r["id"] in run_per_audit:
                     d["run"].add(run_per_audit[r["id"]])
             else:
                 d["nyata"] += 1
-            if len(d["contoh"]) < 3:
-                d["contoh"].append(f"#{r['id']} {r['pertanyaan']}")
+            d["contoh"].append(contoh)
     for d in kelas.values():
+        # Contoh yang berakhir gagal didahulukan; yang berakhir benar hanya mengisi sisa tempat.
+        d["contoh"] = (d["contoh"] + d.pop("_contoh_benar"))[:3]
         d["run"] = sorted(d["run"])
-        d["lama"] = batas is not None and d["terakhir"] < batas
+        acuan = d["terakhir_gagal"] if d["terakhir_gagal"] is not None else d["terakhir"]
+        d["lama"] = batas is not None and acuan < batas
         d["layak_ditangani"] = not d["lama"] and (len(d["run"]) >= AMBANG_RUN or d["nyata"] >= AMBANG_NYATA)
     return {
         "permintaan": len(ringkasan),

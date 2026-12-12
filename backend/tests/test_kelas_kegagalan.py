@@ -38,8 +38,8 @@ def test_layak_ditangani_hanya_bila_berulang_di_dua_run_atau_dua_permintaan_nyat
     nyata = "[intent] nyata dua kali"
     data = [_audit(1, sekali, user=4, case=1, tester=4),
             _audit(2, dua_run, user=4, case=2, tester=4), _audit(3, dua_run, user=4, case=2, tester=4),
-            _audit(4, nyata), _audit(5, nyata)]
-    hasil = laporan(data, {1: 100, 2: 100, 3: 101})
+            _audit(4, nyata, status="error"), _audit(5, nyata, status="error")]
+    hasil = laporan(data, {1: 100, 2: 100, 3: 101}, kasus_gagal={1, 2, 3})
     k = {nama.split(" | ")[1]: d for nama, d in hasil["kelas"].items()}
     assert not k["hanya sekali"]["layak_ditangani"]
     assert k["dua run"]["layak_ditangani"] and k["dua run"]["run"] == [100, 101]
@@ -72,7 +72,7 @@ def test_kelas_yang_tidak_muncul_di_run_terakhir_berstatus_lama():
     data = [_audit(1, tutup, user=4, case=1, tester=4), _audit(2, tutup, user=4, case=1, tester=4),
             _audit(3, aktif, user=4, case=1, tester=4), _audit(4, aktif, user=4, case=1, tester=4),
             _audit(5, "[intent] lain", user=4, case=1, tester=4)]
-    hasil = laporan(data, {1: 100, 2: 102, 3: 102, 4: 103, 5: 103})
+    hasil = laporan(data, {1: 100, 2: 102, 3: 102, 4: 103, 5: 103}, kasus_gagal={1, 2, 3, 4, 5})
     assert hasil["batas_terbaru"] == 4
     k = {nama.split(" | ")[1]: d for nama, d in hasil["kelas"].items()}
     assert k["sudah ditutup"]["lama"] and not k["sudah ditutup"]["layak_ditangani"]
@@ -81,7 +81,7 @@ def test_kelas_yang_tidak_muncul_di_run_terakhir_berstatus_lama():
 
 
 def test_tanpa_run_eval_tidak_ada_kelas_lama():
-    data = [_audit(1, "[intent] nyata"), _audit(2, "[intent] nyata")]
+    data = [_audit(1, "[intent] nyata", status="error"), _audit(2, "[intent] nyata", status="error")]
     hasil = laporan(data, {})
     assert hasil["batas_terbaru"] is None
     assert hasil["kelas"]["run_sql intent | nyata"]["layak_ditangani"]
@@ -97,3 +97,37 @@ def test_hanya_nyata_menyaring_akun_penguji_dan_mempertahankan_batas_lama():
     assert set(k.split(" | ")[1] for k in hasil["kelas"]) == {"lama", "nyata"}
     assert hasil["kelas"]["run_sql intent | lama"]["lama"]
     assert not hasil["kelas"]["run_sql intent | nyata"]["lama"]
+
+
+def test_tolakan_yang_berakhir_benar_tidak_layak_ditangani():
+    # Pintu keluar katalog yang sah (12 Des 2026): model ditolak tanya_katalog lalu menjawab benar lewat run_sql.
+    # Muncul di banyak run, tetapi kasusnya lulus, jadi itu biaya satu panggilan AI, bukan kegagalan.
+    keluar = "[intent] di luar cakupan"
+    salah = "[intent] berakhir salah"
+    data = [_audit(1, keluar, user=4, case=1, tester=4), _audit(2, keluar, user=4, case=1, tester=4),
+            _audit(3, keluar, user=4, case=1, tester=4),
+            _audit(4, salah, user=4, case=2, tester=4), _audit(5, salah, user=4, case=2, tester=4)]
+    hasil = laporan(data, {1: 100, 2: 101, 3: 102, 4: 101, 5: 102}, kasus_gagal={4, 5})
+    k = {nama.split(" | ")[1]: d for nama, d in hasil["kelas"].items()}
+    assert not k["di luar cakupan"]["layak_ditangani"]
+    assert k["di luar cakupan"]["berakhir_benar"] == 3 and k["di luar cakupan"]["run"] == []
+    assert k["berakhir salah"]["layak_ditangani"] and k["berakhir salah"]["run"] == [101, 102]
+
+
+def test_tolakan_nyata_hanya_dihitung_bila_permintaannya_gagal():
+    data = [_audit(1, "[intent] pulih"), _audit(2, "[intent] pulih"),
+            _audit(3, "[intent] gagal", status="error"), _audit(4, "[intent] gagal", status="error")]
+    k = laporan(data, {})["kelas"]
+    assert not k["run_sql intent | pulih"]["layak_ditangani"] and k["run_sql intent | pulih"]["nyata"] == 0
+    assert k["run_sql intent | gagal"]["layak_ditangani"] and k["run_sql intent | gagal"]["nyata"] == 2
+
+
+def test_lama_diukur_dari_kegagalan_terakhir_bukan_kemunculan_terakhir():
+    # Kasus goyah: gagal di dua run lama, lalu di run terakhir tolakan yang sama muncul tetapi kasusnya lulus.
+    goyah = "[intent] goyah"
+    data = [_audit(1, goyah, user=4, case=1, tester=4), _audit(2, goyah, user=4, case=1, tester=4),
+            _audit(3, goyah, user=4, case=1, tester=4)]
+    hasil = laporan(data, {1: 100, 2: 101, 3: 102}, kasus_gagal={1, 2})
+    d = hasil["kelas"]["run_sql intent | goyah"]
+    assert d["run"] == [100, 101] and d["terakhir_gagal"] == 2
+    assert d["lama"] and not d["layak_ditangani"]

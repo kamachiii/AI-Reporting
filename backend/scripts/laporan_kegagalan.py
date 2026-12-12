@@ -1,8 +1,8 @@
 """Laporan kelas kegagalan dari audit: gratis, tanpa model, hanya membaca database core.
 
-Dipakai sebelum memutuskan perbaikan: yang ditangani hanya kelas berstatus LAYAK (muncul di >= 2 run eval atau
->= 2 permintaan nyata). Kelas lain dicatat saja. Setelah perbaikan, ukur ulang dengan --sejak-id audit pertama
-sesudah perubahan. Kelas yang tidak muncul di run eval terakhir berstatus "lama" dan tidak LAYAK. Jalur menunjukkan efek jalur
+Dipakai sebelum memutuskan perbaikan: yang ditangani hanya kelas berstatus LAYAK (berakhir gagal di >= 2 run eval
+atau >= 2 permintaan nyata). Tolakan yang dipulihkan model sampai jawabannya benar hanya dicatat. Kelas lain dicatat saja. Setelah perbaikan, ukur ulang dengan --sejak-id audit pertama
+sesudah perubahan. Kelas yang tidak gagal lagi di run eval terakhir berstatus "lama" dan tidak LAYAK. Jalur menunjukkan efek jalur
 katalog di trafik nyata (istilah/lanjutan/biasa, run_sql dibuka, rata-rata panggilan AI).
 
 Contoh:
@@ -36,15 +36,18 @@ async def _ambil(cabang: str, hari: int, sejak_id: int | None):
             "SELECT id, user_id, status, prompt_text, ai_json_filter FROM audit_logs WHERE branch_code = $1 "
             "AND created_at >= now() - make_interval(days => $2) ORDER BY id", cabang, hari)
     if not audit:
-        return [], {}
+        return [], {}, set()
     runs = await pool.fetch("SELECT id, detail FROM eval_runs WHERE id IN (SELECT DISTINCT r.id FROM eval_runs r, "
                             "jsonb_array_elements(r.detail) e WHERE (e->>'query_id')::bigint >= $1)", audit[0]["id"])
-    run_per_audit = {}
+    from app.services.eval_ringkasan import LULUS
+    run_per_audit, kasus_gagal = {}, set()
     for r in runs:
         for item in _json(r["detail"]) if isinstance(r["detail"], str) else (r["detail"] or []):
             if isinstance(item, dict) and str(item.get("query_id") or "").isdigit():
                 run_per_audit[int(item["query_id"])] = r["id"]
-    return [{**dict(a), "ai_json_filter": _json(a["ai_json_filter"])} for a in audit], run_per_audit
+                if item.get("status") not in LULUS:
+                    kasus_gagal.add(int(item["query_id"]))
+    return [{**dict(a), "ai_json_filter": _json(a["ai_json_filter"])} for a in audit], run_per_audit, kasus_gagal
 
 
 def cetak(hasil: dict) -> None:
@@ -54,11 +57,13 @@ def cetak(hasil: dict) -> None:
         print(f"  {nama:9} {j.get('permintaan', 0):4} permintaan, gagal {j.get('gagal', 0)}, "
               f"dengan tolakan {j.get('dengan_tolakan', 0)}, run_sql dibuka {j.get('run_sql_dibuka', 0)}, "
               f"panggilan AI rata-rata {j.get('llm_rata')}")
-    print("\nkelas kegagalan (LAYAK = >= 2 run eval atau >= 2 permintaan nyata; lama = tidak muncul sejak audit "
+    print("\nkelas kegagalan (LAYAK = berakhir gagal di >= 2 run eval atau >= 2 permintaan nyata; "
+          "benar = ditolak lalu dijawab benar; lama = tidak gagal lagi sejak audit "
           f"#{hasil['batas_terbaru']}, awal run eval terakhir):")
     for kelas, d in hasil["kelas"].items():
         tanda = "LAYAK" if d["layak_ditangani"] else ("lama" if d["lama"] else "catat")
-        print(f"  {tanda:5} {d['permintaan']:3}x  run {d['run'] or '-'}  nyata {d['nyata']}  "
+        print(f"  {tanda:5} {d['permintaan']:3}x  benar {d['berakhir_benar']:3}  run gagal {d['run'] or '-'}  "
+              f"nyata gagal {d['nyata']}  "
               f"terakhir #{d['terakhir']}  {kelas}")
         for c in d["contoh"]:
             print(f"          {c}")
@@ -73,8 +78,8 @@ async def utama() -> None:
     ap.add_argument("--tanpa-eval", action="store_true", help="hanya trafik nyata")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    audit, run_per_audit = await _ambil(a.cabang, a.hari, a.sejak_id)
-    hasil = laporan([ringkas(b) for b in audit], run_per_audit, hanya_nyata=a.tanpa_eval)
+    audit, run_per_audit, kasus_gagal = await _ambil(a.cabang, a.hari, a.sejak_id)
+    hasil = laporan([ringkas(b) for b in audit], run_per_audit, hanya_nyata=a.tanpa_eval, kasus_gagal=kasus_gagal)
     if a.json:
         print(json.dumps(hasil, ensure_ascii=False, indent=2, default=list))
     else:
