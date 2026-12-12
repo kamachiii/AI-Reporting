@@ -125,7 +125,8 @@ def _aturan_temporal_domain(
 
 def _bentuk_tab_khusus(
         *, perbandingan_multi_interval, tahun_domain, domain, rincian_bulanan, kilometer_20k,
-        rincian_bulanan_eksplisit, interval_servis, excluded_intervals, date_intervals, requested_scope, hint):
+        rincian_bulanan_eksplisit, interval_servis, excluded_intervals, date_intervals, requested_scope, hint,
+        seluruh_periode_disebut):
     """Judul, kolom harapan, dan hint tab servis berkala atau penjualan mobil."""
     if domain.get("id") == "sub_servis" and perbandingan_multi_interval:
         # Hint servis umum menyertakan pengecualian 120K/220K khusus untuk
@@ -201,7 +202,7 @@ def _bentuk_tab_khusus(
         else:
             domain["title"] = "Servis Berkala 20.000 KM"
             domain["title"] += (
-                f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
+                f" ({tahun_domain})" if tahun_domain else " (seluruh periode)" if seluruh_periode_disebut else ""
             )
             domain["_sql_contract"] = "service_20k"
             domain["_expected_columns"] = ["kunjungan_20k"]
@@ -273,7 +274,8 @@ def _bentuk_tab_khusus(
 
 def _pertanyaan_bentuk_tab(
         *, user_scope, requested_scope, question, domain, rincian_bulanan_eksplisit, tahun_domain, date_intervals,
-        tab_combined_total, domain_years, time_grain, date_bounds, scope_spec, temporal_rule_domain):
+        tab_combined_total, domain_years, time_grain, date_bounds, scope_spec, temporal_rule_domain,
+        seluruh_periode_disebut):
     """Pertanyaan bentuk hasil satu tab: cakupan pengguna ditambah rincian, tahun, dan rentang yang diminta."""
     from app.services.period_scope import scope_range_instruction
     shape_question = user_scope or requested_scope
@@ -295,7 +297,9 @@ def _pertanyaan_bentuk_tab(
         shape_question += '; tanggal sumber >= '+date_bounds['start']+' dan < '+date_bounds['end_exclusive']
     elif date_intervals:
         shape_question+='; '+scope_range_instruction(scope_spec)
-    if not temporal_rule_domain and not tahun_domain:
+    # Periode yang tidak dikenali aplikasi bukan berarti tidak ada ("bulan ini", "3 bulan terakhir"): pertanyaan
+    # asli tetap sampai utuh ke model, dan gerbang tidak menolak filter tanggal yang ditulis model darinya.
+    if seluruh_periode_disebut and not temporal_rule_domain and not tahun_domain:
         shape_question += "; seluruh periode"
     domain["_shape_question"] = shape_question
     return shape_question
@@ -413,6 +417,11 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
     from app.services.period_scope import normalize_context_periods,scope_ranges
     canonical_spec=normalize_context_periods(request_spec) if request_spec else {}
     requested_domains = canonical_spec.get('domains') or domain_specs(question)
+    # Potongan kata kunci di sekitar "dan" bukan bukti ada dua laporan ("unit entry WO servis dan mekanik aktif"
+    # terbaca sebagai penjualan + servis). Dipecah hanya bila kontrak permintaan juga mengenali >= 2 domain; bila
+    # tidak sepakat, satu agen menjawab dari pertanyaan utuh.
+    if len(requested_domains) < 2:
+        return None
     for domain in info.get("domains", []):
         domain = dict(domain)
         requested_scope = domain.get("focus") or domain.get("title") or ""
@@ -430,6 +439,7 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
         scope_name={'sub_mobil':'penjualan','sub_pembelian':'pembelian',
                     'sub_servis':'servis','sub_part':'part','sub_sparepart':'part'}.get(domain.get('id'))
         scope_spec=requested_domains.get(scope_name,{})
+        seluruh_periode_disebut = eksplisit_seluruh_periode or bool(scope_spec.get('all_periods'))
         domain_years=list(scope_spec.get('periods') or [])
         date_intervals=scope_ranges(scope_spec)
         date_bounds = date_intervals[0] if len(date_intervals)==1 else None
@@ -443,7 +453,7 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
             rincian_bulanan=rincian_bulanan, kilometer_20k=kilometer_20k,
             rincian_bulanan_eksplisit=rincian_bulanan_eksplisit, interval_servis=interval_servis,
             excluded_intervals=excluded_intervals, date_intervals=date_intervals, requested_scope=requested_scope,
-            hint=hint)
+            hint=hint, seluruh_periode_disebut=seluruh_periode_disebut)
 
         if (domain.get("id") == "sub_servis" and tahun_domain
                 and (not kilometer_20k or perbandingan_multi_interval)):
@@ -486,7 +496,7 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
             rincian_bulanan_eksplisit=rincian_bulanan_eksplisit, tahun_domain=tahun_domain,
             date_intervals=date_intervals, tab_combined_total=tab_combined_total, domain_years=domain_years,
             time_grain=time_grain, date_bounds=date_bounds, scope_spec=scope_spec,
-            temporal_rule_domain=temporal_rule_domain)
+            temporal_rule_domain=temporal_rule_domain, seluruh_periode_disebut=seluruh_periode_disebut)
         if domain.get('id')=='sub_pembelian':
             from app.services.request_semantics import DATE_BASIS_CUE, purchase_date_column, purchase_date_basis
             bases=[m.group(0) for m in DATE_BASIS_CUE.finditer(question)]
@@ -494,7 +504,8 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
                 shape_question+='; '+bases[-1]
                 domain['_shape_question']=shape_question
             basis=purchase_date_column(shape_question)
-            domain['title']='Pembelian Unit'+(' per Bulan' if rincian_bulanan else '')+(f' ({tahun_domain})' if tahun_domain else ' (seluruh periode)')
+            domain['title']='Pembelian Unit'+(' per Bulan' if rincian_bulanan else '')+(f' ({tahun_domain})' if tahun_domain
+                                                                                  else ' (seluruh periode)' if seluruh_periode_disebut else '')
             date_hint=(f' Dasar periode dan pengelompokan tanggal untuk tab ini adalah untt_pembelian.{basis}. '
                        if basis else f' Dasar tanggal bisnis yang diminta adalah {purchase_date_basis(shape_question).replace("_"," ")}; petakan ke kolom fisik sesuai KB tenant dan skema efektif, nama label bukan nama kolom. ')
             hint += (date_hint +
@@ -509,7 +520,8 @@ def _fanout_multi_domain_vanna(question: str, *, request_spec: dict | None = Non
             domain["title"] = "Jasa Servis Bengkel"
             if rincian_bulanan:
                 domain["title"] += " per Bulan"
-            domain["title"] += f" ({tahun_domain})" if tahun_domain else " (seluruh periode)"
+            domain["title"] += (f" ({tahun_domain})" if tahun_domain
+                                else " (seluruh periode)" if seluruh_periode_disebut else "")
 
         _susun_prompt_tab(
             date_intervals=date_intervals, domain=domain, domain_years=domain_years,

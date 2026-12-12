@@ -353,7 +353,9 @@ def test_tanpa_tahun_tidak_menambahkan_filter_tahun_pada_fanout():
     assert len(domains) == 2
     assert all("2024" not in domain["_shape_question"] for domain in domains)
     assert all("tahun 20" not in domain["prompt"].lower() for domain in domains)
-    assert all("seluruh periode" in domain["_shape_question"].lower()
+    # Tahap 1 (12 Des 2026): tanpa periode yang disebut, aplikasi tidak mengarang tahun dan tidak pula
+    # mengklaim "seluruh periode"; periode yang tidak dikenali bukan bukti tidak ada periode.
+    assert all("seluruh periode" not in domain["_shape_question"].lower()
                for domain in domains)
 
 

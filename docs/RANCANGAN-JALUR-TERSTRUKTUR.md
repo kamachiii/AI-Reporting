@@ -640,3 +640,59 @@ Uji beban antrean (tanpa model, agen tiruan 10 detik, `VANNA_SEMAPHORE` 5, tengg
 chat serentak semuanya dijawab (median tunggu 118 detik); kehabisan waktu mulai di sekitar 140 serentak (10 dari
 140). Chat keenam dan seterusnya menunggu giliran, tidak gagal. Batas laju provider, database tenant, dan laporan
 multi-tab (tiga giliran per permintaan) tidak ikut terukur.
+
+## 28. Arah: model yang memahami pertanyaan, aplikasi yang menjaga; tahap 1 (12 Des 2026)
+
+Pemicu: pertanyaan pengguna yang tidak ada di golden set, "Berapa unit entry WO servis dan mekanik aktif bulan
+ini?" (audit #21024, #21079, #21096). Kegagalan 1,6 detik di #21024/#21079 adalah server yang berjalan sejak sebelum
+refaktor (ImportError di impor lazy; hilang sesudah server dimulai ulang). #21096 berstatus berhasil tetapi salah:
+`COUNT(nomor) FROM untt_penjualan` tanpa filter tanggal.
+
+Yang terukur:
+
+- Model paham "bulan ini" bila tidak diganggu: "Berapa jumlah WO servis bulan ini?" (jalur tunggal) menghasilkan
+  `tanggal >= '2026-12-01' AND tanggal < '2027-01-01'`.
+- Pemecah kata kunci memotong kalimat di "dan", sehingga keterangan bersama hilang: "penjualan unit dan WO servis
+  bulan ini" menjadi tab "penjualan unit dan ; seluruh periode". Tambahan "; seluruh periode" berasal dari aplikasi
+  (tidak ada tahun yang dikenali regex), dan ikut dibaca gerbang makna sehingga filter tanggal yang benar akan ditolak.
+- Jalur pemecah tidak diukur eval: 0 dari 74 kasus aktif lewat sana; di audit 60 hari 22 pertanyaan unik, dan pada
+  akun bernama 10 dari 31 permintaan gagal.
+- Mematikan pemecah saja tidak aman (5 pertanyaan audit, model hidup): 3 membaik, 1 benar tetapi dirinci per bulan
+  tanpa diminta, 1 salah diam-diam ("kontribusi omzet penjualan unit, servis, dan suku cadang" hanya dijawab
+  penjualan). Sebabnya dua aturan aplikasi lain: gerbang memaksa rincian bulanan yang tidak diminta
+  (`requested_annual_monthly_contract`, cabang implisit; kena 9 dari 709 pertanyaan unik audit), dan jawaban
+  deterministik menutup giliran sesudah satu query lolos sehingga model tidak sempat mengerjakan bagian lain.
+- Lapisan penafsir bahasa di aplikasi: 535 pola regex di 20 modul (sekitar 14.700 dari 48.000 baris `app/`).
+
+Arah yang disetujui pengguna: pemahaman bahasa dipindah ke model; aplikasi tetap memegang verifier keamanan,
+katalog (definisi angka resmi), dan pilihan tertutup di skema tool. Tiga tahap:
+
+1. Aplikasi berhenti menimpa kata-kata pengguna: tebakan regex yang kosong tidak menjadi perintah.
+2. Model menyatakan pemahamannya secara terstruktur (dataset, metrik, periode, dimensi, dan beberapa bagian
+   sekaligus dalam satu panggilan `tanya_katalog`); gerbang memeriksa SQL terhadap pernyataan itu, dan pernyataan
+   itu ditampilkan ke pengguna. Sesudah ada, pemecah kata kunci dan penutupan giliran dini dilepas.
+3. Modul regex penafsir dihapus begitu perannya hilang; batas ratchet diturunkan.
+
+Tahap 1 yang sudah dikerjakan (`vanna_fanout_domain.py`, tes `test_fanout_tidak_menimpa.py`):
+
+- "seluruh periode" (di pertanyaan bentuk tab dan judul tab) hanya dinyatakan bila pengguna menyebutnya. Periode
+  yang tidak dikenali dibiarkan; pertanyaan asli tetap sampai utuh ke model.
+- Pertanyaan dipecah hanya bila kontrak permintaan juga mengenali dua domain atau lebih. Aturan ini sementara
+  (masih dua pembaca kata kunci yang harus sepakat) dan hilang bersama pemecah di tahap 2.
+
+Ukuran tanpa model, 719 pertanyaan (audit 60 hari dan kasus eval): 3 berhenti dipecah ("unit entry WO servis dan
+mekanik aktif", "5 salesman dengan omzet tertinggi", "stok parts dan jumlah unit terjual"), 4 tetap dipecah tanpa
+klaim "seluruh periode", sisanya identik. Payload model enam pertanyaan acuan identik; korpus gerbang: keputusan
+berubah 0. Model hidup: "penjualan unit
+dan WO servis bulan ini" kini memfilter Desember 2026 di kedua tab, satu panggilan AI per tab.
+
+Yang belum tertutup (tahap 2):
+
+- Pertanyaan beberapa bagian yang tidak dipecah bisa terjawab sebagian tanpa tanda: "stok parts dan jumlah unit
+  terjual tahun 2023" menjalankan dua query yang benar tetapi hanya stok yang ditampilkan; "mekanik aktif" (belum ada
+  definisinya di katalog) dilewati diam-diam.
+- Tab khusus rincian bulanan tanpa tahun (`service_20k_monthly`, `sales_monthly`) masih memerintahkan "seluruh
+  periode yang tersedia".
+- Default laporan bulanan implisit di gerbang makna belum diubah: mengubahnya mengganti perilaku "laporan ... tahun
+  X" dan sekitar 40 pemeriksaan tes, jadi menunggu keputusan pengguna.
+- Golden set disetel bersama lapisan regex; perlu set uji dari pertanyaan yang tidak pernah dipakai menyetel.
