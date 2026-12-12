@@ -12,6 +12,9 @@ from collections import Counter, defaultdict
 
 AMBANG_RUN = 2
 AMBANG_NYATA = 2
+# Kelas yang tidak muncul lagi sejak audit pertama dari sekian run eval terakhir berstatus "lama": jendela laporan
+# mencampur kode lama dan baru, dan kelas yang sudah ditutup tidak boleh tampil sebagai pekerjaan.
+RUN_TERBARU = 2
 _TAG = re.compile(r"^\[([a-z_]+)\]\s*")
 _KUTIP = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
 _RUJUKAN = re.compile(r"\br_[0-9a-f]{6,}\b")
@@ -81,14 +84,28 @@ def laporan(ringkasan: list[dict], run_per_audit: dict[int, int]) -> dict:
                 d["nyata"] += 1
             if len(d["contoh"]) < 3:
                 d["contoh"].append(f"#{r['id']} {r['pertanyaan']}")
+    batas = batas_terbaru(run_per_audit, {r["id"] for r in ringkasan})
     for d in kelas.values():
         d["run"] = sorted(d["run"])
-        d["layak_ditangani"] = len(d["run"]) >= AMBANG_RUN or d["nyata"] >= AMBANG_NYATA
+        d["lama"] = batas is not None and d["terakhir"] < batas
+        d["layak_ditangani"] = not d["lama"] and (len(d["run"]) >= AMBANG_RUN or d["nyata"] >= AMBANG_NYATA)
     return {
         "permintaan": len(ringkasan),
         "nyata": sum(not r["eval"] for r in ringkasan),
         "jalur": {k: {**{a: b for a, b in v.items() if not a.startswith("_")},
                       "llm_rata": round(v["llm_calls"] / v["_dengan_llm"], 2) if v["_dengan_llm"] else None}
                   for k, v in jalur.items()},
-        "kelas": dict(sorted(kelas.items(), key=lambda kv: (-kv[1]["layak_ditangani"], -kv[1]["permintaan"]))),
+        "batas_terbaru": batas,
+        "kelas": dict(sorted(kelas.items(), key=lambda kv: (
+            -kv[1]["layak_ditangani"], kv[1]["lama"], -kv[1]["permintaan"]))),
     }
+
+
+def batas_terbaru(run_per_audit: dict[int, int], audit_dalam_laporan: set) -> int | None:
+    """Id audit pertama dari RUN_TERBARU run eval terakhir di jendela laporan; None bila tidak ada run."""
+    run_audit: dict[int, list[int]] = defaultdict(list)
+    for audit_id, run_id in run_per_audit.items():
+        if audit_id in audit_dalam_laporan:
+            run_audit[run_id].append(audit_id)
+    terbaru = sorted(run_audit)[-RUN_TERBARU:]
+    return min(min(run_audit[r]) for r in terbaru) if terbaru else None
