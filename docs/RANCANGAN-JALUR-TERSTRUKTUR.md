@@ -582,3 +582,13 @@ Kelas retur `untt_penjualan` (lanjutan kasus 45) sudah tertutup sebelum run ini 
 
 Satu run bukan bukti stabil. Asap berikutnya hanya saat ganti model atau sebelum rilis; di antaranya, ukur dengan
 laporan kegagalan atas trafik nyata (`--tanpa-eval`).
+
+Trafik nyata (`--tanpa-eval`, 12 Des 2026): 7 hari hanya 3 permintaan akun `admin`, semuanya jalur biasa, tanpa
+gagal atau tolakan; 30 hari 94 permintaan, 4 gagal, rata-rata 4,2 panggilan AI, semuanya sebelum jalur katalog ada.
+Tidak ada kelas LAYAK; empat kelas yang tercatat berstatus lama (terakhir sekitar #14919). Jadi efek jalur katalog
+saat ini hanya terukur lewat eval; laporan trafik nyata baru berguna setelah ada pemakai sungguhan.
+
+Pembacaan pertama sempat salah: `--tanpa-eval` menyaring sebelum audit akun penguji tanpa `case_id` (giliran awal
+kasus lanjutan, pengecekan ulang) ditandai eval, sehingga 117 dari 120 permintaan 7 hari milik `tester01` terhitung
+nyata dan batas kelas lama hilang. Penyaringan kini di `kelas_kegagalan.laporan(..., hanya_nyata=True)` sesudah
+penandaan, dengan batas lama dari seluruh audit.
