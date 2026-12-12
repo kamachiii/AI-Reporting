@@ -12,9 +12,9 @@ from collections import Counter, defaultdict
 
 AMBANG_RUN = 2
 AMBANG_NYATA = 2
-# Kelas yang tidak muncul lagi sejak audit pertama dari sekian run eval terakhir berstatus "lama": jendela laporan
+# Kelas yang tidak muncul lagi sejak audit pertama dari RUN_TERBARU run eval terakhir berstatus "lama": jendela laporan
 # mencampur kode lama dan baru, dan kelas yang sudah ditutup tidak boleh tampil sebagai pekerjaan.
-RUN_TERBARU = 2
+RUN_TERBARU = 1
 _TAG = re.compile(r"^\[([a-z_]+)\]\s*")
 _KUTIP = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
 _RUJUKAN = re.compile(r"\br_[0-9a-f]{6,}\b")

@@ -2,7 +2,7 @@
 
 Dipakai sebelum memutuskan perbaikan: yang ditangani hanya kelas berstatus LAYAK (muncul di >= 2 run eval atau
 >= 2 permintaan nyata). Kelas lain dicatat saja. Setelah perbaikan, ukur ulang dengan --sejak-id audit pertama
-sesudah perubahan. Kelas yang tidak muncul di dua run eval terakhir berstatus "lama" dan tidak LAYAK. Jalur menunjukkan efek jalur
+sesudah perubahan. Kelas yang tidak muncul di run eval terakhir berstatus "lama" dan tidak LAYAK. Jalur menunjukkan efek jalur
 katalog di trafik nyata (istilah/lanjutan/biasa, run_sql dibuka, rata-rata panggilan AI).
 
 Contoh:
@@ -55,7 +55,7 @@ def cetak(hasil: dict) -> None:
               f"dengan tolakan {j.get('dengan_tolakan', 0)}, run_sql dibuka {j.get('run_sql_dibuka', 0)}, "
               f"panggilan AI rata-rata {j.get('llm_rata')}")
     print("\nkelas kegagalan (LAYAK = >= 2 run eval atau >= 2 permintaan nyata; lama = tidak muncul sejak audit "
-          f"#{hasil['batas_terbaru']}, awal dua run eval terakhir):")
+          f"#{hasil['batas_terbaru']}, awal run eval terakhir):")
     for kelas, d in hasil["kelas"].items():
         tanda = "LAYAK" if d["layak_ditangani"] else ("lama" if d["lama"] else "catat")
         print(f"  {tanda:5} {d['permintaan']:3}x  run {d['run'] or '-'}  nyata {d['nyata']}  "

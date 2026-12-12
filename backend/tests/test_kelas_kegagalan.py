@@ -65,14 +65,15 @@ def test_jalur_dihitung_per_asal():
     assert j["biasa"]["permintaan"] == 1
 
 
-def test_kelas_yang_tidak_muncul_di_dua_run_terakhir_berstatus_lama():
+def test_kelas_yang_tidak_muncul_di_run_terakhir_berstatus_lama():
+    # Kelas yang ditutup di antara dua run terakhir (contoh: lanjutan mewarisi dataset) harus langsung lama.
     tutup = "[intent] sudah ditutup"
     aktif = "[intent] masih muncul"
     data = [_audit(1, tutup, user=4, case=1, tester=4), _audit(2, tutup, user=4, case=1, tester=4),
             _audit(3, aktif, user=4, case=1, tester=4), _audit(4, aktif, user=4, case=1, tester=4),
             _audit(5, "[intent] lain", user=4, case=1, tester=4)]
-    hasil = laporan(data, {1: 100, 2: 101, 3: 102, 4: 103, 5: 103})
-    assert hasil["batas_terbaru"] == 3
+    hasil = laporan(data, {1: 100, 2: 102, 3: 102, 4: 103, 5: 103})
+    assert hasil["batas_terbaru"] == 4
     k = {nama.split(" | ")[1]: d for nama, d in hasil["kelas"].items()}
     assert k["sudah ditutup"]["lama"] and not k["sudah ditutup"]["layak_ditangani"]
     assert not k["masih muncul"]["lama"] and k["masih muncul"]["layak_ditangani"]
