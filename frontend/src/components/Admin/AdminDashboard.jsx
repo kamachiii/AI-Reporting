@@ -10,6 +10,7 @@ import DashboardCharts from './dashboard/DashboardCharts';
 import DashboardFilters from './dashboard/DashboardFilters';
 import { gridKartuAngka } from '../../utils/adminUi';
 import KartuAngka from './common/KartuAngka';
+import ResourceError from './common/ResourceError';
 
 const control='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
 const reasonLabel={unknown:'Alasan belum terklasifikasi',provider_failure:'Gangguan provider',partial_result:'Laporan parsial',query_timeout:'Waktu SQL habis',request_timeout:'Waktu chat habis',access_denied:'Akses ditolak',sql_invalid:'SQL tidak sah',sql_parser_unsupported:'Bentuk SQL belum didukung',application_failure:'Kegagalan aplikasi',generation_failure:'Jawaban belum dihasilkan',token_quota_exhausted:'Kuota token habis',usd_quota_exhausted:'Batas estimasi USD habis'};
@@ -52,7 +53,7 @@ export default function AdminDashboard({ user }) {
     api.getAdminDashboard(params,abort.signal).then(data=>{
       if (!data?.activity || !data?.usage?.summary || !Array.isArray(data.timeline)) throw new Error('Invalid dashboard');
       if (active) setState({key,scopeKey,data,error:''});
-    }).catch(()=>{if(active)setState({key,scopeKey,data:null,error:'Dashboard belum berhasil dimuat. Coba muat ulang.'});});
+    }).catch(()=>{if(active)setState({key,scopeKey,data:null,error:'Dashboard belum berhasil dimuat'});});
     return ()=>{active=false;abort.abort();};
   },[scope,key,scopeKey]);
   const loading=state.key!==key,data=loading && state.scopeKey!==scopeKey ? null : state.data;
@@ -82,7 +83,7 @@ export default function AdminDashboard({ user }) {
         admin cabang melihat cabang-cabang yang ditugaskan. */}
     {cakupan && <p className="inline-flex flex-wrap items-center gap-2 text-[11px] text-muted">{cakupan.label} · {cakupan.wilayah ? `wilayah ${cakupan.wilayah.join(', ')}` : 'seluruh cabang perusahaan'}</p>}
     {loading && !data && <div role="status" className="grid gap-3 sm:grid-cols-3"><p className="sr-only">Memuat dashboard…</p>{[1,2,3,4,5,6].map(index=><div key={index} className="h-28 rounded-xl border border-hairline bg-surface p-5"><div className="h-2 w-24 rounded bg-surface-soft" /><div className="mt-4 h-5 w-32 rounded bg-surface-soft" /></div>)}</div>}
-    {!loading && state.error && <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700">{state.error}</p>}
+    {!loading && state.error && <ResourceError title={state.error} onRetry={()=>setVersion(v=>v+1)} />}
     {data && <>
       <div className={gridKartuAngka}>{kartu.map(([label,value,note,judul])=><KartuAngka key={label} label={label} nilai={value} catatan={note} judul={judul} />)}</div>
       <DashboardCharts data={data} cakupan={cakupan} />

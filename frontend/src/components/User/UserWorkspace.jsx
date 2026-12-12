@@ -531,7 +531,8 @@ export default function UserWorkspace({ user, onLogout }) {
             </div>
             <div className="min-w-0">
               <h1 className="truncate font-serif text-base sm:text-lg text-ink font-medium tracking-tight leading-none">
-                DMS AI Platform
+                {/* Di HP judul dipendekkan: tombol kepala sudah memakan lebar dan judul penuh selalu terpotong. */}
+                <span className="sm:hidden">DMS AI</span><span className="hidden sm:inline">DMS AI Platform</span>
               </h1>
               <p className="hidden sm:block truncate text-[11px] text-muted-soft mt-0.5 font-sans">
                 Asisten Laporan Dealer
@@ -677,13 +678,12 @@ export default function UserWorkspace({ user, onLogout }) {
                   </div>
 
                   {/* System Telemetry Metadata */}
-                  <div className="flex items-center justify-center gap-3 text-[11px] text-muted-soft font-sans pt-3 border-t border-hairline/60 max-w-md mx-auto">
-                    <span>Koneksi Cabang Terverifikasi</span>
-                    <span>•</span>
-                    <span>Akses Read-Only Aman</span>
-                    <span>•</span>
-                    <span>Siap Menganalisis Data</span>
-                  </div>
+                  {/* Hanya klaim yang dijamin aplikasi: status koneksi cabang sudah tampil di lencana atas. */}
+                  <p className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-hairline/60 pt-3 font-sans text-[11px] text-muted-soft">
+                    <span className="whitespace-nowrap">Akses data baca-saja</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="whitespace-nowrap">Kueri diperiksa sebelum dijalankan</span>
+                  </p>
                 </motion.div>
               )}
 
@@ -725,7 +725,7 @@ export default function UserWorkspace({ user, onLogout }) {
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck size={12} className="text-positive-600" />
-                  <span><span className="sm:hidden">Akses data baca-saja</span><span className="hidden sm:inline">Kueri dieksekusi secara aman dengan verifikasi read-only</span></span>
+                  <span><span className="sm:hidden">Akses data baca-saja</span><span className="hidden sm:inline">Akses data baca-saja · kueri diperiksa sebelum dijalankan</span></span>
                 </span>
                 <span className="font-mono text-[10px] hidden sm:inline">Enter ↵ kirim · Shift+Enter baris baru</span>
               </div>

@@ -30,7 +30,7 @@ test('browser Back confirms before leaving a KB draft',async ({page})=>{
   });
 
   await page.goto('/admin/dashboard');
-  await page.getByRole('button',{name:'Knowledge Base'}).click();
+  await page.getByRole('link',{name:'Knowledge Base'}).click();
   await expect(page.getByRole('heading',{name:'Pengetahuan cabang'})).toBeVisible();
   await page.getByRole('button',{name:'Tambah entri',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();

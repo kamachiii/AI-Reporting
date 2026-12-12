@@ -49,7 +49,7 @@ test.describe('Admin — Perusahaan & Cabang', () => {
       ['Log Aktivitas', 'audit-log'],
       ['Perusahaan & Cabang', 'perusahaan-cabang'],
     ]) {
-      await page.locator('nav').getByRole('button', { name: label }).click();
+      await page.getByRole('navigation', { name: 'Navigasi admin' }).getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(path));
     }
   });

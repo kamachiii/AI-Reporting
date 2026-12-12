@@ -246,6 +246,14 @@ export default function AdminLayout({ user, onLogout }) {
 
   return (
     <div className="min-h-screen bg-canvas flex">
+      {/* Tautan pertama di halaman: pengguna keyboard melompati menu samping langsung ke isi halaman. */}
+      <a
+        href="#konten-admin"
+        onClick={(event) => { event.preventDefault(); document.getElementById('konten-admin')?.focus(); }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary focus:shadow-lg focus:ring-2 focus:ring-primary/40"
+      >
+        Lewati ke konten
+      </a>
       <aside className="w-64 bg-surface border-r border-hairline hidden lg:flex flex-col h-screen fixed top-0 left-0 z-10">
         <div className="px-6 py-4 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
@@ -263,10 +271,17 @@ export default function AdminLayout({ user, onLogout }) {
                   const tab = TABS.find(item => item.id === id);
                   const Icon = tab.icon;
                   return (
-                    <button
+                    // Tautan sungguhan (bisa dibuka di tab baru); klik biasa tetap lewat setActiveTab supaya
+                    // penjaga perubahan belum disimpan berlaku.
+                    <a
                       key={tab.id}
+                      href={`/admin/${tab.path}`}
                       aria-current={activeTab === tab.id ? 'page' : undefined}
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        setActiveTab(tab.id);
+                      }}
                       className={`flex h-8 w-full items-center gap-3 rounded-md px-4 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${
                         activeTab === tab.id
                           ? 'bg-primary/10 text-primary'
@@ -276,7 +291,7 @@ export default function AdminLayout({ user, onLogout }) {
                       <Icon size={16} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                       {tab.id === 'errors' && openIncidentCount > 0 && <span aria-label={`${openIncidentCount} insiden belum ditangani`} className="rounded-md bg-surface px-2 py-0.5 text-xs tabular-nums text-error">{openIncidentCount > 99 ? '99+' : openIncidentCount}</span>}
-                    </button>
+                    </a>
                   );
                 })}
               </div>
@@ -308,7 +323,7 @@ export default function AdminLayout({ user, onLogout }) {
         </div>
       </aside>
 
-      <main className="ml-0 lg:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
+      <main id="konten-admin" tabIndex={-1} className="ml-0 lg:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen outline-none">
         {/* Navigasi mobile: sidebar disembunyikan di layar kecil */}
         <label className="mb-4 flex items-center gap-3 text-xs text-muted lg:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-surface px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => { const items = group.items.filter(id => tabsTersedia.some(t => t.id === id)); if (!items.length) return null; return <optgroup key={group.label} label={group.label}>{items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>; })}</select></label>
         <div className="max-w-6xl mx-auto space-y-6">

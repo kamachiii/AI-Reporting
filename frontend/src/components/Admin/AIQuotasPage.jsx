@@ -168,7 +168,8 @@ export default function AIQuotasPage() {
         setLoadError('');
       } catch (error) {
         if (controller.signal.aborted || error.name === 'AbortError' || error.code === 'ERR_CANCELED') return;
-        setLoadError(errorMessage(error, error.message || 'Daftar cabang gagal dimuat.'));
+        // error.message axios ("Network Error") bukan kalimat untuk pengguna; detail server tetap diutamakan.
+        setLoadError(errorMessage(error, 'Daftar cabang gagal dimuat. Periksa koneksi, lalu coba lagi.'));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }

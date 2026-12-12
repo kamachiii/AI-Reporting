@@ -45,7 +45,7 @@ test('admin is notified when a deduplicated incident happens again', async ({ pa
   });
 
   await page.goto(`${origin}/admin/error-alert`);
-  await expect(page.getByRole('button', { name: '1 insiden belum ditangani' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '1 insiden belum ditangani' })).toBeVisible();
   await expect(page.getByText('Tidak ada insiden yang menunggu penanganan.')).toBeVisible();
 
   occurrences = 2;

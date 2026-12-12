@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import { formatManualCosts } from '../../utils/aiUsage';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
 import WorkspaceModal from './WorkspaceModal';
+import ResourceError from '../Admin/common/ResourceError';
 
 const number = (v) => (v ?? 0).toLocaleString('id-ID');
 const tabs = [['overview','Ringkasan'],['saving','Hemat'],['history','Riwayat']];
@@ -27,7 +28,7 @@ export default function UsageModal({ open, onClose, branchCode }) {
     api.getChatUsage(branchCode,{period,offset,limit:30}).then(data => {
       if (!data?.today || !data?.summary || !data?.history || !Array.isArray(data.daily)) throw new Error('Laporan pemakaian belum lengkap.');
       if (active) setState({key:requestKey,data,error:''});
-    }).catch(() => { if (active) setState({key:requestKey,data:null,error:'Pemakaian belum berhasil dimuat. Coba muat ulang.'}); });
+    }).catch(() => { if (active) setState({key:requestKey,data:null,error:'Pemakaian belum berhasil dimuat'}); });
     return () => { active=false; };
   },[open,branchCode,period,offset,requestKey]);
   const loading=state.key!==requestKey;
@@ -50,7 +51,7 @@ export default function UsageModal({ open, onClose, branchCode }) {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4"><div className="grid w-full grid-cols-4 gap-1 sm:w-auto sm:flex sm:flex-wrap sm:items-center sm:gap-2"><CalendarDays size={15} className="hidden sm:block text-muted mr-1" aria-hidden="true" />{periods.map(([key,label]) => <button key={key} type="button" aria-pressed={period===key} onClick={()=>{setPeriod(key);setOffset(0);}} className={`rounded-lg border px-2 sm:px-3 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 ${period===key ? 'border-primary/40 bg-primary/5 font-medium text-primary-active' : 'border-transparent text-muted hover:bg-surface-soft'}`}>{label}</button>)}</div><span className="text-[11px] text-muted">{branchCode} · WIB</span></div>
     {loading && <p role="status" className="py-12 text-center text-sm text-muted">Memuat pemakaian…</p>}
-    {!loading && state.error && <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">{state.error}</p>}
+    {!loading && state.error && <ResourceError title={state.error} onRetry={()=>setVersion(v=>v+1)} />}
     {today && summary && <>
       {view==='overview' && <div className="space-y-4">
         {today.subscription_state && <p role="status" className={`rounded-lg border px-3 py-2 text-xs ${today.subscription_state === 'active' || today.subscription_state === 'grace' ? 'border-hairline bg-surface text-body' : 'border-warning/40 bg-warning/10 text-body'}`}>Langganan AI: {subscriptionLabels[today.subscription_state] || today.subscription_state}.{today.subscription_state === 'grace' ? ` Masa tenggang sampai ${quotaDateTime(today.subscription_ends_at, quotaTimezone)} ditambah ${number(today.subscription_grace_days)} hari.` : ''}{['expired','suspended','scheduled'].includes(today.subscription_state) ? ' Permintaan AI baru tidak tersedia; riwayat pemakaian tetap dapat dilihat.' : ''}</p>}
