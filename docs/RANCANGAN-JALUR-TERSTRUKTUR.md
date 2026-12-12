@@ -609,3 +609,34 @@ penyusun (rasio antar-metrik, AVG, MAX). Ditutup: `_bisa_disusun` mensyaratkan t
 metrik katalog utuh (`_bentuk_metrik`, dipakai bersama `isian_dari_sql`); bentuk lain tetap boleh lewat `run_sql`
 dengan gerbang tabel sumber dan gerbang makna seperti biasa. Tes lama yang mengharapkan AVG ditolak ikut diubah karena
 mengunci perilaku yang salah. Belum diukur hidup.
+
+## 27. Set penuh sesudah perbaikan kasus 75, dan laporan kegagalan yang menghitung jawaban benar (12 Des 2026)
+
+Kasus 75 diukur hidup sendiri lebih dulu (run #1413, sesudah backend dimulai ulang dengan kode bagian 26): lulus, satu
+panggilan AI, tanpa tolakan; SQL memuat `SUM(hjakhir) / NULLIF(COUNT(nomor), 0)` dengan syarat batal dan retur
+(audit #20759).
+
+Set penuh 59 kasus, `--ulang 3` (run #1414, #1415, #1416), model sama dengan bagian 26: lulus 58, 59, 59 (rata-rata
+99%; bagian 26: 58, 58, 57). Kasus 75 lulus di ketiga putaran. 11 dari 12 kategori 100% di ketiga putaran; daftar
+67-100%. Rata-rata 9-10 detik dan 1,2 panggilan AI per pertanyaan, 36-39 ribu token, tidak naik dibanding bagian 26.
+Goyah: kasus 20 (daftar 5 WO terbaru), 2/3 seperti bagian 26. Di dua kegagalannya (audit #20692 run #1405, #20771 run
+#1414) model menulis `srvt_wo` sebagai sumber metrik di request_interpretation sehingga run_sql menolaknya; SQL
+akhirnya benar, tetapi eval menilai pelanggaran. Tidak gagal di run #1416; hanya dicatat.
+
+Laporan kegagalan sesudah set penuh menandai lima kelas LAYAK, padahal kasusnya lulus. Sebabnya ada di laporan:
+setiap tolakan dihitung sebagai kegagalan, termasuk pintu keluar `di_luar_cakupan` yang sah, yang lalu dijawab benar
+lewat run_sql dengan satu panggilan AI tambahan. Laporan seperti itu mendorong penambalan jalur katalog. Diperbaiki
+(`kelas_kegagalan.py`, tanpa menyentuh jalur chat):
+
+- run dan permintaan nyata dihitung hanya dari permintaan yang berakhir gagal (status audit bukan success, atau kasus
+  eval tidak lulus menurut `eval_runs.detail`); yang ditolak lalu dijawab benar dicatat sebagai `berakhir_benar`;
+- status lama diukur dari kegagalan terakhir, bukan kemunculan terakhir: kelas kasus 20 muncul lagi di run #1416
+  tetapi berakhir benar, sehingga dengan aturan lama tetap LAYAK walau kegagalannya sudah berhenti.
+
+Sesudahnya (`--hari 1`): tidak ada kelas LAYAK; tiga kelas pintu keluar berstatus catat (semua berakhir benar); kelas
+kasus 20 lama (23 kemunculan, 21 berakhir benar). Trafik nyata 30 hari: tidak ada LAYAK.
+
+Uji beban antrean (tanpa model, agen tiruan 10 detik, `VANNA_SEMAPHORE` 5, tenggat 300 detik, satu proses): sampai 100
+chat serentak semuanya dijawab (median tunggu 118 detik); kehabisan waktu mulai di sekitar 140 serentak (10 dari
+140). Chat keenam dan seterusnya menunggu giliran, tidak gagal. Batas laju provider, database tenant, dan laporan
+multi-tab (tiga giliran per permintaan) tidak ikut terukur.
