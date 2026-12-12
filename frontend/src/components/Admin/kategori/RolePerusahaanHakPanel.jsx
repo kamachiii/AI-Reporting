@@ -7,7 +7,7 @@ import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 
 export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif, role, adminSistem, bukaSetelan, branch, cabang, pindahScope, setBranch, cabangKhusus, totalEfektif, cari, setCari, setHanyaDiberikan, hanyaDiberikan, dipilih, tampilKategori, datarKategori, hasilCari, pilihSemuaHasil, kosongkanHasil, galatGrant, muatGrant, company, daftarRef, memuatGrant, renderKategoriNode, kotor, setDipilih, awal, setDitolak, awalTolak, mintaSimpan, sibuk }) {
   return (
-        <section ref={kartuRef} className="flex min-h-0 flex-col rounded-xl border border-hairline bg-surface" style={batasKartu ? { maxHeight: batasKartu } : undefined}>
+        <section ref={kartuRef} className="flex min-h-0 flex-col rounded-xl border border-hairline bg-surface lg:max-h-(--batas-kartu)" style={batasKartu ? { '--batas-kartu': `${batasKartu}px` } : undefined}>
           <header className="flex flex-col gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0">
               <h3 className="wrap-break-word text-sm font-semibold text-ink">Hak kategori · {roleAktif?.label || role || '—'}</h3>
@@ -147,7 +147,7 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
 
           <div
             ref={daftarRef}
-            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2 transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
+            className={`min-h-0 flex-1 px-4 py-2 lg:overflow-y-auto lg:overscroll-contain transition-opacity ${memuatGrant ? 'opacity-60' : ''}`}
           >
             {memuatGrant && <p className="flex items-center gap-2 py-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Memuat hak kategori…</p>}
             {tampilKategori.map(renderKategoriNode)}

@@ -25,7 +25,9 @@ export function failureHeading(failure) {
     preflight_unavailable:'Pemeriksaan Awal Belum Tersedia',provider_failure:'Layanan AI Bermasalah',
     request_timeout:'Waktu Pemrosesan Permintaan Habis',partial_result:'Hasil Parsial',
     cleanup_failed:'Pembersihan Proses Belum Terjamin',query_row_limit_exceeded:'Batas Baris Tampilan Terlampaui',
-    schema_reference_unresolved:'Rujukan Skema Belum Cocok'})[failure?.code] || 'Permintaan Belum Selesai';
+    schema_reference_unresolved:'Rujukan Skema Belum Cocok',
+    query_check_failed:'Pemeriksaan Query Gagal',generation_failure:'Jawaban AI Gagal Disusun',
+    request_cancelled:'Permintaan Dibatalkan',branch_scope_read_failed:'Cakupan Cabang Gagal Dibaca'})[failure?.code] || 'Permintaan Belum Selesai';
 }
 
 export function debugVerifierChat(error) {

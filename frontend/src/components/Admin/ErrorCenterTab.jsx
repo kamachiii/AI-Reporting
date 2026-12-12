@@ -114,14 +114,14 @@ export default function ErrorCenterTab() {
     </div> : null}
 
     {data?.data.length > 0 && <div className="divide-y divide-hairline border-y border-hairline">
-      {data.data.map(incident => <article key={incident.id} className="grid min-w-0 gap-4 py-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+      {data.data.map(incident => <article key={incident.id} className="grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
             <span className="text-xs text-muted">{STATUS_LABELS[incident.status] || incident.status}</span>
           </div>
           {incident.summary && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-[repeat(2,minmax(0,1fr))_minmax(10rem,1.4fr)_repeat(2,minmax(0,1fr))]">
             <div><dt className="text-muted">Cabang</dt><dd className="mt-1 break-words font-medium">{incident.branch_code || 'Global'}</dd></div>
             <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role || 'Tidak diketahui'}</dd></div>
             <div><dt className="text-muted">Kode sebab</dt><dd className="mt-1 font-mono"><TeksJeda teks={incident.reason_code || incident.code} /></dd></div>
@@ -129,7 +129,7 @@ export default function ErrorCenterTab() {
             <div><dt className="text-muted">Terakhir terjadi</dt><dd className="mt-1 font-mono tabular-nums">{dateLabel(incident.last_seen_at)}</dd></div>
           </dl>
         </div>
-        <div className="flex flex-wrap gap-2 md:justify-end">
+        <div className="flex flex-wrap gap-2 xl:justify-end">
           {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
             className={`${tombolSekunderKecil} min-h-11`}>Tandai ditangani</button>}
           {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}

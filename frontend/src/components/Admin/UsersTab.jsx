@@ -208,7 +208,7 @@ export default function UsersTab() {
       const daftar = (u.company_roles || []).map((item) => ({
         key: item.company_code,
         label: `${item.company_name} · ${labelRole(item.role, roles)}`,
-        title: `${item.company_name} (${item.company_code}) · ${item.role}`,
+        title: `${item.company_name} (${item.company_code}) · ${labelRole(item.role, roles)}`,
       }));
       if (daftar.length) return daftar;
     }
@@ -309,12 +309,13 @@ export default function UsersTab() {
             <>
               <TabelGeser>
                 <table className={`w-full min-w-[820px] table-fixed border-collapse text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
+                  {/* Kolom aksi selebar tiga tombol 32 px; dengan persen ia menyempit dan tombolnya ikut mengecil. */}
                   <colgroup>
-                    <col className="w-[26%]" />
-                    <col className="w-[21%]" />
-                    <col className="w-[29%]" />
-                    <col className="w-[10%]" />
-                    <col className="w-[14%]" />
+                    <col className="w-[30%]" />
+                    <col className="w-[24%]" />
+                    <col className="w-[34%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-38" />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-hairline bg-surface-soft text-sm text-muted">
@@ -399,7 +400,7 @@ export default function UsersTab() {
                               <button
                                 type="button"
                                 onClick={() => { setEditingUser(u); setShowUserModal(true); }}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
                                 title="Edit pengguna"
                                 aria-label={`Edit pengguna ${u.username}`}
                               >
@@ -411,7 +412,7 @@ export default function UsersTab() {
                                 disabled={processingId === u.id}
                                 aria-label={u.is_active ? `Nonaktifkan pengguna ${u.username}` : `Aktifkan pengguna ${u.username}`}
                                 title={u.is_active ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}
-                                className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${
+                                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${
                                   u.is_active
                                     ? 'text-muted hover:bg-surface-soft hover:text-ink'
                                     : 'text-primary hover:bg-primary/5'
@@ -426,7 +427,7 @@ export default function UsersTab() {
                                 type="button"
                                 onClick={() => handleDeleteUser(u)}
                                 disabled={processingId === u.id}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
                                 title="Hapus pengguna"
                                 aria-label={`Hapus pengguna ${u.username}`}
                               >

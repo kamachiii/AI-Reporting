@@ -495,13 +495,14 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                   disabled={!punyaAnak}
                   aria-label={punyaAnak ? (terbuka ? 'Tutup sub-kategori' : 'Buka sub-kategori') : 'Tanpa sub-kategori'}
                   aria-expanded={punyaAnak ? terbuka : undefined}
-                  className="flex h-5 w-5 items-center justify-center rounded text-muted disabled:opacity-25 hover:bg-surface-soft"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted disabled:opacity-25 hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   {punyaAnak ? (terbuka ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="h-1 w-1 rounded-full bg-hairline" />}
                 </button>
-                <label className="flex min-w-0 flex-1 items-center gap-2">
+                <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5">
                   <input
                     type="checkbox"
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-primary"
                     checked={status === 'penuh'}
                     ref={(el) => { if (el) el.indeterminate = status === 'sebagian'; }}
                     onChange={() => toggleNode(node)}
@@ -513,7 +514,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                     <span className="rounded-full border border-error/40 bg-error/5 px-2 py-0.5 text-[11px] font-medium text-error">dicabut</span>
                   )}
                   {turunan > 0 && (
-                    <span className="ml-auto text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
+                    <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-muted" title={`${turunan} sub-kategori ikut bila induk dicentang`}>
                       {status === 'sebagian'
                         ? `${formatAngka(jumlahTerpilih(node))} dari ${formatAngka(turunan + 1)}`
                         : `+${formatAngka(turunan)} sub`}
@@ -581,7 +582,8 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
+      {/* Daftar role cukup sempit; sisa lebar untuk pohon hak kategori yang memuat nama, kode, dan hitungan. */}
+      <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[18rem_minmax(0,1fr)]">
         <RolePerusahaanDaftar batasKartu={batasKartu} roles={roles} kategori={kategori} role={role} kotor={kotor} branch={branch} totalDipilih={totalDipilih} pindahScope={pindahScope} setRole={setRole} />
 
         <RolePerusahaanHakPanel kartuRef={kartuRef} batasKartu={batasKartu} roleAktif={roleAktif} role={role} adminSistem={adminSistem} bukaSetelan={bukaSetelan} branch={branch} cabang={cabang} pindahScope={pindahScope} setBranch={setBranch} cabangKhusus={cabangKhusus} totalEfektif={totalEfektif} cari={cari} setCari={setCari} setHanyaDiberikan={setHanyaDiberikan} hanyaDiberikan={hanyaDiberikan} dipilih={dipilih} tampilKategori={tampilKategori} datarKategori={datarKategori} hasilCari={hasilCari} pilihSemuaHasil={pilihSemuaHasil} kosongkanHasil={kosongkanHasil} galatGrant={galatGrant} muatGrant={muatGrant} company={company} daftarRef={daftarRef} memuatGrant={memuatGrant} renderKategoriNode={renderKategoriNode} kotor={kotor} setDipilih={setDipilih} awal={awal} setDitolak={setDitolak} awalTolak={awalTolak} mintaSimpan={mintaSimpan} sibuk={sibuk} />

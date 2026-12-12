@@ -55,7 +55,7 @@ export default function CompaniesTable({
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
           <TabelGeser>
-            <table className={`w-full min-w-[680px] text-left ${tabelAksiMenempel}`}>
+            <table className={`w-full min-w-[640px] text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
                   <SortableHeader className="p-3 w-24 cursor-pointer select-none hover:text-ink" onClick={() => onSort('code')} columnKey="code" sortConfig={sortConfig}>
