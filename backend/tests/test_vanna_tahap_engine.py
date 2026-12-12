@@ -36,7 +36,8 @@ async def test_tahap_permintaan_tanpa_native_sama_dengan_kontrak_langsung():
 
 
 def test_fungsi_utama_menyalin_permintaan_di_finally():
-    src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    src = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        engine._jalankan_mode_vanna_sdk, engine._proses_giliran_vanna, engine._jalankan_fanout_vanna, engine._panggil_agent_tunggal, engine._jawab_hasil_tunggal, engine._catat_gagal_giliran_vanna))
     awal = src.index("await _susun_permintaan(st, question, history, native_store)")
     assert src.index("finally:", awal) < src.index("request_spec = st.request_spec", awal)
 
@@ -87,7 +88,8 @@ def test_gabung_tanpa_data_menaikkan_galat_yang_sama():
 
 
 def test_fungsi_utama_mengisi_sql_sebelum_menyimpan_jawaban_fanout():
-    src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    src = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        engine._jalankan_mode_vanna_sdk, engine._proses_giliran_vanna, engine._jalankan_fanout_vanna, engine._panggil_agent_tunggal, engine._jawab_hasil_tunggal, engine._catat_gagal_giliran_vanna))
     awal = src.index("gabungan = _gabung_tab_fanout(")
     assert src.index('sql = gabungan["response"]["sql"]', awal) < src.index("await _simpan_jawaban_fanout(", awal)
     assert src.index("verifier_trace = {", 0) < awal and src.index("fanout_attempts = {", 0) < awal
@@ -111,7 +113,8 @@ def test_status_agent_urutan_galat_tetap():
 def test_status_agent_penolakan_scope_role_dijawab_fungsi_utama(monkeypatch):
     monkeypatch.setattr(engine, "_penolakan_hanya_scope_role", lambda hasil: True)
     assert engine._periksa_status_agent({}, "DITOLAK", False) is True
-    src = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    src = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        engine._jalankan_mode_vanna_sdk, engine._proses_giliran_vanna, engine._jalankan_fanout_vanna, engine._panggil_agent_tunggal, engine._jawab_hasil_tunggal, engine._catat_gagal_giliran_vanna))
     awal = src.index("if _periksa_status_agent(hasil, status, incomplete_answer):")
     assert src.index('"refusal", mulai, origin="role_scope"', awal) < src.index("_rakit_jawaban_tunggal(", awal)
 

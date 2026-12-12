@@ -40,7 +40,7 @@ async def test_jalankan_mode_vanna_memory_replay():
     user = {"user_id": 1, "username": "testuser"}
     
     with patch("app.services.vanna_engine.resolve_tenant", return_value={"tenant_id": 1, "branch_code": "TST_01", "schema_config_json": {"tables": {"untt_penjualan": {"columns": [{"name": "tahun"}, {"name": "total"}]}}}}), \
-         patch("app.services.vanna_engine.verify_and_execute", return_value={
+         patch("app.services.preflight_mekanik.verify_and_execute", return_value={
              "verdict": {"ok": True, "gate": None, "reason": "lolos",
                          "detail": {"final_sql": "SELECT tahun, total FROM untt_penjualan WHERE tahun IN (2025, 2026)",
                                     "tabel_direferensikan": ["untt_penjualan"]}},

@@ -192,7 +192,8 @@ async def test_quota_checked_outside_sdk_before_generation(monkeypatch):
     # The pre-Agent check must precede either single-domain or fanout execution.
     import inspect
     import app.services.vanna_engine as engine
-    source = inspect.getsource(engine._jalankan_mode_vanna_sdk)
+    source = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        engine._jalankan_mode_vanna_sdk, engine._proses_giliran_vanna, engine._jalankan_fanout_vanna, engine._panggil_agent_tunggal, engine._jawab_hasil_tunggal, engine._catat_gagal_giliran_vanna))
     assert source.index('await meter.ensure_quota()') < source.index('async def jalankan_tab')
 
 

@@ -36,7 +36,8 @@ def test_tenggat_lewat_tetap_minimal_satu_detik():
 
 
 def test_engine_dan_router_memakai_tenggat():
-    src = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    src = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        vanna_engine._jalankan_mode_vanna_sdk, vanna_engine._proses_giliran_vanna, vanna_engine._jalankan_fanout_vanna, vanna_engine._panggil_agent_tunggal, vanna_engine._jawab_hasil_tunggal, vanna_engine._catat_gagal_giliran_vanna))
     assert "timeout_seconds=settings.chat_request_timeout_seconds" not in src
     # Jalur tunggal memakai margin pembersihan biasa; tab fanout memakai margin fanout (review 1.11 lanjutan).
     assert src.count("timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds)") == 1

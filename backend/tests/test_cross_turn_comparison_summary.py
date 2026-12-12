@@ -158,7 +158,8 @@ def test_previous_evidence_requires_owner_and_branch():
 def test_engine_passes_owned_conversation_to_previous_evidence():
     import inspect
     from app.services import vanna_engine
-    src = inspect.getsource(vanna_engine._jalankan_mode_vanna_sdk)
+    src = "".join(inspect.getsource(f) for f in (  # giliran dipecah per tahap (12 Des 2026)
+        vanna_engine._jalankan_mode_vanna_sdk, vanna_engine._proses_giliran_vanna, vanna_engine._jalankan_fanout_vanna, vanna_engine._panggil_agent_tunggal, vanna_engine._jawab_hasil_tunggal, vanna_engine._catat_gagal_giliran_vanna))
     assert "_bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)" in src
 
 

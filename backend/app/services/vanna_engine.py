@@ -41,7 +41,8 @@ from app.services.role_guard import (
     komposisikan_izin,
 )
 from app.services.knowledge_base import muat_kb_gabungan
-from app.services.query_executor import _konversi_nilai, verify_and_execute
+from app.services.query_executor import _konversi_nilai
+from app.services.preflight_mekanik import _preflight_mekanik_terisi
 from app.services.galat_domain import AIConfigError
 from app.services.llm_config import panggil_llm_default, resolve_ai_config
 from app.services.conversation_intent import (
@@ -218,159 +219,6 @@ async def _sc_berperan(core_pool, tenant, user):
         raise RolePermissionUnavailable(
             role, "permission_scope_invalid") from error
     return sc_eff, kb_forbidden, True, sc_full, kb
-
-
-async def _eksekusi_vanna_terverifikasi(pool_tenant, sql: str, sc: dict,
-                                        kb_forbidden, row_cap: int = 500,
-                                        params=None) -> dict:
-    """Eksekusi SQL BUATAN LLM lewat gerbang penuh (Fase B durable fix).
-
-    SQL builder internal (revenue/komparasi/rincian deterministik, splitter
-    fanout) TIDAK lewat sini — dibentuk kode tepercaya dan dieksekusi jalur
-    AST-only seperti semula (provenance-based trust boundary).
-    Verdict deterministik gagal -> SqlGuardError (fail-closed; pemanggil
-    single-query boleh repair maks 2x, fanout gagal per-tab). Transient
-    (timeout/executor/asyncpg) -> propagasi ke pemanggil apa adanya.
-    """
-    hasil = await verify_and_execute(pool_tenant, sql, sc, params=params,
-                                     kb_forbidden=kb_forbidden, row_cap=row_cap)
-    if not hasil["verdict"]["ok"]:
-        raise SqlGuardError(
-            f"verifier menolak (gate {hasil['verdict'].get('gate')}): "
-            f"{hasil['verdict'].get('reason')}")
-    return hasil["result"]
-
-
-def _kolom_skema(schema: dict, table_name: str) -> set[str]:
-    tables = schema.get("tables") or {}
-    info = next((value for name, value in tables.items()
-                 if str(name).casefold() == table_name.casefold()), {})
-    columns = (info.get("columns") or []) if isinstance(info, dict) else []
-    return {
-        str(column.get("name") if isinstance(column, dict) else column).casefold()
-        for column in columns
-    }
-
-
-async def _preflight_mekanik_terisi(
-    pool_tenant, schema: dict, kb_forbidden, question: str,
-) -> dict | None:
-    """Cek cepat apakah kode mekanik tersedia sebelum memanggil provider.
-
-    Hanya aktif untuk permintaan rincian mekanik servis dan skema yang punya
-    relasi transaksi mekanik yang dikenali. Tabel master saja tidak cukup.
-    Query tetap parameterized, melalui verifier, tenant_pool, dan executor
-    read-only yang sama dengan SQL Agent. `None` berarti skema tidak cukup
-    dikenal untuk melakukan preflight dengan aman.
-    """
-    if "mekanik" not in requested_group_dimensions(question):
-        return None
-    if not re.search(r"\b(?:servis|service|bengkel|work\s+order|\bwo\b)\b",
-                     question or "", re.IGNORECASE):
-        return None
-    wo_columns = _kolom_skema(schema, "srvt_wo")
-    detail_columns = _kolom_skema(schema, "srvt_wodetail")
-    faktur_columns = _kolom_skema(schema, "srvt_faktur")
-    faktur_detail_columns = _kolom_skema(schema, "srvt_fakturdetail")
-    years = set(re.findall(r"\b20\d{2}\b", question or ""))
-    year = next(iter(years)) if len(years) == 1 else None
-    clauses = []
-
-    # Baris jasa pada faktur menyimpan nama/kode mekanik yang benar-benar
-    # ditugaskan. Hitung kehadiran data transaksi, bukan keberadaan master.
-    fact_detail_codes = [column for column in (
-        "kode_mechanic", "kode_mekanik", "kodemechanic", "kodemekanik",
-        "nama_mechanic", "nama_mekanik", "namamechanic", "namamekanik",
-    ) if column in faktur_detail_columns]
-    if fact_detail_codes and "nomor_faktur" in faktur_detail_columns and {
-        "nomor", "tanggal",
-    }.issubset(faktur_columns):
-        assigned = " OR ".join(
-            f"(fd.{column} IS NOT NULL AND TRIM(fd.{column}::text) <> '')"
-            for column in fact_detail_codes
-        )
-        conditions = [f"({assigned})"]
-        if "batal" in faktur_columns:
-            conditions.append("NOT COALESCE(f.batal, FALSE)")
-        if year:
-            conditions.append("EXTRACT(YEAR FROM f.tanggal)::int = $1::int")
-        clauses.append(
-            "SELECT 1 FROM srvt_faktur AS f "
-            "JOIN srvt_fakturdetail AS fd ON fd.nomor_faktur = f.nomor "
-            "WHERE " + " AND ".join(conditions)
-        )
-
-    # Mekanik juga dapat dicatat pada header WO/faktur atau per rincian tugas.
-    # Kehadiran tabel master saja tidak membuktikan ada penugasan transaksi.
-    wo_code = next((column for column in (
-        "kode_mechanic", "kode_mekanik", "kodemechanic", "kodemekanik",
-    ) if column in wo_columns), None)
-    if wo_code and "tanggal" in wo_columns:
-        conditions = [
-            f"w.{wo_code} IS NOT NULL",
-            f"TRIM(w.{wo_code}::text) <> ''",
-        ]
-        if "batal" in wo_columns:
-            conditions.append("NOT COALESCE(w.batal, FALSE)")
-        if year:
-            conditions.append("EXTRACT(YEAR FROM w.tanggal)::int = $1::int")
-        clauses.append(
-            "SELECT 1 FROM srvt_wo AS w WHERE " + " AND ".join(conditions)
-        )
-
-    if {"nomor", "tanggal"}.issubset(wo_columns) and {
-        "nomor_wo", "kode_mekanik",
-    }.issubset(detail_columns):
-        conditions = [
-            "d.kode_mekanik IS NOT NULL",
-            "TRIM(d.kode_mekanik::text) <> ''",
-        ]
-        if "batal" in wo_columns:
-            conditions.append("NOT COALESCE(w.batal, FALSE)")
-        if year:
-            conditions.append("EXTRACT(YEAR FROM w.tanggal)::int = $1::int")
-        clauses.append(
-            "SELECT 1 FROM srvt_wo AS w "
-            "JOIN srvt_wodetail AS d ON d.nomor_wo = w.nomor "
-            "WHERE " + " AND ".join(conditions)
-        )
-
-    mechanic_code = next((column for column in (
-        "kode_mechanic", "kode_mekanik", "kodemechanic", "kodemekanik",
-    ) if column in faktur_columns), None)
-    if mechanic_code and (not year or "tanggal" in faktur_columns):
-        conditions = [
-            f"f.{mechanic_code} IS NOT NULL",
-            f"TRIM(f.{mechanic_code}::text) <> ''",
-        ]
-        if "batal" in faktur_columns:
-            conditions.append("NOT COALESCE(f.batal, FALSE)")
-        if year:
-            conditions.append("EXTRACT(YEAR FROM f.tanggal)::int = $1::int")
-        clauses.append(
-            "SELECT 1 FROM srvt_faktur AS f WHERE " + " AND ".join(conditions)
-        )
-
-    if not clauses:
-        return None
-    sql = " UNION ALL ".join(clauses) + " LIMIT 1"
-    params = [int(year)] if year else None
-    if not current_source().profil.template_asli:
-        from app.services.internal_sql import compile_internal_sql
-        sql,params=compile_internal_sql(sql,params or [],current_source())
-    try:
-        hasil = await _eksekusi_vanna_terverifikasi(
-            pool_tenant, sql, schema, kb_forbidden, row_cap=1, params=params)
-    except SqlGuardError:
-        # Skema/profil tenant yang berbeda: lewati probe dan biarkan jalur
-        # Agent + verifier menangani query seperti biasa.
-        logger.debug("Preflight mekanik dilewati karena verifier menolak probe")
-        return None
-    return {
-        "available": bool(hasil.get("rows")),
-        "sql": sql,
-        "duration_ms": int(hasil.get("duration_ms") or 0),
-    }
 
 
 def _bersihkan_emoji_teks(teks: str) -> str:
@@ -1611,6 +1459,21 @@ async def _susun_permintaan(st: _PermintaanTersusun, question, history, native_s
                                             tab_ids=[t['id'] for t in st.prior_result['tabs']])
 
 
+class _KeadaanGiliran:
+    """Nilai satu giliran yang dibaca penangan galat; diisi bertahap seperti variabel lokal sebelum dipecah."""
+
+    __slots__ = ("sql", "verifier_trace", "fanout_attempts", "hasil_agent", "owned_id", "request_spec", "ai_config")
+
+    def __init__(self):
+        self.sql = None
+        self.verifier_trace = {}
+        self.fanout_attempts = {}
+        self.hasil_agent = None
+        self.owned_id = None
+        self.request_spec = None
+        self.ai_config = None
+
+
 @source_for_chat
 async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
                                   question: str, branch_code: str,
@@ -1622,360 +1485,407 @@ async def _jalankan_mode_vanna_sdk(core_pool, tenant_pool_manager, user: dict,
     berada pada kontrak backend platform. Runner serta verifier Agent menerima
     pool dari TenantPoolManager; tidak memakai DSN demo tetap.
     """
-    from app.services.answer_completion import incomplete_current_data,INCOMPLETE_ANSWER_NOTICE
     mulai = time.monotonic()
-    tenant_id = None
-    sql = None
-    verifier_trace = {}
-    fanout_attempts = {}
-    hasil_agent = None
-    owned_id = None
-    request_spec = None
-    ai_config = None
+    k = _KeadaanGiliran()
     try:
-        kind = pure_social_kind(question)
-        if kind:
-            return await _simpan_percakapan_vanna_sdk(
-                core_pool, user, question, branch_code, conversation_id,
-                kind, mulai, origin="fast_path")
-        if lapor:
-            await lapor({"jenis": "status", "pesan": "Vanna sedang menganalisis pertanyaan..."})
-        tenant = current_tenant_row() or await resolve_tenant(core_pool, branch_code)
-        tenant_id = tenant["tenant_id"]
-        schema, kb_forbidden, dibatasi_role, full_schema, merged_kb = await _sc_berperan(
-            core_pool, tenant, user)
-        if not isinstance(schema, dict) or "tables" not in schema:
-            raise SqlGuardError("skema tenant tidak tersedia untuk Agent Vanna")
-        pool_tenant = await tenant_pool_manager.get_pool(tenant)
-        owned_id, history = await _hidrasi_riwayat(
-            core_pool, user, branch_code, conversation_id, native_store, riwayat_awal)
-        prior_result = latest_result_context(history)
-        prior_evidence = prior_result
-        if not (prior_evidence or {}).get('tabs'):
-            prior_evidence = await _bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)
-        st = _PermintaanTersusun(prior_result)
-        try:
-            await _susun_permintaan(st, question, history, native_store)
-        finally:
-            # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
-            request_spec = st.request_spec
-        intent_question, prior_result = st.intent_question, st.prior_result
-        from app.services.kesiapan import gerbang_chat, jawab_belum_siap  # Fase 2.5: domain Belum tanpa model
-        if (tolak := await gerbang_chat(core_pool, tenant, request_spec, question)) is not None:
-            return await jawab_belum_siap(core_pool, user, branch_code, conversation_id, question, tolak, mulai, lapor)
-        runtime_kb, katalog_runtime = await _muat_konteks_runtime(
-            core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden, dibatasi_role)
-        from app.services.chat_deadline import track_request_context
-        track_request_context(request_spec)
-        rencana_fanout = _fanout_analitik_3s(intent_question)
-        jenis_fanout = "3s" if rencana_fanout else None
-        if not rencana_fanout:
-            rencana_fanout = _fanout_multi_domain_vanna(intent_question, request_spec=request_spec)
-            jenis_fanout = "multi_domain" if rencana_fanout else jenis_fanout
-        if not rencana_fanout and settings.vanna_answer_checks_enabled:
-            preflight = await _preflight_mekanik_terisi(
-                pool_tenant, schema, kb_forbidden, question)
-            if preflight is not None and not preflight["available"]:
-                sql = preflight["sql"]
-                verifier_trace = {"checked": 1, "passed": 1, "rejected": 0, "reasons": []}
-                return await _jawab_dimensi_mekanik_kosong(
-                    core_pool, user, branch_code, conversation_id, question, sql,
-                    verifier_trace, mulai, lapor)
-        ai_config = await resolve_ai_config(
-            core_pool, user.get("username") or "", branch_code)
-        # Check outside the Agent: its SDK catches LLM errors, which would
-        # otherwise turn a quota error into a misleading generation failure.
-        from app.services.ai_usage import usage_context
-        meter = usage_context.get()
-        if meter is not None:
-            await meter.ensure_quota()
-        ai_config = _konfigurasi_ai_vanna_sdk(ai_config)
-        if not str(ai_config.get("model") or "").strip():
-            # Tanpa ini agent jatuh ke model default POC milik provider lain dan
-            # kegagalannya tampak seperti galat provider, bukan konfigurasi.
-            raise AIConfigError(
-                "Model AI belum dipilih pada konfigurasi yang berlaku. "
-                "Admin perlu memilih model di panel Konfigurasi AI.")
-        agent_module = _muat_agent_vanna_sdk()
-        cfg_pool = {"host": "tenant_pool", "port": 5432,
-                    "database": branch_code, "user": "tenant_pool"}
-        principal = {"user_id": user["user_id"],
-                     "username": user.get("username") or ""}
-        if lapor:
-            pesan_status = (
-                "Menyiapkan tiga laporan analitik..." if jenis_fanout == "3s"
-                else f"Memisahkan permintaan menjadi {len(rencana_fanout)} laporan..."
-                if rencana_fanout else "Vanna sedang menganalisis pertanyaan...")
-            await lapor({"jenis": "status", "pesan": pesan_status})
-
-        if rencana_fanout:
-            async def _panggil_agent_tab(idx, domain):
-                """Satu panggilan agent untuk sebuah tab; kegagalan jadi status ERROR."""
-                bagian_permintaan.set(domain["id"])
-                queue_started = time.monotonic()
-                try:
-                    # Review 1.11: antre semaphore dibatasi tenggat. Tab yang tidak kebagian giliran menjadi TIMEOUT
-                    # sendiri, bukan menahan seluruh permintaan sampai pembatalan luar menghapus tab yang sudah selesai.
-                    await asyncio.wait_for(VANNA_SEMAPHORE.acquire(), timeout=sisa_waktu(
-                        settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK))
-                except TimeoutError:
-                    return _tab_timeout_antrean(time.monotonic() - queue_started)
-                try:
-                    try:
-                        queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
-                        hasil = await agent_module.jalankan_satu(
-                            cfg_pool, domain["prompt"], idx, schema,
-                            tenant_pool=pool_tenant, ai_config=ai_config,
-                            principal=principal, kb_forbidden=kb_forbidden,
-                            kb_tool_enabled=True, timeout_seconds=sisa_waktu(
-                                settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK),
-                            answer_checks_enabled=settings.vanna_answer_checks_enabled,
-                            sql_contract=domain.get("_sql_contract"),
-                            intent_question=(domain.get("_shape_question")
-                                             or domain.get("focus") or question),
-                            allow_implicit_report_monthly=False,
-                            runtime_kb=runtime_kb,
-                            request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
-                            role_scope_schema=full_schema if dibatasi_role else None,
-                            katalog_runtime=katalog_runtime,
-                            **_native_agent_arguments(native_store,domain['id']),
-                            skip_final_after_verified_sql=True)
-                        hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
-                        return hasil
-                    finally:
-                        VANNA_SEMAPHORE.release()
-                except Exception:
-                    logger.exception("Agent Vanna gagal pada tab fanout %s", domain["id"])
-                    return {"status": "ERROR", "jumlah_lolos_verifier": 0,
-                            "jumlah_sql_dieksekusi": 0}
-
-            async def jalankan_tab(idx, domain):
-                hasil_tab = await _panggil_agent_tab(idx, domain)
-                # Argumen tool yang terpotong dari model dapat berhasil pada
-                # percobaan baru. Batasi satu ulangan dan sisakan waktu request.
-                if (_tab_perlu_diulang(hasil_tab)
-                        and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
-                    logger.info("Fanout tab %s gagal generasi; mengulang sekali", domain["id"])
-                    ulang = await _panggil_agent_tab(idx, domain)
-                    # Dicatat ke audit: berapa kali ulangan menyelamatkan tab.
-                    hasil_tab["_retry"] = {"attempted": 1, "recovered": False}
-                    if not _tab_perlu_diulang(ulang):
-                        hasil_tab = ulang
-                        hasil_tab["_retry"] = {"attempted": 1, "recovered": True}
-                status_tab = str(hasil_tab.get("status", "ERROR"))
-                _log_tab_fanout(domain["id"], hasil_tab)
-                tab = _rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec,
-                                        prior_evidence)
-                if lapor:
-                    await lapor({"jenis": "tab", "id": domain["id"],
-                                 "judul": domain["title"],
-                                 "baris": tab["row_count"], "galat": tab["error"]})
-                return tab
-
-            fanout_tabs = await asyncio.gather(*[
-                jalankan_tab(i, domain) for i, domain in enumerate(rencana_fanout)
-            ])
-            from app.services.vanna_context import merge_projected_source_choices
-            for tab in fanout_tabs:
-                merge_projected_source_choices(request_spec,tab.get('request_context'),tab['id'])
-            verifier_trace = {
-                t["id"]: _jejak_verifier_aman(t["_hasil_agent"])
-                for t in fanout_tabs
-            }
-            fanout_attempts = {
-                t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
-                for t in fanout_tabs}
-            gabungan = _gabung_tab_fanout(fanout_tabs, rencana_fanout, question, intent_question,
-                                          request_spec, jenis_fanout, mulai)
-            if gabungan is None:
-                return await _simpan_percakapan_vanna_sdk(
-                    core_pool, user, question, branch_code, conversation_id,
-                    "refusal", mulai, origin="role_scope",
-                    ai_config=ai_config,
-                    clarification={"message": REFUSAL_REPLIES["outside_permissions"],
-                                   "refusal_reason": "outside_permissions"},
-                    request_spec=request_spec)
-            # Penangan galat memakai `sql`: diisi sebelum penyimpanan seperti sebelumnya.
-            sql = gabungan["response"]["sql"]
-            durasi_ms = gabungan["fanout_ms"]
-            return await _simpan_jawaban_fanout(
-                core_pool, user, question, branch_code, conversation_id, ai_config, jenis_fanout,
-                request_spec, fanout_tabs, verifier_trace, gabungan, sql, durasi_ms)
-        else:
-            izinkan_bulanan_implisit = _izinkan_bulanan_implisit(request_spec)
-
-            async def _panggil_satu():
-                queue_started = time.monotonic()
-                async with VANNA_SEMAPHORE:
-                    queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
-                    keluaran = await agent_module.jalankan_satu(
-                        cfg_pool, (question if native_store is not None else _prompt_vanna_dengan_riwayat(intent_question, history)),
-                        0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
-                        principal=principal, kb_forbidden=kb_forbidden,
-                        intent_question=intent_question,
-                        kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds), allow_conversation=True,
-                        answer_checks_enabled=settings.vanna_answer_checks_enabled,
-                        allow_implicit_report_monthly=izinkan_bulanan_implisit,
-                        previous_result=prior_result, current_question=question,
-                        runtime_kb=runtime_kb,
-                        request_spec=request_spec,
-                        role_scope_schema=full_schema if dibatasi_role else None,
-                        katalog_runtime=katalog_runtime,
-                        **_native_agent_arguments(native_store),
-                        # Presenter menghitung komparasi dari baris kedua tahun.
-                        # Tidak perlu round-trip provider untuk narasi angka yang sama.
-                        skip_final_after_verified_sql=bool(
-                            requested_comparison_years(intent_question)
-                            or requested_annual_monthly_contract(
-                                intent_question,
-                                allow_implicit_report_monthly=izinkan_bulanan_implisit)),
-                    )
-                    keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
-                    return keluaran
-
-            # Status per tahap (memahami, memeriksa, menjalankan, membaca)
-            # hanya untuk jalur tunggal; fanout punya status sendiri per tab.
-            token_progres = None
-            if lapor:
-                terakhir = {"pesan": None}
-
-                async def _progres(pesan):
-                    if pesan != terakhir["pesan"]:
-                        terakhir["pesan"] = pesan
-                        await lapor({"jenis": "status", "pesan": pesan})
-                token_progres = agent_module.PROGRES_AGENT.set(_progres)
-            try:
-                hasil = await _panggil_satu()
-            finally:
-                if token_progres is not None:
-                    agent_module.PROGRES_AGENT.reset(token_progres)
-            # Argumen tool yang terpotong atau gangguan provider sebelum SQL
-            # dieksekusi dapat berhasil pada percobaan baru. Satu ulangan saja dan
-            # sisakan waktu request agar tidak menabrak batas waktu keseluruhan.
-            if (_kegagalan_generasi_tanpa_sql(hasil)
-                    and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
-                logger.info("Permintaan tunggal gagal generasi tanpa SQL; mengulang sekali")
-                ulang = await _panggil_satu()
-                # Dicatat ke audit: berapa kali ulangan menyelamatkan permintaan.
-                hasil["_retry"] = {"attempted": 1, "recovered": False}
-                if not _kegagalan_generasi_tanpa_sql(ulang):
-                    hasil = ulang
-                    hasil["_retry"] = {"attempted": 1, "recovered": True}
-        hasil_agent = hasil
-        status = str(hasil.get("status", "ERROR"))
-        incomplete_answer=incomplete_current_data(hasil)
-        if _periksa_status_agent(hasil, status, incomplete_answer):
-            return await _simpan_percakapan_vanna_sdk(
-                core_pool, user, question, branch_code, conversation_id,
-                "refusal", mulai, origin="role_scope", ai_config=ai_config,
-                hasil=hasil,
-                clarification={"message": REFUSAL_REPLIES["outside_permissions"],
-                               "refusal_reason": "outside_permissions"},
-                request_spec=request_spec)
-        role_scope_omitted = _punya_penolakan_scope_role(hasil)
-        parsial = status == "PARTIAL" or incomplete_answer or role_scope_omitted
-
-        sql = hasil.get("sql_final") or ""
-        explanation = hasil.get("result_explanation")
-        diagnosis_context=(explanation or {}).get('result_context')
-        valid_diagnosis=bool(explanation and explanation.get('evidence_origin')=='verified_diagnosis'
-            and hasil.get('jumlah_sql_dieksekusi') and diagnosis_context
-            and any(e.get('sql')==sql for t in diagnosis_context.get('tabs',[])
-                    for e in [t]+t.get('additional_evidence',[]))
-            and (hasil.get('verdict_per_sql') or [{}])[-1].get('ok') is True)
-        if (status == "OK" and explanation and prior_result
-                and (valid_diagnosis or not sql
-                     and can_explain_previous(hasil.get("verdict_per_sql") or hasil.get("sql_ditolak") or [], [])
-                     and not hasil.get("jumlah_lolos_verifier") and not hasil.get("jumlah_sql_dieksekusi"))):
-            explanation_context=diagnosis_context if valid_diagnosis else prior_result
-            args = ExplainPreviousResultArgs(tab_ids=explanation["tab_ids"],
-                                             explanation=explanation.get('explanation') or explanation["message"],
-                                             supporting_answers=explanation.get('supporting_answers') or [])
-            if (settings.vanna_answer_checks_enabled and not asks_to_explain_result(question, prior_result)) or explanation_error(explanation_context, args,answer_checks_enabled=settings.vanna_answer_checks_enabled):
-                raise VannaOutputError("Penjelasan hasil tidak sesuai bukti percakapan.")
-            return await _simpan_percakapan_vanna_sdk(
-                core_pool, user, question, branch_code, conversation_id,
-                "result_explanation", mulai, origin="vanna_tool", ai_config=ai_config,
-                hasil=hasil, explanation=explanation['message'], result_context=explanation_context)
-        kind = hasil.get("conversation_kind")
-        only_unresolved_metric = bool(kind == "clarification" and hasil.get("sql_ditolak")
-            and all(r.get("gate") == "ambiguity" for r in hasil["sql_ditolak"]))
-        if (status == "OK" and kind in CONVERSATION_REPLIES and not sql
-                and not hasil.get("jumlah_sql_dieksekusi")
-                and not hasil.get("jumlah_lolos_verifier")
-                and (only_unresolved_metric or (
-                    not hasil.get("jumlah_sql_dicek_verifier")
-                    and not hasil.get("jumlah_ditolak_verifier")
-                    and not hasil.get("sql_ditolak")))):
-            return await _simpan_percakapan_vanna_sdk(
-                core_pool, user, question, branch_code, conversation_id,
-                kind, mulai, origin="vanna_tool", ai_config=ai_config, hasil=hasil,
-                clarification=hasil.get("conversation_response"), resolved_question=intent_question, request_spec=request_spec)
-        from app.services.anomali import minta_telusuri
-        if prior_result and asks_to_explain_result(question,prior_result) and not minta_telusuri(question):
-            raise VannaOutputError('Penjelasan hasil belum selesai. Hasil query diagnostik tidak boleh menggantikan jawaban penjelasan.')
-        if (not sql or int(hasil.get("jumlah_lolos_verifier") or 0) < 1
-                or int(hasil.get("jumlah_sql_dieksekusi") or 0) < 1):
-            raise VannaOutputError(
-                "Agent Vanna tidak menghasilkan respons non-data yang sah atau "
-                "SQL tervalidasi dan hasil eksekusi.")
-        rakitan = await _rakit_jawaban_tunggal(
-            core_pool, user, branch_code, question, intent_question, request_spec, hasil, sql, parsial,
-            incomplete_answer, role_scope_omitted, prior_evidence)
-        durasi_ms = rakitan["durasi_ms"]
-        return await _simpan_jawaban_tunggal(
-            core_pool, user, branch_code, conversation_id, question, ai_config, request_spec, hasil, rakitan,
-            sql, durasi_ms)
+        return await _proses_giliran_vanna(
+            k, mulai, core_pool, tenant_pool_manager, user, question, branch_code, conversation_id, lapor,
+            native_store, riwayat_awal)
     except Exception as exc:
-        durasi_ms = int((time.monotonic() - mulai) * 1000)
-        if isinstance(exc, RolePermissionUnavailable):
-            from app.services.query_failure import failure as make_failure
-            exc.failure_info = make_failure(
-                "role_scope_unavailable", "authorization", "role_guard",
-                sql_executed=False,
-                admin_detail={"role": exc.role, "reason_code": exc.reason_code})
-        elif isinstance(hasil_agent,dict) and isinstance(hasil_agent.get('failure'),dict):
-            exc.failure_info=hasil_agent['failure']
-        exc.failure_evidence=_failure_evidence(exc,question)
-        if isinstance(hasil_agent,dict):
-            trace=_jejak_verifier_aman(hasil_agent)
-            exc.failure_evidence.update(verifier_trace=trace,
-                executed_queries=int(hasil_agent.get('jumlah_sql_dieksekusi') or 0))
-        if isinstance(exc, RolePermissionUnavailable):
-            audit_id = await catat_gagal_scope_role(
-                core_pool, role=exc.role, reason_code=exc.reason_code,
-                user_id=user.get("user_id"), branch_code=branch_code,
-                error_type=type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__)
-            if type(audit_id) is int:
-                exc.failure_evidence['audit_id'] = audit_id
-        else:
-            try:
-                audit_id=await tulis_audit(
-                    core_pool, user_id=user.get("user_id"), branch_code=branch_code,
-                    prompt_text=question,
-                    ai_json_filter={"category": ("generation_error" if isinstance(exc, VannaOutputError)
-                                                 else "data_query"), "mode": "vanna_sdk",
-                                    'failure':exc.failure_evidence,
-                                    **({'provider':ai_config.get('provider'),'model':ai_config.get('model')}
-                                       if isinstance(ai_config,dict) else {}),
-                                    **({'request_context':request_spec} if request_spec else {}),
-                                    **({"verifier_trace": verifier_trace}
-                                       if verifier_trace else {}),
-                                    **({"tab_sql_attempts": fanout_attempts}
-                                       if fanout_attempts else {}),
-                                    **({"verifier_trace": _jejak_verifier_aman(hasil_agent)}
-                                       if isinstance(hasil_agent, dict) else {}),
-                                    **({"sql_attempts": _percobaan_sql_untuk_audit(hasil_agent)}
-                                       if isinstance(hasil_agent, dict) else {}),
-                                    **({"stage_timing": _waktu_tahap_audit_aman(hasil_agent)}
-                                       if isinstance(hasil_agent, dict) else {})},
-                    generated_sql=sql, execution_time_ms=durasi_ms,
-                    status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}",atomic_id=True)
-                exc.failure_evidence['audit_id']=audit_id
-            except Exception:
-                logger.exception("Vanna Agent: audit error tidak tersimpan")
-        try:
-            await _simpan_konteks_gagal_vanna(core_pool,owned_id,question,request_spec,exc,user=user,branch_code=branch_code)
-        except Exception:
-            logger.exception('Vanna Agent: konteks permintaan gagal tidak tersimpan')
+        await _catat_gagal_giliran_vanna(
+            k, exc, question=question, mulai=mulai, core_pool=core_pool, branch_code=branch_code, user=user)
         raise
+
+
+async def _proses_giliran_vanna(k: _KeadaanGiliran, mulai, core_pool, tenant_pool_manager, user, question,
+                                branch_code, conversation_id, lapor, native_store, riwayat_awal) -> dict:
+    """Tahap giliran: konteks, rencana fanout, panggilan agen, lalu jawaban."""
+    kind = pure_social_kind(question)
+    if kind:
+        return await _simpan_percakapan_vanna_sdk(
+            core_pool, user, question, branch_code, conversation_id,
+            kind, mulai, origin="fast_path")
+    if lapor:
+        await lapor({"jenis": "status", "pesan": "Vanna sedang menganalisis pertanyaan..."})
+    tenant = current_tenant_row() or await resolve_tenant(core_pool, branch_code)
+    tenant_id = tenant["tenant_id"]
+    schema, kb_forbidden, dibatasi_role, full_schema, merged_kb = await _sc_berperan(
+        core_pool, tenant, user)
+    if not isinstance(schema, dict) or "tables" not in schema:
+        raise SqlGuardError("skema tenant tidak tersedia untuk Agent Vanna")
+    pool_tenant = await tenant_pool_manager.get_pool(tenant)
+    owned_id, history = await _hidrasi_riwayat(
+        core_pool, user, branch_code, conversation_id, native_store, riwayat_awal)
+    k.owned_id = owned_id
+    prior_result = latest_result_context(history)
+    prior_evidence = prior_result
+    if not (prior_evidence or {}).get('tabs'):
+        prior_evidence = await _bukti_putaran_sebelumnya(core_pool, owned_id, user['user_id'], branch_code)
+    st = _PermintaanTersusun(prior_result)
+    try:
+        await _susun_permintaan(st, question, history, native_store)
+    finally:
+        # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
+        k.request_spec = request_spec = st.request_spec
+    intent_question, prior_result = st.intent_question, st.prior_result
+    from app.services.kesiapan import gerbang_chat, jawab_belum_siap  # Fase 2.5: domain Belum tanpa model
+    if (tolak := await gerbang_chat(core_pool, tenant, request_spec, question)) is not None:
+        return await jawab_belum_siap(core_pool, user, branch_code, conversation_id, question, tolak, mulai, lapor)
+    runtime_kb, katalog_runtime = await _muat_konteks_runtime(
+        core_pool, tenant, schema, merged_kb, full_schema, kb_forbidden, dibatasi_role)
+    from app.services.chat_deadline import track_request_context
+    track_request_context(request_spec)
+    rencana_fanout = _fanout_analitik_3s(intent_question)
+    jenis_fanout = "3s" if rencana_fanout else None
+    if not rencana_fanout:
+        rencana_fanout = _fanout_multi_domain_vanna(intent_question, request_spec=request_spec)
+        jenis_fanout = "multi_domain" if rencana_fanout else jenis_fanout
+    if not rencana_fanout and settings.vanna_answer_checks_enabled:
+        preflight = await _preflight_mekanik_terisi(
+            pool_tenant, schema, kb_forbidden, question)
+        if preflight is not None and not preflight["available"]:
+            k.sql = sql = preflight["sql"]
+            k.verifier_trace = verifier_trace = {"checked": 1, "passed": 1, "rejected": 0, "reasons": []}
+            return await _jawab_dimensi_mekanik_kosong(
+                core_pool, user, branch_code, conversation_id, question, sql,
+                verifier_trace, mulai, lapor)
+    k.ai_config = ai_config = await resolve_ai_config(
+        core_pool, user.get("username") or "", branch_code)
+    # Check outside the Agent: its SDK catches LLM errors, which would
+    # otherwise turn a quota error into a misleading generation failure.
+    from app.services.ai_usage import usage_context
+    meter = usage_context.get()
+    if meter is not None:
+        await meter.ensure_quota()
+    k.ai_config = ai_config = _konfigurasi_ai_vanna_sdk(ai_config)
+    if not str(ai_config.get("model") or "").strip():
+        # Tanpa ini agent jatuh ke model default POC milik provider lain dan
+        # kegagalannya tampak seperti galat provider, bukan konfigurasi.
+        raise AIConfigError(
+            "Model AI belum dipilih pada konfigurasi yang berlaku. "
+            "Admin perlu memilih model di panel Konfigurasi AI.")
+    agent_module = _muat_agent_vanna_sdk()
+    cfg_pool = {"host": "tenant_pool", "port": 5432,
+                "database": branch_code, "user": "tenant_pool"}
+    principal = {"user_id": user["user_id"],
+                 "username": user.get("username") or ""}
+    if lapor:
+        pesan_status = (
+            "Menyiapkan tiga laporan analitik..." if jenis_fanout == "3s"
+            else f"Memisahkan permintaan menjadi {len(rencana_fanout)} laporan..."
+            if rencana_fanout else "Vanna sedang menganalisis pertanyaan...")
+        await lapor({"jenis": "status", "pesan": pesan_status})
+
+    if rencana_fanout:
+        return await _jalankan_fanout_vanna(
+            k, lapor=lapor, rencana_fanout=rencana_fanout, question=question, intent_question=intent_question,
+            request_spec=request_spec, jenis_fanout=jenis_fanout, mulai=mulai, prior_evidence=prior_evidence,
+            core_pool=core_pool, user=user, branch_code=branch_code, conversation_id=conversation_id,
+            ai_config=ai_config, cfg_pool=cfg_pool, schema=schema, agent_module=agent_module,
+            pool_tenant=pool_tenant, principal=principal, kb_forbidden=kb_forbidden, runtime_kb=runtime_kb,
+            katalog_runtime=katalog_runtime, dibatasi_role=dibatasi_role, full_schema=full_schema,
+            native_store=native_store)
+    hasil = await _panggil_agent_tunggal(
+        lapor=lapor, request_spec=request_spec, mulai=mulai, cfg_pool=cfg_pool, schema=schema,
+        agent_module=agent_module, question=question, pool_tenant=pool_tenant, ai_config=ai_config,
+        principal=principal, kb_forbidden=kb_forbidden, intent_question=intent_question, prior_result=prior_result,
+        runtime_kb=runtime_kb, katalog_runtime=katalog_runtime, native_store=native_store, history=history,
+        dibatasi_role=dibatasi_role, full_schema=full_schema)
+    return await _jawab_hasil_tunggal(
+        k, hasil=hasil, prior_result=prior_result, question=question, core_pool=core_pool, user=user,
+        branch_code=branch_code, intent_question=intent_question, request_spec=request_spec,
+        prior_evidence=prior_evidence, conversation_id=conversation_id, ai_config=ai_config, mulai=mulai)
+
+
+async def _jalankan_fanout_vanna(
+        k: _KeadaanGiliran, *, lapor, rencana_fanout, question, intent_question, request_spec, jenis_fanout, mulai,
+        prior_evidence, core_pool, user, branch_code, conversation_id, ai_config, cfg_pool, schema, agent_module,
+        pool_tenant, principal, kb_forbidden, runtime_kb, katalog_runtime, dibatasi_role, full_schema, native_store):
+    """Cabang fanout: satu agen per tab, digabung menjadi satu jawaban beberapa blok."""
+    async def _panggil_agent_tab(idx, domain):
+        """Satu panggilan agent untuk sebuah tab; kegagalan jadi status ERROR."""
+        bagian_permintaan.set(domain["id"])
+        queue_started = time.monotonic()
+        try:
+            # Review 1.11: antre semaphore dibatasi tenggat. Tab yang tidak kebagian giliran menjadi TIMEOUT
+            # sendiri, bukan menahan seluruh permintaan sampai pembatalan luar menghapus tab yang sudah selesai.
+            await asyncio.wait_for(VANNA_SEMAPHORE.acquire(), timeout=sisa_waktu(
+                settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK))
+        except TimeoutError:
+            return _tab_timeout_antrean(time.monotonic() - queue_started)
+        try:
+            try:
+                queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
+                hasil = await agent_module.jalankan_satu(
+                    cfg_pool, domain["prompt"], idx, schema,
+                    tenant_pool=pool_tenant, ai_config=ai_config,
+                    principal=principal, kb_forbidden=kb_forbidden,
+                    kb_tool_enabled=True, timeout_seconds=sisa_waktu(
+                        settings.chat_request_timeout_seconds, margin=MARGIN_FANOUT_DETIK),
+                    answer_checks_enabled=settings.vanna_answer_checks_enabled,
+                    sql_contract=domain.get("_sql_contract"),
+                    intent_question=(domain.get("_shape_question")
+                                     or domain.get("focus") or question),
+                    allow_implicit_report_monthly=False,
+                    runtime_kb=runtime_kb,
+                    request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
+                    role_scope_schema=full_schema if dibatasi_role else None,
+                    katalog_runtime=katalog_runtime,
+                    **_native_agent_arguments(native_store,domain['id']),
+                    skip_final_after_verified_sql=True)
+                hasil.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+                return hasil
+            finally:
+                VANNA_SEMAPHORE.release()
+        except Exception:
+            logger.exception("Agent Vanna gagal pada tab fanout %s", domain["id"])
+            return {"status": "ERROR", "jumlah_lolos_verifier": 0,
+                    "jumlah_sql_dieksekusi": 0}
+
+    async def jalankan_tab(idx, domain):
+        hasil_tab = await _panggil_agent_tab(idx, domain)
+        # Argumen tool yang terpotong dari model dapat berhasil pada
+        # percobaan baru. Batasi satu ulangan dan sisakan waktu request.
+        if (_tab_perlu_diulang(hasil_tab)
+                and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
+            logger.info("Fanout tab %s gagal generasi; mengulang sekali", domain["id"])
+            ulang = await _panggil_agent_tab(idx, domain)
+            # Dicatat ke audit: berapa kali ulangan menyelamatkan tab.
+            hasil_tab["_retry"] = {"attempted": 1, "recovered": False}
+            if not _tab_perlu_diulang(ulang):
+                hasil_tab = ulang
+                hasil_tab["_retry"] = {"attempted": 1, "recovered": True}
+        status_tab = str(hasil_tab.get("status", "ERROR"))
+        _log_tab_fanout(domain["id"], hasil_tab)
+        tab = _rakit_tab_fanout(domain, hasil_tab, status_tab, question, request_spec,
+                                prior_evidence)
+        if lapor:
+            await lapor({"jenis": "tab", "id": domain["id"],
+                         "judul": domain["title"],
+                         "baris": tab["row_count"], "galat": tab["error"]})
+        return tab
+
+    fanout_tabs = await asyncio.gather(*[
+        jalankan_tab(i, domain) for i, domain in enumerate(rencana_fanout)
+    ])
+    from app.services.vanna_context import merge_projected_source_choices
+    for tab in fanout_tabs:
+        merge_projected_source_choices(request_spec,tab.get('request_context'),tab['id'])
+    k.verifier_trace = verifier_trace = {
+        t["id"]: _jejak_verifier_aman(t["_hasil_agent"])
+        for t in fanout_tabs
+    }
+    k.fanout_attempts = fanout_attempts = {
+        t["id"]: _percobaan_sql_untuk_audit(t["_hasil_agent"])
+        for t in fanout_tabs}
+    gabungan = _gabung_tab_fanout(fanout_tabs, rencana_fanout, question, intent_question,
+                                  request_spec, jenis_fanout, mulai)
+    if gabungan is None:
+        return await _simpan_percakapan_vanna_sdk(
+            core_pool, user, question, branch_code, conversation_id,
+            "refusal", mulai, origin="role_scope",
+            ai_config=ai_config,
+            clarification={"message": REFUSAL_REPLIES["outside_permissions"],
+                           "refusal_reason": "outside_permissions"},
+            request_spec=request_spec)
+    # Penangan galat memakai `sql`: diisi sebelum penyimpanan seperti sebelumnya.
+    k.sql = sql = gabungan["response"]["sql"]
+    durasi_ms = gabungan["fanout_ms"]
+    return await _simpan_jawaban_fanout(
+        core_pool, user, question, branch_code, conversation_id, ai_config, jenis_fanout,
+        request_spec, fanout_tabs, verifier_trace, gabungan, sql, durasi_ms)
+
+
+async def _panggil_agent_tunggal(
+        *, lapor, request_spec, mulai, cfg_pool, schema, agent_module, question, pool_tenant, ai_config, principal,
+        kb_forbidden, intent_question, prior_result, runtime_kb, katalog_runtime, native_store, history,
+        dibatasi_role, full_schema):
+    """Cabang tunggal: satu panggilan agen, satu ulangan bila gagal generasi tanpa SQL."""
+    izinkan_bulanan_implisit = _izinkan_bulanan_implisit(request_spec)
+
+    async def _panggil_satu():
+        queue_started = time.monotonic()
+        async with VANNA_SEMAPHORE:
+            queue_ms = round((time.monotonic() - queue_started) * 1000, 1)
+            keluaran = await agent_module.jalankan_satu(
+                cfg_pool, (question if native_store is not None else _prompt_vanna_dengan_riwayat(intent_question, history)),
+                0, schema, tenant_pool=pool_tenant, ai_config=ai_config,
+                principal=principal, kb_forbidden=kb_forbidden,
+                intent_question=intent_question,
+                kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds), allow_conversation=True,
+                answer_checks_enabled=settings.vanna_answer_checks_enabled,
+                allow_implicit_report_monthly=izinkan_bulanan_implisit,
+                previous_result=prior_result, current_question=question,
+                runtime_kb=runtime_kb,
+                request_spec=request_spec,
+                role_scope_schema=full_schema if dibatasi_role else None,
+                katalog_runtime=katalog_runtime,
+                **_native_agent_arguments(native_store),
+                # Presenter menghitung komparasi dari baris kedua tahun.
+                # Tidak perlu round-trip provider untuk narasi angka yang sama.
+                skip_final_after_verified_sql=bool(
+                    requested_comparison_years(intent_question)
+                    or requested_annual_monthly_contract(
+                        intent_question,
+                        allow_implicit_report_monthly=izinkan_bulanan_implisit)),
+            )
+            keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
+            return keluaran
+
+    # Status per tahap (memahami, memeriksa, menjalankan, membaca)
+    # hanya untuk jalur tunggal; fanout punya status sendiri per tab.
+    token_progres = None
+    if lapor:
+        terakhir = {"pesan": None}
+
+        async def _progres(pesan):
+            if pesan != terakhir["pesan"]:
+                terakhir["pesan"] = pesan
+                await lapor({"jenis": "status", "pesan": pesan})
+        token_progres = agent_module.PROGRES_AGENT.set(_progres)
+    try:
+        hasil = await _panggil_satu()
+    finally:
+        if token_progres is not None:
+            agent_module.PROGRES_AGENT.reset(token_progres)
+    # Argumen tool yang terpotong atau gangguan provider sebelum SQL
+    # dieksekusi dapat berhasil pada percobaan baru. Satu ulangan saja dan
+    # sisakan waktu request agar tidak menabrak batas waktu keseluruhan.
+    if (_kegagalan_generasi_tanpa_sql(hasil)
+            and (time.monotonic() - mulai) < settings.chat_request_timeout_seconds * 0.6):
+        logger.info("Permintaan tunggal gagal generasi tanpa SQL; mengulang sekali")
+        ulang = await _panggil_satu()
+        # Dicatat ke audit: berapa kali ulangan menyelamatkan permintaan.
+        hasil["_retry"] = {"attempted": 1, "recovered": False}
+        if not _kegagalan_generasi_tanpa_sql(ulang):
+            hasil = ulang
+            hasil["_retry"] = {"attempted": 1, "recovered": True}
+    return hasil
+
+
+async def _jawab_hasil_tunggal(
+        k: _KeadaanGiliran, *, hasil, prior_result, question, core_pool, user, branch_code, intent_question,
+        request_spec, prior_evidence, conversation_id, ai_config, mulai):
+    """Menafsirkan hasil agen tunggal: penolakan peran, penjelasan, percakapan, atau jawaban data."""
+    from app.services.answer_completion import incomplete_current_data
+    k.hasil_agent = hasil
+    status = str(hasil.get("status", "ERROR"))
+    incomplete_answer=incomplete_current_data(hasil)
+    if _periksa_status_agent(hasil, status, incomplete_answer):
+        return await _simpan_percakapan_vanna_sdk(
+            core_pool, user, question, branch_code, conversation_id,
+            "refusal", mulai, origin="role_scope", ai_config=ai_config,
+            hasil=hasil,
+            clarification={"message": REFUSAL_REPLIES["outside_permissions"],
+                           "refusal_reason": "outside_permissions"},
+            request_spec=request_spec)
+    role_scope_omitted = _punya_penolakan_scope_role(hasil)
+    parsial = status == "PARTIAL" or incomplete_answer or role_scope_omitted
+
+    k.sql = sql = hasil.get("sql_final") or ""
+    explanation = hasil.get("result_explanation")
+    diagnosis_context=(explanation or {}).get('result_context')
+    valid_diagnosis=bool(explanation and explanation.get('evidence_origin')=='verified_diagnosis'
+        and hasil.get('jumlah_sql_dieksekusi') and diagnosis_context
+        and any(e.get('sql')==sql for t in diagnosis_context.get('tabs',[])
+                for e in [t]+t.get('additional_evidence',[]))
+        and (hasil.get('verdict_per_sql') or [{}])[-1].get('ok') is True)
+    if (status == "OK" and explanation and prior_result
+            and (valid_diagnosis or not sql
+                 and can_explain_previous(hasil.get("verdict_per_sql") or hasil.get("sql_ditolak") or [], [])
+                 and not hasil.get("jumlah_lolos_verifier") and not hasil.get("jumlah_sql_dieksekusi"))):
+        explanation_context=diagnosis_context if valid_diagnosis else prior_result
+        args = ExplainPreviousResultArgs(tab_ids=explanation["tab_ids"],
+                                         explanation=explanation.get('explanation') or explanation["message"],
+                                         supporting_answers=explanation.get('supporting_answers') or [])
+        if (settings.vanna_answer_checks_enabled and not asks_to_explain_result(question, prior_result)) or explanation_error(explanation_context, args,answer_checks_enabled=settings.vanna_answer_checks_enabled):
+            raise VannaOutputError("Penjelasan hasil tidak sesuai bukti percakapan.")
+        return await _simpan_percakapan_vanna_sdk(
+            core_pool, user, question, branch_code, conversation_id,
+            "result_explanation", mulai, origin="vanna_tool", ai_config=ai_config,
+            hasil=hasil, explanation=explanation['message'], result_context=explanation_context)
+    kind = hasil.get("conversation_kind")
+    only_unresolved_metric = bool(kind == "clarification" and hasil.get("sql_ditolak")
+        and all(r.get("gate") == "ambiguity" for r in hasil["sql_ditolak"]))
+    if (status == "OK" and kind in CONVERSATION_REPLIES and not sql
+            and not hasil.get("jumlah_sql_dieksekusi")
+            and not hasil.get("jumlah_lolos_verifier")
+            and (only_unresolved_metric or (
+                not hasil.get("jumlah_sql_dicek_verifier")
+                and not hasil.get("jumlah_ditolak_verifier")
+                and not hasil.get("sql_ditolak")))):
+        return await _simpan_percakapan_vanna_sdk(
+            core_pool, user, question, branch_code, conversation_id,
+            kind, mulai, origin="vanna_tool", ai_config=ai_config, hasil=hasil,
+            clarification=hasil.get("conversation_response"), resolved_question=intent_question, request_spec=request_spec)
+    from app.services.anomali import minta_telusuri
+    if prior_result and asks_to_explain_result(question,prior_result) and not minta_telusuri(question):
+        raise VannaOutputError('Penjelasan hasil belum selesai. Hasil query diagnostik tidak boleh menggantikan jawaban penjelasan.')
+    if (not sql or int(hasil.get("jumlah_lolos_verifier") or 0) < 1
+            or int(hasil.get("jumlah_sql_dieksekusi") or 0) < 1):
+        raise VannaOutputError(
+            "Agent Vanna tidak menghasilkan respons non-data yang sah atau "
+            "SQL tervalidasi dan hasil eksekusi.")
+    rakitan = await _rakit_jawaban_tunggal(
+        core_pool, user, branch_code, question, intent_question, request_spec, hasil, sql, parsial,
+        incomplete_answer, role_scope_omitted, prior_evidence)
+    durasi_ms = rakitan["durasi_ms"]
+    return await _simpan_jawaban_tunggal(
+        core_pool, user, branch_code, conversation_id, question, ai_config, request_spec, hasil, rakitan,
+        sql, durasi_ms)
+
+
+async def _catat_gagal_giliran_vanna(
+        k: _KeadaanGiliran, exc: Exception, *, question, mulai, core_pool, branch_code, user) -> None:
+    """Audit dan konteks gagal untuk satu giliran; pemanggil melempar ulang galatnya."""
+    durasi_ms = int((time.monotonic() - mulai) * 1000)
+    if isinstance(exc, RolePermissionUnavailable):
+        from app.services.query_failure import failure as make_failure
+        exc.failure_info = make_failure(
+            "role_scope_unavailable", "authorization", "role_guard",
+            sql_executed=False,
+            admin_detail={"role": exc.role, "reason_code": exc.reason_code})
+    elif isinstance(k.hasil_agent,dict) and isinstance(k.hasil_agent.get('failure'),dict):
+        exc.failure_info=k.hasil_agent['failure']
+    exc.failure_evidence=_failure_evidence(exc,question)
+    if isinstance(k.hasil_agent,dict):
+        trace=_jejak_verifier_aman(k.hasil_agent)
+        exc.failure_evidence.update(verifier_trace=trace,
+            executed_queries=int(k.hasil_agent.get('jumlah_sql_dieksekusi') or 0))
+    if isinstance(exc, RolePermissionUnavailable):
+        audit_id = await catat_gagal_scope_role(
+            core_pool, role=exc.role, reason_code=exc.reason_code,
+            user_id=user.get("user_id"), branch_code=branch_code,
+            error_type=type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__)
+        if type(audit_id) is int:
+            exc.failure_evidence['audit_id'] = audit_id
+    else:
+        try:
+            audit_id=await tulis_audit(
+                core_pool, user_id=user.get("user_id"), branch_code=branch_code,
+                prompt_text=question,
+                ai_json_filter={"category": ("generation_error" if isinstance(exc, VannaOutputError)
+                                             else "data_query"), "mode": "vanna_sdk",
+                                'failure':exc.failure_evidence,
+                                **({'provider':k.ai_config.get('provider'),'model':k.ai_config.get('model')}
+                                   if isinstance(k.ai_config,dict) else {}),
+                                **({'request_context':k.request_spec} if k.request_spec else {}),
+                                **({"verifier_trace": k.verifier_trace}
+                                   if k.verifier_trace else {}),
+                                **({"tab_sql_attempts": k.fanout_attempts}
+                                   if k.fanout_attempts else {}),
+                                **({"verifier_trace": _jejak_verifier_aman(k.hasil_agent)}
+                                   if isinstance(k.hasil_agent, dict) else {}),
+                                **({"sql_attempts": _percobaan_sql_untuk_audit(k.hasil_agent)}
+                                   if isinstance(k.hasil_agent, dict) else {}),
+                                **({"stage_timing": _waktu_tahap_audit_aman(k.hasil_agent)}
+                                   if isinstance(k.hasil_agent, dict) else {})},
+                generated_sql=k.sql, execution_time_ms=durasi_ms,
+                status="error", error_message=f"{type(exc).__name__}: {str(exc)[:500]}",atomic_id=True)
+            exc.failure_evidence['audit_id']=audit_id
+        except Exception:
+            logger.exception("Vanna Agent: audit error tidak tersimpan")
+    try:
+        await _simpan_konteks_gagal_vanna(core_pool,k.owned_id,question,k.request_spec,exc,user=user,branch_code=branch_code)
+    except Exception:
+        logger.exception('Vanna Agent: konteks permintaan gagal tidak tersimpan')

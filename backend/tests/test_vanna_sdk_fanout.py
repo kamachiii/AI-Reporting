@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 
-from app.services import vanna_engine
+from app.services import preflight_mekanik, vanna_engine
 from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
 from app.services.vanna_fanout_domain import _fanout_analitik_3s, _fanout_multi_domain_vanna
 from app.services.vanna_audit import _ringkas_alasan_penolakan_verifier, _jejak_verifier_aman, _waktu_tahap_audit_aman
@@ -947,7 +947,7 @@ def test_preflight_mekanik_kosong_diverifikasi_dan_menghindari_panggilan_ai(monk
         "verdict": {"ok": True},
         "result": {"rows": [], "row_count": 0, "duration_ms": 8},
     })
-    monkeypatch.setattr(vanna_engine, "verify_and_execute", verifier)
+    monkeypatch.setattr(preflight_mekanik, "verify_and_execute", verifier)
     probe = asyncio.run(vanna_engine._preflight_mekanik_terisi(
         object(), schema, [], "laporan jumlah servis per mekanik tahun 2025"))
 
@@ -970,7 +970,7 @@ def test_preflight_mekanik_mengenali_nilai_di_rincian_faktur(monkeypatch):
         "verdict": {"ok": True},
         "result": {"rows": [{"exists": 1}], "row_count": 1, "duration_ms": 5},
     })
-    monkeypatch.setattr(vanna_engine, "verify_and_execute", verifier)
+    monkeypatch.setattr(preflight_mekanik, "verify_and_execute", verifier)
 
     probe = asyncio.run(vanna_engine._preflight_mekanik_terisi(
         object(), schema, [], "laporan jumlah servis per mekanik tahun 2025"))
@@ -991,7 +991,7 @@ def test_preflight_mekanik_mengenali_kolom_di_header_wo(monkeypatch):
         "verdict": {"ok": True},
         "result": {"rows": [{"exists": 1}], "row_count": 1, "duration_ms": 5},
     })
-    monkeypatch.setattr(vanna_engine, "verify_and_execute", verifier)
+    monkeypatch.setattr(preflight_mekanik, "verify_and_execute", verifier)
 
     probe = asyncio.run(vanna_engine._preflight_mekanik_terisi(
         object(), schema, [], "laporan servis per mekanik tahun 2025"))
@@ -1014,7 +1014,7 @@ def test_preflight_mekanik_tetap_memeriksa_transaksi_jika_master_ada(monkeypatch
         "srvm_mechanic": {"columns": [{"name": "kode"}, {"name": "nama"}]},
     }}
     verifier = AsyncMock()
-    monkeypatch.setattr(vanna_engine, "verify_and_execute", verifier)
+    monkeypatch.setattr(preflight_mekanik, "verify_and_execute", verifier)
     verifier.return_value = {
         "verdict": {"ok": True},
         "result": {"rows": [], "row_count": 0, "duration_ms": 7},
@@ -1036,7 +1036,7 @@ def test_preflight_mekanik_skip_jika_tidak_ada_pemetaan_transaksi(monkeypatch):
         "srvm_mechanic": {"columns": [{"name": "kode"}, {"name": "nama"}]},
     }}
     verifier = AsyncMock()
-    monkeypatch.setattr(vanna_engine, "verify_and_execute", verifier)
+    monkeypatch.setattr(preflight_mekanik, "verify_and_execute", verifier)
 
     probe = asyncio.run(vanna_engine._preflight_mekanik_terisi(
         object(), schema, [], "laporan servis per mekanik tahun 2025"))

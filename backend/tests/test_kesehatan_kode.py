@@ -33,7 +33,7 @@ BATAS_MODUL_BARU = 800
 BATAS_BARIS = {
     "services/result_shape_guard.py": 2781,
     "services/agen/vanna_agen.py": 2012,
-    "services/vanna_engine.py": 1981,
+    "services/vanna_engine.py": 1891,
     "services/fanout_engine.py": 1874,
     "services/sql_guard.py": 1409,
     "routers/chat.py": 1050,
