@@ -441,7 +441,8 @@ def test_final_narrative_is_bound_to_latest_current_data_execution(change):
     if change=='later_rejection':records.append({'ok':False,'sql':sql,'meta':False})
     if change=='later_execution':
         records.append(dict(record));executions.append(dict(executions[-1]))
-    assert module.ringkasan_hasil_final(timing,records,executions)==(
+    from app.services.agen.hasil_agen import ringkasan_hasil_final
+    assert ringkasan_hasil_final(timing,records,executions)==(
         response.content if change in {'none','earlier_rejection'} else None)
     assert '_final_result_summary' not in timing
 

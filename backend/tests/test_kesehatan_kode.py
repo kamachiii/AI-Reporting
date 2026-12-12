@@ -32,7 +32,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 BATAS_MODUL_BARU = 800
 BATAS_BARIS = {
     "services/result_shape_guard.py": 2781,
-    "services/agen/vanna_agen.py": 2344,
+    "services/agen/vanna_agen.py": 2012,
     "services/vanna_engine.py": 1981,
     "services/fanout_engine.py": 1874,
     "services/sql_guard.py": 1409,
@@ -48,7 +48,8 @@ BATAS_PERBANDINGAN_ENGINE = 0
 BATAS_MODUL_PERBANDINGAN_ENGINE = 0
 BATAS_REGEX_GERBANG = {
     "services/result_shape_guard.py": 81,
-    "services/agen/vanna_agen.py": 23,
+    "services/agen/vanna_agen.py": 20,
+    "services/agen/hasil_agen.py": 3,
     # Dipisah dari result_shape_guard (12 Des 2026); tetap dihitung agar regex tidak pindah untuk lolos batas.
     "services/dimensi_permintaan.py": 18,
 }
