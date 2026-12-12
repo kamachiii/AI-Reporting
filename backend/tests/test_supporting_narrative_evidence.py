@@ -160,7 +160,7 @@ def test_supporting_reference_is_only_available_on_its_parent_tab():
 
 
 def test_context_attachment_is_private_and_does_not_change_primary_table():
-    from app.services.supporting_evidence import attach_supporting_context
+    from app.services.previous_result_context import attach_supporting_context
     response={'source':'vanna','sql':MAIN_SQL,'columns':['jumlah_unit','omzet'],'rows':[[1,7]],'row_count':1,'query_id':42}
     before=deepcopy(response)
     attach_supporting_context(response,{'result_0':supporting()})

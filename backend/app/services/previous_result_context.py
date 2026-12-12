@@ -2,11 +2,13 @@
 from app.services.sql_analysis import parse_analysis
 from app.services.database_source import current_dialect, result_dialect,source_metadata
 import re
+from copy import deepcopy
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from app.services.supporting_evidence import SupportingAnswer
 from app.services.batas_hasil import MAX_LIMIT
 from app.services.request_semantics import KEASLIAN_DATA
+from app.services.turunan_hasil import _additive_group_totals
 
 
 def _zero_count_evidence(sql, columns, rows, complete, *, include_columns=False):
@@ -268,62 +270,6 @@ class DiagnosePreviousResultArgs(BaseModel):
     sql: str
 
 
-def _additive_group_totals(tab):
-    """Evidence for combining disjoint, complete SQL GROUP BY buckets.
-
-    These are totals of returned scope, never an assertion about omitted groups.
-    Ratios, averages, DISTINCT and window values cannot be rolled up.
-    """
-    from app.services.answer_completion import incomplete_current_data
-    if incomplete_current_data(tab) or not tab.get('sample_complete') or tab.get('truncated') or not tab.get('rows'):
-        return []
-    from decimal import Decimal
-    from app.services.result_semantics import result_column_metadata
-    import sqlglot
-    from sqlglot import exp
-    try:
-        tree=parse_analysis(tab.get('sql') or '',read=current_dialect())
-        if not isinstance(tree,exp.Select) or not tree.args.get('group'):
-            return []
-        columns=tab['columns']; projections=tree.expressions
-        if len(projections)!=len(columns):return []
-        group_indexes=[]
-        for group in tree.args['group'].expressions:
-            index=None
-            if isinstance(group,exp.Literal) and not group.is_string and str(group.this).isdigit():
-                index=int(group.this)-1
-            else:
-                for i,p in enumerate(projections):
-                    value=p.this if isinstance(p,exp.Alias) else p
-                    if group==value or isinstance(group,exp.Column) and not group.table and group.name==p.alias_or_name:
-                        index=i;break
-            if index is None or not 0<=index<len(columns):return []
-            group_indexes.append(index)
-        rows=tab['rows']
-        if any(len(r)!=len(columns) for r in rows):return []
-        keys=[tuple(str(r[i]) for i in group_indexes) for r in rows]
-        if len(set(keys))!=len(keys):return []
-        metadata=result_column_metadata(tab['sql'],columns)
-        measures=[(i,c) for i,c in enumerate(columns) if i not in group_indexes and metadata.get(c,{}).get('additive')]
-        if not measures:return []
-        year_indexes=[i for i in group_indexes if metadata.get(columns[i],{}).get('period_unit')=='year']
-        buckets={}
-        for r in rows:
-            key=tuple(r[i] for i in year_indexes)
-            buckets.setdefault(key,[]).append(r)
-        output=[]
-        for key,bucket in buckets.items():
-            totals={}
-            for i,c in measures:
-                values=[r[i] for r in bucket if r[i] is not None]
-                if values and all(isinstance(v,(int,float,Decimal)) and not isinstance(v,bool) for v in values):
-                    totals[c]=float(sum(Decimal(str(v)) for v in values))
-            if totals:output.append({'period':dict(zip((columns[i] for i in year_indexes),key)),
-                                     'totals':totals,'group_count':len(bucket),'coverage':'returned_groups'})
-        return output
-    except Exception:
-        return []
-
 
 def _returned_evidence_complete(tab):
     return bool(tab.get('sample_complete',tab.get('row_count',0)==len(tab.get('rows') or []))
@@ -413,24 +359,6 @@ def _explanation_numeric_evidence(tab):
         pass  # Unproven derivations remain unavailable, never fabricated.
     return allowed,{_format_rupiah_singkat(v) for v in money}
 
-
-def _explanation_dates(tab):
-    """Dates from returned cells or reachable, constraining period predicates."""
-    from datetime import date,datetime
-    dates=set()
-    def parse(value):
-        if isinstance(value,(date,datetime)):return value.date() if isinstance(value,datetime) else value
-        if isinstance(value,str) and re.match(r'^\d{4}-\d{2}-\d{2}(?:[ T]|$)',value):
-            try:return date.fromisoformat(value[:10])
-            except ValueError:return None
-        return None
-    for row in tab.get('rows',[]):
-        for value in row:
-            d=parse(value)
-            if d:dates.add(d)
-    from app.services.calendar_evidence import sql_boundary_dates
-    dates.update(sql_boundary_dates(tab.get('sql') or ''))
-    return dates
 
 
 def _scoped_zero_count_claim(text, evidences):
@@ -937,3 +865,14 @@ def build_previous_result_tools(context, question, records, attempts, executions
             return await sql_tool.execute(tool_context, RunSqlToolArgs(sql=args.sql))
 
     return ExplainTool(), DiagnoseTool()
+
+
+def attach_supporting_context(response, by_tab):
+    """Persist private evidence with its owned result; HTTP strips result_context."""
+    if not any(by_tab.values()):return
+    context=previous_result_context(response)
+    if not context:return
+    for tab in context['tabs']:
+        snapshots=by_tab.get(tab['id'],[])
+        if snapshots:tab['supporting_results']=deepcopy(snapshots)
+    response['result_context']=context

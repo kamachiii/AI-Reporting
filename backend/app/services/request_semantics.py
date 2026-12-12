@@ -289,8 +289,7 @@ def domain_specs(question: str) -> dict:
             specs.update(fact_source='untt_penjualan',date_source='untt_penjualan.tanggal',amount_source='untt_penjualan.hjakhir')
         elif name == 'servis':
             visits = bool(re.search(r'\bkunjungan\b',q))
-            from app.services.result_shape_guard import _requested_service_intervals
-            packages=bool(_requested_service_intervals(q)[0])
+            packages=bool(service_interval_selection(q)[0])
             visits=visits or packages and not re.search(r'\b(?:omzet|pendapatan|nilai|faktur|nominal)\b',q)
             specs.update(fact_source='srvt_wo' if visits else 'srvt_faktur',
                          date_source='srvt_wo.tanggal' if visits else 'srvt_faktur.tanggal',
@@ -354,3 +353,24 @@ KEASLIAN_DATA = re.compile(
 def tanpa_nya(kata: str, kata_dasar: set[str]) -> str:
     """"bulannya" -> "bulan" bila kata dasarnya dikenal; kata lain ("punya") dibiarkan."""
     return kata[:-3] if kata.endswith("nya") and kata[:-3] in kata_dasar else kata
+
+
+PRESENTATION_AGGREGATION_CUE=re.compile(r'\brata[\s-]+rata\b|\brerata\b|\baverage\b|\bavg\b|\btotal\b|\bjumlahkan\b|\bakumulasi\b',re.I)
+
+
+def presentation_aggregation(text: str) -> str | None:
+    """A display preference from an explicit operator, never an SQL rewrite."""
+    choices=[]
+    for match in PRESENTATION_AGGREGATION_CUE.finditer(text):
+        prefix=text[max(0,match.start()-40):match.start()]
+        if re.search(r'\b(?:bukan|jangan|tanpa|tidak\s+(?:mau|usah))\s+(?:gunakan\s+)?$',prefix,re.I):continue
+        choices.append('sum' if match[0].casefold() in {'total','jumlahkan','akumulasi'} else 'avg')
+    # Multiple operators may describe separate domains/metrics, with no primary.
+    return choices[0] if choices and len(set(choices))==1 else None
+
+
+def unresolved_ranking_metric(question: str) -> bool:
+    """'Best' does not identify a business measure, unlike 'most units sold'."""
+    return bool(re.search(r"\bterbaik\b", question, re.I) and not re.search(
+        r"\b(?:jumlah|total|omzet|pendapatan|jasa|profit|laba|volume|unit|kunjungan|faktur|pekerjaan|rating|kepuasan|nilai|durasi|waktu)\b",
+        question, re.I))

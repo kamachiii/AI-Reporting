@@ -31,24 +31,26 @@ APP = Path(__file__).resolve().parents[1] / "app"
 
 BATAS_MODUL_BARU = 800
 BATAS_BARIS = {
-    "services/result_shape_guard.py": 2997,
-    "services/agen/vanna_agen.py": 2345,
-    "services/vanna_engine.py": 2151,
+    "services/result_shape_guard.py": 2781,
+    "services/agen/vanna_agen.py": 2344,
+    "services/vanna_engine.py": 1981,
     "services/fanout_engine.py": 1874,
     "services/sql_guard.py": 1409,
     "routers/chat.py": 1050,
-    "services/summary_evidence.py": 1009,
-    "services/previous_result_context.py": 939,
+    "services/summary_evidence.py": 1008,
+    "services/previous_result_context.py": 878,
     "services/eval_runner.py": 838,
 }
 BATAS_EXCEPT_EXCEPTION = 185
-BATAS_SIKLUS = 4
-BATAS_MODUL_DALAM_SIKLUS = 32
+BATAS_SIKLUS = 3
+BATAS_MODUL_DALAM_SIKLUS = 10
 BATAS_PERBANDINGAN_ENGINE = 0
 BATAS_MODUL_PERBANDINGAN_ENGINE = 0
 BATAS_REGEX_GERBANG = {
-    "services/result_shape_guard.py": 99,
+    "services/result_shape_guard.py": 81,
     "services/agen/vanna_agen.py": 23,
+    # Dipisah dari result_shape_guard (12 Des 2026); tetap dihitung agar regex tidak pindah untuk lolos batas.
+    "services/dimensi_permintaan.py": 18,
 }
 
 BATAS_TAMBALAN = {

@@ -4,10 +4,10 @@ from __future__ import annotations
 import re
 
 from app.services.kamus_nama import kamus_nama
-from app.services.result_shape_guard import requested_group_dimensions, requested_comparison_years
-from app.services.request_semantics import domain_specs, DATE_BASIS_CUE
+from app.services.dimensi_permintaan import requested_group_dimensions, requested_comparison_years
+from app.services.request_semantics import (
+    domain_specs, DATE_BASIS_CUE, presentation_aggregation, unresolved_ranking_metric)
 
-PRESENTATION_AGGREGATION_CUE=re.compile(r'\brata[\s-]+rata\b|\brerata\b|\baverage\b|\bavg\b|\btotal\b|\bjumlahkan\b|\bakumulasi\b',re.I)
 
 
 def result_selection(original,resolved,domains):
@@ -64,17 +64,6 @@ def request_context(original: str, resolved: str, *, tab_id: str | None = None) 
         "sort_text": (m.group(0) if (m := re.search(
             r"\b(?:tertinggi|terendah|terbanyak|terlaris|urut\w*)\b", resolved, re.I)) else None),
     }
-
-
-def presentation_aggregation(text: str) -> str | None:
-    """A display preference from an explicit operator, never an SQL rewrite."""
-    choices=[]
-    for match in PRESENTATION_AGGREGATION_CUE.finditer(text):
-        prefix=text[max(0,match.start()-40):match.start()]
-        if re.search(r'\b(?:bukan|jangan|tanpa|tidak\s+(?:mau|usah))\s+(?:gunakan\s+)?$',prefix,re.I):continue
-        choices.append('sum' if match[0].casefold() in {'total','jumlahkan','akumulasi'} else 'avg')
-    # Multiple operators may describe separate domains/metrics, with no primary.
-    return choices[0] if choices and len(set(choices))==1 else None
 
 
 def requested_count(text: str) -> int | None:
@@ -701,7 +690,6 @@ def asumsi_peringkat(question: str, spec: dict | None = None) -> dict | None:
     yang dipakai query. `dasar_sumber` menandai siapa yang memilih: 'diminta',
     'disebut', atau 'sistem'.
     """
-    from app.services.conversation_intent import unresolved_ranking_metric
     if not unresolved_ranking_metric(question or ""):
         return None
     subjek = subjek_terbaik(question)

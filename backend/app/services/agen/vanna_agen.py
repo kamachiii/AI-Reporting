@@ -1660,9 +1660,8 @@ def bangun_agent(
     from vanna.tools.run_sql import RunSqlTool
     from app.services.vanna_conversation_store import BudgetedConversationFilter
     from app.services.vanna_request_state import ContextualRunSqlArgs, apply_interpretation, interpretation_source_error, NATIVE_INTERPRETATION_INSTRUCTION
-    from app.services.conversation_intent import (
-        CONVERSATION_ROUTING_INSTRUCTION, build_conversation_tool, unresolved_ranking_metric,
-    )
+    from app.services.conversation_intent import CONVERSATION_ROUTING_INSTRUCTION, build_conversation_tool
+    from app.services.request_semantics import unresolved_ranking_metric
     from app.services.previous_result_context import (
         build_previous_result_tools, diagnostic_scope_error, asks_to_explain_result, can_explain_previous, can_explain_verified_diagnosis, has_known_zero_reference,
     )

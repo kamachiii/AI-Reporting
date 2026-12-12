@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from app.services.presenter import kumpulkan_angka_diizinkan
 from app.services.result_semantics import result_column_metadata
 from app.services.batas_hasil import MAX_LIMIT
+from app.services.turunan_hasil import _additive_group_totals, _explanation_dates
 
 OBSERVATION_MEANING = (
     'answer_completion.answer_complete=false berarti data query tersedia tetapi '
@@ -511,7 +512,6 @@ def remove_supported_rank_phrases(narrative, facts):
 
 def build_summary_evidence(sql, columns, rows, row_count, *, complete=None):
     """Describe returned scope; only proven complete, disjoint aggregates roll up."""
-    from app.services.previous_result_context import _additive_group_totals
 
     metadata = result_column_metadata(sql, columns) if sql else {}
     complete = row_count == len(rows) and row_count < MAX_LIMIT and complete is not False
@@ -883,7 +883,6 @@ def mask_result_entity_labels(narrative,sql,columns,rows,*,column_metadata=None)
 
 
 def remove_supported_dates(narrative,sql,columns,rows):
-    from app.services.previous_result_context import _explanation_dates
     from app.services.calendar_evidence import sql_calendar_constraints,DATE_LEFT_BOUNDARY,DATE_RIGHT_BOUNDARY
     supported=_explanation_dates({'sql':sql,'rows':rows})
     constraints=sql_calendar_constraints(sql)

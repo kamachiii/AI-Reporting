@@ -21,7 +21,7 @@ def test_native_clarification_uses_ai_question_instead_of_generic_template():
 
 
 def test_unresolved_metric_allows_clarification_but_security_rejection_does_not():
-    from app.services.conversation_intent import unresolved_ranking_metric
+    from app.services.request_semantics import unresolved_ranking_metric
     assert unresolved_ranking_metric("mekanik terbaik 2024")
     assert not unresolved_ranking_metric("mekanik terbaik 2024 berdasarkan pendapatan jasa")
     args = ConversationResponseArgs(kind="clarification", clarification_question="Jumlah pekerjaan atau pendapatan jasa?", missing_information="ukuran terbaik")

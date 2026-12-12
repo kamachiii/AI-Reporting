@@ -115,7 +115,7 @@ def requested_metric_focus(spec=None,question=''):
 
 
 def _requested_primary(metadata,field_sources,spec,question):
-    from app.services.vanna_context import presentation_aggregation
+    from app.services.request_semantics import presentation_aggregation
     from app.services.request_semantics import domain_specs
     focus=requested_metric_focus(spec,question) or 'money'
     candidates=[name for name,info in metadata.items() if info.get('kind')==focus]

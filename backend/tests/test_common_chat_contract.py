@@ -1,5 +1,5 @@
 """Cross-shape regressions from tester01 3474, not prompt-specific patches."""
-from app.services import vanna_engine
+from app.services import vanna_engine, vanna_perbandingan
 from app.services.vanna_context import request_context
 from app.services.previous_result_context import latest_result_context, previous_result_context, explanation_error, ExplainPreviousResultArgs
 from app.services.result_semantics import result_column_metadata
@@ -194,7 +194,7 @@ def test_average_metadata_does_not_claim_additive_money():
 
 
 def test_purchase_comparison_is_not_called_sales():
-    summary=vanna_engine._ringkasan_komparasi_tahunan('jumlah dan nilai pembelian unit 2024 vs 2025',['thn','jumlah','nilai_pembelian'],[[2024,947,225713358000],[2025,338,72960660080]])
+    summary=vanna_perbandingan._ringkasan_komparasi_tahunan('jumlah dan nilai pembelian unit 2024 vs 2025',['thn','jumlah','nilai_pembelian'],[[2024,947,225713358000],[2025,338,72960660080]])
     assert 'pembelian' in summary and 'omzet' not in summary and 'penjualan' not in summary
 
 

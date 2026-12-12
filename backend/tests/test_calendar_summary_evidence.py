@@ -3,7 +3,8 @@ import json
 from datetime import date
 from pathlib import Path
 import pytest
-from app.services.previous_result_context import _explanation_dates,previous_result_context,explanation_error,ExplainPreviousResultArgs
+from app.services.turunan_hasil import _explanation_dates
+from app.services.previous_result_context import previous_result_context,explanation_error,ExplainPreviousResultArgs
 from app.services.summary_evidence import remove_supported_dates
 from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
 

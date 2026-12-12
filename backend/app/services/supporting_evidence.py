@@ -13,7 +13,7 @@ class SupportingAnswer(BaseModel):
 
 def validate_supporting_answers(claims, available, *, question=''):
     """References are provided by the owned invocation/context, never the model."""
-    from app.services.vanna_engine import _ringkasan_vanna_sdk_aman
+    from app.services.ringkasan_aman import ringkasan_aman
     if len(claims)>8:raise ValueError('Pakai paling banyak 8 rujukan pemeriksaan pendukung.')
     output=[];seen=set()
     for raw in claims:
@@ -29,7 +29,7 @@ def validate_supporting_answers(claims, available, *, question=''):
         if not evidence.get('sql') or not evidence.get('columns'):
             raise ValueError(f'Rujukan supporting {reference} belum mempunyai bukti sumber.')
         proof={}
-        _ringkasan_vanna_sdk_aman(question,claim.answer,evidence.get('rows') or [],evidence.get('row_count',0),
+        ringkasan_aman(question,claim.answer,evidence.get('rows') or [],evidence.get('row_count',0),
             columns=evidence['columns'],sql=evidence['sql'],diagnostics=proof,_evidence_only=True)
         if proof.get('decision')!='accepted':
             raise ValueError(f'Angka penjelasan supporting {reference} belum sesuai bukti sumber '
@@ -66,15 +66,3 @@ def validasi_pendukung_terbatas(claims, available, timing, *, question=''):
 def append_supporting_answers(message, claims):
     if not claims:return message
     return message+'\n\n**Pemeriksaan tambahan:**\n'+'\n'.join('- '+claim['answer'] for claim in claims)
-
-
-def attach_supporting_context(response, by_tab):
-    """Persist private evidence with its owned result; HTTP strips result_context."""
-    if not any(by_tab.values()):return
-    from app.services.previous_result_context import previous_result_context
-    context=previous_result_context(response)
-    if not context:return
-    for tab in context['tabs']:
-        snapshots=by_tab.get(tab['id'],[])
-        if snapshots:tab['supporting_results']=deepcopy(snapshots)
-    response['result_context']=context

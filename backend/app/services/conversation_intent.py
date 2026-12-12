@@ -89,13 +89,6 @@ class VannaOutputError(Exception):
     """Agent selesai tanpa hasil data atau respons non-data yang terverifikasi."""
 
 
-def unresolved_ranking_metric(question: str) -> bool:
-    """'Best' does not identify a business measure, unlike 'most units sold'."""
-    return bool(re.search(r"\bterbaik\b", question, re.I) and not re.search(
-        r"\b(?:jumlah|total|omzet|pendapatan|jasa|profit|laba|volume|unit|kunjungan|faktur|pekerjaan|rating|kepuasan|nilai|durasi|waktu)\b",
-        question, re.I))
-
-
 _KIND_SOSIAL = {"greeting", "thanks", "help", "refusal", "failure_explanation"}
 
 

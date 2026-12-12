@@ -536,7 +536,7 @@ def inherit_request(spec,previous,question):
         result=apply_scope(result,inherited_scope)
     # A calendar correction already supplies its new per-domain bounds above.
     # Releasing an old form must not erase those bounds or unaffected domains.
-    from app.services.vanna_context import presentation_aggregation,PRESENTATION_AGGREGATION_CUE
+    from app.services.request_semantics import presentation_aggregation,PRESENTATION_AGGREGATION_CUE
     mentioned=presentation_aggregation(question)
     if PRESENTATION_AGGREGATION_CUE.search(question):result['presentation_aggregation']=mentioned
     elif not result.get('presentation_aggregation'):result['presentation_aggregation']=previous.get('presentation_aggregation')
