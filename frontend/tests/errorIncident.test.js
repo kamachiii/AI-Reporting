@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judulInsiden } from '../src/utils/errorIncident.js';
+import { judulInsiden, langkahInsiden } from '../src/utils/errorIncident.js';
 import { failureHeading } from '../src/utils/errorChat.js';
 
 test('judul insiden memakai label kode sebab yang dikenal', () => {
@@ -33,6 +33,19 @@ test('setiap kode galat backend punya judul', () => {
   assert.ok(kode.size >= 10, `kode backend terbaca ${kode.size}`);
   const tanpaJudul = [...kode].filter((k) => failureHeading({ code: k }) === 'Permintaan Belum Selesai').sort();
   assert.deepEqual(tanpaJudul, []);
+});
+
+test('insiden istilah tanpa definisi tidak berjudul dasar pilihannya', () => {
+  assert.equal(judulInsiden({ category: 'missing_definition', reason_code: 'quantity' }), 'Istilah Belum Didefinisikan');
+  assert.equal(langkahInsiden({ category: 'missing_definition', reason_code: 'quantity' }).ke.path, 'basis-pengetahuan');
+});
+
+test('langkah insiden menunjuk halaman yang menanganinya bila akun boleh membukanya', () => {
+  assert.equal(langkahInsiden({ reason_code: 'provider_failure' }).ke.path, 'ai-config');
+  assert.equal(langkahInsiden({ reason_code: 'provider_failure' }, ['dashboard']).ke, null);
+  const umum = langkahInsiden({ reason_code: 'kode_baru_contoh' });
+  assert.match(umum.teks, /log audit/);
+  assert.equal(umum.ke, null);
 });
 
 test('tanpa kode, judul jatuh ke ringkasan', () => {

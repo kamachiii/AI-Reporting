@@ -125,10 +125,10 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
     const nama = tenant.branch_name || tenant.branch_code;
     const state = tenant.subscription_state || 'active';
     const daftar = [];
-    if (state !== 'active') daftar.push({ nama, teks: `Langganan ${(STATE_META[state]?.label || state).toLowerCase()}`, berat: true });
+    if (state !== 'active') daftar.push({ tenant, nama, teks: `Langganan ${(STATE_META[state]?.label || state).toLowerCase()}`, berat: true });
     const tambah = (persen, level, teks) => {
       if (['waspada', 'kritis', 'penuh'].includes(level)) {
-        daftar.push({ nama, teks: `${teks} ${persenTeks(persen)} dari batas`, berat: level !== 'waspada' });
+        daftar.push({ tenant, nama, teks: `${teks} ${persenTeks(persen)} dari batas`, berat: level !== 'waspada' });
       }
     };
     tambah(persenToken, levelToken, 'Token');
@@ -151,12 +151,10 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
 
   return (
     <div className="space-y-4">
-      <div className={gridKartuAngka}>
+      {/* Empat kartu: dua kolom lalu satu baris penuh, tidak menyisakan satu kartu sendirian. */}
+      <div className={`${gridKartuAngka} lg:grid-cols-4`}>
         <KartuAngka label="Cabang dalam cakupan" nilai={angka(ringkas.jumlah)}
           catatan={`${angka(ringkas.status.active)} aktif · ${angka(ringkas.bermasalah)} perlu perhatian`} />
-        <KartuAngka label="Langganan bermasalah" nilai={angka(ringkas.bermasalah)}
-          nada={ringkas.bermasalah ? 'awas' : 'netral'}
-          catatan={ringkas.bermasalah ? 'Masa tenggang, berakhir, ditangguhkan, atau terjadwal' : 'Semua langganan aktif'} />
         <KartuAngka label="Token periode ini" nilai={angka(ringkas.tokenTerpakai)}
           catatan={ringkas.persenToken === null
             ? 'Tidak ada cabang dengan kuota token'
@@ -174,116 +172,27 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Kartu judul="Status langganan AI" deskripsi="Jumlah cabang per status. Langganan yang tidak aktif memblokir permintaan AI baru.">
-          <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role="img"
-            aria-label={ukuranStatus.map((kunci) => `${STATE_META[kunci].label} ${ringkas.status[kunci]}`).join(', ')}>
-            {ukuranStatus.map((kunci) => (
-              <div key={kunci} className={STATE_META[kunci].bar} style={{ flexGrow: ringkas.status[kunci], flexBasis: 0 }}
-                title={`${STATE_META[kunci].label}: ${ringkas.status[kunci]} cabang`} />
-            ))}
-          </div>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 xl:grid-cols-3">
-            {URUTAN_STATUS.map((kunci) => (
-              <div key={kunci} className="flex items-start justify-between gap-2 text-xs">
-                <dt className="inline-flex min-w-0 items-start gap-1.5 leading-snug text-muted">
-                  <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-sm ${STATE_META[kunci].bar}`} />
-                  <span className="min-w-0">{STATE_META[kunci].label}</span>
-                </dt>
-                <dd className="font-mono tabular-nums text-ink">{ringkas.status[kunci]}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="mt-5 border-t border-hairline pt-4">
-            <h4 className="text-xs font-semibold text-ink">Perlu perhatian</h4>
-            {perhatian.length ? (
-              <ul className="mt-2 space-y-1.5">
-                {perhatian.slice(0, 6).map((item, indeks) => (
-                  <li key={`${item.nama}-${indeks}`} className="flex items-start gap-2 text-xs">
-                    <AlertTriangle size={13} aria-hidden="true" className={`mt-0.5 shrink-0 ${item.berat ? 'text-error' : 'text-warning'}`} />
-                    <span className="min-w-0 text-body"><span className="font-medium text-ink">{item.nama}</span> · {item.teks}</span>
-                  </li>
-                ))}
-                {perhatian.length > 6 && <li className="text-[11px] text-muted">dan {perhatian.length - 6} lainnya di tabel rincian</li>}
-              </ul>
-            ) : (
-              <p className="mt-2 text-xs text-muted">Tidak ada langganan bermasalah dan tidak ada cabang yang mendekati batas pemakaian.</p>
-            )}
-          </div>
-        </Kartu>
-
-        <Kartu judul="Masa langganan per cabang" deskripsi="Diurutkan dari yang paling dekat berakhir. Batang menunjukkan sisa waktu hingga 90 hari.">
-          {urutLangganan.every((item) => item.hari === null) && (
-            <p className="rounded-md border border-hairline bg-surface-soft px-3 py-3 text-xs leading-relaxed text-muted">
-              Belum ada cabang dengan tanggal berakhir. Semua langganan berjalan tanpa batas waktu; atur tanggal lewat Kelola &gt; Langganan AI.
-            </p>
-          )}
-          <ul className="space-y-3">
-            {urutLangganan.filter((item) => item.hari !== null).slice(0, 8).map(({ tenant, hari }) => {
-              const state = tenant.subscription_state || 'active';
-              const persen = hari === null ? null : Math.max(0, Math.min(100, hari / 90 * 100));
-              return (
-                <BarisBatang
-                  key={tenant.branch_code}
-                  nama={tenant.branch_name || tenant.branch_code}
-                  induk={tenant.company_name || 'Tanpa perusahaan'}
-                  persen={persen}
-                  level={state === 'active' && (hari === null || hari > 14) ? 'aman' : hari !== null && hari <= 0 ? 'penuh' : 'waspada'}
-                  kanan={hari === null ? 'Tanpa batas waktu' : hariTeks(hari)}
-                  judul={`${tenant.branch_name || tenant.branch_code}: ${STATE_META[state]?.label || state}${tenant.subscription_ends_at ? `, berakhir ${tanggal(tenant.subscription_ends_at, tenant.quota_timezone)}` : ''}${tenant.subscription_grace_days ? `, tenggang ${tenant.subscription_grace_days} hari` : ''}`}
-                />
-              );
-            })}
-          </ul>
-          {urutLangganan.some((item) => item.hari === null) && urutLangganan.some((item) => item.hari !== null) && (
-            <p className="mt-3 text-[11px] text-muted">{urutLangganan.filter((item) => item.hari === null).length} cabang lain tanpa tanggal berakhir.</p>
-          )}
-        </Kartu>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Kartu judul="Token terhadap kuota per cabang" deskripsi="Persentase pemakaian pada periode berjalan. Cabang tanpa kuota token tidak dibandingkan.">
-          <ul className="space-y-3">
-            {urutToken.slice(0, 8).map(({ tenant, persenToken, levelToken }) => (
-              <BarisBatang
-                key={tenant.branch_code}
-                nama={tenant.branch_name || tenant.branch_code}
-                induk={tenant.company_name || 'Tanpa perusahaan'}
-                persen={persenToken}
-                level={levelToken}
-                kanan={persenToken === null
-                  ? `${kompak(tenant.tokens_used)} · tanpa batas`
-                  : `${kompak(tenant.tokens_used)} / ${kompak(tenant.daily_token_quota)} (${persenTeks(persenToken)})`}
-                judul={`${tenant.branch_name || tenant.branch_code}: ${angka(tenant.tokens_used)} token${persenToken === null ? ', tanpa kuota token' : ` dari ${angka(tenant.daily_token_quota)}`}`}
-              />
+      {/* Yang perlu ditindak lebih dulu, langsung dengan tombol Kelola; grafik perbandingan dibuka bila perlu. */}
+      <section aria-labelledby="kuota-perhatian" className="min-w-0 rounded-xl border border-hairline bg-surface p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 id="kuota-perhatian" className="text-sm font-semibold text-ink">Perlu perhatian</h3>
+          <span className="text-xs tabular-nums text-muted">{perhatian.length ? `${angka(perhatian.length)} hal` : 'Semua aman'}</span>
+        </div>
+        {perhatian.length ? (
+          <ul className="mt-3 divide-y divide-hairline-soft">
+            {perhatian.map((item, indeks) => (
+              <li key={`${item.tenant.branch_code}-${indeks}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
+                <AlertTriangle size={13} aria-hidden="true" className={`shrink-0 ${item.berat ? 'text-error' : 'text-warning'}`} />
+                <span className="min-w-0 flex-1 text-body"><span className="font-medium text-ink">{item.nama}</span> · {item.teks}</span>
+                <button type="button" onClick={() => onKelola(item.tenant.branch_code)} aria-label={`Kelola ${item.nama}`}
+                  className="inline-flex min-h-9 items-center rounded-md px-2 font-medium text-primary hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40">Kelola</button>
+              </li>
             ))}
           </ul>
-          {urutToken.length > 8 && <p className="mt-3 text-[11px] text-muted">Menampilkan 8 dari {urutToken.length} cabang. Daftar lengkap ada di tabel di bawah.</p>}
-        </Kartu>
-
-        <Kartu judul="Biaya bulan ini per cabang" deskripsi="Batang diskalakan terhadap cabang dengan biaya tertinggi. Garis tegak menandai batas biaya bulanan bila ada.">
-          <ul className="space-y-3">
-            {urutBiaya.slice(0, 8).map(({ tenant, persenBulan, levelBulan }) => {
-              const biaya = Number(tenant.monthly_cost_usd || 0);
-              const batas = Number(tenant.monthly_cost_quota_usd);
-              const skala = Math.max(maksBiaya, Number.isFinite(batas) ? batas : 0) || 1;
-              return (
-                <BarisBatang
-                  key={tenant.branch_code}
-                  nama={tenant.branch_name || tenant.branch_code}
-                  induk={tenant.company_name || 'Tanpa perusahaan'}
-                  persen={biaya / skala * 100}
-                  level={levelBulan === 'tanpa-batas' ? 'aman' : levelBulan}
-                  tanda={Number.isFinite(batas) && batas > 0 ? batas / skala * 100 : null}
-                  kanan={`${formatQuotaUSD(tenant.monthly_cost_usd)}${persenBulan === null ? '' : ` (${persenTeks(persenBulan)})`}`}
-                  judul={`${tenant.branch_name || tenant.branch_code}: ${formatQuotaUSD(tenant.monthly_cost_usd)} bulan ini${persenBulan === null ? ', tanpa batas biaya bulanan' : `, batas ${formatQuotaUSD(tenant.monthly_cost_quota_usd)}`}`}
-                />
-              );
-            })}
-          </ul>
-          {urutBiaya.length > 8 && <p className="mt-3 text-[11px] text-muted">Menampilkan 8 dari {urutBiaya.length} cabang. Daftar lengkap ada di tabel di bawah.</p>}
-        </Kartu>
-      </div>
+        ) : (
+          <p className="mt-2 text-xs text-muted">Tidak ada langganan bermasalah dan tidak ada cabang yang mendekati batas pemakaian.</p>
+        )}
+      </section>
 
       <section className="min-w-0 rounded-xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-4">
@@ -369,6 +278,110 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
           </table>
         </TabelGeser>
       </section>
+
+      <details className="group rounded-xl border border-hairline bg-surface">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-5 py-3 text-sm font-semibold text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+          <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
+          Bandingkan antarcabang
+          <span className="text-xs font-normal text-muted">status, masa langganan, token, dan biaya</span>
+        </summary>
+        <div className="space-y-4 border-t border-hairline p-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Kartu judul="Status langganan AI" deskripsi="Jumlah cabang per status. Langganan yang tidak aktif memblokir permintaan AI baru.">
+          <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role="img"
+            aria-label={ukuranStatus.map((kunci) => `${STATE_META[kunci].label} ${ringkas.status[kunci]}`).join(', ')}>
+            {ukuranStatus.map((kunci) => (
+              <div key={kunci} className={STATE_META[kunci].bar} style={{ flexGrow: ringkas.status[kunci], flexBasis: 0 }}
+                title={`${STATE_META[kunci].label}: ${ringkas.status[kunci]} cabang`} />
+            ))}
+          </div>
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 xl:grid-cols-3">
+            {URUTAN_STATUS.map((kunci) => (
+              <div key={kunci} className="flex items-start justify-between gap-2 text-xs">
+                <dt className="inline-flex min-w-0 items-start gap-1.5 leading-snug text-muted">
+                  <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-sm ${STATE_META[kunci].bar}`} />
+                  <span className="min-w-0">{STATE_META[kunci].label}</span>
+                </dt>
+                <dd className="font-mono tabular-nums text-ink">{ringkas.status[kunci]}</dd>
+              </div>
+            ))}
+          </dl>
+        </Kartu>
+
+        <Kartu judul="Masa langganan per cabang" deskripsi="Diurutkan dari yang paling dekat berakhir. Batang menunjukkan sisa waktu hingga 90 hari.">
+          {urutLangganan.every((item) => item.hari === null) && (
+            <p className="rounded-md border border-hairline bg-surface-soft px-3 py-3 text-xs leading-relaxed text-muted">
+              Belum ada cabang dengan tanggal berakhir. Semua langganan berjalan tanpa batas waktu; atur tanggal lewat Kelola &gt; Langganan AI.
+            </p>
+          )}
+          <ul className="space-y-3">
+            {urutLangganan.filter((item) => item.hari !== null).slice(0, 8).map(({ tenant, hari }) => {
+              const state = tenant.subscription_state || 'active';
+              const persen = hari === null ? null : Math.max(0, Math.min(100, hari / 90 * 100));
+              return (
+                <BarisBatang
+                  key={tenant.branch_code}
+                  nama={tenant.branch_name || tenant.branch_code}
+                  induk={tenant.company_name || 'Tanpa perusahaan'}
+                  persen={persen}
+                  level={state === 'active' && (hari === null || hari > 14) ? 'aman' : hari !== null && hari <= 0 ? 'penuh' : 'waspada'}
+                  kanan={hari === null ? 'Tanpa batas waktu' : hariTeks(hari)}
+                  judul={`${tenant.branch_name || tenant.branch_code}: ${STATE_META[state]?.label || state}${tenant.subscription_ends_at ? `, berakhir ${tanggal(tenant.subscription_ends_at, tenant.quota_timezone)}` : ''}${tenant.subscription_grace_days ? `, tenggang ${tenant.subscription_grace_days} hari` : ''}`}
+                />
+              );
+            })}
+          </ul>
+          {urutLangganan.some((item) => item.hari === null) && urutLangganan.some((item) => item.hari !== null) && (
+            <p className="mt-3 text-[11px] text-muted">{urutLangganan.filter((item) => item.hari === null).length} cabang lain tanpa tanggal berakhir.</p>
+          )}
+        </Kartu>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Kartu judul="Token terhadap kuota per cabang" deskripsi="Persentase pemakaian pada periode berjalan. Cabang tanpa kuota token tidak dibandingkan.">
+          <ul className="space-y-3">
+            {urutToken.slice(0, 8).map(({ tenant, persenToken, levelToken }) => (
+              <BarisBatang
+                key={tenant.branch_code}
+                nama={tenant.branch_name || tenant.branch_code}
+                induk={tenant.company_name || 'Tanpa perusahaan'}
+                persen={persenToken}
+                level={levelToken}
+                kanan={persenToken === null
+                  ? `${kompak(tenant.tokens_used)} · tanpa batas`
+                  : `${kompak(tenant.tokens_used)} / ${kompak(tenant.daily_token_quota)} (${persenTeks(persenToken)})`}
+                judul={`${tenant.branch_name || tenant.branch_code}: ${angka(tenant.tokens_used)} token${persenToken === null ? ', tanpa kuota token' : ` dari ${angka(tenant.daily_token_quota)}`}`}
+              />
+            ))}
+          </ul>
+          {urutToken.length > 8 && <p className="mt-3 text-[11px] text-muted">Menampilkan 8 dari {urutToken.length} cabang. Daftar lengkap ada di tabel di bawah.</p>}
+        </Kartu>
+
+        <Kartu judul="Biaya bulan ini per cabang" deskripsi="Batang diskalakan terhadap cabang dengan biaya tertinggi. Garis tegak menandai batas biaya bulanan bila ada.">
+          <ul className="space-y-3">
+            {urutBiaya.slice(0, 8).map(({ tenant, persenBulan, levelBulan }) => {
+              const biaya = Number(tenant.monthly_cost_usd || 0);
+              const batas = Number(tenant.monthly_cost_quota_usd);
+              const skala = Math.max(maksBiaya, Number.isFinite(batas) ? batas : 0) || 1;
+              return (
+                <BarisBatang
+                  key={tenant.branch_code}
+                  nama={tenant.branch_name || tenant.branch_code}
+                  induk={tenant.company_name || 'Tanpa perusahaan'}
+                  persen={biaya / skala * 100}
+                  level={levelBulan === 'tanpa-batas' ? 'aman' : levelBulan}
+                  tanda={Number.isFinite(batas) && batas > 0 ? batas / skala * 100 : null}
+                  kanan={`${formatQuotaUSD(tenant.monthly_cost_usd)}${persenBulan === null ? '' : ` (${persenTeks(persenBulan)})`}`}
+                  judul={`${tenant.branch_name || tenant.branch_code}: ${formatQuotaUSD(tenant.monthly_cost_usd)} bulan ini${persenBulan === null ? ', tanpa batas biaya bulanan' : `, batas ${formatQuotaUSD(tenant.monthly_cost_quota_usd)}`}`}
+                />
+              );
+            })}
+          </ul>
+          {urutBiaya.length > 8 && <p className="mt-3 text-[11px] text-muted">Menampilkan 8 dari {urutBiaya.length} cabang. Daftar lengkap ada di tabel di bawah.</p>}
+        </Kartu>
+      </div>
+        </div>
+      </details>
     </div>
   );
 }

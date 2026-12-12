@@ -226,7 +226,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <AdminDashboard user={user} />;
+      case 'dashboard': return <AdminDashboard user={user} halamanTersedia={tabsTersedia.map(t => t.path)} />;
       case 'company': return <CompanyBranchesTab />;
       case 'tenants': return <TenantsTab />;
       case 'kb': return <KnowledgeBaseTab onNavigationStateChange={rememberTabState} />;
@@ -234,7 +234,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'ai-quotas': return <AIQuotasPage />;
       case 'users': return <PenggunaTab user={user} />;
       case 'audit': return <AuditLogTab />;
-      case 'errors': return <ErrorCenterTab />;
+      case 'errors': return <ErrorCenterTab halamanTersedia={tabsTersedia.map(t => t.path)} />;
       case 'eval': return <EvaluasiTab onNavigationStateChange={rememberTabState} />;
       case 'kategori': return <KategoriTab />;
       case 'katalog': return <KatalogDataTab />;

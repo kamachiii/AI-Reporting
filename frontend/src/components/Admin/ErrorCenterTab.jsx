@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import { kelasPil, tombolSekunderKecil } from '../../utils/adminUi';
+import { kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
 import MemuatBagian from './common/MemuatBagian';
-import { judulInsiden } from '../../utils/errorIncident';
+import { judulInsiden, langkahInsiden, RINGKASAN_UMUM } from '../../utils/errorIncident';
 import TeksJeda from './common/TeksJeda';
 
 const PAGE_SIZE = 100;
@@ -19,7 +19,7 @@ const dateLabel = value => value ? new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value)) : 'Belum tercatat';
 
-export default function ErrorCenterTab() {
+export default function ErrorCenterTab({ halamanTersedia = null }) {
   const navigate = useNavigate();
   const [filter, setFilter] = useState('open');
   const [offset, setOffset] = useState(0);
@@ -114,22 +114,25 @@ export default function ErrorCenterTab() {
     </div> : null}
 
     {data?.data.length > 0 && <div className="divide-y divide-hairline border-y border-hairline">
-      {data.data.map(incident => <article key={incident.id} className="grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
+      {data.data.map(incident => { const langkah = langkahInsiden(incident, halamanTersedia); return <article key={incident.id} className="grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
             <span className="text-xs text-muted">{STATUS_LABELS[incident.status] || incident.status}</span>
           </div>
-          {incident.summary && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-[repeat(2,minmax(0,1fr))_minmax(10rem,1.4fr)_repeat(2,minmax(0,1fr))]">
+          {incident.summary && incident.summary !== RINGKASAN_UMUM && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
+          <p className="mt-2 rounded-md bg-surface-soft px-3 py-2 text-sm text-body"><span className="font-medium text-ink">Langkah berikutnya: </span>{langkah.teks}</p>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]">
             <div><dt className="text-muted">Cabang</dt><dd className="mt-1 break-words font-medium">{incident.branch_code || 'Global'}</dd></div>
-            <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role || 'Tidak diketahui'}</dd></div>
+            {incident.role && <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role}</dd></div>}
             <div><dt className="text-muted">Kode sebab</dt><dd className="mt-1 font-mono"><TeksJeda teks={incident.reason_code || incident.code} /></dd></div>
             <div><dt className="text-muted">Kejadian tercatat</dt><dd className="mt-1 font-mono tabular-nums">{Number(incident.occurrence_count).toLocaleString('id-ID')} kali</dd></div>
             <div><dt className="text-muted">Terakhir terjadi</dt><dd className="mt-1 font-mono tabular-nums">{dateLabel(incident.last_seen_at)}</dd></div>
           </dl>
         </div>
         <div className="flex flex-wrap gap-2 xl:justify-end">
+          {langkah.ke && <button type="button" onClick={() => navigate(`/admin/${langkah.ke.path}`)}
+            className={`${tombolUtamaKecil} min-h-11`}>{langkah.ke.label}</button>}
           {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
             className={`${tombolSekunderKecil} min-h-11`}>Tandai ditangani</button>}
           {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
@@ -139,7 +142,7 @@ export default function ErrorCenterTab() {
           {incident.last_audit_id && <button type="button" onClick={() => openAudit(incident.last_audit_id)}
             className={`${tombolSekunderKecil} min-h-11`}>Buka log audit</button>}
         </div>
-      </article>)}
+      </article>; })}
     </div>}
     {data && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted" aria-live="polite">
       <p>Menampilkan {data.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE_SIZE, data.total)} dari {data.total.toLocaleString('id-ID')} insiden. Diperbarui otomatis setiap 15 detik.</p>

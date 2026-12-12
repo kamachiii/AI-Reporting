@@ -123,7 +123,7 @@ export default function DatabaseRegistryTable({
               <SortableHeader className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('connection')} columnKey="connection" sortConfig={sortConfig}>
                 Koneksi <SortIcon columnKey="connection" sortConfig={sortConfig} />
               </SortableHeader>
-              <th className="p-3 w-48 text-center">Aksi</th>
+              <th className="p-3 w-64 text-right pr-5">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
@@ -192,25 +192,27 @@ export default function DatabaseRegistryTable({
                 })()}
                 <td className="p-3">
                   <div className="flex justify-end gap-0.5">
+                    {/* Uji koneksi aksi yang paling sering dipakai, jadi diberi teks; ikon sinyal saja tidak jelas artinya. */}
+                    <button type="button" onClick={() => onTest(c)} disabled={testingId === c.id}
+                      aria-label={`Uji koneksi ${c.name}`}
+                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-hairline px-3 text-xs font-medium text-body transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 mr-1">
+                      {testingId === c.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wifi size={14} aria-hidden="true" />}
+                      Uji koneksi
+                    </button>
                     <button onClick={() => onToggleActive(c)} disabled={processingKey === `db-${c.id}`}
                       title={c.is_active ? 'Jeda penggunaan database' : 'Aktifkan penggunaan database'}
                       aria-label={c.is_active ? `Jeda database ${c.name}` : `Aktifkan database ${c.name}`}
-                      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${c.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
+                      className={`inline-flex min-h-11 min-w-9 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${c.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
                       {processingKey === `db-${c.id}` ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
-                    </button>
-                    <button onClick={() => onTest(c)} disabled={testingId === c.id}
-                      title="Test Koneksi" aria-label={`Test koneksi ${c.name}`}
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
-                      {testingId === c.id ? <Loader2 size={15} className="animate-spin" /> : <Wifi size={15} />}
                     </button>
                     <button onClick={event => onEdit(c, event.currentTarget)}
                       title="Edit" aria-label={`Edit ${c.name}`}
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
                       <Pencil size={15} />
                     </button>
                     <button onClick={() => onDelete(c)} disabled={processingKey === `db-${c.id}`}
                       title="Hapus" aria-label={`Hapus ${c.name}`}
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
+                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
                       {processingKey === `db-${c.id}` ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                     </button>
                   </div>

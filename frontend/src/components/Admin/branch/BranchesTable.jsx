@@ -59,7 +59,7 @@ export default function BranchesTable({
                   <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink min-w-[180px]" onClick={() => onSort('db')} columnKey="db" sortConfig={sortConfig}>
                     Database <SortIcon columnKey="db" sortConfig={sortConfig} />
                   </SortableHeader>
-                  <th className="p-3 w-56 text-center">Aksi</th>
+                  <th className="p-3 w-80 text-right pr-5">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -144,11 +144,11 @@ export default function BranchesTable({
                                   else notify.error(`Koneksi gagal: ${result.message || ''}`);
                                 }}
                                 disabled={isProcessing}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
-                                title="Test Koneksi"
-                                aria-label={`Test koneksi ${b.code}`}
+                                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-hairline px-3 text-xs font-medium text-body transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 mr-1"
+                                aria-label={`Uji koneksi ${b.code}`}
                               >
-                                <Wifi size={16} />
+                                <Wifi size={14} aria-hidden="true" />
+                                Uji koneksi
                               </button>
                               <button type="button"
                                 onClick={() => onConnectDb(b)}
