@@ -246,7 +246,7 @@ export default function AdminLayout({ user, onLogout }) {
 
   return (
     <div className="min-h-screen bg-canvas flex">
-      <aside className="w-64 bg-surface border-r border-hairline hidden md:flex flex-col h-screen fixed top-0 left-0 z-10">
+      <aside className="w-64 bg-surface border-r border-hairline hidden lg:flex flex-col h-screen fixed top-0 left-0 z-10">
         <div className="px-6 py-4 border-b border-hairline">
           <h1 className="font-serif text-lg text-ink">DMS AI Platform</h1>
           <p className="text-xs text-muted">{`Panel ${labelTingkat(user)}`}</p>
@@ -308,9 +308,9 @@ export default function AdminLayout({ user, onLogout }) {
         </div>
       </aside>
 
-      <main className="ml-0 md:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
+      <main className="ml-0 lg:ml-64 flex-1 min-w-0 p-4 md:p-8 min-h-screen">
         {/* Navigasi mobile: sidebar disembunyikan di layar kecil */}
-        <label className="mb-4 flex items-center gap-3 text-xs text-muted md:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-surface px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => { const items = group.items.filter(id => tabsTersedia.some(t => t.id === id)); if (!items.length) return null; return <optgroup key={group.label} label={group.label}>{items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>; })}</select></label>
+        <label className="mb-4 flex items-center gap-3 text-xs text-muted lg:hidden"><span>Halaman</span><select aria-label="Halaman admin" value={activeTab} onChange={event => setActiveTab(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-hairline bg-surface px-3 py-2.5 text-ink focus-visible:ring-2 focus-visible:ring-primary/40">{NAV_GROUPS.map(group => { const items = group.items.filter(id => tabsTersedia.some(t => t.id === id)); if (!items.length) return null; return <optgroup key={group.label} label={group.label}>{items.map(id => { const tab = TABS.find(item => item.id === id); return <option key={tab.id} value={tab.id}>{tab.label}</option>; })}</optgroup>; })}</select></label>
         <div className="max-w-6xl mx-auto space-y-6">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -324,7 +324,7 @@ export default function AdminLayout({ user, onLogout }) {
                   onClick={() => navigate('/chat')}
                   title="Buka Chat Analitik"
                   aria-label="Buka Chat Analitik"
-                  className="md:hidden inline-flex min-h-10 items-center gap-1.5 px-2.5 border border-hairline rounded-md text-xs text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="lg:hidden inline-flex min-h-10 items-center gap-1.5 px-2.5 border border-hairline rounded-md text-xs text-primary hover:bg-primary/10 transition-colors focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <MessageSquare size={15} aria-hidden="true" />
                   Chat
@@ -337,7 +337,7 @@ export default function AdminLayout({ user, onLogout }) {
                 onClick={() => keluar()}
                 title="Keluar"
                 aria-label="Keluar"
-                className="md:hidden p-2 border border-hairline rounded-md text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
+                className="lg:hidden p-2 border border-hairline rounded-md text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer"
               >
                 <LogOut size={15} />
               </button>

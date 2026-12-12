@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Globe, ArrowUp, Building2 } from 'lucide-react';
 import { api } from '../../services/api';
-import { notify } from '../../utils/notification';
 import TenantKbEditor from './kb/TenantKbEditor';
 import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
 import './kb/tenantKb.css';
@@ -9,6 +8,7 @@ import GlobalKbManager from './kb/GlobalKbManager';
 import GlosariumPerusahaan from './kb/GlosariumPerusahaan';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import MemuatBagian from './common/MemuatBagian';
+import ResourceError from './common/ResourceError';
 
 /**
  * Halaman "Pengetahuan" — KB per tenant & KB global.
@@ -29,6 +29,9 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
   const [tenants, setTenants] = useState([]);
   const [cabang, setCabang] = useState('');
   const [memuat, setMemuat] = useState(true);
+  // Galat muat dibedakan dari daftar kosong: tanpa ini kegagalan jaringan tampil sebagai "belum ada tenant".
+  const [galat, setGalat] = useState(false);
+  const [percobaan, setPercobaan] = useState(0);
   const [tampilAtas, setTampilAtas] = useState(false);
   const [editorBusy,setEditorBusy]=useState(false);
   const editorState=useRef({dirty:false,busy:false,editing:false});
@@ -63,11 +66,12 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
       .then((data) => {
         if (batal) return;
         const list = Array.isArray(data) ? data : (data?.tenants || []);
+        setGalat(false);
         setTenants(list);
-        if (list.length > 0) setCabang(list[0].branch_code);
+        if (list.length > 0) setCabang(sekarang => (list.some(t => t.branch_code === sekarang) ? sekarang : list[0].branch_code));
       })
       .catch(() => {
-        if (!batal) notify.error('Gagal memuat daftar tenant');
+        if (!batal) setGalat(true);
       })
       .finally(() => {
         if (!batal) setMemuat(false);
@@ -75,7 +79,12 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
     return () => {
       batal = true;
     };
-  }, []);
+  }, [percobaan]);
+
+  const muatUlang = () => {
+    setMemuat(true);
+    setPercobaan(n => n + 1);
+  };
 
   useEffect(() => {
     const saatGulir = () => setTampilAtas(window.scrollY > 600);
@@ -118,6 +127,8 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
         <section className="space-y-3">
           {memuat ? (
             <MemuatBagian label="Memuat daftar cabang…" />
+          ) : galat ? (
+            <ResourceError title="Daftar cabang belum berhasil dimuat" onRetry={muatUlang} busy={memuat} />
           ) : cabang ? (
             <TenantKbEditor key={cabang} branchCode={cabang} engine={selectedTenant?.db_engine || 'postgresql'} onStateChange={stateChanged} />
           ) : (

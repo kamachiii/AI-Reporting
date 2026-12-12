@@ -7,6 +7,7 @@ import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
 import TeksJeda from '../common/TeksJeda';
 import { tabelAksiMenempel } from '../../../utils/adminUi';
+import TabelGeser from '../common/TabelGeser';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
 
@@ -110,7 +111,7 @@ export default function TenantConnectionsTable({
 
   return (
     <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-      <div className="relative overflow-x-auto">
+      <TabelGeser>
         <table className={`w-full min-w-205 text-left ${tabelAksiMenempel}`}>
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
@@ -221,7 +222,7 @@ export default function TenantConnectionsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </TabelGeser>
       <PaginationBar page={connPage} totalPages={connTotalPages} onChange={setConnPage}
         totalItems={filteredConns.length} pageSize={PAGE_SIZE} />
     </div>

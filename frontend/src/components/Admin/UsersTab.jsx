@@ -17,7 +17,8 @@ import useResource from '../../hooks/useResource';
 import { requireList } from '../../utils/resourceStore';
 import { inisial, warnaAvatar } from '../../utils/inisial';
 import ResourceError from './common/ResourceError';
-import { kelasPil, tombolUtama, tabelAksiMenempel } from '../../utils/adminUi';
+import { kelasPil, tombolUtama, tabelAksiMenempel, tabelKartuHp } from '../../utils/adminUi';
+import TabelGeser from './common/TabelGeser';
 
 const EMPTY = [];
 async function loadUsers(signal) {
@@ -306,8 +307,8 @@ export default function UsersTab() {
             </div>
           ) : (
             <>
-              <div className="relative overflow-x-auto">
-                <table className={`w-full min-w-[820px] table-fixed border-collapse text-left ${tabelAksiMenempel}`}>
+              <TabelGeser>
+                <table className={`w-full min-w-[820px] table-fixed border-collapse text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
                   <colgroup>
                     <col className="w-[26%]" />
                     <col className="w-[21%]" />
@@ -363,14 +364,14 @@ export default function UsersTab() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="Peran" className="px-4 py-3">
                             <div className="flex flex-wrap gap-1.5">
                               {peran.map((item) => (
                                 <Chip key={item.key} tone="primary" title={item.title}>{item.label}</Chip>
                               ))}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="Akses cabang" className="px-4 py-3">
                             <div className="flex flex-wrap gap-1.5">
                               {cabang.slice(0, 2).map((item) => (
                                 <Chip key={item.key} title={item.title}>{item.label}</Chip>
@@ -383,7 +384,7 @@ export default function UsersTab() {
                                 : <span className="text-xs text-body">Belum ada cabang</span>)}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="Status" className="px-4 py-3">
                             <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                               u.is_active
                                 ? 'border-success/30 bg-success/5 text-success'
@@ -438,7 +439,7 @@ export default function UsersTab() {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </TabelGeser>
 
               <div className="border-t border-hairline px-4 py-3">
                 <PaginationBar page={safePage} totalPages={totalPages} onChange={setPage} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} />

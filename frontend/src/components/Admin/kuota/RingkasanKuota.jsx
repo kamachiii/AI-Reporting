@@ -7,6 +7,7 @@ import {
 } from '../../../utils/aiQuotaOverview';
 import { gridKartuAngka } from '../../../utils/adminUi';
 import KartuAngka from '../common/KartuAngka';
+import TabelGeser from '../common/TabelGeser';
 
 const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
 const STATE_META = {
@@ -292,7 +293,7 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
           </div>
           <span className="text-xs tabular-nums text-muted">{baris.length} cabang</span>
         </header>
-        <div className="relative overflow-x-auto">
+        <TabelGeser>
           <table className="w-full min-w-215 border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-hairline bg-surface-soft text-[11px] uppercase tracking-wide text-muted">
@@ -366,7 +367,7 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
               })}
             </tbody>
           </table>
-        </div>
+        </TabelGeser>
       </section>
     </div>
   );

@@ -10,6 +10,7 @@ import EmptyState from '../common/EmptyState';
 import PaginationBar from '../common/PaginationBar';
 import SortIcon from '../common/SortIcon';
 import { tabelAksiMenempel } from '../../../utils/adminUi';
+import TabelGeser from '../common/TabelGeser';
 
 /**
  * Sub-tabel cabang.
@@ -39,7 +40,7 @@ export default function BranchesTable({
         />
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div ref={tableContainerRef} className="relative overflow-x-auto">
+          <TabelGeser ref={tableContainerRef}>
             <table className={`w-full min-w-[900px] text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
@@ -254,7 +255,7 @@ export default function BranchesTable({
                 })}
               </tbody>
             </table>
-          </div>
+          </TabelGeser>
           <PaginationBar page={page} totalPages={totalPages} onChange={onPageChange} totalItems={filteredBranches.length} pageSize={pageSize} />
         </div>
       )}

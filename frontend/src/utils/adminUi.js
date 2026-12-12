@@ -54,3 +54,17 @@ export const tabelAksiMenempel = [
   '[&_tbody_td:last-child:not([colspan])]:sticky [&_tbody_td:last-child:not([colspan])]:right-0 [&_tbody_td:last-child:not([colspan])]:z-10 [&_tbody_td:last-child:not([colspan])]:bg-surface',
   '[&_tr>*:last-child:not([colspan])]:shadow-[-10px_0_10px_-10px_rgb(0_0_0/0.18)]',
 ].join(' ');
+
+// Di bawah 768 px tiap baris tabel menjadi kartu: sel pertama (identitas) dan terakhir (aksi) selebar kartu,
+// sel di antaranya berdua per baris dengan label dari atribut data-label. Selektor penimpa kolom aksi sengaja
+// sama persis dengan tabelAksiMenempel supaya spesifisitasnya setara dan media query yang menang.
+export const tabelKartuHp = [
+  'max-md:block max-md:min-w-0 max-md:[&_thead]:sr-only max-md:[&_tbody]:block',
+  'max-md:[&_tbody_tr]:grid max-md:[&_tbody_tr]:grid-cols-2 max-md:[&_tbody_tr]:gap-x-3 max-md:[&_tbody_tr]:py-2',
+  'max-md:[&_tbody_td]:block max-md:[&_tbody_td]:min-w-0 max-md:[&_tbody_td]:py-1.5 max-md:[&_tbody_td]:text-left',
+  'max-md:[&_tbody_td:first-child]:col-span-2 max-md:[&_tbody_td:last-child]:col-span-2',
+  'max-md:[&_tbody_td:last-child:not([colspan])]:static max-md:[&_tr>*:last-child:not([colspan])]:shadow-none',
+  'max-md:[&_tbody_td:last-child:not([colspan])]:border-t max-md:[&_tbody_td:last-child:not([colspan])]:border-hairline-soft',
+  'max-md:[&_td[data-label]]:before:mb-1 max-md:[&_td[data-label]]:before:block max-md:[&_td[data-label]]:before:text-[11px]',
+  'max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]',
+].join(' ');

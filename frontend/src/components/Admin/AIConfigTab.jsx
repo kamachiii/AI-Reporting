@@ -21,6 +21,7 @@ import { requireList, connectionStatuses } from '../../utils/resourceStore';
 import ResourceError from './common/ResourceError';
 import { paginate } from '../../utils/pagination';
 import { tombolUtama, tabelAksiMenempel } from '../../utils/adminUi';
+import TabelGeser from './common/TabelGeser';
 
 const EMPTY = [];
 const PAGE_SIZE = 10;
@@ -238,7 +239,7 @@ export default function AIConfigTab() {
         />
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div className="relative overflow-x-auto">
+          <TabelGeser>
             <table className={`w-full min-w-120 text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
@@ -314,7 +315,7 @@ export default function AIConfigTab() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TabelGeser>
           <PaginationBar page={currentPage} totalPages={totalPages} onChange={setPage} totalItems={sortedConfigs.length} pageSize={PAGE_SIZE} />
         </div>
       )}

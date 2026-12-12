@@ -6,8 +6,9 @@ import PaginationBar from '../common/PaginationBar';
 import EmptyState from '../common/EmptyState';
 import SortIcon from '../common/SortIcon';
 import TeksJeda from '../common/TeksJeda';
-import { namaEngine, tabelAksiMenempel } from '../../../utils/adminUi';
+import { namaEngine, tabelAksiMenempel, tabelKartuHp } from '../../../utils/adminUi';
 import { alasanHakAkun } from '../../../utils/databaseSourceForm';
+import TabelGeser from '../common/TabelGeser';
 
 const PAGE_SIZE = 10; // sinkron dengan TenantConnectionsTable (ukuran halaman tabel admin)
 
@@ -100,8 +101,8 @@ export default function DatabaseRegistryTable({
 
   return (
     <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-      <div className="relative overflow-x-auto">
-        <table className={`w-full min-w-225 text-left ${tabelAksiMenempel}`}>
+      <TabelGeser>
+        <table className={`w-full min-w-225 text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('name')} columnKey="name" sortConfig={sortConfig}>
@@ -132,17 +133,17 @@ export default function DatabaseRegistryTable({
                 <td className="p-3 text-sm font-medium">
                   <span className="block min-w-32 max-w-64 wrap-break-word" title={c.name}>{c.name}</span>
                 </td>
-                <td className="p-3 text-sm text-muted">
-                  <TeksJeda className="block min-w-36 max-w-52" teks={`${c.db_host}:${c.db_port}`} />
+                <td data-label="Host" className="p-3 text-sm text-muted">
+                  <TeksJeda className="block min-w-36 max-w-52 max-md:min-w-0" teks={`${c.db_host}:${c.db_port}`} />
                 </td>
-                <td className="p-3 text-sm text-body">
-                  <TeksJeda className="block min-w-36 max-w-64" teks={c.db_name} />
+                <td data-label="Database" className="p-3 text-sm text-body">
+                  <TeksJeda className="block min-w-36 max-w-64 max-md:min-w-0" teks={c.db_name} />
                   <span className="block mt-1 text-xs text-muted">{namaEngine(c.db_engine)}</span>
                 </td>
-                <td className="p-3 text-center text-sm text-muted">
+                <td data-label="Dipakai" className="p-3 text-center text-sm text-muted">
                   {(usedByMap[c.id] ?? c.used_by ?? 0)} cabang
                 </td>
-                <td className="p-3">
+                <td data-label="Penggunaan" className="p-3">
                   {c.is_active ? (
                     <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium">
                       <span className="w-1.5 h-1.5 rounded-full bg-success" /> Boleh dipakai
@@ -156,7 +157,7 @@ export default function DatabaseRegistryTable({
                 {(() => {
                   const st = dbStatus[String(c.id)];
                   return (
-                    <td className="p-3" title={st?.message || ''}>
+                    <td data-label="Koneksi" className="p-3" title={st?.message || ''}>
                       {!st || st.status === 'checking' ? (
                         <span className="inline-flex items-center text-muted text-xs">
                           <Loader2 size={12} className="mr-1.5 animate-spin" /> Menguji…
@@ -218,7 +219,7 @@ export default function DatabaseRegistryTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </TabelGeser>
       <PaginationBar page={dbPage} totalPages={dbTotalPages} onChange={setDbPage}
         totalItems={filteredDbs.length} pageSize={PAGE_SIZE} />
     </div>

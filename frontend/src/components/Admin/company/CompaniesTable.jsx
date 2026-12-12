@@ -10,6 +10,7 @@ import EmptyState from '../common/EmptyState';
 import PaginationBar from '../common/PaginationBar';
 import SortIcon from '../common/SortIcon';
 import { tabelAksiMenempel } from '../../../utils/adminUi';
+import TabelGeser from '../common/TabelGeser';
 
 /**
  * Sub-tabel perusahaan.
@@ -53,7 +54,7 @@ export default function CompaniesTable({
         />
       ) : (
         <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <div className="relative overflow-x-auto">
+          <TabelGeser>
             <table className={`w-full min-w-[680px] text-left ${tabelAksiMenempel}`}>
               <thead className="bg-surface-soft text-sm text-muted">
                 <tr>
@@ -150,7 +151,7 @@ export default function CompaniesTable({
                 })}
               </tbody>
             </table>
-          </div>
+          </TabelGeser>
           <PaginationBar page={page} totalPages={totalPages} onChange={onPageChange} totalItems={filteredCount} pageSize={pageSize} />
         </div>
       )}
