@@ -96,3 +96,65 @@ test('detail diagnosis reads nested structured failure and partial status withou
   assert.equal(diagnoseAuditError(null,partial).type,'Hasil Fanout Parsial');
   assert.equal(diagnoseAuditError(null,{status:'success'}),null);
 });
+
+test('scope bawaan sumber pengguna dan tidak muncul di URL',()=>{
+  const scope=auditScope(new URLSearchParams(''));
+  assert.equal(scope.sumber,'pengguna'); assert.equal(scope.induk,'');
+  for(const key of ['fases','hasils','gerbangs','aksis']) assert.deepEqual(scope[key],[]);
+  const params=auditParams(scope);
+  for(const key of ['sumber','log','fase','hasil','gerbang','aksi']) assert.equal(params.has(key),false);
+});
+
+test('sumber uji dan semua bertahan bolak-balik lewat URL',()=>{
+  for(const sumber of ['uji','semua']) {
+    const scope=auditScope(new URLSearchParams(`sumber=${sumber}`));
+    assert.equal(scope.sumber,sumber);
+    const params=auditParams(scope);
+    assert.equal(params.get('sumber'),sumber);
+    assert.equal(auditScope(params).sumber,sumber);
+    assert.notEqual(auditListKey(scope),auditListKey({...scope,sumber:'pengguna'}));
+  }
+});
+
+test('nilai sumber tidak dikenal jatuh ke pengguna',()=>{
+  for(const raw of ['admin','UJI','',' semua','x']) {
+    const scope=auditScope(new URLSearchParams({sumber:raw}));
+    assert.equal(scope.sumber,'pengguna',raw);
+    assert.equal(auditParams(scope).has('sumber'),false);
+  }
+});
+
+test('induk dari param log bertahan dan tidak mengubah kunci detail',()=>{
+  const scope=auditScope(new URLSearchParams('log=42&log_id=7&sumber=semua'));
+  assert.equal(scope.induk,'42'); assert.equal(scope.log_id,'7');
+  const params=auditParams(scope);
+  assert.equal(params.get('log'),'42'); assert.equal(params.get('log_id'),'7');
+  const back=auditScope(params);
+  assert.equal(back.induk,'42'); assert.equal(back.log_id,'7'); assert.equal(back.sumber,'semua');
+  assert.equal(auditParams(scope,false).get('log'),'42');
+  assert.equal(auditParams(scope,false).has('log_id'),false);
+  assert.equal(auditListKey(scope),auditListKey({...scope,log_id:'99'}));
+  assert.notEqual(auditListKey(scope),auditListKey({...scope,induk:'43'}));
+  assert.equal(auditScope(new URLSearchParams('log=abc')).induk,'');
+  assert.equal(auditScope(new URLSearchParams('log=0')).induk,'');
+});
+
+test('facet fase, hasil, gerbang, dan aksi bertahan lewat URL dan masuk kunci daftar',()=>{
+  const scope=auditScope(new URLSearchParams('fase=a&fase=b&hasil=lolos&gerbang=eksekusi&gerbang=makna&aksi=x&aksi=x&aksi=%20'));
+  assert.deepEqual(scope.fases,['a','b']); assert.deepEqual(scope.hasils,['lolos']);
+  assert.deepEqual(scope.gerbangs,['eksekusi','makna']); assert.deepEqual(scope.aksis,['x']);
+  const back=auditScope(auditParams(scope));
+  for(const key of ['fases','hasils','gerbangs','aksis']) assert.deepEqual(back[key],scope[key]);
+  assert.deepEqual(auditParams(scope).getAll('fase'),['a','b']);
+  for(const key of ['fases','hasils','gerbangs','aksis']) assert.notEqual(auditListKey(scope),auditListKey({...scope,[key]:[...scope[key],'baru']}));
+});
+
+test('perubahan sumber, induk, atau facet mengembalikan halaman ke 1 dan menutup detail',()=>{
+  const old=auditScope(new URLSearchParams('page=4&log_id=3&sumber=uji&log=9'));
+  for(const update of [{sumber:'semua'},{induk:''},{induk:'10'},{fases:['x']},{hasils:['lolos']},{gerbangs:['makna']},{aksis:['y']}]) {
+    const next=auditChange(old,update);
+    assert.equal(next.page,1,JSON.stringify(update)); assert.equal(next.log_id,'',JSON.stringify(update));
+  }
+  const detail=auditChange(old,{log_id:'5'});
+  assert.equal(detail.page,4); assert.equal(detail.sumber,'uji'); assert.equal(detail.induk,'9');
+});

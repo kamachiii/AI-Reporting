@@ -300,6 +300,9 @@ export const api = {
     const response = await apiClient.get('/admin/audit-logs', { params, signal, paramsSerializer:{indexes:null} });
     return response.data;
   },
+  getAuditLogsLlm: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/llm', { params, signal, paramsSerializer:{indexes:null} })).data,
+  getAuditLogsSql: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/sql', { params, signal, paramsSerializer:{indexes:null} })).data,
+  getAuditLogsAdmin: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/admin', { params, signal, paramsSerializer:{indexes:null} })).data,
   getAuditLogOptions: async (signal) => (await apiClient.get('/admin/audit-logs/options',{signal})).data,
   getAuditLog: async (id,signal) => (await apiClient.get(`/admin/audit-logs/${encodeURIComponent(id)}`,{signal})).data,
   getErrorIncidentSummary: async (signal) => (await apiClient.get('/admin/errors/summary',{signal})).data,

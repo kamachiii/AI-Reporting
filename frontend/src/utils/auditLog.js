@@ -24,6 +24,7 @@ export function auditFilterOptions(kind,values=[],selected=[],query='') {
     .sort((left,right)=>left.label.localeCompare(right.label,'id',{sensitivity:'base'}));
 }
 export const auditControl='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
+export const auditSumber=['pengguna','uji','semua'];
 const positive=(value,fallback)=>/^\d+$/.test(value || '') && Number.isSafeInteger(Number(value)) && Number(value)>0 ? Number(value) : fallback;
 
 export function auditScope(params) {
@@ -35,6 +36,8 @@ export function auditScope(params) {
     branch_code:params.get('branch_code') || '',branch_codes:[...new Set(params.getAll('branch_codes'))],
     q:params.get('q') || '',providers:values('provider'),categories:values('category'),statuses:values('status'),
     result_statuses:values('result_status').filter(value=>validResults.has(value)),
+    sumber:auditSumber.includes(params.get('sumber')) ? params.get('sumber') : 'pengguna',induk:String(positive(params.get('log'),'')),
+    fases:values('fase'),hasils:values('hasil'),gerbangs:values('gerbang'),aksis:values('aksi'),
     page:positive(params.get('page'),1),sort_by:params.get('sort_by') || 'created_at',sort_dir:params.get('sort_dir')==='asc' ? 'asc' : 'desc',
     log_id:String(positive(params.get('log_id'),'') )};
 }
@@ -45,6 +48,10 @@ export function auditParams(scope,detail=true) {
   for(const field of ['company_code','branch_code','q']) if(scope[field]) params.set(field,scope[field]);
   for(const [field,key] of [['provider','providers'],['category','categories'],['status','statuses'],['result_status','result_statuses']])
     for(const value of new Set(scope[key] || [])) if(value) params.append(field,value);
+  for(const [field,key] of [['fase','fases'],['hasil','hasils'],['gerbang','gerbangs'],['aksi','aksis']])
+    for(const value of new Set(scope[key] || [])) if(value) params.append(field,value);
+  if(scope.sumber && scope.sumber!=='pengguna') params.set('sumber',scope.sumber);
+  if(scope.induk) params.set('log',String(scope.induk));
   for(const code of new Set(scope.branch_codes || [])) params.append('branch_codes',code);
   if(scope.period==='custom') for(const key of ['date_from','date_to']) if(scope[key]) params.set(key,scope[key]);
   if(scope.page>1) params.set('page',String(scope.page));
@@ -122,3 +129,10 @@ export function auditUsage(metadata) {
     complete:usage ? usage.usage_complete===true : timing?.token_usage_available===true && calls!==null && perCall.length===calls && perCall.every(row=>token(row.prompt_tokens)!==null && token(row.completion_tokens)!==null && row.total_tokens===row.prompt_tokens+row.completion_tokens),
     costs,costComplete:usage?.cost_complete===true && costs.length===rawCosts.length};
 }
+// Hitungan turunan dari metadata audit; bentuk salah (null, string, objek) dihitung nol.
+const listLength=value=>Array.isArray(value) ? value.length : 0;
+export function auditSqlCount(metadata,generatedSql) {
+  const attempts=listLength(auditMetadata(metadata).sql_attempts);
+  return attempts || (typeof generatedSql==='string' && generatedSql.trim() ? 1 : 0);
+}
+export const auditLlmCount=metadata=>listLength(auditMetadata(metadata).stage_timing?.llm_call_trace);
