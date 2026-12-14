@@ -18,7 +18,7 @@ import QuestionTemplates from './QuestionTemplates';
 import UsageModal from './UsageModal';
 import BranchPickerModal from './BranchPickerModal';
 import UsageSummary from './UsageSummary';
-import { readActiveConversation, saveActiveConversation } from '../../utils/activeConversation';
+import { readActiveConversation, saveActiveConversation, idPercakapanDariEvent } from '../../utils/activeConversation';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import HistoryDrawer from './HistoryDrawer';
 import { api } from '../../services/api';
@@ -320,6 +320,7 @@ export default function UserWorkspace({ user, onLogout }) {
   },[]);
   const [messages, setMessages] = useState([]);
   const requestAbort = useRef(null);
+  const percakapanBerjalan = useRef(null);
   useEffect(()=>()=>requestAbort.current?.abort(),[branchCode]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [templateWorking, setTemplateWorking] = useState(false);
@@ -507,6 +508,7 @@ export default function UserWorkspace({ user, onLogout }) {
     setIsProcessing(true);
     const controller=new AbortController();
     requestAbort.current=controller;
+    percakapanBerjalan.current=null;
     const assistantId = nextMessageId();
     setMessages((prev) => [
       ...prev,
@@ -523,6 +525,8 @@ export default function UserWorkspace({ user, onLogout }) {
           conversationId: activeConversationId,
           signal: controller.signal,
           onEvent: (ev) => {
+            const idAwal = idPercakapanDariEvent(ev);
+            if (idAwal) percakapanBerjalan.current = idAwal;
             if (ev.jenis === 'status' && ev.pesan) {
               const teks = ev.pesan;
               setMessages((prev) => prev.map((m) => (
@@ -575,8 +579,14 @@ export default function UserWorkspace({ user, onLogout }) {
     setMessages((prev) => prev.map((m, i) => (
       m.status === 'processing' ? { ...m, status: 'stopped', question: prev[i - 1]?.text } : m
     )));
+    // Percakapan sudah dibuat server; "Tanya lagi" harus melanjutkannya, bukan membuat salinan baru.
+    const idBerjalan = percakapanBerjalan.current;
+    if (idBerjalan) {
+      setActiveConversationId(idBerjalan);
+      saveActiveConversation(sessionStorage, userKey, branchCode, idBerjalan);
+    }
     loadConversations(branchCode);
-  }, [branchCode, loadConversations]);
+  }, [branchCode, loadConversations, userKey]);
 
   return (
     <div className="h-dvh min-h-0 bg-canvas flex flex-col overflow-hidden">

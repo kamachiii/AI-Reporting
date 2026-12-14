@@ -25,12 +25,8 @@ import time
 from app.core.config import settings
 
 from app.services.chat_pipeline import (
-    resolve_tenant,
-    tulis_audit,
-    ambil_atau_buat_conversation,
-    simpan_pesan,
-    _siapkan_skema_efektif,
-    VerifierDitolak,
+    resolve_tenant, tulis_audit, ambil_atau_buat_conversation, simpan_pesan,
+    _siapkan_skema_efektif, VerifierDitolak,
 )
 from app.services.role_guard import (
     RoleDitolak,
@@ -1527,6 +1523,10 @@ async def _proses_giliran_vanna(k: _KeadaanGiliran, mulai, core_pool, tenant_poo
         # Penangan galat di bawah memakai permintaan terakhir yang sudah tersusun, juga bila tahap ini gagal.
         k.request_spec = request_spec = st.request_spec
     intent_question, prior_result = st.intent_question, st.prior_result
+    # Percakapan ada sebelum model dipanggil dan id-nya dikirim ke klien: pengguna yang menekan Berhenti tidak
+    # menerima jawaban akhir, tetapi tetap bisa mencoba ulang di percakapan yang sama.
+    k.owned_id = conversation_id = owned_id or await ambil_atau_buat_conversation(core_pool, user['user_id'], branch_code, question)
+    if lapor: await lapor({"jenis": "percakapan", "conversation_id": conversation_id})
     from app.services.kesiapan import gerbang_chat, jawab_belum_siap  # Fase 2.5: domain Belum tanpa model
     if (tolak := await gerbang_chat(core_pool, tenant, request_spec, question)) is not None:
         return await jawab_belum_siap(core_pool, user, branch_code, conversation_id, question, tolak, mulai, lapor)

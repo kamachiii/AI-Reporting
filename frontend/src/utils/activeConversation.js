@@ -10,3 +10,10 @@ export function readActiveConversation(storage,user,branch) {
 export function saveActiveConversation(storage,user,branch,id) {
   try {storage.setItem(key(user,branch),JSON.stringify(id===null?{kind:'new'}:{kind:'saved',id}));} catch { /* Chat still works without persistence. */ }
 }
+
+// Server mengirim id percakapan sebelum model dipanggil. Pengguna yang menekan Berhenti tidak menerima jawaban
+// akhir, jadi id ini satu-satunya cara mencoba ulang di percakapan yang sama.
+export function idPercakapanDariEvent(event) {
+  const id=event?.jenis==='percakapan' ? event.conversation_id : null;
+  return Number.isSafeInteger(id) && id>0 ? id : null;
+}

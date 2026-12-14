@@ -917,6 +917,8 @@ def test_vanna_sdk_mengembalikan_penolakan_intent_sebagai_sqlguarderror(monkeypa
     monkeypatch.setattr(vanna_engine, "_muat_agent_vanna_sdk", lambda: agent)
     audit = AsyncMock(return_value=93)
     monkeypatch.setattr(vanna_engine, "tulis_audit", audit)
+    monkeypatch.setattr(vanna_engine, "ambil_atau_buat_conversation", AsyncMock(return_value=5))
+    monkeypatch.setattr(vanna_engine, "simpan_pesan", AsyncMock())
 
     async def get_pool(_):
         return object()
