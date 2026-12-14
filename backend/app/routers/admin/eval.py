@@ -17,7 +17,7 @@ Eksekusi eval + riwayat (tabel `eval_runs`, migration 010):
     mengikuti identitas pengguna tersebut.
 - GET  /admin/tenants/{branch_code}/eval-runs?limit=5 — riwayat snapshot.
 
-Semua endpoint di-guard `require_admin_role` (pola router admin lain) dan
+Semua endpoint di-guard `require_platform_admin` (pola router admin lain) dan
 ter-audit via tulis_audit (sukses maupun penolakan — pola tenants.py).
 Query eval_cases/eval_runs ada di `app.services.eval_data` (review 4.3).
 """
@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services import eval_data
 from app.services.chat_pipeline import TenantTidakAda, VerifierDitolak, resolve_tenant, \
     tulis_audit
@@ -135,7 +135,7 @@ async def _resolve_tenant_atau_404(pool, branch_code: str) -> dict:
 # ===========================================================================
 @router.get("/tenants/{branch_code}/eval-cases")
 async def get_eval_cases(branch_code: str,
-                         user: dict = Depends(require_admin_role)):
+                         user: dict = Depends(require_platform_admin)):
     """Daftar pertanyaan emas (golden set) milik tenant cabang ini."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
@@ -178,7 +178,7 @@ def _validasi_kasus_baru(payload: EvalCaseCreate) -> tuple[str, str, list[str]]:
 
 @router.post("/tenants/{branch_code}/eval-cases/preview")
 async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
-                                user: dict = Depends(require_admin_role)):
+                                user: dict = Depends(require_platform_admin)):
     """Pratinjau hasil SQL acuan sebelum disimpan sebagai kasus uji.
 
     SQL melewati verifier yang sama dengan penyimpanan kasus (default-deny, skema efektif),
@@ -227,7 +227,7 @@ async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
 
 @router.post("/tenants/{branch_code}/eval-cases")
 async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
-                           user: dict = Depends(require_admin_role)):
+                           user: dict = Depends(require_platform_admin)):
     """Tambah pertanyaan emas. sql_harapan diverifikasi dulu terhadap skema
     efektif — verifier menolak = 422 (golden set yang salah tidak masuk)."""
     try:
@@ -274,7 +274,7 @@ async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
 @router.put("/tenants/{branch_code}/eval-cases/{case_id}")
 async def update_eval_case(branch_code: str, case_id: int,
                            payload: EvalCaseUpdate,
-                           user: dict = Depends(require_admin_role)):
+                           user: dict = Depends(require_platform_admin)):
     """Edit pertanyaan emas (field yang dikirim saja yang berubah)."""
     try:
         pool = await get_core_pool()
@@ -363,7 +363,7 @@ async def update_eval_case(branch_code: str, case_id: int,
 
 @router.delete("/tenants/{branch_code}/eval-cases/{case_id}")
 async def delete_eval_case(branch_code: str, case_id: int,
-                           user: dict = Depends(require_admin_role)):
+                           user: dict = Depends(require_platform_admin)):
     """Hapus pertanyaan emas dari golden set."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
@@ -403,7 +403,7 @@ async def run_eval(branch_code: str,
                        description="ID pengguna aktif yang berhak chat di cabang ini"),
                    batas: int | None = Query(default=None, ge=1,
                        description="Maks kasus per run (default semua kasus aktif)"),
-                   user: dict = Depends(require_admin_role)):
+                   user: dict = Depends(require_platform_admin)):
     """Mulai run golden set lewat Vanna sebagai pengguna chat yang dipilih.
 
     Validasi (tenant, langganan AI, penguji) tetap sinkron. Kasus dijalankan di latar dan disimpan satu per
@@ -492,7 +492,7 @@ def _status_run(r) -> dict:
 @router.get("/tenants/{branch_code}/eval-runs")
 async def get_eval_runs(branch_code: str, limit: int = Query(default=5, ge=1,
                         le=50),
-                        user: dict = Depends(require_admin_role)):
+                        user: dict = Depends(require_platform_admin)):
     """Riwayat evaluasi; run tanpa engine tercatat berasal dari runner legacy."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)
@@ -552,7 +552,7 @@ def _rincian_kasus(mentah) -> list[dict]:
 
 @router.get("/tenants/{branch_code}/eval-runs/{run_id}")
 async def get_eval_run_detail(branch_code: str, run_id: int,
-                              user: dict = Depends(require_admin_role)):
+                              user: dict = Depends(require_platform_admin)):
     """Rincian satu run: ringkasan dan hasil tiap kasus (tanpa SQL yang dihasilkan AI)."""
     pool = await get_core_pool()
     tenant = await _resolve_tenant_atau_404(pool, branch_code)

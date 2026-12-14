@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services.admin_audit import audit_admin
 from app.services import kuota_ai_data as svc
 
@@ -79,7 +79,7 @@ class QuotaUpdate(BaseModel):
 
 
 @router.get('')
-async def list_ai_quotas(user: Annotated[dict, Depends(require_admin_role)]):
+async def list_ai_quotas(user: Annotated[dict, Depends(require_platform_admin)]):
     pool = await get_core_pool()
     return await svc.daftar_kuota(pool)
 
@@ -87,7 +87,7 @@ async def list_ai_quotas(user: Annotated[dict, Depends(require_admin_role)]):
 @router.patch('/{branch_code}')
 @audit_admin('ai-quota-update', target='branch_code', branch='branch_code')
 async def update_ai_quota(branch_code: str, payload: QuotaUpdate,
-                          user: Annotated[dict, Depends(require_admin_role)]):
+                          user: Annotated[dict, Depends(require_platform_admin)]):
     if not payload.model_fields_set:
         raise HTTPException(422, 'At least one setting must be provided')
     pool = await get_core_pool()
@@ -98,7 +98,7 @@ async def update_ai_quota(branch_code: str, payload: QuotaUpdate,
 
 @router.post('/{branch_code}/reset')
 @audit_admin('ai-quota-reset', target='branch_code', branch='branch_code')
-async def reset_ai_quota(branch_code: str, user: Annotated[dict, Depends(require_admin_role)]):
+async def reset_ai_quota(branch_code: str, user: Annotated[dict, Depends(require_platform_admin)]):
     pool = await get_core_pool()
     with galat_http():
         await svc.reset_kuota(pool, branch_code)

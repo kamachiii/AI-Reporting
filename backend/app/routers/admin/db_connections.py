@@ -12,7 +12,7 @@ from app.services.database_source import SourceConfig, engine_catalog, validate_
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role, encrypt_credential
+from app.core.security import require_platform_admin, encrypt_credential
 from app.services import registry_database_data as svc
 from app.services.admin_audit import audit_admin
 from app.services.registry_database_data import merge_connection_source  # noqa: F401  (diekspor ulang)
@@ -67,12 +67,12 @@ def _calon_ubahan(previous: dict, payload: DbConnectionCreate, encrypted_baru: s
 
 
 @router.get('/db-engines')
-async def get_db_engines(user: dict = Depends(require_admin_role)):
+async def get_db_engines(user: dict = Depends(require_platform_admin)):
     return engine_catalog()
 
 
 @router.get("/db-connections")
-async def get_db_connections(user: dict = Depends(require_admin_role)):
+async def get_db_connections(user: dict = Depends(require_platform_admin)):
     """Daftar semua database terdaftar (tanpa password)."""
     pool = await get_core_pool()
     return await svc.daftar_koneksi(pool)
@@ -80,7 +80,7 @@ async def get_db_connections(user: dict = Depends(require_admin_role)):
 
 @router.post("/db-connections")
 @audit_admin("db-connection-create", target="payload.name")
-async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends(require_admin_role)):
+async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends(require_platform_admin)):
     """Daftarkan database baru ke registry (password dienkripsi Fernet)."""
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Nama database wajib diisi")
@@ -98,7 +98,7 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
 
 @router.put("/db-connections/{conn_id}")
 @audit_admin("db-connection-update", target="conn_id")
-async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: dict = Depends(require_admin_role)):
+async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: dict = Depends(require_platform_admin)):
     """Update entri registry. Password kosong = tidak diubah."""
     pool = await get_core_pool()
     if not payload.name.strip():raise HTTPException(400,detail='Nama database wajib diisi')
@@ -123,7 +123,7 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
 @audit_admin("db-connection-status", target="conn_id")
 async def set_db_connection_status(
         conn_id: int, payload: DbConnectionStatusUpdate,
-        user: dict = Depends(require_admin_role)):
+        user: dict = Depends(require_platform_admin)):
     """Toggle registry availability without probing or removing mappings."""
     pool = await get_core_pool()
     with galat_http():
@@ -132,7 +132,7 @@ async def set_db_connection_status(
 
 @router.delete("/db-connections/{conn_id}")
 @audit_admin("db-connection-delete", target="conn_id")
-async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_role)):
+async def delete_db_connection(conn_id: int, user: dict = Depends(require_platform_admin)):
     """Hapus entri registry. Ditolak jika masih ada cabang yang memakainya."""
     pool = await get_core_pool()
     with galat_http():
@@ -142,7 +142,7 @@ async def delete_db_connection(conn_id: int, user: dict = Depends(require_admin_
 
 @router.post("/db-connections/{conn_id}/test-connection")
 @audit_admin("db-connection-test", target="conn_id")
-async def test_db_connection(conn_id: int, user: dict = Depends(require_admin_role)):
+async def test_db_connection(conn_id: int, user: dict = Depends(require_platform_admin)):
     """Tes koneksi nyata ke database yang terdaftar (dekripsi password)."""
     from app.services.source_probe import probe_source,current_schema_loaded
     pool=await get_core_pool()

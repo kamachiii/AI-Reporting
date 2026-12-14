@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services.admin_error_incidents import incident_fields, record_admin_error_incident
 from app.services.chat_pipeline import tulis_audit
 
@@ -144,7 +144,7 @@ class ApiPool:
 
 
 def test_error_api_requires_admin_dependency():
-    app.dependency_overrides.pop(require_admin_role, None)
+    app.dependency_overrides.pop(require_platform_admin, None)
     client = TestClient(app)
     response = client.get("/admin/errors/summary")
     assert response.status_code == 403
@@ -152,7 +152,7 @@ def test_error_api_requires_admin_dependency():
 
 def test_admin_can_list_incidents_and_update_status(monkeypatch):
     pool = ApiPool()
-    app.dependency_overrides[require_admin_role] = lambda: {"role": "admin", "user_id": 5}
+    app.dependency_overrides[require_platform_admin] = lambda: {"role": "admin", "user_id": 5}
     try:
         audit = AsyncMock()
         with patch("app.routers.admin.errors.get_core_pool", AsyncMock(return_value=pool)), \
@@ -182,4 +182,4 @@ def test_admin_can_list_incidents_and_update_status(monkeypatch):
             audit.assert_awaited_once()
             assert client.patch("/admin/errors/8/status", json={"status": "invalid"}).status_code == 422
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)

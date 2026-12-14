@@ -16,7 +16,7 @@ from pydantic import BaseModel, field_validator
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role, require_platform_admin
+from app.core.security import require_platform_admin
 
 from app.services import tenant_admin_data as data
 from app.services.admin_audit import audit_admin
@@ -95,7 +95,7 @@ async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
 
 
 @router.get("/tenants")
-async def get_tenants(user: dict = Depends(require_admin_role)):
+async def get_tenants(user: dict = Depends(require_platform_admin)):
     """
     Daftar tenant untuk admin. Password tidak pernah dikirim; username
     database disertakan sebagai metadata koneksi untuk detail cabang.
@@ -123,7 +123,7 @@ async def get_tenants(user: dict = Depends(require_admin_role)):
 
 @router.post("/tenants")
 @audit_admin("tenant-create", target="payload.branch_code", branch="payload.branch_code")
-async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admin_role)):
+async def create_tenant(payload: TenantCreate, user: dict = Depends(require_platform_admin)):
     """Hubungkan cabang ke database registry (pilih dari dropdown)."""
     try:
         pool = await get_core_pool()
@@ -173,7 +173,7 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_admi
 
 @router.put("/tenants/{branch_code}")
 @audit_admin("tenant-update", target="branch_code", branch="branch_code")
-async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = Depends(require_admin_role)):
+async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = Depends(require_platform_admin)):
     """Ganti database yang ditunjuk cabang."""
     pool = await get_core_pool()
     await _validate_active_branch(pool, branch_code)
@@ -223,7 +223,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
 @router.put("/tenants/{branch_code}/status")
 @audit_admin("tenant-status", target="branch_code", branch="branch_code")
 async def set_tenant_status(branch_code: str, payload: TenantStatusUpdate,
-                            user: dict = Depends(require_admin_role)):
+                            user: dict = Depends(require_platform_admin)):
     """Enable/disable a tenant mapping without removing the mapping."""
     pool = await get_core_pool()
     row = await data.lapisan_akses(pool, branch_code)
@@ -257,7 +257,7 @@ async def set_tenant_status(branch_code: str, payload: TenantStatusUpdate,
 @router.put("/tenants/{branch_code}/zona-waktu")
 @audit_admin("tenant-zona-waktu", target="branch_code", branch="branch_code")
 async def set_tenant_zona_waktu(branch_code: str, payload: TenantZonaWaktuUpdate,
-                                user: dict = Depends(require_admin_role)):
+                                user: dict = Depends(require_platform_admin)):
     """Zona waktu data cabang: dasar frasa relatif seperti "tahun ini" dan "bulan lalu" (Fase 1.4)."""
     pool = await get_core_pool()
     try:
@@ -273,7 +273,7 @@ async def set_tenant_zona_waktu(branch_code: str, payload: TenantZonaWaktuUpdate
 
 @router.delete("/tenants/{branch_code}")
 @audit_admin("tenant-delete", target="branch_code", branch="branch_code")
-async def delete_tenant(branch_code: str, user: dict = Depends(require_admin_role)):
+async def delete_tenant(branch_code: str, user: dict = Depends(require_platform_admin)):
     """Putuskan koneksi database dari cabang.
 
     Baris tenant TIDAK dihapus: KB, kuota, dan langganan cabang tetap tersimpan dan pulih saat cabang
@@ -307,7 +307,7 @@ async def delete_tenant_permanen(branch_code: str, user: dict = Depends(require_
 
 @router.post("/tenants/{branch_code}/test-connection")
 @audit_admin("tenant-test-connection", target="branch_code", branch="branch_code")
-async def test_tenant_connection(branch_code: str, user: dict = Depends(require_admin_role)):
+async def test_tenant_connection(branch_code: str, user: dict = Depends(require_platform_admin)):
     from app.services.source_probe import probe_source
     pool=await get_core_pool()
     row=await data.sumber_untuk_tes(pool,branch_code)
@@ -317,7 +317,7 @@ async def test_tenant_connection(branch_code: str, user: dict = Depends(require_
 
 @router.post("/tenants/{branch_code}/refresh-schema")
 @audit_admin("tenant-refresh-schema", target="branch_code", branch="branch_code")
-async def refresh_tenant_schema(branch_code: str, user: dict = Depends(require_admin_role)):
+async def refresh_tenant_schema(branch_code: str, user: dict = Depends(require_platform_admin)):
     pool=await get_core_pool()
     exists=await data.tenant_ada(pool,branch_code)
     if not exists:raise HTTPException(404,detail='Tenant tidak ditemukan')

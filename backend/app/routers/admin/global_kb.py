@@ -4,7 +4,7 @@ KB global menyimpan deskripsi tabel, business rules, dan contoh Q→SQL yang
 berlaku lintas-tenant. Data ini di-merge dengan KB per-tenant saat pipeline
 chat berjalan (muat_kb_gabungan).
 
-Semua endpoint dilindungi require_admin_role. SQL ada di `app.services.kb_global_data` (review 4.3).
+Semua endpoint dilindungi require_platform_admin. SQL ada di `app.services.kb_global_data` (review 4.3).
 """
 import logging
 from typing import Literal
@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.config import settings
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services.vanna_sync import VannaSyncError, sync_dari_vanna
 from app.services import kb_global_data as svc
 from app.services.admin_audit import audit_admin
@@ -54,7 +54,7 @@ class GlobalKBItemUpdate(BaseModel):
 # ===========================================================================
 @router.post("/global-kb/sync")
 @audit_admin("global-kb-sync")
-async def sync_global_kb(user: dict = Depends(require_admin_role)):
+async def sync_global_kb(user: dict = Depends(require_platform_admin)):
     """Trigger sinkronisasi KB global dari registry skema.
 
     Proses: fetch semua items (paginated) → upsert ke tabel
@@ -83,7 +83,7 @@ async def sync_global_kb(user: dict = Depends(require_admin_role)):
 
 
 @router.get("/global-kb/stats")
-async def global_kb_stats(user: dict = Depends(require_admin_role)):
+async def global_kb_stats(user: dict = Depends(require_platform_admin)):
     """Statistik KB global (total items, per kind)."""
     pool = await get_core_pool()
     return {**await svc.statistik(pool), "vanna_url": settings.vanna_api_url or "(belum dikonfigurasi)"}
@@ -94,7 +94,7 @@ async def list_global_kb_items(kind: str | None = None,
                                q: str | None = None,
                                limit: int = 25,
                                offset: int = 0,
-                               user: dict = Depends(require_admin_role)):
+                               user: dict = Depends(require_platform_admin)):
     """List items KB global dengan pagination & filter opsional."""
     pool = await get_core_pool()
     return await svc.daftar_item(pool, kind, q, limit, offset)
@@ -103,7 +103,7 @@ async def list_global_kb_items(kind: str | None = None,
 @router.post("/global-kb/items", status_code=201)
 @audit_admin("global-kb-create", target="result.item.id")
 async def create_global_kb_item(payload: GlobalKBItemCreate,
-                                user: dict = Depends(require_admin_role)):
+                                user: dict = Depends(require_platform_admin)):
     """Buat item KB global baru secara manual."""
     scope_error=global_scope_error(payload.model_dump())
     if scope_error:raise HTTPException(status_code=422,detail=scope_error)
@@ -115,7 +115,7 @@ async def create_global_kb_item(payload: GlobalKBItemCreate,
 
 @router.get("/global-kb/items/{item_id}")
 async def get_global_kb_item(item_id: int,
-                             user: dict = Depends(require_admin_role)):
+                             user: dict = Depends(require_platform_admin)):
     """Ambil detail satu item KB global berdasarkan ID."""
     pool = await get_core_pool()
     with galat_http():
@@ -126,7 +126,7 @@ async def get_global_kb_item(item_id: int,
 @audit_admin("global-kb-update", target="item_id")
 async def update_global_kb_item(item_id: int,
                                 payload: GlobalKBItemUpdate,
-                                user: dict = Depends(require_admin_role)):
+                                user: dict = Depends(require_platform_admin)):
     """Update item KB global existing."""
     pool = await get_core_pool()
     with galat_http():
@@ -137,7 +137,7 @@ async def update_global_kb_item(item_id: int,
 @router.delete("/global-kb/items/{item_id}")
 @audit_admin("global-kb-delete", target="item_id")
 async def delete_global_kb_item(item_id: int,
-                                user: dict = Depends(require_admin_role)):
+                                user: dict = Depends(require_platform_admin)):
     """Hapus item KB global berdasarkan ID."""
     pool = await get_core_pool()
     with galat_http():

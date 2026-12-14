@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services import admin_error_incidents as svc
 from app.services.chat_pipeline import tulis_audit
 
@@ -23,7 +23,7 @@ class IncidentStatusUpdate(BaseModel):
 
 
 @router.get("/summary")
-async def incident_summary(user: dict = Depends(require_admin_role)):
+async def incident_summary(user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     return await svc.ringkasan_insiden(pool)
 
@@ -33,7 +33,7 @@ async def list_incidents(
     status: Literal["open", "acknowledged", "resolved", "all"] = "open",
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    user: dict = Depends(require_admin_role),
+    user: dict = Depends(require_platform_admin),
 ):
     pool = await get_core_pool()
     return await svc.daftar_insiden(pool, status, limit, offset)
@@ -43,7 +43,7 @@ async def list_incidents(
 async def update_incident_status(
     payload: IncidentStatusUpdate,
     incident_id: int = Path(..., ge=1),
-    user: dict = Depends(require_admin_role),
+    user: dict = Depends(require_platform_admin),
 ):
     pool = await get_core_pool()
     actor_id = (user or {}).get("user_id")

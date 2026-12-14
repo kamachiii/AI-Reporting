@@ -10,7 +10,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.services import ai_config_data  # SQL ai_configs (review 4.3)
-from app.core.security import require_admin_role, encrypt_credential, decrypt_credential
+from app.core.security import require_platform_admin, encrypt_credential, decrypt_credential
 from app.services.admin_audit import audit_admin
 from app.services.anthropic_llm import daftar_model_anthropic, uji_koneksi_anthropic
 
@@ -205,7 +205,7 @@ def get_provider_label(model_id: str, user_provider: str) -> str:
 
 
 @router.get("/ai-configs")
-async def get_ai_configs(user: dict = Depends(require_admin_role)):
+async def get_ai_configs(user: dict = Depends(require_platform_admin)):
     try:
         pool = await get_core_pool()
         rows = await ai_config_data.daftar_config(pool)
@@ -228,7 +228,7 @@ async def get_ai_configs(user: dict = Depends(require_admin_role)):
 
 @router.post("/ai-configs")
 @audit_admin("ai-config-create", target="payload.model")
-async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require_admin_role)):
+async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require_platform_admin)):
     try:
         target_id_val = validate_scope_target_shape(payload.scope, payload.target_id)
         pool = await get_core_pool()
@@ -254,7 +254,7 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
 
 @router.put("/ai-configs/{config_id}")
 @audit_admin("ai-config-update", target="config_id")
-async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict = Depends(require_admin_role)):
+async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict = Depends(require_platform_admin)):
     try:
         target_id_val = validate_scope_target_shape(payload.scope, payload.target_id)
         pool = await get_core_pool()
@@ -291,14 +291,14 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
 
 @router.delete("/ai-configs/{config_id}")
 @audit_admin("ai-config-delete", target="config_id")
-async def delete_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
+async def delete_ai_config(config_id: int, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     await ai_config_data.hapus_config(pool, config_id)
     return {"message": "Konfigurasi berhasil dihapus"}
 
 @router.post("/ai-configs/{config_id}/test")
 @audit_admin("ai-config-test", target="config_id")
-async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role)):
+async def test_ai_config(config_id: int, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     row = await ai_config_data.baris_uji(pool, config_id)
     if not row:
@@ -327,7 +327,7 @@ async def test_ai_config(config_id: int, user: dict = Depends(require_admin_role
 
 @router.post("/ai-providers/models")
 @audit_admin("ai-provider-models", target="payload.provider")
-async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = Depends(require_admin_role)):
+async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     final_api_key = payload.api_key
     if not final_api_key and payload.config_id:
@@ -393,7 +393,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
 
 @router.post("/ai-configs/test-draft")
 @audit_admin("ai-config-test-draft")
-async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(require_admin_role)):
+async def test_ai_config_draft(payload: AIConfigTestDraft, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     final_api_key = payload.api_key
     if not final_api_key and payload.config_id:
@@ -459,7 +459,7 @@ async def _probe(row) -> tuple[int, dict]:
 
 @router.post("/ai-configs/test-all")
 @audit_admin("ai-config-test-all")
-async def test_all_ai_configs(user: dict = Depends(require_admin_role)):
+async def test_all_ai_configs(user: dict = Depends(require_platform_admin)):
     """
     Tes koneksi SEMUA config AI secara paralel.
     Return: { "<config_id>": {status, message}, ... }

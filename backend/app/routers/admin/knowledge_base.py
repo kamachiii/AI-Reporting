@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services.knowledge_base import ambil_baris_kb_tenant, parse_stored_kb, simpan_kb_tenant, validate_kb
 from app.services.admin_audit import audit_admin
 from app.services.kb_bentrok_katalog import bentrok_kb_tenant, istilah_kb
@@ -52,7 +52,7 @@ def _validate_for_branch(payload: dict, branch_code: str):
 
 
 @router.get("/tenants/{branch_code}/knowledge-base")
-async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admin_role)):
+async def get_knowledge_base(branch_code: str, user: dict = Depends(require_platform_admin)):
     """KB saat ini milik tenant (atau struktur kosong bila belum diisi) + metadata."""
     pool = await get_core_pool()
     row = await _get_tenant_row(pool, branch_code)
@@ -71,7 +71,7 @@ async def get_knowledge_base(branch_code: str, user: dict = Depends(require_admi
 @router.put("/tenants/{branch_code}/knowledge-base")
 @audit_admin("tenant-kb-save", target="branch_code", branch="branch_code")
 async def put_knowledge_base(branch_code: str, payload: dict,
-                             user: dict = Depends(require_admin_role)):
+                             user: dict = Depends(require_platform_admin)):
     """Simpan KB tenant: validate -> UPDATE parameterized -> kembalikan hasil."""
     clean, errors = _validate_for_branch(payload, branch_code)
     if errors:
@@ -103,7 +103,7 @@ async def put_knowledge_base(branch_code: str, payload: dict,
 
 @router.post("/tenants/{branch_code}/knowledge-base/validate")
 async def validate_knowledge_base(branch_code: str, payload: dict,
-                                  user: dict = Depends(require_admin_role)):
+                                  user: dict = Depends(require_platform_admin)):
     """Dry-run validasi KB: TIDAK menyimpan apa pun, TIDAK menyentuh DB tenant.
 
     Dipakai tombol 'Validasi' di form admin; juga berguna untuk pemeriksaan

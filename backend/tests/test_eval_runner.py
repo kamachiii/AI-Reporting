@@ -169,7 +169,7 @@ class FakeEvalCrudPool:
 
 
 def _eval_cases_client(monkeypatch):
-    from app.core.security import require_admin_role
+    from app.core.security import require_platform_admin
     from app.main import app
     from app.routers.admin import eval as eval_router
 
@@ -181,7 +181,7 @@ def _eval_cases_client(monkeypatch):
         "ok": True})
     monkeypatch.setattr(eval_router, "_audit", AsyncMock())
     previous_overrides = app.dependency_overrides.copy()
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "user_id": 1, "username": "admin", "role": "admin"}
 
     class ClientContext:
@@ -547,10 +547,10 @@ def test_eval_run_passes_selected_tester_and_reports_engine(monkeypatch):
 
 def test_eval_run_requires_explicit_tester_user_id():
     from fastapi.testclient import TestClient
-    from app.core.security import require_admin_role
+    from app.core.security import require_platform_admin
     from app.main import app
 
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "user_id": 1, "username": "admin", "role": "admin"}
     try:
         response = TestClient(app).post(

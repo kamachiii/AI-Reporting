@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.main import app
 from app.routers.admin import roles as roles_router
 
@@ -69,7 +69,7 @@ def client_admin(monkeypatch):
     async def _pool():
         return pool
     monkeypatch.setattr(roles_router, "get_core_pool", _pool)
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "user_id": 1, "username": "admin", "role": "admin"
     }
     client = TestClient(app)

@@ -437,3 +437,52 @@ def test_angkat_platform_admin_gagal_bila_audit_gagal(client_delegasi):
     resp = client.post("/admin/platform-admins", json={"user_id": 5})
     assert resp.status_code == 500
     assert resp.json() == {"detail": "Internal server error"}
+
+
+class _PoolRole:
+    """Pool inti palsu: role akun target dibaca lewat fetchval."""
+
+    def __init__(self, role):
+        self.role = role
+
+    async def fetchval(self, query, *args):
+        return self.role
+
+
+@pytest.mark.parametrize("aktor,target,role_baru,lolos", [
+    ({"is_root_admin": False}, "user", "admin", False),   # delegasi tidak boleh mengangkat root
+    ({"is_root_admin": False}, "admin", None, False),     # atau menyentuh akun root
+    ({"is_root_admin": False}, "admin", "user", False),   # termasuk menurunkannya
+    ({"is_root_admin": False}, "user", "user", True),
+    ({"is_root_admin": False}, "user", None, True),
+    ({"is_root_admin": True}, "admin", "admin", True),    # root bebas
+])
+def test_akun_root_hanya_dikelola_root(aktor, target, role_baru, lolos):
+    from app.services import pengguna_admin as svc
+    jalan = svc.pastikan_boleh_menyentuh_root(_PoolRole(target), aktor, target_id=5, role_baru=role_baru)
+    if lolos:
+        asyncio.run(jalan)
+    else:
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(jalan)
+        assert e.value.status_code == 403
+
+
+def test_endpoint_pengguna_menolak_delegasi_menyentuh_root(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+    from app.routers.admin import users as users_router
+    pool = _PoolRole("admin")
+    monkeypatch.setattr(users_router, "get_core_pool", AsyncMock(return_value=pool))
+    monkeypatch.setattr("app.services.admin_audit.get_core_pool",
+                        AsyncMock(return_value=MagicMock(execute=AsyncMock())))
+    app.dependency_overrides[require_platform_admin] = lambda: {
+        "user_id": 3, "role": "user", "is_root_admin": False, "is_platform_admin": True, "companies": []}
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        assert client.put("/admin/users/5", json={"email": "a@b.co"}).status_code == 403
+        assert client.put("/admin/users/5/status", json={"is_active": False}).status_code == 403
+        assert client.delete("/admin/users/5").status_code == 403
+        baru = {"username": "akunbaru", "password": "Sandi-Panjang-123", "role": "admin"}
+        assert client.post("/admin/users", json=baru).status_code == 403
+    finally:
+        app.dependency_overrides.clear()

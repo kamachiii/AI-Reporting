@@ -5,12 +5,12 @@ Menguji:
 2. GET /admin/global-kb/items/{id} (sukses & 404)
 3. PUT /admin/global-kb/items/{id} (update sukses & 404)
 4. DELETE /admin/global-kb/items/{id} (hapus sukses & 404)
-5. Guard require_admin_role
+5. Guard require_platform_admin
 """
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.main import app
 
 
@@ -89,7 +89,7 @@ def client_admin(monkeypatch):
     monkeypatch.setattr(gkb_router, "get_core_pool", _pool)
     monkeypatch.setattr('app.services.admin_audit.get_core_pool', _pool)
 
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "user_id": 1, "username": "admin", "role": "admin"
     }
     client = TestClient(app)

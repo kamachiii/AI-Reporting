@@ -11,7 +11,7 @@ import asyncpg
 import logging
 
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role, decrypt_credential
+from app.core.security import require_platform_admin, decrypt_credential
 from app.services import registry_database_data
 
 logger = logging.getLogger(__name__)
@@ -55,12 +55,12 @@ async def _tes_semua_koneksi():
 
 
 @router.get("/db-connections/status")
-async def status_semua_koneksi(user: dict = Depends(require_admin_role)):
+async def status_semua_koneksi(user: dict = Depends(require_platform_admin)):
     """Status koneksi untuk kebutuhan tampilan (tanpa jejak audit)."""
     return await _tes_semua_koneksi()
 
 
 @router.post("/db-connections/test-all")
-async def test_all_db_connections(user: dict = Depends(require_admin_role)):
+async def test_all_db_connections(user: dict = Depends(require_platform_admin)):
     """Sama dengan GET /db-connections/status, dipertahankan untuk klien lama."""
     return await _tes_semua_koneksi()

@@ -4,9 +4,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import (
-    require_admin_role, require_platform_admin, hash_password,
-)
+from app.core.security import require_platform_admin, hash_password
 from app.services import pengguna_admin as svc
 from app.services.admin_audit import audit_admin
 
@@ -77,9 +75,10 @@ async def get_users(user: dict = Depends(require_platform_admin)):
 
 @router.post("")
 @audit_admin("user-create", target="payload.username")
-async def create_user(payload: UserCreate, user: dict = Depends(require_admin_role)):
+async def create_user(payload: UserCreate, user: dict = Depends(require_platform_admin)):
     svc.periksa_sandi(payload.password, wajib=True)
     pool = await get_core_pool()
+    await svc.pastikan_boleh_menyentuh_root(pool, user, role_baru=payload.role)
     new_id = await svc.buat_pengguna(
         pool, username=payload.username, password=payload.password, email=payload.email,
         role=payload.role, branch_codes=payload.branch_codes, company_roles=_penugasan(payload.company_roles))
@@ -88,9 +87,10 @@ async def create_user(payload: UserCreate, user: dict = Depends(require_admin_ro
 
 @router.put("/{user_id}")
 @audit_admin("user-update", target="user_id")
-async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(require_admin_role)):
+async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(require_platform_admin)):
     svc.periksa_sandi(payload.password, wajib=False)
     pool = await get_core_pool()
+    await svc.pastikan_boleh_menyentuh_root(pool, user, target_id=user_id, role_baru=payload.role)
     with galat_http():
         username = await svc.ubah_pengguna(
             pool, user_id, email=payload.email, role=payload.role, password=payload.password,
@@ -100,9 +100,10 @@ async def update_user(user_id: int, payload: UserUpdate, user: dict = Depends(re
 
 @router.put("/{user_id}/status")
 @audit_admin("user-status", target="user_id")
-async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = Depends(require_admin_role)):
+async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = Depends(require_platform_admin)):
     """Aktifkan/nonaktifkan user (lebih aman daripada hapus permanen)."""
     pool = await get_core_pool()
+    await svc.pastikan_boleh_menyentuh_root(pool, user, target_id=user_id)
     with galat_http():
         username = await svc.ubah_status_akun(pool, user_id, payload.is_active)
     state = "diaktifkan" if payload.is_active else "dinonaktifkan"
@@ -111,7 +112,7 @@ async def set_user_status(user_id: int, payload: UserStatusUpdate, user: dict = 
 
 @router.delete("/{user_id}")
 @audit_admin("user-delete", target="user_id")
-async def delete_user(user_id: int, user: dict = Depends(require_admin_role)):
+async def delete_user(user_id: int, user: dict = Depends(require_platform_admin)):
     """
     Hapus user permanen.
     Guards: bukan diri sendiri, bukan admin terakhir yang aktif.
@@ -120,6 +121,7 @@ async def delete_user(user_id: int, user: dict = Depends(require_admin_role)):
     current_id = user.get("user_id")
     if user_id == current_id:
         raise HTTPException(status_code=400, detail="Tidak dapat menghapus akun Anda sendiri.")
+    await svc.pastikan_boleh_menyentuh_root(pool, user, target_id=user_id)
     with galat_http():
         username = await svc.hapus_akun(pool, user_id)
     return {"message": f"User '{username}' berhasil dihapus"}

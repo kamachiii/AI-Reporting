@@ -102,6 +102,24 @@ async def hitung_admin_aktif(pool) -> int:
         "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = TRUE"))
 
 
+async def pastikan_boleh_menyentuh_root(pool, aktor: dict, *, target_id: int | None = None,
+                                        role_baru: str | None = None) -> None:
+    """Akun role 'admin' (root) hanya boleh dibuat dan diubah oleh root.
+
+    Admin sistem hasil delegasi (`platform_admins`) berhak mengelola akun lain, tetapi tidak boleh
+    mengangkat akun menjadi root atau mengubah/menonaktifkan/menghapus root; tanpa batas ini delegasi
+    bisa naik menjadi root dan melewati aturan bahwa pengangkatan admin hanya oleh root.
+    """
+    if aktor.get("is_root_admin"):
+        return
+    ditolak = HTTPException(status_code=403, detail="Akun admin root hanya dapat dikelola oleh admin root.")
+    if role_baru == "admin":
+        raise ditolak
+    if target_id is not None and await pool.fetchval(
+            "SELECT role FROM users WHERE id = $1", target_id) == "admin":
+        raise ditolak
+
+
 async def pastikan_bukan_admin_terakhir(conn, user_id: int, aksi: str) -> None:
     """Cegah sistem kehilangan admin aktif terakhirnya.
 

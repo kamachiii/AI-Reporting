@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services import role_admin_data as data
 from app.services.kategori_pohon import mode_sumber
 from app.services.admin_audit import catat_admin
@@ -78,7 +78,7 @@ def _baris(row) -> dict:
 
 
 @router.get("")
-async def list_roles(user: dict = Depends(require_admin_role)):
+async def list_roles(user: dict = Depends(require_platform_admin)):
     """Daftar role yang memiliki konfigurasi izin."""
     pool = await get_core_pool()
     rows = await data.daftar_role(pool)
@@ -87,7 +87,7 @@ async def list_roles(user: dict = Depends(require_admin_role)):
 
 @router.post("")
 async def create_role(payload: RoleCreate,
-                      user: dict = Depends(require_admin_role)):
+                      user: dict = Depends(require_platform_admin)):
     """Buat role baru dalam keadaan belum dapat dipakai untuk chat."""
     role = payload.role
     if role in {"admin", "user"}:
@@ -140,7 +140,7 @@ async def _source_catalog(pool, db_connection_id: int) -> dict | None:
 
 
 @router.get("/sources")
-async def list_role_sources(user: dict = Depends(require_admin_role)):
+async def list_role_sources(user: dict = Depends(require_platform_admin)):
     """List active data sources with the saved schema catalog, never credentials."""
     pool = await get_core_pool()
     rows = await data.daftar_sumber(pool)
@@ -156,7 +156,7 @@ async def list_role_sources(user: dict = Depends(require_admin_role)):
 
 @router.get("/{role}/sources")
 async def list_role_source_mappings(role: str,
-                                   user: dict = Depends(require_admin_role)):
+                                   user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     registered = await data.role_aktif(pool, role)
     if not registered:
@@ -167,7 +167,7 @@ async def list_role_source_mappings(role: str,
 
 @router.get("/{role}/sources/{db_connection_id}")
 async def get_role_source(role: str, db_connection_id: int,
-                          user: dict = Depends(require_admin_role)):
+                          user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     registered = await data.role_aktif(pool, role)
     source = await _source_catalog(pool, db_connection_id)
@@ -191,7 +191,7 @@ async def get_role_source(role: str, db_connection_id: int,
 @router.put("/{role}/sources/{db_connection_id}")
 async def update_role_source(role: str, db_connection_id: int,
                              payload: RoleSourceUpdate,
-                             user: dict = Depends(require_admin_role)):
+                             user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     mode = await mode_sumber(pool, db_connection_id)
     if mode != "kategori":
@@ -263,7 +263,7 @@ async def update_role_source(role: str, db_connection_id: int,
 
 @router.put("/{role}")
 async def update_role(role: str, payload: RoleUpdate,
-                      user: dict = Depends(require_admin_role)):
+                      user: dict = Depends(require_platform_admin)):
     """Ubah izin role terdaftar (berlaku untuk chat berikutnya)."""
     if payload.permission_mode not in {"unrestricted", "allow", "deny"}:
         raise HTTPException(status_code=400, detail="Mode izin tidak valid.")
@@ -324,7 +324,7 @@ def _validasi_kolom_terlarang(denied: list[str]) -> list[str]:
 
 @router.get("/{role}/cakupan")
 async def get_role_cakupan(role: str,
-                           user: dict = Depends(require_admin_role)):
+                           user: dict = Depends(require_platform_admin)):
     """Cakupan cabang dan kolom yang selalu ditutup untuk satu role."""
     pool = await get_core_pool()
     row = await data.cakupan_role(pool, role)
@@ -338,7 +338,7 @@ async def get_role_cakupan(role: str,
 
 @router.put("/{role}/cakupan")
 async def update_role_cakupan(role: str, payload: RoleCakupanUpdate,
-                              user: dict = Depends(require_admin_role)):
+                              user: dict = Depends(require_platform_admin)):
     """Ubah cakupan cabang dan kolom terlarang tanpa menyentuh akses tabel."""
     if payload.allowed_branches_mode not in ("own", "all"):
         raise HTTPException(status_code=400,

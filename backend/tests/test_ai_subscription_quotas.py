@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import require_admin_role, require_user_role
+from app.core.security import require_platform_admin, require_user_role
 from app.main import app
 from app.services.ai_entitlements import (
     AIEntitlementError, check_ai_entitlement, quota_window,
@@ -89,7 +89,7 @@ async def test_entitlement_rejection_has_safe_distinct_identity():
 
 
 def _override_admin():
-    app.dependency_overrides[require_admin_role] = lambda: {'user_id': 1, 'username': 'admin', 'role': 'admin'}
+    app.dependency_overrides[require_platform_admin] = lambda: {'user_id': 1, 'username': 'admin', 'role': 'admin'}
 
 
 def test_admin_quota_list_returns_flattened_window_and_unknown_cost_counts(monkeypatch):
@@ -127,7 +127,7 @@ def test_admin_quota_list_returns_flattened_window_and_unknown_cost_counts(monke
         assert tenant['cycle_unknown_cost_calls'] == 2
         assert tenant['monthly_unknown_cost_calls'] == 3
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)
 
 
 def test_quota_api_validates_settings_and_audits_partial_update(mock_admin_audit_pool):
@@ -160,7 +160,7 @@ def test_quota_api_validates_settings_and_audits_partial_update(mock_admin_audit
         assert 'daily_token_quota=' not in sql
         mock_admin_audit_pool.execute.assert_awaited()
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)
 
 
 def test_quota_update_accepts_postgresql_integer_maximum_and_rejects_overflow():
@@ -183,7 +183,7 @@ def test_admin_reset_action_stores_marker_and_audits(mock_admin_audit_pool):
         assert 'quota_manual_reset_at=CURRENT_TIMESTAMP' in pool.execute.call_args.args[0]
         mock_admin_audit_pool.execute.assert_awaited()
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)
 
 
 def test_blocked_rest_chat_and_sse_do_not_start_provider(monkeypatch):
@@ -232,7 +232,7 @@ def test_blocked_tenant_eval_does_not_start_ai_generation(monkeypatch):
     monkeypatch.setattr(eval_router, 'get_core_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(eval_router, '_resolve_tenant_atau_404', AsyncMock(return_value={'tenant_id': 3}))
     monkeypatch.setattr(eval_router, 'jalankan_eval', runner)
-    app.dependency_overrides[require_admin_role] = lambda: {'user_id': 1, 'username': 'admin', 'role': 'admin'}
+    app.dependency_overrides[require_platform_admin] = lambda: {'user_id': 1, 'username': 'admin', 'role': 'admin'}
     try:
         response = TestClient(app).post(
             '/admin/tenants/TST/eval-run?tester_user_id=7')
@@ -240,7 +240,7 @@ def test_blocked_tenant_eval_does_not_start_ai_generation(monkeypatch):
         assert response.json()['detail']['failure']['code'] == 'ai_subscription_expired'
         runner.assert_not_awaited()
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)
 
 
 def test_blocked_template_does_not_claim_pending_item(monkeypatch):
@@ -287,7 +287,7 @@ def test_quota_api_rejects_usd_budget_without_known_pricing(mock_admin_audit_poo
             assert 'manual_pricing' in blocked.json()['detail']
             assert pool.execute.await_count == 0
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)
 
 
 def test_quota_api_accepts_usd_budget_when_pricing_is_configured(mock_admin_audit_pool):
@@ -309,4 +309,4 @@ def test_quota_api_accepts_usd_budget_when_pricing_is_configured(mock_admin_audi
         assert response.status_code == 200
         assert pool.execute.await_count == 1
     finally:
-        app.dependency_overrides.pop(require_admin_role, None)
+        app.dependency_overrides.pop(require_platform_admin, None)

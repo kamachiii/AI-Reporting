@@ -125,3 +125,11 @@ def test_rute_terlindung_menolak_tanpa_token(method, path, monkeypatch):
     klien = TestClient(app, raise_server_exceptions=False)
     resp = klien.request(method, _path_contoh(path), json={})
     assert resp.status_code in (401, 403), (method, path, resp.status_code, resp.text[:200])
+
+
+def test_tidak_ada_rute_berguard_root_saja():
+    # Tab panel admin tampil untuk semua admin sistem (root dan delegasi platform_admins). Guard
+    # `admin` hanya meloloskan users.role = 'admin', sehingga tab terlihat tetapi API-nya 403 bagi
+    # delegasi. Pembatasan khusus root ditulis di handler lewat `is_root_admin`, bukan lewat guard ini.
+    root_saja = sorted(k for k, g in _rute().items() if g == "admin")
+    assert not root_saja, f"Rute memakai require_admin_role: {root_saja}"

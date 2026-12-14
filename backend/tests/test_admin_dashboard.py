@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock,MagicMock,patch
 from fastapi.testclient import TestClient
 import pytest
 from app.main import app
-from app.core.security import require_admin_role, require_company_admin
+from app.core.security import require_platform_admin, require_company_admin
 from app.services.admin_dashboard import dashboard_report,chart_grain,bucket_expression
 
 @pytest.fixture

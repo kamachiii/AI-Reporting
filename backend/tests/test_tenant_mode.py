@@ -3,15 +3,15 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 
 @pytest.fixture(autouse=True)
 def override_admin():
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "user_id": 1, "role": "admin", "username": "admin"
     }
     yield
-    app.dependency_overrides.pop(require_admin_role, None)
+    app.dependency_overrides.pop(require_platform_admin, None)
 
 def test_tenant_mode_legacy_api_tidak_tersedia():
     client = TestClient(app)

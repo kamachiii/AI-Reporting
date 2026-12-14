@@ -9,7 +9,7 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role, require_platform_admin
+from app.core.security import require_platform_admin
 from app.services import perusahaan_cabang_data as svc
 from app.services.admin_audit import audit_admin
 
@@ -53,7 +53,7 @@ async def get_companies(user: dict = Depends(require_platform_admin)):
 
 @router.post("/companies")
 @audit_admin("company-create", target="payload.code")
-async def create_company(payload: CompanyCreate, user: dict = Depends(require_admin_role)):
+async def create_company(payload: CompanyCreate, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     with galat_http():
         await svc.buat_perusahaan(pool, payload.code, payload.name, payload.address)
@@ -61,7 +61,7 @@ async def create_company(payload: CompanyCreate, user: dict = Depends(require_ad
 
 @router.put("/companies/{code}")
 @audit_admin("company-update", target="code")
-async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends(require_admin_role)):
+async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends(require_platform_admin)):
     """Update company metadata and its parent access gate only.
 
     Branch status is independent and is never changed by this operation.
@@ -73,7 +73,7 @@ async def update_company(code: str, payload: CompanyUpdate, user: dict = Depends
 
 @router.delete("/companies/{code}")
 @audit_admin("company-delete", target="code")
-async def delete_company(code: str, user: dict = Depends(require_admin_role)):
+async def delete_company(code: str, user: dict = Depends(require_platform_admin)):
     """
     Hapus perusahaan + seluruh cabangnya secara transaksional.
     Menolak jika masih ada tenant terpasang pada cabang manapun.
@@ -84,7 +84,7 @@ async def delete_company(code: str, user: dict = Depends(require_admin_role)):
     return {"message": "Perusahaan berhasil dihapus"}
 
 @router.get("/branches")
-async def get_branches(user: dict = Depends(require_admin_role)):
+async def get_branches(user: dict = Depends(require_platform_admin)):
     try:
         pool = await get_core_pool()
         return await svc.daftar_cabang(pool)
@@ -94,7 +94,7 @@ async def get_branches(user: dict = Depends(require_admin_role)):
 
 @router.post("/branches")
 @audit_admin("branch-create", target="payload.code")
-async def create_branch(payload: BranchCreate, user: dict = Depends(require_admin_role)):
+async def create_branch(payload: BranchCreate, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     with galat_http():
         await svc.buat_cabang(pool, payload.code, payload.name, payload.company_code, payload.address)
@@ -102,7 +102,7 @@ async def create_branch(payload: BranchCreate, user: dict = Depends(require_admi
 
 @router.put("/branches/{code}")
 @audit_admin("branch-update", target="code")
-async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(require_admin_role)):
+async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     with galat_http():
         await svc.ubah_cabang(pool, code, payload.name, payload.address, payload.is_active)
@@ -110,7 +110,7 @@ async def update_branch(code: str, payload: BranchUpdate, user: dict = Depends(r
 
 @router.put("/branches/{code}/status")
 @audit_admin("branch-status", target="code")
-async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict = Depends(require_admin_role)):
+async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict = Depends(require_platform_admin)):
     """Aktifkan/nonaktifkan satu cabang tanpa menyentuh data lainnya."""
     pool = await get_core_pool()
     with galat_http():
@@ -119,14 +119,14 @@ async def set_branch_status(code: str, payload: BranchStatusUpdate, user: dict =
 
 @router.delete("/branches/{code}")
 @audit_admin("branch-delete", target="code")
-async def delete_branch(code: str, user: dict = Depends(require_admin_role)):
+async def delete_branch(code: str, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
     with galat_http():
         await svc.hapus_cabang(pool, code)
     return {"message": "Cabang berhasil dihapus"}
 
 @router.get("/branches-with-tenants")
-async def get_branches_with_tenants(user: dict = Depends(require_admin_role)):
+async def get_branches_with_tenants(user: dict = Depends(require_platform_admin)):
     """Branch + metadata tenant (tanpa password) — dipakai TargetPicker scope tenant."""
     try:
         pool = await get_core_pool()

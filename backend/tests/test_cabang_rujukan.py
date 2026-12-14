@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.main import app
 from app.services.wilayah_admin import pastikan_cabang_tidak_dipakai
 
@@ -46,7 +46,7 @@ def _pool(*, admin_rows=None, kategori=0, ada_cabang=True, ada_tenant=False):
 def _client(pool):
     """TestClient TANPA context manager: lifespan aplikasi membuka pool
     sungguhan, dan conftest melarangnya di unit test."""
-    app.dependency_overrides[require_admin_role] = lambda: {
+    app.dependency_overrides[require_platform_admin] = lambda: {
         "role": "admin", "user_id": 1, "is_platform_admin": True, "companies": []}
     return TestClient(app)
 
@@ -107,7 +107,7 @@ def test_rute_menolak_nonaktif_bila_masih_dipakai(jalur, muatan):
         try:
             jawab = klien.put(jalur, json=muatan)
         finally:
-            app.dependency_overrides.pop(require_admin_role, None)
+            app.dependency_overrides.pop(require_platform_admin, None)
     assert jawab.status_code == 400
     assert "lclch02" in jawab.json()["detail"]
     pool.execute.assert_not_awaited()
@@ -122,7 +122,7 @@ def test_rute_mengizinkan_nonaktif_bila_tidak_dipakai():
         try:
             jawab = klien.put("/admin/branches/LCL_CH_02/status", json={"is_active": False})
         finally:
-            app.dependency_overrides.pop(require_admin_role, None)
+            app.dependency_overrides.pop(require_platform_admin, None)
     assert jawab.status_code == 200
     pool.execute.assert_awaited()
 
@@ -137,7 +137,7 @@ def test_rute_mengizinkan_aktif_kembali_tanpa_cek():
         try:
             jawab = klien.put("/admin/branches/LCL_CH_02/status", json={"is_active": True})
         finally:
-            app.dependency_overrides.pop(require_admin_role, None)
+            app.dependency_overrides.pop(require_platform_admin, None)
     assert jawab.status_code == 200
 
 
@@ -150,6 +150,6 @@ def test_hapus_cabang_ditolak_bila_kategori_masih_ada():
         try:
             jawab = klien.delete("/admin/branches/LCL_CH_02")
         finally:
-            app.dependency_overrides.pop(require_admin_role, None)
+            app.dependency_overrides.pop(require_platform_admin, None)
     assert jawab.status_code == 400
     assert "3 pemberian kategori" in jawab.json()["detail"]
