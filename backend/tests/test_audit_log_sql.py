@@ -117,9 +117,26 @@ async def test_log_tanpa_sql_attempts_tetapi_ada_generated_sql_menjadi_satu_bari
     sql = pool.fetch.call_args.args[0]
     cabang_tunggal = sql.split("UNION ALL", 1)[1]
     assert f"jsonb_array_length({svc.larik_aman(svc.JALUR_ATTEMPTS)}) = 0" in cabang_tunggal
-    assert "al.generated_sql IS NOT NULL" in cabang_tunggal and "WITH ORDINALITY" not in cabang_tunggal
+    assert svc.SQL_TUNGGAL_ADA in cabang_tunggal and "WITH ORDINALITY" not in cabang_tunggal
     assert svc.HASIL_TUNGGAL_SQL in cabang_tunggal
     assert svc.HASIL_ATTEMPT_SQL in sql.split("UNION ALL", 1)[0]
+
+
+@pytest.mark.anyio
+async def test_baris_tunggal_hanya_untuk_generated_sql_yang_tidak_kosong():
+    # `vanna_engine` menulis generated_sql = '' untuk jawaban tanpa SQL; itu bukan baris (sama dengan
+    # `auditSqlCount` di frontend yang memangkas spasi). COUNT dan data berbagi satu FROM/WHERE.
+    assert svc.SQL_TUNGGAL_ADA == "NULLIF(btrim(al.generated_sql), '') IS NOT NULL"
+    pool = _pool([_row({"sql": "SELECT 9"}, log_id=11, tunggal=True)], total=1)
+    await svc.cari_sql(pool, **KOSONG)
+    sql, hitung = pool.fetch.call_args.args[0], pool.fetchval.call_args.args[0]
+    for teks in (sql, hitung):
+        assert "NULLIF(btrim(al.generated_sql), '') IS NOT NULL" in teks.split("UNION ALL", 1)[1]
+        assert "al.generated_sql IS NOT NULL" not in teks
+    # pemetaan baris tunggal ke Python tidak berubah
+    baris = (await svc.cari_sql(pool, **KOSONG))["data"][0]
+    assert (baris["id"], baris["tunggal"], baris["sql"], baris["hasil"], baris["gate"]) == (
+        "11:0", True, "SELECT 9", "lolos", None)
 
 
 @pytest.mark.anyio
@@ -202,7 +219,7 @@ async def test_sort_by_tidak_valid_ditolak_dan_urutan_whitelist():
 def test_hasil_tidak_valid_422_dan_q_cari_di_teks_sql_dengan_escape(klien):
     client, pool = klien
     for qs in ("hasil=bukan_hasil", "hasil=response", "gerbang=gerbang_ngawur", "gerbang=" + "x" * 101,
-               "sumber=semuanya", "log=0", "per_page=5", "period=abc"):
+               "sumber=semuanya", "log=0", "log=2147483648", "per_page=5", "period=abc"):
         assert client.get(f"/admin/audit-logs/sql?{qs}").status_code == 422, qs
     assert client.get("/admin/audit-logs/sql?sort_by=nama").status_code == 400
     assert pool.fetch.await_count == 0

@@ -30,6 +30,8 @@ STATUS_SUKSES = "success"
 GERBANG_VALID = ("arguments", "katalog", "ambiguity", "reference", "intent", "result_completeness", GATE_EKSEKUSI,
                  "infra", "explain", "bentuk", "whitelist", "profil", "budget")
 JALUR_ATTEMPTS = "al.ai_json_filter->'sql_attempts'"
+# `vanna_engine` menulis generated_sql = '' untuk jawaban tanpa SQL; hanya teks tak kosong yang menjadi baris tunggal.
+SQL_TUNGGAL_ADA = "NULLIF(btrim(al.generated_sql), '') IS NOT NULL"
 HASIL_ATTEMPT_SQL = (f"(CASE WHEN t.elem->'ok' = 'true'::jsonb THEN '{HASIL_LOLOS}' "
                      f"WHEN t.elem->>'gate' = '{GATE_EKSEKUSI}' THEN '{HASIL_GAGAL}' ELSE '{HASIL_DITOLAK}' END)")
 HASIL_TUNGGAL_SQL = f"(CASE WHEN al.status = '{STATUS_SUKSES}' THEN '{HASIL_LOLOS}' ELSE '{HASIL_GAGAL}' END)"
@@ -223,7 +225,7 @@ async def cari_sql(pool, *, page, per_page, q=None, branch_code=None, branch_cod
                  f"WHERE jsonb_typeof(t.elem) = 'object'{syarat}")
     tunggal = (f"SELECT {kolom_tgl} "
                f"{_DARI_LOG}CROSS JOIN LATERAL (SELECT jsonb_build_object('sql', al.generated_sql) AS elem) AS t "
-               f"WHERE jsonb_array_length({larik}) = 0 AND al.generated_sql IS NOT NULL{syarat}")
+               f"WHERE jsonb_array_length({larik}) = 0 AND {SQL_TUNGGAL_ADA}{syarat}")
     dari = f"FROM ({percobaan} UNION ALL {tunggal}) b" + (f" WHERE {' AND '.join(luar)}" if luar else "")
     total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
 
