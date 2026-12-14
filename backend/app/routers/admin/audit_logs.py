@@ -3,20 +3,15 @@
 SQL ada di `app.services.audit_log_data` (review 4.3); router memvalidasi filter tanggal/status.
 """
 import logging
-from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
+from app.routers.admin._audit_param import bersihkan, rentang
 from app.services import audit_log_data as svc
-from app.services.admin_report_scope import report_bounds
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Audit Logs"])
-
-
-def _clean_filter_values(values):
-    return list(dict.fromkeys(value.strip() for value in values or [] if value and value.strip()))
 
 
 @router.get("/audit-logs")
@@ -39,21 +34,11 @@ async def get_audit_logs(
     sort_dir: str = Query("desc"),
     user: dict = Depends(require_platform_admin),
 ):
-    # asyncpg menolak string utk parameter ::date — parse & validasi di sini
-    try:
-        parsed_from = date.fromisoformat(date_from) if date_from else None
-        parsed_to = date.fromisoformat(date_to) if date_to else None
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Filter tanggal harus format YYYY-MM-DD")
-    if parsed_from and parsed_to and parsed_from > parsed_to:
-        raise HTTPException(status_code=400, detail="Tanggal mulai harus sebelum atau sama dengan tanggal akhir")
-    if parsed_to and parsed_to.year==9999:
-        raise HTTPException(status_code=400,detail='Tanggal akhir terlalu besar.')
-    bounds=report_bounds(period,parsed_from,parsed_to) if period else None
-    status=_clean_filter_values(status)
-    result_status=_clean_filter_values(result_status)
-    category=_clean_filter_values(category)
-    provider=_clean_filter_values(provider)
+    bounds, parsed_from, parsed_to = rentang(period, date_from, date_to)
+    status=bersihkan(status)
+    result_status=bersihkan(result_status)
+    category=bersihkan(category)
+    provider=bersihkan(provider)
     allowed_result_statuses={'success','partial','error','rejected','other'}
     if any(value not in allowed_result_statuses for value in result_status):
         raise HTTPException(status_code=422,detail='Filter status hasil tidak valid.')

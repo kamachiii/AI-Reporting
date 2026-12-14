@@ -16,6 +16,7 @@ POST /admin/ai-quotas/{branch_code}/reset
 GET /admin/audit-logs
 GET /admin/audit-logs/llm
 GET /admin/audit-logs/options
+GET /admin/audit-logs/sql
 GET /admin/audit-logs/{audit_id}
 GET /admin/branches
 POST /admin/branches

@@ -23,9 +23,6 @@ def escape_like(nilai: str) -> str:
     return nilai.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-_escape_like = escape_like
-
-
 async def susun_filter_dasar(pool, *, alias: str, user_alias: str, company_code, branch_codes, branch_code,
                              bounds, parsed_from, parsed_to, q: str | None,
                              q_ekstra: Sequence[str] = ()) -> FilterSql:
@@ -47,7 +44,7 @@ async def susun_filter_dasar(pool, *, alias: str, user_alias: str, company_code,
     if q:
         kolom = [f"{user_alias}.username", f"{alias}.branch_code", f"COALESCE({alias}.prompt_text, '')", *q_ekstra]
         where.append("(" + " OR ".join(f"{k} ILIKE ${idx}" for k in kolom) + ")")
-        params.append(f"%{_escape_like(q)}%")
+        params.append(f"%{escape_like(q)}%")
         idx += 1
 
     if bounds:
