@@ -28,6 +28,7 @@ async def get_audit_logs(
     period: str | None = Query(None,pattern='^(today|month|year|all|custom)$'),
     category: list[str] | None = Query(None,max_length=100),
     provider: list[str] | None = Query(None,max_length=100),
+    sumber: str = Query('pengguna',pattern='^(pengguna|uji|semua)$'),
     q: str | None = Query(None),
     branch_code: str | None = Query(None,max_length=100),
     branch_codes: list[str] | None = Query(None,max_length=1000),
@@ -62,7 +63,8 @@ async def get_audit_logs(
         return await svc.cari_log(
             pool, page=page, per_page=per_page, status=status, result_status=result_status, category=category,
             provider=provider, q=q, branch_code=branch_code, branch_codes=branch_codes, company_code=company_code,
-            bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, sort_by=sort_by, sort_dir=sort_dir)
+            bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, sort_by=sort_by, sort_dir=sort_dir,
+            sumber=sumber)
 
 
 @router.get('/audit-logs/options')

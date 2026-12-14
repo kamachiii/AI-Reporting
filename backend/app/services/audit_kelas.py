@@ -1,0 +1,37 @@
+"""Kelas sumber log audit: `pengguna` (trafik nyata), `uji` (eval/probe), `admin` (tindakan admin).
+
+Kelas dihitung dari kategori log. Ekspresi SQL dan `kelas_log` dibangun dari konstanta yang sama agar tidak
+bisa berbeda. Isi SQL hanya literal konstanta; input pengguna tidak pernah masuk ke teks SQL.
+"""
+from __future__ import annotations
+
+KATEGORI_UJI = ("golden_set_eval", "verification_probe", "instrumented_native_agent_diagnostic")
+KATEGORI_ADMIN = ("admin", "company_admin_assignment", "platform_admin_registry", "role_scope_configuration",
+                  "admin_error_incident")
+SUMBER_VALID = ("pengguna", "uji", "semua")
+
+
+def kelas_log(kategori: str | None) -> str:
+    if kategori in KATEGORI_ADMIN:
+        return "admin"
+    if kategori in KATEGORI_UJI:
+        return "uji"
+    return "pengguna"
+
+
+def _daftar_literal(kategori: tuple[str, ...]) -> str:
+    return ", ".join(f"'{k}'" for k in kategori)
+
+
+def ekspresi_kelas_sql(alias: str = "al") -> str:
+    kategori = f"COALESCE({alias}.ai_json_filter->>'category', {alias}.ai_json_filter->>'mode', 'data_query')"
+    return (f"(CASE WHEN {kategori} IN ({_daftar_literal(KATEGORI_ADMIN)}) THEN 'admin' "
+            f"WHEN {kategori} IN ({_daftar_literal(KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+
+
+def klausa_sumber(sumber: str, alias: str = "al") -> str | None:
+    if sumber == "semua":
+        return None
+    if sumber not in ("pengguna", "uji"):
+        raise ValueError(f"sumber tidak valid: {sumber}")
+    return f"{ekspresi_kelas_sql(alias)} = '{sumber}'"

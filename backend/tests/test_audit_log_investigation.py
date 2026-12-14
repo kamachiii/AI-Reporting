@@ -107,3 +107,31 @@ def test_longest_duration_keeps_unknown_duration_after_measured_rows(audit_clien
     client,pool=audit_client
     assert client.get('/admin/audit-logs?sort_by=execution_time_ms&sort_dir=desc').status_code==200
     assert 'ORDER BY al.execution_time_ms DESC NULLS LAST, al.id DESC' in pool.fetch.call_args.args[0]
+
+
+def test_sumber_bawaan_pengguna_menyaring_kelas(audit_client):
+    from app.services.audit_kelas import ekspresi_kelas_sql
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs').status_code==200
+    sql,*args=pool.fetchval.call_args.args
+    assert f"{ekspresi_kelas_sql('al')} = 'pengguna'" in sql and args==[]
+    assert client.get('/admin/audit-logs?sumber=uji').status_code==200
+    assert f"{ekspresi_kelas_sql('al')} = 'uji'" in pool.fetchval.call_args.args[0]
+    assert client.get('/admin/audit-logs?sumber=semua').status_code==200
+    assert ekspresi_kelas_sql('al') not in pool.fetchval.call_args.args[0]
+
+
+def test_kategori_eksplisit_mengabaikan_sumber(audit_client):
+    from app.services.audit_kelas import ekspresi_kelas_sql
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs?category=golden_set_eval&sumber=pengguna').status_code==200
+    sql,*args=pool.fetchval.call_args.args
+    assert ekspresi_kelas_sql('al') not in sql and args==[['golden_set_eval']]
+
+
+def test_sumber_tidak_valid_422(audit_client):
+    client,pool=audit_client
+    pool.fetchval.reset_mock()
+    assert client.get('/admin/audit-logs?sumber=admin').status_code==422
+    assert client.get("/admin/audit-logs?sumber=x'--").status_code==422
+    pool.fetchval.assert_not_called()

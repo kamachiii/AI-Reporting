@@ -268,9 +268,10 @@ def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
         dasar = dict(page=1, per_page=10, status=None, result_status=None, period=None, category=None,
                      provider=None, q=None, branch_code=None, branch_codes=None, company_code=None,
-                     date_from=None, date_to=None, sort_by="created_at", sort_dir="desc", user=_ADMIN)
+                     date_from=None, date_to=None, sort_by="created_at", sort_dir="desc", sumber="pengguna",
+                     user=_ADMIN)
         variasi = [
-            {},
+            {}, dict(sumber="uji"), dict(sumber="semua"),
             dict(status=["success"], result_status=["error"], category=["data_query"], provider=["openai"],
                  q="uji", branch_code=cabang, date_from="2026-01-01", date_to="2026-12-31"),
             dict(company_code=perusahaan, branch_codes=[cabang], period="month"),

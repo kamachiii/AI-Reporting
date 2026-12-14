@@ -5,13 +5,15 @@ kolom tetap dan parameter $n; input pengguna tidak pernah disisipkan ke teks SQL
 """
 from __future__ import annotations
 
+from app.services.audit_kelas import klausa_sumber
 from app.services.audit_log_filter import susun_filter_dasar
 from app.services.audit_reporting import public_audit, result_state_sql
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
 
 
 async def cari_log(pool, *, page, per_page, status, result_status, category, provider, q, branch_code,
-                   branch_codes, company_code, bounds, parsed_from, parsed_to, sort_by, sort_dir) -> dict:
+                   branch_codes, company_code, bounds, parsed_from, parsed_to, sort_by, sort_dir,
+                   sumber: str = "pengguna") -> dict:
     # provider/model ikut dicari oleh q, jadi dikirim sebagai ekspresi tambahan
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
@@ -33,6 +35,11 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
         where.append(f"COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') = ANY(${idx}::text[])")
         params.append(category)
         idx += 1
+    else:
+        # kategori eksplisit mengalahkan sumber; klausa kelas hanya literal konstanta, tanpa parameter
+        klausa = klausa_sumber(sumber, "al")
+        if klausa:
+            where.append(klausa)
     if provider:
         where.append(f"al.ai_json_filter->>'provider' ILIKE ANY(${idx}::text[])")
         params.append([f"%{value}%" for value in provider])
