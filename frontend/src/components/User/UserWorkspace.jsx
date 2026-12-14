@@ -679,14 +679,6 @@ export default function UserWorkspace({ user, onLogout }) {
                       </button>
                     ))}
                   </div>
-
-                  {/* System Telemetry Metadata */}
-                  {/* Hanya klaim yang dijamin aplikasi: status koneksi cabang sudah tampil di lencana atas. */}
-                  <p className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-hairline/60 pt-3 font-sans text-[11px] text-muted-soft">
-                    <span className="whitespace-nowrap">Akses data baca-saja</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="whitespace-nowrap">Kueri diperiksa sebelum dijalankan</span>
-                  </p>
                 </motion.div>
               )}
 

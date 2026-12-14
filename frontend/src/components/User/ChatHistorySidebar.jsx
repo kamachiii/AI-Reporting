@@ -239,7 +239,7 @@ export default function ChatHistorySidebar({
                                 onDeleteConversation(conv.id);
                                 setDeleteConfirmId(null);
                               }}
-                              className="px-1.5 py-0.5 text-[10px] bg-alert-600 text-on-danger rounded font-medium hover:bg-alert-700 transition-colors cursor-pointer"
+                              className="min-h-8 px-2.5 text-xs bg-alert-600 text-on-danger rounded font-medium hover:bg-alert-700 transition-colors cursor-pointer"
                             >
                               Hapus
                             </button>
@@ -247,7 +247,7 @@ export default function ChatHistorySidebar({
                               type="button"
                               title="Batal"
                               onClick={() => setDeleteConfirmId(null)}
-                              className="px-1.5 py-0.5 text-[10px] text-muted hover:text-ink rounded transition-colors cursor-pointer"
+                              className="min-h-8 px-2.5 text-xs text-muted hover:text-ink rounded transition-colors cursor-pointer"
                             >
                               Batal
                             </button>
@@ -261,12 +261,12 @@ export default function ChatHistorySidebar({
                             )}
                             <button
                               type="button"
-                              title="Hapus Sesi"
+                              title="Hapus percakapan"
                               aria-label={`Hapus percakapan ${judulTampil(conv)}`}
                               onClick={() => setDeleteConfirmId(conv.id)}
-                              className="flex p-1 rounded hover:bg-alert-50 hover:text-alert-700 text-muted transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
+                              className="flex h-8 w-8 items-center justify-center rounded hover:bg-alert-50 hover:text-alert-700 text-muted transition-colors cursor-pointer sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
                             >
-                              <Trash2 size={12} />
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         )}
