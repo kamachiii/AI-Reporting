@@ -45,6 +45,7 @@ MESSAGES = {
     'partial_result':'Sebagian laporan berhasil, tetapi permintaan belum terjawab lengkap.',
     'generation_failure':'AI belum berhasil menyelesaikan jawaban untuk permintaan ini.',
     'query_check_failed':'Pemeriksaan query belum berhasil. Alasan rinci belum tersedia pada catatan ini.',
+    'source_schema_stale':'Skema sumber data cabang ini perlu disegarkan setelah koneksi databasenya diubah. Permintaan belum dikirim ke AI. Hubungi admin untuk menjalankan refresh skema.',
     'application_failure':'Permintaan gagal diproses karena kendala aplikasi.',
 }
 
@@ -137,7 +138,19 @@ def http_status(value,default):
             'usd_quota_pricing_unavailable':429,'quota_configuration_unavailable':503,
             'ai_subscription_scheduled':403,'ai_subscription_expired':403,'ai_subscription_suspended':403,
             'query_timeout':504,'request_timeout':504,'provider_failure':503,'sql_invalid':422,
-            'role_scope_unavailable':503,'cleanup_failed':500}.get((value or {}).get('code'),default)
+            'role_scope_unavailable':503,'source_schema_stale':503,'cleanup_failed':500}.get((value or {}).get('code'),default)
+
+def galat_skema_usang(alasan):
+    """Galat konfigurasi sumber: snapshot skema rusak atau usang (koneksi diubah tanpa refresh skema).
+
+    Tetap SqlGuardError agar penanganan lama menangkapnya, tetapi identitasnya sendiri sejak dilempar,
+    bukan 'pemeriksaan query gagal'. Penyebab hanya untuk admin; pengguna menerima pesan aman.
+    """
+    from app.services.sql_guard import SqlGuardError
+    galat=SqlGuardError(alasan)
+    galat.failure_info=failure('source_schema_stale','application','source_schema',sql_executed=False,
+        admin_detail={'reason':alasan})
+    return galat
 
 def from_verdict(verdict):
     if isinstance(verdict.get('failure'),dict):return verdict['failure']

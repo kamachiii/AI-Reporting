@@ -52,3 +52,12 @@ test('tanpa kode, judul jatuh ke ringkasan', () => {
   assert.equal(judulInsiden({ summary: 'Kegagalan aplikasi perlu ditinjau.' }), 'Kegagalan aplikasi perlu ditinjau.');
   assert.equal(judulInsiden(null), 'Kegagalan aplikasi');
 });
+
+test('skema sumber yang usang punya judul dan langkah ke Database & Tenant', () => {
+  assert.equal(judulInsiden({ reason_code: 'source_schema_stale' }), 'Skema Sumber Data Perlu Disegarkan');
+  const langkah = langkahInsiden({ reason_code: 'source_schema_stale' });
+  assert.equal(langkah.ke.path, 'database-tenant');
+  assert.match(langkah.teks, /refresh skema/);
+  // Admin tanpa akses ke halaman itu tetap menerima teksnya tanpa tautan.
+  assert.equal(langkahInsiden({ reason_code: 'source_schema_stale' }, ['dashboard']).ke, null);
+});

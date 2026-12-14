@@ -177,10 +177,10 @@ def _galat_verifier_422(exc: SqlGuardError, user=None) -> HTTPException:
     m = re.search(r"gate\s+([^)]+)\):\s*(.*)$", pesan)
     if m:
         gate, reason = m.group(1).strip(), m.group(2).strip()
-    from app.services.query_failure import from_exception,public_failure,redact
+    from app.services.query_failure import from_exception,public_failure,redact,http_status
     identity=from_exception(exc,code='query_check_failed')
     public=public_failure(identity,admin=(user or {}).get('role')=='admin')
-    return HTTPException(status_code=422,detail={'message':public['safe_reason'],'failure':public,
+    return HTTPException(status_code=http_status(public,422),detail={'message':public['safe_reason'],'failure':public,
         'gate':gate,'reason':public['safe_reason'],
         **({'debug_detail':redact({'gate':gate,'reason':reason})} if (user or {}).get('role')=='admin' else {})})
 

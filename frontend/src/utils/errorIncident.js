@@ -51,6 +51,7 @@ const LANGKAH = {
   query_cost_exceeded: QUERY_BERAT,
   query_rows_estimate_exceeded: QUERY_BERAT,
   query_row_limit_exceeded: QUERY_BERAT,
+  source_schema_stale: { teks: 'Koneksi database cabang ini diubah setelah skemanya terakhir dibaca, jadi chat ditolak sebelum memanggil AI. Jalankan refresh skema pada cabang yang terkena di Pemetaan cabang.', ke: KE.database },
   preflight_unavailable: { teks: 'Pemeriksaan awal ke database cabang tidak bisa dijalankan. Uji koneksi cabang ini.', ke: KE.database },
   branch_scope_read_failed: { teks: 'Cakupan cabang pengguna gagal dibaca saat masuk. Periksa koneksi database aplikasi.' },
 };

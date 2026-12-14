@@ -154,6 +154,7 @@ async def _sc_berperan(core_pool, tenant, user):
     skema penuh pra-potong (untuk saring konteks prompt). kb = KB gabungan
     (untuk glosarium prompt).
     """
+    from app.services.query_failure import galat_skema_usang
     sc_full = tenant.get("schema_config_json") or {}
     # Review 3.4: snapshot rusak adalah kegagalan teknis, bukan skema kosong (model tidak boleh
     # bekerja tanpa tabel lalu menjawab seolah datanya tidak ada).
@@ -161,11 +162,10 @@ async def _sc_berperan(core_pool, tenant, user):
         try:
             sc_full = json.loads(sc_full)
         except ValueError as error:
-            raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
-    if not isinstance(sc_full, dict):
-        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.')
+            raise galat_skema_usang('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
+    if not isinstance(sc_full, dict):raise galat_skema_usang('Snapshot skema sumber rusak; refresh skema diperlukan.')
     try:validate_snapshot(tenant,sc_full)
-    except ValueError as error:raise SqlGuardError(str(error)) from error
+    except ValueError as error:raise galat_skema_usang(str(error)) from error
     sc_full={**sc_full,'db_engine':current_source().db_engine,
              'database':current_source().db_name,'schemas':current_source().db_schemas,
              '_source_identity':{'fingerprint':source_fingerprint(tenant),
@@ -537,7 +537,7 @@ async def _simpan_konteks_gagal_vanna(core_pool, owned_id, question, request_spe
           'cancelled' if code in {'query_cancelled','request_cancelled'} else
           'provider' if code=='provider_failure' else
           'generation' if code=='generation_failure' else
-          'database' if evidence.get('component') in DIALEK else
+          'database' if evidence.get('component') in DIALEK else 'source' if code=='source_schema_stale' else
           'verifier' if isinstance(exc,SqlGuardError) else 'application')
     error={
         'source':'vanna_error','conversation_kind':'technical_failure',

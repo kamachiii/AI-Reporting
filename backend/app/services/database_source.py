@@ -96,11 +96,11 @@ def source_from_tenant(tenant):
     try:
         if isinstance(snapshot,str):snapshot=json.loads(snapshot)
     except ValueError as error:
-        from app.services.sql_guard import SqlGuardError
-        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
+        from app.services.query_failure import galat_skema_usang
+        raise galat_skema_usang('Snapshot skema sumber rusak; refresh skema diperlukan.') from error
     if not isinstance(snapshot,dict):
-        from app.services.sql_guard import SqlGuardError
-        raise SqlGuardError('Snapshot skema sumber rusak; refresh skema diperlukan.')
+        from app.services.query_failure import galat_skema_usang
+        raise galat_skema_usang('Snapshot skema sumber rusak; refresh skema diperlukan.')
     metadata=snapshot.get('source') or {}
     return config.model_copy(update={k:metadata[k] for k in ('server_version','table_case_sensitive','column_case_sensitive') if k in metadata})
 
