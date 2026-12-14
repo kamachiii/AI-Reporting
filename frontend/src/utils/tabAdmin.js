@@ -31,6 +31,6 @@ export const TAB_ADMIN = [
   { id: 'delegasi', path: 'delegasi-admin', label: 'Delegasi Admin', desc: 'Admin platform & admin perusahaan', akses: 'platform', subjek: 'delegasi-admin' },
   { id: 'perusahaan', path: 'role-perusahaan', label: 'Role Perusahaan', desc: 'Susun role & pilih kategori untuk perusahaan Anda', akses: 'perusahaan', subjek: 'role-perusahaan' },
   { id: 'eval', path: 'evaluasi', label: 'Evaluasi', desc: 'Uji akurasi jawaban AI dengan pertanyaan acuan per cabang', akses: 'platform', subjek: 'evaluasi-akurasi' },
-  { id: 'audit', path: 'audit-log', label: 'Log Aktivitas', desc: 'Riwayat permintaan dan tindakan admin', akses: 'platform', subjek: 'log-audit' },
+  { id: 'audit', path: 'audit-log', label: 'Log', desc: 'Aktivitas, panggilan LLM, query SQL, dan tindakan admin', akses: 'platform', subjek: 'log-audit' },
   { id: 'errors', path: 'error-alert', label: 'Error & Alert', desc: 'Kegagalan aplikasi yang perlu ditinjau admin', akses: 'platform', subjek: 'insiden' },
 ];

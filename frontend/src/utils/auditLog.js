@@ -136,3 +136,20 @@ export function auditSqlCount(metadata,generatedSql) {
   return attempts || (typeof generatedSql==='string' && generatedSql.trim() ? 1 : 0);
 }
 export const auditLlmCount=metadata=>listLength(auditMetadata(metadata).stage_timing?.llm_call_trace);
+
+// Halaman Log: satu menu, empat tampilan. Slug tak dikenal jatuh ke Aktivitas.
+export const JENIS_LOG=[['aktivitas','Aktivitas'],['llm','Panggilan LLM'],['sql','Query SQL'],['admin','Tindakan Admin']];
+export const jenisLog=slug=>JENIS_LOG.some(([key])=>key===slug) ? slug : 'aktivitas';
+export function auditLogUrl(jenis,params) {
+  const query=new URLSearchParams();
+  if(params instanceof URLSearchParams || typeof params==='string') for(const [key,value] of new URLSearchParams(params)) query.append(key,value);
+  else for(const [key,value] of Object.entries(params || {})) for(const item of Array.isArray(value) ? value : [value]) if(item!=null && item!=='') query.append(key,String(item));
+  const kind=jenisLog(jenis),text=query.toString();
+  return `/admin/audit-log${kind==='aktivitas' ? '' : `/${kind}`}${text ? `?${text}` : ''}`;
+}
+// Pindah jenis log hanya membawa cakupan bersama; filter lain milik tiap jenis.
+export function auditCarryParams(params) {
+  const carried=new URLSearchParams();
+  for(const key of ['period','branch_codes','company_code']) for(const value of params.getAll(key)) carried.append(key,value);
+  return carried;
+}

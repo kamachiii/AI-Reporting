@@ -16,7 +16,7 @@ const CompanyBranchesTab = lazy(() => import('./CompanyBranchesTab'));
 const TenantsTab = lazy(() => import('./TenantsTab'));
 const KnowledgeBaseTab = lazy(() => import('./KnowledgeBaseTab'));
 const AIConfigTab = lazy(() => import('./AIConfigTab'));
-const AuditLogTab = lazy(() => import('./AuditLogTab'));
+const AuditLogPage = lazy(() => import('./AuditLogPage'));
 const AdminDashboard = lazy(() => import('./AdminDashboard'));
 const AIQuotasPage = lazy(() => import('./AIQuotasPage'));
 const ErrorCenterTab = lazy(() => import('./ErrorCenterTab'));
@@ -54,6 +54,7 @@ export default function AdminLayout({ user, onLogout }) {
   const navigate = useNavigate();
   const params = useParams();
   const location = useLocation();
+  const subrute = params['*'];
   // Tab yang punya perubahan belum disimpan melapor lewat prop ini; kantongnya
   // disimpan per pathname sehingga penjaga tidak perlu tahu tab mana yang
   // sedang ia jaga. Tab yang melapor wajib membersihkan kantongnya saat
@@ -171,7 +172,8 @@ export default function AdminLayout({ user, onLogout }) {
   const setActiveTab = useCallback(async (id) => {
     const tab = tabsTersedia.find(t => t.id === id);
     if (!tab) return;
-    if (tab.path === params.tabSlug) return;
+    // Dari subrute (mis. audit-log/llm) klik menu tetap kembali ke halaman utama tab.
+    if (tab.path === params.tabSlug && !subrute) return;
     const state = keadaanNavigasi(location.pathname) || {};
     if (state.busy) return;
     if (state.dirty || state.editing) {
@@ -189,7 +191,7 @@ export default function AdminLayout({ user, onLogout }) {
       ingatKeadaanNavigasi(location.pathname, { ...state, dirty: false, editing: false });
     }
     navigate(`/admin/${tab.path}`);
-  },[navigate, tabsTersedia, params.tabSlug, tanya, location.pathname]);
+  },[navigate, tabsTersedia, params.tabSlug, subrute, tanya, location.pathname]);
 
   // Kantong milik halaman yang ditinggalkan dibuang: tabnya sudah unmount, dan
   // menyisakan entri `dirty` membuat kunjungan berikutnya ke halaman itu
@@ -210,8 +212,12 @@ export default function AdminLayout({ user, onLogout }) {
       const tujuan = SLUG_ALIAS[params.tabSlug]
         || tabsTersedia[0]?.path || 'dashboard';
       navigate(`/admin/${tujuan}`, { replace: true });
+    } else if (subrute && activeTab !== 'audit') {
+      // Hanya tab Log punya subrute (/admin/audit-log/llm). Subpath di tab lain
+      // tetap dialihkan ke beranda, seperti sebelum rute memakai `/*`.
+      navigate(`/admin/${tabsTersedia[0]?.path || 'dashboard'}`, { replace: true });
     }
-  }, [params.tabSlug, navigate, tabsTersedia]);
+  }, [params.tabSlug, subrute, activeTab, navigate, tabsTersedia]);
 
   // Navigasi antar-tab dari mana saja (mis. tombol di dalam toast):
   // window.dispatchEvent(new CustomEvent('dms-navigate', { detail: 'tenants' }))
@@ -233,7 +239,7 @@ export default function AdminLayout({ user, onLogout }) {
       case 'ai': return <AIConfigTab />;
       case 'ai-quotas': return <AIQuotasPage />;
       case 'users': return <PenggunaTab user={user} />;
-      case 'audit': return <AuditLogTab />;
+      case 'audit': return <AuditLogPage jenis={subrute} />;
       case 'errors': return <ErrorCenterTab halamanTersedia={tabsTersedia.map(t => t.path)} />;
       case 'eval': return <EvaluasiTab onNavigationStateChange={rememberTabState} />;
       case 'kategori': return <KategoriTab />;

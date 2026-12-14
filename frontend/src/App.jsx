@@ -86,7 +86,7 @@ function App() {
             } />
           )}
           <Route path="/" element={<Navigate to={`/admin/${beranda}`} replace />} />
-          <Route path="/admin/:tabSlug" element={
+          <Route path="/admin/:tabSlug/*" element={
             <ErrorBoundary>
               <Suspense fallback={<WorkspaceLoading />}><AdminLayout user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>

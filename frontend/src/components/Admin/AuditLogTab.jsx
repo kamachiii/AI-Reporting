@@ -1,17 +1,13 @@
-import {useCallback,useLayoutEffect,useMemo,useRef} from 'react';
-import {useSearchParams} from 'react-router-dom';
-import {auditScope,auditParams,auditChange,auditControl as control} from '../../utils/auditLog';
+import {useCallback,useLayoutEffect,useRef} from 'react';
+import {auditControl as control} from '../../utils/auditLog';
 import AuditFilters from './audit/AuditFilters';
 import AuditList from './audit/AuditList';
 import AuditDetailPanel from './audit/AuditDetailPanel';
 import useAuditLogs from './audit/useAuditLogs';
+import useAuditScope from './audit/useAuditScope';
 
 export default function AuditLogTab() {
-  const [params,setParams]=useSearchParams();
-  const query=params.toString();
-  const scope=useMemo(()=>auditScope(new URLSearchParams(query)),[query]);
-  const pendingScope=useRef(scope);
-  useLayoutEffect(()=>{pendingScope.current=scope;},[scope]);
+  const {scope,change,reset,sort,page}=useAuditScope();
   const {data,loading,error,options,optionsError,refresh}=useAuditLogs(scope);
   const opener=useRef(null),fallback=useRef(null),previousDetail=useRef(scope.log_id);
   useLayoutEffect(()=>{
@@ -20,21 +16,9 @@ export default function AuditLogTab() {
     if(previousDetail.current && !scope.log_id)(opener.current?.isConnected ? opener.current : fallback.current)?.focus({preventScroll:true});
     previousDetail.current=scope.log_id;
   },[scope.log_id]);
-  const change=useCallback(update=>{
-    const base=pendingScope.current;
-    const value=auditChange(base,typeof update==='function' ? update(base) : update),next=auditParams(value);
-    if(next.toString()!==auditParams(base).toString()){
-      // Preserve a second filter change while the first router transition is
-      // pending, rather than reconstructing it from the previous render.
-      pendingScope.current=value;setParams(next);
-    }
-  },[setParams]);
   const close=()=>change({log_id:''});
   const open=useCallback((id,event)=>{opener.current=event.currentTarget;change({log_id:String(id)});},[change]);
-  const sort=useCallback((key,direction)=>change(base=>({sort_by:key,sort_dir:direction || (base.sort_by===key && base.sort_dir==='asc' ? 'desc' : 'asc')})),[change]);
-  const page=useCallback(value=>change({page:value}),[change]);
   const cached=data?.data.find(row=>String(row.id)===scope.log_id);
-  const reset=()=>{const value=auditScope(new URLSearchParams());pendingScope.current=value;setParams(auditParams(value));};
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Temukan aktivitas, periksa hasil, lalu telusuri SQL dan jejak prosesnya.</p>
     <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} onChange={change} onSearch={q=>change({q})} onRefresh={refresh} onReset={reset}/>
