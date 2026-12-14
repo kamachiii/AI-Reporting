@@ -1,0 +1,14 @@
+@page { size: A4; margin: 14mm 14mm 16mm; }
+html, body { background: #fff !important; }
+body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+/* Hanya isi laporan yang dicetak: kontrol, tombol aksi, dan rincian teknis disembunyikan. */
+.cetak-sembunyi, details, button:not(th button), input, select, textarea { display: none !important; }
+th button { display: inline !important; pointer-events: none; }
+button.cetak-judul { display: flex !important; pointer-events: none; cursor: default; }
+th button svg { display: none; }
+[class*="overflow-x-auto"], [class*="overflow-y-auto"] { overflow: visible !important; max-height: none !important; }
+h3, h4 { break-after: avoid; }
+tr, figure, [data-blok] { break-inside: avoid; }
+thead { display: table-header-group; }
+svg { max-width: 100%; }
+a { color: inherit; text-decoration: none; }

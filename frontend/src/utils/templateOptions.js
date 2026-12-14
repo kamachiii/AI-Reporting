@@ -68,6 +68,51 @@ export function bagiIsian(teks) {
     .map((bagian) => { const m = bagian.match(/^\{\{(.+)\}\}$/); return m ? { isian: m[1] } : { teks: bagian }; });
 }
 
+/** Periode cepat untuk menjalankan template. Semuanya dihitung dari hari ini saat dijalankan, bukan tanggal tetap. */
+export const PERIODE_CEPAT = [
+  { kunci: 'bulan_lalu', label: 'Bulan lalu', period: { kind: 'relative', amount: 1, unit: 'month', complete: true } },
+  { kunci: '3_bulan', label: '3 bulan terakhir', period: { kind: 'relative', amount: 3, unit: 'month', complete: true } },
+  { kunci: 'tahun_lalu', label: 'Tahun lalu', period: { kind: 'relative', amount: 1, unit: 'year', complete: true } },
+];
+
+const samaPeriode = (a, b) => a?.kind === b.kind && a.amount === b.amount && a.unit === b.unit && !!a.complete === !!b.complete;
+
+/** Pilihan periode di panel Jalankan: setelan template lebih dulu (bila bukan salah satu periode cepat), lalu periode cepat. */
+export function pilihanPeriodeRun(periodeTemplate) {
+  const asli = periodeTemplate || { kind: 'question' };
+  const cepat = PERIODE_CEPAT.find((p) => samaPeriode(asli, p.period));
+  const daftar = PERIODE_CEPAT.map((p) => ({ kunci: p.kunci, label: p.label, period: p.period }));
+  if (asli.kind !== 'custom' && !cepat) {
+    daftar.unshift({ kunci: 'asli', label: asli.kind === 'question' ? 'Sesuai pertanyaan' : templatePeriodLabel(asli), period: asli });
+  }
+  return daftar;
+}
+
+export function kunciPeriodeRun(period, pilihan) {
+  if (period?.kind === 'custom') return 'tanggal';
+  return pilihan.find((p) => samaPeriode(period, p.period) || (p.kunci === 'asli' && period?.kind === p.period.kind))?.kunci || 'asli';
+}
+
+/** Tanggal tetap baru bisa dihitung cakupannya bila awal dan akhir terisi. */
+export function periodeLengkap(period) {
+  return period?.kind !== 'custom' || Boolean(period.start && period.end && period.start <= period.end);
+}
+
+/** Petunjuk untuk isian {{nama}}: apa yang diharapkan dan contohnya, supaya isian tidak ambigu bagi AI. */
+export function petunjukIsian(nama) {
+  const kunci = String(nama || '').toLowerCase();
+  if (kunci.startsWith('tahun')) return { petunjuk: 'Tahun 4 angka, misalnya 2024.', contoh: '2024', pola: /^\d{4}$/, galat: 'Tulis tahun dengan 4 angka, misalnya 2024.' };
+  if (kunci.startsWith('bulan')) return { petunjuk: 'Bulan dan tahun, misalnya Maret 2024.', contoh: 'Maret 2024', pola: null, galat: '' };
+  return { petunjuk: 'Isi nilai yang menggantikan penanda ini.', contoh: '', pola: null, galat: '' };
+}
+
+export function isianSah(nama, nilai) {
+  const teks = String(nilai || '').trim();
+  if (!teks) return false;
+  const { pola } = petunjukIsian(nama);
+  return pola ? pola.test(teks) : true;
+}
+
 export function templateError(detail) {
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) return detail.map((item) => {

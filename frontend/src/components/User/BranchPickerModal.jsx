@@ -1,41 +1,98 @@
-import { Check, Database } from 'lucide-react';
-import WorkspaceModal from './WorkspaceModal';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Database, Search } from 'lucide-react';
+import ModalFrame from '../Admin/common/ModalFrame';
 import { kelompokCabangChat } from '../../utils/cabangChat';
+import { saringPilihan } from '../../utils/pemilihData';
 
+// Pemilih sumber data chat memakai pola yang sama dengan PemilihData di panel admin
+// (kotak cari, kartu bernama + kode + engine, penghitung dan Tutup), supaya semua
+// pilihan database, perusahaan, dan cabang terlihat dan bekerja seragam.
 export default function BranchPickerModal({ open, onClose, kodeTersedia, cabangServer, aktif, onPilih }) {
-  const grup = kelompokCabangChat(kodeTersedia, cabangServer);
+  const [kata, setKata] = useState('');
+  const inputRef = useRef(null);
+  const grup = useMemo(() => kelompokCabangChat(kodeTersedia, cabangServer), [kodeTersedia, cabangServer]);
+  const semua = useMemo(() => grup.flatMap((g) => g.cabang.map((c) => ({
+    value: c.code, label: c.name || c.code, hint: c.name && c.name !== c.code ? c.code : '',
+    keterangan: c.source_engine, perusahaan: g.company_name, mati: c.connected === false,
+  }))), [grup]);
+  const tampil = useMemo(() => saringPilihan(semua, kata), [semua, kata]);
+  const tampilPerGrup = grup.map((g) => ({ nama: g.company_name, item: tampil.filter((i) => i.perusahaan === g.company_name) }))
+    .filter((g) => g.item.length);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const tunda = window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.clearTimeout(tunda);
+  }, [open]);
+
+  // Kata cari dikosongkan saat menutup, supaya modal berikutnya dibuka dengan daftar lengkap.
+  const tutup = () => { setKata(''); onClose(); };
+  const pilih = (item) => { if (item.mati) return; onPilih(item.value); tutup(); };
+  const padaEnter = (event) => {
+    const pertama = tampil.find((i) => !i.mati);
+    if (event.key === 'Enter' && pertama) { event.preventDefault(); pilih(pertama); }
+  };
+
   return (
-    <WorkspaceModal open={open} onClose={onClose} title="Pilih sumber data" compact narrow
-      subtitle="Setiap cabang terhubung ke database masing-masing. Pertanyaan berikutnya dijawab dari cabang yang dipilih."
-      contentClassName="px-5 py-4 sm:px-8 space-y-5">
-      {grup.map(g => (
-        <section key={g.company_code || '-'} aria-label={g.company_name || 'Cabang'}>
-          {g.company_name && <h3 className="mb-2 text-xs font-medium text-muted">{g.company_name}</h3>}
-          <ul className="space-y-1.5">
-            {g.cabang.map(c => {
-              const dipilih = c.code === aktif;
-              const mati = c.connected === false;
-              return (
-                <li key={c.code}>
-                  <button type="button" disabled={mati} aria-pressed={dipilih}
-                    onClick={() => { onPilih(c.code); onClose(); }}
-                    className={`flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-55 ${
-                      dipilih ? 'border-primary/50 bg-primary/5' : 'border-hairline bg-surface-card hover:border-primary/40'}`}>
-                    <Database size={16} aria-hidden="true" className={dipilih ? 'shrink-0 text-primary' : 'shrink-0 text-muted'} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-ink">{c.name || c.code}</span>
-                      <span className="block truncate text-xs text-muted">
-                        {[c.name && c.name !== c.code ? c.code : null, c.source_engine, mati ? 'belum terhubung' : null].filter(Boolean).join(' · ')}
-                      </span>
-                    </span>
-                    {dipilih && <Check size={16} aria-label="Sedang dipakai" className="shrink-0 text-primary" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </WorkspaceModal>
+    <ModalFrame open={open} onClose={tutup} labelId="pemilih-sumber-data-judul" zClass="z-[70]">
+      <div className="mx-auto flex max-h-[70vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
+        <header className="border-b border-hairline px-4 py-3">
+          <h2 id="pemilih-sumber-data-judul" className="text-sm font-semibold text-ink">Pilih sumber data</h2>
+          <p className="mt-0.5 text-xs text-muted">Pertanyaan berikutnya dijawab dari data cabang yang Anda pilih.</p>
+        </header>
+
+        <div className="border-b border-hairline px-4 py-2">
+          <div className="relative">
+            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+            <input ref={inputRef} type="search" value={kata} onChange={(event) => setKata(event.target.value)} onKeyDown={padaEnter}
+              placeholder="Cari nama atau kode cabang…" aria-label="Cari nama atau kode cabang"
+              className="w-full rounded-md border border-hairline py-2 pl-8 pr-3 text-sm text-ink" />
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          {tampilPerGrup.map((g) => (
+            <section key={g.nama || '-'} aria-label={g.nama || 'Cabang'}>
+              {g.nama && grup.length > 0 && <h3 className="mb-2 text-xs font-medium text-muted">{g.nama}</h3>}
+              <div role="listbox" aria-label={g.nama || 'Cabang'} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {g.item.map((item) => {
+                  const dipilih = item.value === aktif;
+                  return (
+                    <button key={item.value} type="button" role="option" aria-selected={dipilih} aria-disabled={item.mati || undefined}
+                      onClick={() => pilih(item)} title={[item.label, item.hint, item.keterangan, item.mati ? 'belum terhubung' : ''].filter(Boolean).join(' · ')}
+                      className={`relative flex min-h-[128px] w-full min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all ${item.mati ? 'cursor-not-allowed border-hairline bg-surface opacity-55' : 'hover:border-primary hover:shadow-md'} ${dipilih ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-hairline bg-surface'}`}>
+                      {dipilih && (
+                        <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary">
+                          <Check size={12} aria-hidden="true" />
+                        </span>
+                      )}
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-soft text-muted" aria-hidden="true"><Database size={20} /></span>
+                      <span className="line-clamp-2 w-full break-words text-sm font-medium leading-snug text-ink">{item.label}</span>
+                      {item.hint && <span className="w-full truncate font-mono text-[10px] text-muted">{item.hint}</span>}
+                      <span className="-mt-1.5 w-full truncate text-[10px] font-medium text-body">{item.mati ? 'Belum terhubung' : item.keterangan}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {!tampil.length && (
+            <div className="py-10 text-center text-sm text-muted">
+              {kata ? <>
+                <span className="block">Tidak ada yang cocok dengan “{kata}”.</span>
+                <button type="button" onClick={() => setKata('')} className="mt-2 rounded-md border border-hairline px-2.5 py-1 text-xs text-ink hover:bg-surface-soft">Tampilkan semua</button>
+              </> : 'Belum ada cabang yang bisa dipilih.'}
+            </div>
+          )}
+        </div>
+
+        <footer className="flex items-center justify-between border-t border-hairline px-4 py-2.5">
+          <span className="text-[11px] text-muted tabular-nums">
+            {tampil.length === semua.length ? `${semua.length} cabang` : `${tampil.length} dari ${semua.length} cabang`}
+          </span>
+          <button type="button" onClick={tutup} className="rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-surface-soft">Tutup</button>
+        </footer>
+      </div>
+    </ModalFrame>
   );
 }

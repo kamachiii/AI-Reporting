@@ -96,3 +96,47 @@ test('isian template dipisah dari teks agar tampil sebagai penanda', () => {
   ]);
   assert.deepEqual(bagiIsian('Tanpa isian'), [{ teks: 'Tanpa isian' }]);
 });
+
+import { pilihanPeriodeRun, kunciPeriodeRun, periodeLengkap, petunjukIsian, isianSah } from '../src/utils/templateOptions.js';
+
+test('pilihan periode run: setelan template tampil lebih dulu, periode cepat tidak digandakan',()=>{
+  const dariPertanyaan=pilihanPeriodeRun({kind:'question'});
+  assert.deepEqual(dariPertanyaan.map(p=>p.label),['Sesuai pertanyaan','Bulan lalu','3 bulan terakhir','Tahun lalu']);
+  const sudahBulanLalu=pilihanPeriodeRun({kind:'relative',amount:1,unit:'month',complete:true});
+  assert.deepEqual(sudahBulanLalu.map(p=>p.kunci),['bulan_lalu','3_bulan','tahun_lalu']);
+  const lain=pilihanPeriodeRun({kind:'6_months'});
+  assert.equal(lain[0].label,'6 bulan');
+  assert.equal(pilihanPeriodeRun({kind:'custom',start:'2024-01-01',end:'2024-02-01'}).some(p=>p.kunci==='asli'),false);
+});
+
+test('kunci periode run mengenali pilihan aktif, tanggal tetap, dan setelan template',()=>{
+  const pilihan=pilihanPeriodeRun({kind:'question'});
+  assert.equal(kunciPeriodeRun({kind:'question'},pilihan),'asli');
+  assert.equal(kunciPeriodeRun({kind:'relative',amount:3,unit:'month',complete:true},pilihan),'3_bulan');
+  assert.equal(kunciPeriodeRun({kind:'custom',start:'',end:''},pilihan),'tanggal');
+});
+
+test('tanggal tetap harus lengkap dan berurutan sebelum cakupan dihitung',()=>{
+  assert.equal(periodeLengkap({kind:'question'}),true);
+  assert.equal(periodeLengkap({kind:'custom',start:'2024-01-01',end:''}),false);
+  assert.equal(periodeLengkap({kind:'custom',start:'2024-03-01',end:'2024-02-01'}),false);
+  assert.equal(periodeLengkap({kind:'custom',start:'2024-01-01',end:'2024-02-01'}),true);
+});
+
+test('isian tahun harus 4 angka agar tidak ambigu, isian lain cukup terisi',()=>{
+  assert.equal(petunjukIsian('tahun1').contoh,'2024');
+  assert.equal(isianSah('tahun1','2025-1'),false);
+  assert.equal(isianSah('tahun2',' 2025 '),true);
+  assert.equal(isianSah('tahun1',''),false);
+  assert.equal(isianSah('bulan1','Maret 2024'),true);
+  assert.equal(isianSah('model','   '),false);
+  assert.equal(isianSah('model','Avanza'),true);
+});
+
+test('judul cetak laporan aman sebagai nama berkas dan memuat cabang serta tanggal', async () => {
+  const { namaBerkasLaporan } = await import('../src/utils/namaBerkasLaporan.js');
+  assert.equal(namaBerkasLaporan({ nama: 'Demo: token / 2024', cabang: 'TST_02', tanggal: '2026-11-27T02:42:00Z' }), 'Laporan Demo token 2024 - TST_02 - 27 Nov 2026');
+  assert.equal(namaBerkasLaporan({ nama: '  ', cabang: '', tanggal: 'bukan-tanggal' }), 'Laporan');
+  assert.ok(!/[\\/:*?"<>|]/.test(namaBerkasLaporan({ nama: 'a\\b*c?"<>|', cabang: 'X' })));
+  assert.ok(namaBerkasLaporan({ nama: 'x'.repeat(400) }).length <= 150);
+});

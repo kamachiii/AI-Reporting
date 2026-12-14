@@ -563,7 +563,7 @@ export default function AssistantAnswerCard({
 
 
         {/* Meta info: durasi, lalu pemakaian dan sumber data (dulu di atas jawaban). */}
-        {durasi && <p className="text-[11px] text-muted tabular-nums">{durasi}</p>}
+        {durasi && <p className="cetak-sembunyi text-[11px] text-muted tabular-nums">{durasi}</p>}
         <UsageSummary usage={answer.usage} />
 
 

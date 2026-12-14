@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Activity } from 'react';
 
-test('visited result panels pause hidden effects without discarding their state', () => {
+test('collapsed result sections pause hidden effects without discarding their state', () => {
   const source = readFileSync(new URL('../src/components/User/TemplateResults.jsx', import.meta.url), 'utf8');
   assert.ok(Activity);
-  assert.match(source, /<Activity key=\{index\} mode=\{selected===index\s*\?\s*'visible'\s*:\s*'hidden'\}/);
-  assert.match(source, /visited\.has\(index\)/);
+  // Hasil kini satu laporan utuh; bagian yang dilipat memakai Activity, bukan dilepas dari pohon.
+  assert.match(source, /<Activity mode=\{terbuka\s*\?\s*'visible'\s*:\s*'hidden'\}/);
+  assert.match(source, /aria-expanded=\{terbuka\}/);
   assert.doesNotMatch(source, /<section hidden=/);
 });
 
@@ -24,5 +25,6 @@ test('native dialog opens in layout before visible chart effects measure it', ()
   assert.match(source, /useLayoutEffect\(\(\) => \{\s*const element = dialog\.current;/);
   // Pembukaan tetap di layout effect (grafik mengukur induknya saat efek), tetapi
   // bentuknya kini bertingkat karena penutupan ditunda untuk animasi keluar.
-  assert.match(source, /if \(open\) \{[\s\S]{0,160}?if \(!element\.open\) element\.showModal\(\);/);
+  // showModal boleh berada di blok karena sesudahnya fokus awal dipindah ke judul.
+  assert.match(source, /if \(open\) \{[\s\S]{0,160}?if \(!element\.open\) \{?\s*element\.showModal\(\);/);
 });

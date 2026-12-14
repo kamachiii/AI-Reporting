@@ -545,9 +545,9 @@ export default function UserWorkspace({ user, onLogout }) {
               <button type="button" onClick={() => setCabangOpen(true)} disabled={isProcessing || templateWorking}
                 title={infoCabang ? labelCabangChat(infoCabang) : branchCode || ''}
                 aria-label={`Sumber data: ${infoCabang ? labelCabangChat(infoCabang) : branchCode || 'belum dipilih'}. Ganti sumber data`}
-                className={`${reportToolButton} max-w-36 disabled:opacity-60`}>
+                className={`${reportToolButton} max-w-48 disabled:opacity-60`}>
                 <Database size={15} aria-hidden="true" className="shrink-0" />
-                <span className="hidden sm:inline min-w-0 truncate">{branchCode}</span>
+                <span className="hidden sm:inline min-w-0 truncate">{infoCabang?.name || branchCode}</span>
                 <ChevronDown size={13} aria-hidden="true" className="hidden sm:inline shrink-0 text-muted" />
               </button>
             )}

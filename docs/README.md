@@ -12,6 +12,7 @@ kode sebelum mengikutinya. Aturan kerja ada di [`../AGENTS.md`](../AGENTS.md).
 - [`PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md`](PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md): definisi bisnis yang belum disahkan.
 - [`METRIK-RESMI.md`](METRIK-RESMI.md): definisi metrik resmi; cocokkan dengan katalog di tab admin "Katalog Data".
 - [`PANDUAN-AKUN-BACA-SAJA-DATABASE.md`](PANDUAN-AKUN-BACA-SAJA-DATABASE.md): menyiapkan akun baca-saja sumber tenant.
+- [`ADR-001-LAPORAN-PDF-TEMPLATE.md`](ADR-001-LAPORAN-PDF-TEMPLATE.md): usulan laporan PDF sekali klik dari template (menunggu keputusan).
 
 ## Catatan kerja (sejarah, bukan aturan)
 
