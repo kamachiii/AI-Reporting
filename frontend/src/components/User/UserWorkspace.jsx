@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
-  LogOut, Bot, RotateCcw,
+  LogOut, Bot, RotateCcw, Copy, Check,
   PanelLeftOpen,   Car, Wrench, Package, BarChart3, ShieldCheck, ArrowRight,
   LayoutTemplate, Gauge, LayoutDashboard, Database, ChevronDown,
 } from 'lucide-react';
@@ -11,7 +11,7 @@ import {
 import AssistantAnswerCard from './AssistantAnswerCard';
 import BlokJawaban from './BlokJawaban';
 import CatatanData from './blok/CatatanData';
-import { blokDariJawaban } from '../../utils/blokJawaban';
+import { blokDariJawaban, teksJawaban } from '../../utils/blokJawaban';
 import ClarificationCard from './ClarificationCard';
 import ChatComposer from './ChatComposer';
 import QuestionTemplates from './QuestionTemplates';
@@ -212,7 +212,10 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       )}
       {(message.status === 'error' || message.answer?.source === 'clarification') && <UsageSummary usage={message.usage || message.answer?.usage} />}
-      <JamPesan createdAt={message.createdAt} />
+      <div className="flex items-center gap-3">
+        <JamPesan createdAt={message.createdAt} />
+        {message.status === 'done' && <SalinJawaban answer={message.answer} />}
+      </div>
     </motion.div>
   );
 });
@@ -239,6 +242,26 @@ export default function UserWorkspace({ user, onLogout }) {
   const [cabangServer,setCabangServer]=useState(null);
   const [cabangDipilih,setCabangDipilih]=useState(()=>bacaCabangChat(localStorage,userKey));
   useEffect(()=>{
+/** Salin narasi jawaban (bukan data tabel). Tampil saat kursor di atas pesan, selalu tampil di layar sentuh. */
+function SalinJawaban({ answer }) {
+  const [tersalin, setTersalin] = useState(false);
+  const teks = useMemo(() => teksJawaban(answer), [answer]);
+  if (!teks || answer?.source === 'clarification' || answer?.status === 'clarification_needed') return null;
+  const salin = () => {
+    navigator.clipboard.writeText(teks).then(() => {
+      setTersalin(true);
+      setTimeout(() => setTersalin(false), 2000);
+    }).catch(() => toast.error('Jawaban belum berhasil disalin.'));
+  };
+  return (
+    <button type="button" onClick={salin} aria-label={tersalin ? 'Jawaban tersalin' : 'Salin teks jawaban'}
+      className="inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-muted opacity-0 transition-opacity duration-150 hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary/40 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer">
+      {tersalin ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      <span>{tersalin ? 'Tersalin' : 'Salin'}</span>
+    </button>
+  );
+}
+
     const controller=new AbortController();
     api.getChatBranches(controller.signal)
       .then(data=>{if(Array.isArray(data?.branches)) setCabangServer(data.branches);})

@@ -27,6 +27,26 @@ export function pecahRingkasan(teks) {
   return { kepala: kepala ? `${kepala[1]}:` : '', butir: bagian };
 }
 
+/**
+ * Teks narasi jawaban untuk disalin: kalimat pembuka lalu judul dan ringkasan tiap blok.
+ * Data tabel tidak ikut (sudah punya tombol salin sendiri); penanda teknis dibuang.
+ */
+export function teksJawaban(answer) {
+  if (!answer) return '';
+  const bagian = [];
+  const pembuka = pecahRingkasan(ringkasanBermakna(answer.ringkasan));
+  if (pembuka.butir.length) bagian.push([pembuka.kepala, ...pembuka.butir.map((b) => `- ${b}`)].filter(Boolean).join('\n'));
+  else if (pembuka.kepala) bagian.push(pembuka.kepala);
+  for (const b of blokDariJawaban(answer) || []) {
+    if (b.type === 'finding' || b.type === 'hypothesis') continue;
+    const ringkas = typeof b.ringkasan === 'string' ? ringkasanBermakna(b.ringkasan) : '';
+    const judul = typeof b.title === 'string' ? b.title.trim() : '';
+    const isi = [judul, ringkas].filter(Boolean).join('\n');
+    if (isi) bagian.push(isi);
+  }
+  return bagian.join('\n\n');
+}
+
 /** True bila respons membawa daftar blok yang layak ditampilkan berurutan. */
 export function punyaBlok(answer) {
   return Boolean(

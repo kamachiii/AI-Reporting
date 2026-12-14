@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { barisDisorot, blokDariJawaban, punyaBlok, ringkasanBermakna } from '../src/utils/blokJawaban.js';
+import { barisDisorot, blokDariJawaban, punyaBlok, ringkasanBermakna, teksJawaban } from '../src/utils/blokJawaban.js';
 import {
   angkaID, dataPerbandingan, kolomKonstan, kunciBlok, labelKunci, layakGrafik, nilaiBerjenis, persenTeks,
   selisihTeks, uangSingkat, ukuranAwal, ukuranBlok, ukuranPerbandingan,
@@ -128,4 +128,22 @@ test('pembuka beberapa laporan dipecah menjadi kepala dan butir tanpa mengubah i
   });
   assert.deepEqual(pecahRingkasan('Menampilkan 2 hasil: A, B.'), { kepala: 'Menampilkan 2 hasil: A, B.', butir: [] });
   assert.deepEqual(pecahRingkasan('A: 1 • B: 2'), { kepala: '', butir: ['A: 1', 'B: 2'] });
+});
+
+test('teks jawaban untuk disalin memuat narasi tanpa penanda teknis dan tanpa data tabel', () => {
+  assert.equal(teksJawaban(null), '');
+  assert.equal(teksJawaban({ ringkasan: 'Total penjualan 2024: 952 unit.' }), 'Total penjualan 2024: 952 unit.');
+  assert.equal(teksJawaban({ ringkasan: 'Query final lolos verifikasi.', rows: [[1]] }), '');
+  const jawaban = {
+    ringkasan: 'Ringkasan: Penjualan 2023: unit 1.032 • Penjualan 2024: unit 952',
+    is_multi_block: true,
+    blocks: [
+      { id: 'a', type: 'result', title: 'Penjualan 2023', ringkasan: 'unit 1.032', columns: ['u'], rows: [[7777]] },
+      { id: 'b', type: 'result', title: 'Penjualan 2024', ringkasan: 'Hasil yang dipilih tersedia pada tabel', columns: ['u'], rows: [[8888]] },
+      { id: 'c', type: 'finding', items: [{ text: 'temuan', row: 0 }] },
+    ],
+  };
+  const teks = teksJawaban(jawaban);
+  assert.equal(teks, 'Ringkasan:\n- Penjualan 2023: unit 1.032\n- Penjualan 2024: unit 952\n\nPenjualan 2023\nunit 1.032\n\nPenjualan 2024');
+  assert.doesNotMatch(teks, /tersedia pada tabel|7777|8888|temuan/);
 });
