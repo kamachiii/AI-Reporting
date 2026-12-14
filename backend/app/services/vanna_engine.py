@@ -99,7 +99,6 @@ from app.services.vanna_prompt import (  # noqa: E402
     _SQL_PREV_MEMORY_MAX_CHAR,
     _KOLOM_PREV_MAX,
     _dengan_pilihan,
-    _izinkan_bulanan_implisit,
 )
 
 logger = logging.getLogger(__name__)
@@ -1626,7 +1625,6 @@ async def _jalankan_fanout_vanna(
                     sql_contract=domain.get("_sql_contract"),
                     intent_question=(domain.get("_shape_question")
                                      or domain.get("focus") or question),
-                    allow_implicit_report_monthly=False,
                     runtime_kb=runtime_kb,
                     request_spec=project_request_context(request_spec,domain['id'],domain.get('_shape_question') or domain.get('focus') or question),
                     role_scope_schema=full_schema if dibatasi_role else None,
@@ -1701,7 +1699,6 @@ async def _panggil_agent_tunggal(
         kb_forbidden, intent_question, prior_result, runtime_kb, katalog_runtime, native_store, history,
         dibatasi_role, full_schema):
     """Cabang tunggal: satu panggilan agen, satu ulangan bila gagal generasi tanpa SQL."""
-    izinkan_bulanan_implisit = _izinkan_bulanan_implisit(request_spec)
 
     async def _panggil_satu():
         queue_started = time.monotonic()
@@ -1714,7 +1711,6 @@ async def _panggil_agent_tunggal(
                 intent_question=intent_question,
                 kb_tool_enabled=True, timeout_seconds=sisa_waktu(settings.chat_request_timeout_seconds), allow_conversation=True,
                 answer_checks_enabled=settings.vanna_answer_checks_enabled,
-                allow_implicit_report_monthly=izinkan_bulanan_implisit,
                 previous_result=prior_result, current_question=question,
                 runtime_kb=runtime_kb,
                 request_spec=request_spec,
@@ -1725,9 +1721,7 @@ async def _panggil_agent_tunggal(
                 # Tidak perlu round-trip provider untuk narasi angka yang sama.
                 skip_final_after_verified_sql=bool(
                     requested_comparison_years(intent_question)
-                    or requested_annual_monthly_contract(
-                        intent_question,
-                        allow_implicit_report_monthly=izinkan_bulanan_implisit)),
+                    or requested_annual_monthly_contract(intent_question)),
             )
             keluaran.setdefault("durasi_tahap", {})["queue_ms"] = queue_ms
             return keluaran

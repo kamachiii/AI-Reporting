@@ -83,27 +83,6 @@ _MONTHLY_CUE = re.compile(
     r"bulan\s+ke\s+bulan|month\s+over\s+month|monthly)\b",
     re.IGNORECASE,
 )
-_REPORT_CUE = re.compile(
-    r"\b(?:laporan|hasil\s+(?:analitik|analisis|penjualan|transaksi|servis|"
-    r"service|omzet|omset|pendapatan|unit)|analitik|analisis|tren|perkembangan|"
-    r"performa|kinerja|rekap(?:itulasi)?|rincian|rincikan|detail|breakdown|"
-    r"sebaran|distribusi|komposisi|bandingkan|perbandingan|komparasi|"
-    r"bagaimana|gimana|evaluasi|ulas|review|mau\s+tahu|ingin\s+tahu)\b",
-    re.IGNORECASE,
-)
-_DISPLAY_REPORT_CUE = re.compile(
-    r"\b(?:tampilkan|lihat|show)\s+"
-    r"(?:(?:laporan|hasil|analitik|analisis|tren|data)\s+)?"
-    r"(?:penjualan|pembelian|jasa\s+servis|servis|service|bengkel|"
-    r"suku\s+cadang|sparepart|transaksi|unit)\b",
-    re.IGNORECASE,
-)
-_BREAKDOWN_CUE = re.compile(
-    r"\b(?:tren|perkembangan|performa|kinerja|rekap(?:itulasi)?|rincian|"
-    r"rincikan|detail|breakdown|sebaran|distribusi|komposisi|analitik|"
-    r"analisis|perbandingan|bandingkan|komparasi)\b",
-    re.IGNORECASE,
-)
 
 
 def canonical_month_column(name: str) -> str:
@@ -117,51 +96,15 @@ def has_non_temporal_grouping_request(question: str) -> bool:
                for dimension in requested_group_dimensions(question))
 
 
-_FOLLOWUP_HOW = re.compile(
-    r"\b(?:bagaimana|gimana)\s+(?:dengan|kalau|untuk|jika)\b|"
-    r"\b(?:kalau|jika|kl)\b[^?]*\b(?:bagaimana|gimana)\s*\??\s*$",
-    re.IGNORECASE,
-)
+def requested_annual_monthly_contract(question: str) -> tuple[str, str | None] | None:
+    """Kontrak rincian bulanan, hanya bila pengguna memintanya ("per bulan", "bulanan", dimensi bulan).
 
-
-def requested_annual_monthly_contract(
-    question: str, *, allow_implicit_report_monthly: bool = True,
-) -> tuple[str, str | None] | None:
-    """Use a monthly report as the useful default when no grain was specified."""
+    Tanpa itu rincian waktu diputuskan model: kata seperti "laporan", "bandingkan", atau "bagaimana" tidak lagi
+    dibaca sebagai permintaan laporan bulanan (keputusan pengguna 14 Des 2026, rancangan bagian 30).
+    """
     q = normalize_requested_grain(question).lower()
-    dimensions = requested_group_dimensions(q)
-    monthly = bool(_MONTHLY_CUE.search(q)) or "month" in dimensions
-    year = _explicit_single_year(q)
-    if monthly:
-        return "monthly", year
-    if dimensions:
-        return None
-    if _record_detail_requested(q) or _RECORD_COUNT_CUE.search(q) or re.search(r'\b(?:per\s+faktur|nomor\s+(?:dan\s+)?tanggal|nomor\s+faktur)\b',q):
-        return None
-    if requested_comparison_years(q):
-        return None
-    if re.search(
-        r"\b(?:dari|mulai|sejak)\s+(?:tahun\s+)?20\d{2}\s+"
-        r"(?:hingga|sampai|sampai\s+sekarang|hingga\s+kini|sekarang|kini)\b",
-        q,
-    ):
-        return None
-    # "Bagaimana dengan 2024?" / "kalau 2025 bagaimana?" mengubah permintaan sebelumnya, bukan meminta laporan
-    # baru; rincian waktunya mengikuti kontrak permintaan, bukan default laporan bulanan.
-    q_report = re.sub(_FOLLOWUP_HOW, " ", q)
-    asks_report = bool(_REPORT_CUE.search(q_report) or _DISPLAY_REPORT_CUE.search(q_report))
-    explicit_total = bool(re.search(
-        r"\b(?:berapa|hitung|bandingkan|perbandingan)\s+(?:total|jumlah)\b|"
-        r"\b(?:total|jumlah)\s+(?:keseluruhan|tahunan|untuk\s+seluruh\s+tahun)\b|"
-        r"\bangka\s+tunggal\b",
-        q,
-    )) or (
-        bool(re.search(
-            r"\b(?:berapa|hitung|jumlah|total|rata-rata|rerata|average)\b", q))
-        and not _BREAKDOWN_CUE.search(q)
-    )
-    if asks_report and not explicit_total and allow_implicit_report_monthly:
-        return ("annual_monthly", year) if year else ("monthly", None)
+    if _MONTHLY_CUE.search(q) or "month" in requested_group_dimensions(q):
+        return "monthly", _explicit_single_year(q)
     return None
 
 
@@ -1857,8 +1800,7 @@ def structured_scope_error(sql: str, spec: dict) -> str | None:
 
 
 def validate_vanna_result_shape(
-    sql: str, question: str, *, allow_implicit_report_monthly: bool = True,
-    request_spec: dict | None = None,
+    sql: str, question: str, *, request_spec: dict | None = None,
 ) -> str | None:
     """Validate dimensions, compared periods, and the monthly report default."""
     if request_spec:
@@ -1985,8 +1927,7 @@ def validate_vanna_result_shape(
     if reason:
         return reason
 
-    contract = requested_annual_monthly_contract(
-        question, allow_implicit_report_monthly=allow_implicit_report_monthly)
+    contract = requested_annual_monthly_contract(question)
     if not contract:
         return None
     grain, year = contract
@@ -2685,8 +2626,7 @@ def unavailable_result_dimensions(
 
 
 def append_result_shape_instruction(
-    prompt: str, question: str, *, allow_implicit_report_monthly: bool = True,
-    request_spec: dict | None = None,
+    prompt: str, question: str, *, request_spec: dict | None = None,
 ) -> str:
     """Make the same deterministic contract visible to the Vanna SQL agent."""
     from app.services.vanna_context import request_context
@@ -2701,8 +2641,7 @@ def append_result_shape_instruction(
         )
     )
     year = _explicit_single_year(question)
-    temporal_contract = requested_annual_monthly_contract(
-        question, allow_implicit_report_monthly=allow_implicit_report_monthly)
+    temporal_contract = requested_annual_monthly_contract(question)
     comparison_years = requested_comparison_years(question)
     if (not dimensions and not record_rows_requested and not year
             and not temporal_contract and not comparison_years):
@@ -2739,14 +2678,8 @@ def append_result_shape_instruction(
             "mechanic names; spelling variants can split one mechanic into multiple rows."
         )
     if temporal_contract:
-        grain, contract_year = temporal_contract
-        if grain == "annual_monthly" and contract_year:
-            contract.append(
-                f"This is a report for year {contract_year}. Return the report "
-                "at monthly grain with one row per month and the requested metrics; "
-                "do not return only a yearly scalar total."
-            )
-        elif contract_year:
+        _, contract_year = temporal_contract
+        if contract_year:
             contract.append(
                 f"Group the requested metrics by calendar month within year "
                 f"{contract_year}; return a month column and do not collapse the "
@@ -2754,11 +2687,9 @@ def append_result_shape_instruction(
             )
         else:
             contract.append(
-                "No output grain was specified for this report. Use a monthly "
-                "trend as the default, with a year-month value such as "
-                "DATE_TRUNC('month', transaction_date), grouped with the requested "
-                "metrics. Do not merge January across different years or return "
-                "only one aggregate total."
+                "Group the requested metrics by month with a year-month value such as "
+                "DATE_TRUNC('month', transaction_date). Do not merge January across "
+                "different years or return only one aggregate total."
             )
     if comparison_years:
         daftar_tahun = ", ".join(comparison_years)

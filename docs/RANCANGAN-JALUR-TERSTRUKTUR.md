@@ -752,3 +752,64 @@ Yang belum:
   default bulanan implisit lebih dulu, karena tanpa pemecah aturan itulah yang paling sering menolak.
 - Tab khusus pemecah (servis berkala 20.000 KM dan sejenisnya) membawa definisi bisnis di kode; definisi itu
   semestinya pindah ke katalog sebelum pemecah dilepas.
+
+## 30. Rincian bulanan tidak lagi dipaksa; giliran tidak ditutup sebelum model membaca KB (14 Des 2026)
+
+Keputusan pengguna (14 Des 2026): gerbang makna berhenti memaksa rincian per bulan saat pengguna tidak memintanya.
+
+Yang dihapus:
+
+- Default "laporan dirinci per bulan" di `requested_annual_monthly_contract`: pola kata `_REPORT_CUE`,
+  `_DISPLAY_REPORT_CUE`, `_BREAKDOWN_CUE`, `_FOLLOWUP_HOW` dan cabang `annual_monthly`. Fungsi itu kini hanya
+  mengembalikan `("monthly", tahun)` bila pengguna menyebut bulan ("per bulan", "bulanan", "tiap bulan", "dari
+  bulan ke bulan") atau dimensi bulan ada di permintaan.
+- Saklar `allow_implicit_report_monthly` di `validate_vanna_result_shape`, `append_result_shape_instruction`,
+  `periksa_makna_sql`, `jalankan_satu`, dan `_izinkan_bulanan_implisit` di `vanna_prompt`. Saklar itu ada hanya untuk
+  mematikan default tadi pada pertanyaan lanjutan dan fanout.
+- Arahan prompt "No output grain was specified... Use a monthly trend as the default".
+
+Yang tetap: bulan yang diminta pengguna tetap wajib (total untuk "penjualan per bulan 2024" ditolak), dan ringkasan
+deterministik `jawaban_rincian_bulanan` tetap dipakai, kini hanya untuk rincian bulanan yang diminta.
+
+Penahan giliran (ditemukan saat uji hidup perubahan di atas): tanpa tolakan bulanan, pertanyaan tiga bagian selesai
+di satu panggilan model dengan satu bagian saja, karena model memanggil `tanya_katalog` dan `kb_domain_rules` dalam
+satu respons dan jalan pintas menutup giliran di hasil pertama. Kelas ini sudah tercatat di bagian 29 (satu run,
+pertanyaan lain) dan terulang dua run hari ini. Aturannya: bila alat KB dipanggil dan keluarannya belum dibaca
+model, jalan pintas ditahan (`_keluaran_belum_dilihat` di `jalan_pintas_ditahan`). Hanya alat KB; alat yang
+jawabannya sudah jadi (`explain_previous_result`, `diagnose_previous_result`, `respond_to_conversation`) tidak
+menahan.
+
+Ukuran gratis:
+
+- Tes: 4.528 lulus, 16 dilewati. 20 tes baru (`test_bulanan_tidak_dipaksa.py` 18, `test_bagian_jawaban.py` 2); tes
+  kebijakan lama di `test_result_shape_guard.py`, `test_lanjutan_grain.py`, `test_gerbang_penolakan_palsu.py`,
+  `test_vanna_demo_config.py`, `test_vanna_sdk_fanout.py` disesuaikan, tidak dihapus. 15 rekaman pipeline kehilangan
+  argumen `allow_implicit_report_monthly` (isi lain tidak berubah).
+- Ratchet turun: `result_shape_guard.py` 2781 -> 2712 baris dan 81 -> 72 regex; `vanna_agen.py` 2012 -> 2009;
+  `vanna_engine.py` 1891 -> 1885.
+- Korpus gerbang: keputusan berlabel tidak berubah (benar lolos 1388, penolakan palsu 24, salah ditolak 93, salah
+  lolos 200). Tanpa label: 14 SQL yang dulu ditolak kini lolos (audit #17926 x3, #12242, #12066/#12059/#11976/#11930,
+  #11810/#11806/#11746/#11705/#11700/#11685); semuanya ditolak hanya karena tidak dirinci per bulan.
+- Rencana pemecah atas 710 pertanyaan audit: sama dengan sesudah tahap 1.
+- Audit 14 hari: dari 1.786 permintaan yang selesai dengan satu panggilan model, 0 yang responsnya memuat alat KB
+  bersama alat data. Jadi penahan giliran tidak menambah panggilan pada trafik yang sudah ada.
+
+Uji hidup (9Router/free-use, deepseek-v4.1-flash), "Bandingkan performa kontribusi omzet antara penjualan unit,
+servis, dan suku cadang", pemecah dimatikan:
+
+| | tolakan gerbang | status | blok | panggilan model | token | durasi |
+|---|---|---|---|---|---|---|
+| sebelum (bagian 29) | 6 (5 bulanan) | PARTIAL | 3, 135-138 baris per bulan | 4 | 210.300 | 119 s |
+| bulanan dihapus, tanpa penahan | 0 | OK | 1 dari 3 bagian | 1 | 62.639 | 34 s |
+| bulanan dihapus, dengan penahan | 0 | OK | 3, 13 baris per tahun | 5 | 283.021 | 80,5 s |
+
+Yang belum dan yang perlu diketahui:
+
+- Asap 15 kasus belum dijalankan sesudah perubahan gerbang ini (menunggu izin, aturan hemat token).
+- Pada run terakhir model mengulang panggilan `tanya_katalog` yang sama tiga kali sebelum membuka `run_sql`
+  (283 ribu token). Satu run, hanya dicatat. Dugaan: di jalur katalog sempit model tidak langsung tahu bahwa bagian
+  lain harus dibuka lewat `di_luar_cakupan`.
+- "Servis" dan "suku cadang" di pertanyaan itu tidak punya definisi katalog; model memakai `srvt_faktur.grandtotal`
+  dan `srvt_fakturdetail.subtotal` dengan `jenis = 1`. Angkanya tafsiran model, belum dicocokkan dengan definisi
+  bisnis.
+- Pemecah kata kunci dan tab khususnya (bagian 29) belum disentuh.

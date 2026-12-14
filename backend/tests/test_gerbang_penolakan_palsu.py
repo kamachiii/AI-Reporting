@@ -28,8 +28,8 @@ def test_batas_atas_tanggal_polos_dan_tahun_lain_tetap_ditolak():
 def test_lanjutan_bagaimana_dengan_tidak_dipaksa_laporan_bulanan():
     assert requested_annual_monthly_contract("Bagaimana dengan tahun 2024?") is None
     assert requested_annual_monthly_contract("Kalau 2025 bagaimana?") is None
-    # Permintaan laporan dengan "bagaimana" tetap memakai default bulanan seperti sebelumnya.
-    assert requested_annual_monthly_contract("bagaimana penjualan 2025") == ("annual_monthly", "2025")
+    # Sejak 14 Des 2026 "bagaimana" tidak lagi memicu laporan bulanan sama sekali (rancangan bagian 30).
+    assert requested_annual_monthly_contract("bagaimana penjualan 2025") is None
     total = "SELECT COUNT(p.nomor) FROM untt_penjualan p WHERE p.tanggal >= '2024-01-01' AND p.tanggal < '2025-01-01'"
     assert validate_vanna_result_shape(total, "Bagaimana dengan tahun 2024?", request_spec=None) is None
 

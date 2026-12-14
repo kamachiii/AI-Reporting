@@ -576,7 +576,7 @@ def test_fanout_vanna_memecah_perbandingan_ke_dua_tab_terverifikasi(monkeypatch)
                for c in agent.jalankan_satu.await_args_list)
     assert [c.kwargs["sql_contract"] for c in agent.jalankan_satu.await_args_list] == [
         "service_20k", None]
-    assert all(c.kwargs["allow_implicit_report_monthly"] is False
+    assert all("allow_implicit_report_monthly" not in c.kwargs  # saklar dihapus bersama default bulanan
                for c in agent.jalankan_satu.await_args_list)
     shape_questions = [c.kwargs["intent_question"]
                        for c in agent.jalankan_satu.await_args_list]

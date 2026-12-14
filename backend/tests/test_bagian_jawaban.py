@@ -223,3 +223,41 @@ def test_arahan_model_menyebut_pernyataan_bagian_dan_tidak_lagi_meminta_memilih_
     from app.services.agent_results import RESULT_SELECTION_INSTRUCTION as teks
     assert "rencana_bagian" in teks and "bagian" in teks
     assert "additional_result_ids untuk bagian berikutnya" not in teks
+
+
+# ---- giliran tidak ditutup selagi model belum membaca keluaran alat yang dimintanya ----
+# Uji hidup 14 Des 2026 (dua run, pertanyaan tiga bagian): model memanggil tanya_katalog dan kb_domain_rules dalam satu respons;
+# aplikasi menutup giliran di hasil pertama, sehingga bagian lain pertanyaan tidak pernah dikerjakan.
+
+def _jalankan_alat(nama, argumen, *, menambah_hasil=False, sukses=True):
+    import asyncio
+    from app.services.agen import vanna_agen
+    timing, eksekusi = {}, []
+
+    class Super:
+        async def execute(self, tool_call, context):
+            if menambah_hasil:
+                eksekusi.append({"sql": "SELECT 1"})
+            return SimpleNamespace(success=sukses, error=None if sukses else "ditolak",
+                                   model_copy=lambda update: SimpleNamespace(success=False, **update))
+
+    ctx = SimpleNamespace(_super=Super(), ToolResult=None, eksekusi=eksekusi, previous_result=None, timing=timing,
+                          katalog_runtime=None, katalog_tanya=None, penghubung=SimpleNamespace(request_spec=None))
+    panggilan = SimpleNamespace(name=nama, arguments=argumen,
+                                model_copy=lambda update: SimpleNamespace(name=nama, **update))
+    asyncio.run(vanna_agen._jalankan_tool_terverifikasi(None, panggilan, None, ctx))
+    return timing
+
+
+def test_keluaran_alat_kb_menahan_penutupan_giliran():
+    from app.services.agen.vanna_agen import jalan_pintas_ditahan
+    timing = _jalankan_alat("kb_domain_rules", {"pertanyaan": "aturan mekanik aktif"})
+    assert timing.get("_keluaran_belum_dilihat") is True
+    assert jalan_pintas_ditahan(timing, [{"sql": "SELECT 1"}], "", False) is True
+
+
+def test_alat_data_dan_alat_yang_jawabannya_sudah_jadi_tidak_menahan_penutupan_giliran():
+    # explain/diagnose_previous_result dan respond_to_conversation menghasilkan jawaban, bukan bahan bacaan model.
+    assert "_keluaran_belum_dilihat" not in _jalankan_alat("explain_previous_result", {})
+    assert "_keluaran_belum_dilihat" not in _jalankan_alat("run_sql", {"sql": "SELECT 1"}, menambah_hasil=True)
+    assert "_keluaran_belum_dilihat" not in _jalankan_alat("respond_to_conversation", {"kind": "data_answer"})

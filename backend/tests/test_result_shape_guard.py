@@ -161,8 +161,9 @@ def test_dimensi_kenal_katalog_tetap_dimensi_pada_kalimat_peringkat():
 def test_laporan_tahun_dengan_dimensi_tidak_diubah_menjadi_rincian_bulanan():
     assert requested_annual_monthly_contract(
         "hasil analitik penjualan 2024 per model") is None
-    assert requested_annual_monthly_contract("hasil analitik penjualan 2024") == (
-        "annual_monthly", "2024")
+    # Sejak 14 Des 2026 (rancangan bagian 30) rincian bulanan hanya wajib bila pengguna memintanya.
+    assert requested_annual_monthly_contract("hasil analitik penjualan 2024") is None
+    assert requested_annual_monthly_contract("hasil analitik penjualan 2024 per bulan") == ("monthly", "2024")
 
 
 def test_prompt_kontrak_menyebut_batas_tahun_tanpa_mengarang_tahun_pembanding():
@@ -191,35 +192,26 @@ def test_rentang_mulai_tahun_tidak_disempitkan_menjadi_satu_tahun():
         "SELECT SUM(p.hjakhir) AS omzet FROM untt_penjualan p", question) is None
 
 
-def test_permintaan_laporan_dan_rincian_mendapat_grain_bulanan_yang_berguna():
-    assert requested_annual_monthly_contract("rincian penjualan 2025") == (
-        "annual_monthly", "2025")
-    assert requested_annual_monthly_contract("rincikan penjualan tahun 2025") == (
-        "annual_monthly", "2025")
+def test_permintaan_laporan_dan_rincian_tidak_dipaksa_bulanan_kecuali_bulan_disebut():
+    # Sejak 14 Des 2026 (rancangan bagian 30) rincian bulanan hanya wajib bila pengguna memintanya.
+    for tanya in ("rincian penjualan 2025", "rincikan penjualan tahun 2025", "laporan penjualan",
+                  "berapa total penjualan 2025", "bagaimana penjualan 2025", "hasil penjualan 2025",
+                  "mau tahu penjualan 2025", "bagaimana total penjualan 2025"):
+        assert requested_annual_monthly_contract(tanya) is None, tanya
     assert requested_annual_monthly_contract(
         "penjualan 2025 dari bulan ke bulan") == ("monthly", "2025")
-    assert requested_annual_monthly_contract("laporan penjualan") == (
-        "monthly", None)
-    assert requested_annual_monthly_contract("berapa total penjualan 2025") is None
-    assert requested_annual_monthly_contract("bagaimana penjualan 2025") == (
-        "annual_monthly", "2025")
-    assert requested_annual_monthly_contract("hasil penjualan 2025") == (
-        "annual_monthly", "2025")
-    assert requested_annual_monthly_contract("mau tahu penjualan 2025") == (
-        "annual_monthly", "2025")
-    assert requested_annual_monthly_contract(
-        "bagaimana total penjualan 2025") is None
+    assert requested_annual_monthly_contract("laporan penjualan bulanan") == ("monthly", None)
 
-    total = "SELECT SUM(p.hjakhir) AS omzet FROM untt_penjualan p"
-    assert "dimensi bulan" in validate_vanna_result_shape(
-        total, "rincian penjualan 2025")
-    assert validate_vanna_result_shape(
-        total, "berapa total penjualan 2025") is None
-    assert "dimensi bulan" in validate_vanna_result_shape(
-        total, "bagaimana penjualan 2025")
+    total = ("SELECT SUM(p.hjakhir) AS omzet FROM untt_penjualan p "
+             "WHERE p.tanggal >= '2025-01-01' AND p.tanggal < '2026-01-01'")
+    for tanya in ("rincian penjualan 2025", "berapa total penjualan 2025", "bagaimana penjualan 2025"):
+        assert validate_vanna_result_shape(total, tanya) is None, tanya
+    assert "dimensi 'month'" in validate_vanna_result_shape(
+        total, "rincian penjualan 2025 per bulan")
+    assert "dimensi bulan" in validate_vanna_result_shape(total, "penjualan 2025 dari bulan ke bulan")
 
 
-def test_fanout_tidak_mendapat_rincian_bulanan_default_tetapi_bulan_eksplisit_wajib():
+def test_laporan_tidak_mendapat_rincian_bulanan_default_tetapi_bulan_eksplisit_wajib():
     total_tahunan = (
         "SELECT COUNT(*) AS unit_terjual, SUM(p.hjakhir) AS total_omzet "
         "FROM untt_penjualan p WHERE p.tanggal >= '2024-01-01' "
@@ -227,14 +219,10 @@ def test_fanout_tidak_mendapat_rincian_bulanan_default_tetapi_bulan_eksplisit_wa
     )
     pertanyaan_laporan = "berikan laporan perbandingan penjualan mobil"
 
-    assert "dimensi bulan" in validate_vanna_result_shape(
-        total_tahunan, pertanyaan_laporan)
-    assert validate_vanna_result_shape(
-        total_tahunan, pertanyaan_laporan,
-        allow_implicit_report_monthly=False) is None
+    # Sejak 14 Des 2026 (rancangan bagian 30) rincian bulanan hanya wajib bila pengguna memintanya.
+    assert validate_vanna_result_shape(total_tahunan, pertanyaan_laporan) is None
     alasan_bulan = validate_vanna_result_shape(
-        total_tahunan, pertanyaan_laporan + "; per bulan",
-        allow_implicit_report_monthly=False)
+        total_tahunan, pertanyaan_laporan + "; per bulan")
     assert "dimensi" in alasan_bulan and "month" in alasan_bulan
 
 
@@ -256,7 +244,7 @@ def test_perintah_tampilkan_penjualan_menghasilkan_record_dan_bukan_total():
     assert validate_requested_result_shape(records_10, question_dengan_jumlah) is None
 
 
-def test_tampilkan_penjualan_tahun_tanpa_permintaan_record_mendapat_rincian_bulanan():
+def test_tampilkan_penjualan_tahun_tanpa_permintaan_record_menerima_bentuk_waktu_pilihan_model():
     question = "tampilkan penjualan 2025 termasuk yang batal"
     total = (
         "SELECT SUM(p.hjakhir) AS omzet FROM untt_penjualan p "
@@ -275,10 +263,11 @@ def test_tampilkan_penjualan_tahun_tanpa_permintaan_record_mendapat_rincian_bula
         "GROUP BY 1 ORDER BY 1"
     )
 
-    assert requested_annual_monthly_contract(question) == (
-        "annual_monthly", "2025")
-    assert validate_vanna_result_shape(total, question) is not None
-    assert validate_vanna_result_shape(satu_agregat_tahunan, question) is not None
+    # Sejak 14 Des 2026 (rancangan bagian 30) rincian bulanan hanya wajib bila pengguna memintanya.
+    assert requested_annual_monthly_contract(question) is None
+    assert validate_vanna_result_shape(total, question) is None
+    assert validate_vanna_result_shape(satu_agregat_tahunan, question) is None
+    assert validate_vanna_result_shape(total, question + " per bulan") is not None
     assert validate_vanna_result_shape(bulanan, question) is None
 
 
@@ -380,14 +369,16 @@ def test_tampilkan_semua_penjualan_meminta_baris_transaksi_bukan_total():
     assert validate_requested_result_shape(records, question) is None
 
 
-def test_prompt_kontrak_menjelaskan_default_rincian_dan_perbandingan_tahun():
+def test_prompt_kontrak_menjelaskan_rincian_bulanan_yang_diminta_dan_perbandingan_tahun():
     report_prompt = append_result_shape_instruction(
-        "Tulis SQL.", "rincian penjualan 2025")
+        "Tulis SQL.", "rincian penjualan 2025 per bulan")
+    assert "month" not in append_result_shape_instruction("Tulis SQL.", "rincian penjualan 2025").split(
+        "Konteks permintaan internal")[1].split("}")[-1].lower()  # tanpa "per bulan" tidak ada arahan bulanan
     comparison_prompt = append_result_shape_instruction(
         "Tulis SQL.", "bandingkan penjualan 2023 vs 2024")
 
-    assert "monthly grain" in report_prompt
-    assert "do not return only a yearly scalar total" in report_prompt
+    assert "by calendar month within year 2025" in report_prompt
+    assert "do not collapse the period to one total" in report_prompt
     assert "2023, 2024" in comparison_prompt
     assert "one combined total" in comparison_prompt
 

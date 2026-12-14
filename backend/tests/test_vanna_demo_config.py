@@ -159,7 +159,7 @@ def test_ringkasan_bulanan_terverifikasi_memakai_puncak_yang_ada_di_hasil():
     verifier = [{"ok": True, "sql_final_verifier": sql}]
 
     answer = jawaban_rincian_bulanan(
-        eksekusi, verifier, True, "tampilkan penjualan 2025"
+        eksekusi, verifier, True, "tampilkan penjualan per bulan 2025"
     )
 
     assert answer == (
@@ -189,7 +189,7 @@ def test_ringkasan_bulanan_memilih_omzet_gabungan_batal_dari_metrik_status():
                   "total_omzet_batal"],
         "n_baris": len(rows), "baris": rows, "meta": False,
     }], [{"ok": True, "sql_final_verifier": sql}], True,
-       "tampilkan penjualan 2025 termasuk yang batal")
+       "tampilkan penjualan per bulan 2025 termasuk yang batal")
 
     assert answer == (
         "Rincian tersedia untuk 2 bulan. omzet termasuk transaksi batal "
@@ -201,6 +201,7 @@ def test_ringkasan_bulanan_memilih_omzet_gabungan_batal_dari_metrik_status():
     {"ada_hasil_tool": False},
     {"verifier": [{"ok": False}]},
     {"pertanyaan": "berapa total penjualan tahun 2025"},
+    {"pertanyaan": "tampilkan penjualan 2025"},  # bulan tidak diminta: model yang menulis jawabannya
     {"sql_final_verifier": "SELECT 1"},
     {"duplicate_month": True},
     {"n_baris": 500},
@@ -229,7 +230,7 @@ def test_ringkasan_bulanan_menolak_hasil_tidak_terverifikasi_atau_tidak_sesuai(c
 
     assert jawaban_rincian_bulanan(
         eksekusi, verifier, changes.get("ada_hasil_tool", True),
-        changes.get("pertanyaan", "tampilkan penjualan 2025"),
+        changes.get("pertanyaan", "tampilkan penjualan per bulan 2025"),
     ) is None
 
 

@@ -189,10 +189,12 @@ def jalan_pintas_ditahan(timing,eksekusi,intent_question,answer_checks_enabled) 
     """True bila jawaban deterministik tidak boleh menutup giliran; model harus dipanggil lagi.
 
     - ada tool call yang ditolak sejak panggilan model terakhir (model belum melihat penolakannya);
+    - model memanggil alat KB di respons yang sama dan belum membaca keluarannya, atau bagian pertanyaan
+      yang dinyatakannya belum lengkap (`bagian_jawaban`);
     - perbandingan tahun yang diminta belum tercakup hasil yang sudah dijalankan (model masih bisa melengkapi;
       tanpa ini galat cakupan baru muncul di akhir sebagai kegagalan jawaban).
     """
-    if timing.get('_penolakan_tertunda') or timing.get('_bagian_belum'):  # bagian yang dinyatakan model belum lengkap
+    if timing.get('_penolakan_tertunda') or timing.get('_bagian_belum') or timing.get('_keluaran_belum_dilihat'):
         return True
     if answer_checks_enabled and intent_question and eksekusi:
         from app.services.result_shape_guard import comparison_coverage_error
@@ -553,7 +555,6 @@ Batas izin role data (instruksi server, wajib ditaati):
 
 def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None, schema_config: dict, *,
                       kebijakan_status: dict | None = None, sql_contract: str | None = None, kebijakan_tgl: dict | None = None,
-                      allow_implicit_report_monthly: bool = True,
                       diagnostic_tab: dict | None = None) -> dict | None:
     """Gerbang makna verifier (bukan keamanan): penolakan pertama, atau None bila lolos.
 
@@ -575,7 +576,7 @@ def periksa_makna_sql(sql: str, question: str | None, request_spec: dict | None,
             return {'ok':False,'gate':'intent','reason':status_error,'detail':{}}
         # Reuse the same annual/monthly + explicit-dimension contract, including year-scope checks.
         with kebijakan_tanggal.cakupan(kebijakan_tgl): alasan_bentuk = validate_vanna_result_shape(
-            sql, question, request_spec=spec, allow_implicit_report_monthly=allow_implicit_report_monthly)
+            sql, question, request_spec=spec)
         if alasan_bentuk:
             return {"ok": False, "gate": "intent", "reason": alasan_bentuk, "detail": {}}
     if sql_contract:
@@ -605,7 +606,6 @@ class PenghubungVerifier:
     def __init__(self, cfg_db: dict, schema_config: dict, kb_forbidden=None,
                  tenant_pool=None, sql_contract: str | None = None,
                  result_shape_question: str | None = None,
-                 allow_implicit_report_monthly: bool = True,
                  request_spec: dict | None = None,
                  answer_checks_enabled: bool = True,
                  role_scope_schema: dict | None = None,
@@ -616,7 +616,6 @@ class PenghubungVerifier:
         self.tenant_pool = tenant_pool
         self.sql_contract = sql_contract
         self.result_shape_question = result_shape_question
-        self.allow_implicit_report_monthly = allow_implicit_report_monthly
         self.request_spec=request_spec
         self.answer_checks_enabled = answer_checks_enabled
         self.role_scope_schema = role_scope_schema
@@ -670,7 +669,7 @@ class PenghubungVerifier:
             tolak = periksa_makna_sql(
                 sql, self.result_shape_question, self.request_spec, self.schema_config,
                 kebijakan_status=self.kebijakan_status, sql_contract=self.sql_contract, kebijakan_tgl=self.kebijakan_tgl,
-                allow_implicit_report_monthly=self.allow_implicit_report_monthly, diagnostic_tab=diagnostic_tab)
+                diagnostic_tab=diagnostic_tab)
             if tolak:
                 return tolak
         try:
@@ -912,7 +911,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
             timing["final_synthesis_bypassed"] += 1
         timing["_jawaban_deterministik"] = jawaban_deterministik
         return LlmResponse(content=jawaban_deterministik)
-    timing.pop('_penolakan_tertunda',None)  # model akan melihat semua penolakan sejauh ini
+    timing.pop('_penolakan_tertunda',None);timing.pop('_keluaran_belum_dilihat',None)  # model akan melihat semuanya
     mulai = time.perf_counter()
     call_trace = {
         "index": timing["llm_calls"] + 1,
@@ -1241,6 +1240,8 @@ async def _jalankan_tool_terverifikasi(self, tool_call, context, ctx):
     result=await _super.execute(tool_call,context)
     for executed in eksekusi[executed_before:]:
         executed.update(tool=tool_call.name,tool_succeeded=result.success is True)
+    if result.success and tool_call.name==kit.NAMA_TOOL:
+        timing['_keluaran_belum_dilihat']=True  # alat KB hanya memberi bahan ke model: keluarannya belum dibaca
     if not result.success:
         invalid_arguments=str(result.error or '').startswith('Invalid arguments')
         reason=koreksi_argumen_tool_vanna(tool_call.name,result.error,previous_result)
@@ -1891,7 +1892,6 @@ async def jalankan_satu(
     kb_forbidden=None, kb_tool_enabled: bool = True,
     sql_contract: str | None = None,
     intent_question: str | None = None,
-    allow_implicit_report_monthly: bool = True,
     skip_final_after_verified_sql: bool = False,
     allow_conversation: bool = False,
     previous_result: dict | None = None, current_question: str = "",
@@ -1919,8 +1919,7 @@ async def jalankan_satu(
                                     tenant_pool=tenant_pool,
                                     sql_contract=sql_contract,
                                     result_shape_question=shape_question,
-                                    allow_implicit_report_monthly=(
-                                        allow_implicit_report_monthly), request_spec=request_spec,
+                                    request_spec=request_spec,
                                     answer_checks_enabled=answer_checks_enabled,
                                     role_scope_schema=role_scope_schema,
                                     kebijakan_status=_kebijakan_status_katalog(katalog_runtime), kebijakan_tgl=kebijakan_tanggal.dari_katalog(katalog_runtime))
@@ -1960,8 +1959,7 @@ async def jalankan_satu(
                 request_context=buat_request_context(idx, request_id, principal),
                 message=pertanyaan if conversation_store is not None else append_result_shape_instruction(
                     pertanyaan, shape_question,
-                    request_spec=request_spec,
-                    allow_implicit_report_monthly=allow_implicit_report_monthly),
+                    request_spec=request_spec),
                 conversation_id=sdk_conversation_id or f"poc-m10-q{idx}",
             ):
                 isi = None
