@@ -239,7 +239,22 @@ Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task
 9. **Nama fungsi tautan turunan `auditTautanTurunan`**, bukan `auditTautanLog` seperti di rencana, karena
    `auditTautanLog(logId)` sudah dipakai sebagai tautan ke log induk di Aktivitas.
 
+10. **Log mode fan-out (`vanna_sdk_fanout_*`) tidak punya baris di tab Panggilan LLM dan hanya satu baris
+    sintetis di tab Query SQL (batas).** Log multi-bagian menyimpan percobaan dan jejak waktu per bagian di
+    `tab_sql_attempts` / `tab_stage_timing`, bukan di `sql_attempts` / `stage_timing` tingkat atas yang dibaca
+    penurunan. Penurunan tidak diperluas ke `tab_*`; itu keputusan desain yang menunggu pemilik. Catatan di
+    panel detail SQL tidak lagi menyatakan log "tidak mencatat percobaan SQL" (untuk fan-out itu keliru).
+11. **Daftar Query SQL tanpa kolom "alasan" dan tanpa kolom log induk.** Alasan penolakan hanya ada di panel
+    detail; tautan ke log induk ada di panel detail dan di banner saat daftar disaring per `log`.
+12. **Subnavigasi memakai `Link` + `aria-current`**, bukan `NavLink role=tab` seperti di rancangan.
+13. **Kinerja pada sekitar 20 ribu log tidak diukur.** SQL turunan (`audit_log_turunan.py`,
+    `audit_log_admin.py`) tidak dijalankan di PostgreSQL selama pelaksanaan awal (tidak ada database di
+    lingkungan itu). Pada gelombang perbaikan akhir, tes integrasi `test_sql_dinamis_audit_logs_{llm,sql,admin}`
+    dijalankan pada core PostgreSQL lokal (transaksi yang di-rollback, data semai kecil dengan bentuk JSON
+    aneh); itu membuktikan SQL sah dan baris/total benar untuk bentuk tersebut, bukan kinerjanya. Ukuran waktu
+    pada data besar tetap menunggu.
+
 Belum tercatat di dokumen ini: ukuran waktu endpoint LLM/SQL pada 20 ribu log dan pengecekan semua tab dan
-tautan di browser. Keduanya dilaporkan terpisah oleh pengendali. Unit test backend tidak menjalankan SQL
-turunan di PostgreSQL (tidak ada di lingkungan pengembangan; SQL diperiksa bentuknya dan di-parse), jadi
-perilaku nyata pada data lama hanya terbukti lewat pengecekan hidup tersebut.
+tautan di browser. Keduanya dilaporkan terpisah oleh pengendali. Unit test backend memakai pool tiruan
+(SQL diperiksa bentuknya dan di-parse); eksekusi di PostgreSQL hanya dicakup tes integrasi (butir 13), jadi
+perilaku pada data lama yang sebenarnya hanya terbukti lewat pengecekan hidup.

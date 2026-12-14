@@ -157,7 +157,7 @@ dan tes memeriksa keduanya.
 - Diukur di browser: admin sistem melihat satu menu Dashboard, 6 kartu, dan 4
   grafik; `adminOp` melihat satu menu Dashboard, 4 kartu (tanpa biaya/hemat),
   dan 3 grafik. Tidak ada lagi "Buka Log"/"Lihat Log" untuk akun perusahaan
-  karena tab Log Aktivitas memang milik admin sistem.
+  karena tab Log memang milik admin sistem.
 
 ## Data yang diubah
 

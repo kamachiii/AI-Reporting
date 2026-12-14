@@ -38,7 +38,7 @@ export default function SqlDetailPanel({row:aktif,onClose}) {
         <section className="rounded-xl border border-hairline bg-surface p-4"><h3 className="text-sm font-medium">Alasan (reason)</h3>{view.alasan ? <p className="mt-3 whitespace-pre-wrap break-words text-xs leading-relaxed">{view.alasan}</p> : <p className="mt-3 text-xs text-muted">Belum tercatat.</p>}</section>
         <Bukti judul="Kegagalan (failure)" nilai={attempt.failure}/>
         <Bukti judul="Estimasi EXPLAIN" nilai={attempt.explain} catatan="Estimasi planner dari verifier, bukan hasil eksekusi."/>
-        {row.tunggal===true && <p className="text-[11px] leading-relaxed text-muted">Log ini tidak mencatat percobaan SQL. Baris ini disusun dari SQL yang dihasilkan, dan hasilnya diturunkan dari status log.</p>}
+        {row.tunggal===true && <p className="text-[11px] leading-relaxed text-muted">Log ini tidak memiliki daftar percobaan SQL terperinci (log lama atau log multi-bagian); yang tampil adalah SQL akhir log, dan hasilnya diturunkan dari status log.</p>}
         <p className="text-[11px] text-muted">Panel ini tidak menjalankan query. Membungkus baris hanya mengubah tampilan; SQL yang disalin tetap asli. Durasi per percobaan tidak dicatat.</p>
       </div>}
     </div>
