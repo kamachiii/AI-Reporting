@@ -1,5 +1,6 @@
 import {formatDurationMs} from './formatDuration.js';
 import {dashboardPeriods} from './adminDashboard.js';
+import {TAB_ADMIN} from './tabAdmin.js';
 
 export const auditStates=[['success','Sukses'],['partial','Parsial'],['error','Gagal'],['rejected','Ditolak'],['other','Lainnya']];
 export const auditCategoryLabels={
@@ -254,4 +255,56 @@ export function sqlTeksBukti(value) {
   if(typeof value==='string') return value.trim() ? value : null;
   if(typeof value==='object' && !Object.keys(value).length) return null;
   try{return JSON.stringify(value,null,2) ?? String(value);}catch{return String(value);}
+}
+
+// Aksi Tindakan Admin, dikelompokkan menurut tab TAB_ADMIN (path) yang memuat objeknya. Kunci = aksi yang ditulis backend
+// (`audit_admin`, `catat_admin`, `catat_admin_wajib`); tests/auditAdminPresentation.test.js mencocokkannya dengan sumber backend.
+// Aksi yang UI penyuntingnya tidak ada di tab mana pun (role-create/update/source-update) tanpa tujuan; tidak ditebak.
+// `company-admin-*` ada di Delegasi Admin, bukan Perusahaan & Cabang, jadi tidak boleh dicocokkan lewat awalan `company-`.
+const GRUP_AKSI=[
+  ['ai-config',{'ai-config-create':'Buat konfigurasi AI','ai-config-update':'Ubah konfigurasi AI','ai-config-delete':'Hapus konfigurasi AI','ai-config-test':'Uji koneksi konfigurasi AI',
+    'ai-config-test-draft':'Uji koneksi konfigurasi AI (draf)','ai-config-test-all':'Uji koneksi semua konfigurasi AI','ai-provider-models':'Muat daftar model provider'}],
+  ['kuota-ai',{'ai-quota-update':'Ubah kuota AI','ai-quota-reset':'Reset kuota AI'}],
+  ['perusahaan-cabang',{'company-create':'Buat perusahaan','company-update':'Ubah perusahaan','company-delete':'Hapus perusahaan',
+    'branch-create':'Buat cabang','branch-update':'Ubah cabang','branch-status':'Ubah status cabang','branch-delete':'Hapus cabang'}],
+  ['delegasi-admin',{'platform-admin-bootstrap':'Pasang admin sistem pertama','platform-admin-revoked':'Cabut admin sistem','company-admin-granted':'Beri admin perusahaan','company-admin-revoked':'Cabut admin perusahaan'}],
+  ['database-tenant',{'db-connection-create':'Buat koneksi database','db-connection-update':'Ubah koneksi database','db-connection-status':'Ubah status koneksi database',
+    'db-connection-delete':'Hapus koneksi database','db-connection-test':'Uji koneksi database','tenant-create':'Buat tenant','tenant-update':'Ubah tenant','tenant-status':'Ubah status tenant',
+    'tenant-zona-waktu':'Ubah zona waktu tenant','tenant-delete':'Hapus tenant','tenant-delete-permanent':'Hapus permanen tenant','tenant-delete-permanent-commit':'Hapus permanen tenant (tuntas)',
+    'tenant-test-connection':'Uji koneksi tenant','tenant-refresh-schema':'Segarkan skema tenant'}],
+  ['basis-pengetahuan',{'tenant-kb-save':'Simpan KB cabang','global-kb-sync':'Sinkronkan KB global','global-kb-create':'Tambah entri KB global','global-kb-update':'Ubah entri KB global',
+    'global-kb-delete':'Hapus entri KB global','glosarium-perusahaan-save':'Simpan glosarium perusahaan'}],
+  ['katalog-data',{'katalog-dataset-create':'Buat dataset katalog','katalog-dataset-update':'Ubah dataset katalog','katalog-dataset-delete':'Hapus dataset katalog',
+    'katalog-deskripsi-simpan':'Simpan deskripsi katalog','katalog-deskripsi-hapus':'Hapus deskripsi katalog','katalog-kesiapan-wajib':'Ubah kewajiban kesiapan katalog',
+    'katalog-metrik-create':'Buat metrik katalog','katalog-metrik-update':'Ubah metrik katalog','katalog-metrik-sahkan':'Sahkan metrik katalog','katalog-metrik-cabut':'Cabut pengesahan metrik katalog',
+    'katalog-metrik-delete':'Hapus metrik katalog','katalog-profil':'Jalankan profil data katalog','katalog-relasi':'Simpan relasi katalog','katalog-relasi-status':'Ubah status relasi katalog',
+    'katalog-relasi-hapus':'Hapus relasi katalog','katalog-salin':'Salin deskripsi katalog','katalog-terima-tipe':'Terima tipe kolom dataset','katalog-uji-silang':'Jalankan uji silang dataset',
+    'katalog-uji-silang-hapus':'Hapus uji silang dataset','katalog-usulan-konfirmasi':'Konfirmasi usulan dataset'}],
+  ['kategori-akses',{'kategori-create':'Buat kategori akses','kategori-update':'Ubah kategori akses','kategori-delete':'Hapus kategori akses','kategori-peta-objek':'Petakan objek ke kategori',
+    'kategori-lepas-objek':'Lepas objek dari kategori','kategori-mode-sumber':'Ubah mode izin sumber'}],
+  ['pengguna',{'user-create':'Buat pengguna','user-update':'Ubah pengguna','user-status':'Ubah status pengguna','user-delete':'Hapus pengguna',
+    'pengguna-create':'Buat pengguna wilayah','pengguna-update':'Ubah pengguna wilayah','pengguna-aktif':'Aktifkan pengguna wilayah','pengguna-nonaktif':'Nonaktifkan pengguna wilayah'}],
+  ['role-perusahaan',{'role-perusahaan-create':'Buat role perusahaan','role-kategori-set':'Atur kategori role','role-cakupan-update':'Ubah cakupan role'}],
+  [null,{'role-create':'Buat role','role-update':'Ubah role','role-source-update':'Ubah akses sumber role'}],
+];
+export const AKSI_ADMIN=Object.fromEntries(GRUP_AKSI.flatMap(([tab,aksi])=>Object.entries(aksi).map(([key,label])=>[key,[label,tab]])));
+const entriAksi=aksi=>typeof aksi==='string' && Object.hasOwn(AKSI_ADMIN,aksi) ? AKSI_ADMIN[aksi] : null;
+// Aksi tak dikenal (riwayat lama, aksi baru, kategori pengganti aksi) tampil apa adanya; kosong -> "Belum tercatat".
+export const auditAksiLabel=aksi=>entriAksi(aksi)?.[0] ?? teksAda(aksi) ?? 'Belum tercatat';
+export const auditAksiTujuan=aksi=>entriAksi(aksi)?.[1] ? `/admin/${entriAksi(aksi)[1]}` : null;
+export const auditAksiTab=aksi=>TAB_ADMIN.find(tab=>tab.path===entriAksi(aksi)?.[1])?.label ?? null;
+// Facet filter tab Tindakan Admin. Backend mencocokkan `aksi` persis (parameter, bukan LIKE): aksi lama yang tak ada di peta
+// hanya terjangkau lewat kotak pencarian (q) atau tautan. `hasil` memakai `result_status` dan auditStates yang sama dengan Aktivitas.
+export const adminFacets=()=>[
+  {key:'aksi',label:'Aksi',scopeKey:'aksis',options:Object.entries(AKSI_ADMIN).map(([value,[label]])=>({value,label}))},
+  {key:'hasil',label:'Hasil',scopeKey:'result_statuses',options:opsi(Object.fromEntries(auditStates),auditStates.map(([key])=>key))},
+];
+// Baris API /admin/audit-logs/admin -> nilai tampil. `objek` "?" (target tak diketahui) dan teks kosong menjadi null.
+export function adminRowView(row) {
+  const data=objek(row),aksi=teksAda(data.aksi),objekTeks=teksAda(data.objek),aktor=teksAda(data.user_name);
+  return {
+    aksi:auditAksiLabel(aksi),aksiMentah:aksi,objek:objekTeks==='?' ? null : objekTeks,
+    aktor:aktor ?? (Number.isSafeInteger(data.user_id) ? `#${data.user_id}` : null),cabang:teksAda(data.branch_code),
+    hasil:auditStatus(data),error:teksAda(data.error_message),tujuan:auditAksiTujuan(aksi),tujuanLabel:auditAksiTab(aksi),tautanLog:auditTautanLog(data.id),
+  };
 }
