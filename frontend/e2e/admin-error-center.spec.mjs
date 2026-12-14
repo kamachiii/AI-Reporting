@@ -84,7 +84,7 @@ test('admin receives incident updates and can track a failure through resolution
   await expect(page.getByRole('button', { name: 'Buka log audit' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Buka log audit' }).click();
-  await expect(page).toHaveURL(/\/admin\/audit-log\?period=all&log_id=44/);
+  await expect(page).toHaveURL(/\/admin\/audit-log\?period=all&sumber=semua&log_id=44/);
   expect(listRequests).toBeGreaterThan(0);
   expect(consoleErrors).toEqual([]);
 });

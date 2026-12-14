@@ -93,6 +93,18 @@ Batas lain yang ditegakkan server:
 - admin terakhir yang aktif di sebuah perusahaan tidak bisa dinonaktifkan, dan
   akun sendiri tidak bisa dinonaktifkan dari panel ini.
 
+## Log: beberapa tab, semuanya admin sistem
+
+Menu Log (`/admin/audit-log`) kini terdiri dari empat tab: Aktivitas, Panggilan
+LLM, Query SQL, dan Tindakan Admin. Semuanya khusus admin sistem, yaitu akun
+`role = 'admin'` dan admin platform delegasi; admin perusahaan dan admin cabang
+tidak melihat menunya. Server menegakkannya: keempat endpoint
+(`GET /admin/audit-logs`, `/llm`, `/sql`, `/admin`) memakai
+`require_platform_admin`, dan admin perusahaan mendapat 403 pada tiap tab.
+Log hanya dibaca dari core DB; tab Panggilan LLM dan Query SQL diturunkan saat
+dibaca dari JSON `audit_logs`, tanpa migrasi dan tanpa mengubah cara log
+ditulis. Rancangannya ada di `docs/superpowers/specs/2026-12-14-log-terpisah-design.md`.
+
 ## Satu aturan, satu tempat
 
 | Lapisan | Berkas |

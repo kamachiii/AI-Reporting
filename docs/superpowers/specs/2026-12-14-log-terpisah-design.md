@@ -1,6 +1,6 @@
 # Log admin dipisah per jenis, saling tertaut
 
-Tanggal: 2026-12-14. Status: menunggu persetujuan pemilik.
+Tanggal: 2026-12-14. Status: dilaksanakan (lihat "Penyimpangan saat pelaksanaan" di bawah).
 
 ## Maksud
 
@@ -196,3 +196,50 @@ Semua filter hidup di query string, seperti `auditScope/auditParams` sekarang.
   `npm test`, `lint`, `build`.
 - Cek hidup di browser (akun `admin`): tiap tab termuat; tautan dua arah mendarat di data yang benar;
   nomor di detail Aktivitas sama dengan jumlah baris di tab LLM/SQL.
+
+## Penyimpangan saat pelaksanaan
+
+Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task dan di commit
+`78b429e..HEAD` (B1-B5, F1-F6).
+
+1. **Tanpa filter Provider di tab Panggilan LLM.** Spec menyebut filter "provider/model". `provider_model`
+   di jejak panggilan berisi nama model yang menjawab (mis. `deepseek-v3.1`), bukan nama provider atau router,
+   sedangkan opsi provider berasal dari `ai_json_filter->>'provider'`; hasilnya nol baris. Facet dibuang
+   (`0c82fc7`) dan model disaring lewat kotak pencarian `q`, yang mencocokkan `provider_model`. Parameter
+   `provider` masih diterima endpoint `/llm` tetapi tidak dijangkau UI. Kolom tabel hanya "Model".
+2. **Token per baris LLM hanya bila `llm_per_call_usage` selaras dengan `llm_call_trace`.** Spec mengira
+   keduanya berindeks sama. Penulis log hanya menambahkan usage bila ada angka bukan nol, sehingga indeks bisa
+   bergeser; token dikosongkan (tampil "Belum tercatat") bila panjang keduanya berbeda, bukan ditebak
+   (`d5bf3fe`).
+3. **Filter hasil LLM tidak menawarkan `usage_recording_failed`.** Nilainya sah di backend tetapi tidak pernah
+   tersimpan di log; opsi filter hanya `response`, `empty`, `error`.
+4. **Filter gerbang SQL berupa himpunan tertutup 13 nilai**, bukan teks bebas: arguments, katalog, ambiguity,
+   reference, intent, result_completeness, eksekusi, infra, explain, bentuk, whitelist, profil, budget. Tes
+   mencocokkannya dengan nilai `gate` yang ditulis kode; nilai lain 422. Baris lama dengan gerbang di luar
+   himpunan tetap tampil, tetapi tidak bisa dipakai sebagai filter.
+5. **Tindakan Admin: 80 aksi nyata, bukan 35.** Daftar aksi diambil dari semua penulis log admin
+   (dekorator `audit_admin`, `catat_admin_wajib`, `catat_admin`), bukan dari hitungan awal. Tujuan tautan
+   dipetakan per kunci, bukan per awalan: `company-admin-*` dan `platform-admin-*` menuju Delegasi Admin
+   (awalan `company-` akan salah menuju Perusahaan & Cabang); `role-create`, `role-update`,
+   `role-source-update` tanpa tujuan karena tidak ada pemanggil UI-nya. Baris kategori `admin_error_incident`
+   dan `role_scope_configuration` tidak punya kunci `aksi`, jadi aksinya tampil sebagai kategori mentah.
+6. **Endpoint `/admin/audit-logs/admin` tanpa parameter `sumber`.** Kelasnya selalu `admin`; kontrol Sumber
+   disembunyikan di tab itu. Filter `aksi` berupa teks bebas terikat parameter di backend, dan UI hanya
+   menawarkan aksi yang dikenal; aksi lama di luar daftar dicari lewat `q`.
+7. **Tautan antar-log membawa `period=all` dan `sumber=semua`, dan berbentuk subrute.** Tabel Tautan menulis
+   `?jenis=llm&log=<id>`; pelaksanaannya `/admin/audit-log/llm?log=<id>&sumber=semua&period=all` (rute
+   bersarang seperti bagian Frontend). Backend membiarkan `log` mengalahkan `sumber` dan `category`, tetapi
+   tidak rentang tanggal, sehingga tanpa `period=all` log induk yang lebih tua dari periode bawaan mendarat di
+   daftar kosong. Satu builder dipakai semua tautan (induk, LLM, SQL); sempat ada tautan LLM tanpa kedua
+   parameter itu dan diperbaiki di F6. Pindah antar-jenis lewat subnavigasi hanya membawa `period`,
+   `branch_codes`, `company_code`, dan tanggal bila periodenya `custom`.
+8. **Detail Aktivitas selalu dimuat ulang dari `GET /admin/audit-logs/{id}`, juga untuk baris yang sudah ada
+   di daftar.** Data insiden terkait (`insiden`) hanya ada di endpoint detail (B5), jadi satu request tambahan
+   per pembukaan baris; bagian "Log terkait" muncul setelah request itu selesai.
+9. **Nama fungsi tautan turunan `auditTautanTurunan`**, bukan `auditTautanLog` seperti di rencana, karena
+   `auditTautanLog(logId)` sudah dipakai sebagai tautan ke log induk di Aktivitas.
+
+Belum tercatat di dokumen ini: ukuran waktu endpoint LLM/SQL pada 20 ribu log dan pengecekan semua tab dan
+tautan di browser. Keduanya dilaporkan terpisah oleh pengendali. Unit test backend tidak menjalankan SQL
+turunan di PostgreSQL (tidak ada di lingkungan pengembangan; SQL diperiksa bentuknya dan di-parse), jadi
+perilaku nyata pada data lama hanya terbukti lewat pengecekan hidup tersebut.

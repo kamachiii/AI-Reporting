@@ -46,12 +46,25 @@ test.describe('Admin — Perusahaan & Cabang', () => {
       ['Database & Tenant', 'database-tenant'],
       ['Penyedia & Model AI', 'ai-config'],
       ['Pengguna', 'pengguna'],
-      ['Log Aktivitas', 'audit-log'],
+      ['Log', 'audit-log'],
       ['Perusahaan & Cabang', 'perusahaan-cabang'],
     ]) {
-      await page.getByRole('navigation', { name: 'Navigasi admin' }).getByRole('link', { name: label }).click();
+      // exact: "Log" juga cocok dengan "Katalog Data" bila dicocokkan sebagian.
+      await page.getByRole('navigation', { name: 'Navigasi admin' }).getByRole('link', { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(path));
     }
+  });
+
+  test('Log: setiap jenis log punya subrute', async ({ page }) => {
+    await page.goto('/admin/audit-log');
+    const jenis = page.getByRole('navigation', { name: 'Jenis log' });
+    for (const [label, path] of [['Panggilan LLM', 'llm'], ['Query SQL', 'sql'], ['Tindakan Admin', 'admin']]) {
+      await jenis.getByRole('link', { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/audit-log/${path}`));
+      await expect(jenis.getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
+    }
+    await jenis.getByRole('link', { name: 'Aktivitas', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/audit-log(\?|$)/);
   });
 
   test('URL ngawur redirect ke halaman pertama', async ({ page }) => {

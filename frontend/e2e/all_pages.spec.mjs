@@ -81,11 +81,22 @@ test.describe('Comprehensive End-to-End Page Testing', () => {
     await expect(page.locator('#user-search')).toBeVisible();
   });
 
-  test('6. Admin: Halaman Log Aktivitas', async ({ page }) => {
+  test('6. Admin: Halaman Log (Aktivitas, Panggilan LLM, Query SQL, Tindakan Admin)', async ({ page }) => {
     await performLogin(page, 'admin', 'admin123');
     await page.goto('/admin/audit-log');
-    await expect(page.getByRole('heading', { name: 'Log Aktivitas' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Log', exact: true })).toBeVisible();
     await expect(page.getByText('Riwayat aktivitas')).toBeVisible({ timeout: 15000 });
+
+    const jenis = page.getByRole('navigation', { name: 'Jenis log' });
+    for (const [label, path, daftar] of [
+      ['Panggilan LLM', 'llm', 'Daftar panggilan llm'],
+      ['Query SQL', 'sql', 'Daftar query sql'],
+      ['Tindakan Admin', 'admin', 'Daftar tindakan admin'],
+    ]) {
+      await jenis.getByRole('link', { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/audit-log/${path}`));
+      await expect(page.getByRole('region', { name: daftar })).toBeVisible({ timeout: 15000 });
+    }
   });
 
   test('7. User Workspace: cabang aktif, kolom pertanyaan, template, & logout', async ({ page }) => {
