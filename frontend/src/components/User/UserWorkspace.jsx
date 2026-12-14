@@ -93,15 +93,27 @@ function pesanDariHistory(m, idx, allMsgs = []) {
   return { id, role: 'assistant', status: 'error', text: m.content, createdAt: m.created_at };
 }
 
+// Setelah selang ini tanpa jawaban, pengguna diberi tahu bahwa menunggu lebih lama dari biasa
+// dan boleh menghentikan permintaan (batas waktu server 5 menit).
+const JEDA_PETUNJUK_LAMBAT_MS = 30000;
+
 function ThinkingIndicator({ teks }) {
+  const [lambat, setLambat] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLambat(true), JEDA_PETUNJUK_LAMBAT_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
-    <div className="flex items-center gap-3 py-1 px-1.5 text-xs select-none" aria-live="polite">
+    <div className="space-y-1.5 py-1 px-1.5 text-xs select-none" aria-live="polite">
+    <div className="flex items-center gap-3">
       <div className="flex items-center gap-1.5">
         <span className="w-2 h-2 rounded-full bg-primary/80 animate-pulse" style={{ animationDuration: '1.2s' }} />
         <span className="w-2 h-2 rounded-full bg-primary/60 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.2s' }} />
         <span className="w-2 h-2 rounded-full bg-primary/40 animate-pulse" style={{ animationDuration: '1.2s', animationDelay: '0.4s' }} />
       </div>
       <span className="text-body font-sans text-xs">{(teks || 'Menganalisis pertanyaan dan menyiapkan jawaban…').replace(/\bVanna(?: SDK)?\b/gi, 'AI')}</span>
+    </div>
+    {lambat && <p className="text-muted-soft leading-relaxed">Ini memakan waktu lebih lama dari biasanya. Anda bisa menunggu, atau menekan Berhenti lalu mencoba lagi.</p>}
     </div>
   );
 }
