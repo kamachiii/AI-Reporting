@@ -145,6 +145,16 @@ const MessageBubble = memo(function MessageBubble({
         <div className="bg-canvas border border-hairline rounded-lg p-3 shadow-kartu max-w-sm">
           <ThinkingIndicator teks={message.tahap} />
         </div>
+      ) : message.status === 'stopped' ? (
+        <div role="status" className="flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-hairline bg-surface-card px-4 py-3 text-xs text-body">
+          <span>Jawaban dihentikan sebelum selesai.</span>
+          {message.question && onAsk && (
+            <button type="button" onClick={() => onAsk(message.question)}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 font-medium text-ink hover:bg-surface-soft transition-colors cursor-pointer">
+              <RotateCcw size={11} aria-hidden="true" /><span>Tanya lagi</span>
+            </button>
+          )}
+        </div>
       ) : message.status === 'error' ? (
         <div className="max-w-2xl bg-alert-50/80 border border-alert-200 rounded-lg px-4 py-3.5 shadow-kartu text-xs text-alert-900 leading-relaxed space-y-2">
           <div className="font-semibold flex items-center justify-between gap-1.5 text-danger-800">
@@ -220,6 +230,26 @@ const MessageBubble = memo(function MessageBubble({
   );
 });
 
+/** Salin narasi jawaban (bukan data tabel). Tampil saat kursor di atas pesan, selalu tampil di layar sentuh. */
+function SalinJawaban({ answer }) {
+  const [tersalin, setTersalin] = useState(false);
+  const teks = useMemo(() => teksJawaban(answer), [answer]);
+  if (!teks || answer?.source === 'clarification' || answer?.status === 'clarification_needed') return null;
+  const salin = () => {
+    navigator.clipboard.writeText(teks).then(() => {
+      setTersalin(true);
+      setTimeout(() => setTersalin(false), 2000);
+    }).catch(() => toast.error('Jawaban belum berhasil disalin.'));
+  };
+  return (
+    <button type="button" onClick={salin} aria-label={tersalin ? 'Jawaban tersalin' : 'Salin teks jawaban'}
+      className="inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-muted opacity-0 transition-opacity duration-150 hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary/40 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer">
+      {tersalin ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      <span>{tersalin ? 'Tersalin' : 'Salin'}</span>
+    </button>
+  );
+}
+
 /** Jam pesan: tersembunyi, muncul saat kursor di atas pesan atau fokus papan ketik. */
 function JamPesan({ createdAt, className = '' }) {
   const jam = jamPesan(createdAt);
@@ -241,31 +271,13 @@ export default function UserWorkspace({ user, onLogout }) {
   const navigate = useNavigate();
   const [cabangServer,setCabangServer]=useState(null);
   const [cabangDipilih,setCabangDipilih]=useState(()=>bacaCabangChat(localStorage,userKey));
+  const [daftarSelesaiUntuk,setDaftarSelesaiUntuk]=useState(null);
   useEffect(()=>{
-/** Salin narasi jawaban (bukan data tabel). Tampil saat kursor di atas pesan, selalu tampil di layar sentuh. */
-function SalinJawaban({ answer }) {
-  const [tersalin, setTersalin] = useState(false);
-  const teks = useMemo(() => teksJawaban(answer), [answer]);
-  if (!teks || answer?.source === 'clarification' || answer?.status === 'clarification_needed') return null;
-  const salin = () => {
-    navigator.clipboard.writeText(teks).then(() => {
-      setTersalin(true);
-      setTimeout(() => setTersalin(false), 2000);
-    }).catch(() => toast.error('Jawaban belum berhasil disalin.'));
-  };
-  return (
-    <button type="button" onClick={salin} aria-label={tersalin ? 'Jawaban tersalin' : 'Salin teks jawaban'}
-      className="inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-muted opacity-0 transition-opacity duration-150 hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary/40 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer">
-      {tersalin ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-      <span>{tersalin ? 'Tersalin' : 'Salin'}</span>
-    </button>
-  );
-}
-
     const controller=new AbortController();
     api.getChatBranches(controller.signal)
       .then(data=>{if(Array.isArray(data?.branches)) setCabangServer(data.branches);})
-      .catch(()=>{/* tetap memakai kode cabang dari login */});
+      .catch(()=>{/* tetap memakai kode cabang dari login */})
+      .finally(()=>{if(!controller.signal.aborted) setDaftarSelesaiUntuk(userKey);});
     return ()=>controller.abort();
   },[userKey]);
   const kodeTersedia = kodeCabangChat(user, cabangServer);
@@ -308,7 +320,6 @@ function SalinJawaban({ answer }) {
   const historyGate = useRef(createHistoryRequestGate());
   const bottomRef = useRef(null);
   const mainRef = useRef(null);
-  const [daftarSelesaiUntuk,setDaftarSelesaiUntuk]=useState(null);
   const [historyCursor,setHistoryCursor]=useState(null);
   const [loadingOlder,setLoadingOlder]=useState(false);
   const sendRef=useRef(null);
@@ -542,6 +553,19 @@ function SalinJawaban({ answer }) {
   },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey]);
   useEffect(()=>{sendRef.current=handleSend;},[handleSend]);
 
+  // Menutup koneksi stream membuat server membatalkan tugasnya (kerja model berhenti).
+  const handleStop = useCallback(() => {
+    const controller = requestAbort.current;
+    if (!controller) return;
+    requestAbort.current = null;
+    controller.abort();
+    setIsProcessing(false);
+    setMessages((prev) => prev.map((m, i) => (
+      m.status === 'processing' ? { ...m, status: 'stopped', question: prev[i - 1]?.text } : m
+    )));
+    loadConversations(branchCode);
+  }, [branchCode, loadConversations]);
+
   return (
     <div className="h-dvh min-h-0 bg-canvas flex flex-col overflow-hidden">
       <QuestionTemplates key={`templates:${userKey}:${branchCode}`} open={templateOpen} onClose={() => setTemplateOpen(false)} branchCode={branchCode} busy={isProcessing} onBusy={setTemplateWorking} onOpenConversation={handleSelectConversation} onRefreshHistory={() => loadConversations(branchCode)} />
@@ -665,6 +689,7 @@ function SalinJawaban({ answer }) {
                       <ShieldCheck size={13} className="text-positive-600" />
                       <span>{branchCode
                         ? `Terhubung ke ${infoCabang ? labelCabangChat(infoCabang) : `Basis Data Dealer (${branchCode})`}`
+                        : cabangMemuat ? 'Memuat sumber data…'
                         : 'Akun ini belum ditugaskan ke cabang untuk chat. Hubungi admin perusahaan.'}</span>
                     </div>
                     <h2 className="font-serif text-3xl sm:text-4xl text-ink font-normal tracking-tight text-balance leading-tight">
@@ -716,7 +741,6 @@ function SalinJawaban({ answer }) {
                   bolehPilih={i === messages.length - 1 && !isProcessing && !templateWorking}
                 />
               ))}
-                        : cabangMemuat ? 'Memuat sumber data…'
               {saranTerakhir.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1" aria-label="Pertanyaan lanjutan">
                   {saranTerakhir.map((s) => (
@@ -739,7 +763,7 @@ function SalinJawaban({ answer }) {
           {/* Kolom input console */}
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
             <div className="max-w-[768px] min-w-0 mx-auto px-4 sm:px-5 py-2 sm:py-3 space-y-2">
-              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={cabangMemuat || isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
+              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} onStop={isProcessing ? handleStop : undefined} loading={cabangMemuat || isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">
