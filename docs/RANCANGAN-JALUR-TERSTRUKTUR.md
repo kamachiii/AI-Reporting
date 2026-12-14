@@ -696,3 +696,59 @@ Yang belum tertutup (tahap 2):
 - Default laporan bulanan implisit di gerbang makna belum diubah: mengubahnya mengganti perilaku "laporan ... tahun
   X" dan sekitar 40 pemeriksaan tes, jadi menunggu keputusan pengguna.
 - Golden set disetel bersama lapisan regex; perlu set uji dari pertanyaan yang tidak pernah dipakai menyetel.
+
+## 29. Tahap 2: model menyatakan bagian-bagian pertanyaan, aplikasi menjaga kelengkapannya (14 Des 2026)
+
+Kelas yang ditangani (uji hidup 12 Des, bagian 28): pertanyaan beberapa bagian terjawab sebagian tanpa tanda. Dua
+sebabnya ada di aplikasi, bukan di model: giliran ditutup sesudah satu query lolos, dan `agent_results._eligible`
+menyembunyikan hasil yang sah bila ada percobaan gagal sesudahnya, walaupun percobaan itu untuk bagian lain.
+
+Mekanisme (`services/bagian_jawaban.py`; tes tanpa model `tests/test_bagian_jawaban.py`):
+
+- Kedua alat data (`run_sql`, `tanya_katalog`) punya dua bidang opsional: `rencana_bagian` (judul pendek semua
+  bagian, paling banyak 6) dan `bagian` (nomor 1-6 yang dijawab panggilan itu). Aplikasi tidak membaca kalimat
+  pengguna untuk menentukan bagian; tanpa rencana tidak ada yang berubah.
+- Selama rencana belum lengkap, jawaban deterministik tidak menutup giliran (`jalan_pintas_ditahan`).
+- Rencana lengkap: hasil tiap bagian dipilih berurutan sebagai blok (jalur `block_ids` yang sudah ada sampai ke
+  layar), judul dari rencana, tanpa panggilan model untuk memilih hasil.
+- Di akhir giliran, bagian yang terjawab tetap tampil dan sisanya ditandai di ringkasan ("Belum terjawab: ...").
+- Percobaan gagal hanya menyembunyikan hasil dari bagian yang sama.
+- Rencana tidak menimpa keputusan model dan tidak menebak: pilihan eksplisit model (`respond_to_conversation`)
+  berlaku; bila rencana belum lengkap dan ada hasil jawaban tanpa nomor bagian (rencana dinyatakan terlambat),
+  hasil itu tidak dicocokkan ke bagian mana pun dan perilaku lama berlaku.
+
+Ukuran tanpa model: 4.514 tes lulus; korpus gerbang berubah 0; payload model bertambah sekitar 800 byte (1%) dari
+dua bidang skema.
+
+Model hidup (9Router/free-use, deepseek-v4.1-flash; tulis ke core DB dibatalkan):
+
+| Pertanyaan | Sebelum (12 Des) | Sesudah |
+| --- | --- | --- |
+| Berapa stok parts dan jumlah unit terjual tahun 2023? | 3 panggilan AI, 110 ribu token, hanya stok tampil | 1 panggilan, 36 ribu token, dua blok |
+| Berapa unit entry WO servis dan mekanik aktif bulan ini? | mekanik dilewati diam-diam | dua blok: WO Desember 2026 dan mekanik aktif dari `srvm_mechanic`; 3 panggilan, 114 ribu token |
+| Kontribusi omzet penjualan unit, servis, dan suku cadang (pemecah dimatikan) | hanya penjualan, tanpa tanda | tiga blok; 4 panggilan, 210 ribu token, 119 detik |
+
+Asap #1544: 15/15; panggilan AI 1,27 -> 1,13 dan token 42 -> 33 ribu per pertanyaan dibanding #1501. Rata-rata 45,8
+detik (naik dari 13,3): 92% waktunya di panggilan model, satu panggilan sampai 163 detik, dengan jumlah panggilan dan
+token per kasus yang sama; harness menandai kesehatan run "diragukan" karena provider.
+
+Temuan dari uji hidup:
+
+- Percobaan pertama pertanyaan WO/mekanik (sebelum perbaikan aturan pilihan): model menyatakan rencana baru di
+  panggilan ketiga lalu memilih tiga hasil sendiri; pilihan rencana menimpanya dan menandai bagian pertama "belum
+  terjawab" padahal ada hasilnya. Dari sini aturan "tidak menimpa, tidak menebak" di atas, dengan tesnya.
+- Di kasus tiga bagian, 5 dari 6 tolakan adalah "SQL harus mengembalikan dimensi bulan yang diminta", padahal
+  pengguna tidak meminta rincian bulanan; query pendukung `COUNT` pun ditolak aturan yang sama. Hasil akhirnya tiga
+  tabel 135-138 baris per bulan, bukan perbandingan ringkas. Ini default laporan bulanan implisit di gerbang makna
+  (bagian 28); pemicunya pola kata di `requested_annual_monthly_contract`, bukan permintaan pengguna.
+- Satu run (tidak terulang, hanya dicatat): model memanggil `tanya_katalog` bersama satu alat lain dalam satu
+  respons tanpa menyatakan rencana; giliran ditutup di hasil pertama dan bagian kedua tidak dikerjakan. Tanpa
+  pernyataan rencana aplikasi tidak tahu ada bagian lain.
+
+Yang belum:
+
+- Pemecah kata kunci (`_fanout_multi_domain_vanna`, sekitar 2.500 baris bersama `fanout_engine`) masih dipakai untuk
+  19 pertanyaan di audit 60 hari. Melepasnya perlu ukuran hidup pada pertanyaan-pertanyaan itu dan keputusan atas
+  default bulanan implisit lebih dulu, karena tanpa pemecah aturan itulah yang paling sering menolak.
+- Tab khusus pemecah (servis berkala 20.000 KM dan sejenisnya) membawa definisi bisnis di kode; definisi itu
+  semestinya pindah ke katalog sebelum pemecah dilepas.

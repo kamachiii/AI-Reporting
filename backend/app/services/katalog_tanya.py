@@ -19,7 +19,7 @@ import sqlglot
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlglot import exp
 
-from app.services import katalog_definisi as kd
+from app.services import bagian_jawaban, katalog_definisi as kd
 from app.services.dialek import dari_sqlglot
 from app.services.katalog_runtime import _kolom_fisik, ekspresi_fisik, syarat_fisik
 
@@ -37,7 +37,8 @@ DESKRIPSI = (
     "Angka dari SATU dataset katalog tanpa menulis SQL; aplikasi menyusun SQL (syarat wajib otomatis) dan "
     "menjalankannya seperti run_sql. Termasuk baris yang dibatalkan/diretur (isi kebalikan) dan perbandingan "
     "periode tak bersebelahan (isi periode). Untuk JOIN/tabel master, daftar baris, periode terakhir, atau rumus "
-    "di luar katalog: isi di_luar_cakupan, lalu tulis SQL dengan run_sql."
+    "di luar katalog: isi di_luar_cakupan, lalu tulis SQL dengan run_sql. Bila pertanyaan juga meminta hal lain "
+    "(dataset lain atau di luar katalog), isi rencana_bagian dan bagian di SETIAP panggilan, satu panggilan per bagian."
 )
 
 
@@ -103,6 +104,8 @@ class TanyaKatalogArgs(BaseModel):
     urut: str | None = Field(default=None, description="Kode metrik atau dimensi.")
     menurun: bool = True
     batas: int | None = Field(default=None, ge=1, le=MAKS_BATAS, description="Jumlah baris teratas.")
+    bagian: int | None = bagian_jawaban.bidang_bagian()
+    rencana_bagian: list[str] = bagian_jawaban.bidang_rencana()
     di_luar_cakupan: str | None = Field(
         default=None, max_length=200,
         description="Alasan singkat bila pertanyaan tidak bisa dijawab dari katalog (daftar baris, nama dari tabel "
@@ -354,8 +357,8 @@ def ke_run_sql(tool_call, katalog: dict, dialect: str, spec: dict | None = None,
         return None, f"{_ARGUMEN_TIDAK_VALID} ({pesan})."
     except (DiLuarCakupan, sqlglot.errors.ParseError) as e:
         return None, str(e)
-    return tool_call.model_copy(update={"name": "run_sql",
-                                        "arguments": {"sql": sql, "result_role": "answer"}}), None
+    return tool_call.model_copy(update={"name": "run_sql", "arguments": {
+        "sql": sql, "result_role": "answer", **bagian_jawaban.teruskan(tool_call.arguments or {})}}), None
 
 
 _ARGUMEN_TIDAK_VALID = "Argumen tanya_katalog tidak valid"

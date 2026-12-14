@@ -39,8 +39,8 @@ BACKEND = Path(__file__).resolve().parents[3]
 from app.services.agen.hasil_agen import (  # noqa: E402
     hasil_final_tersedia, pilih_hasil_final, query_meta, status_dari_galat,
     status_sesudah_agen, susun_hasil, tabel_dari_sql, tentukan_status_akhir)
-from app.services.agen import kb_context  # noqa: E402
-from app.services.agen import kb_injector_tool as kit  # noqa: E402
+from app.services import bagian_jawaban  # noqa: E402
+from app.services.agen import kb_context, kb_injector_tool as kit  # noqa: E402
 from app.services.result_shape_guard import (  # noqa: E402
     append_result_shape_instruction,
     validate_vanna_result_shape,
@@ -167,7 +167,7 @@ def catat_hasil_sql(rekam,eksekusi,result):
         last=rekam[-1]
         if last.get('ok') is True and result.get('sql') in {last.get('sql'),last.get('sql_final_verifier'),last.get('limit_dipaksa')}:
             last['executed_sql']=result['sql']
-            for field in ('attempt_id','result_role','request_context','tool'):
+            for field in ('attempt_id','result_role','request_context','tool','bagian'):
                 if field in last:result[field]=deepcopy(last[field])
 
 
@@ -192,7 +192,7 @@ def jalan_pintas_ditahan(timing,eksekusi,intent_question,answer_checks_enabled) 
     - perbandingan tahun yang diminta belum tercakup hasil yang sudah dijalankan (model masih bisa melengkapi;
       tanpa ini galat cakupan baru muncul di akhir sebagai kegagalan jawaban).
     """
-    if timing.get('_penolakan_tertunda'):
+    if timing.get('_penolakan_tertunda') or timing.get('_bagian_belum'):  # bagian yang dinyatakan model belum lengkap
         return True
     if answer_checks_enabled and intent_question and eksekusi:
         from app.services.result_shape_guard import comparison_coverage_error
@@ -843,7 +843,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
         timing['llm_bypassed_calls']+=1
         return LlmResponse(content=public_failure(terminal)['safe_reason'])
     ada_hasil_tool = has_current_tool_result(getattr(request,'messages',None) or [])
-    selected=select_current_result(rekam,eksekusi)
+    timing['_bagian_belum']=bagian_jawaban.pilih(rekam,eksekusi);selected=select_current_result(rekam,eksekusi)
     chosen=conversation_records[-1] if conversation_records else {}
     # Tool call yang ditolak pada respons model terakhir (mis. satu dari dua run_sql paralel) belum dilihat model.
     # Jawaban deterministik dari hasil yang lolos akan menutup giliran sebelum model sempat mengirim ulang
@@ -899,7 +899,7 @@ async def _kirim_permintaan_llm_terukur(self, request, ctx):
             natural=True, spesifikasi=penghubung.request_spec
         )
     jawaban_fanout = None
-    if jawaban_deterministik is None and skip_final_after_verified_sql:
+    if jawaban_deterministik is None and (skip_final_after_verified_sql or len((selected or {}).get('block_ids') or [])>1):
         jawaban_fanout = jawaban_fanout_terverifikasi(
             presentation_results, presentation_attempts, ada_hasil_tool,
         )
@@ -1024,6 +1024,7 @@ async def _verifikasi_argumen_sql(self, tool, args, user, context, ctx):
         "sql": sql,
         "meta": query_meta(sql),
         'result_role':'supporting' if tool.name=='diagnose_previous_result' else getattr(args,'result_role',None),
+        **bagian_jawaban.dari_args(args),
     }
     if katalog_dipakai:
         catatan['katalog_dipakai'] = katalog_dipakai

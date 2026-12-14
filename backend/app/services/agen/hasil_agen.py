@@ -162,6 +162,8 @@ async def pilih_hasil_final(rekam: list, eksekusi: list, conversation_records: l
         and conversation_records[-1]['kind'] == 'result_explanation'
         and (can_explain_previous(rekam,eksekusi) or can_explain_verified_diagnosis(rekam,eksekusi)))
     has_result_ids=any(e.get('result_id') for e in eksekusi)
+    from app.services import bagian_jawaban  # bagian yang dinyatakan model: yang terjawab tampil, sisanya ditandai
+    bagian_jawaban.pilih(rekam,eksekusi,akhir=True)
     selected=select_current_result(rekam,eksekusi) if has_result_ids else None
     sql_final = (pilih_sql_final_dieksekusi(eksekusi) if valid_explanation else
                  pilih_sql_final_dieksekusi(eksekusi,rekam))
@@ -307,6 +309,7 @@ def susun_hasil(*, idx: int, pertanyaan: str, status: str, jawaban_teks: str, du
     """Keluaran jalankan_satu untuk mesin chat, audit, dan eval."""
     PAKAI_KB, PAKAI_VERIFIER = pakai_kb, pakai_verifier
     from app.services.agent_results import result_catalog, supporting_result_evidence, selected_blocks
+    from app.services import bagian_jawaban
     ditolak = [r for r in rekam if r.get("ok") is False]
     lolos = [r for r in rekam if r.get("ok") is True]
     gate: dict[str, int] = {}
@@ -382,6 +385,8 @@ def susun_hasil(*, idx: int, pertanyaan: str, status: str, jawaban_teks: str, du
         "sql_final": sql_final,
         'selected_result_id':(hasil_final or {}).get('result_id'),
         'blok_hasil':(selected_blocks(eksekusi,selected) if selected and not valid_explanation else []),
+        'rencana_bagian':bagian_jawaban.rencana(rekam),
+        'catatan_bagian':bagian_jawaban.catatan(rekam,eksekusi) if selected and not valid_explanation else '',
         'temuan_anomali':catatan_anomali if selected and not valid_explanation else [],
         'dugaan':((selected.get('dugaan') or []) if selected and selected.get('selection_execution_count')==len(eksekusi)
             and not valid_explanation else []),

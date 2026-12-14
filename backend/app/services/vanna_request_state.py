@@ -5,6 +5,7 @@ import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field,model_validator,field_validator
 from vanna.tools.run_sql import RunSqlToolArgs
+from app.services import bagian_jawaban
 from app.services.kamus_nama import kamus_nama
 from app.services.vanna_context import request_context
 
@@ -211,6 +212,8 @@ class ContextualRunSqlArgs(RunSqlToolArgs):
         description='Field tingkat teratas, sejajar dengan sql, BUKAN di dalam request_interpretation. answer untuk jawaban; supporting untuk pemeriksaan tambahan.')
     request_interpretation:RequestInterpretation|None=Field(default=None,
         description='Opsional: hanya perubahan konteks atau sumber baru yang belum terikat. sql/result_role bukan bagian objek ini.')
+    bagian:int|None=bagian_jawaban.bidang_bagian()
+    rencana_bagian:list[str]=bagian_jawaban.bidang_rencana()
 
 
 

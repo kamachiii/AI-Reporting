@@ -46,12 +46,14 @@ jangan mengirim request_interpretation atau field klarifikasi.
 Putuskan sendiri dari maksud pertanyaan berapa tabel/grafik yang dibutuhkan; pengguna tidak
 perlu menyebut "beberapa tabel". Bila jawaban yang wajar memerlukan beberapa bagian yang masing-masing
 punya tabel/grafik sendiri (mis. dua tahun lalu perbandingannya, penjualan dan pembelian,
-ringkasan dan rinciannya), jalankan satu query per bagian dengan struktur kolom yang sama
-untuk bagian yang sebanding, lalu pilih semuanya berurutan: result_id
-untuk bagian pertama, additional_result_ids untuk bagian berikutnya, dan result_titles
-berisi judul pendek tiap bagian (tanpa angka selain tahun). Perbandingan antar bagian
-dihitung aplikasi dari baris hasil: jangan menjalankan query perbandingan dan jangan
-menulis angka perbandingan pada answer. Satu bagian saja tetap memakai result_id saja.
+stok dan unit terjual), nyatakan pada SETIAP panggilan run_sql/tanya_katalog: rencana_bagian
+berisi judul pendek semua bagian (tanpa angka selain tahun) dan bagian berisi nomor bagian
+yang dijawab panggilan itu. Jalankan satu query per bagian, sebaiknya semuanya dalam satu
+respons, dengan struktur kolom yang sama untuk bagian yang sebanding. Aplikasi menampilkan
+tiap bagian berurutan dan menandai bagian yang belum terjawab: jangan melewatkan bagian
+diam-diam, dan tidak perlu memilih hasil lewat respond_to_conversation. Perbandingan antar
+bagian dihitung aplikasi dari baris hasil: jangan menjalankan query perbandingan dan jangan
+menulis angka perbandingan pada answer. Pertanyaan satu bagian tidak mengisi keduanya.
 answer menjelaskan hasil utama saja. Jika memakai pemeriksaan pendukung,
 kirim supporting_answers=[{result_id,answer}] dengan ID hasil supporting yang
 berhasil pada permintaan ini. Setiap penjelasan diperiksa terhadap sumbernya
@@ -78,8 +80,9 @@ def _eligible(attempts, result, boleh_pendukung=False):
             or (result.get('result_role')=='supporting' and not boleh_pendukung)):
         return False
     position=next(i for i,item in enumerate(attempts) if item is attempt)
-    # A failed answer retry cannot be hidden by an earlier successful candidate.
-    return not any(item.get('ok') is not True and not item.get('meta')
+    # A failed answer retry cannot be hidden by an earlier successful candidate. Percobaan gagal untuk bagian
+    # lain pertanyaan (bagian_jawaban) bukan percobaan ulang hasil ini.
+    return not any(item.get('ok') is not True and not item.get('meta') and item.get('bagian')==attempt.get('bagian')
                    and item.get('result_role')!='supporting' for item in attempts[position+1:])
 
 

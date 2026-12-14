@@ -1199,6 +1199,7 @@ async def _rakit_jawaban_tunggal(core_pool, user, branch_code, question, intent_
         diagnostics=summary_diagnostics))
     if role_scope_omitted:
         ringkasan += " Bagian yang memerlukan data di luar hak akses role tidak disertakan."
+    ringkasan += hasil.get('catatan_bagian') or ''  # bagian yang dinyatakan model tetapi tidak terjawab
     # Peringkat tanpa dasar dari pengguna: dasarnya dipilih sistem, jadi
     # jawaban menyebutkannya sekali dan admin diberi tahu istilahnya belum
     # didefinisikan. Best-effort: kegagalan mencatat tidak menyentuh jawaban.
@@ -1228,8 +1229,7 @@ async def _rakit_jawaban_tunggal(core_pool, user, branch_code, question, intent_
         "columns": columns,
         "rows": rows,
         "row_count": row_count,
-        "truncated": truncated,
-        "is_truncated": truncated,
+        "truncated": truncated, "is_truncated": truncated,
         "duration_ms": durasi_ms,
         "question": question,
         "query_context": intent_question,
@@ -1300,7 +1300,7 @@ async def _rakit_jawaban_tunggal(core_pool, user, branch_code, question, intent_
             intent_question, temuan=temuan_anomali, dugaan=dugaan_ai)
         if rakitan:
             response['blocks'] = rakitan['blocks']
-            response['ringkasan'] = rakitan['ringkasan']
+            response['ringkasan'] = rakitan['ringkasan'] + (hasil.get('catatan_bagian') or '')
             response['is_multi_block'] = True
     if not response.get('is_multi_block') and not dimension_warning and not incomplete_answer and not truncated:
         # Temuan kuat pada satu deret ditampilkan proaktif, tanpa model dan tanpa kata kunci dari pengguna.
