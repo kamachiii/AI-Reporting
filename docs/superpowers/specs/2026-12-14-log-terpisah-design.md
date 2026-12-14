@@ -1,0 +1,198 @@
+# Log admin dipisah per jenis, saling tertaut
+
+Tanggal: 2026-12-14. Status: menunggu persetujuan pemilik.
+
+## Maksud
+
+Pemilik meminta log tidak lagi menjadi satu daftar. Yang diminta: log aktivitas, log LLM, log SQL,
+dan log lain yang diperlukan, dengan tautan dari satu log ke log yang berkaitan.
+
+Alasan (pembacaan saya, belum dikonfirmasi pemilik): tiap jenis log dibaca dengan pertanyaan yang
+berbeda, jadi tiap jenis perlu kolom dan filter sendiri, dan penelusuran masalah (pertanyaan -> panggilan
+LLM -> percobaan SQL -> insiden) harus bisa diikuti lewat klik, bukan lewat membuka JSON.
+
+## Keadaan sekarang (diperiksa di kode dan di aplikasi hidup)
+
+- Satu tabel `audit_logs` (kolom `ai_json_filter` bertipe JSONB, `generated_sql`, `status`, `execution_time_ms`).
+  Halaman "Log Aktivitas" (`AuditLogTab.jsx`, rute `GET /admin/audit-logs`) menampilkan semuanya.
+- 29 kategori tercampur (`ai_json_filter->>'category'`). Dari 100 log terbaru: 69 `golden_set_eval`,
+  15 pertanyaan pengguna, 13 tindakan admin, sisanya galat/pembatalan. Log nyata tenggelam oleh uji.
+- Satu log pertanyaan sudah memuat bahan log SQL dan LLM:
+  - `ai_json_filter.sql_attempts[]`: `sql`, `final_sql`, `gate`, `reason`, `ok`, `failure`, `explain`,
+    `attempt_id`, `result_role`, `duplicate_rejection`.
+  - `ai_json_filter.stage_timing.llm_call_trace[]`: `index`, `phase`, `outcome`, `duration_ms`,
+    `finish_reason`, `output_tokens`, `reasoning_tokens`, `provider_model`, `tool_call_count`,
+    `prompt_chars{system,messages,tools,...}`, `prior_rejection_gate`; dan `llm_per_call_usage[]`
+    (`prompt_tokens`, `completion_tokens`, `cached_tokens`, `total_tokens`) berindeks sama.
+  - `ai_json_filter.verifier_trace`: jumlah diperiksa/lolos/ditolak.
+  - Isi prompt dan jawaban LLM TIDAK disimpan, hanya jumlah karakter dan token. Desain ini tidak mengubah itu.
+- Tindakan admin ditulis `services/admin_audit.py` (`audit_admin`): `category='admin'`, `aksi`,
+  `prompt_text='[aksi] target'`. Kategori admin lain: `company_admin_assignment`, `platform_admin_registry`,
+  `role_scope_configuration`, `admin_error_incident`.
+- `admin_error_incidents.last_audit_id` sudah menautkan insiden ke log (tab Error & Alert).
+- Tabel `ai_usage_calls` (token dan biaya per panggilan) punya `request_id`, tetapi log tidak menyimpannya,
+  jadi keduanya belum bisa ditautkan.
+- Routing admin satu segmen (`/admin/:tabSlug`), daftar tab di `utils/tabAdmin.js`, dan
+  `tests/tabSubjek.test.js` menolak dua menu bersubjek sama untuk tingkat admin yang sama.
+- Endpoint audit-logs sudah memakai `require_platform_admin` (commit `a2a4e39`, `dfffddc`).
+
+## Tujuan
+
+1. Satu entri menu "Log" berisi tab: **Aktivitas**, **Panggilan LLM**, **Query SQL**, **Tindakan Admin**.
+2. Setiap tab punya baris, kolom, filter, dan panel detail yang sesuai jenisnya.
+3. Tautan dua arah antar-log (lihat Tautan). Tautan membawa filter lewat URL sehingga bisa dibagikan.
+4. Uji eval tidak lagi menutupi trafik nyata di tab Aktivitas, tetapi tetap bisa dilihat lewat filter.
+5. Tidak ada perubahan cara log ditulis dan tidak ada migrasi.
+
+## Bukan tujuan
+
+- Tidak menambah penulisan log baru. Log login/auth tidak ada datanya dan tidak termasuk.
+- Tidak menautkan token/biaya `ai_usage_calls` ke panggilan LLM (butuh `request_id` di log: tahap berikutnya).
+- Tidak menyimpan isi prompt atau jawaban LLM.
+- Tidak mengubah retensi, ekspor, atau hak akses (tetap `require_platform_admin`).
+- Tab Insiden dan Evaluasi tidak dibuat ulang; hanya diberi tautan ke log terkait.
+
+## Anti-tujuan (dianggap gagal walau tampak jalan)
+
+- Baris LLM/SQL yang jumlahnya tidak cocok dengan isi log induknya.
+- Tautan yang membuka daftar kosong karena filternya tidak terbawa.
+- Daftar Aktivitas yang tiba-tiba kehilangan log lama karena kategorinya tidak dikenali.
+- Pencarian/halaman yang melambat nyata di 20 ribu log.
+
+## Pendekatan yang dipertimbangkan
+
+A. **Turunkan saat dibaca dari JSON `audit_logs` (dipilih).** Baris LLM dan SQL dibuat lewat
+   `jsonb_array_elements` pada kueri baca. Tanpa migrasi, tanpa backfill, langsung berlaku untuk 20 ribu
+   log lama. Kekurangan: filter/urut pada isi JSON lebih lambat dan tiap kueri bergantung pada bentuk
+   JSON yang pernah berubah antar-versi.
+B. **Tabel turunan (`log_llm`, `log_sql`) diisi saat log ditulis plus backfill.** Cepat dan bisa
+   diindeks, tetapi perlu migrasi, jalur tulis baru, dan skrip backfill; risiko dua sumber kebenaran.
+C. **Pipeline menulis langsung ke tabel log terpisah.** Paling bersih untuk jangka panjang, tetapi
+   mengubah jalur chat dan tidak punya riwayat untuk log lama.
+
+Dipilih A karena permintaannya soal tampilan dan penelusuran, data sumbernya sudah lengkap, dan A tidak
+menyentuh jalur chat. B disiapkan sebagai langkah berikut bila ukur kinerja menunjukkan A terlalu lambat.
+
+## Desain
+
+### Jenis log dan kelas sumber
+
+Satu fungsi di backend memetakan `kategori -> kelas` (mirror ekspresi SQL-nya dalam satu tempat):
+
+| Kelas | Kategori | Tampil di |
+|---|---|---|
+| `uji` | `golden_set_eval`, `verification_probe`, `instrumented_native_agent_diagnostic` | Aktivitas, hanya bila filter Sumber memuat "Uji" |
+| `admin` | `admin`, `company_admin_assignment`, `platform_admin_registry`, `role_scope_configuration`, `admin_error_incident` | Tindakan Admin |
+| `pengguna` | semua yang lain, termasuk kategori yang tidak dikenal | Aktivitas |
+
+Kategori tak dikenal jatuh ke `pengguna` agar tidak ada log yang hilang. Daftar di atas adalah titik awal
+dan harus dicocokkan dengan data hidup saat implementasi (`GET /admin/audit-logs/options` -> `categories`).
+
+### Tab dan isinya
+
+- **Aktivitas** (`pengguna` + opsional `uji`): daftar sekarang, dengan filter baru **Sumber**
+  (Pengguna | Uji | Semua; bawaan Pengguna). Detail memuat ringkasan sekarang ditambah dua tautan:
+  "N panggilan LLM" dan "M percobaan SQL".
+- **Panggilan LLM**: satu baris per elemen `llm_call_trace`. Kolom: waktu, log induk (#id), pengguna, cabang,
+  provider/model, fase, hasil, durasi, token masuk/keluar/cache. Filter: periode, cabang, perusahaan,
+  provider/model, fase, hasil, teks. Detail: semua field trace, `prompt_chars`, `finish_reason`,
+  `prior_rejection_gate`.
+- **Query SQL**: satu baris per elemen `sql_attempts`, termasuk yang bertanda `meta` atau `duplicate_rejection`
+  (ditampilkan sebagai tanda, bukan disembunyikan). Definisi ini dipakai di tab, di hitungan "N percobaan SQL"
+  pada detail Aktivitas, dan di tes kecocokan jumlah: jumlah = panjang `sql_attempts`.
+  Kolom: waktu, log induk, cabang, SQL (dipotong), gerbang, hasil, alasan. Hasil tiga nilai: **lolos** (`ok`),
+  **ditolak gerbang** (`ok` salah dan `gate` bukan `eksekusi`), **gagal eksekusi** (`gate='eksekusi'`).
+  Tidak ada kolom durasi per percobaan karena datanya tidak ada; durasi total tetap di log induk.
+  Filter: periode, cabang, gerbang, hasil, teks SQL.
+  Detail: `sql`, `final_sql`, `reason`, `failure`, `explain`, `result_role`. Log lama tanpa `sql_attempts` tetapi
+  dengan `generated_sql` menghasilkan satu baris sintetis berlabel "tercatat tunggal".
+- **Tindakan Admin**: kelas `admin`. Kolom: waktu, aktor, aksi (`aksi` dalam bahasa Indonesia lewat peta label),
+  objek (dari `prompt_text`), cabang, hasil. Detail: `error_message` bila gagal.
+- **Insiden** tetap tab Error & Alert; Evaluasi tetap tab Evaluasi.
+
+### Tautan
+
+| Dari | Ke | Cara |
+|---|---|---|
+| Aktivitas (detail) | LLM / SQL log itu | `?jenis=llm&log=<id>` / `?jenis=sql&log=<id>` |
+| Baris LLM / SQL (detail) | Aktivitas induk | membuka detail Aktivitas `log_id=<id>` |
+| Baris LLM | SQL dari log induk yang sama | filter `log=<id>` di tab SQL (tidak dipersempit per panggilan: tidak ada field yang mengikat percobaan SQL ke indeks panggilan LLM) |
+| Tindakan Admin | objek | tab terkait (tenant, pengguna, perusahaan) bila ada |
+| Insiden (Error & Alert) | Aktivitas | `last_audit_id` -> `?period=all&sumber=semua&log_id=` (log insiden bisa berkelas `admin` atau `uji`; panel detail membukanya apa pun kelasnya) |
+| Dashboard (tautan ke log, `dashboardLogUrl`) | Aktivitas | tambah `sumber=semua`, karena angka dashboard menghitung semua kelas |
+| Aktivitas yang punya insiden | Insiden | tautan "Lihat insiden" bila `last_audit_id` cocok |
+
+Semua filter hidup di query string, seperti `auditScope/auditParams` sekarang.
+
+### Backend
+
+- `GET /admin/audit-logs` tetap; tambah `sumber` (`pengguna` bawaan | `uji` | `semua`). **Perubahan bawaan**:
+  tanpa `sumber`, hasil kini hanya kelas `pengguna` (lihat Keputusan saya). Kelas `admin` tidak tampil di sini
+  kecuali `sumber=semua`.
+- Endpoint baru: `GET /admin/audit-logs/llm`, `GET /admin/audit-logs/sql`, `GET /admin/audit-logs/admin`
+  dengan filter, paginasi, dan urutan whitelist yang sama gaya `audit_log_data.cari_log`.
+  Endpoint LLM dan SQL memakai parameter `sumber` yang sama dengan bawaan `pengguna` (uji eval juga punya
+  `sql_attempts` dan `llm_call_trace`, jadi tanpa ini tab LLM/SQL kebanjiran uji).
+  Parameter `log` (id induk) mengalahkan `sumber` dan `category`: bila `log` diberikan, filter keduanya
+  diabaikan agar tautan tidak pernah mendarat di daftar kosong.
+  Semua `require_platform_admin`; matriks otorisasi diperbarui.
+- Panel detail Aktivitas dibuka berdasarkan id lewat `GET /admin/audit-logs/{id}` apa pun kelasnya; `sumber`
+  hanya memengaruhi daftar, bukan kemampuan membuka sebuah log.
+- Filter `category` yang ada tetap di Aktivitas. Bila `category` dipilih, `sumber` diabaikan (kategori eksplisit
+  menang), sehingga `category=golden_set_eval` tidak menghasilkan nol baris karena bertabrakan dengan Sumber.
+- SQL di `services/audit_log_data.py` (atau modul pendampingnya), parameter `$n`, tanpa f-string dari input.
+  Pembacaan hanya ke core DB; tidak menyentuh database tenant.
+- ID baris turunan komposit (`<audit_id>:<indeks>`) hanya untuk kunci tampilan.
+
+### Frontend
+
+- Satu entri menu (`id: 'audit'`, subjek `log-audit`, label "Log"), rute bersarang
+  `/admin/audit-log/:jenis?` dengan `aktivitas` bawaan. Subnavigasi tab di dalam halaman.
+- Gunakan ulang `AuditFilters`, `AuditList`, `AuditDetailPanel`, `useAuditLogs`, `auditScope/auditParams`;
+  parameterkan per jenis, bukan menyalin komponen.
+- Format label dan durasi tetap lewat `utils/auditLog.js` dan `formatDuration`.
+
+## Kendala
+
+- Aturan keras `AGENTS.md`: data tenant hanya dibaca; tidak ada SQL baru ke tenant; migrasi tidak diperlukan;
+  jangan menghapus tes atau rute.
+- Bentuk `ai_json_filter` berubah antar-versi dan kolomnya bisa berupa string pada tes: pembacaan JSON harus
+  toleran (kunci hilang = baris dilewati/ditandai), dengan tes bentuk lama dan baru.
+- Kinerja: kueri turunan harus memakai batas periode dan indeks `created_at`/`branch_code`; ukur di 20 ribu log
+  sebelum dianggap selesai.
+- `tabSubjek.test.js`, `test_route_snapshot.py`, `test_contract_inventory.py`, matriks otorisasi, dan e2e
+  (`admin.spec.mjs`, `all_pages.spec.mjs`, `qa_admin.spec.mjs`, yang menyebut "Log Aktivitas") ikut disesuaikan.
+- `test_kesehatan_kode.py` menahan ukuran modul: modul baru dipecah, bukan menambah `audit_log_data.py` tanpa batas.
+
+## Keputusan saya (bisa dikoreksi)
+
+1. Tab "Aktivitas" bawaan menyembunyikan uji eval (Sumber = Pengguna). Ini mengubah apa yang dilihat orang
+   saat membuka halaman, jadi ditandai.
+2. Satu menu "Log" dengan subtab, bukan lima menu terpisah, agar menu tidak membengkak dan penjaga
+   `tabSubjek` tetap berlaku.
+3. Peta kategori -> kelas di atas adalah tebakan terdokumentasi; kategori tak dikenal masuk Aktivitas.
+4. Pendekatan A (turunkan saat dibaca); B hanya bila pengukuran menuntut.
+5. `sumber` berlaku juga di tab LLM dan SQL (bawaan Pengguna); `log=<id>` mengalahkan `sumber` dan `category`.
+6. Tautan LLM -> SQL hanya menyaring per log induk; tidak ada penyaringan per panggilan karena tidak ada
+   field penghubungnya dan log tidak boleh diubah cara tulisnya.
+7. Satu baris SQL = satu elemen `sql_attempts`; hasil tiga nilai (lolos, ditolak gerbang, gagal eksekusi);
+   tanpa kolom durasi per percobaan.
+8. Tautan masuk dari Dashboard dan Error & Alert membawa `sumber=semua`; detail log dibuka berdasarkan id
+   tanpa memandang kelas.
+9. Memilih `category` eksplisit membuat `sumber` diabaikan.
+
+## Diserahkan ke pembangun
+
+- Bentuk URL persisnya, nama kolom, dan peta label Indonesia untuk `aksi` dan `fase`.
+- Ekspresi SQL turunan (`LATERAL jsonb_array_elements`) dan indeks tambahan bila pengukuran menuntut.
+- Susunan komponen dan pemecahan modul.
+
+## Pengujian
+
+- Backend tanpa model: tes fungsi kelas sumber; tes turunan baris LLM/SQL dari fixture JSON bentuk lama dan baru,
+  termasuk log tanpa `sql_attempts`; tes parameter `log`; tes `sumber`; tes ditolak tanpa token/untuk admin perusahaan;
+  cocokkan jumlah baris turunan dengan isi log induk.
+- Frontend: tes `node:test` untuk `auditScope/auditParams` dengan `jenis`/`log`/`sumber`, label tab, dan tautan;
+  `npm test`, `lint`, `build`.
+- Cek hidup di browser (akun `admin`): tiap tab termuat; tautan dua arah mendarat di data yang benar;
+  nomor di detail Aktivitas sama dengan jumlah baris di tab LLM/SQL.
