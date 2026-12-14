@@ -293,7 +293,7 @@ export default function CompanyBranchesTab() {
   // ==========================================
   // RENDER
   // ==========================================
-  if (loading && !data.data) return <SkeletonTable rows={5} columns={4} />;
+  if (loading && !data.data) return <SkeletonTable rows={5} columns={4} tabLebar />;
   if (error && !data.data) return <ResourceError title="Gagal memuat perusahaan & cabang" onRetry={fetchData} busy={loading} />;
 
   return (

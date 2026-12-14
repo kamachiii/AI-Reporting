@@ -235,7 +235,7 @@ export default function UsersTab() {
       {error && <ResourceError title="Gagal memuat pengguna" stale={!!data} onRetry={fetchData} busy={loading} />}
 
       {loading && !data ? (
-        <SkeletonTable rows={4} columns={5} />
+        <SkeletonTable rows={5} columns={5} kepala={false} bilah="dalam" />
       ) : !data ? null : (
         <section className="overflow-hidden rounded-xl border border-hairline bg-surface">
           <div className="flex flex-col gap-3 border-b border-hairline px-4 py-3 lg:flex-row lg:items-center">

@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
+import { KerangkaPercakapan } from './KerangkaUser';
 import { motion } from 'framer-motion';
 import {
   MessageSquare, MessageSquarePlus, Trash2, Search, PanelLeftClose,
@@ -167,7 +168,7 @@ export default function ChatHistorySidebar({
       {/* Daftar Sesi Percakapan */}
       <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs">
         {error && <div role="alert" className="rounded-lg border border-error/20 bg-error/5 p-3 text-xs leading-relaxed"><p>Daftar percakapan belum berhasil dimuat.{conversations.length > 0 ? ' Daftar terakhir tetap ditampilkan.' : ''}</p><button type="button" onClick={onRetry} disabled={loading} className="mt-2 rounded-md border border-hairline bg-surface px-3 py-1.5 font-medium text-primary hover:bg-canvas">Muat ulang daftar</button></div>}
-        {loading && conversations.length === 0 ? <p role="status" className="px-3 py-5 text-muted">Memuat daftar percakapan…</p> : error && conversations.length === 0 ? null : filtered.length === 0 ? (
+        {loading && conversations.length === 0 ? <KerangkaPercakapan /> : error && conversations.length === 0 ? null : filtered.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-3">
             <div className="w-10 h-10 rounded-xl bg-canvas border border-hairline flex items-center justify-center mx-auto text-primary shadow-kartu">
               <Bot size={20} />

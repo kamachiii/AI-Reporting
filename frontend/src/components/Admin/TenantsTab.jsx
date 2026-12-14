@@ -282,7 +282,7 @@ export default function TenantsTab() {
 
   const openConnectModal = () => setShowConnModal(true);
 
-  if (loading && !data) return <SkeletonTable rows={5} columns={4} />;
+  if (loading && !data) return <SkeletonTable rows={5} columns={4} tab />;
   if (error && !data) return <ResourceError title="Gagal memuat database & tenant" onRetry={fetchData} busy={loading} />;
 
   return (
