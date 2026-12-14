@@ -83,10 +83,10 @@ export default function KatalogDataTab() {
             kelasTombol={kelasPemilihHalaman}
           />
         </div>
-        <p className="basis-full text-xs leading-relaxed text-muted lg:ml-auto lg:basis-auto lg:max-w-md">
-          Definisi di sini disimpan dan diberi versi. Chat baru memakai status kesiapan per domain
-          (bila kesiapan wajib aktif untuk tenant); penyusunan SQL dari definisi menyusul setelah diuji
-          terhadap golden set.
+        <p className="basis-full max-w-2xl text-xs leading-relaxed text-muted">
+          Definisi di sini disimpan dengan riwayat versi. Chat memakai status kesiapan tiap domain
+          (bila kesiapan wajib diaktifkan untuk tenant). SQL belum disusun langsung dari definisi;
+          itu menunggu uji terhadap golden set.
         </p>
       </section>
 
