@@ -12,9 +12,9 @@ POST /admin/ai-providers/models admin
 GET /admin/ai-quotas admin
 PATCH /admin/ai-quotas/{branch_code} admin
 POST /admin/ai-quotas/{branch_code}/reset admin
-GET /admin/audit-logs admin
-GET /admin/audit-logs/options admin
-GET /admin/audit-logs/{audit_id} admin
+GET /admin/audit-logs platform
+GET /admin/audit-logs/options platform
+GET /admin/audit-logs/{audit_id} platform
 GET /admin/branches admin
 POST /admin/branches admin
 GET /admin/branches-with-tenants admin

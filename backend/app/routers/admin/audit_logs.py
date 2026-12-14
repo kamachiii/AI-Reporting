@@ -7,7 +7,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 from app.services import audit_log_data as svc
 from app.services.admin_report_scope import report_bounds
 
@@ -36,7 +36,7 @@ async def get_audit_logs(
     date_to: str | None = Query(None),
     sort_by: str = Query("created_at"),
     sort_dir: str = Query("desc"),
-    user: dict = Depends(require_admin_role),
+    user: dict = Depends(require_platform_admin),
 ):
     # asyncpg menolak string utk parameter ::date — parse & validasi di sini
     try:
@@ -66,13 +66,13 @@ async def get_audit_logs(
 
 
 @router.get('/audit-logs/options')
-async def audit_log_options(user: dict=Depends(require_admin_role)):
+async def audit_log_options(user: dict=Depends(require_platform_admin)):
     pool=await get_core_pool()
     return await svc.opsi_log(pool)
 
 
 @router.get('/audit-logs/{audit_id}')
-async def audit_log_detail(audit_id: int=Path(...,ge=1),user: dict=Depends(require_admin_role)):
+async def audit_log_detail(audit_id: int=Path(...,ge=1),user: dict=Depends(require_platform_admin)):
     pool=await get_core_pool()
     with galat_http():
         return await svc.detail_log(pool, audit_id)

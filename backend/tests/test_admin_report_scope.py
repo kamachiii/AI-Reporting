@@ -52,7 +52,7 @@ def test_dashboard_and_log_share_company_subset_and_invalid_range_validation():
     from unittest.mock import MagicMock,patch
     from fastapi.testclient import TestClient
     from app.main import app
-    from app.core.security import require_admin_role, require_company_admin
+    from app.core.security import require_platform_admin, require_company_admin
     conn=MagicMock(fetchval=AsyncMock(return_value=1),fetch=AsyncMock(return_value=[{'code':'A'},{'code':'B'}]))
     conn.transaction.return_value.__aenter__=AsyncMock()
     conn.transaction.return_value.__aexit__=AsyncMock(return_value=False)
@@ -61,7 +61,7 @@ def test_dashboard_and_log_share_company_subset_and_invalid_range_validation():
     pool.acquire.return_value.__aexit__=AsyncMock(return_value=False)
     identitas={'role':'admin','user_id':1,'is_platform_admin':True,'companies':[]}
     app.dependency_overrides[require_company_admin]=lambda:identitas
-    app.dependency_overrides[require_admin_role]=lambda:identitas
+    app.dependency_overrides[require_platform_admin]=lambda:identitas
     try:
         with patch('app.routers.admin.ai_metrics.get_core_pool',AsyncMock(return_value=pool)),patch('app.services.admin_dashboard.dashboard_report',AsyncMock(return_value={})) as report:
             client=TestClient(app)
@@ -78,4 +78,4 @@ def test_dashboard_and_log_share_company_subset_and_invalid_range_validation():
         assert 'al.branch_code = ANY($1::text[])' in sql and args[0]==['B']
     finally:
         app.dependency_overrides.pop(require_company_admin,None)
-        app.dependency_overrides.pop(require_admin_role,None)
+        app.dependency_overrides.pop(require_platform_admin,None)

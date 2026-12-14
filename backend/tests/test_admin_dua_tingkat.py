@@ -110,6 +110,33 @@ def test_guard_perusahaan_tolak_tanpa_penugasan(pool_guard):
     assert e.value.status_code == 403
 
 
+def _jalur_log_aktivitas(monkeypatch, pool_guard, row):
+    """Guard asli (bukan override) di depan rute Log Aktivitas, dengan pool inti palsu."""
+    from unittest.mock import AsyncMock, MagicMock
+    pool_guard(row)
+    data = MagicMock(fetchval=AsyncMock(return_value=0), fetch=AsyncMock(return_value=[]),
+                     fetchrow=AsyncMock(return_value=None))
+    monkeypatch.setattr("app.routers.admin.audit_logs.get_core_pool", AsyncMock(return_value=data))
+    app.dependency_overrides.clear()
+    return TestClient(app), {"Authorization": f"Bearer {_token(7)}"}
+
+
+@pytest.mark.parametrize("path", ["/admin/audit-logs", "/admin/audit-logs/options"])
+def test_log_aktivitas_terbuka_untuk_admin_sistem_delegasi(monkeypatch, pool_guard, path):
+    # Tab Log Aktivitas tampil untuk semua admin sistem (bolehTab), jadi API-nya tidak boleh
+    # menuntut role 'admin' saja: admin sistem hasil delegasi platform_admins ikut berhak.
+    client, header = _jalur_log_aktivitas(monkeypatch, pool_guard, {
+        "role": "user", "is_active": True, "platform_admin": True, "companies": []})
+    assert client.get(path, headers=header).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/admin/audit-logs", "/admin/audit-logs/options", "/admin/audit-logs/1"])
+def test_log_aktivitas_tertutup_untuk_admin_perusahaan(monkeypatch, pool_guard, path):
+    client, header = _jalur_log_aktivitas(monkeypatch, pool_guard, {
+        "role": "user", "is_active": True, "platform_admin": False, "companies": ["LCL"]})
+    assert client.get(path, headers=header).status_code == 403
+
+
 def test_guard_tolak_token_palsu(pool_guard):
     pool_guard({"role": "admin", "is_active": True, "platform_admin": True,
                 "companies": []})

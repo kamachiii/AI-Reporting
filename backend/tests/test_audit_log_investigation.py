@@ -2,16 +2,16 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
-from app.core.security import require_admin_role
+from app.core.security import require_platform_admin
 
 
 @pytest.fixture
 def audit_client(monkeypatch):
     pool=MagicMock(fetchval=AsyncMock(return_value=1),fetch=AsyncMock(return_value=[]),fetchrow=AsyncMock(return_value=None))
     monkeypatch.setattr('app.routers.admin.audit_logs.get_core_pool',AsyncMock(return_value=pool))
-    app.dependency_overrides[require_admin_role]=lambda:{'role':'admin','user_id':1}
+    app.dependency_overrides[require_platform_admin]=lambda:{'role':'admin','user_id':1}
     try: yield TestClient(app),pool
-    finally: app.dependency_overrides.pop(require_admin_role,None)
+    finally: app.dependency_overrides.pop(require_platform_admin,None)
 
 
 @pytest.mark.parametrize('status,metadata,expected',[
