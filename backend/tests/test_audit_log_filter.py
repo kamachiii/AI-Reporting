@@ -1,0 +1,120 @@
+"""Pembangun filter dasar log admin: klausa, parameter, dan nomor `$n` yang berlanjut."""
+from datetime import date, datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.services.audit_log_filter import FilterSql, susun_filter_dasar
+
+@pytest.fixture
+def anyio_backend():
+    return 'asyncio'
+
+
+KOSONG = dict(company_code=None, branch_codes=None, branch_code=None, bounds=None,
+              parsed_from=None, parsed_to=None, q=None)
+
+
+async def _susun(pool=None, **kw):
+    return await susun_filter_dasar(pool or MagicMock(), alias='al', user_alias='u', **{**KOSONG, **kw})
+
+
+@pytest.mark.anyio
+async def test_tanpa_filter_menghasilkan_where_kosong():
+    hasil = await _susun()
+    assert hasil == FilterSql(where=[], params=[], next_idx=1)
+
+
+@pytest.mark.anyio
+async def test_q_meng_escape_wildcard():
+    hasil = await _susun(q='50%_')
+    assert hasil.params == ['%50\\%\\_%']
+    assert hasil.next_idx == 2
+    assert len(hasil.where) == 1
+    assert 'u.username ILIKE $1' in hasil.where[0]
+    assert 'al.branch_code ILIKE $1' in hasil.where[0]
+    assert "COALESCE(al.prompt_text, '') ILIKE $1" in hasil.where[0]
+    assert '50' not in hasil.where[0]
+
+
+@pytest.mark.anyio
+async def test_q_meng_escape_backslash():
+    hasil = await _susun(q='a\\b')
+    assert hasil.params == ['%a\\\\b%']
+
+
+@pytest.mark.anyio
+async def test_q_ekstra_ikut_or():
+    ekstra = ["COALESCE(al.ai_json_filter->>'provider', '')", "COALESCE(al.ai_json_filter->>'model', '')"]
+    hasil = await _susun(q='groq', q_ekstra=ekstra)
+    assert hasil.params == ['%groq%']
+    klausa = hasil.where[0]
+    assert klausa.startswith('(') and klausa.endswith(')')
+    assert "COALESCE(al.ai_json_filter->>'provider', '') ILIKE $1" in klausa
+    assert "COALESCE(al.ai_json_filter->>'model', '') ILIKE $1" in klausa
+    assert klausa.count(' OR ') == 4
+
+
+@pytest.mark.anyio
+async def test_batas_waktu_memakai_parameter_bertipe_waktu():
+    mulai = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    akhir = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    hasil = await _susun(bounds=(mulai, akhir), parsed_from=date(2020, 1, 1), parsed_to=date(2020, 1, 2))
+    assert hasil.where == ['al.created_at >= $1::timestamptz', 'al.created_at < $2::timestamptz']
+    assert hasil.params == [mulai, akhir]
+    assert hasil.next_idx == 3
+
+
+@pytest.mark.anyio
+async def test_bounds_tanpa_awal_hanya_batas_akhir():
+    akhir = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    hasil = await _susun(bounds=(None, akhir))
+    assert hasil.where == ['al.created_at < $1::timestamptz']
+    assert hasil.params == [akhir]
+
+
+@pytest.mark.anyio
+async def test_tanggal_lokal_memakai_zona_jakarta():
+    hasil = await _susun(parsed_from=date(2026, 10, 1), parsed_to=date(2026, 10, 14))
+    assert hasil.params == [date(2026, 10, 1), date(2026, 10, 14)]
+    assert hasil.where[0] == "al.created_at >= $1::date::timestamp AT TIME ZONE 'Asia/Jakarta'"
+    assert hasil.where[1] == "al.created_at < ($2::date + interval '1 day') AT TIME ZONE 'Asia/Jakarta'"
+    assert hasil.next_idx == 3
+
+
+@pytest.mark.anyio
+async def test_cakupan_perusahaan_memakai_any_cabang():
+    pool = MagicMock()
+    pool.fetchval = AsyncMock(return_value=1)
+    pool.fetch = AsyncMock(return_value=[{'code': 'A'}, {'code': 'B'}])
+    hasil = await _susun(pool, company_code='C')
+    assert hasil.where == ['al.branch_code = ANY($1::text[])']
+    assert hasil.params == [['A', 'B']]
+    assert hasil.next_idx == 2
+
+
+@pytest.mark.anyio
+async def test_cabang_tunggal_tanpa_perusahaan_memakai_sama_dengan():
+    hasil = await _susun(branch_code='TST_01')
+    assert hasil.where == ['al.branch_code = $1']
+    assert hasil.params == ['TST_01']
+
+
+@pytest.mark.anyio
+async def test_nomor_parameter_berlanjut_berurutan():
+    hasil = await _susun(branch_code='TST_01', q='x', parsed_from=date(2026, 10, 1))
+    assert hasil.params == ['TST_01', '%x%', date(2026, 10, 1)]
+    assert hasil.next_idx == 4
+    assert 'al.branch_code = $1' == hasil.where[0]
+    assert 'ILIKE $2' in hasil.where[1]
+    assert '$3::date' in hasil.where[2]
+
+
+@pytest.mark.anyio
+async def test_alias_dipakai_pada_semua_klausa():
+    hasil = await susun_filter_dasar(
+        MagicMock(), alias='x', user_alias='pengguna', **{**KOSONG, 'branch_code': 'B', 'q': 'q',
+                                                        'parsed_from': date(2026, 1, 1)})
+    gabung = ' '.join(hasil.where)
+    assert 'x.branch_code' in gabung and 'pengguna.username' in gabung and 'x.created_at' in gabung
+    assert 'al.' not in gabung and 'u.' not in gabung

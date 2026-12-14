@@ -5,26 +5,21 @@ kolom tetap dan parameter $n; input pengguna tidak pernah disisipkan ke teks SQL
 """
 from __future__ import annotations
 
+from app.services.audit_log_filter import susun_filter_dasar
 from app.services.audit_reporting import public_audit, result_state_sql
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
 
 
 async def cari_log(pool, *, page, per_page, status, result_status, category, provider, q, branch_code,
                    branch_codes, company_code, bounds, parsed_from, parsed_to, sort_by, sort_dir) -> dict:
-    where = []
-    params = []
-    idx = 1
-
-    if company_code or branch_codes is not None:
-        from app.services.admin_report_scope import resolve_branches
-        selected=await resolve_branches(pool,company_code,branch_codes,branch_code)
-        where.append(f"al.branch_code = ANY(${idx}::text[])")
-        params.append(selected)
-        idx += 1
-    elif branch_code:
-        where.append(f"al.branch_code = ${idx}")
-        params.append(branch_code)
-        idx += 1
+    # provider/model ikut dicari oleh q, jadi dikirim sebagai ekspresi tambahan
+    dasar = await susun_filter_dasar(
+        pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
+        branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
+        q_ekstra=("COALESCE(al.ai_json_filter->>'provider', '')", "COALESCE(al.ai_json_filter->>'model', '')"))
+    where = dasar.where
+    params = dasar.params
+    idx = dasar.next_idx
 
     if status:
         where.append(f"al.status = ANY(${idx}::text[])")
@@ -41,35 +36,6 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
     if provider:
         where.append(f"al.ai_json_filter->>'provider' ILIKE ANY(${idx}::text[])")
         params.append([f"%{value}%" for value in provider])
-        idx += 1
-    if q:
-        # escape wildcard LIKE agar %/_ dari user tidak mengubah semantik pencarian
-        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        like = f"%{escaped}%"
-        where.append(
-            f"(u.username ILIKE ${idx} OR al.branch_code ILIKE ${idx} "
-            f"OR COALESCE(al.prompt_text, '') ILIKE ${idx} "
-            f"OR COALESCE(al.ai_json_filter->>'provider', '') ILIKE ${idx} "
-            f"OR COALESCE(al.ai_json_filter->>'model', '') ILIKE ${idx})"
-        )
-        params.append(like)
-        idx += 1
-    if bounds:
-        start,end=bounds
-        if start:
-            where.append(f"al.created_at >= ${idx}::timestamptz")
-            params.append(start)
-            idx += 1
-        where.append(f"al.created_at < ${idx}::timestamptz")
-        params.append(end)
-        idx += 1
-    if not bounds and parsed_from:
-        where.append(f"al.created_at >= ${idx}::date::timestamp AT TIME ZONE 'Asia/Jakarta'")
-        params.append(parsed_from)
-        idx += 1
-    if not bounds and parsed_to:
-        where.append(f"al.created_at < (${idx}::date + interval '1 day') AT TIME ZONE 'Asia/Jakarta'")
-        params.append(parsed_to)
         idx += 1
 
     where_clause = "WHERE " + " AND ".join(where) if where else ""
