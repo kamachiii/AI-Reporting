@@ -56,6 +56,13 @@ async def test_q_ekstra_ikut_or():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize('q', [None, ''])
+async def test_q_kosong_tidak_menambah_klausa_walau_q_ekstra_ada(q):
+    hasil = await _susun(q=q, q_ekstra=["COALESCE(al.ai_json_filter->>'provider', '')"])
+    assert hasil == FilterSql(where=[], params=[], next_idx=1)
+
+
+@pytest.mark.anyio
 async def test_batas_waktu_memakai_parameter_bertipe_waktu():
     mulai = datetime(2026, 10, 1, tzinfo=timezone.utc)
     akhir = datetime(2026, 10, 15, tzinfo=timezone.utc)

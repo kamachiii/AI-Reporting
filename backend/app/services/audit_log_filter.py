@@ -2,6 +2,8 @@
 
 Hanya menyusun klausa WHERE dan parameter $n; input pengguna tidak pernah disisipkan ke teks SQL. Nomor parameter
 berlanjut dari `next_idx` agar pemanggil bisa menambah filter miliknya sendiri.
+
+`q_ekstra` diisi ekspresi SQL konstanta dari kode saja (disisipkan ke teks SQL), tidak pernah input pengguna.
 """
 from __future__ import annotations
 
@@ -16,9 +18,12 @@ class FilterSql:
     next_idx: int
 
 
-def _escape_like(nilai: str) -> str:
+def escape_like(nilai: str) -> str:
     # escape wildcard LIKE agar %/_ dari user tidak mengubah semantik pencarian
     return nilai.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+_escape_like = escape_like
 
 
 async def susun_filter_dasar(pool, *, alias: str, user_alias: str, company_code, branch_codes, branch_code,
