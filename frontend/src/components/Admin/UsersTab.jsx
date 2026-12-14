@@ -238,8 +238,8 @@ export default function UsersTab() {
         <SkeletonTable rows={5} columns={5} kepala={false} bilah="dalam" />
       ) : !data ? null : (
         <section className="overflow-hidden rounded-xl border border-hairline bg-surface">
-          <div className="flex flex-col gap-3 border-b border-hairline px-4 py-3 lg:flex-row lg:items-center">
-            <label className="relative block min-w-0 lg:min-w-56 lg:max-w-xs lg:flex-1">
+          <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
+            <label className="relative block min-w-56 max-w-xs flex-1 basis-56">
               <span className="sr-only">Cari pengguna</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={15} aria-hidden="true" />
               <input
@@ -264,7 +264,7 @@ export default function UsersTab() {
               )}
             </label>
 
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Saring status akun">
+            <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Saring status akun">
               {FILTER.map((item) => {
                 const aktif = statusFilter === item.id;
                 return (
@@ -287,7 +287,7 @@ export default function UsersTab() {
             <button
               type="button"
               onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-              className={`${tombolUtama} lg:ml-auto`}
+              className={`${tombolUtama} ml-auto`}
             >
               <Plus size={16} aria-hidden="true" /> Tambah pengguna
             </button>

@@ -102,28 +102,22 @@ export default function DatabaseRegistryTable({
   return (
     <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
       <TabelGeser>
-        <table className={`w-full min-w-225 text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
+        <table className={`w-full min-w-150 text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
           <thead className="bg-surface-soft text-sm text-muted">
             <tr>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('name')} columnKey="name" sortConfig={sortConfig}>
                 Nama <SortIcon columnKey="name" sortConfig={sortConfig} />
               </SortableHeader>
-              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_host')} columnKey="db_host" sortConfig={sortConfig}>
-                Host <SortIcon columnKey="db_host" sortConfig={sortConfig} />
-              </SortableHeader>
               <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_name')} columnKey="db_name" sortConfig={sortConfig}>
                 Database <SortIcon columnKey="db_name" sortConfig={sortConfig} />
               </SortableHeader>
-              <SortableHeader className="p-3 w-28 text-center cursor-pointer select-none hover:text-ink" onClick={() => handleSort('used_by')} columnKey="used_by" sortConfig={sortConfig}>
-                Dipakai <SortIcon columnKey="used_by" sortConfig={sortConfig} />
-              </SortableHeader>
-              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
+              <SortableHeader className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('is_active')} columnKey="is_active" sortConfig={sortConfig}>
                 Penggunaan <SortIcon columnKey="is_active" sortConfig={sortConfig} />
               </SortableHeader>
               <SortableHeader className="p-3 w-32 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('connection')} columnKey="connection" sortConfig={sortConfig}>
                 Koneksi <SortIcon columnKey="connection" sortConfig={sortConfig} />
               </SortableHeader>
-              <th className="p-3 w-64 text-right pr-5">Aksi</th>
+              <th className="p-3 w-28 text-right pr-4">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
@@ -131,17 +125,12 @@ export default function DatabaseRegistryTable({
               <motion.tr key={c.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
                 <td className="p-3 text-sm font-medium">
-                  <span className="block min-w-32 max-w-64 wrap-break-word" title={c.name}>{c.name}</span>
-                </td>
-                <td data-label="Host" className="p-3 text-sm text-muted">
-                  <TeksJeda className="block min-w-36 max-w-52 max-md:min-w-0" teks={`${c.db_host}:${c.db_port}`} />
+                  <span className="block min-w-28 max-w-64 wrap-break-word" title={c.name}>{c.name}</span>
+                  <TeksJeda className="mt-1 block max-w-64 text-xs font-normal text-muted" teks={`${c.db_host}:${c.db_port}`} />
                 </td>
                 <td data-label="Database" className="p-3 text-sm text-body">
-                  <TeksJeda className="block min-w-36 max-w-64 max-md:min-w-0" teks={c.db_name} />
+                  <TeksJeda className="block max-w-64 max-md:min-w-0" teks={c.db_name} />
                   <span className="block mt-1 text-xs text-muted">{namaEngine(c.db_engine)}</span>
-                </td>
-                <td data-label="Dipakai" className="p-3 text-center text-sm text-muted">
-                  {(usedByMap[c.id] ?? c.used_by ?? 0)} cabang
                 </td>
                 <td data-label="Penggunaan" className="p-3">
                   {c.is_active ? (
@@ -153,11 +142,12 @@ export default function DatabaseRegistryTable({
                       <span className="w-1.5 h-1.5 rounded-full bg-error opacity-70" /> Dijeda
                     </span>
                   )}
+                  <span className="mt-1 block text-xs text-muted">Dipakai {(usedByMap[c.id] ?? c.used_by ?? 0)} cabang</span>
                 </td>
                 {(() => {
                   const st = dbStatus[String(c.id)];
                   return (
-                    <td data-label="Koneksi" className="p-3" title={st?.message || ''}>
+                    <td data-label="Koneksi" className="p-3 min-w-28" title={st?.message || ''}>
                       {!st || st.status === 'checking' ? (
                         <span className="inline-flex items-center text-muted text-xs">
                           <Loader2 size={12} className="mr-1.5 animate-spin" /> Menguji…
@@ -187,32 +177,34 @@ export default function DatabaseRegistryTable({
                       ) : (
                         <span className="text-muted text-xs">Belum diketahui</span>
                       )}
+                      <div className="mt-2">
+                        <button type="button" onClick={() => onTest(c)} disabled={testingId === c.id}
+                      aria-label={`Uji koneksi ${c.name}`}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-hairline px-2.5 text-xs font-medium text-body transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 mr-1">
+                      {testingId === c.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wifi size={14} aria-hidden="true" />}
+                      Uji koneksi
+                        </button>
+
+                      </div>
                     </td>
                   );
                 })()}
                 <td className="p-3">
                   <div className="flex justify-end gap-0.5">
-                    {/* Uji koneksi aksi yang paling sering dipakai, jadi diberi teks; ikon sinyal saja tidak jelas artinya. */}
-                    <button type="button" onClick={() => onTest(c)} disabled={testingId === c.id}
-                      aria-label={`Uji koneksi ${c.name}`}
-                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-hairline px-3 text-xs font-medium text-body transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 mr-1">
-                      {testingId === c.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wifi size={14} aria-hidden="true" />}
-                      Uji koneksi
-                    </button>
                     <button onClick={() => onToggleActive(c)} disabled={processingKey === `db-${c.id}`}
                       title={c.is_active ? 'Jeda penggunaan database' : 'Aktifkan penggunaan database'}
                       aria-label={c.is_active ? `Jeda database ${c.name}` : `Aktifkan database ${c.name}`}
-                      className={`inline-flex min-h-11 min-w-9 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${c.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
+                      className={`inline-flex min-h-11 min-w-8 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${c.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
                       {processingKey === `db-${c.id}` ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
                     </button>
                     <button onClick={event => onEdit(c, event.currentTarget)}
                       title="Edit" aria-label={`Edit ${c.name}`}
-                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
+                      className="inline-flex min-h-11 min-w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
                       <Pencil size={15} />
                     </button>
                     <button onClick={() => onDelete(c)} disabled={processingKey === `db-${c.id}`}
                       title="Hapus" aria-label={`Hapus ${c.name}`}
-                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
+                      className="inline-flex min-h-11 min-w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
                       {processingKey === `db-${c.id}` ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
                     </button>
                   </div>

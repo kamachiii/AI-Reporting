@@ -300,7 +300,7 @@ export default function TenantsTab() {
       </section>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="block w-full min-w-0 sm:max-w-sm">
+        <label className="block w-full min-w-0 sm:max-w-xs">
           <span className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'database' ? 'database' : 'cabang atau database'}</span>
           <span className="relative block">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
