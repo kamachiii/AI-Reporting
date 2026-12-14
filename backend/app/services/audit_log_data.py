@@ -118,4 +118,9 @@ async def detail_log(pool, audit_id: int) -> dict:
         COALESCE(al.ai_json_filter->>'category',al.ai_json_filter->>'mode','data_query') AS log_category
         FROM audit_logs al LEFT JOIN users u ON u.id=al.user_id WHERE al.id = $1""",audit_id)
     if row is None: raise TidakDitemukan('Log tidak ditemukan.')
-    return public_audit(row)
+    detail=public_audit(row)
+    # satu pencarian lewat indeks idx_admin_error_incidents_last_audit; tanpa insiden -> None
+    insiden=await pool.fetchrow("""SELECT id, status FROM admin_error_incidents WHERE last_audit_id = $1
+        ORDER BY last_seen_at DESC LIMIT 1""",audit_id)
+    detail['insiden']={'id':insiden['id'],'status':insiden['status']} if insiden else None
+    return detail

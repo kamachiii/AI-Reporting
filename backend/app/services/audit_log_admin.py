@@ -1,0 +1,75 @@
+"""Daftar Tindakan Admin: entri `audit_logs` berkelas `admin` (ditulis `services/admin_audit.py`).
+
+Berbeda dari log turunan: satu baris = satu entri audit, bukan elemen JSONB. `aksi` dibaca dari
+`ai_json_filter->>'aksi'`; entri admin tanpa kunci itu (penugasan admin, registri, konfigurasi cakupan role,
+insiden galat admin) memakai kategorinya. `objek` = `prompt_text` tanpa awalan `[aksi] `.
+Input pengguna hanya masuk lewat parameter $n; kolom urut lewat whitelist.
+"""
+from __future__ import annotations
+
+import re
+
+from app.services.audit_kelas import ekspresi_kategori_sql, ekspresi_kelas_sql
+from app.services.audit_log_filter import susun_filter_dasar
+from app.services.audit_reporting import result_state_sql
+from app.services.galat_domain import PermintaanDitolak
+
+# Nilai `result_state_sql` (`audit_reporting.RESULT_STATE_SQL`); satu-satunya daftar nilai sah `result_status`.
+RESULT_STATUS_VALID = ("success", "partial", "error", "rejected", "other")
+_AWALAN_AKSI = re.compile(r"\[[^\]\r\n]*\](?: |$)")
+_URUTAN_ADMIN = {"created_at": "al.created_at"}
+
+
+def objek_dari(prompt_text):
+    """`'[user-create] budi'` -> `'budi'`; teks tanpa awalan `[aksi] ` apa adanya; bukan teks -> None."""
+    if not isinstance(prompt_text, str):
+        return None
+    awalan = _AWALAN_AKSI.match(prompt_text)
+    return prompt_text[awalan.end():] if awalan else prompt_text
+
+
+def _baris_admin(row) -> dict:
+    aksi = row["aksi"] if isinstance(row["aksi"], str) and row["aksi"] else None
+    kategori = row["kategori"] if isinstance(row["kategori"], str) else None
+    return {
+        "id": row["id"], "created_at": row["created_at"], "user_id": row["user_id"], "user_name": row["user_name"],
+        "branch_code": row["branch_code"], "aksi": aksi or kategori, "objek": objek_dari(row["prompt_text"]),
+        "status": row["status"], "result_status": row["result_status"], "error_message": row["error_message"],
+    }
+
+
+async def cari_admin(pool, *, page, per_page, q=None, branch_code=None, branch_codes=None, company_code=None,
+                     bounds=None, parsed_from=None, parsed_to=None, aksi=(), result_status=(),
+                     sort_by: str = "created_at", sort_dir: str = "desc") -> dict:
+    kolom_urut = _URUTAN_ADMIN.get(sort_by)
+    if not kolom_urut:
+        raise PermintaanDitolak(f"sort_by tidak valid: {sort_by}")
+    kategori = ekspresi_kategori_sql("al")
+    aksi_sql = f"COALESCE(NULLIF(al.ai_json_filter->>'aksi', ''), {kategori})"
+    dasar = await susun_filter_dasar(
+        pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
+        branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
+        q_ekstra=("COALESCE(al.ai_json_filter->>'aksi', '')",))
+    where = [f"{ekspresi_kelas_sql('al')} = 'admin'", *dasar.where]
+    params = dasar.params
+    idx = dasar.next_idx
+    if aksi:
+        where.append(f"{aksi_sql} = ANY(${idx}::text[])")
+        params.append(list(aksi))
+        idx += 1
+    if result_status:
+        where.append(f"({result_state_sql('al')}) = ANY(${idx}::text[])")
+        params.append(list(result_status))
+        idx += 1
+
+    dari = f"FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE {' AND '.join(where)}"
+    total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
+
+    arah = "ASC" if str(sort_dir).lower() == "asc" else "DESC"
+    rows = await pool.fetch(
+        f"SELECT al.id, al.created_at, al.user_id, u.username AS user_name, al.branch_code, "
+        f"al.ai_json_filter->>'aksi' AS aksi, {kategori} AS kategori, al.prompt_text, al.status, "
+        f"({result_state_sql('al')}) AS result_status, al.error_message {dari} "
+        f"ORDER BY {kolom_urut} {arah}, al.id DESC LIMIT ${idx} OFFSET ${idx + 1}",
+        *params, per_page, (page - 1) * per_page)
+    return {"data": [_baris_admin(r) for r in rows], "total": total, "page": page, "per_page": per_page}

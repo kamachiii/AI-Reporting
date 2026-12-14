@@ -23,8 +23,12 @@ def _daftar_literal(kategori: tuple[str, ...]) -> str:
     return ", ".join(f"'{k}'" for k in kategori)
 
 
+def ekspresi_kategori_sql(alias: str = "al") -> str:
+    return f"COALESCE({alias}.ai_json_filter->>'category', {alias}.ai_json_filter->>'mode', 'data_query')"
+
+
 def ekspresi_kelas_sql(alias: str = "al") -> str:
-    kategori = f"COALESCE({alias}.ai_json_filter->>'category', {alias}.ai_json_filter->>'mode', 'data_query')"
+    kategori = ekspresi_kategori_sql(alias)
     return (f"(CASE WHEN {kategori} IN ({_daftar_literal(KATEGORI_ADMIN)}) THEN 'admin' "
             f"WHEN {kategori} IN ({_daftar_literal(KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
 

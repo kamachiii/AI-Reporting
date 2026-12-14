@@ -13,6 +13,7 @@ GET /admin/ai-quotas platform
 PATCH /admin/ai-quotas/{branch_code} platform
 POST /admin/ai-quotas/{branch_code}/reset platform
 GET /admin/audit-logs platform
+GET /admin/audit-logs/admin platform
 GET /admin/audit-logs/llm platform
 GET /admin/audit-logs/options platform
 GET /admin/audit-logs/sql platform

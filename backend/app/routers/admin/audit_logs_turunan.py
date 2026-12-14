@@ -1,7 +1,8 @@
-"""Endpoint log turunan (Panggilan LLM, Query SQL): baris dibaca dari JSONB `audit_logs.ai_json_filter`.
+"""Endpoint log turunan (Panggilan LLM, Query SQL: baris dibaca dari JSONB `audit_logs.ai_json_filter`) dan
+Tindakan Admin (entri audit berkelas `admin`).
 
 Wajib terdaftar SEBELUM `audit_logs` di `admin/__init__.py`: rute `/admin/audit-logs/{audit_id}` bertipe angka
-akan menelan `/admin/audit-logs/llm` dan `/admin/audit-logs/sql` dan menjawab 422.
+akan menelan `/admin/audit-logs/llm`, `/sql`, dan `/admin` dan menjawab 422.
 """
 from fastapi import APIRouter, Depends, Query
 
@@ -9,6 +10,7 @@ from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.routers.admin._audit_param import bersihkan, nilai_sah, rentang
+from app.services import audit_log_admin as svc_admin
 from app.services import audit_log_turunan as svc
 
 router = APIRouter(prefix="/admin", tags=["Admin - Audit Logs"])
@@ -74,3 +76,30 @@ async def get_audit_logs_sql(
             pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
             company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
             sumber=sumber, log=log, hasil=hasil, gerbang=gerbang, sort_by=sort_by, sort_dir=sort_dir)
+
+
+@router.get("/audit-logs/admin")
+async def get_audit_logs_admin(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=10, le=100),
+    period: str | None = Query(None, pattern="^(today|month|year|all|custom)$"),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    branch_code: str | None = Query(None, max_length=100),
+    branch_codes: list[str] | None = Query(None, max_length=1000),
+    company_code: str | None = Query(None, min_length=1, max_length=100),
+    q: str | None = Query(None),
+    aksi: list[str] | None = Query(None, max_length=100),
+    result_status: list[str] | None = Query(None, max_length=5),
+    sort_by: str = Query("created_at"),
+    sort_dir: str = Query("desc"),
+    user: dict = Depends(require_platform_admin),
+):
+    bounds, parsed_from, parsed_to = rentang(period, date_from, date_to)
+    result_status = nilai_sah("result_status", result_status, svc_admin.RESULT_STATUS_VALID)
+    pool = await get_core_pool()
+    with galat_http():
+        return await svc_admin.cari_admin(
+            pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
+            company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
+            aksi=bersihkan(aksi), result_status=result_status, sort_by=sort_by, sort_dir=sort_dir)
