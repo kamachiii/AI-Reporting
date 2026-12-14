@@ -149,7 +149,10 @@ export function auditLogUrl(jenis,params) {
 }
 // Pindah jenis log hanya membawa cakupan bersama; filter lain milik tiap jenis.
 export function auditCarryParams(params) {
-  const carried=new URLSearchParams();
-  for(const key of ['period','branch_codes','company_code']) for(const value of params.getAll(key)) carried.append(key,value);
+  const carried=new URLSearchParams(),custom=params.get('period')==='custom';
+  const dates=['date_from','date_to'].filter(key=>custom && params.get(key));
+  // Periode custom tanpa batas tanggal tidak berarti apa pun: jatuh ke bawaan.
+  for(const key of ['period','branch_codes','company_code']) for(const value of params.getAll(key)) if(key!=='period' || !custom || dates.length) carried.append(key,value);
+  for(const key of dates) carried.append(key,params.get(key));
   return carried;
 }

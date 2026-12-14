@@ -29,6 +29,21 @@ test('auditCarryParams hanya membawa period, branch_codes, dan company_code',()=
   assert.equal(auditCarryParams(new URLSearchParams('q=a&page=2')).toString(),'');
 });
 
+test('auditCarryParams: period custom membawa date_from dan date_to yang terisi',()=>{
+  assert.equal(auditCarryParams(new URLSearchParams('period=custom&date_from=2026-01-01&date_to=2026-01-31&q=x')).toString(),'period=custom&date_from=2026-01-01&date_to=2026-01-31');
+  assert.equal(auditCarryParams(new URLSearchParams('period=custom&date_from=2026-01-01&company_code=C1')).toString(),'period=custom&company_code=C1&date_from=2026-01-01');
+});
+
+test('auditCarryParams: period custom tanpa tanggal tidak membawa period',()=>{
+  assert.equal(auditCarryParams(new URLSearchParams('period=custom&branch_codes=A&company_code=C1')).toString(),'branch_codes=A&company_code=C1');
+  assert.equal(auditCarryParams(new URLSearchParams('period=custom&date_from=&date_to=')).toString(),'');
+});
+
+test('auditCarryParams: period bukan custom mengabaikan tanggal liar',()=>{
+  assert.equal(auditCarryParams(new URLSearchParams('period=7d&date_from=2026-01-01&date_to=2026-01-31')).toString(),'period=7d');
+  assert.equal(auditCarryParams(new URLSearchParams('date_from=2026-01-01&date_to=2026-01-31')).toString(),'');
+});
+
 test('auditAppliedCount tidak menghitung Sumber: segmennya ada di luar modal Filter',()=>{
   const dasar=auditScope(new URLSearchParams());
   const uji=auditScope(new URLSearchParams('sumber=uji'));
