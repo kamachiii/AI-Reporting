@@ -178,7 +178,7 @@ async def test_sort_by_tidak_valid_ditolak_dan_urutan_whitelist():
 
 def test_endpoint_hasil_fase_tidak_valid_422_dan_q_wildcard_escape(klien):
     client, pool = klien
-    for qs in ("hasil=bukan_hasil", "fase=bukan_fase", "sumber=semuanya", "log=0", "per_page=5", "period=abc"):
+    for qs in ("hasil=bukan_hasil", "fase=bukan_fase", "sumber=semuanya", "log=0", "log=2147483648", "per_page=5", "period=abc"):
         assert client.get(f"/admin/audit-logs/llm?{qs}").status_code == 422, qs
     assert client.get("/admin/audit-logs/llm?sort_by=nama").status_code == 400
     assert pool.fetch.await_count == 0
@@ -225,6 +225,7 @@ def test_llm_tidak_ditelan_rute_audit_id(klien):
     res = client.get("/admin/audit-logs/llm")
     assert res.status_code == 200, res.text
     assert client.get("/admin/audit-logs/0").status_code == 422  # rute angka tetap menjaga dirinya
+    assert client.get("/admin/audit-logs/2147483648").status_code == 422  # di atas int4: 422, bukan 500 asyncpg
 
 
 @pytest.fixture

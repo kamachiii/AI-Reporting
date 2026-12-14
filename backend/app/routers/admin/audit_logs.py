@@ -9,6 +9,8 @@ from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.routers.admin._audit_param import bersihkan, rentang
 from app.services import audit_log_data as svc
+from app.services.audit_kelas import ID_LOG_MAKS, SUMBER_POLA
+from app.services.audit_log_admin import RESULT_STATUS_VALID
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - Audit Logs"])
@@ -23,7 +25,7 @@ async def get_audit_logs(
     period: str | None = Query(None,pattern='^(today|month|year|all|custom)$'),
     category: list[str] | None = Query(None,max_length=100),
     provider: list[str] | None = Query(None,max_length=100),
-    sumber: str = Query('pengguna',pattern='^(pengguna|uji|semua)$'),
+    sumber: str = Query('pengguna',pattern=SUMBER_POLA),
     q: str | None = Query(None),
     branch_code: str | None = Query(None,max_length=100),
     branch_codes: list[str] | None = Query(None,max_length=1000),
@@ -39,8 +41,7 @@ async def get_audit_logs(
     result_status=bersihkan(result_status)
     category=bersihkan(category)
     provider=bersihkan(provider)
-    allowed_result_statuses={'success','partial','error','rejected','other'}
-    if any(value not in allowed_result_statuses for value in result_status):
+    if any(value not in RESULT_STATUS_VALID for value in result_status):
         raise HTTPException(status_code=422,detail='Filter status hasil tidak valid.')
 
     pool = await get_core_pool()
@@ -59,7 +60,7 @@ async def audit_log_options(user: dict=Depends(require_platform_admin)):
 
 
 @router.get('/audit-logs/{audit_id}')
-async def audit_log_detail(audit_id: int=Path(...,ge=1),user: dict=Depends(require_platform_admin)):
+async def audit_log_detail(audit_id: int=Path(...,ge=1,le=ID_LOG_MAKS),user: dict=Depends(require_platform_admin)):
     pool=await get_core_pool()
     with galat_http():
         return await svc.detail_log(pool, audit_id)

@@ -9,6 +9,10 @@ KATEGORI_UJI = ("golden_set_eval", "verification_probe", "instrumented_native_ag
 KATEGORI_ADMIN = ("admin", "company_admin_assignment", "platform_admin_registry", "role_scope_configuration",
                   "admin_error_incident")
 SUMBER_VALID = ("pengguna", "uji", "semua")
+# Pola `Query(pattern=...)` untuk parameter `sumber`; dibangun dari SUMBER_VALID agar router tidak menyalin daftar.
+SUMBER_POLA = "^(" + "|".join(SUMBER_VALID) + ")$"
+# Batas int4 kolom `audit_logs.id`; nilai di atasnya membuat asyncpg melempar DataError (500), jadi ditolak 422.
+ID_LOG_MAKS = 2147483647
 
 
 def kelas_log(kategori: str | None) -> str:
@@ -34,8 +38,8 @@ def ekspresi_kelas_sql(alias: str = "al") -> str:
 
 
 def klausa_sumber(sumber: str, alias: str = "al") -> str | None:
+    if sumber not in SUMBER_VALID:
+        raise ValueError(f"sumber tidak valid: {sumber}")
     if sumber == "semua":
         return None
-    if sumber not in ("pengguna", "uji"):
-        raise ValueError(f"sumber tidak valid: {sumber}")
     return f"{ekspresi_kelas_sql(alias)} = '{sumber}'"

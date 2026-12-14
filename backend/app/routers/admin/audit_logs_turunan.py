@@ -12,6 +12,7 @@ from app.core.security import require_platform_admin
 from app.routers.admin._audit_param import bersihkan, nilai_sah, rentang
 from app.services import audit_log_admin as svc_admin
 from app.services import audit_log_turunan as svc
+from app.services.audit_kelas import ID_LOG_MAKS, SUMBER_POLA
 
 router = APIRouter(prefix="/admin", tags=["Admin - Audit Logs"])
 
@@ -27,8 +28,8 @@ async def get_audit_logs_llm(
     branch_codes: list[str] | None = Query(None, max_length=1000),
     company_code: str | None = Query(None, min_length=1, max_length=100),
     q: str | None = Query(None),
-    sumber: str = Query("pengguna", pattern="^(pengguna|uji|semua)$"),
-    log: int | None = Query(None, ge=1),
+    sumber: str = Query("pengguna", pattern=SUMBER_POLA),
+    log: int | None = Query(None, ge=1, le=ID_LOG_MAKS),
     fase: list[str] | None = Query(None, max_length=10),
     hasil: list[str] | None = Query(None, max_length=10),
     provider: list[str] | None = Query(None, max_length=100),
@@ -59,8 +60,8 @@ async def get_audit_logs_sql(
     branch_codes: list[str] | None = Query(None, max_length=1000),
     company_code: str | None = Query(None, min_length=1, max_length=100),
     q: str | None = Query(None),
-    sumber: str = Query("pengguna", pattern="^(pengguna|uji|semua)$"),
-    log: int | None = Query(None, ge=1),
+    sumber: str = Query("pengguna", pattern=SUMBER_POLA),
+    log: int | None = Query(None, ge=1, le=ID_LOG_MAKS),
     hasil: list[str] | None = Query(None, max_length=10),
     gerbang: list[str] | None = Query(None, max_length=20),
     sort_by: str = Query("created_at"),

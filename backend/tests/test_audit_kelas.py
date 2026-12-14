@@ -19,6 +19,16 @@ def test_klausa_sumber_pengguna_dan_uji_memakai_ekspresi_kelas():
     assert k.klausa_sumber("uji") == f"{k.ekspresi_kelas_sql('al')} = 'uji'"
 
 
+def test_pola_sumber_dan_klausa_sumber_satu_sumber_dari_sumber_valid():
+    import re
+    assert all(re.fullmatch(k.SUMBER_POLA, n) for n in k.SUMBER_VALID)
+    assert not re.fullmatch(k.SUMBER_POLA, "semuanya") and not re.fullmatch(k.SUMBER_POLA, "")
+    for n in k.SUMBER_VALID:  # setiap nilai sah diterima klausa_sumber; tidak ada nilai sah yang ditolak
+        k.klausa_sumber(n)
+    with pytest.raises(ValueError):
+        k.klausa_sumber("admin")  # kelas admin bukan pilihan sumber
+
+
 def test_klausa_sumber_tidak_valid_ditolak():
     with pytest.raises(ValueError):
         k.klausa_sumber("'; DROP TABLE x;--")
