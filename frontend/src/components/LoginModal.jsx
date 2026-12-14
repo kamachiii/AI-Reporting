@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot } from 'lucide-react';
+import { Bot, Eye, EyeOff } from 'lucide-react';
 import { api } from '../services/api';
 import { notify } from '../utils/notification';
 import { profilTanpaToken, simpanSesi } from '../utils/sesi';
@@ -7,6 +7,7 @@ import { profilTanpaToken, simpanSesi } from '../utils/sesi';
 export default function LoginModal({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [tampilPassword, setTampilPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,18 +45,21 @@ export default function LoginModal({ onLoginSuccess }) {
         </div>
 
         {error && (
-          <div className="p-3 bg-danger-50/80 border border-error/20 rounded-md text-error text-xs leading-relaxed">
+          <div role="alert" className="p-3 bg-danger-50/80 border border-error/20 rounded-md text-error text-xs leading-relaxed">
             {error}
           </div>
         )}
 
         <form id="login-form" onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-body-strong mb-1.5">
+            <label htmlFor="login-username" className="block text-xs font-medium text-body-strong mb-1.5">
               Username
             </label>
             <input
+              id="login-username"
+              name="username"
               type="text"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
@@ -65,18 +69,33 @@ export default function LoginModal({ onLoginSuccess }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-body-strong mb-1.5">
+            <label htmlFor="login-password" className="block text-xs font-medium text-body-strong mb-1.5">
               Password
             </label>
+            <div className="relative">
             <input
-              type="password"
+              id="login-password"
+              name="password"
+              type={tampilPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-10 px-3.5 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
+              className="w-full h-10 pl-3.5 pr-11 text-sm bg-canvas border border-hairline rounded-md text-ink placeholder:text-muted focus:outline-none focus:border-primary focus:ring-3 focus:ring-primary/15 transition-all font-sans"
               placeholder="••••••••"
               disabled={isLoading}
               required
             />
+            <button
+              type="button"
+              onClick={() => setTampilPassword((nilai) => !nilai)}
+              aria-pressed={tampilPassword}
+              aria-label={tampilPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              title={tampilPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              className="absolute right-0.5 top-0.5 flex size-9 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
+            >
+              {tampilPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            </button>
+            </div>
           </div>
 
           <button
