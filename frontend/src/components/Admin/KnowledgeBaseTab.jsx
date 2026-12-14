@@ -7,7 +7,7 @@ import './kb/tenantKb.css';
 import GlobalKbManager from './kb/GlobalKbManager';
 import GlosariumPerusahaan from './kb/GlosariumPerusahaan';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
-import MemuatBagian from './common/MemuatBagian';
+import KerangkaKb from './kb/KerangkaKb';
 import ResourceError from './common/ResourceError';
 
 /**
@@ -126,7 +126,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
       {subTab === 'tenant' && (
         <section className="space-y-3">
           {memuat ? (
-            <MemuatBagian label="Memuat daftar cabang…" />
+            <KerangkaKb label="Memuat daftar cabang…" />
           ) : galat ? (
             <ResourceError title="Daftar cabang belum berhasil dimuat" onRetry={muatUlang} busy={memuat} />
           ) : cabang ? (

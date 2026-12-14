@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import { kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
-import MemuatBagian from './common/MemuatBagian';
+import { KerangkaPanelDaftar } from './common/KerangkaAdmin';
 import { judulInsiden, langkahInsiden, RINGKASAN_UMUM } from '../../utils/errorIncident';
 import TeksJeda from './common/TeksJeda';
 
@@ -106,7 +106,7 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
       <p>{error}</p><button type="button" onClick={() => setVersion(value => value + 1)} className="mt-2 min-h-11 text-sm font-medium text-primary-active underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary/40">Coba lagi</button>
     </div>}
 
-    {loading && !data ? <MemuatBagian polos label="Memuat insiden…" /> : null}
+    {loading && !data ? <KerangkaPanelDaftar label="Memuat insiden…" baris={5} kartu /> : null}
     {!loading && !data && !error ? <p role="status" className="py-8 text-center text-sm text-muted">Pusat error belum memiliki data.</p> : null}
     {data && data.data.length === 0 && !error ? <div className="rounded-md border border-dashed border-hairline bg-surface px-5 py-10 text-center">
       <p className="font-medium text-ink">Tidak ada insiden {filter === 'open' ? 'yang menunggu penanganan' : 'pada status ini'}.</p>

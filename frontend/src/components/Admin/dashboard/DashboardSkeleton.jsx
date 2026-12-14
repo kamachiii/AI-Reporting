@@ -1,11 +1,12 @@
 // Kerangka dashboard saat data pertama dimuat. Bentuknya mengikuti RingkasanKesehatan dan StripMetrik
 // (termasuk kolom berdasarkan lebar panel), supaya halaman tidak melompat saat data tiba.
-const bar = (kelas) => <div className={`rounded bg-surface-card ${kelas}`} />;
+import { Batang, Kerangka } from '../../common/kerangka';
+
+const bar = (kelas) => <Batang className={kelas} />;
 
 export default function DashboardSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="space-y-5 motion-safe:animate-pulse">
-      <p className="sr-only">Memuat dashboard…</p>
+    <Kerangka label="Memuat dashboard…" className="space-y-5">
       <div className="grid overflow-hidden rounded-xl border border-hairline bg-surface lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-4 px-6 py-6">{bar('h-3 w-28')}{bar('h-14 w-40')}{bar('h-3')}{bar('h-3 w-3/4')}</div>
         <div className="space-y-4 border-t border-hairline bg-surface-soft/60 px-6 py-6 lg:border-l lg:border-t-0">
@@ -22,6 +23,6 @@ export default function DashboardSkeleton() {
         </div>
       </div>
       <div className="rounded-xl border border-hairline bg-surface px-6 py-5">{bar('h-3 w-32')}<div className="mt-4 h-44 rounded bg-surface-card" /></div>
-    </div>
+    </Kerangka>
   );
 }

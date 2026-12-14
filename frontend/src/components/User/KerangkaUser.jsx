@@ -1,13 +1,14 @@
 // Kerangka sisi pengguna saat daftar pertama dimuat. Bentuk dan jarak meniru baris aslinya
 // (TemplateLibrary dan ChatHistorySidebar) supaya isi tidak melompat saat data tiba.
-const bar = (kelas) => <div className={`rounded bg-surface-card ${kelas}`} />;
+import { Batang, Kerangka } from '../common/kerangka';
+
+const bar = (kelas) => <Batang className={kelas} />;
 const LEBAR_TANYA = ['w-11/12', 'w-4/5', 'w-2/3'];
 const LEBAR_JUDUL = ['w-4/5', 'w-2/3', 'w-11/12', 'w-1/2', 'w-3/4'];
 
 export function KerangkaDaftarTemplate({ jumlah = 3 }) {
   return (
-    <div role="status" aria-busy="true" className="motion-safe:animate-pulse">
-      <p className="sr-only">Memuat template…</p>
+    <Kerangka label="Memuat template…">
       <ul className="divide-y divide-hairline border-y border-hairline">
         {Array.from({ length: jumlah }).map((_, i) => (
           <li key={i} className="grid gap-x-6 gap-y-3 py-5 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -28,14 +29,13 @@ export function KerangkaDaftarTemplate({ jumlah = 3 }) {
           </li>
         ))}
       </ul>
-    </div>
+    </Kerangka>
   );
 }
 
 export function KerangkaPercakapan() {
   return (
-    <div role="status" aria-busy="true" className="space-y-3 motion-safe:animate-pulse">
-      <p className="sr-only">Memuat daftar percakapan…</p>
+    <Kerangka label="Memuat daftar percakapan…" className="space-y-3">
       {[3, 4].map((jumlah, g) => (
         <div key={g} className="space-y-1">
           <div className="flex items-center justify-between px-2 pb-1 pt-2">{bar('h-3 w-16')}{bar('h-3 w-3')}</div>
@@ -47,6 +47,23 @@ export function KerangkaPercakapan() {
           ))}
         </div>
       ))}
-    </div>
+    </Kerangka>
+  );
+}
+
+// Modal Pemakaian: angka besar dengan kalimat dan batang porsi, lalu bagian kuota (label di kiri, batang di kanan).
+export function KerangkaPemakaian() {
+  return (
+    <Kerangka label="Memuat pemakaian…" className="space-y-9">
+      <div className="space-y-3">
+        {bar('h-14 w-56')}{bar('h-4 w-full max-w-xl')}{bar('h-1.5 w-full max-w-xl')}{bar('h-3 w-64')}
+      </div>
+      <div className="grid gap-x-8 gap-y-3 border-t border-hairline pt-6 sm:grid-cols-[9rem_minmax(0,1fr)]">
+        {bar('h-4 w-24')}
+        <div className="space-y-4">
+          {[1, 2].map((i) => <div key={i} className="space-y-2">{bar('h-4 w-full')}{bar('h-1.5 w-full')}{bar('h-3 w-40')}</div>)}
+        </div>
+      </div>
+    </Kerangka>
   );
 }

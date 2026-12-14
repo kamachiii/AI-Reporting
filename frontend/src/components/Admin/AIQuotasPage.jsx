@@ -11,7 +11,7 @@ import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../u
 import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import MemuatBagian from './common/MemuatBagian';
+import { KerangkaKuota } from './common/KerangkaAdmin';
 import { bilahHalaman, kelasPil } from '../../utils/adminUi';
 
 const EMPTY = [];
@@ -282,7 +282,7 @@ export default function AIQuotasPage() {
   };
 
   if (loading && tenants.length === 0) {
-    return <MemuatBagian label="Memuat data cabang…" />;
+    return <KerangkaKuota />;
   }
 
   if (loadError && tenants.length === 0) {

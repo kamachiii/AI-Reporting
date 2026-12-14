@@ -12,7 +12,7 @@ import { formatBiaya } from '../../../utils/aiQuotaFormat';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import { kelasPil } from '../../../utils/adminUi';
 import TombolMuatUlang from '../common/TombolMuatUlang';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaRiwayatKuota } from '../common/KerangkaAdmin';
 
 const tooltipStyle = { border: '1px solid var(--color-hairline)', borderRadius: 8, fontSize: 12, backgroundColor: 'var(--color-surface)' };
 const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
@@ -112,7 +112,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
       </header>
 
       <div>
-        {memuat && <MemuatBagian label={`Memuat riwayat ${labelRentang?.toLowerCase() || ''}…`} />}
+        {memuat && <KerangkaRiwayatKuota />}
         {!memuat && state.galat && (
           <p role="alert" className="rounded-md border border-error/30 bg-error/5 px-3 py-2.5 text-sm text-ink">{state.galat}</p>
         )}

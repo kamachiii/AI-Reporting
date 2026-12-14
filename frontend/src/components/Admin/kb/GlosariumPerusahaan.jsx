@@ -6,7 +6,7 @@ import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
 import { tombolUtamaKecil } from '../../../utils/adminUi';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 
 /**
  * Glosarium tingkat perusahaan: satu definisi untuk semua cabangnya.
@@ -172,7 +172,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         </div>
 
         {memuat ? (
-          <MemuatBagian polos label="Memuat glosarium…" />
+          <KerangkaPanelDaftar label="Memuat glosarium…" baris={4} />
         ) : draf.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted">
             Belum ada istilah tingkat perusahaan. Istilah yang ditulis di sini terbaca oleh

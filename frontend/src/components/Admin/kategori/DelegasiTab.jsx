@@ -13,7 +13,7 @@ import { inisial, warnaAvatar } from '../../../utils/inisial';
 import { LABEL_BADGE } from './gayaKategori';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { tombolUtamaKecil } from '../../../utils/adminUi';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaDelegasi } from '../common/KerangkaAdmin';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -222,7 +222,7 @@ export default function DelegasiTab({ user }) {
 
   if (memuat) {
     return (
-      <MemuatBagian label="Memuat delegasi…" />
+      <KerangkaDelegasi />
     );
   }
   if (galat) {

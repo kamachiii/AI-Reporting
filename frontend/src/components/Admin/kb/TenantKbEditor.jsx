@@ -6,7 +6,7 @@ import { KB_SECTIONS, ACCESS_KEYS, kbEntries, kbChanges, parseKbObject, writeKbE
 import TenantKbEntryDialog from './TenantKbEntryDialog';
 import TenantKbConfirm from './TenantKbConfirm';
 import { namaEngine } from '../../../utils/adminUi';
-import MemuatBagian from '../common/MemuatBagian';
+import KerangkaKb from './KerangkaKb';
 
 const PAGE_SIZE=10;
 const action='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50';
@@ -91,7 +91,7 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
     }catch(error){setErrors(problemMessages(error));}finally{setBusy('');}
   };
   const reset=()=>setConfirmation({title:'Batalkan perubahan?',message:'Seluruh rancangan cabang ini dikembalikan ke versi terakhir yang dimuat atau disimpan.',confirmLabel:'Batalkan perubahan',destructive:false,onConfirm:()=>{replace(saved);setRawDirty(false);setJsonText(JSON.stringify(saved,null,2));}});
-  if(loading)return <MemuatBagian label={`Memuat pengetahuan ${branchCode}…`} />;
+  if(loading)return <KerangkaKb label={`Memuat pengetahuan ${branchCode}…`} />;
   if(loadError)return <div role="alert" className="rounded-xl border border-error/20 bg-surface p-6"><h3 className="font-medium">KB belum dapat dimuat</h3><p className="my-2 text-sm text-muted">{loadError}</p><button type="button" onClick={()=>{setLoading(true);setReload(v=>v+1);}} className={action}>Coba lagi</button></div>;
   const labels={glossary:'Definisi',knowledge_items:'Dokumen & SQL',catatan_kolom:'Kolom',nilai_map:'Kode',relasi_tabel:'Relasi',contoh_tanya:'Pertanyaan'};
   const total=Object.values(counts).reduce((sum,n)=>sum+n,0);

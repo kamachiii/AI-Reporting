@@ -6,6 +6,7 @@ import { formatBiayaRingkas } from '../../utils/aiQuotaFormat';
 import { nominalRingkas } from '../../utils/formatAngka';
 import WorkspaceModal from './WorkspaceModal';
 import ResourceError from '../Admin/common/ResourceError';
+import { KerangkaPemakaian } from './KerangkaUser';
 
 const number = (v) => (v ?? 0).toLocaleString('id-ID');
 const tabs = [['overview','Ringkasan'],['history','Riwayat harian']];
@@ -64,7 +65,7 @@ export default function UsageModal({ open, onClose, branchCode }) {
     tabs={{label:'Bagian pemakaian',items:tabs,aktif:view,onPilih:setView}} aksi={<span className="text-xs text-muted">Cabang {branchCode}</span>}
     contentClassName="min-h-[24rem] px-5 py-6 sm:px-8 sm:py-7">
     <div className="mb-7 flex items-center justify-between gap-3">{pilihPeriode}{muatUlang}</div>
-    {loading && <p role="status" className="py-12 text-center text-sm text-muted">Memuat pemakaian…</p>}
+    {loading && <KerangkaPemakaian />}
     {!loading && state.error && <ResourceError title={state.error} onRetry={()=>setVersion(v=>v+1)} />}
     {today && summary && <>
       {view==='overview' && <div className="space-y-9">

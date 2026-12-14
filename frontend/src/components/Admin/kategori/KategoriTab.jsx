@@ -14,7 +14,7 @@ import KategoriPratinjauAktivasi from './KategoriPratinjauAktivasi';
 import KategoriPemetaanPanel from './KategoriPemetaanPanel';
 import KategoriTambahModal from './KategoriTambahModal';
 import KategoriUbahModal from './KategoriUbahModal';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaKategori } from '../common/KerangkaAdmin';
 
 function ratakan(nodes, depth = 0) {
   return nodes.flatMap((node) => [
@@ -420,7 +420,7 @@ export default function KategoriTab() {
     return () => window.removeEventListener('keydown', onKey);
   }, [ubah]);
 
-  if (memuat) return <MemuatBagian label="Memuat katalog…" />;
+  if (memuat) return <KerangkaKategori />;
   if (galat) return <ResourceError title="Katalog kategori belum bisa dimuat" description={galat} onRetry={segarkan} busy={sibuk} />;
 
   const totalHalaman = Math.max(1, Math.ceil(((subTab === 'katalog' ? katalog?.total : terpetakan?.total) || 0) / 100));

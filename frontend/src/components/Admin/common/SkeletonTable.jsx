@@ -1,4 +1,6 @@
-const bar = (kelas) => <div className={`rounded bg-surface-card ${kelas}`} />;
+import { Batang, Kerangka } from '../../common/kerangka';
+
+const bar = (kelas) => <Batang className={kelas} />;
 
 /**
  * Kerangka halaman admin berbentuk tabel, dipakai saat data pertama dimuat.
@@ -18,8 +20,7 @@ export default function SkeletonTable({ rows = 5, columns = 4, kepala = true, ta
       </div>
     : null;
   return (
-    <div role="status" aria-busy="true" className="space-y-5 motion-safe:animate-pulse">
-      <p className="sr-only">Memuat data…</p>
+    <Kerangka label="Memuat data…" className="space-y-5">
       {kepala && (
         <div className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-2">{bar('h-5 w-44')}{bar('h-3 w-72 max-w-full')}</div>
@@ -46,6 +47,6 @@ export default function SkeletonTable({ rows = 5, columns = 4, kepala = true, ta
           </div>
         ))}
       </div>
-    </div>
+    </Kerangka>
   );
 }

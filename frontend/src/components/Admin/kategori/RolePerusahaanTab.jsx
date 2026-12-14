@@ -23,7 +23,7 @@ import RolePerusahaanSetelanModal from './RolePerusahaanSetelanModal';
 import { LABEL_BADGE } from './gayaKategori';
 import { bilahHalaman, tombolUtama } from '../../../utils/adminUi';
 import TombolMuatUlang from '../common/TombolMuatUlang';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaRolePerusahaan } from '../common/KerangkaAdmin';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -547,7 +547,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           );
   };
 
-  if (memuat) return <MemuatBagian label="Memuat data perusahaan…" />;
+  if (memuat) return <KerangkaRolePerusahaan />;
   if (galat) return <ResourceError title="Panel perusahaan belum bisa dimuat" description={galat} onRetry={() => { setGalat(''); muatPerusahaan(); muatKatalog(); }} busy={sibuk} />;
 
   if (!perusahaan.length) {

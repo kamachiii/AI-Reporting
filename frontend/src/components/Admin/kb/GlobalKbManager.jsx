@@ -21,7 +21,7 @@ import SortIcon from '../common/SortIcon';
 
 import ModalFrame from '../common/ModalFrame';
 import useTerakhir from '../../../hooks/useTerakhir';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 
 const PAGE_SIZE = 15;
 
@@ -345,7 +345,7 @@ export default function GlobalKbManager() {
         {/* ================= ITEMS TABLE ================= */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2 max-h-[62vh]">
           {loading ? (
-            <MemuatBagian polos label="Memuat KB global…" />
+            <KerangkaPanelDaftar label="Memuat KB global…" baris={5} />
           ) : items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-muted gap-2 border border-dashed border-hairline rounded-lg p-8">
               <BookOpen size={32} className="text-muted/60" />

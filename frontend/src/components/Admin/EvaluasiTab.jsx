@@ -19,7 +19,7 @@ import TabelRun from './evaluasi/TabelRun';
 import { FOKUS, TOMBOL_UTAMA } from './evaluasi/umum';
 import useTerakhir from '../../hooks/useTerakhir';
 import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../utils/adminUi';
-import MemuatBagian from './common/MemuatBagian';
+import { KerangkaEvaluasi, KerangkaPanelEvaluasi } from './common/KerangkaAdmin';
 
 const BATAS_AWAL = 20;
 const BATAS_MAKS = 50;
@@ -296,7 +296,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     document.getElementById(`tab-eval-${tujuan.id}`)?.focus();
   };
 
-  if (memuatCabang) return <MemuatBagian label="Memuat daftar cabang…" />;
+  if (memuatCabang) return <KerangkaEvaluasi />;
   if (galatCabang) {
     return <ResourceError title="Daftar cabang belum berhasil dimuat" onRetry={() => window.location.reload()} />;
   }
@@ -379,7 +379,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
         <div id="panel-eval" role="tabpanel" aria-labelledby={`tab-eval-${tab}`} className="pt-5">
           {memuat && !galatData ? (
-            <MemuatBagian label="Memuat data evaluasi…" />
+            <KerangkaPanelEvaluasi tab={tab} />
           ) : tab === 'ringkasan' ? (
             <PanelRingkasan
               runs={runs} ringkasan={ringkasan} detailTerpercaya={detailTerpercaya}

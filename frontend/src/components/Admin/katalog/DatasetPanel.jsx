@@ -12,7 +12,7 @@ import FormDataset from './FormDataset';
 import FormMetrik from './FormMetrik';
 import RiwayatVersi from './RiwayatVersi';
 import { BADGE, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA, badgeStatus } from './gaya';
-import MemuatBagian from '../common/MemuatBagian';
+import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 
 function teksFilter(f) {
   const op = infoOperator(f.operator);
@@ -304,7 +304,7 @@ export default function DatasetPanel({ sumberId }) {
         </header>
         {galatDaftar && <div className="p-3"><ResourceError title="Dataset gagal dimuat" description={galatDaftar} onRetry={segarkan} /></div>}
         {!galatDaftar && daftar === null && (
-          <MemuatBagian polos label="Memuat dataset…" />
+          <KerangkaPanelDaftar label="Memuat dataset…" baris={4} />
         )}
         {daftar?.length === 0 && (
           <p className="px-4 py-6 text-xs leading-relaxed text-muted">
@@ -340,7 +340,7 @@ export default function DatasetPanel({ sumberId }) {
           <ResourceError title="Detail dataset gagal dimuat" description={galatDetail} onRetry={segarkan} />
         )}
         {pilihId && !galatDetail && !detailAktif && (
-          <MemuatBagian polos label="Memuat detail…" />
+          <KerangkaPanelDaftar label="Memuat detail…" baris={5} kartu aksi={false} />
         )}
         {detailAktif && !galatDetail && (
           <DetailDataset
