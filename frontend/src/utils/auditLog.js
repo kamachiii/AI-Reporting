@@ -178,11 +178,11 @@ export const HASIL_LLM_LABEL={response:'Ada respons',empty:'Respons kosong',erro
 export const hasilLlmLabel=value=>labelDari(HASIL_LLM_LABEL,value);
 const HASIL_LLM_OPSI=['response','empty','error'];
 const opsi=(peta,keys)=>keys.map(value=>({value,label:peta[value]}));
-// Facet filter tab Panggilan LLM; provider datang dari opsi audit (undefined selama belum dimuat).
-export const llmFacets=options=>[
+// Facet filter tab Panggilan LLM. Tanpa facet provider: backend mencocokkan `provider_model` (nama model yang menjawab,
+// mis. 'deepseek-v3.1') yang tidak memuat nama provider/router; model disaring lewat kotak pencarian (q).
+export const llmFacets=()=>[
   {key:'fase',label:'Fase',scopeKey:'fases',options:opsi(FASE_LABEL,Object.keys(FASE_LABEL))},
   {key:'hasil',label:'Hasil',scopeKey:'hasils',options:opsi(HASIL_LLM_LABEL,HASIL_LLM_OPSI)},
-  {key:'provider',label:'Provider',scopeKey:'providers',options:Array.isArray(options?.providers) ? options.providers : undefined},
 ];
 const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
 // Baris API /admin/audit-logs/llm -> nilai tampil. Yang tak ada menjadi null (tampil "Belum tercatat"), tidak pernah 0.

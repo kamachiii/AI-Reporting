@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FASE_LABEL,faseLabel,HASIL_LLM_LABEL,hasilLlmLabel,llmRowView,llmTokenBaris,llmFacets,auditTautanLog,auditAppliedCount,auditFilterChips,auditScope,auditParams,auditFacetValues,auditFacetLabel,auditFilterOptions} from '../src/utils/auditLog.js';
+import {FASE_LABEL,faseLabel,HASIL_LLM_LABEL,hasilLlmLabel,llmRowView,llmTokenBaris,llmFacets,auditTautanLog,auditAppliedCount,auditFilterChips,auditScope,auditParams,auditFacetValues,auditFacetLabel,auditFilterOptions,auditChange} from '../src/utils/auditLog.js';
 
 const baris=(ekstra={})=>({id:'12:0',log_id:12,indeks:0,created_at:'2026-12-01T03:00:00Z',branch_code:'TST_01',user_name:'tester01',
   provider_model:'gpt-4o',fase:'initial',hasil:'response',durasi_ms:2500,token:{prompt:1200,completion:85,cached:900,total:1285},
@@ -78,16 +78,14 @@ test('auditTautanLog membuka log induk di Aktivitas dengan sumber semua dan peri
   assert.equal(scope.period,'all');
 });
 
-test('llmFacets: fase statis, hasil konstanta, provider dari opsi audit',()=>{
+test('llmFacets: hanya fase statis dan hasil konstanta, tanpa provider',()=>{
   const facets=llmFacets({providers:['openai','anthropic']});
-  assert.deepEqual(facets.map(facet=>[facet.key,facet.scopeKey]),[['fase','fases'],['hasil','hasils'],['provider','providers']]);
+  assert.deepEqual(facets.map(facet=>[facet.key,facet.scopeKey]),[['fase','fases'],['hasil','hasils']]);
   assert.deepEqual(auditFacetValues(facets[0]),['initial','sql_repair','after_tool']);
   assert.equal(auditFacetLabel(facets[0],'sql_repair'),'Perbaikan SQL');
   assert.equal(auditFacetLabel(facets[0],'tak_dikenal'),'tak_dikenal');
-  assert.deepEqual(auditFacetValues(facets[2]),['openai','anthropic']);
-  assert.equal(auditFacetLabel(facets[2],'openai'),'openai');
-  // opsi audit belum dimuat -> undefined (picker menampilkan "belum dimuat"), bukan daftar kosong
-  assert.equal(auditFacetValues(llmFacets(null)[2]),undefined);
+  assert.deepEqual(auditFacetValues(facets[1]),['response','empty','error']);
+  assert.equal(llmFacets(null).length,2);
 });
 
 test('auditAppliedCount menghitung facet yang tampil di modal dan tidak mengubah hitungan Aktivitas',()=>{
@@ -96,16 +94,17 @@ test('auditAppliedCount menghitung facet yang tampil di modal dan tidak mengubah
   assert.equal(auditAppliedCount(scope),3);
   assert.equal(auditAppliedCount(auditScope(new URLSearchParams())),0);
   // dengan facet LLM: hanya facet yang tampil; status/kategori tersembunyi tidak dihitung; sumber tak dihitung
-  const facets=llmFacets({providers:['openai']});
-  assert.equal(auditAppliedCount(scope,facets),4);
+  // provider basi dari URL tidak dihitung: tampilan LLM tidak merender pemilih provider
+  const facets=llmFacets();
+  assert.equal(auditAppliedCount(scope,facets),3);
   assert.equal(auditAppliedCount(scope,[facets[0]]),2);
   assert.equal(auditAppliedCount(scope,[]),3);
 });
 
 test('auditFilterChips dengan facet membuat chip berlabel dan bisa dihapus per nilai',()=>{
   const scope=auditScope(new URLSearchParams('fase=initial&fase=sql_repair&hasil=error&provider=openai&status=error&category=data_query'));
-  const chips=auditFilterChips(scope,llmFacets({providers:['openai']}));
-  assert.deepEqual(chips.map(chip=>chip.label),['Fase: Panggilan awal','Fase: Perbaikan SQL','Hasil: Gagal','Provider: openai']);
+  const chips=auditFilterChips(scope,llmFacets());
+  assert.deepEqual(chips.map(chip=>chip.label),['Fase: Panggilan awal','Fase: Perbaikan SQL','Hasil: Gagal']);
   assert.deepEqual(chips[0].clear,{fases:['sql_repair']});
   assert.deepEqual(chips[2].clear,{hasils:[]});
   // tanpa facet: perilaku lama
@@ -125,4 +124,22 @@ test('parameter fase/hasil dikirim ke API dan bukan ke kunci lain',()=>{
   assert.deepEqual(params.getAll('hasil'),['empty']);
   assert.equal(params.get('log'),'7');
   assert.equal(params.get('sort_by'),'durasi');
+});
+
+test('auditChange mengosongkan page dan log_id saat fases/hasils berubah',()=>{
+  const scope={...auditScope(new URLSearchParams('page=4&log_id=9')),page:4,log_id:'9'};
+  for(const update of [{fases:['initial']},{hasils:['error']}]) {
+    const next=auditChange(scope,update);
+    assert.equal(next.page,1);
+    assert.equal(next.log_id,'');
+    assert.deepEqual(next[Object.keys(update)[0]],Object.values(update)[0]);
+  }
+});
+
+test('auditParams menyerialkan fase/hasil berulang per nilai',()=>{
+  const scope=auditScope(new URLSearchParams('fase=initial&fase=after_tool&hasil=empty&hasil=error'));
+  const params=auditParams(scope,false);
+  assert.deepEqual(params.getAll('fase'),['initial','after_tool']);
+  assert.deepEqual(params.getAll('hasil'),['empty','error']);
+  assert.equal(params.toString(),'period=all&fase=initial&fase=after_tool&hasil=empty&hasil=error');
 });

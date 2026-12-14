@@ -36,7 +36,7 @@ const kartu=row=>{
 export default function LlmLogTab() {
   const {scope,change,reset,sort,page}=useAuditScope();
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsLlm,scope);
-  const facets=useMemo(()=>llmFacets(options),[options]);
+  const facets=useMemo(()=>llmFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks") bukan id log, jadi tidak masuk URL.
   const listKey=auditListKey(scope),[pilih,setPilih]=useState({key:'',id:''});
   const selectedId=pilih.key===listKey ? pilih.id : '';
