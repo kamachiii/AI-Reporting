@@ -159,6 +159,7 @@ DELETE /chat/templates/{template_id} user
 PUT /chat/templates/{template_id} user
 POST /chat/templates/{template_id}/preview user
 POST /chat/templates/{template_id}/runs user
+GET /chat/layanan-ai user
 GET /chat/usage user
 GET /health publik
 GET /redoc publik

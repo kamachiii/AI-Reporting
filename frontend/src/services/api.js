@@ -74,6 +74,7 @@ export const api = {
   },
   getDbEngines: async (signal) => (await apiClient.get('/admin/db-engines',{signal})).data,
   getChatBranches: async (signal) => (await apiClient.get('/chat/branches',{signal})).data,
+  getLayananAi: async (branchCode, signal) => (await apiClient.get('/chat/layanan-ai', { params:{ branch_code:branchCode }, signal })).data,
   getChatUsage: async (branchCode, options={}) => (await apiClient.get('/chat/usage', { params:{ branch_code:branchCode, ...options } })).data,
   listQuestionTemplates: async (params={},signal) => (await apiClient.get('/chat/templates',{params,signal})).data,
   getAdminDashboard: async (params={},signal) => (await apiClient.get('/admin/ai-metrics/dashboard',{params,signal})).data,

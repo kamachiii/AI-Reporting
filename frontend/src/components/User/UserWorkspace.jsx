@@ -19,6 +19,9 @@ import UsageModal from './UsageModal';
 import BranchPickerModal from './BranchPickerModal';
 import UsageSummary from './UsageSummary';
 import { readActiveConversation, saveActiveConversation, idPercakapanDariEvent } from '../../utils/activeConversation';
+import { useLayananAi } from '../../hooks/useLayananAi';
+import { kegagalanProvider } from '../../utils/layananAi';
+import LayananAiBanner from './LayananAiBanner';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import HistoryDrawer from './HistoryDrawer';
 import { api } from '../../services/api';
@@ -321,6 +324,7 @@ export default function UserWorkspace({ user, onLogout }) {
   const [messages, setMessages] = useState([]);
   const requestAbort = useRef(null);
   const percakapanBerjalan = useRef(null);
+  const { bermasalah: layananBermasalah, periksa: periksaLayanan, tandaiBermasalah: tandaiLayananBermasalah } = useLayananAi(branchCode);
   useEffect(()=>()=>requestAbort.current?.abort(),[branchCode]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [templateWorking, setTemplateWorking] = useState(false);
@@ -552,6 +556,7 @@ export default function UserWorkspace({ user, onLogout }) {
       loadConversations(branchCode);
     } catch (error) {
       if(controller.signal.aborted)return;
+      if(kegagalanProvider(failureChat(error)))tandaiLayananBermasalah();
       // Bubble error ikut masuk riwayat lokal
       const failedId=error?.response?.data?.conversation_id;
       if(Number.isSafeInteger(failedId) && failedId>0){setActiveConversationId(failedId);saveActiveConversation(sessionStorage,userKey,branchCode,failedId);loadConversations(branchCode);}
@@ -565,8 +570,9 @@ export default function UserWorkspace({ user, onLogout }) {
       )));
     } finally {
       if(requestAbort.current===controller){requestAbort.current=null;setIsProcessing(false);}
+      if(!controller.signal.aborted)periksaLayanan();
     }
-  },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey]);
+  },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey,periksaLayanan,tandaiLayananBermasalah]);
   useEffect(()=>{sendRef.current=handleSend;},[handleSend]);
 
   // Menutup koneksi stream membuat server membatalkan tugasnya (kerja model berhenti).
@@ -785,6 +791,7 @@ export default function UserWorkspace({ user, onLogout }) {
           {/* Kolom input console */}
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
             <div className="max-w-[768px] min-w-0 mx-auto px-4 sm:px-5 py-2 sm:py-3 space-y-2">
+              {layananBermasalah && <LayananAiBanner />}
               <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} onStop={isProcessing ? handleStop : undefined} loading={cabangMemuat || isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">

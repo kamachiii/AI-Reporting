@@ -34,6 +34,14 @@ async def get_usage(branch_code: str, period: Literal['today','month','year','al
     return {'today':today, **report}
 
 
+@router.get('/layanan-ai')
+async def layanan_ai(branch_code: str, user=Depends(require_user_role)):
+    """Apakah layanan AI cabang ini sedang bermasalah (untuk banner di chat)."""
+    from app.services.status_layanan import status_ai_cabang
+    allowed_branch(user, branch_code)
+    return await status_ai_cabang(await get_core_pool(), branch_code)
+
+
 class TemplateInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     questions: list[str] = Field(min_length=1, max_length=20)
