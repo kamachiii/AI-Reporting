@@ -301,3 +301,18 @@ dialog.dialog-laci.dialog-keluar {
 dialog.dialog-laci.dialog-keluar::backdrop {
   animation: latar-keluar 180ms ease forwards;
 }
+
+/* Pengguna yang meminta gerakan dikurangi tidak diberi animasi dialog, latar, atau laci.
+   Dialog tetap muncul dan hilang seketika; fokus dan penutupnya tidak berubah. */
+@media (prefers-reduced-motion: reduce) {
+  dialog.dialog-animasi[open],
+  dialog.dialog-animasi[open]::backdrop,
+  dialog.dialog-laci[open],
+  dialog.dialog-laci[open]::backdrop,
+  dialog.dialog-animasi.dialog-keluar,
+  dialog.dialog-animasi.dialog-keluar::backdrop,
+  dialog.dialog-laci.dialog-keluar,
+  dialog.dialog-laci.dialog-keluar::backdrop {
+    animation: none;
+  }
+}

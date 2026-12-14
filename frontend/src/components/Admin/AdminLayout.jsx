@@ -265,7 +265,7 @@ export default function AdminLayout({ user, onLogout }) {
             if (!items.length) return null;
             return (
             <div key={group.label}>
-              <p className="px-4 pb-0.5 pt-1.5 text-[11px] font-medium text-muted">{group.label}</p>
+              <p className="px-4 pb-0.5 pt-1.5 text-xs font-medium text-muted">{group.label}</p>
               <div className="space-y-0.5">
                 {items.map(id => {
                   const tab = TABS.find(item => item.id === id);
