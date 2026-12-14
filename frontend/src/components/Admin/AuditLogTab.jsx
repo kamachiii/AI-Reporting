@@ -1,23 +1,18 @@
-import {useCallback,useLayoutEffect,useRef} from 'react';
+import {useCallback} from 'react';
 import {auditControl as control} from '../../utils/auditLog';
 import AuditFilters from './audit/AuditFilters';
 import AuditList from './audit/AuditList';
 import AuditDetailPanel from './audit/AuditDetailPanel';
 import useAuditLogs from './audit/useAuditLogs';
 import useAuditScope from './audit/useAuditScope';
+import useRestoreFocus from './audit/useRestoreFocus';
 
 export default function AuditLogTab() {
   const {scope,change,reset,sort,page}=useAuditScope();
   const {data,loading,error,options,optionsError,refresh}=useAuditLogs(scope);
-  const opener=useRef(null),fallback=useRef(null),previousDetail=useRef(scope.log_id);
-  useLayoutEffect(()=>{
-    // Router transitions may commit after requestAnimationFrame. Restore only
-    // after the dialog was removed, so its native focus scope cannot undo it.
-    if(previousDetail.current && !scope.log_id)(opener.current?.isConnected ? opener.current : fallback.current)?.focus({preventScroll:true});
-    previousDetail.current=scope.log_id;
-  },[scope.log_id]);
+  const {fallback,remember}=useRestoreFocus(scope.log_id);
   const close=()=>change({log_id:''});
-  const open=useCallback((id,event)=>{opener.current=event.currentTarget;change({log_id:String(id)});},[change]);
+  const open=useCallback((id,event)=>{remember(event);change({log_id:String(id)});},[change,remember]);
   const cached=data?.data.find(row=>String(row.id)===scope.log_id);
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Temukan aktivitas, periksa hasil, lalu telusuri SQL dan jejak prosesnya.</p>

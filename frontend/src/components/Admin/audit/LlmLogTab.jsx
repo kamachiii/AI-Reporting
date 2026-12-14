@@ -1,4 +1,4 @@
-import {useCallback,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {api} from '../../../services/api';
 import {auditControl as control,auditDate,auditListKey,auditTautanLog,llmFacets,llmRowView,llmTokenBaris} from '../../../utils/auditLog';
@@ -7,6 +7,7 @@ import LogTurunanList from './LogTurunanList';
 import LlmDetailPanel from './LlmDetailPanel';
 import useLogTurunan from './useLogTurunan';
 import useAuditScope from './useAuditScope';
+import useRestoreFocus from './useRestoreFocus';
 
 const URUTAN=[['created_at:desc','Terbaru'],['created_at:asc','Terlama'],['durasi:desc','Durasi terlama'],['durasi:asc','Durasi tercepat']];
 const HASIL_STYLE={response:'border-accent-teal/20 bg-accent-teal/5 text-accent-teal',empty:'border-caution-600/20 bg-caution-50 text-caution-800',error:'border-danger-700/15 bg-danger-50 text-danger-700'};
@@ -41,13 +42,8 @@ export default function LlmLogTab() {
   const listKey=auditListKey(scope),[pilih,setPilih]=useState({key:'',id:''});
   const selectedId=pilih.key===listKey ? pilih.id : '';
   const row=data?.data.find(item=>item.id===selectedId) || null;
-  const opener=useRef(null),fallback=useRef(null),sebelumnya=useRef(selectedId);
-  useLayoutEffect(()=>{
-    // Pulihkan fokus hanya setelah dialog dilepas, agar fokus asli dialog tidak membatalkannya.
-    if(sebelumnya.current && !selectedId)(opener.current?.isConnected ? opener.current : fallback.current)?.focus({preventScroll:true});
-    sebelumnya.current=selectedId;
-  },[selectedId]);
-  const open=useCallback((id,event)=>{opener.current=event.currentTarget;setPilih({key:listKey,id});},[listKey]);
+  const {fallback,remember}=useRestoreFocus(selectedId);
+  const open=useCallback((id,event)=>{remember(event);setPilih({key:listKey,id});},[listKey,remember]);
   const close=()=>setPilih({key:listKey,id:''});
   const induk=auditTautanLog(scope.induk);
   return <div className="space-y-4">

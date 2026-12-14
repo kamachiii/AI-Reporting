@@ -1,12 +1,11 @@
 import {useId,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {X,ExternalLink} from 'lucide-react';
-import {auditControl as control,auditDate,auditTautanLog,llmRowView,llmTokenBaris} from '../../../utils/auditLog';
+import {auditControl as control,auditDate,auditTautanLog,llmRowView,llmTokenBaris,objek} from '../../../utils/auditLog';
 import AuditDialogFrame from './AuditDialogFrame';
 
 const teks=value=>value==null || value==='' ? 'Belum tercatat' : typeof value==='number' ? value.toLocaleString('id-ID') : String(value);
 const PROMPT=[['system','Sistem'],['tools','Definisi tool'],['tool_count','Jumlah tool'],['messages','Pesan'],['message_count','Jumlah pesan']];
-const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
 
 // Panel samping satu panggilan LLM: semua field jejak dari baris API, plus tautan ke log induk di Aktivitas.
 export default function LlmDetailPanel({row:aktif,onClose}) {

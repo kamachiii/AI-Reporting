@@ -1,18 +1,18 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {X,Maximize2,Minimize2,Copy,Link2,ChevronLeft,ChevronRight,AlertTriangle,WrapText} from 'lucide-react';
+import {X,Maximize2,Minimize2,Link2,ChevronLeft,ChevronRight,AlertTriangle} from 'lucide-react';
 import {api} from '../../../services/api';
-import {notify} from '../../../utils/notification';
 import {diagnoseAuditError} from '../../../utils/auditDiagnosis';
 import {formatDurationMs} from '../../../utils/formatDuration';
 import {formatManualCosts} from '../../../utils/aiUsage';
 import {auditControl as control,auditMetadata,auditDate,auditCategoryLabel,auditTrace,auditUsage,auditStatus,auditRawJson,auditTimingRows,faseLabel} from '../../../utils/auditLog';
 import AuditStatus from './AuditStatus';
 import AuditDialogFrame from './AuditDialogFrame';
+import SqlBlock from './SqlBlock';
+import {salinTeks} from '../../../utils/salinTeks';
 import {auditRequest} from '../../../utils/auditRequest';
 
 const tabs=[['summary','Ringkasan'],['sql','SQL'],['process','Proses'],['usage','Pemakaian']];
 const number=value=>value==null ? 'Belum tercatat' : value.toLocaleString('id-ID');
-const copy=async(value,label)=>{try{await navigator.clipboard.writeText(value);notify.success(`${label} disalin.`);}catch{notify.error(`${label} belum berhasil disalin.`);}};
 
 function Summary({log,metadata}) {
   const diagnosis=diagnoseAuditError(log.error_message,log);
@@ -28,11 +28,6 @@ function Summary({log,metadata}) {
     {log.error_message && <details className="rounded-lg border border-hairline bg-surface p-3"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40">Pesan kesalahan asli</summary><pre className="mt-3 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{log.error_message}</pre></details>}
     {auditStatus(log)==='success' && <p className="text-[11px] leading-relaxed text-muted">Status sukses menandakan operasi selesai, bukan pengesahan ketepatan jawaban.</p>}
   </div>;
-}
-
-function SqlBlock({sql,title}) {
-  const [wrapped,setWrapped]=useState(true);
-  return <section className="overflow-hidden rounded-xl border border-hairline bg-surface"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline-soft bg-canvas/40 px-4 py-3"><div><h3 className="text-xs font-semibold">{title}</h3><p className="mt-1 text-[10px] text-muted">SQL asli dari catatan audit</p></div><div className="flex gap-1.5"><button type="button" aria-label="Bungkus baris SQL" title="Bungkus baris SQL" aria-pressed={wrapped} onClick={()=>setWrapped(value=>!value)} className={`${control} px-2.5 ${wrapped ? 'border-primary/25 bg-primary/5 text-primary-active' : ''}`}><WrapText size={14} aria-hidden="true"/></button><button type="button" className={control} onClick={()=>copy(sql,'SQL')}><Copy size={13} aria-hidden="true"/>Salin SQL</button></div></header><pre tabIndex={0} aria-label={`Isi ${title}`} className={`max-w-full overflow-x-auto p-4 font-mono text-xs leading-7 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${wrapped ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}>{sql}</pre></section>;
 }
 
 function UsageEvidence({metadata,title}) {
@@ -80,7 +75,7 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
   const selectTab=value=>{setChoice(previous=>({id,tab:value,visited:[...new Set([...(previous.id===id ? previous.visited || [previous.tab] : ['summary']),value])]}));if(content.current)content.current.scrollTop=0;};
   return <AuditDialogFrame id={id} titleId={titleId} expanded={expanded} contentRef={content} onClose={onClose}>
     <header className="shrink-0 border-b border-hairline bg-surface px-5 py-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] uppercase tracking-widest text-primary">Jejak aktivitas</p><h2 id={titleId} className="mt-1 font-serif text-2xl">Log #{id}</h2><div className="mt-2 flex flex-wrap items-center gap-2">{log && <AuditStatus log={log}/>}<time className="font-mono text-[10px] text-muted tabular-nums" dateTime={log?.created_at}>{log ? auditDate(log.created_at) : loading ? 'Memuat detail…' : 'Waktu belum tercatat'}</time></div>{log && <p className="mt-2 break-words text-[11px] text-muted">{log.user_name || (log.user_id ? `#${log.user_id}` : 'Pengguna belum tercatat')} · {log.branch_code || 'Cabang belum tercatat'}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={expanded ? 'Kecilkan detail log' : 'Perluas detail log'} title={expanded ? 'Kecilkan' : 'Perluas'} className={`${control} hidden px-2.5 lg:inline-flex`} onClick={()=>setExpanded(value=>!value)}>{expanded ? <Minimize2 size={15} aria-hidden="true"/> : <Maximize2 size={15} aria-hidden="true"/>}</button><button type="button" aria-label="Tutup detail log" title="Tutup detail log" className={`${control} px-2.5`} onClick={onClose}><X size={16} aria-hidden="true"/></button></div></div>
-    <div className="mt-4 flex items-center justify-between gap-2"><button type="button" className={control} onClick={()=>copy(window.location.href,'Tautan log')}><Link2 size={13} aria-hidden="true"/>Salin tautan</button><div className="flex gap-1"><button type="button" aria-label="Log sebelumnya" title="Log sebelumnya pada halaman ini" disabled={index<=0} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index-1].id)}><ChevronLeft size={14} aria-hidden="true"/></button><button type="button" aria-label="Log berikutnya" title="Log berikutnya pada halaman ini" disabled={index<0 || index>=rows.length-1} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index+1].id)}><ChevronRight size={14} aria-hidden="true"/></button></div></div>
+    <div className="mt-4 flex items-center justify-between gap-2"><button type="button" className={control} onClick={()=>salinTeks(window.location.href,'Tautan log')}><Link2 size={13} aria-hidden="true"/>Salin tautan</button><div className="flex gap-1"><button type="button" aria-label="Log sebelumnya" title="Log sebelumnya pada halaman ini" disabled={index<=0} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index-1].id)}><ChevronLeft size={14} aria-hidden="true"/></button><button type="button" aria-label="Log berikutnya" title="Log berikutnya pada halaman ini" disabled={index<0 || index>=rows.length-1} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index+1].id)}><ChevronRight size={14} aria-hidden="true"/></button></div></div>
     </header>
     <nav role="tablist" aria-label="Bagian detail log" className="flex shrink-0 border-b border-hairline bg-surface px-3">{tabs.map(([value,label],index)=><button key={value} id={`${tabId}-${value}`} type="button" role="tab" aria-selected={tab===value} aria-controls={`${tabId}-panel-${value}`} tabIndex={tab===value ? 0 : -1} onClick={()=>selectTab(value)} onKeyDown={event=>{
       const target=event.key==='ArrowRight' ? (index+1)%tabs.length : event.key==='ArrowLeft' ? (index+tabs.length-1)%tabs.length : event.key==='Home' ? 0 : event.key==='End' ? tabs.length-1 : null;

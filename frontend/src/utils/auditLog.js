@@ -184,7 +184,7 @@ export const llmFacets=()=>[
   {key:'fase',label:'Fase',scopeKey:'fases',options:opsi(FASE_LABEL,Object.keys(FASE_LABEL))},
   {key:'hasil',label:'Hasil',scopeKey:'hasils',options:opsi(HASIL_LLM_LABEL,HASIL_LLM_OPSI)},
 ];
-const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
+export const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
 // Baris API /admin/audit-logs/llm -> nilai tampil. Yang tak ada menjadi null (tampil "Belum tercatat"), tidak pernah 0.
 export function llmRowView(row) {
   const data=objek(row),trace=objek(data.trace),usage=objek(data.token);
@@ -203,4 +203,55 @@ export function llmTokenBaris(value) {
 }
 // Tautan ke log induk di Aktivitas: sumber dan periode dibuka penuh agar baris induk pasti ada di daftar.
 // Kontrak tautan masuk difinalkan di F6; selain id bilangan bulat positif -> null.
-export const auditTautanLog=logId=>/^\d+$/.test(String(logId ?? '')) && Number(logId)>0 ? auditLogUrl('aktivitas',{log_id:logId,sumber:'semua',period:'all'}) : null;
+const idLog=logId=>/^\d+$/.test(String(logId ?? '')) && Number(logId)>0 ? logId : null;
+export const auditTautanLog=logId=>idLog(logId)!==null ? auditLogUrl('aktivitas',{log_id:logId,sumber:'semua',period:'all'}) : null;
+// Tautan ke panggilan LLM satu log induk: hanya menyaring per log (`log`), tanpa mencocokkan per panggilan.
+export const auditTautanLlm=logId=>idLog(logId)!==null ? auditLogUrl('llm',{log:logId}) : null;
+
+// Hasil percobaan SQL (salinan HASIL_SQL_VALID di backend/app/services/audit_log_turunan.py) dan nada tampilnya.
+export const HASIL_SQL_LABEL={lolos:'Lolos',ditolak_gerbang:'Ditolak gerbang',gagal_eksekusi:'Gagal eksekusi'};
+const HASIL_SQL_NADA={lolos:'ok',ditolak_gerbang:'ditolak',gagal_eksekusi:'gagal'};
+// Nilai `gate` percobaan SQL (salinan GERBANG_VALID di backend); nilai baru tampil mentah. Percobaan lolos menulis gate kosong.
+export const GERBANG_SQL_LABEL={arguments:'Argumen tool',katalog:'Katalog data',ambiguity:'Ambiguitas pertanyaan',reference:'Rujukan hasil sebelumnya',
+  intent:'Maksud pertanyaan',result_completeness:'Kelengkapan hasil',eksekusi:'Eksekusi di database',infra:'Infrastruktur',explain:'Estimasi biaya (EXPLAIN)',
+  bentuk:'Bentuk SQL',whitelist:'Whitelist tabel/kolom',profil:'Profil fitur SQL',budget:'Budget query'};
+export const gerbangLabel=value=>labelDari(GERBANG_SQL_LABEL,value);
+// Facet filter tab Query SQL. Tanpa facet provider: percobaan SQL tidak mencatat provider.
+export const sqlFacets=()=>[
+  {key:'hasil',label:'Hasil',scopeKey:'hasils',options:opsi(HASIL_SQL_LABEL,Object.keys(HASIL_SQL_LABEL))},
+  {key:'gerbang',label:'Gerbang',scopeKey:'gerbangs',options:opsi(GERBANG_SQL_LABEL,Object.keys(GERBANG_SQL_LABEL))},
+];
+const teksAda=value=>typeof value==='string' && value.trim() ? value : null;
+// Baris API /admin/audit-logs/sql -> nilai tampil. `gate` kosong (percobaan lolos) -> tanpa gerbang; yang tak ada -> null.
+export function sqlRowView(row) {
+  const data=objek(row),kode=teksAda(data.hasil);
+  return {
+    sql:teksAda(data.sql),
+    hasil:{kode,label:labelDari(HASIL_SQL_LABEL,kode),nada:kode && Object.hasOwn(HASIL_SQL_NADA,kode) ? HASIL_SQL_NADA[kode] : 'netral'},
+    gerbang:gerbangLabel(teksAda(data.gate)),alasan:teksAda(data.alasan),
+    tanda:[data.meta===true && 'meta',data.duplikat===true && 'duplikat',data.tunggal===true && 'tercatat tunggal'].filter(Boolean),
+  };
+}
+// Judul baris: log induk dan nomor percobaan (indeks nol di backend); baris sintetis berlabel tersendiri.
+export function sqlJudul(row) {
+  const data=objek(row);
+  if(data.log_id==null) return 'Query SQL';
+  return `Log #${data.log_id}${data.tunggal===true ? ' · SQL tercatat tunggal' : Number.isSafeInteger(data.indeks) ? ` · Percobaan ke-${data.indeks+1}` : ''}`;
+}
+// Pratinjau SQL satu baris untuk daftar; teks asli (untuk salin dan detail) tidak diubah.
+export function sqlPratinjau(sql,batas=160) {
+  const teks=teksAda(sql)?.replace(/\s+/g,' ').trim();
+  return !teks ? null : teks.length>batas ? `${teks.slice(0,batas-1)}…` : teks;
+}
+// `final_sql` hanya ditampilkan bila terisi dan berbeda dari `sql` yang diajukan.
+export function sqlFinalBeda(row) {
+  const data=objek(row),final=teksAda(data.final_sql);
+  return final && final!==data.sql ? final : null;
+}
+// Bukti mentah (explain, failure) sebagai teks; kosong -> null. Tidak pernah dirender sebagai HTML.
+export function sqlTeksBukti(value) {
+  if(value==null) return null;
+  if(typeof value==='string') return value.trim() ? value : null;
+  if(typeof value==='object' && !Object.keys(value).length) return null;
+  try{return JSON.stringify(value,null,2) ?? String(value);}catch{return String(value);}
+}
