@@ -61,7 +61,26 @@ async def test_baris_diturunkan_dari_trace_dengan_token_berindeks_sama():
     sql = pool.fetch.call_args.args[0]
     assert "WITH ORDINALITY" in sql and "jsonb_array_elements" in sql
     assert "llm_per_call_usage" in sql and "(t.ord - 1)::int" in sql
+    assert "jsonb_array_length(al.ai_json_filter->'stage_timing'->'llm_per_call_usage') = " \
+           "jsonb_array_length(al.ai_json_filter->'stage_timing'->'llm_call_trace')" in sql
     sqlglot.parse_one(sql.replace("$", ":p"), read="postgres")  # sintaks dasar masih sah
+
+
+@pytest.mark.anyio
+async def test_token_null_bila_usage_tidak_selaras_dengan_trace():
+    # Keselarasan diputuskan di SQL: usage hanya diambil bila array dan sama panjang dengan trace. Pool palsu
+    # meniru keduanya: baris selaras membawa usage, baris tidak selaras membawa NULL (tanpa tebakan).
+    trace = {"phase": "after_tool", "outcome": "response", "duration_ms": 10}
+    usage = {"prompt_tokens": 5, "completion_tokens": 2, "cached_tokens": 1, "total_tokens": 7}
+    selaras = (await svc.cari_llm(_pool([_row(trace, usage)]), **KOSONG))["data"][0]
+    assert selaras["token"] == {"prompt": 5, "completion": 2, "cached": 1, "total": 7}
+    tak_selaras = (await svc.cari_llm(_pool([_row(trace, None, indeks=1)]), **KOSONG))["data"][0]
+    assert tak_selaras["token"] == {"prompt": None, "completion": None, "cached": None, "total": None}
+    sql = svc.USAGE_SELARAS_SQL
+    for syarat in ("jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_per_call_usage') = 'array'",
+                   "jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_call_trace') = 'array'"):
+        assert syarat in sql
+    assert sql.startswith("CASE WHEN ") and sql.endswith("END") and "ELSE" not in sql  # tak selaras -> NULL
 
 
 @pytest.mark.anyio

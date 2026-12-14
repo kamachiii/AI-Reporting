@@ -20,6 +20,12 @@ HASIL_VALID = ("response", "empty", "error", "usage_recording_failed")
 
 _JALUR_TRACE = "al.ai_json_filter->'stage_timing'->'llm_call_trace'"
 _JALUR_USAGE = "al.ai_json_filter->'stage_timing'->'llm_per_call_usage'"
+# Token dipasang hanya bila `llm_per_call_usage` selaras dengan `llm_call_trace` (sama-sama array, sama panjang).
+# Penulis hanya menambah usage bila tidak nol dan audit membuang item kosong, jadi indeksnya bisa bergeser;
+# bila tidak selaras, token dikosongkan (tidak menebak panggilan mana pemilik angkanya).
+USAGE_SELARAS_SQL = (f"CASE WHEN jsonb_typeof({_JALUR_USAGE}) = 'array' AND jsonb_typeof({_JALUR_TRACE}) = 'array' "
+                     f"AND jsonb_array_length({_JALUR_USAGE}) = jsonb_array_length({_JALUR_TRACE}) "
+                     f"THEN {_JALUR_USAGE}->((t.ord - 1)::int) END")
 _DURASI_SQL = ("(CASE WHEN jsonb_typeof(t.elem->'duration_ms') = 'number' "
                "THEN (t.elem->>'duration_ms')::numeric END)")
 _URUTAN_LLM = {"created_at": "al.created_at", "durasi": _DURASI_SQL}
@@ -114,7 +120,7 @@ async def cari_llm(pool, *, page, per_page, q=None, branch_code=None, branch_cod
     total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
 
     arah = "ASC" if str(sort_dir).lower() == "asc" else "DESC"
-    usage_sql = f"CASE WHEN jsonb_typeof({_JALUR_USAGE}) = 'array' THEN {_JALUR_USAGE}->((t.ord - 1)::int) END"
+    usage_sql = USAGE_SELARAS_SQL
     rows = await pool.fetch(
         f"SELECT al.id AS log_id, (t.ord - 1)::int AS indeks, al.created_at, al.branch_code, "
         f"u.username AS user_name, t.elem AS trace, {usage_sql} AS usage {dari} "
