@@ -5,8 +5,9 @@ import {notify} from '../../../utils/notification';
 import {diagnoseAuditError} from '../../../utils/auditDiagnosis';
 import {formatDurationMs} from '../../../utils/formatDuration';
 import {formatManualCosts} from '../../../utils/aiUsage';
-import {auditControl as control,auditMetadata,auditDate,auditCategoryLabel,auditTrace,auditUsage,auditStatus,auditRawJson,auditTimingRows} from '../../../utils/auditLog';
+import {auditControl as control,auditMetadata,auditDate,auditCategoryLabel,auditTrace,auditUsage,auditStatus,auditRawJson,auditTimingRows,faseLabel} from '../../../utils/auditLog';
 import AuditStatus from './AuditStatus';
+import AuditDialogFrame from './AuditDialogFrame';
 import {auditRequest} from '../../../utils/auditRequest';
 
 const tabs=[['summary','Ringkasan'],['sql','SQL'],['process','Proses'],['usage','Pemakaian']];
@@ -46,14 +47,13 @@ function UsageEvidence({metadata,title}) {
 function ProcessEvidence({metadata,raw}) {
   const timings=metadata.stage_timing ? [['Permintaan',metadata.stage_timing]] : [];
   for(const [key,value] of Object.entries(auditMetadata(metadata.tab_stage_timing))) if(value && typeof value==='object')timings.push([`Bagian ${key}`,value]);
-  const phases={initial:'Panggilan awal',sql_repair:'Perbaikan SQL',after_tool:'Setelah penggunaan tool'};
   return <div className="space-y-5">
     {!timings.length && <p className="text-xs text-muted">Durasi per tahap belum tercatat.</p>}
     {timings.map(([label,timing])=><section key={label} className="rounded-xl border border-hairline bg-surface p-5">
       <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{label}</h3><span className="font-mono text-xs text-muted tabular-nums">{formatDurationMs(timing.total_ms) || 'Total belum tercatat'}</span></div>
       <dl className="mt-5 space-y-4">{auditTimingRows(timing).map(row=><div key={row.key}><div className="flex justify-between gap-3 text-xs"><dt className="text-muted">{row.label}</dt><dd className="font-mono tabular-nums">{row.duration}</dd></div>{row.percent!==null && <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-canvas"><div className={`h-full rounded-full ${row.key==='llm_ms' ? 'bg-primary/75' : 'bg-accent-teal/60'}`} style={{width:`${row.percent}%`}}/></div>}</div>)}</dl>
       <p className="mt-4 text-[10px] leading-relaxed text-muted">Setiap bar membandingkan satu tahap dengan total tercatat. Tahap dapat bertumpang tindih; durasinya tidak dijumlahkan.</p>
-      {Array.isArray(timing.llm_call_trace) && timing.llm_call_trace.length>0 && <div className="mt-5 border-t border-hairline-soft pt-4"><h4 className="text-[10px] uppercase tracking-widest text-muted">Panggilan AI</h4><ol className="mt-3 space-y-3">{timing.llm_call_trace.map((call,index)=><li key={index} className="flex items-start gap-3 text-xs"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-hairline bg-canvas font-mono text-[10px] text-muted">{call.index ?? index+1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{phases[call.phase] || call.phase || 'Tahap belum tercatat'}</span><span className="font-mono tabular-nums">{formatDurationMs(call.duration_ms) || 'Belum tercatat'}</span></div>{call.prior_rejection_gate && <p className="mt-1 break-words text-[11px] text-muted">Koreksi setelah {call.prior_rejection_gate}</p>}</div></li>)}</ol></div>}
+      {Array.isArray(timing.llm_call_trace) && timing.llm_call_trace.length>0 && <div className="mt-5 border-t border-hairline-soft pt-4"><h4 className="text-[10px] uppercase tracking-widest text-muted">Panggilan AI</h4><ol className="mt-3 space-y-3">{timing.llm_call_trace.map((call,index)=><li key={index} className="flex items-start gap-3 text-xs"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-hairline bg-canvas font-mono text-[10px] text-muted">{call.index ?? index+1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{faseLabel(call.phase) || 'Tahap belum tercatat'}</span><span className="font-mono tabular-nums">{formatDurationMs(call.duration_ms) || 'Belum tercatat'}</span></div>{call.prior_rejection_gate && <p className="mt-1 break-words text-[11px] text-muted">Koreksi setelah {call.prior_rejection_gate}</p>}</div></li>)}</ol></div>}
     </section>)}
     <details className="rounded-xl border border-hairline bg-surface p-4"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40">Jejak proses terbaca</summary><pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{JSON.stringify(auditTrace(metadata),null,2)}</pre></details>
     <details className="rounded-xl border border-hairline bg-surface p-4"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40">JSON asli</summary><pre className="mt-3 max-h-96 overflow-auto font-mono text-[11px] leading-relaxed">{auditRawJson(raw)}</pre></details>
@@ -61,7 +61,7 @@ function ProcessEvidence({metadata,raw}) {
 }
 
 export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
-  const dialog=useRef(null),content=useRef(null),titleId=useId(),tabId=useId();
+  const content=useRef(null),titleId=useId(),tabId=useId();
   const [expanded,setExpanded]=useState(false),[choice,setChoice]=useState({id:'',tab:'summary',visited:['summary']}),[version,setVersion]=useState(0);
   const [state,setState]=useState({key:null,data:null,error:''});
   const key=`${id}|${version}`,tab=choice.id===id ? choice.tab : 'summary';
@@ -76,32 +76,9 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
     },error=>setState({key,data:null,error:error?.response?.status===404 ? 'Log tidak ditemukan.' : 'Detail belum berhasil dimuat. Coba lagi.'}));
     return request.cancel;
   },[id,cached,key]);
-  // Panel samping ini memakai <dialog> bawaan browser, dan dialog itu hilang
-  // seketika saat close(). Saat `id` dikosongkan, kelas .dialog-keluar dipasang
-  // lebih dulu dan penutupan sebenarnya ditunda selama durasi animasinya.
-  useEffect(()=>{
-    const element=dialog.current;
-    if(!element) return undefined;
-    if(id){
-      element.classList.remove('dialog-keluar');
-      if(!element.open) element.showModal();
-      if(content.current) content.current.scrollTop=0;
-      return undefined;
-    }
-    if(!element.open) return undefined;
-    element.classList.add('dialog-keluar');
-    const jeda=window.setTimeout(()=>{
-      element.classList.remove('dialog-keluar');
-      if(element.open) element.close();
-    },180);
-    return ()=>window.clearTimeout(jeda);
-  },[id]);
   const index=rows.findIndex(item=>String(item.id)===id);
   const selectTab=value=>{setChoice(previous=>({id,tab:value,visited:[...new Set([...(previous.id===id ? previous.visited || [previous.tab] : ['summary']),value])]}));if(content.current)content.current.scrollTop=0;};
-  return <dialog ref={dialog} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{
-    if(event.target!==dialog.current)return;
-    const rect=dialog.current.getBoundingClientRect();if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)onClose();
-  }} className={`dialog-animasi fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 border-l border-hairline bg-canvas p-0 text-ink shadow-xl open:flex open:flex-col backdrop:bg-ink/15 ${expanded ? '' : 'lg:w-[min(560px,45vw)]'}`}>
+  return <AuditDialogFrame id={id} titleId={titleId} expanded={expanded} contentRef={content} onClose={onClose}>
     <header className="shrink-0 border-b border-hairline bg-surface px-5 py-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] uppercase tracking-widest text-primary">Jejak aktivitas</p><h2 id={titleId} className="mt-1 font-serif text-2xl">Log #{id}</h2><div className="mt-2 flex flex-wrap items-center gap-2">{log && <AuditStatus log={log}/>}<time className="font-mono text-[10px] text-muted tabular-nums" dateTime={log?.created_at}>{log ? auditDate(log.created_at) : loading ? 'Memuat detail…' : 'Waktu belum tercatat'}</time></div>{log && <p className="mt-2 break-words text-[11px] text-muted">{log.user_name || (log.user_id ? `#${log.user_id}` : 'Pengguna belum tercatat')} · {log.branch_code || 'Cabang belum tercatat'}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={expanded ? 'Kecilkan detail log' : 'Perluas detail log'} title={expanded ? 'Kecilkan' : 'Perluas'} className={`${control} hidden px-2.5 lg:inline-flex`} onClick={()=>setExpanded(value=>!value)}>{expanded ? <Minimize2 size={15} aria-hidden="true"/> : <Maximize2 size={15} aria-hidden="true"/>}</button><button type="button" aria-label="Tutup detail log" title="Tutup detail log" className={`${control} px-2.5`} onClick={onClose}><X size={16} aria-hidden="true"/></button></div></div>
     <div className="mt-4 flex items-center justify-between gap-2"><button type="button" className={control} onClick={()=>copy(window.location.href,'Tautan log')}><Link2 size={13} aria-hidden="true"/>Salin tautan</button><div className="flex gap-1"><button type="button" aria-label="Log sebelumnya" title="Log sebelumnya pada halaman ini" disabled={index<=0} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index-1].id)}><ChevronLeft size={14} aria-hidden="true"/></button><button type="button" aria-label="Log berikutnya" title="Log berikutnya pada halaman ini" disabled={index<0 || index>=rows.length-1} className={`${control} px-2.5`} onClick={()=>onNavigate(rows[index+1].id)}><ChevronRight size={14} aria-hidden="true"/></button></div></div>
     </header>
@@ -123,5 +100,5 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
         {visited.includes('usage') && <section role="tabpanel" id={`${tabId}-panel-usage`} aria-labelledby={`${tabId}-usage`} hidden={tab!=='usage'} className="space-y-4"><UsageEvidence metadata={metadata} title="Pemakaian permintaan"/>{Object.entries(auditMetadata(metadata.tab_stage_timing)).map(([domain,timing])=><UsageEvidence key={domain} title={`Bagian ${domain}`} metadata={{stage_timing:timing}}/>)}</section>}
       </>}
     </div>
-  </dialog>;
+  </AuditDialogFrame>;
 }

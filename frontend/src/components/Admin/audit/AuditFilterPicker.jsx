@@ -3,12 +3,12 @@ import {Search,X} from 'lucide-react';
 import {auditFilterOptions} from '../../../utils/auditLog';
 
 /** Inline multi-select choices stay inside the dialog and retain keyboard access. */
-export default function AuditFilterPicker({kind,label,values,value,onChange}) {
+export default function AuditFilterPicker({kind,label,values,value,onChange,labelOf}) {
   const id=useId(),search=useRef(null),choices=useRef(null);
   const [query,setQuery]=useState('');
   const selected=Array.isArray(value) ? value : value ? [value] : [];
-  const items=auditFilterOptions(kind,values,selected,query);
-  const total=auditFilterOptions(kind,values,selected).length;
+  const items=auditFilterOptions(kind,values,selected,query,labelOf);
+  const total=auditFilterOptions(kind,values,selected,'',labelOf).length;
   const allVisibleSelected=items.length>0 && items.every(item=>selected.includes(item.value));
   useEffect(()=>{search.current?.focus({preventScroll:true});},[]);
   const toggle=value=>onChange(selected.includes(value) ? selected.filter(item=>item!==value) : [...selected,value]);

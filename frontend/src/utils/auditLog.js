@@ -14,12 +14,12 @@ export const auditCategoryLabels={
 };
 export const auditCategoryLabel=value=>auditCategoryLabels[value] || (value ? String(value).replace(/[_-]+/g,' ').replace(/^./,letter=>letter.toUpperCase()) : 'Belum tercatat');
 // Display labels never replace stored filter values, including unknown historical codes.
-export function auditFilterOptions(kind,values=[],selected=[],query='') {
+export function auditFilterOptions(kind,values=[],selected=[],query='',labelOf=null) {
   const selectedValues=Array.isArray(selected) ? selected : selected ? [selected] : [];
   const search=query.trim().toLocaleLowerCase('id-ID');
   return [...new Set([...(values || []),...selectedValues])]
     .filter(value=>typeof value==='string' && value)
-    .map(value=>({value,label:kind==='category' ? auditCategoryLabel(value) : value}))
+    .map(value=>({value,label:labelOf ? labelOf(value) : kind==='category' ? auditCategoryLabel(value) : value}))
     .filter(row=>!search || `${row.label} ${row.value}`.toLocaleLowerCase('id-ID').includes(search))
     .sort((left,right)=>left.label.localeCompare(right.label,'id',{sensitivity:'base'}));
 }
@@ -61,9 +61,20 @@ export function auditParams(scope,detail=true) {
   return params;
 }
 export const auditListKey=scope=>auditParams(scope,false).toString();
-export const auditAppliedCount=scope=>(scope.result_statuses?.length || 0)+(scope.statuses?.length || 0)+(scope.providers?.length || 0)+(scope.categories?.length || 0);
-export function auditFilterChips(scope) {
+// Dengan `facets` (tampilan log turunan) modal hanya berisi facet itu: status/kategori tersembunyi tidak dihitung.
+export function auditAppliedCount(scope,facets) {
+  if(facets?.length) return facets.reduce((sum,facet)=>sum+(scope[facet.scopeKey]?.length || 0),0);
+  return (scope.result_statuses?.length || 0)+(scope.statuses?.length || 0)+(scope.providers?.length || 0)+(scope.categories?.length || 0);
+}
+// Facet: {key,label,scopeKey,options}. `options` berisi {value,label} atau teks; undefined berarti belum dimuat.
+export const auditFacetValues=facet=>facet.options?.map(item=>typeof item==='string' ? item : item.value);
+export const auditFacetLabel=(facet,value)=>facet.options?.find(item=>typeof item==='object' && item.value===value)?.label ?? value;
+export function auditFilterChips(scope,facets) {
   const chips=[];
+  if(facets?.length) {
+    for(const facet of facets) for(const value of scope[facet.scopeKey] || []) chips.push({key:`${facet.key}:${value}`,label:`${facet.label}: ${auditFacetLabel(facet,value)}`,clear:{[facet.scopeKey]:scope[facet.scopeKey].filter(item=>item!==value)}});
+    return chips;
+  }
   for(const value of scope.result_statuses || []) chips.push({key:`result_status:${value}`,label:`Hasil: ${auditStates.find(([key])=>key===value)?.[1] || value}`,clear:{result_statuses:scope.result_statuses.filter(item=>item!==value)}});
   for(const value of scope.statuses || []) chips.push({key:`status:${value}`,label:`Status asli: ${value}`,clear:{statuses:scope.statuses.filter(item=>item!==value)}});
   for(const value of scope.categories || []) chips.push({key:`category:${value}`,label:`Kategori: ${auditCategoryLabel(value)}`,clear:{categories:scope.categories.filter(item=>item!==value)}});
@@ -156,3 +167,40 @@ export function auditCarryParams(params) {
   for(const key of dates) carried.append(key,params.get(key));
   return carried;
 }
+
+// Peta label fase panggilan LLM: satu-satunya salinan, dipakai Aktivitas (ProcessEvidence) dan tab Panggilan LLM.
+export const FASE_LABEL={initial:'Panggilan awal',sql_repair:'Perbaikan SQL',after_tool:'Setelah penggunaan tool'};
+const labelDari=(peta,value)=>typeof value==='string' && value ? Object.hasOwn(peta,value) ? peta[value] : value : null;
+export const faseLabel=value=>labelDari(FASE_LABEL,value);
+// Nilai `outcome` jejak panggilan LLM (salinan HASIL_VALID di backend/app/services/audit_log_turunan.py).
+// `usage_recording_failed` berlabel tetapi tidak pernah tersimpan, jadi tidak ditawarkan sebagai pilihan filter.
+export const HASIL_LLM_LABEL={response:'Ada respons',empty:'Respons kosong',error:'Gagal',usage_recording_failed:'Pemakaian gagal dicatat'};
+export const hasilLlmLabel=value=>labelDari(HASIL_LLM_LABEL,value);
+const HASIL_LLM_OPSI=['response','empty','error'];
+const opsi=(peta,keys)=>keys.map(value=>({value,label:peta[value]}));
+// Facet filter tab Panggilan LLM; provider datang dari opsi audit (undefined selama belum dimuat).
+export const llmFacets=options=>[
+  {key:'fase',label:'Fase',scopeKey:'fases',options:opsi(FASE_LABEL,Object.keys(FASE_LABEL))},
+  {key:'hasil',label:'Hasil',scopeKey:'hasils',options:opsi(HASIL_LLM_LABEL,HASIL_LLM_OPSI)},
+  {key:'provider',label:'Provider',scopeKey:'providers',options:Array.isArray(options?.providers) ? options.providers : undefined},
+];
+const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
+// Baris API /admin/audit-logs/llm -> nilai tampil. Yang tak ada menjadi null (tampil "Belum tercatat"), tidak pernah 0.
+export function llmRowView(row) {
+  const data=objek(row),trace=objek(data.trace),usage=objek(data.token);
+  const ke=Number.isSafeInteger(trace.index) ? trace.index : Number.isSafeInteger(data.indeks) ? data.indeks+1 : null;
+  return {
+    judul:data.log_id!=null ? `Log #${data.log_id}${ke!==null ? ` · Panggilan ke-${ke}` : ''}` : 'Panggilan LLM',
+    fase:faseLabel(data.fase ?? trace.phase),hasil:hasilLlmLabel(data.hasil ?? trace.outcome),
+    durasi:formatDurationMs(data.durasi_ms ?? trace.duration_ms),
+    token:{masuk:token(usage.prompt),keluar:token(usage.completion),cache:token(usage.cached)},
+  };
+}
+// Baris token untuk tampilan; kosong bila semua tidak tercatat (pemanggil menulis satu "Belum tercatat").
+export function llmTokenBaris(value) {
+  const data=objek(value),angka=[['Masuk',data.masuk],['Keluar',data.keluar],['Cache',data.cache]];
+  return angka.every(([,nilai])=>nilai==null) ? [] : angka.map(([label,nilai])=>[label,nilai==null ? 'Belum tercatat' : nilai.toLocaleString('id-ID')]);
+}
+// Tautan ke log induk di Aktivitas: sumber dan periode dibuka penuh agar baris induk pasti ada di daftar.
+// Kontrak tautan masuk difinalkan di F6; selain id bilangan bulat positif -> null.
+export const auditTautanLog=logId=>/^\d+$/.test(String(logId ?? '')) && Number(logId)>0 ? auditLogUrl('aktivitas',{log_id:logId,sumber:'semua',period:'all'}) : null;
