@@ -14,6 +14,11 @@ dijalankan lewat endpoint aslinya dengan setiap kombinasi klausa (tes `test_sql_
 mencatat jumlah per berkas yang sudah tercakup tes itu; SQL dinamis baru di router menggagalkan kontrak sampai tes
 endpointnya ditambahkan dan angkanya diperbarui. Dengan dua jalur ini seluruh SQL router dieksekusi tes integrasi.
 
+Modul daftar log terpisah ikut didaftarkan: `audit_log_turunan.py` (Panggilan LLM, Query SQL: 6 f-string dinamis)
+dan `audit_log_admin.py` (Tindakan Admin: 2). `audit_log_filter.py` dan `audit_kelas.py` tidak berisi SQL berawalan
+kata kunci (hanya potongan klausa yang disisipkan ke SQL di atas), jadi tidak bisa terdaftar di sini; potongan itu
+tereksekusi lewat tes `test_sql_dinamis_audit_logs_{llm,sql,admin}`.
+
 Review 4.3 (TD-17) memindah SQL router ke modul service. Modul itu didaftarkan di `SERVICE_PINDAHAN` dan dipindai
 dengan cara yang sama (kunci `services/<berkas>`), jadi cakupan PREPARE tidak hilang. `SQL_ROUTER_MAKS` adalah
 ratchet: jumlah SQL per berkas router hanya boleh turun; router baru tanpa entri tidak boleh berisi SQL.
@@ -56,6 +61,8 @@ SERVICE_PINDAHAN = (
     "percakapan_data.py",
     "tenant_admin_data.py",
     "role_admin_data.py",
+    "audit_log_turunan.py",
+    "audit_log_admin.py",
 )
 
 # Ratchet review 4.3: berkas router -> batas jumlah SQL (tersusun + dinamis). Hanya boleh turun.
@@ -85,6 +92,8 @@ SQL_ROUTER_MAKS = {
 DINAMIS_TERUJI = {
     "services/admin_error_incidents.py": 2,
     "services/audit_log_data.py": 2,
+    "services/audit_log_admin.py": 2,
+    "services/audit_log_turunan.py": 6,
     "services/delegasi_admin.py": 1,
     "services/eval_data.py": 2,
     "services/kb_global_data.py": 2,
@@ -283,6 +292,157 @@ def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
         for v in variasi:
             hasil = await modul.get_audit_logs(**{**dasar, **v})
             assert "total" in hasil or "items" in hasil or isinstance(hasil, dict), v
+    _jalan(uji)
+
+
+async def _semai_log(conn, cabang, filter_json, sql, status="success"):
+    """Satu baris `audit_logs` uji di transaksi yang di-rollback; `filter_json` Python -> JSONB (None -> NULL)."""
+    import json
+    return await conn.fetchval(
+        "INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, generated_sql, status) "
+        "VALUES ($1, 'uji semai', $2::jsonb, $3, $4) RETURNING id",
+        cabang, None if filter_json is None else json.dumps(filter_json), sql, status)
+
+
+def _kwargs_turunan(cabang, **ganti):
+    return dict(page=1, per_page=10, period=None, date_from=None, date_to=None, branch_code=cabang,
+                branch_codes=None, company_code=None, q=None, sumber="semua", log=None, sort_by="created_at",
+                sort_dir="desc", user=_ADMIN, **ganti)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_audit_logs_llm(monkeypatch):
+    from app.routers.admin import audit_logs_turunan as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
+        trace = [{"phase": "initial", "outcome": "response", "duration_ms": 12, "provider_model": "openai/gpt-x"},
+                 {"phase": "after_tool", "outcome": "error", "duration_ms": 30, "provider_model": "openai/gpt-x"}]
+        usage = [{"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}] * 2
+        selaras = await _semai_log(conn, cabang, {"stage_timing": {"llm_call_trace": trace + [5],
+                                                                   "llm_per_call_usage": usage + [None]}}, "")
+        await _semai_log(conn, cabang, {"stage_timing": {"llm_call_trace": trace, "llm_per_call_usage": usage[:1]}}, None)
+        # bentuk yang tidak boleh menggagalkan query: bukan array, skalar, NULL
+        await _semai_log(conn, cabang, {"stage_timing": {"llm_call_trace": {"phase": "initial"}}}, None)
+        await _semai_log(conn, cabang, {"stage_timing": "teks"}, None)
+        await _semai_log(conn, cabang, "teks", None)
+        await _semai_log(conn, cabang, None, None)
+
+        hasil = await modul.get_audit_logs_llm(**_kwargs_turunan(cabang, fase=[], hasil=[], provider=[]))
+        # log 1: dua elemen objek (elemen bukan objek dilewati); log 2: dua elemen; sisanya tanpa baris
+        assert hasil["total"] == 4 and len(hasil["data"]) == 4
+        milik = [r for r in hasil["data"] if r["log_id"] == selaras]
+        assert sorted(r["indeks"] for r in milik) == [0, 1] and all(r["token"]["total"] == 7 for r in milik)
+        assert all(r["token"]["total"] is None for r in hasil["data"] if r["log_id"] != selaras)  # usage lebih pendek
+
+        dasar = _kwargs_turunan(cabang, fase=[], hasil=[], provider=[])
+        variasi = [
+            {}, dict(sumber="pengguna"), dict(sumber="uji"), dict(log=selaras), dict(log=selaras, sumber="uji"),
+            dict(fase=["initial"], hasil=["response"], provider=["openai"], q="uji"),
+            dict(fase=["initial", "sql_repair", "after_tool"], hasil=["response", "empty", "error",
+                                                                       "usage_recording_failed"]),
+            dict(company_code=perusahaan, branch_codes=[cabang], period="month"),
+            dict(period="custom", date_from="2026-01-01", date_to="2026-02-01"), dict(period="all"),
+            dict(page=2, per_page=10),
+        ]
+        variasi += [dict(sort_by=k, sort_dir=a) for k in ("created_at", "durasi") for a in ("asc", "desc")]
+        for v in variasi:
+            isi = await modul.get_audit_logs_llm(**{**dasar, **v})
+            assert isinstance(isi["total"], int) and isinstance(isi["data"], list), v
+        assert (await modul.get_audit_logs_llm(**{**dasar, "log": selaras}))["total"] == 2
+        assert (await modul.get_audit_logs_llm(**{**dasar, "hasil": ["error"]}))["total"] == 2
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_audit_logs_sql(monkeypatch):
+    from app.routers.admin import audit_logs_turunan as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
+        atp = [{"sql": "SELECT 1", "ok": True, "gate": ""}, 1, "x", None,
+               {"sql": "SELECT 2", "ok": False, "gate": "intent", "reason": "bentuk"}]
+        dua_atp = await _semai_log(conn, cabang, {"sql_attempts": atp}, "SELECT 2")
+        tunggal_a = await _semai_log(conn, cabang, {"sql_attempts": []}, "SELECT 3", status="error")
+        await _semai_log(conn, cabang, {"sql_attempts": []}, "")             # jawaban tanpa SQL: bukan baris
+        await _semai_log(conn, cabang, {"sql_attempts": {"a": 1}}, "   ")    # objek (bukan array) + SQL kosong
+        tunggal_b = await _semai_log(conn, cabang, {"sql_attempts": "x"}, "SELECT 5")  # string -> tanpa percobaan
+        await _semai_log(conn, cabang, None, None)
+        tunggal_c = await _semai_log(conn, cabang, None, "SELECT 7")
+        await _semai_log(conn, cabang, "teks", None)
+
+        dasar = _kwargs_turunan(cabang, hasil=[], gerbang=[])
+        hasil = await modul.get_audit_logs_sql(**dasar)
+        assert hasil["total"] == 5 and len(hasil["data"]) == 5
+        per_log = {}
+        for r in hasil["data"]:
+            per_log.setdefault(r["log_id"], []).append(r)
+        assert sorted(per_log) == sorted([dua_atp, tunggal_a, tunggal_b, tunggal_c])
+        assert len(per_log[dua_atp]) == 2 and not any(r["tunggal"] for r in per_log[dua_atp])
+        assert all(r["tunggal"] for i in (tunggal_a, tunggal_b, tunggal_c) for r in per_log[i])
+        assert per_log[tunggal_a][0]["hasil"] == "gagal_eksekusi" and per_log[tunggal_b][0]["hasil"] == "lolos"
+
+        variasi = [
+            {}, dict(sumber="pengguna"), dict(sumber="uji"), dict(log=dua_atp), dict(log=tunggal_a, sumber="uji"),
+            dict(hasil=["lolos", "ditolak_gerbang", "gagal_eksekusi"]),
+            dict(gerbang=["arguments", "katalog", "ambiguity", "reference", "intent", "result_completeness",
+                          "eksekusi", "infra", "explain", "bentuk", "whitelist", "profil", "budget"]),
+            dict(hasil=["lolos"], gerbang=["intent"], q="SELECT"),
+            dict(company_code=perusahaan, branch_codes=[cabang], period="month"),
+            dict(period="custom", date_from="2026-01-01", date_to="2026-02-01"), dict(period="all"),
+            dict(page=2, per_page=10),
+        ]
+        variasi += [dict(sort_by="created_at", sort_dir=a) for a in ("asc", "desc")]
+        for v in variasi:
+            isi = await modul.get_audit_logs_sql(**{**dasar, **v})
+            assert isinstance(isi["total"], int) and isinstance(isi["data"], list), v
+        assert (await modul.get_audit_logs_sql(**{**dasar, "hasil": ["ditolak_gerbang"]}))["total"] == 1
+        assert (await modul.get_audit_logs_sql(**{**dasar, "gerbang": ["intent"]}))["total"] == 1
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_sql_dinamis_audit_logs_admin(monkeypatch):
+    from app.routers.admin import audit_logs_turunan as modul
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        _pasang_pool(monkeypatch, conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
+        await _semai_log(conn, cabang, {"category": "admin", "aksi": "user-create"}, None)
+        await _semai_log(conn, cabang, {"category": "company_admin_assignment"}, None)
+        await _semai_log(conn, cabang, {"category": "admin_error_incident", "aksi": ""}, None, status="error")
+        await _semai_log(conn, cabang, {"category": "data_query"}, "SELECT 1")  # bukan kelas admin
+        await _semai_log(conn, cabang, "teks", None)
+        await _semai_log(conn, cabang, None, None)
+
+        dasar = dict(page=1, per_page=10, period=None, date_from=None, date_to=None, branch_code=cabang,
+                     branch_codes=None, company_code=None, q=None, aksi=[], result_status=[],
+                     sort_by="created_at", sort_dir="desc", user=_ADMIN)
+        hasil = await modul.get_audit_logs_admin(**dasar)
+        assert hasil["total"] == 3 and len(hasil["data"]) == 3
+        assert {r["aksi"] for r in hasil["data"]} == {"user-create", "company_admin_assignment", "admin_error_incident"}
+
+        variasi = [
+            {}, dict(aksi=["user-create"]), dict(aksi=["user-create", "company_admin_assignment"], q="uji"),
+            dict(result_status=["success", "partial", "error", "rejected", "other"]),
+            dict(result_status=["error"], aksi=["admin_error_incident"]),
+            dict(company_code=perusahaan, branch_codes=[cabang], period="month"),
+            dict(period="custom", date_from="2026-01-01", date_to="2026-02-01"), dict(period="all"),
+            dict(page=2, per_page=10),
+        ]
+        variasi += [dict(sort_by="created_at", sort_dir=a) for a in ("asc", "desc")]
+        for v in variasi:
+            isi = await modul.get_audit_logs_admin(**{**dasar, **v})
+            assert isinstance(isi["total"], int) and isinstance(isi["data"], list), v
+        assert (await modul.get_audit_logs_admin(**{**dasar, "aksi": ["user-create"]}))["total"] == 1
     _jalan(uji)
 
 
