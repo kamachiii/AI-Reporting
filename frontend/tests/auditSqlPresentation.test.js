@@ -116,12 +116,13 @@ test('sqlTeksBukti: teks apa adanya, objek jadi JSON, kosong jadi null',()=>{
   assert.equal(typeof sqlTeksBukti(melingkar),'string');
 });
 
-test('auditTautanLlm menyaring panggilan LLM per log induk dan ditolak untuk id tak sah',()=>{
-  assert.equal(auditTautanLlm(12),'/admin/audit-log/llm?log=12');
-  assert.equal(auditTautanLlm('12'),'/admin/audit-log/llm?log=12');
+test('auditTautanLlm menyaring panggilan LLM per log induk (semua sumber dan periode) dan ditolak untuk id tak sah',()=>{
+  assert.equal(auditTautanLlm(12),'/admin/audit-log/llm?log=12&sumber=semua&period=all');
+  assert.equal(auditTautanLlm('12'),'/admin/audit-log/llm?log=12&sumber=semua&period=all');
   for(const bad of [null,undefined,'',0,-3,'abc','1.5','12:0',NaN]) assert.equal(auditTautanLlm(bad),null,String(bad));
   // kontrak: tab LLM membaca `log` sebagai induk
-  assert.equal(auditScope(new URLSearchParams(auditTautanLlm(12).split('?')[1])).induk,'12');
+  const scope=auditScope(new URLSearchParams(auditTautanLlm(12).split('?')[1]));
+  assert.deepEqual([scope.induk,scope.sumber,scope.period],['12','semua','all']);
   // tautan ke log induk di Aktivitas tidak berubah
   assert.equal(auditTautanLog(12),'/admin/audit-log?log_id=12&sumber=semua&period=all');
 });

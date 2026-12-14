@@ -1,20 +1,35 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {X,Maximize2,Minimize2,Link2,ChevronLeft,ChevronRight,AlertTriangle} from 'lucide-react';
+import {Link} from 'react-router-dom';
+import {X,Maximize2,Minimize2,Link2,ChevronLeft,ChevronRight,AlertTriangle,Cpu,Database,CircleAlert} from 'lucide-react';
 import {api} from '../../../services/api';
 import {diagnoseAuditError} from '../../../utils/auditDiagnosis';
 import {formatDurationMs} from '../../../utils/formatDuration';
 import {formatManualCosts} from '../../../utils/aiUsage';
-import {auditControl as control,auditMetadata,auditDate,auditCategoryLabel,auditTrace,auditUsage,auditStatus,auditRawJson,auditTimingRows,faseLabel} from '../../../utils/auditLog';
+import {auditControl as control,auditMetadata,auditDate,auditCategoryLabel,auditTrace,auditUsage,auditStatus,auditRawJson,auditTimingRows,faseLabel,auditTautanTurunan} from '../../../utils/auditLog';
 import AuditStatus from './AuditStatus';
 import AuditDialogFrame from './AuditDialogFrame';
 import SqlBlock from './SqlBlock';
 import {salinTeks} from '../../../utils/salinTeks';
 import {auditRequest} from '../../../utils/auditRequest';
+import {statusInsidenLabel} from '../../../utils/errorIncident';
 
 const tabs=[['summary','Ringkasan'],['sql','SQL'],['process','Proses'],['usage','Pemakaian']];
 const number=value=>value==null ? 'Belum tercatat' : value.toLocaleString('id-ID');
 
-function Summary({log,metadata}) {
+// Log turunan (panggilan LLM, percobaan SQL) dan insiden terkait; hanya yang ada. Nilai dirender sebagai teks.
+function LogTerkait({tautan}) {
+  const {llm,sql,insiden}=tautan;
+  if(!llm && !sql && !insiden) return null;
+  return <section aria-label="Log terkait" className="rounded-xl border border-hairline bg-surface p-4"><h3 className="text-[10px] font-medium uppercase tracking-widest text-muted">Log terkait</h3>
+    <div className="mt-3 flex flex-wrap gap-2">
+      {llm && <Link to={llm.url} className={control}><Cpu size={13} aria-hidden="true"/>{llm.jumlah.toLocaleString('id-ID')} panggilan LLM</Link>}
+      {sql && <Link to={sql.url} className={control}><Database size={13} aria-hidden="true"/>{sql.jumlah.toLocaleString('id-ID')} percobaan SQL</Link>}
+      {insiden && <Link to={insiden.url} className={control}><CircleAlert size={13} aria-hidden="true"/>Insiden #{insiden.id}{statusInsidenLabel(insiden.status) ? ` · ${statusInsidenLabel(insiden.status)}` : ''}</Link>}
+    </div>
+  </section>;
+}
+
+function Summary({log,metadata,tautan}) {
   const diagnosis=diagnoseAuditError(log.error_message,log);
   return <div className="space-y-5">
     {diagnosis && <section className="rounded-xl border border-caution-700/20 bg-caution-50/60 p-4"><h3 className="flex items-start gap-2 text-sm font-semibold text-caution-900"><AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0"/>{diagnosis.type}</h3><p className="mt-2 text-xs leading-relaxed text-body">{diagnosis.recommendation}</p>{diagnosis.tabs.length>0 && <ul className="mt-3 space-y-3 text-xs">{diagnosis.tabs.map(item=><li key={item.id} className="border-t border-caution-700/10 pt-3"><p className="font-semibold">{item.title}</p><p className="mt-1 leading-relaxed">{item.description}</p>{item.reasons.length>0 && <p className="mt-1 break-words text-muted">{item.reasons.join('; ')}</p>}{item.timingSummary && <p className="mt-1 text-muted">{item.timingSummary}</p>}</li>)}</ul>}{diagnosis.auditNote && <p className="mt-3 text-[11px] leading-relaxed text-muted">{diagnosis.auditNote}</p>}</section>}
@@ -25,6 +40,7 @@ function Summary({log,metadata}) {
       ['Kategori',auditCategoryLabel(log.log_category || metadata.category || metadata.mode)],['Durasi',formatDurationMs(log.execution_time_ms)],
       ...((jalur=>jalur ? [['Jalur SQL',jalur==='katalog' ? 'Katalog (tanya_katalog)' : 'Di luar katalog']] : [])(log.jalur_jawaban || metadata.jalur_jawaban))
     ].map(([label,value])=><div key={label} className="min-w-0"><dt className="text-[10px] text-muted">{label}</dt><dd className="mt-1.5 break-words text-xs font-medium">{value || 'Belum tercatat'}</dd></div>)}</dl>
+    <LogTerkait tautan={tautan}/>
     {log.error_message && <details className="rounded-lg border border-hairline bg-surface p-3"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary/40">Pesan kesalahan asli</summary><pre className="mt-3 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{log.error_message}</pre></details>}
     {auditStatus(log)==='success' && <p className="text-[11px] leading-relaxed text-muted">Status sukses menandakan operasi selesai, bukan pengesahan ketepatan jawaban.</p>}
   </div>;
@@ -63,14 +79,16 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
   const visited=choice.id===id ? choice.visited || [choice.tab] : ['summary'];
   const log=cached || (state.key===key ? state.data : null),loading=!log && state.key!==key;
   const metadata=auditMetadata(log?.ai_json_filter);
+  // Baris daftar (`cached`) tidak membawa `insiden`; hanya endpoint detail (B5) yang mengisinya, jadi detail tetap dimuat di latar.
+  const insiden=(state.key===key ? state.data?.insiden : null) ?? log?.insiden,tautan=log ? auditTautanTurunan({...log,insiden},metadata) : null;
   useEffect(()=>{
-    if(!id || cached) return;
+    if(!id) return;
     const request=auditRequest(signal=>api.getAuditLog(id,signal),data=>{
       if(String(data?.id)!==id) throw new Error('Invalid log detail');
       setState({key,data,error:''});
     },error=>setState({key,data:null,error:error?.response?.status===404 ? 'Log tidak ditemukan.' : 'Detail belum berhasil dimuat. Coba lagi.'}));
     return request.cancel;
-  },[id,cached,key]);
+  },[id,key]);
   const index=rows.findIndex(item=>String(item.id)===id);
   const selectTab=value=>{setChoice(previous=>({id,tab:value,visited:[...new Set([...(previous.id===id ? previous.visited || [previous.tab] : ['summary']),value])]}));if(content.current)content.current.scrollTop=0;};
   return <AuditDialogFrame id={id} titleId={titleId} expanded={expanded} contentRef={content} onClose={onClose}>
@@ -85,7 +103,7 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
       {loading && <p role="status" className="text-xs text-muted">Memuat detail log…</p>}
       {!log && state.key===key && state.error && <div role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-4 text-xs text-danger-700"><p>{state.error}</p><button type="button" className={`${control} mt-3`} onClick={()=>setVersion(value=>value+1)}>Coba lagi</button></div>}
       {log && <>
-        <section role="tabpanel" id={`${tabId}-panel-summary`} aria-labelledby={`${tabId}-summary`} hidden={tab!=='summary'}><Summary log={log} metadata={metadata}/></section>
+        <section role="tabpanel" id={`${tabId}-panel-summary`} aria-labelledby={`${tabId}-summary`} hidden={tab!=='summary'}><Summary log={log} metadata={metadata} tautan={tautan}/></section>
         {visited.includes('sql') && <section role="tabpanel" id={`${tabId}-panel-sql`} aria-labelledby={`${tabId}-sql`} hidden={tab!=='sql'} className="space-y-5">
           {log.generated_sql ? <SqlBlock title="SQL yang dihasilkan" sql={log.generated_sql}/> : <p className="text-xs text-muted">SQL belum tercatat. Respons percakapan dapat selesai tanpa query.</p>}
           {Object.entries(auditMetadata(metadata.tabs_sql)).map(([domain,sql])=>typeof sql==='string' ? <SqlBlock key={domain} title={`SQL bagian ${domain}`} sql={sql}/> : <p key={domain} className="text-xs text-muted">SQL bagian {domain} belum tercatat.</p>)}

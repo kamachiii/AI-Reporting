@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import { kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
 import { KerangkaPanelDaftar } from './common/KerangkaAdmin';
-import { judulInsiden, langkahInsiden, RINGKASAN_UMUM } from '../../utils/errorIncident';
+import { insidenDariParams, judulInsiden, langkahInsiden, RINGKASAN_UMUM, statusInsidenLabel } from '../../utils/errorIncident';
 import TeksJeda from './common/TeksJeda';
 
 const PAGE_SIZE = 100;
@@ -14,20 +14,30 @@ const FILTERS = [
   ['resolved', 'Selesai'],
   ['all', 'Semua'],
 ];
-const STATUS_LABELS = { open: 'Belum ditangani', acknowledged: 'Sedang ditangani', resolved: 'Selesai' };
 const dateLabel = value => value ? new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value)) : 'Belum tercatat';
 
 export default function ErrorCenterTab({ halamanTersedia = null }) {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState('open');
+  // `?insiden=<id>` (tautan dari detail log Aktivitas): buka filter "Semua", gulir ke kartu itu dan tandai.
+  const [searchParams] = useSearchParams();
+  const insidenId = insidenDariParams(searchParams);
+  const [filter, setFilter] = useState(insidenId ? 'all' : 'open');
+  const digulir = useRef(null);
   const [offset, setOffset] = useState(0);
   const [version, setVersion] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+
+  // Tautan baru ke insiden lain saat tab sudah terbuka: kembali ke "Semua" halaman pertama. Kunjungan tanpa parameter tidak tersentuh.
+  const [insidenLama, setInsidenLama] = useState(insidenId);
+  if (insidenId !== insidenLama) {
+    setInsidenLama(insidenId);
+    if (insidenId) { setFilter('all'); setOffset(0); }
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -83,7 +93,15 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
     }
   };
 
-  const openAudit = id => navigate(`/admin/audit-log?period=all&log_id=${encodeURIComponent(id)}`);
+  // Insiden di luar halaman/filter yang dimuat: tidak ada kartu yang ditandai dan tidak ada yang digulir (daftar tetap normal).
+  useEffect(() => {
+    if (!insidenId || digulir.current === insidenId || !data?.data.some(incident => Number(incident.id) === insidenId)) return;
+    digulir.current = insidenId;
+    document.getElementById(`insiden-${insidenId}`)?.scrollIntoView?.({ block: 'center' });
+  }, [data, insidenId]);
+
+  // Sumber dibuka penuh: log insiden bisa berkelas uji/admin, yang tersembunyi pada sumber bawaan.
+  const openAudit = id => navigate(`/admin/audit-log?period=all&sumber=semua&log_id=${encodeURIComponent(id)}`);
 
   return <section className="space-y-5" aria-labelledby="error-center-title">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
@@ -114,11 +132,12 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
     </div> : null}
 
     {data?.data.length > 0 && <div className="divide-y divide-hairline border-y border-hairline">
-      {data.data.map(incident => { const langkah = langkahInsiden(incident, halamanTersedia); return <article key={incident.id} className="grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
+      {data.data.map(incident => { const langkah = langkahInsiden(incident, halamanTersedia); return <article key={incident.id} id={`insiden-${incident.id}`} aria-current={Number(incident.id) === insidenId ? 'true' : undefined}
+        className={`grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start ${Number(incident.id) === insidenId ? 'bg-primary/5 px-3 ring-2 ring-inset ring-primary/40' : ''}`}>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
-            <span className="text-xs text-muted">{STATUS_LABELS[incident.status] || incident.status}</span>
+            <span className="text-xs text-muted">{statusInsidenLabel(incident.status)}</span>
           </div>
           {incident.summary && incident.summary !== RINGKASAN_UMUM && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
           <p className="mt-2 rounded-md bg-surface-soft px-3 py-2 text-sm text-body"><span className="font-medium text-ink">Langkah berikutnya: </span>{langkah.teks}</p>

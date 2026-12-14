@@ -1,13 +1,13 @@
 import {useId,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {X,ExternalLink} from 'lucide-react';
-import {auditControl as control,auditDate,auditTautanLog,llmRowView,llmTokenBaris,objek} from '../../../utils/auditLog';
+import {X,ExternalLink,Database} from 'lucide-react';
+import {auditControl as control,auditDate,auditTautanLog,auditTautanSql,llmRowView,llmTokenBaris,objek} from '../../../utils/auditLog';
 import AuditDialogFrame from './AuditDialogFrame';
 
 const teks=value=>value==null || value==='' ? 'Belum tercatat' : typeof value==='number' ? value.toLocaleString('id-ID') : String(value);
 const PROMPT=[['system','Sistem'],['tools','Definisi tool'],['tool_count','Jumlah tool'],['messages','Pesan'],['message_count','Jumlah pesan']];
 
-// Panel samping satu panggilan LLM: semua field jejak dari baris API, plus tautan ke log induk di Aktivitas.
+// Panel samping satu panggilan LLM: semua field jejak dari baris API, plus tautan ke log induk di Aktivitas dan ke SQL log itu.
 export default function LlmDetailPanel({row:aktif,onClose}) {
   const titleId=useId(),content=useRef(null);
   // Isi terakhir dipertahankan selama animasi tutup, supaya panel tidak berkedip kosong.
@@ -15,7 +15,7 @@ export default function LlmDetailPanel({row:aktif,onClose}) {
   if(aktif && aktif!==terakhir) setTerakhir(aktif);
   const row=aktif || terakhir;
   const view=llmRowView(row),trace=objek(row?.trace),prompt=objek(trace.prompt_chars),tokens=llmTokenBaris(view.token);
-  const tautan=auditTautanLog(row?.log_id);
+  const tautan=auditTautanLog(row?.log_id),tautanSql=auditTautanSql(row?.log_id);
   const fields=[
     ['Fase',trace.phase ? `${view.fase}${view.fase!==trace.phase ? ` (${trace.phase})` : ''}` : null],['Hasil (outcome)',view.hasil],
     ['Durasi',view.durasi],['Model aktual',trace.provider_model ?? row?.provider_model],['Alasan selesai (finish_reason)',trace.finish_reason],
@@ -24,7 +24,7 @@ export default function LlmDetailPanel({row:aktif,onClose}) {
   ];
   return <AuditDialogFrame id={aktif ? aktif.id : ''} titleId={titleId} contentRef={content} onClose={onClose}>
     <header className="shrink-0 border-b border-hairline bg-surface px-5 py-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] uppercase tracking-widest text-primary">Panggilan LLM</p><h2 id={titleId} className="mt-1 font-serif text-2xl">{view.judul}</h2><time className="mt-2 block font-mono text-[10px] text-muted tabular-nums" dateTime={row?.created_at}>{auditDate(row?.created_at)}</time><p className="mt-2 break-words text-[11px] text-muted">{row?.user_name || 'Pengguna belum tercatat'} · {row?.branch_code || 'Cabang belum tercatat'}</p></div><button type="button" aria-label="Tutup detail panggilan" title="Tutup detail panggilan" className={`${control} shrink-0 px-2.5`} onClick={onClose}><X size={16} aria-hidden="true"/></button></div>
-      {tautan && <Link to={tautan} className={`${control} mt-4`}><ExternalLink size={13} aria-hidden="true"/>Buka log #{row.log_id} di Aktivitas</Link>}
+      {(tautan || tautanSql) && <div className="mt-4 flex flex-wrap gap-2">{tautan && <Link to={tautan} className={control}><ExternalLink size={13} aria-hidden="true"/>Buka log #{row.log_id} di Aktivitas</Link>}{tautanSql && <Link to={tautanSql} className={control}><Database size={13} aria-hidden="true"/>Lihat SQL log ini</Link>}</div>}
     </header>
     <div ref={content} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
       {!row ? null : <>

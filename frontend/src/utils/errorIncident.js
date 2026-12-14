@@ -69,3 +69,13 @@ export function langkahInsiden(incident, tersedia = null) {
   const ke = langkah.ke && (!tersedia || tersedia.includes(langkah.ke.path)) ? langkah.ke : null;
   return { teks: langkah.teks, ke };
 }
+
+// Label status insiden (dipakai Pusat Error dan chip di detail log); status tak dikenal tampil apa adanya, kosong -> null.
+export const STATUS_INSIDEN = { open: 'Belum ditangani', acknowledged: 'Sedang ditangani', resolved: 'Selesai' };
+export const statusInsidenLabel = status => Object.hasOwn(STATUS_INSIDEN, status) ? STATUS_INSIDEN[status] : (typeof status === 'string' && status ? status : null);
+
+// Id insiden dari `?insiden=` (tautan dari detail log Aktivitas); selain bilangan bulat positif aman -> null.
+export function insidenDariParams(params) {
+  const nilai=params?.get('insiden') || '';
+  return /^\d+$/.test(nilai) && Number.isSafeInteger(Number(nilai)) && Number(nilai)>0 ? Number(nilai) : null;
+}

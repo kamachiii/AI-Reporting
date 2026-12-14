@@ -87,6 +87,7 @@ function localDay(value) {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+// Tautan masuk ke Log dari dashboard: `sumber=semua` agar angka dashboard (semua kelas log) cocok dengan daftar yang dibuka.
 export function dashboardLogUrl(scope) {
   const params=new URLSearchParams();
   if (scope?.branch_code) params.set('branch_code',scope.branch_code);
@@ -95,7 +96,8 @@ export function dashboardLogUrl(scope) {
   for(const code of new Set(scope?.branch_codes || [])) params.append('branch_codes',code);
   if (scope?.start) params.set('date_from',localDay(scope.start));
   if (scope?.end_exclusive) params.set('date_to',localDay(new Date(new Date(scope.end_exclusive).getTime()-1)));
-  return `/admin/audit-log${params.size ? `?${params}` : ''}`;
+  params.set('sumber','semua');
+  return `/admin/audit-log?${params}`;
 }
 
 export function dashboardTokenParts(summary) {

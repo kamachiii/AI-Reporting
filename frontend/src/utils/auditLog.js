@@ -202,12 +202,31 @@ export function llmTokenBaris(value) {
   const data=objek(value),angka=[['Masuk',data.masuk],['Keluar',data.keluar],['Cache',data.cache]];
   return angka.every(([,nilai])=>nilai==null) ? [] : angka.map(([label,nilai])=>[label,nilai==null ? 'Belum tercatat' : nilai.toLocaleString('id-ID')]);
 }
-// Tautan ke log induk di Aktivitas: sumber dan periode dibuka penuh agar baris induk pasti ada di daftar.
-// Kontrak tautan masuk difinalkan di F6; selain id bilangan bulat positif -> null.
+// Tautan antar-log: id log induk + sumber dan periode dibuka penuh. Backend membiarkan `log` menimpa sumber/kategori tetapi
+// tidak rentang tanggal, jadi tanpa `period=all` log induk yang lebih tua dari periode bawaan mendarat di daftar kosong.
+// Selain id bilangan bulat positif -> null.
 const idLog=logId=>/^\d+$/.test(String(logId ?? '')) && Number(logId)>0 ? logId : null;
-export const auditTautanLog=logId=>idLog(logId)!==null ? auditLogUrl('aktivitas',{log_id:logId,sumber:'semua',period:'all'}) : null;
-// Tautan ke panggilan LLM satu log induk: hanya menyaring per log (`log`), tanpa mencocokkan per panggilan.
-export const auditTautanLlm=logId=>idLog(logId)!==null ? auditLogUrl('llm',{log:logId}) : null;
+const tautanLogSilang=(jenis,kunci,logId)=>idLog(logId)!==null ? auditLogUrl(jenis,{[kunci]:logId,sumber:'semua',period:'all'}) : null;
+// Ke log induk di Aktivitas (membuka detailnya).
+export const auditTautanLog=logId=>tautanLogSilang('aktivitas','log_id',logId);
+// Ke panggilan LLM / percobaan SQL satu log induk: hanya menyaring per log (`log`), tanpa mencocokkan per panggilan.
+export const auditTautanLlm=logId=>tautanLogSilang('llm','log',logId);
+export const auditTautanSql=logId=>tautanLogSilang('sql','log',logId);
+// Tab Error & Alert dibaca dari TAB_ADMIN supaya slug tidak ditebak.
+const SLUG_ERROR_ALERT=TAB_ADMIN.find(tab=>tab.id==='errors')?.path ?? 'error-alert';
+// Tautan dari detail Aktivitas ke turunannya: panggilan LLM, percobaan SQL, dan insiden. `metadata` boleh objek atau JSON mentah.
+// Jumlah nol -> null (tanpa tautan); log.insiden hanya dari endpoint detail (B5) dan tanpa id sah -> null. Semua nilai dirender sebagai teks.
+export function auditTautanTurunan(log,metadata=log?.ai_json_filter) {
+  const id=idLog(log?.id);
+  if(id===null) return {llm:null,sql:null,insiden:null};
+  const turunan=(jumlah,url)=>jumlah>0 ? {jumlah,url} : null;
+  const insidenId=idLog(log.insiden?.id);
+  return {
+    llm:turunan(auditLlmCount(metadata),auditTautanLlm(id)),
+    sql:turunan(auditSqlCount(metadata,log.generated_sql),auditTautanSql(id)),
+    insiden:insidenId!==null ? {id:Number(insidenId),status:teksAda(log.insiden.status),url:`/admin/${SLUG_ERROR_ALERT}?insiden=${Number(insidenId)}`} : null,
+  };
+}
 
 // Hasil percobaan SQL (salinan HASIL_SQL_VALID di backend/app/services/audit_log_turunan.py) dan nada tampilnya.
 export const HASIL_SQL_LABEL={lolos:'Lolos',ditolak_gerbang:'Ditolak gerbang',gagal_eksekusi:'Gagal eksekusi'};

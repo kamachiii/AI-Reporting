@@ -22,7 +22,8 @@ test('dashboard log link preserves branch and inclusive WIB dates',()=>{
   assert.equal(url.searchParams.get('branch_code'),'TST_01');
   assert.equal(url.searchParams.get('date_from'),'2026-10-01');
   assert.equal(url.searchParams.get('date_to'),'2026-10-14');
-  assert.equal(dashboardLogUrl({}),'/admin/audit-log');
+  assert.equal(url.searchParams.get('sumber'),'semua');
+  assert.equal(dashboardLogUrl({}),'/admin/audit-log?sumber=semua');
 });
 
 test('all-time log link has no invented start date and values stay encoded',()=>{
