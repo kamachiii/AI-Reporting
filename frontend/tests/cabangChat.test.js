@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kodeCabangChat, pilihCabangChat, bacaCabangChat, simpanCabangChat, labelCabangChat } from '../src/utils/cabangChat.js';
+import { cabangAktifChat, kodeCabangChat, pilihCabangChat, bacaCabangChat, simpanCabangChat, labelCabangChat } from '../src/utils/cabangChat.js';
 import { bolehChat } from '../src/utils/aksesAdmin.js';
 
 test('akun multi-database bisa memilih setiap cabang, bukan hanya yang pertama', () => {
@@ -16,6 +16,24 @@ test('daftar server menggantikan data login dan pilihan yang dicabut tidak dipak
   assert.deepEqual(kode, ['B']);
   assert.equal(pilihCabangChat(kode, 'A'), 'B');
   assert.equal(pilihCabangChat([], 'A'), null);
+});
+
+test('cabang aktif tidak ditentukan sebelum daftar server selesai, supaya tidak berpindah sendiri', () => {
+  const user = { allowed_branches: ['TST_01', 'TST_02', 'TST_03'] };
+  const server = [{ code: 'TST_02' }, { code: 'TST_01' }, { code: 'TST_03' }];
+  // Sebelum daftar selesai: belum ada cabang, dan tampilan tahu bahwa ini masih memuat.
+  assert.deepEqual(cabangAktifChat({ user, daftarServer: null, daftarSelesai: false, tersimpan: null }), { kode: null, memuat: true });
+  // Pilihan tersimpan pun menunggu, agar tidak ada permintaan ke cabang yang nanti berubah.
+  assert.deepEqual(cabangAktifChat({ user, daftarServer: null, daftarSelesai: false, tersimpan: 'TST_03' }), { kode: null, memuat: true });
+  // Sesudah selesai: urutan server yang dipakai, sehingga hasilnya sama untuk login pertama dan muat ulang.
+  assert.deepEqual(cabangAktifChat({ user, daftarServer: server, daftarSelesai: true, tersimpan: null }), { kode: 'TST_02', memuat: false });
+  assert.deepEqual(cabangAktifChat({ user, daftarServer: server, daftarSelesai: true, tersimpan: 'TST_03' }), { kode: 'TST_03', memuat: false });
+});
+
+test('bila daftar server gagal dimuat, chat tetap jalan dengan cabang dari data login', () => {
+  const user = { allowed_branches: ['TST_01', 'TST_02'] };
+  assert.deepEqual(cabangAktifChat({ user, daftarServer: null, daftarSelesai: true, tersimpan: null }), { kode: 'TST_01', memuat: false });
+  assert.deepEqual(cabangAktifChat({ user: { allowed_branches: [] }, daftarServer: null, daftarSelesai: true, tersimpan: null }), { kode: null, memuat: false });
 });
 
 test('penyimpanan browser yang rusak tidak menghentikan chat', () => {

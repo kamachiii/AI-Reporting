@@ -23,6 +23,17 @@ export function pilihCabangChat(kodeTersedia, tersimpan) {
   return daftar[0] || null;
 }
 
+// Cabang aktif untuk sebuah sesi. Urutan kode dari data login berbeda dengan urutan
+// daftar server, jadi memilih sebelum daftar server selesai dimuat membuat cabang
+// aktif berpindah sendiri (percakapan dan pertanyaan bisa menuju database yang
+// lain dari yang akhirnya tampil). Karena itu hasilnya null sampai daftar selesai
+// (berhasil maupun gagal); `memuat` memberi tahu tampilan agar tidak menulis
+// "belum ditugaskan" pada jeda itu.
+export function cabangAktifChat({ user, daftarServer, daftarSelesai, tersimpan }) {
+  if (!daftarSelesai) return { kode: null, memuat: true };
+  return { kode: pilihCabangChat(kodeCabangChat(user, daftarServer), tersimpan), memuat: false };
+}
+
 export function bacaCabangChat(storage, userKey) {
   try { return storage.getItem(kunci(userKey)) || null; } catch { return null; }
 }

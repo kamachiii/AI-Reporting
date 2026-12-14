@@ -31,7 +31,7 @@ import { historyScrollTarget } from '../../utils/historyScroll';
 import useResource from '../../hooks/useResource';
 import { requireList } from '../../utils/resourceStore';
 import { bolehPanelAdmin } from '../../utils/aksesAdmin';
-import { bacaCabangChat, kodeCabangChat, labelCabangChat, pilihCabangChat, simpanCabangChat } from '../../utils/cabangChat';
+import { bacaCabangChat, cabangAktifChat, kodeCabangChat, labelCabangChat, simpanCabangChat } from '../../utils/cabangChat';
 
 const EMPTY_CONVERSATIONS = [];
 
@@ -246,7 +246,9 @@ export default function UserWorkspace({ user, onLogout }) {
     return ()=>controller.abort();
   },[userKey]);
   const kodeTersedia = kodeCabangChat(user, cabangServer);
-  const branchCode = pilihCabangChat(kodeTersedia, cabangDipilih);
+  const { kode: branchCode, memuat: cabangMemuat } = cabangAktifChat({
+    user, daftarServer: cabangServer, daftarSelesai: daftarSelesaiUntuk === userKey, tersimpan: cabangDipilih,
+  });
   const infoCabang = (cabangServer || []).find(c=>c.code===branchCode) || null;
   const gantiCabang = useCallback(kode=>{
     setCabangDipilih(kode);
@@ -283,6 +285,7 @@ export default function UserWorkspace({ user, onLogout }) {
   const historyGate = useRef(createHistoryRequestGate());
   const bottomRef = useRef(null);
   const mainRef = useRef(null);
+  const [daftarSelesaiUntuk,setDaftarSelesaiUntuk]=useState(null);
   const [historyCursor,setHistoryCursor]=useState(null);
   const [loadingOlder,setLoadingOlder]=useState(false);
   const sendRef=useRef(null);
@@ -544,10 +547,10 @@ export default function UserWorkspace({ user, onLogout }) {
             {kodeTersedia.length > 1 && (
               <button type="button" onClick={() => setCabangOpen(true)} disabled={isProcessing || templateWorking}
                 title={infoCabang ? labelCabangChat(infoCabang) : branchCode || ''}
-                aria-label={`Sumber data: ${infoCabang ? labelCabangChat(infoCabang) : branchCode || 'belum dipilih'}. Ganti sumber data`}
+                aria-label={`Sumber data: ${infoCabang ? labelCabangChat(infoCabang) : branchCode || (cabangMemuat ? 'sedang dimuat' : 'belum dipilih')}. Ganti sumber data`}
                 className={`${reportToolButton} max-w-48 disabled:opacity-60`}>
                 <Database size={15} aria-hidden="true" className="shrink-0" />
-                <span className="hidden sm:inline min-w-0 truncate">{infoCabang?.name || branchCode}</span>
+                <span className="hidden sm:inline min-w-0 truncate">{infoCabang?.name || branchCode || (cabangMemuat ? 'Memuat…' : '')}</span>
                 <ChevronDown size={13} aria-hidden="true" className="hidden sm:inline shrink-0 text-muted" />
               </button>
             )}
@@ -585,7 +588,7 @@ export default function UserWorkspace({ user, onLogout }) {
             <HistoryDrawer compact={compact} onClose={()=>setSidebarOpen(false)}>
             <ChatHistorySidebar
               conversations={conversations}
-              loading={catalogLoading}
+              loading={catalogLoading || cabangMemuat}
               error={!!catalogError}
               onRetry={reloadCatalog}
               activeId={activeConversationId}
@@ -698,6 +701,7 @@ export default function UserWorkspace({ user, onLogout }) {
                   bolehPilih={i === messages.length - 1 && !isProcessing && !templateWorking}
                 />
               ))}
+                        : cabangMemuat ? 'Memuat sumber data…'
               {saranTerakhir.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1" aria-label="Pertanyaan lanjutan">
                   {saranTerakhir.map((s) => (
@@ -720,7 +724,7 @@ export default function UserWorkspace({ user, onLogout }) {
           {/* Kolom input console */}
           <footer className="bg-canvas/95 backdrop-blur-xs border-t border-hairline shrink-0 pb-[env(safe-area-inset-bottom)]">
             <div className="max-w-[768px] min-w-0 mx-auto px-4 sm:px-5 py-2 sm:py-3 space-y-2">
-              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
+              <ChatComposer key={`${userKey}:${branchCode}:${activeConversationId || 'new'}`} branchCode={branchCode} processing={isProcessing || templateWorking} loading={cabangMemuat || isLoadingHistory || loadingOlder || historyError} onSend={askFromMessage} />
 
               <div className="flex items-center justify-between text-[11px] text-muted-soft pt-2 px-1">
                 <span className="flex items-center gap-1.5">
