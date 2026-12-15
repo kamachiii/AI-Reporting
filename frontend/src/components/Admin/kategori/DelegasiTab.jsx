@@ -12,7 +12,7 @@ import PemilihData from '../common/PemilihData';
 import { inisial, warnaAvatar } from '../../../utils/inisial';
 import { LABEL_BADGE } from './gayaKategori';
 import TombolMuatUlang from '../common/TombolMuatUlang';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import { kelasFooterForm, tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 import { KerangkaDelegasi } from '../common/KerangkaAdmin';
 
 function pesanGalat(error, bawaan) {
@@ -395,9 +395,9 @@ export default function DelegasiTab({ user }) {
                 Semua akun aktif sudah menjadi admin sistem atau admin perusahaan.
               </p>
             )}
-            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+            <div className={kelasFooterForm}>
               <button type="button" onClick={() => setPlatformTerbuka(false)}
-                className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">
+                className={tombolSekunderKecil}>
                 Batal
               </button>
               <button type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
@@ -452,9 +452,9 @@ export default function DelegasiTab({ user }) {
                 kelasTombol="w-full"
               />
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+            <div className={kelasFooterForm}>
               <button type="button" onClick={() => setCompanyTerbuka(false)}
-                className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">
+                className={tombolSekunderKecil}>
                 Batal
               </button>
               <button type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}

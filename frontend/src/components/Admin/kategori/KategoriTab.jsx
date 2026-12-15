@@ -7,7 +7,11 @@ import useDebounce from '../../../hooks/useDebounce';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import { formatAngka, saringPohon } from '../../../utils/kategoriIzin';
 import ResourceError from '../common/ResourceError';
+import ModalFrame from '../common/ModalFrame';
+import useTerakhir from '../../../hooks/useTerakhir';
+import { ringkasSumber } from '../../../utils/sumberKategori';
 
+import AlurAkses from './AlurAkses';
 import KategoriKatalog from './KategoriKatalog';
 import KategoriSumberData from './KategoriSumberData';
 import KategoriPratinjauAktivasi from './KategoriPratinjauAktivasi';
@@ -61,12 +65,13 @@ export default function KategoriTab() {
   const [sumberAktivasi, setSumberAktivasi] = useState(null);
   const [setujuAktivasi, setSetujuAktivasi] = useState(false);
   const [bukaSemuaPratinjau, setBukaSemuaPratinjau] = useState(false);
-  const [bukaSumber, setBukaSumber] = useState(false);
   const panelRef = useRef(null);
 
   const datar = useMemo(() => ratakan(pohon), [pohon]);
   const pohonTampil = useMemo(() => saringPohon(pohon, cariPohon), [pohon, cariPohon]);
   const sumberAktif = sumber.find((s) => String(s.id) === String(sumberId)) || null;
+  // Panel detail sumber dirender di dalam modal yang menahan isinya selama animasi keluar.
+  const sumberTertahan = useTerakhir(sumberAktif);
 
   useEffect(() => {
     const next = new URLSearchParams();
@@ -396,21 +401,52 @@ export default function KategoriTab() {
     URL.revokeObjectURL(url);
   };
 
+  // Detail sumber dibuka di tab yang berguna: sumber yang masih punya objek tanpa kategori langsung
+  // menampilkan objek itu; sumber yang sudah tuntas menampilkan objek yang sudah berkategori.
   const bukaPemetaan = (item) => {
+    const belum = item?.ringkasan?.belum_dipetakan ?? 0;
     setSumberId(String(item.id));
-    setSubTab('katalog');
+    setKategoriFilter(null);
+    setHanyaBelum(true);
+    setSubTab(belum > 0 ? 'katalog' : 'terpetakan');
     setOffset(0);
-    setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
+  const gantiSumber = (id) => {
+    const item = sumber.find((s) => String(s.id) === String(id));
+    if (!item) return;
+    setKatalog(null);
+    setTerpetakan(null);
+    bukaPemetaan(item);
+  };
+
+  const tutupPemetaan = () => {
+    setSumberId('');
+    setKatalog(null);
+    setTerpetakan(null);
+    setKategoriFilter(null);
   };
 
   const lihatObjekKategori = (node) => {
     const ids = [];
     const jalan = (item) => { ids.push(item.id); (item.children || []).forEach(jalan); };
     jalan(node);
+    const asal = sumberAktif || sumber.find((s) => s.mode === 'kategori') || sumber[0];
+    if (!asal) return;
+    setSumberId(String(asal.id));
     setKategoriFilter({ id: node.id, nama: node.nama, ids: ids.slice(0, 500) });
     setSubTab('terpetakan');
     setOffset(0);
-    setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
+  const kembalikanKeLama = async (item) => {
+    const ya = await tanya({
+      judul: 'Kembalikan ke izin lama',
+      pesan: `Sumber "${item.name}" berhenti memakai izin kategori dan kembali memakai izin role lama.`
+        + ' Objek yang belum dipetakan tidak lagi ditutup. Mode bisa diaktifkan lagi kapan saja.',
+      teksYa: 'Kembalikan ke lama',
+    });
+    if (ya) ubahMode(item, 'lama');
   };
 
   useEffect(() => {
@@ -428,19 +464,67 @@ export default function KategoriTab() {
   const barisTerpetakan = terpetakan?.items || [];
   const semuaHalamanDipilih = barisKatalog.length > 0 && barisKatalog.every((i) => dipilih.has(kunciObjek(i)));
 
+  const hitungSumber = ringkasSumber(sumber);
+  const totalObjek = sumber.reduce((jumlah, s) => jumlah + (s.ringkasan?.katalog_tabel ?? 0), 0);
+
   return (
     <div className="space-y-6">
-      <KategoriKatalog bukaTambah={bukaTambah} segarkan={segarkan} sibuk={sibuk} cariPohon={cariPohon} setCariPohon={setCariPohon} pohonTampil={pohonTampil} pohon={pohon} setUbah={setUbah} hapusKategori={hapusKategori} tambahSub={tambahSub} sumberId={sumberId} lihatObjekKategori={lihatObjekKategori} />
+      <AlurAkses aktif="kategori" kunciPanduan="kategori" angka={{ objek: totalObjek, kategori: datar.length }} tautan={{ objek: '/admin/katalog-data', role: '/admin/role-perusahaan', pengguna: '/admin/pengguna' }}>
+        <p className="max-w-3xl text-muted">
+          <strong className="font-medium text-ink">Objek</strong> adalah satu tabel atau view di database sumber.
+          <strong className="font-medium text-ink"> Kategori</strong> adalah kelompok objek yang punya arti bagi bisnis,
+          misalnya &quot;Servis &amp; Bengkel&quot;, dan boleh berisi sub-kategori. Role tidak diberi akses ke tabel satu per satu,
+          tetapi ke kategori.
+        </p>
+        <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+          {[
+            ['Susun kategori', 'Buat dan rapikan pohon kategori di bawah. Kategori yang sudah ada boleh langsung dipakai.'],
+            ['Petakan objek', 'Untuk tiap sumber data, masukkan tabel dan view ke kategori yang sesuai.'],
+            ['Tinjau lalu aktifkan', 'Setelah semua objek punya kategori, lihat dampaknya ke role, lalu aktifkan aturan kategori untuk sumber itu.'],
+          ].map(([judul, isi], i) => (
+            <li key={judul} className="flex gap-2.5">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-hairline text-[11px] font-medium text-muted">{i + 1}</span>
+              <span><span className="block text-sm font-medium text-ink">{judul}</span><span className="block text-xs text-muted">{isi}</span></span>
+            </li>
+          ))}
+        </ol>
+        {sumber.length > 0 && (
+          <p className="mt-3 text-xs text-muted">
+            Sekarang: {hitungSumber.aktif} sumber memakai aturan kategori
+            {sumber.length - hitungSumber.aktif > 0 && `, ${sumber.length - hitungSumber.aktif} belum`}.
+          </p>
+        )}
+      </AlurAkses>
 
-      <KategoriSumberData setBukaSumber={setBukaSumber} bukaSumber={bukaSumber} sumber={sumber} bukaPemetaan={bukaPemetaan} sibuk={sibuk} ubahMode={ubahMode} mintaAktivasi={mintaAktivasi} />
+      <KategoriKatalog bukaTambah={bukaTambah} segarkan={segarkan} sibuk={sibuk} cariPohon={cariPohon} setCariPohon={setCariPohon} pohonTampil={pohonTampil} pohon={pohon} setUbah={setUbah} hapusKategori={hapusKategori} tambahSub={tambahSub} bisaLihatObjek={sumber.length > 0} lihatObjekKategori={lihatObjekKategori} />
 
-      {sumberAktivasi && pratinjau && (
-        <KategoriPratinjauAktivasi sumberAktivasi={sumberAktivasi} cabangPratinjau={cabangPratinjau} sibuk={sibuk} pratinjau={pratinjau} gantiCabangPratinjau={gantiCabangPratinjau} setPratinjau={setPratinjau} setSumberAktivasi={setSumberAktivasi} setSetujuAktivasi={setSetujuAktivasi} setCabangPratinjau={setCabangPratinjau} setBukaSemuaPratinjau={setBukaSemuaPratinjau} bukaSemuaPratinjau={bukaSemuaPratinjau} unduhPratinjau={unduhPratinjau} setujuAktivasi={setujuAktivasi} ubahMode={ubahMode} />
-      )}
+      <KategoriSumberData sumber={sumber} bukaPemetaan={bukaPemetaan} sibuk={sibuk} kembalikanKeLama={kembalikanKeLama} mintaAktivasi={mintaAktivasi} />
 
-      {sumberAktif && (
-        <KategoriPemetaanPanel panelRef={panelRef} sumberAktif={sumberAktif} setSubTab={setSubTab} setKategoriFilter={setKategoriFilter} subTab={subTab} setSumberId={setSumberId} setKatalog={setKatalog} setTerpetakan={setTerpetakan} kategoriFilter={kategoriFilter} cari={cari} setCari={setCari} tipe={tipe} setTipe={setTipe} hanyaBelum={hanyaBelum} setHanyaBelum={setHanyaBelum} pilihSemuaFilter={pilihSemuaFilter} memilihSemua={memilihSemua} katalog={katalog} memuatPanel={memuatPanel} galatPanel={galatPanel} setVersi={setVersi} semuaHalamanDipilih={semuaHalamanDipilih} setDipilih={setDipilih} barisKatalog={barisKatalog} kunciObjek={kunciObjek} dipilih={dipilih} cariDebounce={cariDebounce} barisTerpetakan={barisTerpetakan} sibuk={sibuk} lepas={lepas} undoLepas={undoLepas} urungkanLepas={urungkanLepas} setUndoLepas={setUndoLepas} tujuan={tujuan} setTujuan={setTujuan} datar={datar} petakan={petakan} terpetakan={terpetakan} offset={offset} setOffset={setOffset} totalHalaman={totalHalaman} />
-      )}
+      <ModalFrame
+        open={Boolean(sumberAktivasi && pratinjau)}
+        onClose={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }}
+        sibuk={sibuk}
+        labelId="judul-pratinjau-aktivasi"
+        panelClassName="max-w-4xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg"
+      >
+        {sumberAktivasi && pratinjau && (
+          <div className="rounded-lg bg-surface">
+            <KategoriPratinjauAktivasi sumberAktivasi={sumberAktivasi} cabangPratinjau={cabangPratinjau} sibuk={sibuk} pratinjau={pratinjau} gantiCabangPratinjau={gantiCabangPratinjau} setPratinjau={setPratinjau} setSumberAktivasi={setSumberAktivasi} setSetujuAktivasi={setSetujuAktivasi} setCabangPratinjau={setCabangPratinjau} setBukaSemuaPratinjau={setBukaSemuaPratinjau} bukaSemuaPratinjau={bukaSemuaPratinjau} unduhPratinjau={unduhPratinjau} setujuAktivasi={setujuAktivasi} ubahMode={ubahMode} />
+          </div>
+        )}
+      </ModalFrame>
+
+      <ModalFrame
+        open={Boolean(sumberAktif)}
+        onClose={tutupPemetaan}
+        sibuk={sibuk}
+        labelId="judul-detail-sumber"
+        panelClassName="max-w-6xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl"
+      >
+        {sumberTertahan && (
+          <KategoriPemetaanPanel panelRef={panelRef} sumberAktif={sumberTertahan} sumber={sumber} gantiSumber={gantiSumber} tutupPemetaan={tutupPemetaan} setSubTab={setSubTab} setKategoriFilter={setKategoriFilter} subTab={subTab} kategoriFilter={kategoriFilter} cari={cari} setCari={setCari} tipe={tipe} setTipe={setTipe} hanyaBelum={hanyaBelum} setHanyaBelum={setHanyaBelum} pilihSemuaFilter={pilihSemuaFilter} memilihSemua={memilihSemua} katalog={katalog} memuatPanel={memuatPanel} galatPanel={galatPanel} setVersi={setVersi} semuaHalamanDipilih={semuaHalamanDipilih} setDipilih={setDipilih} barisKatalog={barisKatalog} kunciObjek={kunciObjek} dipilih={dipilih} cariDebounce={cariDebounce} barisTerpetakan={barisTerpetakan} sibuk={sibuk} lepas={lepas} undoLepas={undoLepas} urungkanLepas={urungkanLepas} setUndoLepas={setUndoLepas} tujuan={tujuan} setTujuan={setTujuan} datar={datar} petakan={petakan} terpetakan={terpetakan} offset={offset} setOffset={setOffset} totalHalaman={totalHalaman} />
+        )}
+      </ModalFrame>
 
       <KategoriTambahModal tambahTerbuka={tambahTerbuka} tutupTambah={tutupTambah} sibuk={sibuk} tambahKategori={tambahKategori} baru={baru} setBaru={setBaru} datar={datar} />
       <KategoriUbahModal ubah={ubah} setUbah={setUbah} sibuk={sibuk} simpanUbah={simpanUbah} />

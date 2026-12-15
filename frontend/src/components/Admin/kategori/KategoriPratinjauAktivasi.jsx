@@ -10,7 +10,7 @@ export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratin
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
-              <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Tanpa pemberian kategori, role kehilangan akses data (fail-closed).</p>
+              <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Role bisnis yang belum diberi kategori tidak bisa lagi membaca data sumber ini.</p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <span>Cabang</span>
                 <PemilihData

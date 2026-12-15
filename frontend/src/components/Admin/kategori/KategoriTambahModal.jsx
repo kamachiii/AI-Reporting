@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { usulkanKode } from '../../../utils/kategoriIzin';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
+import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
 
 export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk, tambahKategori, baru, setBaru, datar }) {
   return (
@@ -60,8 +61,8 @@ export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk,
                 kelasTombol="w-full"
               />
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
-              <button type="button" onClick={tutupTambah} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+            <div className={kelasFooterForm}>
+              <button type="button" onClick={tutupTambah} className={tombolSekunderKecil}>Batal</button>
               <button
                 type="submit"
                 disabled={sibuk || !baru.nama.trim()}

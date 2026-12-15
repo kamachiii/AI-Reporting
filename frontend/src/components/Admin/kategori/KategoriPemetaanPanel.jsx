@@ -2,21 +2,27 @@
 import { Filter, Loader2, Search, Undo2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import { LABEL_BADGE } from './gayaKategori';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 
-export default function KategoriPemetaanPanel({ panelRef, sumberAktif, setSubTab, setKategoriFilter, subTab, setSumberId, setKatalog, setTerpetakan, kategoriFilter, cari, setCari, tipe, setTipe, hanyaBelum, setHanyaBelum, pilihSemuaFilter, memilihSemua, katalog, memuatPanel, galatPanel, setVersi, semuaHalamanDipilih, setDipilih, barisKatalog, kunciObjek, dipilih, cariDebounce, barisTerpetakan, sibuk, lepas, undoLepas, urungkanLepas, setUndoLepas, tujuan, setTujuan, datar, petakan, terpetakan, offset, setOffset, totalHalaman }) {
+export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, gantiSumber, tutupPemetaan, setSubTab, setKategoriFilter, subTab, kategoriFilter, cari, setCari, tipe, setTipe, hanyaBelum, setHanyaBelum, pilihSemuaFilter, memilihSemua, katalog, memuatPanel, galatPanel, setVersi, semuaHalamanDipilih, setDipilih, barisKatalog, kunciObjek, dipilih, cariDebounce, barisTerpetakan, sibuk, lepas, undoLepas, urungkanLepas, setUndoLepas, tujuan, setTujuan, datar, petakan, terpetakan, offset, setOffset, totalHalaman }) {
   return (
-        <section ref={panelRef} className="scroll-mt-4 rounded-xl border border-hairline bg-surface">
+        <section ref={panelRef} className="rounded-xl border border-hairline bg-surface">
           <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-ink">Pemetaan objek · {sumberAktif.name}</h3>
-              <p className="text-xs text-muted">Centang objek lalu petakan ke kategori. Objek boleh masuk lebih dari satu kategori (union).</p>
+              <h3 id="judul-detail-sumber" className="text-sm font-semibold text-ink">Objek di sumber data</h3>
+              <p className="text-xs text-muted">Objek adalah tabel atau view. Centang objek, pilih kategorinya, lalu petakan. Satu objek boleh masuk ke lebih dari satu kategori.</p>
             </div>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Sumber
+              <select value={sumberAktif.id} onChange={(e) => gantiSumber(e.target.value)} aria-label="Sumber data yang dilihat" className="max-w-52 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink">
+                {sumber.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
             <div className="flex rounded-md border border-hairline p-0.5 text-xs">
-              <button type="button" onClick={() => { setSubTab('katalog'); setKategoriFilter(null); }} className={`rounded px-3 py-1.5 ${subTab === 'katalog' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Katalog</button>
-              <button type="button" onClick={() => setSubTab('terpetakan')} className={`rounded px-3 py-1.5 ${subTab === 'terpetakan' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Terpetakan</button>
+              <button type="button" onClick={() => { setSubTab('katalog'); setKategoriFilter(null); }} className={`rounded px-3 py-1.5 ${subTab === 'katalog' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Semua objek</button>
+              <button type="button" onClick={() => setSubTab('terpetakan')} className={`rounded px-3 py-1.5 ${subTab === 'terpetakan' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Sudah berkategori</button>
             </div>
-            <button type="button" onClick={() => { setSumberId(''); setKatalog(null); setTerpetakan(null); setKategoriFilter(null); }} className="rounded p-1.5 text-muted hover:bg-surface-soft" aria-label="Tutup panel pemetaan"><X size={15} /></button>
+            <button type="button" onClick={tutupPemetaan} className="rounded p-1.5 text-muted hover:bg-surface-soft" aria-label="Tutup detail sumber"><X size={15} /></button>
           </header>
 
           {kategoriFilter && (
@@ -40,7 +46,7 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, setSubTab
                   <option value="tabel">Tabel</option>
                   <option value="view">View</option>
                 </select>
-                <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={hanyaBelum} onChange={(e) => setHanyaBelum(e.target.checked)} /> Hanya belum dipetakan</label>
+                <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={hanyaBelum} onChange={(e) => setHanyaBelum(e.target.checked)} /> Hanya yang belum punya kategori</label>
                 <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua || !(katalog?.total)} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-xs hover:bg-surface-soft disabled:opacity-50">
                   {memilihSemua ? <Loader2 size={13} className="animate-spin" /> : null} Pilih semua {formatAngka(katalog?.total ?? 0)}
                 </button>
@@ -136,13 +142,13 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, setSubTab
               <span className="text-xs font-medium text-ink">{formatAngka(dipilih.size)} objek dipilih</span>
               <select value={tujuan} onChange={(e) => setTujuan(e.target.value)} aria-label="Kategori tujuan" className="max-w-65 rounded-md border border-hairline px-2.5 py-2 text-xs">
                 <option value="">Kategori tujuan…</option>
-                {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}</option>)}
+                {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}{node.depth > 0 ? ` (${node.kode})` : ''}</option>)}
               </select>
               <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className={`${tombolUtamaKecil}`}>Petakan terpilih</button>
-              <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft disabled:opacity-50">
+              <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} className={tombolSekunderKecil}>
                 {memilihSemua ? <Loader2 size={13} className="animate-spin" /> : null} Pilih semua {formatAngka(katalog?.total ?? 0)} hasil filter
               </button>
-              <button type="button" onClick={() => setDipilih(new Map())} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Bersihkan</button>
+              <button type="button" onClick={() => setDipilih(new Map())} className={tombolSekunderKecil}>Bersihkan</button>
               <span className="text-[11px] text-muted">Pilihan tetap tersimpan saat pindah halaman.</span>
             </div>
           )}
