@@ -134,8 +134,11 @@ async def opsi_log(pool, bagian: str = 'semua') -> dict:
             'providers':list(providers),'categories':list(categories)}
 
 
-# `kategori_log` (055) dan kolom kepala 057 yang sudah punya padanan di respons (`log_category`, `ai_provider`,
-# `ai_model`, `result_status`); `jalur_jawaban` ditangani `public_audit`.
+# Kolom `al.*` yang tidak boleh bocor ke respons detail: kolom kepala 057 yang sudah punya padanan di respons
+# (`log_category`, `ai_provider`, `ai_model`, `result_status`; `jalur_jawaban` ditangani `public_audit`) dan
+# `kategori_log` (055), kolom turunan yang masih ada di `al.*` sampai migrasi 060 membuangnya. Kuncinya dibuang
+# dengan `pop(..., None)`, jadi kolom itu tidak dibaca dan tidak wajib ada. `kategori_log` dapat dihapus dari daftar
+# ini setelah 060 diterapkan.
 _KOLOM_TURUNAN = ('kategori_log','kategori','kelas','provider','model','hasil')
 
 
