@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import math
 
-# Hasil percobaan SQL. `hasil_sql` dan CASE SQL pasangannya di `audit_log_turunan` dibangun dari konstanta yang sama
-# agar filter dan tampilan tidak bisa berbeda.
+# Hasil percobaan SQL. `hasil_sql` dan `hasil_tunggal` menulis kolom `hasil` tabel anak (`audit_struktur`); filter
+# `HASIL_SQL_VALID` di `audit_log_turunan` memakai konstanta yang sama agar filter dan nilai tersimpan tidak berbeda.
 HASIL_LOLOS, HASIL_DITOLAK, HASIL_GAGAL = "lolos", "ditolak_gerbang", "gagal_eksekusi"
 GATE_EKSEKUSI = "eksekusi"
 STATUS_SUKSES = "success"

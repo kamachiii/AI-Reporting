@@ -1,6 +1,8 @@
-"""Endpoint Panggilan LLM: baris diturunkan dari `llm_call_trace` dengan pool palsu yang merekam SQL + parameter."""
+"""Endpoint Panggilan LLM: baris dibaca dari tabel anak `audit_llm_panggilan` dengan pool palsu yang merekam SQL +
+parameter. Isi baris dan kueri terhadap PostgreSQL nyata diuji di `test_audit_log_turunan_integrasi.py`."""
 import json
 from datetime import datetime, timezone
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,12 +16,19 @@ from tests.test_admin_dua_tingkat import _token, pool_guard  # noqa: F401  (fixt
 
 WAKTU = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
 KOSONG = dict(page=1, per_page=20)
+TOKEN_KOSONG = dict(token_prompt=None, token_completion=None, token_cached=None, token_total=None)
 
 
-def _row(trace, usage=None, log_id=7, indeks=0, **extra):
-    return {"log_id": log_id, "indeks": indeks, "created_at": WAKTU, "branch_code": "TST_01",
-            "user_name": "tester01", "trace": json.dumps(trace) if not isinstance(trace, str) else trace,
-            "usage": json.dumps(usage) if usage is not None and not isinstance(usage, str) else usage, **extra}
+def _row(trace, log_id=7, indeks=0, tab="", **ganti):
+    """Baris hasil SELECT tabel anak: kolom turunan dibaca dari `trace` seperti penulis, `elemen` berupa teks JSONB."""
+    isi = trace if isinstance(trace, dict) else {}
+    durasi = isi.get("duration_ms")
+    baris = {"log_id": log_id, "tab": tab, "indeks": indeks, "created_at": WAKTU, "branch_code": "TST_01",
+             "user_name": "tester01", "fase": isi.get("phase"), "hasil": isi.get("outcome"),
+             "provider_model": isi.get("provider_model"),
+             "durasi_ms": None if durasi is None else Decimal(str(durasi)), **TOKEN_KOSONG,
+             "elemen": json.dumps(trace) if not isinstance(trace, str) else trace}
+    return {**baris, **ganti}
 
 
 def _pool(rows=(), total=None):
@@ -34,12 +43,6 @@ def anyio_backend():
 
 
 @pytest.fixture
-def jalur_penuh(monkeypatch):
-    """Paksa jalur penuh (COUNT dan halaman membuka JSON); jalur cepat punya tes sendiri di bawah."""
-    monkeypatch.setattr(svc, "jalur_cepat", lambda **_: False)
-
-
-@pytest.fixture
 def klien(monkeypatch):
     pool = _pool()
     monkeypatch.setattr("app.routers.admin.audit_logs_turunan.get_core_pool", AsyncMock(return_value=pool))
@@ -50,86 +53,67 @@ def klien(monkeypatch):
         app.dependency_overrides.pop(require_platform_admin, None)
 
 
-@pytest.mark.anyio
-async def test_baris_diturunkan_dari_trace_dengan_token_berindeks_sama():
-    trace = {"index": 2, "phase": "sql_repair", "outcome": "response", "duration_ms": 1234,
-             "provider_model": "openai/gpt-x", "tool_call_count": 1, "prompt_chars": {"system": 10}}
-    usage = {"prompt_tokens": 100, "completion_tokens": 20, "cached_tokens": 40, "total_tokens": 120}
-    pool = _pool([_row(trace, usage, log_id=7, indeks=1)], total=1)
-    hasil = await svc.cari_llm(pool, **KOSONG)
-    assert hasil["total"] == 1 and hasil["page"] == 1 and hasil["per_page"] == 20
-    baris = hasil["data"][0]
-    assert baris["id"] == "7:1" and baris["log_id"] == 7 and baris["indeks"] == 1
-    assert (baris["fase"], baris["hasil"], baris["durasi_ms"]) == ("sql_repair", "response", 1234)
-    assert baris["provider_model"] == "openai/gpt-x" and baris["user_name"] == "tester01"
-    assert baris["token"] == {"prompt": 100, "completion": 20, "cached": 40, "total": 120}
-    assert baris["trace"] == trace
-    sql = pool.fetch.call_args.args[0]
-    assert "WITH ORDINALITY" in sql and "jsonb_array_elements" in sql
-    assert "llm_per_call_usage" in sql and "(t.ord - 1)::int" in sql
-    assert "jsonb_array_length(al.ai_json_filter->'stage_timing'->'llm_per_call_usage') = " \
-           "jsonb_array_length(al.ai_json_filter->'stage_timing'->'llm_call_trace')" in sql
-    sqlglot.parse_one(sql.replace("$", ":p"), read="postgres")  # sintaks dasar masih sah
-
-
-@pytest.mark.anyio
-async def test_token_null_bila_usage_tidak_selaras_dengan_trace():
-    # Keselarasan diputuskan di SQL: usage hanya diambil bila array dan sama panjang dengan trace. Pool palsu
-    # meniru keduanya: baris selaras membawa usage, baris tidak selaras membawa NULL (tanpa tebakan).
-    trace = {"phase": "after_tool", "outcome": "response", "duration_ms": 10}
-    usage = {"prompt_tokens": 5, "completion_tokens": 2, "cached_tokens": 1, "total_tokens": 7}
-    selaras = (await svc.cari_llm(_pool([_row(trace, usage)]), **KOSONG))["data"][0]
-    assert selaras["token"] == {"prompt": 5, "completion": 2, "cached": 1, "total": 7}
-    tak_selaras = (await svc.cari_llm(_pool([_row(trace, None, indeks=1)]), **KOSONG))["data"][0]
-    assert tak_selaras["token"] == {"prompt": None, "completion": None, "cached": None, "total": None}
-    sql = svc.USAGE_SELARAS_SQL
-    for syarat in ("jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_per_call_usage') = 'array'",
-                   "jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_call_trace') = 'array'"):
-        assert syarat in sql
-    assert sql.startswith("CASE WHEN ") and sql.endswith("END") and "ELSE" not in sql  # tak selaras -> NULL
-
-
-@pytest.mark.anyio
-async def test_tanpa_usage_token_semua_null_dan_nilai_buruk_tidak_galat():
-    trace = {"phase": 5, "outcome": ["x"], "duration_ms": "banyak", "provider_model": {"a": 1}}
-    for usage in (None, "bukan json", '"teks"', "[1,2]", '{"prompt_tokens":"9","total_tokens":true}'):
-        hasil = await svc.cari_llm(_pool([_row(trace, usage)]), **KOSONG)
-        baris = hasil["data"][0]
-        assert baris["token"] == {"prompt": None, "completion": None, "cached": None, "total": None}
-        assert (baris["fase"], baris["hasil"], baris["durasi_ms"], baris["provider_model"]) == (None,) * 4
-    hasil = await svc.cari_llm(_pool([_row("bukan json", None)]), **KOSONG)
-    assert hasil["data"][0]["trace"] == {} and hasil["data"][0]["durasi_ms"] is None
-    assert svc.angka(float("nan")) is None and svc.angka(True) is None and svc.angka(2.5) == 2.5
-
-
-@pytest.mark.anyio
-async def test_log_tanpa_trace_atau_trace_bukan_array_tidak_menghasilkan_baris():
-    # Pengamanan bentuk ada di SQL (CASE jsonb_typeof = 'array'): tidak ada cast, jadi tidak ada galat per baris.
-    pool = _pool([], total=0)
-    hasil = await svc.cari_llm(pool, **KOSONG)
-    assert hasil == {"data": [], "total": 0, "page": 1, "per_page": 20}
-    sql = pool.fetch.call_args.args[0]
-    assert "jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_call_trace') = 'array'" in sql
-    assert "ELSE '[]'::jsonb END" in sql
-    assert "jsonb_typeof(t.elem) = 'object'" in sql  # elemen non-objek dilewati
-    assert "jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_per_call_usage') = 'array'" in sql
-    # nilai durasi diurutkan lewat cast yang hanya berlaku untuk angka JSON
-    kasar = await _urut(pool, "durasi")
-    assert "jsonb_typeof(t.elem->'duration_ms') = 'number'" in kasar
-
-
 async def _urut(pool, sort_by):
     await svc.cari_llm(pool, sort_by=sort_by, **KOSONG)
     return pool.fetch.call_args.args[0]
 
 
 @pytest.mark.anyio
-async def test_ai_json_filter_null_tidak_galat():
-    # NULL -> NULL->'x' -> jsonb_typeof(NULL) bukan 'array' -> '[]': hasil kosong, bukan galat. Sisi Python:
-    pool = _pool([], total=0)
-    assert (await svc.cari_llm(pool, **KOSONG))["data"] == []
+async def test_baris_dibaca_dari_kolom_tabel_anak_dengan_bentuk_respons_lama():
+    trace = {"index": 2, "phase": "sql_repair", "outcome": "response", "duration_ms": 1234,
+             "provider_model": "openai/gpt-x", "tool_call_count": 1, "prompt_chars": {"system": 10}}
+    baris = _row(trace, log_id=7, indeks=1, token_prompt=100, token_completion=20, token_cached=40, token_total=120)
+    pool = _pool([baris], total=1)
+    hasil = await svc.cari_llm(pool, **KOSONG)
+    assert hasil["total"] == 1 and hasil["page"] == 1 and hasil["per_page"] == 20
+    isi = hasil["data"][0]
+    assert list(isi) == ["id", "log_id", "tab", "indeks", "created_at", "branch_code", "user_name", "provider_model",
+                         "fase", "hasil", "durasi_ms", "token", "trace"]
+    assert isi["id"] == "7:1" and isi["log_id"] == 7 and isi["indeks"] == 1 and isi["tab"] == ""
+    assert (isi["fase"], isi["hasil"], isi["durasi_ms"]) == ("sql_repair", "response", 1234)
+    assert isinstance(isi["durasi_ms"], int)  # NUMERIC bulat tampil sebagai angka JSON, bukan Decimal/teks
+    assert isi["provider_model"] == "openai/gpt-x" and isi["user_name"] == "tester01"
+    assert isi["token"] == {"prompt": 100, "completion": 20, "cached": 40, "total": 120}
+    assert isi["trace"] == trace
+    sql = pool.fetch.call_args.args[0]
+    assert "FROM audit_llm_panggilan a JOIN audit_logs al ON al.id = a.audit_id LEFT JOIN users u ON u.id = al.user_id" in sql
+    assert "jsonb_array_elements" not in sql and "ai_json_filter" not in sql  # tanpa membuka JSON log
+    sqlglot.parse_one(sql.replace("$", ":p"), read="postgres")  # sintaks dasar masih sah
+
+
+@pytest.mark.anyio
+async def test_durasi_desimal_menjadi_float_dan_null_tetap_null():
+    desimal = (await svc.cari_llm(_pool([_row({"duration_ms": 12.5})]), **KOSONG))["data"][0]
+    assert desimal["durasi_ms"] == 12.5 and isinstance(desimal["durasi_ms"], float)
+    assert isinstance(json.loads(json.dumps(desimal["durasi_ms"])), float)
+    kosong = (await svc.cari_llm(_pool([_row({"phase": "initial"})]), **KOSONG))["data"][0]
+    assert kosong["durasi_ms"] is None and kosong["fase"] == "initial" and kosong["hasil"] is None
+    assert kosong["token"] == {"prompt": None, "completion": None, "cached": None, "total": None}
+    assert svc.angka(float("nan")) is None and svc.angka(True) is None and svc.angka(2.5) == 2.5
+
+
+@pytest.mark.anyio
+async def test_elemen_buruk_tidak_galat():
+    hasil = await svc.cari_llm(_pool([_row("bukan json"), _row("[1,2]"), _row(None, elemen=None)]), **KOSONG)
+    assert [b["trace"] for b in hasil["data"]] == [{}, {}, {}]
     assert svc.json_aman(None) is None and svc.json_aman("{rusak") is None and svc.json_aman('{"a":1}') == {"a": 1}
-    assert svc.larik_aman("x") == "(CASE WHEN jsonb_typeof(x) = 'array' THEN x ELSE '[]'::jsonb END)"
+
+
+def test_id_baris_polos_untuk_tingkat_log_dan_tersandi_untuk_fanout():
+    assert svc.id_baris(7, "", 3) == "7:3"
+    assert svc.id_baris(7, "Penjualan", 0) == "7:Penjualan:0"
+    assert svc.id_baris(7, "a/b:c d", 2) == "7:a%2Fb%3Ac%20d:2"
+    assert svc.id_baris(7, "Penjualan \u00e9", 1) == "7:Penjualan%20%C3%A9:1"
+
+
+@pytest.mark.anyio
+async def test_baris_fanout_membawa_tab_dan_id_bersandi():
+    pool = _pool([_row({"phase": "initial"}, log_id=9, indeks=0, tab="Stok/Gudang: A"),
+                  _row({"phase": "initial"}, log_id=9, indeks=0)], total=2)
+    fanout, biasa = (await svc.cari_llm(pool, **KOSONG))["data"]
+    assert fanout["tab"] == "Stok/Gudang: A" and fanout["id"] == "9:Stok%2FGudang%3A%20A:0"
+    assert fanout["log_id"] == 9 and fanout["indeks"] == 0
+    assert biasa["tab"] == "" and biasa["id"] == "9:0"
 
 
 @pytest.mark.anyio
@@ -147,15 +131,17 @@ async def test_log_mengalahkan_sumber():
 
 
 @pytest.mark.anyio
-async def test_halaman_lewat_total_kosong_dan_offset_terikat(jalur_penuh):
+async def test_total_adalah_count_pada_from_where_yang_sama_dan_offset_terikat():
     pool = _pool([], total=3)
-    hasil = await svc.cari_llm(pool, page=9, per_page=10)
+    hasil = await svc.cari_llm(pool, page=9, per_page=10, branch_code="TST_01", fase=["initial"])
     assert hasil == {"data": [], "total": 3, "page": 9, "per_page": 10}
     assert pool.fetch.call_args.args[-2:] == (10, 80)
     sql = pool.fetch.call_args.args[0]
-    assert "LIMIT $1 OFFSET $2" in sql
-    # total dan data memakai FROM/WHERE yang sama, jadi jumlahnya sama dengan elemen turunan
-    assert sql.split(" FROM ", 1)[1].split(" ORDER BY")[0] == pool.fetchval.call_args.args[0].split(" FROM ", 1)[1]
+    assert "LIMIT $3 OFFSET $4" in sql
+    hitung = pool.fetchval.call_args.args[0]
+    assert hitung.startswith("SELECT COUNT(*) FROM audit_llm_panggilan a JOIN audit_logs al")
+    assert sql.split(" FROM ", 1)[1].split(" ORDER BY")[0] == hitung.split(" FROM ", 1)[1]
+    assert pool.fetchval.call_args.args[1:] == ("TST_01", ["initial"])
 
 
 @pytest.mark.anyio
@@ -164,9 +150,9 @@ async def test_filter_fase_hasil_provider_dan_q_terikat_parameter():
     await svc.cari_llm(pool, q="50%_", fase=["initial"], hasil=["error"], provider=["gpt_%"], **KOSONG)
     sql, *params = pool.fetchval.call_args.args
     assert params == ["%50\\%\\_%", ["initial"], ["error"], ["%gpt\\_\\%%"]]
-    assert "t.elem->>'phase' = ANY($2::text[])" in sql and "t.elem->>'outcome' = ANY($3::text[])" in sql
-    assert "t.elem->>'provider_model' ILIKE ANY($4::text[])" in sql
-    assert "COALESCE(t.elem->>'provider_model', '') ILIKE $1" in sql
+    assert "a.fase = ANY($2::text[])" in sql and "a.hasil = ANY($3::text[])" in sql
+    assert "a.provider_model ILIKE ANY($4::text[])" in sql
+    assert "COALESCE(a.provider_model, '') ILIKE $1" in sql  # q ikut mencari di provider_model
     assert "50%" not in sql and "gpt_" not in sql and "initial" not in sql
 
 
@@ -176,10 +162,12 @@ async def test_sort_by_tidak_valid_ditolak_dan_urutan_whitelist():
     with pytest.raises(PermintaanDitolak):
         await svc.cari_llm(_pool(), sort_by="al.id; DROP TABLE x", **KOSONG)
     sql = await _urut(_pool(), "created_at")
-    assert "ORDER BY al.created_at DESC NULLS LAST, al.id DESC, t.ord ASC" in sql
-    pool = _pool()
-    await svc.cari_llm(pool, sort_by="durasi", sort_dir="asc", **KOSONG)
-    assert " ASC NULLS LAST, al.id DESC, t.ord ASC" in pool.fetch.call_args.args[0]
+    assert "ORDER BY al.created_at DESC NULLS LAST, al.id DESC, a.tab ASC, a.indeks ASC" in sql
+    for arah in ("asc", "desc"):
+        pool = _pool()
+        await svc.cari_llm(pool, sort_by="durasi", sort_dir=arah, **KOSONG)
+        assert f"ORDER BY a.durasi_ms {arah.upper()} NULLS LAST, al.id DESC, a.tab ASC, a.indeks ASC" \
+            in pool.fetch.call_args.args[0]
 
 
 def test_endpoint_hasil_fase_tidak_valid_422_dan_q_wildcard_escape(klien):
@@ -219,7 +207,7 @@ def test_tanggal_dan_rentang_divalidasi_seperti_aktivitas(klien):
 
 def test_respons_endpoint_membawa_baris_turunan(klien):
     client, pool = klien
-    pool.fetch.return_value = [_row({"phase": "initial", "outcome": "response", "duration_ms": 5}, {"total_tokens": 9})]
+    pool.fetch.return_value = [_row({"phase": "initial", "outcome": "response", "duration_ms": 5}, token_total=9)]
     pool.fetchval.return_value = 1
     isi = client.get("/admin/audit-logs/llm").json()
     assert isi["total"] == 1 and isi["data"][0]["id"] == "7:0"

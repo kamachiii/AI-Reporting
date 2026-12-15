@@ -1,5 +1,5 @@
-"""Endpoint log turunan (Panggilan LLM, Query SQL: baris dibaca dari JSONB `audit_logs.ai_json_filter`) dan
-Tindakan Admin (entri audit berkelas `admin`).
+"""Endpoint log turunan (Panggilan LLM, Query SQL: baris dibaca dari tabel anak `audit_llm_panggilan` /
+`audit_sql_percobaan`) dan Tindakan Admin (entri audit berkelas `admin`).
 
 Wajib terdaftar SEBELUM `audit_logs` di `admin/__init__.py`: rute `/admin/audit-logs/{audit_id}` bertipe angka
 akan menelan `/admin/audit-logs/llm`, `/sql`, dan `/admin` dan menjawab 422.

@@ -1,5 +1,6 @@
-"""Endpoint Query SQL: baris diturunkan dari `sql_attempts` (+ baris tunggal dari `generated_sql`) dengan pool palsu
-yang merekam SQL + parameter. Pengamanan bentuk JSON ada di SQL (tanpa cast yang bisa gagal), konversi di Python."""
+"""Endpoint Query SQL: baris dibaca dari tabel anak `audit_sql_percobaan` (percobaan `sql_attempts`, baris fan-out,
+dan baris tunggal dari `generated_sql`) dengan pool palsu yang merekam SQL + parameter. Kueri terhadap PostgreSQL
+nyata diuji di `test_audit_log_turunan_integrasi.py`."""
 import json
 import re
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.core.security import require_platform_admin
 from app.main import app
 from app.services import audit_log_turunan as svc
+from app.services.audit_nilai import hasil_sql
 from tests.test_admin_dua_tingkat import _token, pool_guard  # noqa: F401  (fixture guard asli, pool tiruan)
 
 WAKTU = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
@@ -20,10 +22,16 @@ KOSONG = dict(page=1, per_page=20)
 APP = Path(__file__).parents[1] / "app"
 
 
-def _row(elem, log_id=7, indeks=0, tunggal=False, status_log="success", **extra):
-    return {"log_id": log_id, "indeks": indeks, "created_at": WAKTU, "branch_code": "TST_01",
-            "user_name": "tester01", "elem": json.dumps(elem) if not isinstance(elem, str) else elem,
-            "tunggal": tunggal, "status_log": status_log, **extra}
+def _row(elem, log_id=7, indeks=0, tunggal=False, tab="", **ganti):
+    """Baris hasil SELECT tabel anak: kolom turunan dibaca dari `elem` seperti penulis (`audit_struktur.baris_sql`)."""
+    isi = elem if isinstance(elem, dict) else {}
+    teks = lambda nilai: nilai if isinstance(nilai, str) else None  # noqa: E731
+    baris = {"log_id": log_id, "tab": tab, "indeks": indeks, "created_at": WAKTU, "branch_code": "TST_01",
+             "user_name": "tester01", "sql": teks(isi.get("sql")), "final_sql": teks(isi.get("final_sql")),
+             "gate": teks(isi.get("gate")) or None, "hasil": hasil_sql(isi), "alasan": teks(isi.get("reason")),
+             "meta": isi.get("meta") is True, "duplikat": isi.get("duplicate_rejection") is True, "tunggal": tunggal,
+             "elemen": json.dumps(elem) if not isinstance(elem, str) else elem}
+    return {**baris, **ganti}
 
 
 def _pool(rows=(), total=None):
@@ -35,12 +43,6 @@ def _pool(rows=(), total=None):
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
-
-
-@pytest.fixture
-def jalur_penuh(monkeypatch):
-    """Paksa jalur penuh (COUNT dan halaman membuka JSON); jalur cepat punya tes sendiri di bawah."""
-    monkeypatch.setattr(svc, "jalur_cepat", lambda **_: False)
 
 
 @pytest.fixture
@@ -73,13 +75,15 @@ def test_hasil_tunggal_dari_status_log():
     assert svc.hasil_tunggal("error") == "gagal_eksekusi" and svc.hasil_tunggal(None) == "gagal_eksekusi"
 
 
-def test_konstanta_sql_hasil_dibangun_dari_nilai_python():
-    # CASE untuk filter di SQL memakai nama hasil yang sama dengan hasil_sql (satu sumber: HASIL_*).
-    for nilai in svc.HASIL_SQL_VALID:
-        assert f"'{nilai}'" in svc.HASIL_ATTEMPT_SQL or f"'{nilai}'" in svc.HASIL_TUNGGAL_SQL
-    assert "t.elem->'ok' = 'true'::jsonb" in svc.HASIL_ATTEMPT_SQL
-    assert "t.elem->>'gate' = 'eksekusi'" in svc.HASIL_ATTEMPT_SQL
-    assert "al.status = 'success'" in svc.HASIL_TUNGGAL_SQL
+def test_hasil_yang_ditulis_pengurai_selalu_nilai_sah_filter():
+    # Kolom `hasil` tabel anak diisi pengurai (`audit_struktur.baris_sql`) dari `hasil_sql`/`hasil_tunggal`; filter
+    # `hasil` di API menerima persis himpunan HASIL_SQL_VALID, jadi tak boleh ada nilai di luarnya.
+    from app.services.audit_struktur import baris_sql
+    ai = {"sql_attempts": [{"ok": True}, {"ok": False, "gate": "eksekusi"}, {"gate": "intent"}, 5]}
+    ditulis = {b.hasil for b in baris_sql(ai_json=ai, generated_sql=None, status="success")}
+    ditulis |= {b.hasil for b in baris_sql(ai_json={}, generated_sql="SELECT 1", status="error")}
+    ditulis |= {b.hasil for b in baris_sql(ai_json={}, generated_sql="SELECT 1", status="success")}
+    assert ditulis == set(svc.HASIL_SQL_VALID)
 
 
 @pytest.mark.anyio
@@ -95,7 +99,9 @@ async def test_baris_per_elemen_sql_attempts_termasuk_meta_dan_duplikat():
     hasil = await svc.cari_sql(pool, **KOSONG)
     assert hasil["total"] == 4 and hasil["page"] == 1 and hasil["per_page"] == 20 and len(hasil["data"]) == 4
     pertama, meta, duplikat, gagal = hasil["data"]
-    assert pertama["id"] == "7:0" and pertama["log_id"] == 7 and pertama["indeks"] == 0
+    assert list(pertama) == ["id", "log_id", "tab", "indeks", "created_at", "branch_code", "user_name", "sql",
+                             "final_sql", "gate", "hasil", "alasan", "meta", "duplikat", "tunggal", "attempt"]
+    assert pertama["id"] == "7:0" and pertama["log_id"] == 7 and pertama["indeks"] == 0 and pertama["tab"] == ""
     assert (pertama["sql"], pertama["final_sql"], pertama["hasil"], pertama["tunggal"]) == (
         "SELECT 1", "SELECT 1 LIMIT 10", "lolos", False)
     assert pertama["gate"] is None  # penulis mengisi "" untuk percobaan lolos
@@ -106,77 +112,59 @@ async def test_baris_per_elemen_sql_attempts_termasuk_meta_dan_duplikat():
     assert (gagal["hasil"], gagal["gate"]) == ("gagal_eksekusi", "eksekusi")
     assert [b["attempt"] for b in hasil["data"]] == attempts  # elemen apa adanya
     sql = pool.fetch.call_args.args[0]
-    assert "WITH ORDINALITY" in sql and "jsonb_array_elements" in sql and "UNION ALL" in sql
+    assert "FROM audit_sql_percobaan a JOIN audit_logs al ON al.id = a.audit_id LEFT JOIN users u ON u.id = al.user_id" in sql
+    assert "jsonb_array_elements" not in sql and "UNION" not in sql and "ai_json_filter" not in sql
     sqlglot.parse_one(sql.replace("$", ":p"), read="postgres")  # sintaks dasar masih sah
 
 
 @pytest.mark.anyio
-async def test_log_tanpa_sql_attempts_tetapi_ada_generated_sql_menjadi_satu_baris_tunggal():
-    pool = _pool([_row({"sql": "SELECT 9"}, log_id=11, tunggal=True, status_log="success"),
-                  _row({"sql": "SELECT 10"}, log_id=12, tunggal=True, status_log="error")], total=2)
+async def test_baris_tunggal_dari_generated_sql_dipetakan_seperti_dulu():
+    pool = _pool([_row({"sql": "SELECT 9"}, log_id=11, tunggal=True, hasil="lolos"),
+                  _row({"sql": "SELECT 10"}, log_id=12, tunggal=True, hasil="gagal_eksekusi")], total=2)
     hasil = await svc.cari_sql(pool, **KOSONG)
     satu, dua = hasil["data"]
     assert satu["id"] == "11:0" and satu["indeks"] == 0 and satu["tunggal"] is True and satu["gate"] is None
     assert (satu["sql"], satu["hasil"], satu["meta"], satu["duplikat"], satu["final_sql"]) == (
         "SELECT 9", "lolos", False, False, None)
-    assert dua["hasil"] == "gagal_eksekusi" and dua["alasan"] is None
+    assert dua["hasil"] == "gagal_eksekusi" and dua["alasan"] is None and dua["attempt"] == {"sql": "SELECT 10"}
+    # baris tunggal dibuat penulis (bukan kueri): kueri tab tidak lagi punya cabang UNION atau btrim
     sql = pool.fetch.call_args.args[0]
-    cabang_tunggal = sql.split("UNION ALL", 1)[1]
-    assert f"jsonb_array_length({svc.larik_aman('a.j')}) = 0" in cabang_tunggal
-    assert svc.SQL_TUNGGAL_ADA in cabang_tunggal and "WITH ORDINALITY" not in cabang_tunggal
-    assert svc.HASIL_TUNGGAL_SQL in cabang_tunggal
-    assert svc.HASIL_ATTEMPT_SQL in sql.split("UNION ALL", 1)[0]
+    assert "btrim" not in sql and "generated_sql" not in sql
 
 
 @pytest.mark.anyio
-async def test_baris_tunggal_hanya_untuk_generated_sql_yang_tidak_kosong(jalur_penuh):
-    # `vanna_engine` menulis generated_sql = '' untuk jawaban tanpa SQL; itu bukan baris (sama dengan
-    # `auditSqlCount` di frontend yang memangkas spasi). COUNT dan data berbagi satu FROM/WHERE.
-    assert svc.SQL_TUNGGAL_ADA == "NULLIF(btrim(al.generated_sql), '') IS NOT NULL"
-    pool = _pool([_row({"sql": "SELECT 9"}, log_id=11, tunggal=True)], total=1)
-    await svc.cari_sql(pool, **KOSONG)
-    sql, hitung = pool.fetch.call_args.args[0], pool.fetchval.call_args.args[0]
-    for teks in (sql, hitung):
-        assert "NULLIF(btrim(al.generated_sql), '') IS NOT NULL" in teks.split("UNION ALL", 1)[1]
-        assert "al.generated_sql IS NOT NULL" not in teks
-    # pemetaan baris tunggal ke Python tidak berubah
-    baris = (await svc.cari_sql(pool, **KOSONG))["data"][0]
-    assert (baris["id"], baris["tunggal"], baris["sql"], baris["hasil"], baris["gate"]) == (
-        "11:0", True, "SELECT 9", "lolos", None)
+async def test_baris_fanout_membawa_tab_dan_id_bersandi():
+    pool = _pool([_row({"sql": "SELECT 1", "ok": True}, log_id=5, indeks=2, tab="Stok/Gudang: \u00e9"),
+                  _row({"sql": "SELECT 2", "ok": True}, log_id=5, indeks=2)], total=2)
+    fanout, biasa = (await svc.cari_sql(pool, **KOSONG))["data"]
+    assert fanout["tab"] == "Stok/Gudang: \u00e9" and fanout["id"] == "5:Stok%2FGudang%3A%20%C3%A9:2"
+    assert fanout["log_id"] == 5 and fanout["indeks"] == 2
+    assert biasa["tab"] == "" and biasa["id"] == "5:2"
 
 
 @pytest.mark.anyio
-async def test_jumlah_baris_sama_dengan_panjang_sql_attempts_untuk_fixture(jalur_penuh):
-    # Tiap elemen objek menjadi satu baris tanpa menyaring meta/duplikat; COUNT dan data berbagi FROM/WHERE.
+async def test_jumlah_baris_sama_dengan_count_pada_from_where_yang_sama():
+    # Tiap baris tabel anak menjadi satu baris tanpa menyaring meta/duplikat; COUNT dan data berbagi FROM/WHERE.
     pool = _pool([_row({"sql": f"SELECT {i}", "ok": i % 2 == 0, "meta": i == 1}, indeks=i) for i in range(5)])
-    hasil = await svc.cari_sql(pool, **KOSONG)
+    hasil = await svc.cari_sql(pool, branch_code="TST_01", **KOSONG)
     assert hasil["total"] == len(hasil["data"]) == 5
     assert [b["indeks"] for b in hasil["data"]] == list(range(5))
     sql = pool.fetch.call_args.args[0]
-    cabang_atp = sql.split("UNION ALL", 1)[0]
-    assert "jsonb_typeof(t.elem) = 'object'" in cabang_atp
-    assert "meta" not in cabang_atp.split("WHERE", 1)[1] and "duplicate" not in cabang_atp.split("WHERE", 1)[1]
+    assert "meta" not in sql.split(" WHERE ", 1)[1] and "duplikat" not in sql.split(" WHERE ", 1)[1]
     hitung = pool.fetchval.call_args.args[0]
+    assert hitung.startswith("SELECT COUNT(*) FROM audit_sql_percobaan a JOIN audit_logs al")
     assert sql.split(" FROM ", 1)[1].split(" ORDER BY")[0] == hitung.split(" FROM ", 1)[1]
-    assert svc.larik_aman("a.j") in cabang_atp
-    # jalur JSON ditulis sekali (di dalam LATERAL ... OFFSET 0), bukan tiga kali di dalam larik_aman
-    assert cabang_atp.count(svc.JALUR_ATTEMPTS) == 1 and "OFFSET 0) a" in cabang_atp
 
 
 @pytest.mark.anyio
 async def test_elemen_buruk_tidak_galat():
-    pool = _pool([_row({"sql": 5, "ok": "ya", "gate": ["x"], "reason": {"a": 1}, "meta": "ya",
-                        "duplicate_rejection": 1, "final_sql": 3}),
-                  _row("bukan json"), _row("[1,2]"), _row(None)])
-    for baris in (await svc.cari_sql(pool, **KOSONG))["data"]:
-        assert baris["sql"] is None and baris["final_sql"] is None and baris["gate"] is None
-        assert baris["alasan"] is None and baris["meta"] is False and baris["duplikat"] is False
-        assert baris["hasil"] == "ditolak_gerbang"
-    assert (await svc.cari_sql(pool, **KOSONG))["data"][1]["attempt"] == {}
+    pool = _pool([_row("bukan json"), _row("[1,2]"), _row(None, elemen=None)])
+    hasil = (await svc.cari_sql(pool, **KOSONG))["data"]
+    assert [b["attempt"] for b in hasil] == [{}, {}, {}]
 
 
 @pytest.mark.anyio
-async def test_log_mengalahkan_sumber(jalur_penuh):
+async def test_log_mengalahkan_sumber():
     pool = _pool([], total=0)
     await svc.cari_sql(pool, sumber="pengguna", log=42, **KOSONG)
     sql, *params = pool.fetchval.call_args.args
@@ -185,13 +173,13 @@ async def test_log_mengalahkan_sumber(jalur_penuh):
     await svc.cari_sql(pool, sumber="pengguna", **KOSONG)
     sql, *params = pool.fetchval.call_args.args
     assert "al.kelas = 'pengguna'" in sql and "golden_set_eval" not in sql and params == []  # kolom kelas nyata
-    assert sql.count("= 'pengguna'") == 2  # kedua cabang UNION memakai klausa yang sama
+    assert sql.count("= 'pengguna'") == 1
     await svc.cari_sql(pool, sumber="semua", **KOSONG)
     assert "al.kelas" not in pool.fetchval.call_args.args[0]
 
 
 @pytest.mark.anyio
-async def test_halaman_lewat_total_kosong(jalur_penuh):
+async def test_halaman_lewat_total_kosong():
     pool = _pool([], total=3)
     hasil = await svc.cari_sql(pool, page=9, per_page=10)
     assert hasil == {"data": [], "total": 3, "page": 9, "per_page": 10}
@@ -207,9 +195,9 @@ async def test_filter_hasil_gerbang_dan_q_terikat_parameter():
     await svc.cari_sql(pool, q="50%_", hasil=["lolos"], gerbang=["intent", "bentuk"], **KOSONG)
     sql, *params = pool.fetchval.call_args.args
     assert params == ["%50\\%\\_%", ["lolos"], ["intent", "bentuk"]]
-    assert "b.hasil = ANY($2::text[])" in sql and "b.gate = ANY($3::text[])" in sql
-    assert sql.count("COALESCE(t.elem->>'sql', '') ILIKE $1") == 2  # q mencari di teks SQL, kedua cabang
-    assert "50%" not in sql and "intent" not in sql and "'lolos'" not in sql.split("WHERE b.")[-1]
+    assert "a.hasil = ANY($2::text[])" in sql and "a.gate = ANY($3::text[])" in sql
+    assert sql.count("COALESCE(a.sql, '') ILIKE $1") == 1  # q mencari di teks SQL
+    assert "50%" not in sql and "intent" not in sql and "'lolos'" not in sql
 
 
 @pytest.mark.anyio
@@ -221,7 +209,7 @@ async def test_sort_by_tidak_valid_ditolak_dan_urutan_whitelist():
         await svc.cari_sql(_pool(), sort_by="durasi", **KOSONG)  # tidak ada durasi per percobaan
     pool = _pool()
     await svc.cari_sql(pool, sort_by="created_at", sort_dir="asc", **KOSONG)
-    assert "ORDER BY b.created_at ASC NULLS LAST, b.log_id DESC, b.indeks ASC" in pool.fetch.call_args.args[0]
+    assert "ORDER BY al.created_at ASC NULLS LAST, al.id DESC, a.tab ASC, a.indeks ASC" in pool.fetch.call_args.args[0]
 
 
 def test_hasil_tidak_valid_422_dan_q_cari_di_teks_sql_dengan_escape(klien):
@@ -267,13 +255,13 @@ def test_percobaan_audit_menulis_gate_apa_adanya_sebagai_teks():
 
 
 @pytest.mark.anyio
-async def test_ai_json_filter_null_tidak_galat():
-    # NULL -> larik_aman -> '[]': tanpa baris attempts; cabang tunggal hanya bila generated_sql ada.
+async def test_log_tanpa_baris_anak_tidak_menghasilkan_baris_dan_tanpa_cast_json():
+    # Log dengan ai_json_filter NULL/bukan objek tidak punya baris anak: daftar kosong, bukan galat. Kueri tidak
+    # membuka JSON log sama sekali, jadi tidak ada cast yang bisa gagal per baris.
     pool = _pool([], total=0)
     assert (await svc.cari_sql(pool, **KOSONG))["data"] == []
     sql = pool.fetch.call_args.args[0]
-    assert "ELSE '[]'::jsonb END" in sql
-    assert "::numeric" not in sql and "::bigint" not in sql  # tanpa cast pada isi JSON yang bisa gagal
+    assert "::numeric" not in sql and "::bigint" not in sql and "ai_json_filter" not in sql
 
 
 def test_tanggal_dan_rentang_divalidasi_seperti_aktivitas(klien):
@@ -314,7 +302,7 @@ def test_tanpa_token_ditolak_dan_admin_perusahaan_403(jalur_guard):
     assert client.get("/admin/audit-logs/sql", headers=header).status_code == 200
 
 
-# --- carry-over: penolong parameter dipakai bersama, CASE usage bertingkat, alias mati dihapus ---
+# --- carry-over: penolong parameter dipakai bersama, alias mati dihapus ---
 
 def test_penolong_parameter_dipakai_bersama_oleh_semua_router_audit():
     from app.routers.admin import _audit_param, audit_logs, audit_logs_turunan
@@ -325,14 +313,6 @@ def test_penolong_parameter_dipakai_bersama_oleh_semua_router_audit():
     for modul in (audit_logs, audit_logs_turunan):
         assert not hasattr(modul, "_bersihkan") and not hasattr(modul, "_clean_filter_values")
         assert not hasattr(modul, "_rentang")
-
-
-def test_usage_selaras_bertingkat_array_length_hanya_setelah_keduanya_array():
-    sql = svc.USAGE_SELARAS_SQL
-    luar, dalam = sql.split(" THEN CASE WHEN ", 1)
-    assert "jsonb_array_length" not in luar and luar.count("= 'array'") == 2
-    assert dalam.count("jsonb_array_length") == 2 and "->((t.ord - 1)::int)" in dalam
-    assert sql.count("CASE") == 2 and sql.endswith(" END END") and "ELSE" not in sql
 
 
 def test_alias_escape_like_lama_dihapus():

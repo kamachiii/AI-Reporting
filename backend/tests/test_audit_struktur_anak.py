@@ -120,6 +120,16 @@ def test_durasi_tidak_sah_menjadi_none():
     assert b.durasi_ms == 0.0
 
 
+def test_elemen_sql_bertipe_salah_menjadi_none_false_dan_ditolak_gerbang():
+    # Pengganti `test_elemen_buruk_tidak_galat` tab SQL lama (yang menilai bentuk di pembaca): nilai bertipe salah
+    # dinormalkan sekali di pengurai, jadi pembaca tab cukup membaca kolom.
+    elem = {"sql": 5, "ok": "ya", "gate": ["x"], "reason": {"a": 1}, "meta": "ya", "duplicate_rejection": 1,
+            "final_sql": 3}
+    [b] = _sql({"sql_attempts": [elem]})
+    assert (b.sql, b.final_sql, b.gate, b.alasan) == (None, None, None, None)
+    assert (b.meta, b.duplikat, b.hasil, b.tunggal, b.elemen) == (False, False, "ditolak_gerbang", False, elem)
+
+
 def test_hasil_sql_dari_elemen():
     ai = {"sql_attempts": [
         {"sql": "a", "ok": True, "gate": ""},

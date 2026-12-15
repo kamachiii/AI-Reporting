@@ -39,7 +39,7 @@ export default function LlmLogTab() {
   const {scope,change,sort,page}=useAuditScope('llm');
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsLlm,scope);
   const facets=useMemo(()=>llmFacets(),[]);
-  // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks") bukan id log, jadi tidak masuk URL.
+  // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks", atau "log:tab-tersandi:indeks" untuk baris fan-out) bukan id log, jadi tidak masuk URL.
   const {selectedId,fallback,open,close}=useBarisTerpilih(scope);
   const row=data?.data.find(item=>item.id===selectedId) || null;
   const induk=auditTautanLog(scope.induk),indukSql=auditTautanSql(scope.induk);

@@ -58,7 +58,8 @@ function himpunanPython(teks,nama,berkas) {
     if('([{'.includes(c)) kedalaman++;
     else if(')]}'.includes(c)) {kedalaman--;if(kedalaman===0) {
       assert.equal(c,tutup,`Kurung ${nama} di ${berkas} tidak seimbang.`);
-      return elemen(bersih.slice(mulai,i),nama,berkas,konstantaString(bersih));
+      // Nilai dasar (HASIL_LOLOS, GATE_EKSEKUSI, ...) didefinisikan di audit_nilai.py dan diimpor modul pembaca.
+      return elemen(bersih.slice(mulai,i),nama,berkas,konstantaString(`${bersih}\n${tanpaKomentar(baca('audit_nilai.py'))}`));
     }}
   }
   assert.fail(`Konstanta ${nama} di ${berkas} tidak ditutup.`);

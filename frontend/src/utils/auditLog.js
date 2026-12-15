@@ -190,12 +190,15 @@ export const llmFacets=()=>[
   {key:'hasil',label:'Hasil',scopeKey:'hasils',options:opsi(HASIL_LLM_LABEL,HASIL_LLM_OPSI)},
 ];
 export const objek=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
+// Baris log fan-out membawa nama tab di `tab` (id baris: `log:tab-tersandi:indeks`); baris tingkat log bertab ''.
+// Id baris hanya kunci buram untuk pilihan baris; tautan silang selalu memakai `log_id`.
+const labelTab=data=>typeof data.tab==='string' && data.tab ? ` · Tab ${data.tab}` : '';
 // Baris API /admin/audit-logs/llm -> nilai tampil. Yang tak ada menjadi null (tampil "Belum tercatat"), tidak pernah 0.
 export function llmRowView(row) {
   const data=objek(row),trace=objek(data.trace),usage=objek(data.token);
   const ke=Number.isSafeInteger(trace.index) ? trace.index : Number.isSafeInteger(data.indeks) ? data.indeks+1 : null;
   return {
-    judul:data.log_id!=null ? `Log #${data.log_id}${ke!==null ? ` · Panggilan ke-${ke}` : ''}` : 'Panggilan LLM',
+    judul:data.log_id!=null ? `Log #${data.log_id}${labelTab(data)}${ke!==null ? ` · Panggilan ke-${ke}` : ''}` : 'Panggilan LLM',
     fase:faseLabel(data.fase ?? trace.phase),hasil:hasilLlmLabel(data.hasil ?? trace.outcome),
     durasi:formatDurationMs(data.durasi_ms ?? trace.duration_ms),
     token:{masuk:token(usage.prompt),keluar:token(usage.completion),cache:token(usage.cached)},
@@ -260,7 +263,7 @@ export function sqlRowView(row) {
 export function sqlJudul(row) {
   const data=objek(row);
   if(data.log_id==null) return 'Query SQL';
-  return `Log #${data.log_id}${data.tunggal===true ? ' · SQL tercatat tunggal' : Number.isSafeInteger(data.indeks) ? ` · Percobaan ke-${data.indeks+1}` : ''}`;
+  return `Log #${data.log_id}${labelTab(data)}${data.tunggal===true ? ' · SQL tercatat tunggal' : Number.isSafeInteger(data.indeks) ? ` · Percobaan ke-${data.indeks+1}` : ''}`;
 }
 // Pratinjau SQL satu baris untuk daftar; teks asli (untuk salin dan detail) tidak diubah.
 export function sqlPratinjau(sql,batas=160) {
