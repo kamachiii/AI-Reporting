@@ -1,13 +1,15 @@
-import SortableHeader from '../common/SortableHeader';
-import { useState, useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Loader2, RefreshCw, Trash2, Power } from 'lucide-react';
-import PaginationBar from '../common/PaginationBar';
+import { Loader2, RefreshCw, Trash2, Power } from 'lucide-react';
 import EmptyState from '../common/EmptyState';
-import SortIcon from '../common/SortIcon';
+import KartuTabel from '../common/KartuTabel';
+import KolomUrut from '../common/KolomUrut';
+import LencanaStatus from '../common/LencanaStatus';
+import StatusKoneksi from '../common/StatusKoneksi';
 import TeksJeda from '../common/TeksJeda';
-import { tabelAksiMenempel, tabelKartuHp } from '../../../utils/adminUi';
-import TabelGeser from '../common/TabelGeser';
+import TombolIkon from '../common/TombolIkon';
+import useDaftarTabel from '../../../hooks/useDaftarTabel';
+import { kelasBaris } from '../../../utils/adminUi';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
 
@@ -43,8 +45,6 @@ function alasanAktifkan(tenant) {
 export default function TenantConnectionsTable({
   tenants,
   debouncedSearch,
-  connPage,
-  setConnPage,
   dbStatus,
   introspecting,
   processingKey,
@@ -53,55 +53,17 @@ export default function TenantConnectionsTable({
   onDisconnect,
   onChangeZona,
 }) {
-  const [sortConfig, setSortConfig] = useState({ key: 'branch_code', direction: 'asc' });
+  const nilaiCari = useCallback((t) => [t.branch_code, t.db_name_label, t.db_host, t.db_port], []);
+  const aksesKolom = useMemo(() => ({
+    status: (t) => dbStatus[String(t.db_connection_id)]?.status || '',
+    access: (t) => aksesPemetaan(t).label,
+  }), [dbStatus]);
+  const { urutan, ubahUrutan, disaring, hasil, paginasi } = useDaftarTabel({
+    items: tenants, cari: debouncedSearch, nilaiCari, akses: aksesKolom,
+    urutanAwal: { key: 'branch_code', direction: 'asc' }, ukuranHalaman: PAGE_SIZE,
+  });
 
-  const handleSort = (key) => {
-    let direction = 'asc';
-    if (sortConfig.key === key && sortConfig.direction === 'asc') direction = 'desc';
-    setSortConfig({ key, direction });
-  };
-
-  const filteredConns = useMemo(() => {
-    if (!debouncedSearch) return tenants;
-    const q = debouncedSearch.toLowerCase();
-    return tenants.filter(t =>
-      (t.branch_code || '').toLowerCase().includes(q) ||
-      (t.db_name_label || '').toLowerCase().includes(q) ||
-      (t.db_host || '').toLowerCase().includes(q) ||
-      String(t.db_port || '').includes(q));
-  }, [tenants, debouncedSearch]);
-
-  const sortedConns = useMemo(() => {
-    const sorted = [...filteredConns];
-    return sorted.sort((a, b) => {
-      let aVal = a[sortConfig.key] ?? '';
-      let bVal = b[sortConfig.key] ?? '';
-
-      if (sortConfig.key === 'status') {
-        aVal = dbStatus[String(a.db_connection_id)]?.status || '';
-        bVal = dbStatus[String(b.db_connection_id)]?.status || '';
-      }
-      if (sortConfig.key === 'access') {
-        aVal = aksesPemetaan(a).label.toLowerCase();
-        bVal = aksesPemetaan(b).label.toLowerCase();
-      }
-
-      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
-      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
-
-      if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
-    });
-  }, [filteredConns, sortConfig, dbStatus]);
-
-  const connTotalPages = Math.max(1, Math.ceil(sortedConns.length / PAGE_SIZE));
-  useEffect(() => { if (connPage > connTotalPages) setConnPage(connTotalPages); }, [connPage, connTotalPages, setConnPage]);
-  const paginatedConns = useMemo(
-    () => sortedConns.slice((connPage - 1) * PAGE_SIZE, connPage * PAGE_SIZE),
-    [sortedConns, connPage]);
-
-  if (filteredConns.length === 0) {
+  if (disaring.length === 0) {
     return (
       <EmptyState variant="plug"
         title="Belum ada koneksi"
@@ -110,113 +72,72 @@ export default function TenantConnectionsTable({
   }
 
   return (
-    <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-      <TabelGeser>
-        <table className={`w-full min-w-150 text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
-          <thead className="bg-surface-soft text-sm text-muted">
-            <tr>
-              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('branch_code')} columnKey="branch_code" sortConfig={sortConfig}>
-                Cabang <SortIcon columnKey="branch_code" sortConfig={sortConfig} />
-              </SortableHeader>
-              <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('db_name_label')} columnKey="db_name_label" sortConfig={sortConfig}>
-                Database <SortIcon columnKey="db_name_label" sortConfig={sortConfig} />
-              </SortableHeader>
-              <SortableHeader className="p-3 w-40 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('access')} columnKey="access" sortConfig={sortConfig}>
-                Akses &amp; koneksi <SortIcon columnKey="access" sortConfig={sortConfig} />
-              </SortableHeader>
-              <SortableHeader className="p-3 w-36 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('zona_waktu_data')} columnKey="zona_waktu_data" sortConfig={sortConfig}>
-                <span title="Dasar frasa waktu relatif pada chat, seperti tahun ini dan bulan lalu">Zona waktu</span> <SortIcon columnKey="zona_waktu_data" sortConfig={sortConfig} />
-              </SortableHeader>
-              <th className="p-3 w-28 text-right pr-4">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-hairline">
-            {paginatedConns.map((t, idx) => (
-              <motion.tr key={t.branch_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                transition={{ delay: idx * 0.03 }} className="hover:bg-surface-soft/50">
-                <td className="p-3 text-sm font-medium">{t.branch_code}</td>
-                <td className="p-3 text-sm text-body">
-                  <TeksJeda className="block max-w-56" teks={t.db_name_label} />
-                  <TeksJeda className="mt-1 block max-w-56 text-xs text-muted" teks={`${t.db_host}:${t.db_port}`} />
-                </td>
-                <td data-label="Akses &amp; koneksi" className="p-3">
-                  {(() => {
-                    const access = aksesPemetaan(t);
-                    return access.label === 'Aktif' ? (
-                      <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium" title="Pemetaan, cabang, perusahaan, dan database registry aktif">
-                        <span className="h-1.5 w-1.5 rounded-full bg-success" /> Aktif
-                      </span>
-                    ) : (
-                      <span className="text-muted text-xs" title={access.label === 'Pemetaan dijeda' ? 'Pemetaan tetap tersimpan; chat tidak dapat menggunakannya' : `Akses terhenti karena ${access.label}`}>
-                        {access.label}
-                      </span>
-                    );
-                  })()}
-                  <div className="mt-1.5">
-                    {(() => {
-                      const st = dbStatus[String(t.db_connection_id)];
-                      if (!st || st.status === 'checking') {
-                        return (
-                          <span className="inline-flex items-center text-muted text-xs">
-                            <Loader2 size={12} className="mr-1.5 animate-spin" /> Menguji…
-                          </span>
-                        );
-                      }
-                      return st.status === 'connected' ? (
-                        <span className="inline-flex items-center gap-1.5 text-success text-xs font-medium">
-                          <CheckCircle size={13} /> Terhubung
-                        </span>
-                      ) : st.status === 'disconnected' ? (
-                        <span className="inline-flex items-center gap-1.5 text-error text-xs font-medium">
-                          <XCircle size={13} /> Terputus
-                        </span>
-                      ) : (
-                        <span className="text-muted text-xs">Belum diketahui</span>
-                      );
-                    })()}
-                  </div>
-                </td>
-                <td data-label="Zona waktu data" className="p-3">
-                  {(() => {
-                    const zona = t.zona_waktu_data || 'Asia/Jakarta';
-                    const pilihan = ZONA_WAKTU.some(z => z.value === zona) ? ZONA_WAKTU : [...ZONA_WAKTU, { value: zona, label: zona }];
-                    return (
-                      <select value={zona} onChange={e => onChangeZona(t, e.target.value)}
-                        disabled={processingKey === `zona:${t.branch_code}`}
-                        aria-label={`Zona waktu data ${t.branch_code}`}
-                        className="min-h-11 w-full rounded-md border border-hairline bg-surface px-2 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
-                        {pilihan.map(z => <option key={z.value} value={z.value}>{z.label}</option>)}
-                      </select>
-                    );
-                  })()}
-                </td>
-                <td className="p-3">
-                  <div className="flex justify-end items-center gap-0.5">
-                    <button type="button" onClick={() => onToggleActive(t)} disabled={processingKey === t.branch_code || (!t.is_active && !aksesPemetaan({ ...t, is_active: true }).canEnable)}
-                      title={t.is_active ? 'Jeda pemetaan cabang' : alasanAktifkan(t) || 'Aktifkan pemetaan cabang'}
-                      aria-label={t.is_active ? `Jeda pemetaan ${t.branch_code}` : `Aktifkan pemetaan ${t.branch_code}`}
-                      className={`inline-flex min-h-11 min-w-9 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${t.is_active ? 'text-muted hover:bg-error/5 hover:text-error' : 'text-success hover:bg-surface-soft'}`}>
-                      {processingKey === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
-                    </button>
-                    <button onClick={() => onRefreshSchema(t)} disabled={introspecting === t.branch_code}
-                      title="Perbarui Skema" aria-label={`Perbarui skema ${t.branch_code}`}
-                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
-                      {introspecting === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-                    </button>
-                    <button onClick={() => onDisconnect(t)} disabled={processingKey === t.branch_code}
-                      title="Putuskan" aria-label={`Putuskan ${t.branch_code}`}
-                      className="inline-flex min-h-11 min-w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50">
-                      {processingKey === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                    </button>
-                  </div>
-                </td>
-              </motion.tr>
-            ))}
-          </tbody>
-        </table>
-      </TabelGeser>
-      <PaginationBar page={connPage} totalPages={connTotalPages} onChange={setConnPage}
-        totalItems={filteredConns.length} pageSize={PAGE_SIZE} />
-    </div>
+    <KartuTabel
+      judul="Pemetaan cabang" jumlah={disaring.length} total={tenants.length}
+      keterangan={`Satu cabang memakai satu database · ${PAGE_SIZE} per halaman`}
+      kartuHp paginasi={paginasi}
+      kepala={(
+        <>
+          <KolomUrut kunci="branch_code" urutan={urutan} onUrut={ubahUrutan}>Cabang</KolomUrut>
+          <KolomUrut kunci="db_name_label" urutan={urutan} onUrut={ubahUrutan}>Database</KolomUrut>
+          <KolomUrut kunci="access" urutan={urutan} onUrut={ubahUrutan} lebar="w-40">Akses &amp; koneksi</KolomUrut>
+          <KolomUrut kunci="zona_waktu_data" urutan={urutan} onUrut={ubahUrutan} lebar="w-36">
+            <span title="Dasar frasa waktu relatif pada chat, seperti tahun ini dan bulan lalu">Zona waktu</span>
+          </KolomUrut>
+          <th className="p-3 w-28 text-right pr-4">Aksi</th>
+        </>
+      )}
+    >
+      {hasil.items.map((t, idx) => {
+        const akses = aksesPemetaan(t);
+        const sibuk = processingKey === t.branch_code;
+        const zona = t.zona_waktu_data || 'Asia/Jakarta';
+        const pilihan = ZONA_WAKTU.some(z => z.value === zona) ? ZONA_WAKTU : [...ZONA_WAKTU, { value: zona, label: zona }];
+        return (
+          <motion.tr key={t.branch_code} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: idx * 0.03 }} className={kelasBaris}>
+            <td className="p-3 font-mono text-xs font-medium text-ink">{t.branch_code}</td>
+            <td className="p-3 text-sm text-body">
+              <TeksJeda className="block max-w-56" teks={t.db_name_label} />
+              <TeksJeda className="mt-1 block max-w-56 text-xs text-muted" teks={`${t.db_host}:${t.db_port}`} />
+            </td>
+            <td data-label="Akses &amp; koneksi" className="p-3">
+              {akses.label === 'Aktif' ? (
+                <LencanaStatus tone="ok" title="Pemetaan, cabang, perusahaan, dan database registry aktif">Aktif</LencanaStatus>
+              ) : (
+                <LencanaStatus tone="netral" title={akses.label === 'Pemetaan dijeda' ? 'Pemetaan tetap tersimpan; chat tidak dapat menggunakannya' : `Akses terhenti karena ${akses.label}`}>
+                  {akses.label}
+                </LencanaStatus>
+              )}
+              <div className="mt-1.5"><StatusKoneksi status={dbStatus[String(t.db_connection_id)]?.status} /></div>
+            </td>
+            <td data-label="Zona waktu data" className="p-3">
+              <select value={zona} onChange={e => onChangeZona(t, e.target.value)}
+                disabled={processingKey === `zona:${t.branch_code}`}
+                aria-label={`Zona waktu data ${t.branch_code}`}
+                className="min-h-11 w-full rounded-md border border-hairline bg-surface px-2 text-xs text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
+                {pilihan.map(z => <option key={z.value} value={z.value}>{z.label}</option>)}
+              </select>
+            </td>
+            <td className="p-3">
+              <div className="flex justify-end items-center gap-0.5">
+                <TombolIkon ukuran="sedang" nada={t.is_active ? 'bahaya' : 'sukses'} onClick={() => onToggleActive(t)}
+                  disabled={sibuk || (!t.is_active && !aksesPemetaan({ ...t, is_active: true }).canEnable)}
+                  title={t.is_active ? 'Jeda pemetaan cabang' : alasanAktifkan(t) || 'Aktifkan pemetaan cabang'}
+                  aria-label={t.is_active ? `Jeda pemetaan ${t.branch_code}` : `Aktifkan pemetaan ${t.branch_code}`}>
+                  {sibuk ? <Loader2 size={15} className="animate-spin" /> : <Power size={15} aria-hidden="true" />}
+                </TombolIkon>
+                <TombolIkon ukuran="sedang" nada="primer" onClick={() => onRefreshSchema(t)} disabled={introspecting === t.branch_code}
+                  title="Perbarui Skema" aria-label={`Perbarui skema ${t.branch_code}`}>
+                  {introspecting === t.branch_code ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+                </TombolIkon>
+                <TombolIkon ukuran="sedang" nada="bahaya" onClick={() => onDisconnect(t)} disabled={sibuk} title="Putuskan" aria-label={`Putuskan ${t.branch_code}`}>
+                  {sibuk ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                </TombolIkon>
+              </div>
+            </td>
+          </motion.tr>
+        );
+      })}
+    </KartuTabel>
   );
 }
