@@ -277,6 +277,14 @@ def test_total_sama_dengan_kolom_jumlah_baris_056_pada_json_ganjil():
         for sql in (None, "", "   ", "SELECT 9"):
             for kasus in ganjil:
                 await _semai_log(conn, cabang, kasus, sql)
+        # per log: baris anak bertab '' = kolom 056 yang tersimpan (hitungan kueri lama), bukan hanya jumlahnya
+        salah = await conn.fetchval(
+            "SELECT count(*) FROM audit_logs al WHERE al.branch_code = $1 AND ("
+            "al.jumlah_baris_llm IS DISTINCT FROM (SELECT count(*) FROM audit_llm_panggilan a "
+            "WHERE a.audit_id = al.id AND a.tab = '') "
+            "OR al.jumlah_baris_sql IS DISTINCT FROM (SELECT count(*) FROM audit_sql_percobaan a "
+            "WHERE a.audit_id = al.id AND a.tab = ''))", cabang)
+        assert salah == 0
         jumlah = await conn.fetchrow("SELECT sum(jumlah_baris_llm) AS llm, sum(jumlah_baris_sql) AS sql "
                                      "FROM audit_logs WHERE branch_code = $1", cabang)
         for fungsi, kolom in ((svc.cari_llm, "llm"), (svc.cari_sql, "sql")):

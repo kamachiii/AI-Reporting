@@ -145,13 +145,22 @@ export function auditUsage(metadata) {
     complete:usage ? usage.usage_complete===true : timing?.token_usage_available===true && calls!==null && perCall.length===calls && perCall.every(row=>token(row.prompt_tokens)!==null && token(row.completion_tokens)!==null && row.total_tokens===row.prompt_tokens+row.completion_tokens),
     costs,costComplete:usage?.cost_complete===true && costs.length===rawCosts.length};
 }
-// Hitungan turunan dari metadata audit; bentuk salah (null, string, objek) dihitung nol.
-const listLength=value=>Array.isArray(value) ? value.length : 0;
+// Hitungan turunan dari metadata audit; meniru pengurai backend `audit_struktur.baris_llm`/`baris_sql` agar jumlahnya sama
+// dengan baris tab LLM/SQL: hanya elemen objek, larik tingkat log ditambah tiap tab fan-out (`tab_*`, kunci kosong dilewati),
+// bentuk salah (null, string, objek) dihitung nol. Baris tunggal: larik `sql_attempts` tingkat log kosong/bukan larik dan
+// `generated_sql` berisi selain spasi (btrim: hanya spasi biasa dipangkas, bukan tab/baris baru).
+const jumlahObjek=value=>Array.isArray(value) ? value.filter(item=>item && typeof item==='object' && !Array.isArray(item)).length : 0;
+const jumlahPerTab=(peta,ambil)=>peta && typeof peta==='object' && !Array.isArray(peta)
+  ? Object.entries(peta).reduce((total,[tab,nilai])=>total+(tab ? jumlahObjek(ambil(nilai)) : 0),0) : 0;
 export function auditSqlCount(metadata,generatedSql) {
-  const attempts=listLength(auditMetadata(metadata).sql_attempts);
-  return attempts || (typeof generatedSql==='string' && generatedSql.trim() ? 1 : 0);
+  const data=auditMetadata(metadata),tingkatLog=data.sql_attempts;
+  const tunggal=!(Array.isArray(tingkatLog) && tingkatLog.length>0) && typeof generatedSql==='string' && /[^ ]/.test(generatedSql) ? 1 : 0;
+  return jumlahObjek(tingkatLog)+jumlahPerTab(data.tab_sql_attempts,nilai=>nilai)+tunggal;
 }
-export const auditLlmCount=metadata=>listLength(auditMetadata(metadata).stage_timing?.llm_call_trace);
+export const auditLlmCount=metadata=>{
+  const data=auditMetadata(metadata),dalam=timing=>timing && typeof timing==='object' ? timing.llm_call_trace : null;
+  return jumlahObjek(dalam(data.stage_timing))+jumlahPerTab(data.tab_stage_timing,dalam);
+};
 
 // Halaman Log: satu menu, empat tampilan. Slug tak dikenal jatuh ke Aktivitas.
 export const JENIS_LOG=[['aktivitas','Aktivitas'],['llm','Panggilan LLM'],['sql','Query SQL'],['admin','Tindakan Admin']];
