@@ -38,6 +38,12 @@ def anyio_backend():
 
 
 @pytest.fixture
+def jalur_penuh(monkeypatch):
+    """Paksa jalur penuh (COUNT dan halaman membuka JSON); jalur cepat punya tes sendiri di bawah."""
+    monkeypatch.setattr(svc, "jalur_cepat", lambda **_: False)
+
+
+@pytest.fixture
 def klien(monkeypatch):
     pool = _pool()
     monkeypatch.setattr("app.routers.admin.audit_logs_turunan.get_core_pool", AsyncMock(return_value=pool))
@@ -123,7 +129,7 @@ async def test_log_tanpa_sql_attempts_tetapi_ada_generated_sql_menjadi_satu_bari
 
 
 @pytest.mark.anyio
-async def test_baris_tunggal_hanya_untuk_generated_sql_yang_tidak_kosong():
+async def test_baris_tunggal_hanya_untuk_generated_sql_yang_tidak_kosong(jalur_penuh):
     # `vanna_engine` menulis generated_sql = '' untuk jawaban tanpa SQL; itu bukan baris (sama dengan
     # `auditSqlCount` di frontend yang memangkas spasi). COUNT dan data berbagi satu FROM/WHERE.
     assert svc.SQL_TUNGGAL_ADA == "NULLIF(btrim(al.generated_sql), '') IS NOT NULL"
@@ -140,7 +146,7 @@ async def test_baris_tunggal_hanya_untuk_generated_sql_yang_tidak_kosong():
 
 
 @pytest.mark.anyio
-async def test_jumlah_baris_sama_dengan_panjang_sql_attempts_untuk_fixture():
+async def test_jumlah_baris_sama_dengan_panjang_sql_attempts_untuk_fixture(jalur_penuh):
     # Tiap elemen objek menjadi satu baris tanpa menyaring meta/duplikat; COUNT dan data berbagi FROM/WHERE.
     pool = _pool([_row({"sql": f"SELECT {i}", "ok": i % 2 == 0, "meta": i == 1}, indeks=i) for i in range(5)])
     hasil = await svc.cari_sql(pool, **KOSONG)
@@ -170,7 +176,7 @@ async def test_elemen_buruk_tidak_galat():
 
 
 @pytest.mark.anyio
-async def test_log_mengalahkan_sumber():
+async def test_log_mengalahkan_sumber(jalur_penuh):
     pool = _pool([], total=0)
     await svc.cari_sql(pool, sumber="pengguna", log=42, **KOSONG)
     sql, *params = pool.fetchval.call_args.args
@@ -185,7 +191,7 @@ async def test_log_mengalahkan_sumber():
 
 
 @pytest.mark.anyio
-async def test_halaman_lewat_total_kosong():
+async def test_halaman_lewat_total_kosong(jalur_penuh):
     pool = _pool([], total=3)
     hasil = await svc.cari_sql(pool, page=9, per_page=10)
     assert hasil == {"data": [], "total": 3, "page": 9, "per_page": 10}

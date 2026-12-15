@@ -67,6 +67,35 @@ def larik_sekali(jalur: str) -> tuple[str, str]:
     return f"CROSS JOIN LATERAL (SELECT {jalur} AS j OFFSET 0) a ", larik_aman("a.j")
 
 
+KOLOM_BARIS_LLM, KOLOM_BARIS_SQL = "jumlah_baris_llm", "jumlah_baris_sql"  # kolom turunan migrasi 056
+
+
+def jalur_cepat(*, q, sort_by: str, filter_elemen: bool) -> bool:
+    """Jalur cepat memakai kolom jumlah baris (migrasi 056) dan membuka JSON hanya untuk log yang tampil.
+
+    Hanya berlaku bila tidak ada kondisi yang bergantung isi satu elemen: pencarian teks `q` ikut mencari di dalam
+    elemen, urutan selain waktu dan filter fase/hasil/gerbang/provider juga menilai elemen. Selain itu total dan
+    halaman tidak bisa ditentukan tanpa membuka elemen, sehingga memakai jalur penuh."""
+    return not q and not filter_elemen and sort_by == "created_at"
+
+
+def _kandidat(kolom: str, umum: list[str], arah: str, idx_batas: int) -> str:
+    """CTE `kandidat`: log terbaru (urutan daftar) yang menghasilkan minimal satu baris. Satu halaman cukup dengan
+    `offset + per_page` log karena tiap log menghasilkan minimal satu baris; JSON dibuka dari log ini saja.
+    Dimaterialisasi agar kedua cabang UNION di tab SQL memakai satu hasil pemilihan."""
+    where = " AND ".join([f"al.{kolom} > 0", *umum])
+    return (f"WITH kandidat AS MATERIALIZED (SELECT al.* FROM audit_logs al "
+            f"LEFT JOIN users u ON u.id = al.user_id WHERE {where} "
+            f"ORDER BY al.created_at {arah} NULLS LAST, al.id DESC LIMIT ${idx_batas}) ")
+
+
+async def _total_cepat(pool, kolom: str, umum: list[str], params) -> int:
+    where = f" WHERE {' AND '.join(umum)}" if umum else ""
+    return await pool.fetchval(
+        f"SELECT COALESCE(SUM(al.{kolom}), 0) FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id{where}",
+        *params)
+
+
 def json_aman(nilai):
     """Nilai kolom/ekspresi JSONB dari asyncpg (teks) menjadi objek Python; tidak sah -> None."""
     if isinstance(nilai, (str, bytes)):
@@ -117,45 +146,54 @@ async def cari_llm(pool, *, page, per_page, q=None, branch_code=None, branch_cod
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
         q_ekstra=("COALESCE(t.elem->>'provider_model', '')",))
-    where = ["jsonb_typeof(t.elem) = 'object'", *dasar.where]
+    umum = list(dasar.where)  # kondisi tingkat log; `elemen` di bawahnya menilai isi satu elemen
     params = dasar.params
     idx = dasar.next_idx
 
     if log is not None:
         # log induk eksplisit mengalahkan sumber, agar tautan ke log uji/admin tidak mendarat di daftar kosong
-        where.append(f"al.id = ${idx}")
+        umum.append(f"al.id = ${idx}")
         params.append(log)
         idx += 1
     else:
         klausa = klausa_sumber(sumber, "al")
         if klausa:
-            where.append(klausa)
+            umum.append(klausa)
+    elemen = ["jsonb_typeof(t.elem) = 'object'"]
     if fase:
-        where.append(f"t.elem->>'phase' = ANY(${idx}::text[])")
+        elemen.append(f"t.elem->>'phase' = ANY(${idx}::text[])")
         params.append(list(fase))
         idx += 1
     if hasil:
-        where.append(f"t.elem->>'outcome' = ANY(${idx}::text[])")
+        elemen.append(f"t.elem->>'outcome' = ANY(${idx}::text[])")
         params.append(list(hasil))
         idx += 1
     if provider:
-        where.append(f"t.elem->>'provider_model' ILIKE ANY(${idx}::text[])")
+        elemen.append(f"t.elem->>'provider_model' ILIKE ANY(${idx}::text[])")
         params.append([f"%{escape_like(v)}%" for v in provider])
         idx += 1
 
-    gabung, larik = larik_sekali(_JALUR_TRACE)
-    dari = (f"FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id {gabung}"
-            f"CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
-            f"WHERE {' AND '.join(where)}")
-    total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
-
+    cepat = jalur_cepat(q=q, sort_by=sort_by, filter_elemen=bool(fase or hasil or provider))
     arah = "ASC" if str(sort_dir).lower() == "asc" else "DESC"
-    usage_sql = USAGE_SELARAS_SQL
+    offset = (page - 1) * per_page
+    gabung, larik = larik_sekali(_JALUR_TRACE)
+    perluasan = f"{gabung}CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
+    if cepat:
+        total = await _total_cepat(pool, KOLOM_BARIS_LLM, umum, params)
+        awalan = _kandidat(KOLOM_BARIS_LLM, umum, arah, idx + 2)
+        dari = f"FROM kandidat al LEFT JOIN users u ON u.id = al.user_id {perluasan}WHERE {' AND '.join(elemen)}"
+        params_halaman = [*params, per_page, offset, offset + per_page]
+    else:
+        awalan = ""
+        dari = (f"FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id {perluasan}"
+                f"WHERE {' AND '.join([*elemen, *umum])}")
+        total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
+        params_halaman = [*params, per_page, offset]
     rows = await pool.fetch(
-        f"SELECT al.id AS log_id, (t.ord - 1)::int AS indeks, al.created_at, al.branch_code, "
-        f"u.username AS user_name, t.elem AS trace, {usage_sql} AS usage {dari} "
+        f"{awalan}SELECT al.id AS log_id, (t.ord - 1)::int AS indeks, al.created_at, al.branch_code, "
+        f"u.username AS user_name, t.elem AS trace, {USAGE_SELARAS_SQL} AS usage {dari} "
         f"ORDER BY {kolom_urut} {arah} NULLS LAST, al.id DESC, t.ord ASC LIMIT ${idx} OFFSET ${idx + 1}",
-        *params, per_page, (page - 1) * per_page)
+        *params_halaman)
     return {"data": [_baris_llm(r) for r in rows], "total": total, "page": page, "per_page": per_page}
 
 
@@ -188,7 +226,8 @@ def _baris_sql(row) -> dict:
 
 _KOLOM_DASAR_SQL = ("al.id AS log_id, {indeks} AS indeks, al.created_at, al.branch_code, u.username AS user_name, "
                     "t.elem AS elem, {tunggal} AS tunggal, al.status AS status_log, {hasil} AS hasil, {gate} AS gate")
-_DARI_LOG = "FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id "
+def _dari_log(sumber_log: str = "audit_logs") -> str:
+    return f"FROM {sumber_log} al LEFT JOIN users u ON u.id = al.user_id "
 
 
 async def cari_sql(pool, *, page, per_page, q=None, branch_code=None, branch_codes=None, company_code=None,
@@ -224,23 +263,35 @@ async def cari_sql(pool, *, page, per_page, q=None, branch_code=None, branch_cod
         params.append(list(gerbang))
         idx += 1
 
-    syarat = "".join(f" AND {k}" for k in umum)
+    cepat = jalur_cepat(q=q, sort_by=sort_by, filter_elemen=bool(hasil or gerbang))
+    arah = "ASC" if str(sort_dir).lower() == "asc" else "DESC"
+    offset = (page - 1) * per_page
+    if cepat:
+        # log dipilih lebih dulu di `_kandidat`; kedua cabang hanya memperluas log terpilih
+        total = await _total_cepat(pool, KOLOM_BARIS_SQL, umum, params)
+        awalan = _kandidat(KOLOM_BARIS_SQL, umum, arah, idx + 2)
+        sumber_log = "kandidat"
+        syarat = ""
+        params_halaman = [*params, per_page, offset, offset + per_page]
+    else:
+        awalan, sumber_log = "", "audit_logs"
+        syarat = "".join(f" AND {k}" for k in umum)
+        params_halaman = [*params, per_page, offset]
     gabung, larik = larik_sekali(JALUR_ATTEMPTS)
     kolom_atp = _KOLOM_DASAR_SQL.format(indeks="(t.ord - 1)::int", tunggal="false", hasil=HASIL_ATTEMPT_SQL,
                                         gate=_GATE_ATTEMPT_SQL)
     kolom_tgl = _KOLOM_DASAR_SQL.format(indeks="0", tunggal="true", hasil=HASIL_TUNGGAL_SQL, gate="NULL::text")
     percobaan = (f"SELECT {kolom_atp} "
-                 f"{_DARI_LOG}{gabung}CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
+                 f"{_dari_log(sumber_log)}{gabung}CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
                  f"WHERE jsonb_typeof(t.elem) = 'object'{syarat}")
     tunggal = (f"SELECT {kolom_tgl} "
-               f"{_DARI_LOG}{gabung}CROSS JOIN LATERAL (SELECT jsonb_build_object('sql', al.generated_sql) AS elem) AS t "
+               f"{_dari_log(sumber_log)}{gabung}CROSS JOIN LATERAL (SELECT jsonb_build_object('sql', al.generated_sql) AS elem) AS t "
                f"WHERE jsonb_array_length({larik}) = 0 AND {SQL_TUNGGAL_ADA}{syarat}")
     dari = f"FROM ({percobaan} UNION ALL {tunggal}) b" + (f" WHERE {' AND '.join(luar)}" if luar else "")
-    total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
-
-    arah = "ASC" if str(sort_dir).lower() == "asc" else "DESC"
+    if not cepat:
+        total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
     rows = await pool.fetch(
-        f"SELECT b.log_id, b.indeks, b.created_at, b.branch_code, b.user_name, b.elem, b.tunggal, b.status_log {dari} "
+        f"{awalan}SELECT b.log_id, b.indeks, b.created_at, b.branch_code, b.user_name, b.elem, b.tunggal, b.status_log {dari} "
         f"ORDER BY {kolom_urut} {arah} NULLS LAST, b.log_id DESC, b.indeks ASC LIMIT ${idx} OFFSET ${idx + 1}",
-        *params, per_page, (page - 1) * per_page)
+        *params_halaman)
     return {"data": [_baris_sql(r) for r in rows], "total": total, "page": page, "per_page": per_page}

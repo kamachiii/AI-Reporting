@@ -280,6 +280,17 @@ Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task
     pembacaan seluruh JSON untuk menghitung total; lebih cepat dari itu butuh kolom turunan jumlah elemen
     (migrasi baru) dan belum dikerjakan.
 
+17. **Total dan halaman tab LLM/SQL memakai kolom jumlah baris (migrasi 056).** `jumlah_baris_llm` dan
+    `jumlah_baris_sql` (turunan, STORED) menyimpan berapa baris yang dihasilkan tiap log, dengan aturan yang sama
+    dengan kueri tab (hanya elemen objek; baris tunggal dari `generated_sql` bila `sql_attempts` kosong). Total =
+    jumlah kolom; halaman memilih `offset + per_page` log terbaru yang punya baris (CTE `kandidat`) lalu membuka JSON
+    log itu saja, sah karena tiap log menghasilkan minimal satu baris. Jalur ini hanya dipakai bila tidak ada
+    pencarian teks `q`, filter fase/hasil/gerbang/provider, atau urutan selain waktu (semua itu menilai isi elemen)
+    dan memakai jalur penuh seperti sebelumnya. Diukur di core DB lokal (migrasi dalam transaksi yang di-rollback),
+    halaman 1 periode Semua: SQL Pengguna 0,8 -> 0,02 detik, SQL Semua 2,4 -> 0,02 detik, LLM Semua 1,1 -> 0,02
+    detik; halaman 40 sekitar 0,15 (SQL) dan 0,33 detik (LLM). 192 kombinasi (sumber, arah, halaman, ukuran,
+    periode) menghasilkan total dan baris identik dengan jalur penuh. Kode ini membutuhkan migrasi 056.
+
 Belum tercatat di dokumen ini: pengecekan semua tab dan tautan di browser dengan data nyata (dilaporkan terpisah oleh pengendali). Unit test backend memakai pool tiruan
 (SQL diperiksa bentuknya dan di-parse); eksekusi di PostgreSQL hanya dicakup tes integrasi (butir 13), jadi
 perilaku pada data lama yang sebenarnya hanya terbukti lewat pengecekan hidup.

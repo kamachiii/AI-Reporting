@@ -14,7 +14,7 @@ dijalankan lewat endpoint aslinya dengan setiap kombinasi klausa (tes `test_sql_
 mencatat jumlah per berkas yang sudah tercakup tes itu; SQL dinamis baru di router menggagalkan kontrak sampai tes
 endpointnya ditambahkan dan angkanya diperbarui. Dengan dua jalur ini seluruh SQL router dieksekusi tes integrasi.
 
-Modul daftar log terpisah ikut didaftarkan: `audit_log_turunan.py` (Panggilan LLM, Query SQL: 6 f-string dinamis)
+Modul daftar log terpisah ikut didaftarkan: `audit_log_turunan.py` (Panggilan LLM, Query SQL: 8 f-string dinamis)
 dan `audit_log_admin.py` (Tindakan Admin: 2). `audit_log_filter.py` dan `audit_kelas.py` tidak berisi SQL berawalan
 kata kunci (hanya potongan klausa yang disisipkan ke SQL di atas), jadi tidak bisa terdaftar di sini; potongan itu
 tereksekusi lewat tes `test_sql_dinamis_audit_logs_{llm,sql,admin}`.
@@ -93,7 +93,7 @@ DINAMIS_TERUJI = {
     "services/admin_error_incidents.py": 2,
     "services/audit_log_data.py": 2,
     "services/audit_log_admin.py": 2,
-    "services/audit_log_turunan.py": 6,
+    "services/audit_log_turunan.py": 8,
     "services/delegasi_admin.py": 1,
     "services/eval_data.py": 2,
     "services/kb_global_data.py": 2,
@@ -277,6 +277,17 @@ async def _pasang_055(conn):
         await conn.execute(_MIGRASI_055.read_text(encoding="utf-8"))
 
 
+_MIGRASI_056 = AKAR / "sql" / "migrations" / "056_audit_logs_jumlah_baris_log.sql"
+
+
+async def _pasang_056(conn):
+    """Sama seperti `_pasang_055`, untuk kolom jumlah baris tab LLM/SQL (jalur cepat)."""
+    ada = await conn.fetchval("SELECT 1 FROM information_schema.columns "
+                              "WHERE table_name='audit_logs' AND column_name='jumlah_baris_sql'")
+    if not ada:
+        await conn.execute(_MIGRASI_056.read_text(encoding="utf-8"))
+
+
 @pytest.mark.integration
 def test_kolom_kategori_log_sama_dengan_ekspresi_lama_pada_data_nyata():
     from app.services import audit_kelas as k
@@ -350,6 +361,7 @@ def test_sql_dinamis_audit_logs_llm(monkeypatch):
 
     async def uji(conn):
         await _pasang_055(conn)
+        await _pasang_056(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -398,6 +410,7 @@ def test_sql_dinamis_audit_logs_sql(monkeypatch):
 
     async def uji(conn):
         await _pasang_055(conn)
+        await _pasang_056(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -571,4 +584,51 @@ def test_sql_dinamis_perbarui_pengguna_semua_kolom():
             await pengguna_admin.perbarui_pengguna(conn, uid, email=email, role=role, password=sandi)
         baris = await conn.fetchrow("SELECT email, role, token_version FROM users WHERE id=$1", uid)
         assert (baris["email"], baris["role"]) == ("uji@contoh.id", "user") and baris["token_version"] >= 4
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_jalur_cepat_tab_llm_dan_sql_sama_dengan_jalur_penuh_pada_json_ganjil(monkeypatch):
+    from app.services import audit_log_turunan as svc
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+    trace_ok = [{"phase": "initial", "outcome": "response", "provider_model": "p/m"}, 5, None, [1],
+                {"phase": "after_tool", "outcome": "error", "provider_model": "p/m"}]
+    ganjil = [None, {}, {"sql_attempts": None}, {"sql_attempts": {}}, {"sql_attempts": "x"}, {"sql_attempts": []},
+              {"sql_attempts": [1, "a", None]}, {"sql_attempts": [{"ok": True, "sql": "SELECT 1"}, 5, [1],
+                                                                  {"ok": False, "gate": "intent"}]},
+              {"stage_timing": {"llm_call_trace": trace_ok}}, {"stage_timing": {"llm_call_trace": {}}},
+              {"stage_timing": {"llm_call_trace": "x"}}, {"stage_timing": "x"},
+              {"stage_timing": {"llm_call_trace": []}}]
+
+    async def uji(conn):
+        await _pasang_055(conn)
+        await _pasang_056(conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        for sql in (None, "", "   ", "SELECT 9"):
+            for kasus in ganjil:
+                await _semai_log(conn, cabang, kasus, sql)
+        # nilai kolom = hitungan ekspresi lama, per log
+        salah = await conn.fetchval("""
+            SELECT count(*) FROM audit_logs al WHERE al.prompt_text = 'uji semai' AND (
+              al.jumlah_baris_llm IS DISTINCT FROM (SELECT count(*) FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof(al.ai_json_filter->'stage_timing'->'llm_call_trace') = 'array'
+                     THEN al.ai_json_filter->'stage_timing'->'llm_call_trace' ELSE '[]'::jsonb END) e
+                WHERE jsonb_typeof(e) = 'object')
+              OR al.jumlah_baris_sql IS DISTINCT FROM (SELECT count(*) FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof(al.ai_json_filter->'sql_attempts') = 'array'
+                     THEN al.ai_json_filter->'sql_attempts' ELSE '[]'::jsonb END) e
+                WHERE jsonb_typeof(e) = 'object') + CASE WHEN jsonb_array_length(
+                CASE WHEN jsonb_typeof(al.ai_json_filter->'sql_attempts') = 'array'
+                     THEN al.ai_json_filter->'sql_attempts' ELSE '[]'::jsonb END) = 0
+                AND NULLIF(btrim(al.generated_sql), '') IS NOT NULL THEN 1 ELSE 0 END)""")
+        assert salah == 0
+        for fungsi in (svc.cari_sql, svc.cari_llm):
+            for arah in ("desc", "asc"):
+                for halaman, per in ((1, 5), (2, 5), (3, 7), (9, 5)):
+                    kw = dict(page=halaman, per_page=per, branch_code=cabang, sumber="semua", sort_dir=arah)
+                    cepat = await fungsi(conn, **kw)
+                    monkeypatch.setattr(svc, "jalur_cepat", lambda **_: False)
+                    penuh = await fungsi(conn, **kw)
+                    monkeypatch.undo()
+                    assert cepat == penuh, (fungsi.__name__, arah, halaman)
     _jalan(uji)

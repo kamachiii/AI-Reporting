@@ -34,6 +34,12 @@ def anyio_backend():
 
 
 @pytest.fixture
+def jalur_penuh(monkeypatch):
+    """Paksa jalur penuh (COUNT dan halaman membuka JSON); jalur cepat punya tes sendiri di bawah."""
+    monkeypatch.setattr(svc, "jalur_cepat", lambda **_: False)
+
+
+@pytest.fixture
 def klien(monkeypatch):
     pool = _pool()
     monkeypatch.setattr("app.routers.admin.audit_logs_turunan.get_core_pool", AsyncMock(return_value=pool))
@@ -141,7 +147,7 @@ async def test_log_mengalahkan_sumber():
 
 
 @pytest.mark.anyio
-async def test_halaman_lewat_total_kosong_dan_offset_terikat():
+async def test_halaman_lewat_total_kosong_dan_offset_terikat(jalur_penuh):
     pool = _pool([], total=3)
     hasil = await svc.cari_llm(pool, page=9, per_page=10)
     assert hasil == {"data": [], "total": 3, "page": 9, "per_page": 10}
