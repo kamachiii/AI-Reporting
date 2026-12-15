@@ -1,11 +1,11 @@
-"""Migrasi 058: tabel anak audit_llm_panggilan dan audit_sql_percobaan (tahap perluas B2, tabel baru saja)."""
+"""Migrasi 059: tabel anak audit_llm_panggilan dan audit_sql_percobaan (tahap perluas B2, tabel baru saja)."""
 from pathlib import Path
 
 import pytest
 
 MIGRASI = Path(__file__).parents[1] / "sql" / "migrations"
-NAIK = MIGRASI / "058_audit_tabel_anak.sql"
-TURUN = MIGRASI / "058_audit_tabel_anak_rollback.sql"
+NAIK = MIGRASI / "059_audit_tabel_anak.sql"
+TURUN = MIGRASI / "059_audit_tabel_anak_rollback.sql"
 
 TABEL = ("audit_llm_panggilan", "audit_sql_percobaan")
 INDEKS = ("idx_audit_llm_panggilan_fase", "idx_audit_llm_panggilan_hasil", "idx_audit_llm_panggilan_durasi",
@@ -128,7 +128,7 @@ async def _terapkan(conn, path: Path):
 
 
 async def _siapkan(conn):
-    """Keadaan awal bersih: lepaskan 058 bila core sudah memasangnya (semua dalam transaksi yang di-rollback)."""
+    """Keadaan awal bersih: lepaskan 059 bila core sudah memasangnya (semua dalam transaksi yang di-rollback)."""
     if await _ada_tabel(conn, TABEL[0]) or await _ada_tabel(conn, TABEL[1]):
         await _terapkan(conn, TURUN)
 
@@ -136,14 +136,14 @@ async def _siapkan(conn):
 async def _cabang(conn) -> str:
     cabang = await conn.fetchval("SELECT code FROM branches ORDER BY code LIMIT 1")
     if cabang is None:
-        cabang = "UJI058"
+        cabang = "UJI059"
         await conn.execute("INSERT INTO companies (code, name) VALUES ($1, $1)", cabang)
         await conn.execute("INSERT INTO branches (code, name, company_code) VALUES ($1, $1, $1)", cabang)
     return cabang
 
 
 @pytest.mark.integration
-def test_058_membuat_tabel_kolom_pk_fk_dan_indeks():
+def test_059_membuat_tabel_kolom_pk_fk_dan_indeks():
     from tests.test_fase1_integrasi import _jalan
 
     async def uji(conn):
@@ -170,7 +170,7 @@ def test_058_membuat_tabel_kolom_pk_fk_dan_indeks():
 
 
 @pytest.mark.integration
-def test_058_indeks_btree_dan_gin_trigram_di_kolom_yang_benar():
+def test_059_indeks_btree_dan_gin_trigram_di_kolom_yang_benar():
     from tests.test_fase1_integrasi import _jalan
 
     async def uji(conn):
@@ -212,8 +212,8 @@ def test_cascade_menghapus_anak_saat_log_dihapus():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 058') RETURNING id", cabang)
-        lain = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 058 lain') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
+        lain = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059 lain') RETURNING id", cabang)
         for ke in (log, lain):
             await conn.execute(
                 "INSERT INTO audit_llm_panggilan (audit_id, tab, indeks, fase, hasil, provider_model, durasi_ms, "
@@ -248,7 +248,7 @@ def test_pk_menolak_duplikat_dan_fk_menolak_induk_tidak_ada():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 058') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
         sisip = "INSERT INTO audit_sql_percobaan (audit_id, tab, indeks, hasil, elemen) VALUES ($1, '', 0, 'lolos', '{}'::jsonb)"
         await conn.execute(sisip, log)
         for galat, args in ((asyncpg.UniqueViolationError, (log,)), (asyncpg.ForeignKeyViolationError, (-1,))):
@@ -267,7 +267,7 @@ def test_pencarian_trigram_ilike_berjalan_di_kolom_provider_model_dan_sql():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 058') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
         await conn.execute(
             "INSERT INTO audit_llm_panggilan (audit_id, tab, indeks, provider_model, elemen) "
             "VALUES ($1, '', 0, 'Anthropic/Claude-Sonnet', '{}'::jsonb)", log)
@@ -284,7 +284,7 @@ def test_pencarian_trigram_ilike_berjalan_di_kolom_provider_model_dan_sql():
 
 
 @pytest.mark.integration
-def test_058_tidak_mengubah_audit_logs():
+def test_059_tidak_mengubah_audit_logs():
     from tests.test_fase1_integrasi import _jalan
 
     async def uji(conn):
@@ -303,7 +303,7 @@ def test_058_tidak_mengubah_audit_logs():
 
 
 @pytest.mark.integration
-def test_rollback_058_membuang_tabel_dan_indeks_dan_membiarkan_ekstensi():
+def test_rollback_059_membuang_tabel_dan_indeks_dan_membiarkan_ekstensi():
     from tests.test_fase1_integrasi import _jalan
 
     async def uji(conn):

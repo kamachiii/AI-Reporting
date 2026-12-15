@@ -1,4 +1,4 @@
--- 058: tabel anak audit_logs untuk panggilan LLM dan percobaan SQL (Fase B2, tahap perluas).
+-- 059: tabel anak audit_logs untuk panggilan LLM dan percobaan SQL (Fase B2, tahap perluas).
 -- Satu baris per elemen larik JSON log induk: audit_llm_panggilan per elemen llm_call_trace, audit_sql_percobaan per
 -- elemen sql_attempts. Kolom elemen menyimpan objek JSON aslinya utuh, kolom lain hanya turunan yang dibutuhkan filter.
 -- (audit_id, tab, indeks) adalah kunci: tab menandai asal baris (kosong untuk log biasa, nama tab untuk baris fan-out)
