@@ -23,7 +23,8 @@ test('workspace pengguna tidak lagi memuat dashboard penjualan', () => {
 });
 
 test('history restoration owns the initial catalog request without a competing automatic loader', () => {
-  const workspace = readFileSync(new URL('../src/components/User/UserWorkspace.jsx', import.meta.url), 'utf8');
+  // Pemuatan katalog riwayat pindah dari UserWorkspace.jsx ke hook useSesiRiwayat saat berkas dipecah.
+  const workspace = readFileSync(new URL('../src/components/User/useSesiRiwayat.js', import.meta.url), 'utf8');
   const hook = readFileSync(new URL('../src/hooks/useResource.js', import.meta.url), 'utf8');
   assert.match(workspace, /useResource\(loadCatalog, \{ autoLoad: false \}\)/);
   assert.match(hook, /if \(autoLoad\) store\.load\(\)/);
