@@ -1,5 +1,5 @@
 import {useId,useRef,useState} from 'react';
-import {Search,SlidersHorizontal,Building2,ChevronDown,X,RotateCcw,CalendarDays} from 'lucide-react';
+import {Search,SlidersHorizontal,Building2,ChevronDown,X,CalendarDays} from 'lucide-react';
 import WorkspaceModal from '../../User/WorkspaceModal';
 import BranchScopeModal from '../dashboard/BranchScopeModal';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
@@ -47,7 +47,7 @@ function AdvancedFilter({scope,options,facets,judul,onApply,onClose}) {
 
 const sumberLabels={pengguna:'Pengguna',uji:'Uji',semua:'Semua'};
 
-export default function AuditFilters({scope,options,optionsError,loading,onChange,onSearch,onRefresh,onReset,sumberTampil=true,facets,periodeBawaan='all',judulFilter='Filter aktivitas'}) {
+export default function AuditFilters({scope,options,optionsError,loading,onChange,onSearch,onRefresh,sumberTampil=true,facets,judulFilter='Filter aktivitas'}) {
   const [modal,setModal]=useState('');
   const [search,setSearch]=useState({scope:scope.q,value:scope.q});
   const query=search.scope===scope.q ? search.value : scope.q;
@@ -60,8 +60,6 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
   const chips=auditFilterChips(scope,facets);
   const dates=scope.legacy_range && (!scope.date_from || !scope.date_to) ? `${scope.date_from ? `Sejak ${scope.date_from}` : `Sampai ${scope.date_to}`}` : dashboardRangeLabel(scope.date_from,scope.date_to);
   const period=scope.period==='custom' ? dates : PERIODE_AUDIT.find(([key])=>key===scope.period)?.[1];
-  const sumberAktif=sumberTampil && scope.sumber!=='pengguna';
-  const filtered=scope.q || count || sumberAktif || branchCount || scope.company_code || scope.period!==periodeBawaan;
   return <section aria-label="Filter log aktivitas" className="rounded-xl border border-hairline bg-surface">
     <div className="flex flex-wrap items-center gap-2 p-3">
       <form className="flex min-w-0 flex-1 basis-64 items-center gap-2" onSubmit={event=>{event.preventDefault();onSearch(query.trim());}}>
@@ -75,7 +73,6 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft px-3 py-2">
       <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{PERIODE_AUDIT.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={kelasPil(scope.period===key)}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
       {sumberTampil && <div role="group" aria-label="Sumber log" title={!facets?.length && scope.categories.length ? 'Diabaikan selama kategori dipilih' : undefined} className="flex flex-wrap items-center gap-1"><span className="px-1 text-[11px] text-muted">Sumber</span>{auditSumber.map(key=><button key={key} type="button" aria-pressed={scope.sumber===key} onClick={()=>onChange({sumber:key})} className={kelasPil(scope.sumber===key)}>{sumberLabels[key]}</button>)}</div>}
-      {filtered && <button type="button" onClick={()=>{setSearch({scope:'',value:''});onReset();}} className="inline-flex items-center gap-1 rounded px-2 py-1.5 text-[11px] text-muted focus-visible:ring-2 focus-visible:ring-primary/40"><RotateCcw size={12} aria-hidden="true"/>Reset</button>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft bg-canvas/40 px-3 py-2.5"><p className="text-[11px] leading-relaxed text-muted">{period} · {company?.name || scope.company_code || 'Semua perusahaan'} · {branchCount ? `${branchCount} cabang` : 'Seluruh cabang'} · WIB {loading && <span role="status">· Memuat…</span>}</p>{chips.length>0 && <div className="flex max-w-full flex-wrap gap-1.5" aria-label="Filter tambahan aktif">{chips.map(chip=><button type="button" key={chip.key} title={`Hapus ${chip.label}`} aria-label={`Hapus ${chip.label}`} onClick={()=>{onChange(chip.clear);filterButton.current?.focus({preventScroll:true});}} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-primary/20 bg-surface px-2 py-1 text-[10px] text-body transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40"><span className="min-w-0 break-words">{chip.label}</span><X size={11} className="shrink-0 text-muted" aria-hidden="true"/></button>)}</div>}</div>
     {optionsError && <p role="alert" className="px-3 pb-3 text-xs text-danger-700">{optionsError} <button type="button" onClick={onRefresh} className="underline">Coba lagi</button></p>}

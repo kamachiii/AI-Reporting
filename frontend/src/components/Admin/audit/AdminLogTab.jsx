@@ -28,7 +28,7 @@ const kartu=row=>{
 };
 
 export default function AdminLogTab() {
-  const {scope,change,reset,sort,page}=useAuditScope('admin');
+  const {scope,change,sort,page}=useAuditScope('admin');
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsAdmin,scope);
   const facets=useMemo(()=>adminFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris dipegang di state, tidak di URL.
@@ -40,7 +40,7 @@ export default function AdminLogTab() {
   const close=()=>setPilih({key:listKey,id:''});
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Setiap baris adalah satu tindakan admin yang dicatat (buat, ubah, hapus, uji). Filter Aksi hanya menawarkan aksi yang dikenal; aksi lama di luar daftar dicari lewat kotak pencarian.</p>
-    <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} facets={facets} sumberTampil={false} judulFilter="Filter tindakan admin" onChange={change} onSearch={q=>change({q})} onRefresh={refresh} onReset={reset}/>
+    <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} facets={facets} sumberTampil={false} judulFilter="Filter tindakan admin" onChange={change} onSearch={q=>change({q})} onRefresh={refresh}/>
     {error && <div role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-xs text-danger-700"><p>{error}</p>{data && <p className="mt-1">Daftar di bawah adalah hasil pemuatan sebelumnya, belum berhasil diperbarui.</p>}<button type="button" className={`${control} mt-2`} onClick={refresh}>Coba lagi</button></div>}
     {!data && error ? null : <LogTurunanList data={data} loading={loading} scope={scope} judul="Tindakan Admin" satuan="tindakan" kolom={KOLOM} kartu={kartu} urutan={URUTAN} selectedId={selectedId} onOpen={open} onSort={sort} onPage={page}/>}
     <AdminDetailPanel row={row} onClose={close}/>

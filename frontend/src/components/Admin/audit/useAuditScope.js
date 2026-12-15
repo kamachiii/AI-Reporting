@@ -20,8 +20,7 @@ export default function useAuditScope(jenis) {
       pendingScope.current=value;setParams(next);
     }
   },[setParams]);
-  const reset=useCallback(()=>{const value=auditScope(new URLSearchParams(),jenis);pendingScope.current=value;setParams(auditParams(value));},[setParams,jenis]);
   const sort=useCallback((key,direction)=>change(base=>({sort_by:key,sort_dir:direction || (base.sort_by===key && base.sort_dir==='asc' ? 'desc' : 'asc')})),[change]);
   const page=useCallback(value=>change({page:value}),[change]);
-  return {scope,change,reset,sort,page};
+  return {scope,change,sort,page};
 }
