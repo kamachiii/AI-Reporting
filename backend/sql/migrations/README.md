@@ -12,7 +12,7 @@ Rollback files are not executed by the runner. Review each rollback before relyi
 
 ## Current migration sequence
 
-The current main files are 001–015 and 017–056. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
+The current main files are 001–015 and 017–057. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
 
 | Migration | Purpose |
 | --- | --- |
@@ -70,6 +70,7 @@ The current main files are 001–015 and 017–056. There is no 016 file in this
 | 054 | Readiness per domain |
 | 055 | Derived column `audit_logs.kategori_log` (log category without opening JSON) |
 | 056 | Derived columns `audit_logs.jumlah_baris_llm` / `jumlah_baris_sql` (row counts for the LLM and SQL log tabs) |
+| 057 | Header columns `audit_logs.kategori/kelas/provider/model/jalur_jawaban/hasil` (NULL, no default) and table `audit_tindakan_admin` (expand step; NOT NULL/CHECK come in 059) |
 
 ## Historical migration-record discrepancy
 
