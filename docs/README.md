@@ -7,6 +7,7 @@ kode sebelum mengikutinya. Aturan kerja ada di [`../AGENTS.md`](../AGENTS.md).
 
 - [`STATUS.md`](STATUS.md): ringkasan satu halaman dan pekerjaan yang menunggu.
 - [`RANCANGAN-DATASET-DAN-METRIK.md`](RANCANGAN-DATASET-DAN-METRIK.md): arah sistem (dataset terkurasi + metrik buatan admin).
+- [`FRONTEND.md`](FRONTEND.md): panduan frontend: peta folder, komponen bersama, aturan modal, utang teknis.
 - [`TINGKAT-ADMIN.md`](TINGKAT-ADMIN.md): tingkatan admin root/platform/perusahaan.
 - [`KB-GLOBAL-DAN-TENANT.md`](KB-GLOBAL-DAN-TENANT.md): pemisahan KB global dan KB tenant.
 - [`PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md`](PERTANYAAN-KONFIRMASI-DEFINISI-DMS.md): definisi bisnis yang belum disahkan.

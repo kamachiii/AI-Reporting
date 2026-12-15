@@ -1,14 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  ArrowDownAZ, ArrowUpAZ, Loader2, Pencil, Plus, Power, Search, Trash2, X,
+  Loader2, Pencil, Plus, Power, Trash2,
 } from 'lucide-react';
 
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
-import PaginationBar from './common/PaginationBar';
+import KartuDaftar from './common/KartuDaftar';
+import KartuTabel from './common/KartuTabel';
+import KolomUrut from './common/KolomUrut';
+import TombolIkon from './common/TombolIkon';
 import EmptyState from './common/EmptyState';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
+import BilahCari from './common/BilahCari';
+import LencanaStatus from './common/LencanaStatus';
 import UserModal from './users/UserModal';
 import { ROLE_METADATA } from './roles/roleConstants';
 import useDebounce from '../../hooks/useDebounce';
@@ -17,8 +22,8 @@ import useResource from '../../hooks/useResource';
 import { requireList } from '../../utils/resourceStore';
 import { inisial, warnaAvatar } from '../../utils/inisial';
 import ResourceError from './common/ResourceError';
-import { kelasPil, tombolUtama, tabelAksiMenempel, tabelKartuHp } from '../../utils/adminUi';
-import TabelGeser from './common/TabelGeser';
+import useDaftarTabel from '../../hooks/useDaftarTabel';
+import { kelasBaris, kelasPil, tombolUtama } from '../../utils/adminUi';
 
 const EMPTY = [];
 async function loadUsers(signal) {
@@ -54,7 +59,7 @@ function Chip({ children, tone = 'muted', title }) {
     ? 'border-primary/20 bg-primary/5 text-primary'
     : 'border-hairline bg-surface-soft text-body';
   return (
-    <span title={title} className={`inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${gaya}`}>
+    <span title={title} className={`inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium ${gaya}`}>
       <span className="truncate">{children}</span>
     </span>
   );
@@ -68,21 +73,7 @@ export default function UsersTab() {
   const companies = data?.companies || EMPTY;
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
-  const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('semua');
-  const [sortAsc, setSortAsc] = useState(true);
-  const [prevSearch, setPrevSearch] = useState(debouncedSearch);
-  const [prevFilter, setPrevFilter] = useState(statusFilter);
-
-  // Kembali ke halaman pertama saat daftar menyusut karena pencarian/filter.
-  if (prevSearch !== debouncedSearch) {
-    setPrevSearch(debouncedSearch);
-    setPage(1);
-  }
-  if (prevFilter !== statusFilter) {
-    setPrevFilter(statusFilter);
-    setPage(1);
-  }
 
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -106,33 +97,20 @@ export default function UsersTab() {
     nonaktif: users.filter((u) => !u.is_active).length,
   }), [users]);
 
-  const filteredUsers = useMemo(() => {
-    const lower = debouncedSearch.toLowerCase();
-    return users.filter((u) => {
-      if (statusFilter === 'aktif' && !u.is_active) return false;
-      if (statusFilter === 'nonaktif' && u.is_active) return false;
-      if (!lower) return true;
-      return (u.username || '').toLowerCase().includes(lower)
-        || (u.email || '').toLowerCase().includes(lower)
-        || (u.role || '').toLowerCase().includes(lower)
-        || (u.company_roles || []).some((item) => `${item.company_name} ${item.role}`.toLowerCase().includes(lower))
-        || (u.branches || []).some((b) => (b || '').toLowerCase().includes(lower));
-    });
-  }, [users, debouncedSearch, statusFilter]);
-
-  const sortedUsers = useMemo(() => {
-    const sorted = [...filteredUsers].sort((a, b) => (
-      (a.username || '').toLowerCase() < (b.username || '').toLowerCase() ? -1 : 1
-    ));
-    return sortAsc ? sorted : sorted.reverse();
-  }, [filteredUsers, sortAsc]);
-
-  const totalPages = Math.max(1, Math.ceil(sortedUsers.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginatedUsers = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return sortedUsers.slice(start, start + PAGE_SIZE);
-  }, [sortedUsers, safePage]);
+  const nilaiCari = useCallback((u) => [
+    u.username, u.email, u.role,
+    ...(u.company_roles || []).map((item) => `${item.company_name} ${item.role}`),
+    ...(u.branches || []),
+  ], []);
+  const saringStatus = useMemo(() => {
+    if (statusFilter === 'aktif') return (u) => u.is_active;
+    if (statusFilter === 'nonaktif') return (u) => !u.is_active;
+    return undefined;
+  }, [statusFilter]);
+  const { urutan, ubahUrutan, disaring: filteredUsers, hasil, paginasi } = useDaftarTabel({
+    items: users, cari: debouncedSearch, nilaiCari, saring: saringStatus, kunciSaring: statusFilter,
+    urutanAwal: { key: 'username', direction: 'asc' }, ukuranHalaman: PAGE_SIZE,
+  });
 
   const handleSaveUser = async (payload) => {
     setSaving(true);
@@ -231,69 +209,33 @@ export default function UsersTab() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && <ResourceError title="Gagal memuat pengguna" stale={!!data} onRetry={fetchData} busy={loading} />}
 
       {loading && !data ? (
-        <SkeletonTable rows={5} columns={5} kepala={false} bilah="dalam" />
+        <SkeletonTable rows={5} columns={5} kepala={false} bilah="kartu" />
       ) : !data ? null : (
-        <section className="overflow-hidden rounded-xl border border-hairline bg-surface">
-          <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
-            <label className="relative block min-w-56 max-w-xs flex-1 basis-56">
-              <span className="sr-only">Cari pengguna</span>
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={15} aria-hidden="true" />
-              <input
-                id="user-search"
-                type="search"
-                aria-label="Cari username, email, role, atau cabang"
-                placeholder="Cari pengguna..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm focus-visible:ring-2 focus-visible:ring-primary/40"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  aria-label="Bersihkan pencarian pengguna"
-                  title="Bersihkan pencarian"
-                  className="absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  <X size={14} aria-hidden="true" />
+        <>
+        <BilahCari id="user-search" label="Cari username, email, role, atau cabang" placeholder="Cari pengguna…"
+          nilai={searchTerm} onUbah={setSearchTerm} onBersihkan={() => setSearchTerm('')}>
+          <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Saring status akun">
+            {FILTER.map((item) => {
+              const aktif = statusFilter === item.id;
+              return (
+                <button key={item.id} type="button" onClick={() => setStatusFilter(item.id)} aria-pressed={aktif} className={kelasPil(aktif)}>
+                  {item.label}
+                  <span className="font-mono text-xs tabular-nums text-muted">{jumlah[item.id]}</span>
                 </button>
-              )}
-            </label>
-
-            <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Saring status akun">
-              {FILTER.map((item) => {
-                const aktif = statusFilter === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setStatusFilter(item.id)}
-                    aria-pressed={aktif}
-                    className={kelasPil(aktif)}
-                  >
-                    {item.label}
-                    <span className="font-mono text-xs tabular-nums text-muted">
-                      {jumlah[item.id]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => { setEditingUser(null); setShowUserModal(true); }}
-              className={`${tombolUtama} ml-auto`}
-            >
-              <Plus size={16} aria-hidden="true" /> Tambah pengguna
-            </button>
+              );
+            })}
           </div>
+          <button type="button" onClick={() => { setEditingUser(null); setShowUserModal(true); }} className={tombolUtama}>
+            <Plus size={16} aria-hidden="true" /> Tambah pengguna
+          </button>
+        </BilahCari>
 
-          {filteredUsers.length === 0 ? (
+        {filteredUsers.length === 0 ? (
+          <KartuDaftar judul="Pengguna" jumlah={0} total={users.length} keterangan="Akun, peran, dan akses cabang">
             <div className="p-4">
               <EmptyState
                 variant="box"
@@ -305,149 +247,103 @@ export default function UsersTab() {
                 }
               />
             </div>
-          ) : (
-            <>
-              <TabelGeser>
-                <table className={`w-full min-w-[820px] table-fixed border-collapse text-left ${tabelAksiMenempel} ${tabelKartuHp}`}>
-                  {/* Kolom aksi selebar tiga tombol 32 px; dengan persen ia menyempit dan tombolnya ikut mengecil. */}
-                  <colgroup>
-                    <col className="w-[30%]" />
-                    <col className="w-[24%]" />
-                    <col className="w-[34%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-38" />
-                  </colgroup>
-                  <thead>
-                    <tr className="border-b border-hairline bg-surface-soft text-sm text-muted">
-                      <th scope="col" aria-sort={sortAsc ? 'ascending' : 'descending'} className="bg-surface-soft px-4 py-3 font-medium">
-                        <button
-                          type="button"
-                          onClick={() => setSortAsc((sekarang) => !sekarang)}
-                          title={sortAsc ? 'Urutkan nama Z-A' : 'Urutkan nama A-Z'}
-                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded font-medium text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
-                        >
-                          Pengguna
-                          {sortAsc ? <ArrowDownAZ size={13} aria-hidden="true" /> : <ArrowUpAZ size={13} aria-hidden="true" />}
-                        </button>
-                      </th>
-                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Peran</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Akses cabang</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-3 font-medium">Status</th>
-                      <th scope="col" className="bg-surface-soft px-4 py-3 pr-5 text-right font-medium">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedUsers.map((u) => {
-                      const peran = peranUser(u);
-                      const cabang = cabangUser(u);
-                      const warna = warnaAvatar(u.username);
-                      return (
-                        <tr
-                          key={u.id}
-                          className={`border-b border-hairline/70 align-top transition-colors last:border-0 ${
-                            u.is_active ? 'hover:bg-canvas/60' : 'bg-canvas/40'
-                          }`}
-                        >
-                          <td className="px-4 py-3">
-                            <div className="flex items-start gap-3">
-                              <span
-                                aria-hidden="true"
-                                style={u.is_active ? warna : undefined}
-                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${u.is_active ? '' : 'bg-canvas text-muted/60'}`}
-                              >
-                                {inisial(u.username)}
-                              </span>
-                              <div className="min-w-0">
-                                <p className={`truncate text-sm font-medium ${u.is_active ? 'text-ink' : 'text-muted line-through decoration-hairline'}`}>
-                                  {u.username}
-                                </p>
-                                <p className="mt-0.5 truncate text-xs text-muted">{u.email || 'Tanpa email'}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td data-label="Peran" className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              {peran.map((item) => (
-                                <Chip key={item.key} tone="primary" title={item.title}>{item.label}</Chip>
-                              ))}
-                            </div>
-                          </td>
-                          <td data-label="Akses cabang" className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              {cabang.slice(0, 2).map((item) => (
-                                <Chip key={item.key} title={item.title}>{item.label}</Chip>
-                              ))}
-                              {cabang.length > 2 && (
-                                <Chip title={cabang.map((item) => item.title).join(', ')}>+{cabang.length - 2}</Chip>
-                              )}
-                              {cabang.length === 0 && (u.role === 'admin'
-                                ? <span className="text-xs text-body" title="Admin sistem tidak dibatasi cabang">Semua cabang</span>
-                                : <span className="text-xs text-body">Belum ada cabang</span>)}
-                            </div>
-                          </td>
-                          <td data-label="Status" className="px-4 py-3">
-                            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                              u.is_active
-                                ? 'border-success/30 bg-success/5 text-success'
-                                : 'border-hairline bg-surface-soft text-muted'
-                            }`}>
-                              <span className={`h-1.5 w-1.5 rounded-full ${u.is_active ? 'bg-success' : 'bg-muted'}`} aria-hidden="true" />
-                              {u.is_active ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => { setEditingUser(u); setShowUserModal(true); }}
-                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
-                                title="Edit pengguna"
-                                aria-label={`Edit pengguna ${u.username}`}
-                              >
-                                <Pencil size={15} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleStatus(u)}
-                                disabled={processingId === u.id}
-                                aria-label={u.is_active ? `Nonaktifkan pengguna ${u.username}` : `Aktifkan pengguna ${u.username}`}
-                                title={u.is_active ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}
-                                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 ${
-                                  u.is_active
-                                    ? 'text-muted hover:bg-surface-soft hover:text-ink'
-                                    : 'text-primary hover:bg-primary/5'
-                                }`}
-                              >
-                                {processingId === u.id
-                                  ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                                  : <Power size={15} aria-hidden="true" />}
-                              </button>
-                              <span className="mx-0.5 h-5 w-px bg-hairline" aria-hidden="true" />
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteUser(u)}
-                                disabled={processingId === u.id}
-                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
-                                title="Hapus pengguna"
-                                aria-label={`Hapus pengguna ${u.username}`}
-                              >
-                                <Trash2 size={15} aria-hidden="true" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </TabelGeser>
-
-              <div className="border-t border-hairline px-4 py-3">
-                <PaginationBar page={safePage} totalPages={totalPages} onChange={setPage} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} />
-              </div>
-            </>
-          )}
-        </section>
+          </KartuDaftar>
+        ) : (
+          <KartuTabel
+            judul="Pengguna" jumlah={filteredUsers.length} total={users.length}
+            keterangan={`Akun, peran, dan akses cabang · ${PAGE_SIZE} per halaman`}
+            lebarMin="min-w-[820px]" kelasTabel="table-fixed" kartuHp paginasi={paginasi}
+            kolomGrup={(
+              // Kolom aksi selebar tiga tombol 32 px; dengan persen ia menyempit dan tombolnya ikut mengecil.
+              <colgroup>
+                <col className="w-[30%]" />
+                <col className="w-[24%]" />
+                <col className="w-[34%]" />
+                <col className="w-[12%]" />
+                <col className="w-38" />
+              </colgroup>
+            )}
+            kepala={(
+              <>
+                <KolomUrut kunci="username" urutan={urutan} onUrut={ubahUrutan} padding="px-4 py-3">Pengguna</KolomUrut>
+                <th scope="col" className="px-4 py-3 font-medium">Peran</th>
+                <th scope="col" className="px-4 py-3 font-medium">Akses cabang</th>
+                <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                <th scope="col" className="px-4 py-3 pr-5 text-right font-medium">Aksi</th>
+              </>
+            )}
+          >
+            {hasil.items.map((u) => {
+              const peran = peranUser(u);
+              const cabang = cabangUser(u);
+              const warna = warnaAvatar(u.username);
+              return (
+                <tr
+                  key={u.id}
+                  className={`align-top ${u.is_active ? kelasBaris : 'bg-canvas/40'}`}
+                >
+                  <td className="px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <span
+                        aria-hidden="true"
+                        style={u.is_active ? warna : undefined}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${u.is_active ? '' : 'bg-canvas text-muted/60'}`}
+                      >
+                        {inisial(u.username)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className={`truncate text-sm font-medium ${u.is_active ? 'text-ink' : 'text-muted line-through decoration-hairline'}`}>
+                          {u.username}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted">{u.email || 'Tanpa email'}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td data-label="Peran" className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {peran.map((item) => (
+                        <Chip key={item.key} tone="primary" title={item.title}>{item.label}</Chip>
+                      ))}
+                    </div>
+                  </td>
+                  <td data-label="Akses cabang" className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {cabang.slice(0, 2).map((item) => (
+                        <Chip key={item.key} title={item.title}>{item.label}</Chip>
+                      ))}
+                      {cabang.length > 2 && (
+                        <Chip title={cabang.map((item) => item.title).join(', ')}>+{cabang.length - 2}</Chip>
+                      )}
+                      {cabang.length === 0 && (u.role === 'admin'
+                        ? <span className="text-xs text-body" title="Admin sistem tidak dibatasi cabang">Semua cabang</span>
+                        : <span className="text-xs text-body">Belum ada cabang</span>)}
+                    </div>
+                  </td>
+                  <td data-label="Status" className="px-4 py-3">
+                    <LencanaStatus tone={u.is_active ? 'ok' : 'netral'}>{u.is_active ? 'Aktif' : 'Nonaktif'}</LencanaStatus>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <TombolIkon ukuran="kecil" onClick={() => { setEditingUser(u); setShowUserModal(true); }} title="Edit pengguna" aria-label={`Edit pengguna ${u.username}`}>
+                      <Pencil size={15} aria-hidden="true" />
+                    </TombolIkon>
+                      <TombolIkon ukuran="kecil" nada={u.is_active ? 'biasa' : 'aksen'} onClick={() => handleToggleStatus(u)} disabled={processingId === u.id} aria-label={u.is_active ? `Nonaktifkan pengguna ${u.username}` : `Aktifkan pengguna ${u.username}`} title={u.is_active ? 'Nonaktifkan pengguna' : 'Aktifkan pengguna'}>
+                        {processingId === u.id
+                          ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                          : <Power size={15} aria-hidden="true" />}
+                      </TombolIkon>
+                      <span className="mx-0.5 h-5 w-px bg-hairline" aria-hidden="true" />
+                      <TombolIkon ukuran="kecil" nada="bahaya" onClick={() => handleDeleteUser(u)} disabled={processingId === u.id} title="Hapus pengguna" aria-label={`Hapus pengguna ${u.username}`}>
+                      <Trash2 size={15} aria-hidden="true" />
+                    </TombolIkon>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </KartuTabel>
+        )}
+        </>
       )}
 
       {/* Modal create/edit */}

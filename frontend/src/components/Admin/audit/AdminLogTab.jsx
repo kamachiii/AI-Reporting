@@ -1,6 +1,6 @@
-import {useCallback,useMemo,useState} from 'react';
+import {useMemo} from 'react';
 import {api} from '../../../services/api';
-import {adminFacets,adminRowView,auditControl as control,auditDate,auditListKey} from '../../../utils/auditLog';
+import {adminFacets,adminRowView,auditDate} from '../../../utils/auditLog';
 import AuditFilters from './AuditFilters';
 import AuditStatus from './AuditStatus';
 import LogTurunanList from './LogTurunanList';
@@ -8,7 +8,8 @@ import AdminDetailPanel from './AdminDetailPanel';
 import {Kosong} from './SqlHasil';
 import useLogTurunan from './useLogTurunan';
 import useAuditScope from './useAuditScope';
-import useRestoreFocus from './useRestoreFocus';
+import useBarisTerpilih from './useBarisTerpilih';
+import GalatDaftar from './GalatDaftar';
 
 // Backend hanya mengurutkan Tindakan Admin menurut waktu.
 const URUTAN=[['created_at:desc','Terbaru'],['created_at:asc','Terlama']];
@@ -32,16 +33,12 @@ export default function AdminLogTab() {
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsAdmin,scope);
   const facets=useMemo(()=>adminFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris dipegang di state, tidak di URL.
-  const listKey=auditListKey(scope),[pilih,setPilih]=useState({key:'',id:''});
-  const selectedId=pilih.key===listKey ? pilih.id : '';
+  const {selectedId,fallback,open,close}=useBarisTerpilih(scope);
   const row=data?.data.find(item=>item.id===selectedId) || null;
-  const {fallback,remember}=useRestoreFocus(selectedId);
-  const open=useCallback((id,event)=>{remember(event);setPilih({key:listKey,id});},[listKey,remember]);
-  const close=()=>setPilih({key:listKey,id:''});
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Setiap baris adalah satu tindakan admin yang dicatat (buat, ubah, hapus, uji). Filter Aksi hanya menawarkan aksi yang dikenal; aksi lama di luar daftar dicari lewat kotak pencarian.</p>
     <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} facets={facets} sumberTampil={false} judulFilter="Filter tindakan admin" onChange={change} onSearch={q=>change({q})} onRefresh={refresh}/>
-    {error && <div role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-xs text-danger-700"><p>{error}</p>{data && <p className="mt-1">Daftar di bawah adalah hasil pemuatan sebelumnya, belum berhasil diperbarui.</p>}<button type="button" className={`${control} mt-2`} onClick={refresh}>Coba lagi</button></div>}
+    {error && <GalatDaftar error={error} data={data} onRetry={refresh}/>}
     {!data && error ? null : <LogTurunanList data={data} loading={loading} scope={scope} judul="Tindakan Admin" satuan="tindakan" kolom={KOLOM} kartu={kartu} urutan={URUTAN} selectedId={selectedId} onOpen={open} onSort={sort} onPage={page}/>}
     <AdminDetailPanel row={row} onClose={close}/>
   </div>;

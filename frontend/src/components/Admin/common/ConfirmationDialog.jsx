@@ -2,6 +2,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 
 import useTerakhir from '../../../hooks/useTerakhir';
 import ModalFrame from './ModalFrame';
+import TombolTutupModal from './TombolTutupModal';
 
 /**
  * Komponen reusable untuk konfirmasi tindakan.
@@ -43,9 +44,10 @@ export default function ConfirmationDialog({
       sibuk={isLoading}
       zClass="z-[60]"
       labelId="dialog-konfirmasi-judul"
-      panelClassName="max-w-sm bg-surface rounded-xl p-6 shadow-xl border border-hairline"
+      panelClassName="relative max-w-sm bg-surface rounded-xl p-6 shadow-xl border border-hairline"
     >
-      <div className="flex items-start gap-3 mb-4">
+      <TombolTutupModal onClick={handleClose} disabled={isLoading} className="absolute right-2 top-2" />
+      <div className="flex items-start gap-3 mb-4 pr-6">
         <AlertTriangle size={18} className="text-error mt-0.5" />
         <div>
           <h3 id="dialog-konfirmasi-judul" className="font-serif text-base text-ink">{judul || 'Konfirmasi'}</h3>

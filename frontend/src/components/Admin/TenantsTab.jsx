@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
@@ -14,6 +14,7 @@ import useResource from '../../hooks/useResource';
 import { requireList, connectionStatuses } from '../../utils/resourceStore';
 import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
+import BilahCari from './common/BilahCari';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import { tombolUtama } from '../../utils/adminUi';
 
@@ -65,8 +66,6 @@ export default function TenantsTab() {
   const dbModalOpener = useRef(null);
 
   // pagination
-  const [dbPage, setDbPage] = useState(1);
-  const [connPage, setConnPage] = useState(1);
 
 
   useAdminShortcuts({
@@ -282,58 +281,32 @@ export default function TenantsTab() {
 
   const openConnectModal = () => setShowConnModal(true);
 
-  if (loading && !data) return <SkeletonTable rows={5} columns={4} tab />;
+  if (loading && !data) return <SkeletonTable rows={5} columns={4} kepala={false} tabLebar bilah="kartu" />;
   if (error && !data) return <ResourceError title="Gagal memuat database & tenant" onRetry={fetchData} busy={loading} />;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && <ResourceError title="Gagal memuat database & tenant" stale onRetry={fetchData} busy={loading} />}
       {health.error && <ResourceError title="Status koneksi belum dapat diperbarui" description="Status terakhir yang tersedia tetap ditampilkan. Database tanpa hasil pemeriksaan ditandai belum diketahui." onRetry={fetchStatuses} busy={statusLoading} />}
 
-      <section className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h3 className="font-serif text-lg text-ink">Sumber data cabang</h3>
-          <p className="mt-1 max-w-2xl text-sm text-muted">Daftarkan koneksi database, lalu petakan koneksi itu ke cabang yang menggunakannya.</p>
-        </div>
-        <TabGaris label="Jenis pengelolaan" className="w-full sm:w-auto sm:shrink-0" nilai={activeTab} onPilih={setActiveTab}
-          pilihan={[{ value: 'database', label: 'Database', jumlah: connections.length }, { value: 'koneksi', label: 'Pemetaan cabang', jumlah: tenants.length }]} />
-      </section>
+      <TabGaris label="Jenis pengelolaan" className="w-full" nilai={activeTab} onPilih={setActiveTab}
+        pilihan={[{ value: 'database', label: 'Database', jumlah: connections.length }, { value: 'koneksi', label: 'Pemetaan cabang', jumlah: tenants.length }]} />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="block w-full min-w-0 sm:max-w-xs">
-          <span className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'database' ? 'database' : 'cabang atau database'}</span>
-          <span className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
-            <input
-              id="tenant-search"
-              type="search"
-              aria-label="Cari nama, host, atau cabang"
-              placeholder={activeTab === 'database' ? 'Nama, host, database, atau engine' : 'Kode cabang, database, atau host'}
-              value={searchTerm}
-              onChange={(e) => { setSearchTerm(e.target.value); setDbPage(1); setConnPage(1); }}
-              className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
-            />
-            {searchTerm && (
-              <button type="button" onClick={() => { setSearchTerm(''); setDbPage(1); setConnPage(1); }} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
-                <X size={16} />
-              </button>
-            )}
-          </span>
-        </label>
-
-        <div className="flex flex-wrap gap-2">
-          <TombolMuatUlang onClick={fetchStatuses} sibuk={statusLoading} label="Perbarui status" labelSibuk="Memeriksa…" title="Perbarui status koneksi" />
-          {activeTab === 'database' ? (
-            <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className={`${tombolUtama}`}>
-              <Plus size={16} aria-hidden="true" /> Daftarkan Database
-            </button>
-          ) : (
-            <button onClick={openConnectModal} className={`${tombolUtama}`}>
-              <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
-            </button>
-          )}
-        </div>
-      </div>
+      <BilahCari id="tenant-search" label="Cari nama, host, atau cabang"
+        placeholder={activeTab === 'database' ? 'Cari nama, host, database, atau engine…' : 'Cari kode cabang, database, atau host…'}
+        nilai={searchTerm} onUbah={setSearchTerm}
+        onBersihkan={() => setSearchTerm('')}>
+        <TombolMuatUlang onClick={fetchStatuses} sibuk={statusLoading} label="Perbarui status" labelSibuk="Memeriksa…" title="Perbarui status koneksi" />
+        {activeTab === 'database' ? (
+          <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className={tombolUtama}>
+            <Plus size={16} aria-hidden="true" /> Daftarkan Database
+          </button>
+        ) : (
+          <button onClick={openConnectModal} className={tombolUtama}>
+            <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
+          </button>
+        )}
+      </BilahCari>
 
       {/* ================= SUB-TAB DATABASE ================= */}
       {activeTab === 'database' && (
@@ -341,8 +314,6 @@ export default function TenantsTab() {
           connections={connections}
           tenants={tenants}
           debouncedSearch={debouncedSearch}
-          dbPage={dbPage}
-          setDbPage={setDbPage}
           dbStatus={dbStatus}
           testingId={testingId}
           processingKey={processingKey}
@@ -358,8 +329,6 @@ export default function TenantsTab() {
         <TenantConnectionsTable
           tenants={tenants}
           debouncedSearch={debouncedSearch}
-          connPage={connPage}
-          setConnPage={setConnPage}
           dbStatus={dbStatus}
           introspecting={introspecting}
           processingKey={processingKey}

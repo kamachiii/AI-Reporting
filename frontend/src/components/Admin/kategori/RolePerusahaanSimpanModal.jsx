@@ -2,6 +2,8 @@
 import { AlertTriangle, Loader2, Save } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
+import { tombolSekunderKecil } from '../../../utils/adminUi';
 
 export default function RolePerusahaanSimpanModal({ konfirmasi, setKonfirmasi, sibuk, tampil, role, company, branch, cabangKhusus, simpan }) {
   return (
@@ -18,8 +20,9 @@ export default function RolePerusahaanSimpanModal({ konfirmasi, setKonfirmasi, s
             seluruh tab jatuh ke layar galat. `tampil` sendiri menahan nilai
             terakhir supaya panel memudar dengan isi yang utuh. */}
         {tampil && (
-        <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
-          <h3 id="judul-simpan-hak" className="text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
+        <div className="relative w-full rounded-lg bg-surface p-4 shadow-lg">
+          <TombolTutupModal onClick={() => setKonfirmasi(null)} disabled={sibuk} className="absolute right-2 top-2" />
+          <h3 id="judul-simpan-hak" className="pr-8 text-sm font-semibold text-ink">Konfirmasi perubahan hak kategori</h3>
             <p className="mt-1 text-xs text-muted">
               Role <span className="font-mono">{role}</span> · {company} · {tampil.scope}.
               {' '}Menyimpan akan MENGGANTI seluruh hak pada cakupan ini.
@@ -81,7 +84,7 @@ export default function RolePerusahaanSimpanModal({ konfirmasi, setKonfirmasi, s
             )}
 
             <div className="mt-3 flex justify-end gap-2">
-              <button type="button" onClick={() => setKonfirmasi(null)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+              <button type="button" onClick={() => setKonfirmasi(null)} className={tombolSekunderKecil}>Batal</button>
               <button type="button" onClick={simpan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan sekarang
               </button>

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { saringPilihan, inisial } from '../../../utils/pemilihData';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import KolomCari from './KolomCari';
 
 // Pemilih banyak pilihan yang dibuka sebagai modal. Pasangan PemilihData
 // (pilih satu). Daftar yang dicentang disimpan sebagai draf dan baru berlaku
@@ -100,18 +101,7 @@ export default function PemilihBanyak({
           </header>
 
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-2">
-            <div className="relative min-w-48 flex-1">
-              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-              <input
-                ref={inputRef}
-                type="search"
-                value={kata}
-                onChange={(event) => setKata(event.target.value)}
-                placeholder={cariPlaceholder}
-                aria-label={cariPlaceholder}
-                className="w-full rounded-md border border-hairline py-2 pl-8 pr-3 text-sm text-ink"
-              />
-            </div>
+            <KolomCari className="min-w-48 flex-1" inputRef={inputRef} nilai={kata} onUbah={setKata} placeholder={cariPlaceholder} />
             <button type="button" onClick={tambahHasil} disabled={!tampil.length} className="rounded-md border border-hairline px-2.5 py-2 text-xs text-ink hover:bg-surface-soft disabled:opacity-40">
               {kata ? 'Pilih hasil pencarian' : 'Pilih semua'}
             </button>
@@ -167,7 +157,7 @@ export default function PemilihBanyak({
                 : `Semua ${satuan} (${pilihan.length})`}
             </p>
             <div className="flex gap-2">
-              <button type="button" onClick={() => setTerbuka(false)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+              <button type="button" onClick={() => setTerbuka(false)} className={tombolSekunderKecil}>Batal</button>
               <button type="button" onClick={terapkan} className={`${tombolUtamaKecil}`}>Terapkan</button>
             </div>
           </footer>

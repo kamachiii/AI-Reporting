@@ -3,6 +3,8 @@ import { Plus } from 'lucide-react';
 import { usulkanKode } from '../../../utils/kategoriIzin';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
+import TombolTutupModal from '../common/TombolTutupModal';
+import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
 
 export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk, tambahKategori, baru, setBaru, datar }) {
   return (
@@ -14,8 +16,9 @@ export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk,
         panelClassName="max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto"
       >
         {tambahTerbuka && (
-          <form onSubmit={tambahKategori} className="w-full space-y-3 rounded-lg bg-surface p-5 shadow-lg">
-            <div>
+          <form onSubmit={tambahKategori} className="relative w-full space-y-3 rounded-lg bg-surface p-5 shadow-lg">
+            <TombolTutupModal onClick={tutupTambah} disabled={sibuk} />
+            <div className="pr-8">
               <h3 id="judul-tambah-kategori" className="text-sm font-semibold text-ink">Tambah kategori</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
                 Kategori baru langsung muncul di pohon. Kode jalur dipakai untuk izin,
@@ -60,8 +63,8 @@ export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk,
                 kelasTombol="w-full"
               />
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
-              <button type="button" onClick={tutupTambah} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+            <div className={kelasFooterForm}>
+              <button type="button" onClick={tutupTambah} className={tombolSekunderKecil}>Batal</button>
               <button
                 type="submit"
                 disabled={sibuk || !baru.nama.trim()}

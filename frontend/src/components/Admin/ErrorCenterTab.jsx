@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import { kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
+import { bilahHalaman, kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
 import { KerangkaPanelDaftar } from './common/KerangkaAdmin';
 import { insidenDariParams, judulInsiden, langkahInsiden, RINGKASAN_UMUM, statusInsidenLabel } from '../../utils/errorIncident';
 import TeksJeda from './common/TeksJeda';
+import KartuDaftar from './common/KartuDaftar';
+import LencanaStatus from './common/LencanaStatus';
 
 const PAGE_SIZE = 100;
 const FILTERS = [
@@ -14,6 +16,7 @@ const FILTERS = [
   ['resolved', 'Selesai'],
   ['all', 'Semua'],
 ];
+const NADA_STATUS = { open: 'bad', acknowledged: 'netral', resolved: 'ok' };
 const dateLabel = value => value ? new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value)) : 'Belum tercatat';
@@ -103,44 +106,40 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
   // Sumber dibuka penuh: log insiden bisa berkelas uji/admin, yang tersembunyi pada sumber bawaan.
   const openAudit = id => navigate(`/admin/audit-log?period=all&sumber=semua&log_id=${encodeURIComponent(id)}`);
 
-  return <section className="space-y-5" aria-labelledby="error-center-title">
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
-      <div className="min-w-0 flex-1 basis-72">
-        <h3 id="error-center-title" className="font-serif text-lg text-ink">Pantau kegagalan aplikasi</h3>
-        <p className="mt-1 text-sm leading-relaxed text-muted">Insiden dikelompokkan agar kejadian berulang terlihat tanpa membuka detail sensitif di daftar ini.</p>
-      </div>
-      <TombolMuatUlang onClick={() => setVersion(value => value + 1)} sibuk={loading} labelSibuk="Muat ulang" />
-    </div>
+  return <section className="space-y-4" aria-label="Pusat error">
+    <section aria-label="Filter insiden" className={`${bilahHalaman} justify-between`}>
+      <nav aria-label="Filter status insiden" className="flex flex-wrap items-center gap-1">
+        {FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
+          onClick={() => { setOffset(0); setFilter(value); }}
+          className={kelasPil(filter === value)}>
+          {label}
+        </button>)}
+      </nav>
+      <TombolMuatUlang ringkas onClick={() => setVersion(value => value + 1)} sibuk={loading} label="Muat ulang insiden" />
+    </section>
 
-    <div className="flex flex-wrap gap-1" role="group" aria-label="Filter status insiden">
-      {FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
-        onClick={() => { setOffset(0); setFilter(value); }}
-        className={kelasPil(filter === value)}>
-        {label}
-      </button>)}
-    </div>
-
-    {error && <div role="alert" className="rounded-md border border-error/40 bg-surface px-4 py-3 text-sm text-body">
+    {error && <div role="alert" className="rounded-xl border border-error/40 bg-surface px-4 py-3 text-sm text-body">
       <p>{error}</p><button type="button" onClick={() => setVersion(value => value + 1)} className="mt-2 min-h-11 text-sm font-medium text-primary-active underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary/40">Coba lagi</button>
     </div>}
 
     {loading && !data ? <KerangkaPanelDaftar label="Memuat insiden…" baris={5} kartu /> : null}
     {!loading && !data && !error ? <p role="status" className="py-8 text-center text-sm text-muted">Pusat error belum memiliki data.</p> : null}
-    {data && data.data.length === 0 && !error ? <div className="rounded-md border border-dashed border-hairline bg-surface px-5 py-10 text-center">
+    {data && data.data.length === 0 && !error ? <div className="rounded-xl border border-dashed border-hairline bg-surface px-5 py-10 text-center">
       <p className="font-medium text-ink">Tidak ada insiden {filter === 'open' ? 'yang menunggu penanganan' : 'pada status ini'}.</p>
       <p className="mt-1 text-sm text-muted">Kegagalan baru yang tercatat akan muncul di sini.</p>
     </div> : null}
 
-    {data?.data.length > 0 && <div className="divide-y divide-hairline border-y border-hairline">
+    {data?.data.length > 0 && <KartuDaftar label="Daftar insiden" judul="Insiden" jumlah={data.total} keterangan="Dikelompokkan agar kejadian berulang terlihat tanpa membuka detail sensitif · diperbarui otomatis tiap 15 detik">
+      <div className="divide-y divide-hairline-soft">
       {data.data.map(incident => { const langkah = langkahInsiden(incident, halamanTersedia); return <article key={incident.id} id={`insiden-${incident.id}`} aria-current={Number(incident.id) === insidenId ? 'true' : undefined}
-        className={`grid min-w-0 gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start ${Number(incident.id) === insidenId ? 'bg-primary/5 px-3 ring-2 ring-inset ring-primary/40' : ''}`}>
+        className={`grid min-w-0 gap-4 px-4 py-5 sm:px-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start ${Number(incident.id) === insidenId ? 'bg-primary/5 ring-2 ring-inset ring-primary/40' : ''}`}>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h4 className="font-medium text-ink">{judulInsiden(incident)}{incident.branch_code ? <span className="font-normal text-muted"> · {incident.branch_code}</span> : null}</h4>
-            <span className="text-xs text-muted">{statusInsidenLabel(incident.status)}</span>
+            <LencanaStatus tone={NADA_STATUS[incident.status] || 'netral'}>{statusInsidenLabel(incident.status)}</LencanaStatus>
           </div>
           {incident.summary && incident.summary !== RINGKASAN_UMUM && incident.summary !== judulInsiden(incident) && <p className="mt-1 text-sm text-body">{incident.summary}</p>}
-          <p className="mt-2 rounded-md bg-surface-soft px-3 py-2 text-sm text-body"><span className="font-medium text-ink">Langkah berikutnya: </span>{langkah.teks}</p>
+          <p className="mt-2 rounded-lg bg-canvas px-3 py-2 text-sm text-body"><span className="font-medium text-ink">Langkah berikutnya: </span>{langkah.teks}</p>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]">
             <div><dt className="text-muted">Cabang</dt><dd className="mt-1 break-words font-medium">{incident.branch_code || 'Global'}</dd></div>
             {incident.role && <div><dt className="text-muted">Role terdampak</dt><dd className="mt-1 break-words font-medium">{incident.role}</dd></div>}
@@ -162,15 +161,16 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
             className={`${tombolSekunderKecil} min-h-11`}>Buka log audit</button>}
         </div>
       </article>; })}
-    </div>}
-    {data && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted" aria-live="polite">
-      <p>Menampilkan {data.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE_SIZE, data.total)} dari {data.total.toLocaleString('id-ID')} insiden. Diperbarui otomatis setiap 15 detik.</p>
+      </div>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline-soft px-4 py-3 text-xs text-muted sm:px-5" aria-live="polite">
+        <p>Menampilkan {data.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE_SIZE, data.total)} dari {data.total.toLocaleString('id-ID')} insiden</p>
       {data.total > PAGE_SIZE && <div className="flex gap-2">
         <button type="button" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - PAGE_SIZE))}
-          className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Sebelumnya</button>
+          className={`${tombolSekunderKecil} min-h-11`}>Sebelumnya</button>
         <button type="button" disabled={offset + PAGE_SIZE >= data.total} onClick={() => setOffset(value => value + PAGE_SIZE)}
-          className="min-h-11 rounded-md border border-hairline bg-surface px-3 py-2 font-medium text-body hover:bg-surface-soft disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/40">Berikutnya</button>
+          className={`${tombolSekunderKecil} min-h-11`}>Berikutnya</button>
       </div>}
-    </div>}
+      </footer>
+    </KartuDaftar>}
   </section>;
 }

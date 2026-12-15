@@ -41,7 +41,7 @@ function tanganiPanah(event, li) {
 }
 
 function NodePohon({ node, depth, bisaUbah, paksaBuka, aktifId, setAktif, onUbah, onHapus, onTambahSub, onLihatObjek }) {
-  const [buka, setBuka] = useState(depth < 2);
+  const [buka, setBuka] = useState(false);
   const punyaAnak = (node.children || []).length > 0;
   const terbuka = paksaBuka || buka;
   const aktif = aktifId === node.id;
@@ -75,27 +75,27 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, aktifId, setAktif, onUbah
         >
           {punyaAnak ? (terbuka ? <ChevronDown size={15} /> : <ChevronRight size={15} />) : <span className="h-1.5 w-1.5 rounded-full bg-hairline" />}
         </button>
-        {/* Di HP nama dan kode ditumpuk, lalu lencana dan tombol pindah ke baris kedua sejajar dengan nama. */}
-        <span className="flex min-w-0 gap-2 max-md:flex-1 max-md:flex-col max-md:gap-0.5 md:items-center">
+        {/* Di HP nama dan kode satu baris yang bisa membungkus; lencana dan tombol ada di baris kedua, dengan target sentuh lebih besar. */}
+        <span className="flex min-w-0 gap-2 max-md:flex-1 max-md:flex-row max-md:flex-wrap max-md:items-baseline max-md:gap-x-2 md:items-center">
           <span id={`kategori-${node.id}`} className="text-sm font-medium text-ink">{node.nama}</span>
           <span className="font-mono text-xs text-muted max-md:break-all">{node.kode}</span>
         </span>
         <span className="ml-auto flex items-center gap-2 max-md:w-full max-md:pl-8">
         <span
-          title={`${node.objek_jumlah || 0} objek langsung di kategori ini`}
+          title={`${node.objek_jumlah || 0} objek langsung di kategori ini; angka di baris sudah termasuk sub-kategori`}
           className={`${LABEL_BADGE} min-w-18 justify-center tabular-nums max-md:mr-auto ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
         >
           {formatAngka(node.objek_subtree || 0)} objek
         </span>
         {node.is_active === false && <span className={`${LABEL_BADGE} border-error/30 text-error`}>nonaktif</span>}
         {onLihatObjek && (
-          <button type="button" tabIndex={tab} onClick={() => onLihatObjek(node)} disabled={!node.objek_subtree} title={node.objek_subtree ? 'Lihat objek yang dipetakan ke kategori ini' : 'Belum ada objek terpetakan'} className="rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-30" aria-label={`Lihat objek kategori ${node.nama}`}><Filter size={14} /></button>
+          <button type="button" tabIndex={tab} onClick={() => onLihatObjek(node)} disabled={!node.objek_subtree} title={node.objek_subtree ? 'Lihat tabel dan view di kategori ini' : 'Belum ada objek di kategori ini'} className="rounded p-1.5 max-md:p-2.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-30" aria-label={`Lihat objek kategori ${node.nama}`}><Filter size={14} /></button>
         )}
         {bisaUbah && (
           <span className="flex items-center gap-1">
-            <button type="button" tabIndex={tab} onClick={() => onTambahSub(node)} className="rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Tambah sub-kategori di ${node.nama}`} title="Tambah sub-kategori"><Plus size={14} /></button>
-            <button type="button" tabIndex={tab} onClick={() => onUbah(node)} className="rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Ubah ${node.nama}`} title="Ubah nama"><Pencil size={14} /></button>
-            <button type="button" tabIndex={tab} onClick={() => onHapus(node)} className="rounded p-1.5 text-error/70 hover:bg-error/10 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Hapus ${node.nama}`} title="Hapus"><Trash2 size={14} /></button>
+            <button type="button" tabIndex={tab} onClick={() => onTambahSub(node)} className="rounded p-1.5 max-md:p-2.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Tambah sub-kategori di ${node.nama}`} title="Tambah sub-kategori"><Plus size={14} /></button>
+            <button type="button" tabIndex={tab} onClick={() => onUbah(node)} className="rounded p-1.5 max-md:p-2.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Ubah ${node.nama}`} title="Ubah nama"><Pencil size={14} /></button>
+            <button type="button" tabIndex={tab} onClick={() => onHapus(node)} className="rounded p-1.5 max-md:p-2.5 text-error/70 hover:bg-error/10 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Hapus ${node.nama}`} title="Hapus"><Trash2 size={14} /></button>
           </span>
         )}
         </span>
@@ -111,7 +111,7 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, aktifId, setAktif, onUbah
   );
 }
 
-export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon, setCariPohon, pohonTampil, pohon, setUbah, hapusKategori, tambahSub, sumberId, lihatObjekKategori }) {
+export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon, setCariPohon, pohonTampil, pohon, setUbah, hapusKategori, tambahSub, bisaLihatObjek, lihatObjekKategori }) {
   const [aktifPilihan, setAktif] = useState(null);
   // Baris aktif yang hilang dari pohon (dihapus, tersaring) diganti baris pertama supaya titik Tab selalu ada.
   const adaDiPohon = (daftar) => daftar.some((n) => n.id === aktifPilihan || adaDiPohon(n.children || []));
@@ -120,8 +120,8 @@ export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon
       <section className="rounded-xl border border-hairline bg-surface">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <div>
-            <h3 className="font-serif text-lg text-ink">Katalog kategori</h3>
-            <p className="mt-1 text-sm text-muted">Pohon kategori sedalam apa pun. Hanya admin sistem yang boleh menambah/mengubah/menghapus.</p>
+            <h3 className="font-serif text-lg text-ink">Kategori</h3>
+            <p className="mt-1 text-sm text-muted">Kelompok tabel dan view, dengan sub-kategori sedalam yang dibutuhkan. Klik panah untuk membuka. Ikon corong di tiap baris menampilkan objek di kategori itu. Hanya admin sistem yang bisa menambah, mengubah, atau menghapus kategori.</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={bukaTambah} className={tombolUtama}>
@@ -140,7 +140,7 @@ export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon
             <ul role="tree" aria-label="Katalog kategori" className="min-w-full space-y-0.5 md:w-max">
               {pohonTampil.length === 0 && <li role="none" className="whitespace-nowrap px-2 py-4 text-sm text-muted">{pohon.length ? 'Tidak ada kategori yang cocok.' : 'Belum ada kategori.'}</li>}
               {pohonTampil.map((node) => (
-                <NodePohon key={node.id} node={node} depth={0} bisaUbah paksaBuka={Boolean(cariPohon)} aktifId={aktifId} setAktif={setAktif} onUbah={(n) => setUbah({ id: n.id, nama: n.nama })} onHapus={hapusKategori} onTambahSub={tambahSub} onLihatObjek={sumberId ? lihatObjekKategori : undefined} />
+                <NodePohon key={node.id} node={node} depth={0} bisaUbah paksaBuka={Boolean(cariPohon)} aktifId={aktifId} setAktif={setAktif} onUbah={(n) => setUbah({ id: n.id, nama: n.nama })} onHapus={hapusKategori} onTambahSub={tambahSub} onLihatObjek={bisaLihatObjek ? lihatObjekKategori : undefined} />
               ))}
             </ul>
           </div>

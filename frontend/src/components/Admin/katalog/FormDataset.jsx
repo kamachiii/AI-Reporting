@@ -7,6 +7,8 @@ import {
 } from '../../../utils/katalogData';
 import ModalFrame from '../common/ModalFrame';
 import { INPUT, INPUT_DASAR, INPUT_MONO, INPUT_MONO_DASAR, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
+import { kelasFooterForm } from '../../../utils/adminUi';
+import TombolTutupModal from '../common/TombolTutupModal';
 
 // Formulir buat/ubah dataset. Kode tetap setelah dibuat (dirujuk metrik dan audit).
 // "Periksa" memvalidasi ke backend tanpa menyimpan dan mengisi daftar kolom keluaran
@@ -62,8 +64,9 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
   };
 
   return (
-    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-      <div>
+    <form onSubmit={simpan} className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
+      <TombolTutupModal onClick={onTutup} />
+      <div className="pr-8">
         <h3 id="judul-form-dataset" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah dataset · ${awal.kode}` : 'Dataset baru'}
         </h3>
@@ -192,7 +195,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline pt-3">
+      <div className={`${kelasFooterForm} flex-wrap`}>
         <button type="button" onClick={onTutup} disabled={Boolean(sibuk)} className={TOMBOL}>Batal</button>
         <button type="button" onClick={periksa} disabled={Boolean(sibuk)} className={TOMBOL}>
           {sibuk === 'periksa' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={13} aria-hidden="true" />}

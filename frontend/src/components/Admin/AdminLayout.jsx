@@ -365,7 +365,7 @@ export default function AdminLayout({ user, onLogout }) {
             </div>
           </header>
 
-          <div className={['dashboard','audit','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval','users'].includes(activeTab) ? '' : 'bg-surface rounded-xl border border-hairline shadow-sm p-6'}>
+          <div className={['dashboard','audit','company','tenants','ai','errors','kb','ai-quotas','kategori','katalog','delegasi','perusahaan','eval','users'].includes(activeTab) ? '' : 'bg-surface rounded-xl border border-hairline shadow-sm p-6'}>
             <Suspense fallback={<SkeletonTable rows={6} columns={4} />}>{renderTabContent()}</Suspense>
           </div>
         </div>

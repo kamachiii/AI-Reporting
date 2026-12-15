@@ -1,27 +1,28 @@
-import SortableHeader from './common/SortableHeader';
 import { Link } from 'react-router-dom';
 import { useState, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import {
-  Plus, X, CheckCircle, XCircle,
-  RefreshCw, Trash2, Pencil, Search
+  Plus, RefreshCw, Trash2, Pencil
 } from 'lucide-react';
 import EmptyState from './common/EmptyState';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
-import SortIcon from './common/SortIcon';
-import PaginationBar from './common/PaginationBar';
+import BilahCari from './common/BilahCari';
+import LencanaStatus from './common/LencanaStatus';
+import StatusKoneksi from './common/StatusKoneksi';
+import KartuTabel from './common/KartuTabel';
+import KolomUrut from './common/KolomUrut';
+import TombolIkon from './common/TombolIkon';
 import AIConfigModal from './ai/AIConfigModal';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useResource from '../../hooks/useResource';
 import { requireList, connectionStatuses } from '../../utils/resourceStore';
 import ResourceError from './common/ResourceError';
-import { paginate } from '../../utils/pagination';
-import { tombolUtama, tabelAksiMenempel } from '../../utils/adminUi';
-import TabelGeser from './common/TabelGeser';
+import useDaftarTabel from '../../hooks/useDaftarTabel';
+import { tombolUtama, tombolSekunder, kelasBaris } from '../../utils/adminUi';
 
 const EMPTY = [];
 const PAGE_SIZE = 10;
@@ -132,100 +133,32 @@ export default function AIConfigTab() {
     }
   };
 
-  const filteredConfigs = useMemo(() => {
-    if (!debouncedSearch) return configs;
-    const lower = debouncedSearch.toLowerCase();
-    return configs.filter(c =>
-      (c.provider || '').toLowerCase().includes(lower) ||
-      (c.model || '').toLowerCase().includes(lower)
-    );
-  }, [configs, debouncedSearch]);
+  const nilaiCari = useCallback((c) => [c.provider, c.model], []);
+  const akses = useMemo(() => ({
+    scope: (c) => (c.scope === 'global' ? 'Global' : c.scope === 'tenant' ? `Tenant: ${c.target_id}` : `User: ${c.target_id}`),
+    temperature: (c) => Number(c.temperature) || 0,
+    status: (c) => statusMap[c.id] || '',
+  }), [statusMap]);
+  const { urutan, ubahUrutan, disaring: filteredConfigs, hasil, paginasi } = useDaftarTabel({
+    items: configs, cari: debouncedSearch, nilaiCari, akses,
+    urutanAwal: { key: 'scope', direction: 'asc' }, ukuranHalaman: PAGE_SIZE,
+  });
 
-  const [sortConfig, setSortConfig] = useState({ key: 'scope', direction: 'asc' });
-
-  const handleSort = (key) => {
-    let direction = 'asc';
-    if (sortConfig.key === key && sortConfig.direction === 'asc') direction = 'desc';
-    setSortConfig({ key, direction });
-  };
-
-  const sortedConfigs = useMemo(() => {
-    const sorted = [...filteredConfigs];
-    return sorted.sort((a, b) => {
-      let aVal = a[sortConfig.key] ?? '';
-      let bVal = b[sortConfig.key] ?? '';
-
-      if (sortConfig.key === 'scope') {
-        const scopeLabel = (c) => c.scope === 'global' ? 'Global' : c.scope === 'tenant' ? `Tenant: ${c.target_id}` : `User: ${c.target_id}`;
-        aVal = scopeLabel(a);
-        bVal = scopeLabel(b);
-      } else if (sortConfig.key === 'temperature') {
-        const av = Number(a.temperature) || 0;
-        const bv = Number(b.temperature) || 0;
-        return sortConfig.direction === 'asc' ? av - bv : bv - av;
-      } else if (sortConfig.key === 'status') {
-        aVal = statusMap[a.id] || '';
-        bVal = statusMap[b.id] || '';
-      }
-
-      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
-      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
-
-      if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
-    });
-  }, [filteredConfigs, sortConfig, statusMap]);
-
-  const [page, setPage] = useState(1);
-  const pageResult = useMemo(() => paginate(sortedConfigs, page, PAGE_SIZE), [sortedConfigs, page]);
-  const { page: currentPage, totalPages, items: visibleConfigs } = pageResult;
-
-
-  if (loading && !configData) return <SkeletonTable rows={4} columns={5} />;
+  if (loading && !configData) return <SkeletonTable rows={4} columns={5} kepala={false} bilah="kartu" />;
   if (error && !configData) return <ResourceError title="Gagal memuat konfigurasi AI" onRetry={fetchConfigs} busy={loading} />;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && <ResourceError title="Gagal memuat konfigurasi AI" stale onRetry={fetchConfigs} busy={loading} />}
       {health.error && <ResourceError title="Status provider belum dapat diperiksa" description="Daftar konfigurasi tetap tersedia. Kegagalan pemeriksaan belum membuktikan provider terputus." onRetry={health.reload} busy={health.loading} />}
 
-      <section className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h3 className="font-serif text-lg text-ink">Provider & model</h3>
-          <p className="mt-1 text-sm text-muted">Prioritas konfigurasi: User, lalu Tenant, lalu Global.</p>
-        </div>
-        <Link to="/admin/kuota-ai" className="inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary/40">
-          Kuota & langganan per cabang
-        </Link>
-      </section>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="block w-full min-w-0 sm:max-w-sm">
-          <span className="mb-1.5 block text-sm font-medium text-body">Cari konfigurasi</span>
-          <span className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
-            <input
-              id="aiconfig-search"
-              type="search"
-              aria-label="Cari provider atau model"
-              placeholder="Nama provider atau model"
-              value={searchTerm}
-              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
-              className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
-            />
-            {searchTerm && (
-              <button type="button" onClick={() => { setSearchTerm(''); setPage(1); }} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
-                <X size={16} />
-              </button>
-            )}
-          </span>
-        </label>
-
-        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className={`${tombolUtama} self-start`}>
+      <BilahCari id="aiconfig-search" label="Cari provider atau model" placeholder="Cari nama provider atau model…"
+        nilai={searchTerm} onUbah={setSearchTerm} onBersihkan={() => setSearchTerm('')}>
+        <Link to="/admin/kuota-ai" className={tombolSekunder}>Kuota & langganan per cabang</Link>
+        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className={tombolUtama}>
           <Plus size={16} aria-hidden="true" /> Tambah konfigurasi
         </button>
-      </div>
+      </BilahCari>
 
       {filteredConfigs.length === 0 ? (
         <EmptyState
@@ -238,86 +171,63 @@ export default function AIConfigTab() {
           }
         />
       ) : (
-        <div className="bg-surface rounded-xl border border-hairline overflow-hidden shadow-sm">
-          <TabelGeser>
-            <table className={`w-full min-w-120 text-left ${tabelAksiMenempel}`}>
-              <thead className="bg-surface-soft text-sm text-muted">
-                <tr>
-                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('scope')} columnKey="scope" sortConfig={sortConfig}>
-                    Scope <SortIcon columnKey="scope" sortConfig={sortConfig} />
-                  </SortableHeader>
-                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('provider')} columnKey="provider" sortConfig={sortConfig}>
-                    Provider <SortIcon columnKey="provider" sortConfig={sortConfig} />
-                  </SortableHeader>
-                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('model')} columnKey="model" sortConfig={sortConfig}>
-                    Model <SortIcon columnKey="model" sortConfig={sortConfig} />
-                  </SortableHeader>
-                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('temperature')} columnKey="temperature" sortConfig={sortConfig}>
-                    Temp. <SortIcon columnKey="temperature" sortConfig={sortConfig} />
-                  </SortableHeader>
-                  <SortableHeader className="p-3 cursor-pointer select-none hover:text-ink" onClick={() => handleSort('status')} columnKey="status" sortConfig={sortConfig}>
-                    Status <SortIcon columnKey="status" sortConfig={sortConfig} />
-                  </SortableHeader>
-                  <th className="p-3 w-32 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline">
-                {visibleConfigs.map((c, idx) => (
-                  <motion.tr
-                    key={c.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(idx * 0.05, 0.3) }}
-                    className="hover:bg-surface-soft/50 transition-colors"
-                  >
-                    <td className="p-3 text-sm">
-                      {c.scope === 'global' ? 'Global' : c.scope === 'tenant' ? `Tenant: ${c.target_id}` : `User: ${c.target_id}`}
-                    </td>
-                    <td className="p-3 text-sm font-medium">
-                      {c.provider || 'Custom'}
-                      <span className="ml-1 text-xs text-muted px-1.5 py-0.5 rounded-full bg-surface-soft">
-                        {c.api_type === 'openai' ? 'OpenAI' : 'Anthropic'}
-                      </span>
-                    </td>
-                    <td className="p-3 text-sm">{c.model}</td>
-                    <td className="p-3 text-sm">{c.temperature}</td>
-                    <td className="p-3">
-                      {(statusMap[c.id] === 'loading' || statusMap[c.id] === 'checking') ? (
-                        <span className="text-muted text-xs animate-pulse">Menguji…</span>
-                      ) : statusMap[c.id] === 'unknown' ? (
-                        <span className="text-muted text-xs" title="Tes massal gagal. Klik ikon uji untuk mencoba lagi">
-                          Belum diuji
-                        </span>
-                      ) : statusMap[c.id] === 'connected' ? (
-                        <span className="inline-flex items-center text-success text-xs">
-                          <CheckCircle size={14} className="mr-1" /> Terhubung
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center text-error text-xs">
-                          <XCircle size={14} className="mr-1" /> Terputus
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-1 py-2">
-                      <div className="flex items-center justify-center gap-1">
-                        <button type="button" onClick={() => { setEditing(c); setShowModal(true); }} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40" title="Edit konfigurasi" aria-label={`Edit konfigurasi ${c.provider || c.model}`}>
-                          <Pencil size={16} aria-hidden="true" />
-                        </button>
-                        <button type="button" onClick={() => handleTestSingle(c.id)} disabled={statusMap[c.id] === 'checking'} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-wait disabled:opacity-50" title="Uji koneksi" aria-label={`Uji koneksi ${c.provider || c.model}`}>
-                          <RefreshCw size={15} aria-hidden="true" className={statusMap[c.id] === 'checking' ? 'animate-spin' : ''} />
-                        </button>
-                        <button type="button" onClick={() => setConfigToDelete(c.id)} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors hover:bg-error/5 hover:text-error focus-visible:ring-2 focus-visible:ring-primary/40" title="Hapus konfigurasi" aria-label={`Hapus konfigurasi ${c.provider || c.model}`}>
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </TabelGeser>
-          <PaginationBar page={currentPage} totalPages={totalPages} onChange={setPage} totalItems={sortedConfigs.length} pageSize={PAGE_SIZE} />
-        </div>
+        <KartuTabel
+          judul="Konfigurasi AI" jumlah={filteredConfigs.length} total={configs.length}
+          keterangan={`Prioritas konfigurasi: User, lalu Tenant, lalu Global · ${PAGE_SIZE} per halaman`}
+          lebarMin="min-w-120" paginasi={paginasi}
+          kepala={(
+            <>
+              <KolomUrut kunci="scope" urutan={urutan} onUrut={ubahUrutan}>Scope</KolomUrut>
+              <KolomUrut kunci="provider" urutan={urutan} onUrut={ubahUrutan}>Provider</KolomUrut>
+              <KolomUrut kunci="model" urutan={urutan} onUrut={ubahUrutan}>Model</KolomUrut>
+              <KolomUrut kunci="temperature" urutan={urutan} onUrut={ubahUrutan}>Temp.</KolomUrut>
+              <KolomUrut kunci="status" urutan={urutan} onUrut={ubahUrutan}>Status</KolomUrut>
+              <th className="p-3 w-32 text-center">Aksi</th>
+            </>
+          )}
+        >
+          {hasil.items.map((c, idx) => (
+            <motion.tr
+              key={c.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: Math.min(idx * 0.05, 0.3) }}
+              className={kelasBaris}
+            >
+              <td className="p-3 text-sm">
+                {c.scope === 'global' ? 'Global' : c.scope === 'tenant' ? `Tenant: ${c.target_id}` : `User: ${c.target_id}`}
+              </td>
+              <td className="p-3 text-sm font-medium">
+                {c.provider || 'Custom'}
+                <span className="ml-2 align-middle"><LencanaStatus tone="netral">{c.api_type === 'openai' ? 'OpenAI' : 'Anthropic'}</LencanaStatus></span>
+              </td>
+              <td className="p-3 font-mono text-xs">{c.model}</td>
+              <td className="p-3 text-sm">{c.temperature}</td>
+              <td className="p-3">
+                {(statusMap[c.id] === 'loading' || statusMap[c.id] === 'checking') ? (
+                  <span className="animate-pulse motion-reduce:animate-none"><LencanaStatus tone="netral">Menguji…</LencanaStatus></span>
+                ) : statusMap[c.id] === 'unknown' ? (
+                  <LencanaStatus tone="netral" title="Tes massal gagal. Klik ikon uji untuk mencoba lagi">Belum diuji</LencanaStatus>
+                ) : (
+                  <StatusKoneksi status={statusMap[c.id] === 'connected' ? 'connected' : 'disconnected'} />
+                )}
+              </td>
+              <td className="px-1 py-2">
+                <div className="flex items-center justify-center gap-1">
+                  <TombolIkon onClick={() => { setEditing(c); setShowModal(true); }} title="Edit konfigurasi" aria-label={`Edit konfigurasi ${c.provider || c.model}`}>
+                    <Pencil size={16} aria-hidden="true" />
+                  </TombolIkon>
+                  <TombolIkon nada="primer" onClick={() => handleTestSingle(c.id)} disabled={statusMap[c.id] === 'checking'} className="disabled:cursor-wait" title="Uji koneksi" aria-label={`Uji koneksi ${c.provider || c.model}`}>
+                    <RefreshCw size={15} aria-hidden="true" className={statusMap[c.id] === 'checking' ? 'animate-spin' : ''} />
+                  </TombolIkon>
+                  <TombolIkon nada="bahaya" onClick={() => setConfigToDelete(c.id)} title="Hapus konfigurasi" aria-label={`Hapus konfigurasi ${c.provider || c.model}`}>
+                    <Trash2 size={16} aria-hidden="true" />
+                  </TombolIkon>
+                </div>
+              </td>
+            </motion.tr>
+          ))}
+        </KartuTabel>
       )}
 
       {/* Confirm delete — selalu ter-mount supaya animasi keluarnya berjalan. */}

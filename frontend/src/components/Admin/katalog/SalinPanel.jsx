@@ -6,6 +6,7 @@ import { notify } from '../../../utils/notification';
 import { STATUS_SALIN, namaButirSalin, pesanGalatApi, ringkasSalin } from '../../../utils/katalogData';
 import PemilihData from '../common/PemilihData';
 import { BADGE, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { kotakGulir } from '../../../utils/adminUi';
 
 const NADA = {
   success: 'border-success/30 bg-success/5 text-success',
@@ -111,7 +112,7 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
               </button>
             )
           )}
-          <div className="relative overflow-x-auto rounded-md border border-hairline">
+          <div className={kotakGulir}>
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-soft text-[11px] text-muted">
                 <tr>

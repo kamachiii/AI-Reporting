@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Search , Plus,} from 'lucide-react';
+import { Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
@@ -17,6 +17,7 @@ import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useCompanyBranchData from '../../hooks/useCompanyBranchData';
 import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
+import BilahCari from './common/BilahCari';
 import { tombolUtama } from '../../utils/adminUi';
 
 /**
@@ -28,14 +29,13 @@ export default function CompanyBranchesTab() {
   const data = useCompanyBranchData();
   const {
     companies, branches, loading, fetchData, error, health,
-    tenantData, connectionStatus, companiesByCode, tableContainerRef,
+    tenantData, connectionStatus, companiesByCode,
     dbConnectionsById,
     searchTerm, setSearchTerm,
-    paginatedCompanies, companyPage, setCompanyPage, companyTotalPages, filteredCompanies,
+    paginatedCompanies, companyPaginasi, filteredCompanies,
     companySortConfig, handleCompanySort,
-    paginatedBranches, branchPage, setBranchPage, branchTotalPages, filteredBranches,
+    paginatedBranches, branchPaginasi, filteredBranches,
     branchSortConfig, handleBranchSort,
-    PAGE_SIZE,
   } = data;
 
   // ---- SUB-TAB ----
@@ -58,10 +58,6 @@ export default function CompanyBranchesTab() {
   const [detailCompany, setDetailCompany] = useState(null);
   const [detailBranch, setDetailBranch] = useState(null);
 
-  // ---- DROPDOWN ----
-  const [dropdownOpen, setDropdownOpen] = useState(null);
-  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0 });
-
   // Keyboard standar admin
   useAdminShortcuts({
     onEscape: () => {
@@ -69,7 +65,6 @@ export default function CompanyBranchesTab() {
       else if (showCompanyModal) setShowCompanyModal(false);
       else if (showBranchModal) setShowBranchModal(false);
       else if (connectDbBranch) setConnectDbBranch(null);
-      else if (dropdownOpen) setDropdownOpen(null);
     },
     isBusy: !!processingCode || saving || testing,
     searchInputId: 'cb-search',
@@ -293,73 +288,37 @@ export default function CompanyBranchesTab() {
   // ==========================================
   // RENDER
   // ==========================================
-  if (loading && !data.data) return <SkeletonTable rows={5} columns={4} tabLebar />;
+  if (loading && !data.data) return <SkeletonTable rows={5} columns={4} kepala={false} tabLebar bilah="kartu" />;
   if (error && !data.data) return <ResourceError title="Gagal memuat perusahaan & cabang" onRetry={fetchData} busy={loading} />;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && <ResourceError title="Gagal memuat perusahaan & cabang" stale onRetry={fetchData} busy={loading} />}
       {health.error && <ResourceError title="Status koneksi belum dapat diperiksa" description="Daftar cabang tetap tersedia. Kegagalan pemeriksaan belum membuktikan database terputus." onRetry={health.reload} busy={health.loading} />}
-
-      <section className="flex flex-col gap-3 border-b border-hairline pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h3 className="font-serif text-lg text-ink">Struktur bisnis</h3>
-          <p className="mt-1 text-sm text-muted">Kelola identitas perusahaan, cabang, dan hubungan database-nya.</p>
-        </div>
-        <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-          <span className="rounded-md border border-hairline bg-surface px-3 py-2 text-body">{companies.length} perusahaan</span>
-          <span className="rounded-md border border-hairline bg-surface px-3 py-2 text-body">{branches.length} cabang</span>
-        </div>
-      </section>
 
       <TabGaris label="Jenis data" className="w-full" nilai={activeTab} onPilih={(v) => { setActiveTab(v); setSearchTerm(''); }}
         pilihan={[{ value: 'companies', label: 'Perusahaan', jumlah: companies.length }, { value: 'branches', label: 'Cabang / Dealer', jumlah: branches.length }]} />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="w-full sm:max-w-sm">
-            <label htmlFor="cb-search" className="mb-1.5 block text-sm font-medium text-body">Cari {activeTab === 'companies' ? 'perusahaan' : 'cabang'}</label>
-            <span className="relative block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
-              <input
-                id="cb-search"
-                type="search"
-                aria-label={`Cari ${activeTab === 'companies' ? 'perusahaan' : 'cabang'}`}
-                placeholder={activeTab === 'companies' ? 'Kode atau nama perusahaan' : 'Kode, nama, atau host'}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-hairline bg-surface py-2 pl-9 pr-9 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40"
-              />
-              {searchTerm && (
-                <button type="button" onClick={() => setSearchTerm('')} aria-label="Bersihkan pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40">
-                  <X size={16} />
-                </button>
-              )}
-            </span>
-          </div>
-
-        </div>
-
+      <BilahCari id="cb-search" label={`Cari ${activeTab === 'companies' ? 'perusahaan' : 'cabang'}`}
+        placeholder={activeTab === 'companies' ? 'Cari kode atau nama perusahaan…' : 'Cari kode, nama, atau host…'}
+        nilai={searchTerm} onUbah={setSearchTerm} onBersihkan={() => setSearchTerm('')}>
         {activeTab === 'companies' ? (
-          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className={`${tombolUtama} self-start sm:self-auto`}>
+          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className={tombolUtama}>
             <Plus size={16} aria-hidden="true" /> Tambah Perusahaan
           </button>
         ) : (
-          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className={`${tombolUtama} self-start sm:self-auto`}>
+          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className={tombolUtama}>
             <Plus size={16} aria-hidden="true" /> Tambah Cabang
           </button>
         )}
-      </div>
+      </BilahCari>
 
       {activeTab === 'companies' && (
         <CompaniesTable
           paginatedCompanies={paginatedCompanies}
           totalCount={companies.length}
           filteredCount={filteredCompanies.length}
-          page={companyPage}
-          totalPages={companyTotalPages}
-          onPageChange={setCompanyPage}
-          pageSize={PAGE_SIZE}
+          paginasi={companyPaginasi}
           sortConfig={companySortConfig}
           onSort={handleCompanySort}
           processingCode={processingCode}
@@ -374,17 +333,14 @@ export default function CompanyBranchesTab() {
         <BranchesTable
           paginatedBranches={paginatedBranches}
           filteredBranches={filteredBranches}
+          totalCount={branches.length}
           companiesByCode={companiesByCode}
           connectionStatus={connectionStatus}
           tenantData={tenantData}
-          page={branchPage}
-          totalPages={branchTotalPages}
-          onPageChange={setBranchPage}
-          pageSize={PAGE_SIZE}
+          paginasi={branchPaginasi}
           sortConfig={branchSortConfig}
           onSort={handleBranchSort}
           processingCode={processingCode}
-          tableContainerRef={tableContainerRef}
           onTestConnection={handleTestTenant}
           onConnectDb={(b) => setConnectDbBranch(b.code)}
           onDisconnectDb={handleDisconnectTenant}
@@ -393,10 +349,6 @@ export default function CompanyBranchesTab() {
           dbConnectionsById={dbConnectionsById}
           onEditBranch={(b) => { setEditingBranch(b); setShowBranchModal(true); }}
           onDeleteBranch={handleDeleteBranch}
-          dropdownOpen={dropdownOpen}
-          setDropdownOpen={setDropdownOpen}
-          dropdownPos={dropdownPos}
-          setDropdownPos={setDropdownPos}
         />
       )}
 

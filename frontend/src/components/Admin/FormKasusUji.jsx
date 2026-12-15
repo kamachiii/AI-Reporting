@@ -6,7 +6,7 @@ import {
   formKasusKosong, formKasusKotor, infoTipe, periksaFormKasus, pesanGalatEval,
   susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
-import { tombolUtama } from '../../utils/adminUi';
+import { kotakGulir, tombolUtama } from '../../utils/adminUi';
 
 const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
 
@@ -15,7 +15,7 @@ function TabelPratinjau({ hasil }) {
     return <p className="text-sm text-muted">SQL ini berjalan tetapi tidak mengembalikan baris. Pastikan itu memang jawaban yang benar.</p>;
   }
   return (
-    <div className="relative overflow-x-auto rounded-md border border-hairline">
+    <div className={kotakGulir}>
       <table className="w-full text-left text-xs">
         <thead className="border-b border-hairline bg-canvas text-muted">
           <tr>{hasil.kolom.map((k) => <th key={k} scope="col" className="px-3 py-1.5 font-medium">{k}</th>)}</tr>

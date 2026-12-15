@@ -47,10 +47,27 @@ export const kartuHalaman = 'rounded-xl border border-hairline bg-surface';
 export const bilahHalaman = 'flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-surface px-4 py-3';
 export const gridKartuAngka = 'grid grid-cols-2 gap-3 lg:grid-cols-3';
 
+// Kartu daftar/tabel (gaya halaman Log): bingkai, kepala tabel krem muda, baris dipisah garis tipis.
+export const kartuDaftar = `${kartuHalaman} overflow-hidden`;
+export const kelasThead = 'border-b border-hairline bg-canvas text-xs text-muted';
+export const kelasTbody = 'divide-y divide-hairline-soft';
+export const kelasBaris = 'transition-colors hover:bg-canvas';
+// Pembungkus tabel kecil di dalam panel yang boleh digeser ke samping.
+export const kotakGulir = 'relative overflow-x-auto rounded-md border border-hairline';
+// Baris tombol di dasar formulir/dialog: rata kanan, dipisah garis dari isi.
+export const kelasFooterForm = 'flex items-center justify-end gap-2 border-t border-hairline pt-3';
+
 // Kolom terakhir (aksi) menempel di kanan saat tabel lebih lebar dari layar, supaya tombol
 // aksi selalu terlihat. Baris kosong ber-colSpan tidak ikut menempel.
 export const tabelAksiMenempel = [
   '[&_thead_th:last-child]:sticky [&_thead_th:last-child]:right-0 [&_thead_th:last-child]:z-10 [&_thead_th:last-child]:bg-surface-soft',
+  '[&_tbody_td:last-child:not([colspan])]:sticky [&_tbody_td:last-child:not([colspan])]:right-0 [&_tbody_td:last-child:not([colspan])]:z-10 [&_tbody_td:last-child:not([colspan])]:bg-surface',
+  '[&_tr>*:last-child:not([colspan])]:shadow-[-10px_0_10px_-10px_rgb(0_0_0/0.18)]',
+].join(' ');
+
+// Varian untuk tabel berkepala krem muda (gaya halaman Log): sel kepala aksi memakai warna kepala yang sama.
+export const tabelAksiMenempelRingan = [
+  '[&_thead_th:last-child]:sticky [&_thead_th:last-child]:right-0 [&_thead_th:last-child]:z-10 [&_thead_th:last-child]:bg-canvas',
   '[&_tbody_td:last-child:not([colspan])]:sticky [&_tbody_td:last-child:not([colspan])]:right-0 [&_tbody_td:last-child:not([colspan])]:z-10 [&_tbody_td:last-child:not([colspan])]:bg-surface',
   '[&_tr>*:last-child:not([colspan])]:shadow-[-10px_0_10px_-10px_rgb(0_0_0/0.18)]',
 ].join(' ');

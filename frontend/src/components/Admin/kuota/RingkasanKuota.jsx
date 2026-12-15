@@ -5,9 +5,9 @@ import { formatBiayaRingkas, formatQuotaUSD } from '../../../utils/aiQuotaFormat
 import {
   persenPakai, ringkasTenant, sisaHari, tingkatPakai, URUTAN_STATUS,
 } from '../../../utils/aiQuotaOverview';
-import { gridKartuAngka } from '../../../utils/adminUi';
+import { gridKartuAngka, kelasBaris } from '../../../utils/adminUi';
 import KartuAngka from '../common/KartuAngka';
-import TabelGeser from '../common/TabelGeser';
+import KartuTabel from '../common/KartuTabel';
 
 const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
 const STATE_META = {
@@ -194,90 +194,81 @@ export default function RingkasanKuota({ tenants, onKelola, sekarang = new Date(
         )}
       </section>
 
-      <section className="min-w-0 rounded-xl border border-hairline bg-surface">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-4">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Rincian kuota dan langganan per cabang</h3>
-            <p className="mt-0.5 text-[11px] text-muted">Semua cabang dalam cakupan. Pilih Kelola untuk mengubah kuota, jadwal reset, atau masa langganan.</p>
-          </div>
-          <span className="text-xs tabular-nums text-muted">{baris.length} cabang</span>
-        </header>
-        <TabelGeser>
-          <table className="w-full min-w-215 border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-hairline bg-surface-soft text-[11px] uppercase tracking-wide text-muted">
-                <th scope="col" className="px-5 py-2.5 font-medium">Cabang</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Status AI</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Token periode ini</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Biaya periode ini</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Biaya bulan ini</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Reset</th>
-                <th scope="col" className="px-3 py-2.5 font-medium">Langganan</th>
-                <th scope="col" className="px-5 py-2.5 text-right font-medium"><span className="sr-only">Aksi</span></th>
+      <KartuTabel
+        judul="Rincian kuota dan langganan per cabang" jumlah={baris.length}
+        keterangan="Semua cabang dalam cakupan. Pilih Kelola untuk mengubah kuota, jadwal reset, atau masa langganan."
+        lebarMin="min-w-215" kelasTabel="text-xs" menempel={false}
+        kepala={(
+          <>
+              <th scope="col" className="px-5 py-2.5 font-medium">Cabang</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Status AI</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Token periode ini</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Biaya periode ini</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Biaya bulan ini</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Reset</th>
+              <th scope="col" className="px-3 py-2.5 font-medium">Langganan</th>
+              <th scope="col" className="px-5 py-2.5 text-right font-medium"><span className="sr-only">Aksi</span></th>
+          </>
+        )}
+      >
+          {baris.map(({ tenant, persenToken, levelToken, persenSiklus, persenBulan, hari }) => {
+            const state = tenant.subscription_state || 'active';
+            const meta = STATE_META[state] || STATE_META.active;
+            const akhir = tanggal(tenant.subscription_ends_at, tenant.quota_timezone);
+            const mulai = tanggal(tenant.subscription_starts_at, tenant.quota_timezone);
+            return (
+              <tr key={tenant.branch_code} className={`align-top ${kelasBaris}`}>
+                <td className="px-5 py-3">
+                  <p className="font-medium text-ink">{tenant.branch_name || tenant.branch_code}</p>
+                  <p className="mt-0.5 text-xs text-muted">{tenant.company_name || 'Tanpa perusahaan'}</p>
+                  <p className="font-mono text-xs text-muted">{tenant.branch_code}{tenant.is_active === false ? ' · pemetaan dijeda' : ''}</p>
+                </td>
+                <td className="px-3 py-3">
+                  <span className={`inline-flex items-center gap-1.5 font-medium ${meta.text}`}>
+                    <span aria-hidden="true" className={`size-2 rounded-full ${meta.bar}`} />{meta.label}
+                  </span>
+                </td>
+                <td className="px-3 py-3">
+                  <p className="font-mono tabular-nums text-ink">{angka(tenant.tokens_used)}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {persenToken === null ? 'Tanpa batas token' : `dari ${angka(tenant.daily_token_quota)} (${persenTeks(persenToken)})`}
+                    {LEVEL_META[levelToken]?.label && <span className="font-medium text-ink"> · {LEVEL_META[levelToken].label}</span>}
+                  </p>
+                  {persenToken !== null && (
+                    <div className="mt-1.5 h-1.5 w-28 overflow-hidden rounded-full bg-surface-soft" aria-hidden="true">
+                      <div className={`h-full rounded-full ${LEVEL_META[levelToken].bar}`} style={{ width: `${Math.min(100, persenToken)}%` }} />
+                    </div>
+                  )}
+                </td>
+                <td className="px-3 py-3">
+                  <p className="font-mono tabular-nums text-ink">{formatQuotaUSD(tenant.cycle_cost_usd)}</p>
+                  <p className="mt-0.5 text-xs text-muted">{persenSiklus === null ? 'Tanpa batas' : `batas ${formatQuotaUSD(tenant.daily_cost_quota_usd)} (${persenTeks(persenSiklus)})`}</p>
+                </td>
+                <td className="px-3 py-3">
+                  <p className="font-mono tabular-nums text-ink">{formatQuotaUSD(tenant.monthly_cost_usd)}</p>
+                  <p className="mt-0.5 text-xs text-muted">{persenBulan === null ? 'Tanpa batas' : `batas ${formatQuotaUSD(tenant.monthly_cost_quota_usd)} (${persenTeks(persenBulan)})`}</p>
+                </td>
+                <td className="px-3 py-3 text-muted">
+                  <p className="text-ink">{PERIOD_LABELS[tenant.quota_period] || 'Harian'}</p>
+                  <p className="mt-0.5 font-mono text-xs">{tenant.quota_reset_time || '00:00'} · {tenant.quota_timezone || 'Asia/Jakarta'}</p>
+                </td>
+                <td className="px-3 py-3 text-muted">
+                  <p className="inline-flex items-center gap-1.5 text-ink"><CalendarClock size={12} aria-hidden="true" />{hariTeks(hari)}</p>
+                  <p className="mt-0.5 text-xs">
+                    {mulai ? `Mulai ${mulai}` : 'Tanpa tanggal mulai'}{akhir ? ` · berakhir ${akhir}` : ''}
+                  </p>
+                  <p className="text-xs">Tenggang {angka(tenant.subscription_grace_days || 0)} hari{tenant.subscription_suspended ? ' · ditangguhkan' : ''}</p>
+                </td>
+                <td className="px-5 py-3 text-right">
+                  <button type="button" onClick={() => onKelola(tenant.branch_code)} aria-label={`Kelola kuota ${tenant.branch_name || tenant.branch_code}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
+                    Kelola <ArrowRight size={12} aria-hidden="true" />
+                  </button>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {baris.map(({ tenant, persenToken, levelToken, persenSiklus, persenBulan, hari }) => {
-                const state = tenant.subscription_state || 'active';
-                const meta = STATE_META[state] || STATE_META.active;
-                const akhir = tanggal(tenant.subscription_ends_at, tenant.quota_timezone);
-                const mulai = tanggal(tenant.subscription_starts_at, tenant.quota_timezone);
-                return (
-                  <tr key={tenant.branch_code} className="border-b border-hairline-soft align-top last:border-b-0 hover:bg-canvas/50">
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-ink">{tenant.branch_name || tenant.branch_code}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{tenant.company_name || 'Tanpa perusahaan'}</p>
-                      <p className="font-mono text-[10px] text-muted">{tenant.branch_code}{tenant.is_active === false ? ' · pemetaan dijeda' : ''}</p>
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className={`inline-flex items-center gap-1.5 font-medium ${meta.text}`}>
-                        <span aria-hidden="true" className={`size-2 rounded-full ${meta.bar}`} />{meta.label}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3">
-                      <p className="font-mono tabular-nums text-ink">{angka(tenant.tokens_used)}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">
-                        {persenToken === null ? 'Tanpa batas token' : `dari ${angka(tenant.daily_token_quota)} (${persenTeks(persenToken)})`}
-                        {LEVEL_META[levelToken]?.label && <span className="font-medium text-ink"> · {LEVEL_META[levelToken].label}</span>}
-                      </p>
-                      {persenToken !== null && (
-                        <div className="mt-1.5 h-1.5 w-28 overflow-hidden rounded-full bg-surface-soft" aria-hidden="true">
-                          <div className={`h-full rounded-full ${LEVEL_META[levelToken].bar}`} style={{ width: `${Math.min(100, persenToken)}%` }} />
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      <p className="font-mono tabular-nums text-ink">{formatQuotaUSD(tenant.cycle_cost_usd)}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{persenSiklus === null ? 'Tanpa batas' : `batas ${formatQuotaUSD(tenant.daily_cost_quota_usd)} (${persenTeks(persenSiklus)})`}</p>
-                    </td>
-                    <td className="px-3 py-3">
-                      <p className="font-mono tabular-nums text-ink">{formatQuotaUSD(tenant.monthly_cost_usd)}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{persenBulan === null ? 'Tanpa batas' : `batas ${formatQuotaUSD(tenant.monthly_cost_quota_usd)} (${persenTeks(persenBulan)})`}</p>
-                    </td>
-                    <td className="px-3 py-3 text-muted">
-                      <p className="text-ink">{PERIOD_LABELS[tenant.quota_period] || 'Harian'}</p>
-                      <p className="mt-0.5 font-mono text-[11px]">{tenant.quota_reset_time || '00:00'} · {tenant.quota_timezone || 'Asia/Jakarta'}</p>
-                    </td>
-                    <td className="px-3 py-3 text-muted">
-                      <p className="inline-flex items-center gap-1.5 text-ink"><CalendarClock size={12} aria-hidden="true" />{hariTeks(hari)}</p>
-                      <p className="mt-0.5 text-[11px]">
-                        {mulai ? `Mulai ${mulai}` : 'Tanpa tanggal mulai'}{akhir ? ` · berakhir ${akhir}` : ''}
-                      </p>
-                      <p className="text-[11px]">Tenggang {angka(tenant.subscription_grace_days || 0)} hari{tenant.subscription_suspended ? ' · ditangguhkan' : ''}</p>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <button type="button" onClick={() => onKelola(tenant.branch_code)} aria-label={`Kelola kuota ${tenant.branch_name || tenant.branch_code}`}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">
-                        Kelola <ArrowRight size={12} aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TabelGeser>
-      </section>
+            );
+          })}
+      </KartuTabel>
 
       <details className="group rounded-xl border border-hairline bg-surface">
         <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-5 py-3 text-sm font-semibold text-ink focus-visible:ring-2 focus-visible:ring-primary/40">

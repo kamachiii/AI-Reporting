@@ -15,6 +15,7 @@ import RelasiPanel from './RelasiPanel';
 import SalinPanel from './SalinPanel';
 import UjiSilangPanel from './UjiSilangPanel';
 import UsulanPanel from './UsulanPanel';
+import AlurAkses from '../kategori/AlurAkses';
 
 const BAGIAN = [
   { id: 'dataset', label: 'Dataset & metrik' },
@@ -66,6 +67,19 @@ export default function KatalogDataTab() {
 
   return (
     <div className="space-y-4">
+      <AlurAkses
+        aktif="objek"
+        kunciPanduan="katalog"
+        tautan={{ kategori: '/admin/kategori-akses', role: '/admin/role-perusahaan', pengguna: '/admin/pengguna' }}
+      >
+        <p className="max-w-3xl text-muted">
+          <strong className="font-medium text-ink">Katalog Data</strong> memuat tabel dan view dari database sumber. Di halaman ini Anda
+          menjelaskan tabel dan kolomnya, menyusun dataset, dan mengesahkan metrik supaya AI memahami datanya.
+          Izin akses tidak diatur di sini: tabel dan view dikelompokkan ke <strong className="font-medium text-ink">kategori</strong> di
+          Kategori Akses, lalu kategori diberikan ke role di Role Perusahaan.
+        </p>
+      </AlurAkses>
+
       <section className={bilahHalaman}>
         <div className="w-full sm:w-auto">
           <PemilihData

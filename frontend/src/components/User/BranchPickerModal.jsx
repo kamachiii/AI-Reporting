@@ -3,6 +3,8 @@ import { Check, Database, Search } from 'lucide-react';
 import ModalFrame from '../Admin/common/ModalFrame';
 import { kelompokCabangChat } from '../../utils/cabangChat';
 import { saringPilihan } from '../../utils/pemilihData';
+import { tombolSekunderKecil } from '../../utils/adminUi';
+import TombolTutupModal from '../Admin/common/TombolTutupModal';
 
 // Pemilih sumber data chat memakai pola yang sama dengan PemilihData di panel admin
 // (kotak cari, kartu bernama + kode + engine, penghitung dan Tutup), supaya semua
@@ -36,7 +38,8 @@ export default function BranchPickerModal({ open, onClose, kodeTersedia, cabangS
   return (
     <ModalFrame open={open} onClose={tutup} labelId="pemilih-sumber-data-judul" zClass="z-[70]">
       <div className="mx-auto flex max-h-[70vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
-        <header className="border-b border-hairline px-4 py-3">
+        <header className="relative border-b border-hairline py-3 pl-4 pr-14">
+          <TombolTutupModal onClick={tutup} className="absolute right-2 top-1.5" />
           <h2 id="pemilih-sumber-data-judul" className="text-sm font-semibold text-ink">Pilih sumber data</h2>
           <p className="mt-0.5 text-xs text-muted">Pertanyaan berikutnya dijawab dari data cabang yang Anda pilih.</p>
         </header>
@@ -90,7 +93,7 @@ export default function BranchPickerModal({ open, onClose, kodeTersedia, cabangS
           <span className="text-[11px] text-muted tabular-nums">
             {tampil.length === semua.length ? `${semua.length} cabang` : `${tampil.length} dari ${semua.length} cabang`}
           </span>
-          <button type="button" onClick={tutup} className="rounded-md border border-hairline px-3 py-1.5 text-xs hover:bg-surface-soft">Tutup</button>
+          <button type="button" onClick={tutup} className={tombolSekunderKecil}>Tutup</button>
         </footer>
       </div>
     </ModalFrame>

@@ -7,14 +7,8 @@ import { STATUS_UJI_SILANG, payloadUjiSilang, pesanGalatApi } from '../../../uti
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
-import { BADGE, INPUT, LABEL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  warning: 'border-warning/40 bg-warning/5 text-warning',
-  error: 'border-error/30 bg-error/5 text-error',
-  muted: 'border-hairline bg-surface-soft text-muted',
-};
+import { BADGE, NADA, INPUT, LABEL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
+import { kotakGulir } from '../../../utils/adminUi';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -146,7 +140,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
           {galatForm.length > 0 && <p role="alert" className="text-xs text-error">{galatForm.join(' ')}</p>}
 
           {data.items.length === 0 ? <p className="text-xs text-muted">Belum ada angka pembanding.</p> : (
-            <div className="relative overflow-x-auto rounded-md border border-hairline">
+            <div className={kotakGulir}>
               <table className="w-full text-right text-xs">
                 <thead className="bg-surface-soft text-[11px] text-muted">
                   <tr>

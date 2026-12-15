@@ -6,15 +6,9 @@ import { notify } from '../../../utils/notification';
 import { STATUS_RELASI, pesanGalatApi, ringkasBukti, teksPasangan } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
-import { BADGE, INPUT_MONO, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
+import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  warning: 'border-warning/40 bg-warning/5 text-warning',
-  error: 'border-error/30 bg-error/5 text-error',
-  muted: 'border-hairline bg-surface-soft text-muted',
-};
+import { kotakGulir } from '../../../utils/adminUi';
 
 const TEKS_NADA = { success: 'text-success', warning: 'text-warning', error: 'text-error' };
 const ANGKA = new Intl.NumberFormat('id-ID');
@@ -181,7 +175,7 @@ export default function RelasiPanel({ sumberId }) {
       <div className="space-y-2 rounded-lg border border-hairline bg-surface p-4">
         <h4 className="text-sm font-semibold text-ink">Relasi tersimpan</h4>
         {daftar.length === 0 ? <p className="text-xs text-muted">Belum ada relasi.</p> : (
-          <div className="relative overflow-x-auto rounded-md border border-hairline">
+          <div className={kotakGulir}>
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-soft text-[11px] text-muted">
                 <tr>
