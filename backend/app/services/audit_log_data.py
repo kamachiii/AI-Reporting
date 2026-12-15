@@ -96,17 +96,21 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
     }
 
 
-async def opsi_log(pool) -> dict:
+async def opsi_log(pool, bagian: str = 'semua') -> dict:
     # Metadata from the local core only, never test/open a tenant connection.
+    # bagian='cabang': hanya perusahaan dan cabang. Provider dan kategori butuh DISTINCT atas JSON seluruh audit_logs
+    # (sekitar 1,5 detik di 20 ribu log), sedangkan tab LLM/SQL/Tindakan Admin tidak memakainya.
     branches=await pool.fetch('''SELECT COALESCE(b.code,t.branch_code) AS branch_code,
         COALESCE(b.name,t.branch_code) AS branch_name,COALESCE(t.is_active,b.is_active) AS is_active,
         b.company_code,c.name AS company_name FROM branches b FULL JOIN tenants t ON t.branch_code=b.code
         LEFT JOIN companies c ON c.code=b.company_code ORDER BY 1''')
     companies=await pool.fetch('SELECT code,name,is_active FROM companies ORDER BY name,code')
-    providers=await pool.fetch("""SELECT DISTINCT ai_json_filter->>'provider' AS value FROM audit_logs
-        WHERE COALESCE(ai_json_filter->>'provider','') <> '' ORDER BY value""")
-    categories=await pool.fetch("""SELECT DISTINCT COALESCE(ai_json_filter->>'category',ai_json_filter->>'mode','data_query') AS value
-        FROM audit_logs ORDER BY value""")
+    providers=categories=[]
+    if bagian=='semua':
+        providers=await pool.fetch("""SELECT DISTINCT ai_json_filter->>'provider' AS value FROM audit_logs
+            WHERE COALESCE(ai_json_filter->>'provider','') <> '' ORDER BY value""")
+        categories=await pool.fetch("""SELECT DISTINCT COALESCE(ai_json_filter->>'category',ai_json_filter->>'mode','data_query') AS value
+            FROM audit_logs ORDER BY value""")
     return {'branch_options':[dict(row) for row in branches],'company_options':[dict(row) for row in companies],
             'providers':[row['value'] for row in providers],'categories':[row['value'] for row in categories]}
 

@@ -54,9 +54,9 @@ async def get_audit_logs(
 
 
 @router.get('/audit-logs/options')
-async def audit_log_options(user: dict=Depends(require_platform_admin)):
+async def audit_log_options(bagian: str=Query('semua',pattern='^(semua|cabang)$'),user: dict=Depends(require_platform_admin)):
     pool=await get_core_pool()
-    return await svc.opsi_log(pool)
+    return await svc.opsi_log(pool,bagian)
 
 
 @router.get('/audit-logs/{audit_id}')

@@ -303,7 +303,8 @@ export const api = {
   getAuditLogsLlm: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/llm', { params, signal, paramsSerializer:{indexes:null} })).data,
   getAuditLogsSql: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/sql', { params, signal, paramsSerializer:{indexes:null} })).data,
   getAuditLogsAdmin: async (params = {}, signal) => (await apiClient.get('/admin/audit-logs/admin', { params, signal, paramsSerializer:{indexes:null} })).data,
-  getAuditLogOptions: async (signal) => (await apiClient.get('/admin/audit-logs/options',{signal})).data,
+  // bagian 'cabang' melewati daftar provider dan kategori (pemindaian JSON seluruh log) untuk tab yang tidak memakainya.
+  getAuditLogOptions: async (signal,bagian='semua') => (await apiClient.get('/admin/audit-logs/options',{signal,params:bagian==='semua' ? undefined : {bagian}})).data,
   getAuditLog: async (id,signal) => (await apiClient.get(`/admin/audit-logs/${encodeURIComponent(id)}`,{signal})).data,
   getErrorIncidentSummary: async (signal) => (await apiClient.get('/admin/errors/summary',{signal})).data,
   getErrorIncidents: async (params={},signal) => (await apiClient.get('/admin/errors',{params,signal})).data,

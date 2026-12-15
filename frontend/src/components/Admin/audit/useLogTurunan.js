@@ -21,7 +21,7 @@ export default function useLogTurunan(fetcher,scope) {
     return request.cancel;
   },[key,listKey,fetcher]);
   useEffect(()=>{
-    const request=auditRequest(signal=>api.getAuditLogOptions(signal),data=>setOptions({data,error:''}),()=>setOptions({data:null,error:'Pilihan filter belum berhasil dimuat.'}));
+    const request=auditRequest(signal=>api.getAuditLogOptions(signal,'cabang'),data=>setOptions({data,error:''}),()=>setOptions({data:null,error:'Pilihan filter belum berhasil dimuat.'}));
     return request.cancel;
   },[version]);
   const data=state.listKey===listKey ? state.data : null;

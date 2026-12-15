@@ -135,3 +135,26 @@ def test_sumber_tidak_valid_422(audit_client):
     assert client.get('/admin/audit-logs?sumber=admin').status_code==422
     assert client.get("/admin/audit-logs?sumber=x'--").status_code==422
     pool.fetchval.assert_not_called()
+
+
+def test_options_bagian_cabang_tidak_memindai_audit_logs(audit_client):
+    # Tab LLM/SQL/Tindakan Admin hanya butuh perusahaan dan cabang; dua DISTINCT JSON atas seluruh audit_logs dilewati.
+    client,pool=audit_client
+    pool.fetch.side_effect=[
+        [{'branch_code':'TST_01','branch_name':'Test','company_code':'C'}],
+        [{'code':'C','name':'Company'}]]
+    response=client.get('/admin/audit-logs/options?bagian=cabang')
+    assert response.status_code==200
+    assert pool.fetch.await_count==2
+    assert all('audit_logs' not in call.args[0] for call in pool.fetch.await_args_list)
+    body=response.json()
+    assert body['providers']==[] and body['categories']==[]
+    assert body['branch_options'][0]['branch_code']=='TST_01' and body['company_options'][0]['code']=='C'
+
+
+def test_options_bawaan_tetap_lengkap_dan_bagian_tidak_dikenal_ditolak(audit_client):
+    client,pool=audit_client
+    assert client.get('/admin/audit-logs/options?bagian=semua').status_code==200
+    assert pool.fetch.await_count==4
+    for nilai in ('x','CABANG',''):
+        assert client.get(f'/admin/audit-logs/options?bagian={nilai}').status_code==422
