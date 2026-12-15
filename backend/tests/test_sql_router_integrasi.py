@@ -632,3 +632,48 @@ def test_jalur_cepat_tab_llm_dan_sql_sama_dengan_jalur_penuh_pada_json_ganjil(mo
                     monkeypatch.undo()
                     assert cepat == penuh, (fungsi.__name__, arah, halaman)
     _jalan(uji)
+
+
+
+@pytest.mark.integration
+def test_kepala_python_sama_dengan_ekspresi_sql_lama():
+    import json
+    from app.services import audit_kelas as k
+    from app.services.audit_reporting import RESULT_STATE_SQL
+    from app.services.audit_struktur import hasil_log, kategori_log
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+    lama = "COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')"
+    kelas_lama = (f"(CASE WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_ADMIN)}) THEN 'admin' "
+                  f"WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+    ganjil = [
+        None, [], {}, "teks", 5, True, [{"category": "admin"}],
+        {"category": 5}, {"category": True}, {"category": False}, {"category": 1.5}, {"category": {"a": 1}},
+        {"category": [1, 2]}, {"category": ""}, {"category": None}, {"category": None, "mode": "admin"},
+        {"mode": "golden_set_eval"}, {"mode": 7}, {"mode": ""}, {"category": "admin", "mode": "golden_set_eval"},
+        {"category": "company_admin_assignment"}, {"category": "verification_probe"},
+        {"failure": {"code": "partial_result"}}, {"failure": {"code": "lain"}}, {"failure": "partial_result"},
+        {"failure": {"code": 5}}, {"failure": [1]}, {"trace": {"failure": {"code": "partial_result"}}},
+        {"trace": "teks"}, {"trace": {"failure": None}}, {"trace": [1], "failure": {"code": "partial_result"}},
+        {"category": "data_query", "provider": "openai", "model": "gpt-x", "jalur_jawaban": "vanna"},
+    ]
+    status_uji = ("success", "partial", "error", "failed", "rejected", "pending")
+
+    async def uji(conn):
+        cabang, _ = await _cabang_dan_sumber(conn)
+        for isi in ganjil:
+            for status in status_uji:
+                await _semai_log(conn, cabang, isi, "", status)
+        await conn.execute("INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, status) "
+                           "VALUES ($1, 'uji semai', 'null'::jsonb, 'success')", cabang)
+        baris = await conn.fetch(
+            f"SELECT id, status, ai_json_filter::text AS j, {lama} AS kategori, {kelas_lama} AS kelas, "
+            f"{RESULT_STATE_SQL} AS hasil FROM audit_logs")
+        assert len(baris) >= len(ganjil) * len(status_uji) + 1
+        for r in baris:
+            isi = json.loads(r["j"]) if r["j"] is not None else None
+            kategori = kategori_log(isi)
+            asal = (r["id"], r["status"], r["j"])
+            assert kategori == r["kategori"], asal
+            assert k.kelas_log(kategori) == r["kelas"], asal
+            assert hasil_log(r["status"], isi) == r["hasil"], asal
+    _jalan(uji)
