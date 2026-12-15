@@ -27,7 +27,6 @@ const BATAS_BERKAS_BARU = 400;
 const BATAS_BERKAS_BESAR = {
   'src/components/User/UserWorkspace.jsx': 800,
   'src/components/Admin/kategori/RolePerusahaanTab.jsx': 634,
-  'src/components/User/AssistantAnswerCard.jsx': 575,
   'src/components/Admin/AIQuotasPage.jsx': 544,
   'src/components/Admin/kategori/KategoriTab.jsx': 521,
   'src/components/Admin/kategori/DelegasiTab.jsx': 464,
