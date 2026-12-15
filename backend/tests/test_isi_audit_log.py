@@ -90,7 +90,7 @@ def test_isi_kepala_mengisi_semua_baris_dan_idempoten():
 
 
 @pytest.mark.integration
-def test_isi_kepala_tidak_menimpa_baris_yang_sudah_terisi():
+def test_isi_kepala_melewati_baris_yang_kepalanya_sudah_lengkap():
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
     async def uji(conn):
@@ -104,6 +104,30 @@ def test_isi_kepala_tidak_menimpa_baris_yang_sudah_terisi():
         await modul.isi_kepala(conn)
         baris = await conn.fetchrow(f"SELECT {_KOLOM} FROM audit_logs WHERE id=$1", terisi)
         assert tuple(baris) == ("kustom", "uji", "p-lama", "m-lama", "j-lama", "other")
+    _jalan(uji)
+
+
+@pytest.mark.integration
+def test_isi_kepala_baris_parsial_hanya_mengisi_kolom_null_dan_tidak_menimpa():
+    from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
+
+    async def uji(conn):
+        await _pasang_057(conn)
+        await _lewati_baris_nyata(conn)
+        cabang, _ = await _cabang_dan_sumber(conn)
+        # ai_json akan menurunkan nilai lain (data_query/pengguna/openai/success); kolom terisi harus tetap
+        parsial = await _semai(conn, cabang, {"category": "data_query", "provider": "openai", "model": "gpt-x",
+                                              "jalur_jawaban": "vanna"})
+        await conn.execute("UPDATE audit_logs SET kategori='kustom', kelas='uji', provider='p-lama' WHERE id=$1",
+                           parsial)
+        # gaya `tandai_log_uji`: kategori dan kelas terisi, hasil NULL
+        uji_ = await _semai(conn, cabang, {"category": "data_query", "provider": "openai"}, status="error")
+        await conn.execute("UPDATE audit_logs SET kategori='golden_set_eval', kelas='uji' WHERE id=$1", uji_)
+        await modul.isi_kepala(conn)
+        satu = await conn.fetchrow(f"SELECT {_KOLOM} FROM audit_logs WHERE id=$1", parsial)
+        assert tuple(satu) == ("kustom", "uji", "p-lama", "gpt-x", "vanna", "success")
+        dua = await conn.fetchrow(f"SELECT {_KOLOM} FROM audit_logs WHERE id=$1", uji_)
+        assert tuple(dua) == ("golden_set_eval", "uji", "openai", None, None, "error")
     _jalan(uji)
 
 
