@@ -40,7 +40,8 @@ function konstantaString(teks) {
   return peta;
 }
 // Isi di dalam kurung pembuka pertama setelah `NAMA =` (tuple, set, frozenset(...), dst.), sadar string dan kurung bersarang.
-function himpunanPython(teks,nama,berkas) {
+// `tambahan`: sumber lain yang mendefinisikan konstanta bernama yang dipakai himpunan (mis. `audit_nilai.py`).
+function himpunanPython(teks,nama,berkas,tambahan='') {
   const bersih=tanpaKomentar(teks);
   const awal=new RegExp(`^${nama}\\s*(?::[^=\\n]+)?=\\s*`,'m').exec(bersih);
   assert.ok(awal,`Konstanta ${nama} tidak ditemukan di ${berkas}; sesuaikan tes ini bila namanya berubah.`);
@@ -58,7 +59,7 @@ function himpunanPython(teks,nama,berkas) {
     if('([{'.includes(c)) kedalaman++;
     else if(')]}'.includes(c)) {kedalaman--;if(kedalaman===0) {
       assert.equal(c,tutup,`Kurung ${nama} di ${berkas} tidak seimbang.`);
-      return elemen(bersih.slice(mulai,i),nama,berkas,konstantaString(bersih));
+      return elemen(bersih.slice(mulai,i),nama,berkas,konstantaString(`${bersih}\n${tanpaKomentar(tambahan)}`));
     }}
   }
   assert.fail(`Konstanta ${nama} di ${berkas} tidak ditutup.`);
@@ -85,7 +86,7 @@ const nilaiOpsi=(facets,kunci)=>{
   return facet.options.map(o=>o.value);
 };
 
-const TURUNAN='audit_log_turunan.py',ADMIN='audit_log_admin.py';
+const TURUNAN='audit_log_turunan.py',ADMIN='audit_log_admin.py',NILAI='audit_nilai.py';
 
 test('FASE_VALID backend sama dengan FASE_LABEL dan opsi facet Fase',opt,()=>{
   const be=himpunanPython(baca(TURUNAN),'FASE_VALID',TURUNAN);
@@ -102,13 +103,13 @@ test('HASIL_VALID backend sama dengan HASIL_LLM_LABEL; opsi filter tanpa usage_r
 });
 
 test('HASIL_SQL_VALID backend sama dengan HASIL_SQL_LABEL dan opsi facet Hasil SQL',opt,()=>{
-  const be=himpunanPython(baca(TURUNAN),'HASIL_SQL_VALID',TURUNAN);
+  const be=himpunanPython(baca(TURUNAN),'HASIL_SQL_VALID',TURUNAN,baca(NILAI));
   sama(Object.keys(HASIL_SQL_LABEL),be,'HASIL_SQL_LABEL');
   sama(nilaiOpsi(sqlFacets,'hasil'),be,'opsi facet Hasil SQL');
 });
 
 test('GERBANG_VALID backend sama dengan GERBANG_SQL_LABEL dan opsi facet Gerbang',opt,()=>{
-  const be=himpunanPython(baca(TURUNAN),'GERBANG_VALID',TURUNAN);
+  const be=himpunanPython(baca(TURUNAN),'GERBANG_VALID',TURUNAN,baca(NILAI));
   sama(Object.keys(GERBANG_SQL_LABEL),be,'GERBANG_SQL_LABEL');
   sama(nilaiOpsi(sqlFacets,'gerbang'),be,'opsi facet Gerbang');
 });
