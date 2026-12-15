@@ -141,9 +141,9 @@ async def test_log_mengalahkan_sumber():
     assert "golden_set_eval" not in sql and "'pengguna'" not in sql
     await svc.cari_llm(pool, sumber="pengguna", **KOSONG)  # tanpa log: klausa kelas memakai literal, tanpa parameter
     sql, *params = pool.fetchval.call_args.args
-    assert "golden_set_eval" in sql and "= 'pengguna'" in sql and params == []
+    assert "al.kelas = 'pengguna'" in sql and "golden_set_eval" not in sql and params == []  # kolom kelas nyata
     await svc.cari_llm(pool, sumber="semua", **KOSONG)
-    assert "golden_set_eval" not in pool.fetchval.call_args.args[0]
+    assert "al.kelas" not in pool.fetchval.call_args.args[0]
 
 
 @pytest.mark.anyio

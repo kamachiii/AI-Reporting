@@ -4,10 +4,11 @@ from decimal import Decimal
 from math import ceil
 from app.services.ai_usage import LOCAL_ZONE,local_day_bounds
 from app.services.usage_reporting import usage_report,usage_period_bounds,_WHERE
-from app.services.audit_reporting import RESULT_STATE_SQL
+from app.services.audit_reporting import ADMIN_SQL,RESULT_STATE_SQL
 from app.services.dashboard_banding import periode_pembanding,ringkasan_pembanding,rincian_cabang
 
 _STATE=RESULT_STATE_SQL
+_ADMIN=ADMIN_SQL
 
 
 def chart_grain(period,earliest,end):
@@ -41,7 +42,7 @@ async def dashboard_report(connection,period='month',branch=None,now=None,offset
         where,selected_branch=BRANCHES_WHERE,branch_codes
     extra={'bounds':bounds,'branch_codes':branch_codes} if bounds is not None or branch_codes is not None else {}
     usage=await usage_report(connection,branch,None,period,offset=offset,limit=30,now=now,**extra)
-    activity=dict(await connection.fetchrow(f"""WITH scoped AS MATERIALIZED (SELECT created_at,execution_time_ms,COALESCE(ai_json_filter->>'category','')='admin' AS is_admin, {_STATE} AS result_state FROM audit_logs WHERE {where})
+    activity=dict(await connection.fetchrow(f"""WITH scoped AS MATERIALIZED (SELECT created_at,execution_time_ms,{_ADMIN} AS is_admin, {_STATE} AS result_state FROM audit_logs WHERE {where})
         SELECT COUNT(*) AS total, COUNT(*) FILTER(WHERE result_state='success') AS success,
         COUNT(*) FILTER(WHERE result_state='partial') AS partial,
         COUNT(*) FILTER(WHERE result_state='error') AS error,
@@ -65,7 +66,7 @@ async def dashboard_report(connection,period='month',branch=None,now=None,offset
         UNION ALL SELECT MIN(created_at) FROM ai_usage_calls WHERE {where}) source""",selected_branch,start,end)
     grain,stride=chart_grain(period,start if period=='custom' else earliest,end)
     bucket,parameter=bucket_expression(grain,stride)
-    audit=await connection.fetch(f"""WITH scoped AS MATERIALIZED (SELECT created_at,execution_time_ms,COALESCE(ai_json_filter->>'category','')='admin' AS is_admin, {_STATE} AS result_state FROM audit_logs WHERE {where})
+    audit=await connection.fetch(f"""WITH scoped AS MATERIALIZED (SELECT created_at,execution_time_ms,{_ADMIN} AS is_admin, {_STATE} AS result_state FROM audit_logs WHERE {where})
         SELECT {bucket} AS bucket, COUNT(*) AS total,
         COUNT(*) FILTER(WHERE result_state='success') AS success,
         COUNT(*) FILTER(WHERE result_state='partial') AS partial,

@@ -133,12 +133,11 @@ def test_isi_kepala_baris_parsial_hanya_mengisi_kolom_null_dan_tidak_menimpa():
 
 @pytest.mark.integration
 def test_isi_kepala_sama_dengan_ekspresi_lama_pada_data_nyata():
-    from app.services import audit_kelas as k
-    from app.services.audit_reporting import RESULT_STATE_SQL
+    from tests.audit_lama import RESULT_STATE_SQL_LAMA as RESULT_STATE_SQL
+    from tests.audit_lama import kategori_lama, kelas_lama as kelas_lama_sql
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
-    lama = "COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')"
-    kelas_lama = (f"(CASE WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_ADMIN)}) THEN 'admin' "
-                  f"WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+    lama = kategori_lama()
+    kelas_lama = kelas_lama_sql()
 
     async def uji(conn):
         await _pasang_057(conn)

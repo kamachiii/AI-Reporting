@@ -34,16 +34,19 @@ def test_klausa_sumber_tidak_valid_ditolak():
         k.klausa_sumber("'; DROP TABLE x;--")
 
 
-def test_ekspresi_sql_memuat_setiap_kategori_konstanta():
-    sql = k.ekspresi_kelas_sql("al")
-    for kategori in (*k.KATEGORI_UJI, *k.KATEGORI_ADMIN):
-        assert f"'{kategori}'" in sql
-    assert "al.kategori_log" in sql
+def test_ekspresi_sql_membaca_kolom_nyata_bukan_json_atau_case():
+    # Sejak migrasi 057 kategori dan kelas adalah kolom `audit_logs`; kecocokannya dengan `kelas_log` dibuktikan
+    # oleh tes integrasi (`test_isi_kepala_sama_dengan_ekspresi_lama_pada_data_nyata` dan tes tab Aktivitas).
+    assert k.ekspresi_kategori_sql("al") == "al.kategori"
+    assert k.ekspresi_kelas_sql("al") == "al.kelas"
+    assert k.ekspresi_kelas_sql("x") == "x.kelas" and k.ekspresi_kategori_sql() == "al.kategori"
+    for sql in (k.ekspresi_kelas_sql("al"), k.ekspresi_kategori_sql("al")):
+        assert "ai_json_filter" not in sql and "CASE" not in sql and "kategori_log" not in sql
 
 
-def test_ekspresi_sql_dan_kelas_log_sepakat_per_kategori():
-    sql = k.ekspresi_kelas_sql("al")
-    uji_bagian = sql.split("THEN 'admin'")[1].split("THEN 'uji'")[0]
-    admin_bagian = sql.split("THEN 'admin'")[0]
-    assert all(f"'{c}'" in admin_bagian and k.kelas_log(c) == "admin" for c in k.KATEGORI_ADMIN)
-    assert all(f"'{c}'" in uji_bagian and k.kelas_log(c) == "uji" for c in k.KATEGORI_UJI)
+def test_kelas_log_hanya_menghasilkan_nilai_sumber_dan_admin():
+    nilai = {k.kelas_log(c) for c in (*k.KATEGORI_UJI, *k.KATEGORI_ADMIN, "data_query", None)}
+    assert nilai == {"pengguna", "uji", "admin"}
+    assert set(k.SUMBER_VALID) - {"semua"} <= nilai
+    assert all(k.kelas_log(c) == "admin" for c in k.KATEGORI_ADMIN)
+    assert all(k.kelas_log(c) == "uji" for c in k.KATEGORI_UJI)

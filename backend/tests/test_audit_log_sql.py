@@ -184,10 +184,10 @@ async def test_log_mengalahkan_sumber(jalur_penuh):
     assert "golden_set_eval" not in sql and "'pengguna'" not in sql
     await svc.cari_sql(pool, sumber="pengguna", **KOSONG)
     sql, *params = pool.fetchval.call_args.args
-    assert "golden_set_eval" in sql and "= 'pengguna'" in sql and params == []
+    assert "al.kelas = 'pengguna'" in sql and "golden_set_eval" not in sql and params == []  # kolom kelas nyata
     assert sql.count("= 'pengguna'") == 2  # kedua cabang UNION memakai klausa yang sama
     await svc.cari_sql(pool, sumber="semua", **KOSONG)
-    assert "golden_set_eval" not in pool.fetchval.call_args.args[0]
+    assert "al.kelas" not in pool.fetchval.call_args.args[0]
 
 
 @pytest.mark.anyio

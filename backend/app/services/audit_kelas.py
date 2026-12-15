@@ -1,10 +1,10 @@
 """Kelas sumber log audit: `pengguna` (trafik nyata), `uji` (eval/probe), `admin` (tindakan admin).
 
-Kelas dihitung dari kategori log. Ekspresi SQL dan `kelas_log` dibangun dari konstanta yang sama agar tidak
-bisa berbeda. Isi SQL hanya literal konstanta; input pengguna tidak pernah masuk ke teks SQL.
-
-Kategori dibaca dari kolom turunan `audit_logs.kategori_log` (migrasi 055), bukan dari JSON `ai_json_filter`: membuka
-JSON seluruh baris membuat filter Sumber sekitar 1 detik lebih lambat di 20 ribu log. Kode ini butuh migrasi 055.
+Kelas dihitung dari kategori log oleh `kelas_log` saat log ditulis (`audit_struktur.kepala_dari_log`) dan saat log
+lama diisi ulang (`scripts/isi_audit_log.py`); keduanya menyimpannya di kolom `audit_logs.kategori` dan
+`audit_logs.kelas` (migrasi 057). Pembaca SQL hanya membaca kolom itu, tanpa membuka JSON `ai_json_filter` dan
+tanpa CASE per baris. Isi SQL hanya nama kolom dan literal konstanta; input pengguna tidak pernah masuk ke teks SQL.
+Kode ini butuh migrasi 057 dan backfill-nya.
 """
 from __future__ import annotations
 
@@ -26,18 +26,12 @@ def kelas_log(kategori: str | None) -> str:
     return "pengguna"
 
 
-def _daftar_literal(kategori: tuple[str, ...]) -> str:
-    return ", ".join(f"'{k}'" for k in kategori)
-
-
 def ekspresi_kategori_sql(alias: str = "al") -> str:
-    return f"{alias}.kategori_log"
+    return f"{alias}.kategori"
 
 
 def ekspresi_kelas_sql(alias: str = "al") -> str:
-    kategori = ekspresi_kategori_sql(alias)
-    return (f"(CASE WHEN {kategori} IN ({_daftar_literal(KATEGORI_ADMIN)}) THEN 'admin' "
-            f"WHEN {kategori} IN ({_daftar_literal(KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+    return f"{alias}.kelas"
 
 
 def klausa_sumber(sumber: str, alias: str = "al") -> str | None:

@@ -102,7 +102,7 @@ async def test_cari_sql_cepat_menaruh_kondisi_log_hanya_di_dalam_kandidat():
     pool = _pool()
     await svc.cari_sql(pool, sumber="uji", **KOSONG)
     sql, *params = pool.fetch.call_args.args
-    assert sql.count("al.kategori_log") == 2 and params == [20, 0, 20]  # klausa kelas hanya di CTE, sekali
+    assert sql.count("al.kelas") == 1 and params == [20, 0, 20]  # klausa kelas hanya di CTE, sekali
     assert sql.count("FROM kandidat al") == 2  # kedua cabang UNION memakai CTE yang sama
     assert "= 'uji'" in sql.split("LIMIT $3) ", 1)[0] and "= 'uji'" not in sql.split("LIMIT $3) ", 1)[1]
 

@@ -30,8 +30,10 @@ def test_canonical_filter_is_bound_and_legacy_status_retained(audit_client):
     assert response.status_code==200
     sql,*args=pool.fetchval.call_args.args
     assert args==[['partial'],['%Bynara%']]
-    assert "'{failure,code}'" in sql and "status IN ('error','failed')" in sql
+    assert "(al.hasil) = ANY($1::text[])" in sql  # kolom `hasil` nyata, bukan CASE atas JSON
+    assert "'{failure,code}'" not in sql and "status IN ('error','failed')" not in sql
     assert "= ANY($1::text[])" in sql and "ILIKE ANY($2::text[])" in sql
+    assert "al.provider ILIKE ANY($2::text[])" in sql
     assert "Bynara" not in sql
     assert client.get('/admin/audit-logs?status=failed').status_code==200
     assert pool.fetchval.call_args.args[1:]==(['failed'],)
@@ -44,10 +46,9 @@ def test_multiple_filter_values_use_or_within_each_bound_filter(audit_client):
     assert response.status_code==200
     sql,*args=pool.fetchval.call_args.args
     assert 'al.status = ANY($1::text[])' in sql
-    assert "(CASE" in sql or "status IN ('error','failed')" in sql
-    assert '= ANY($2::text[])' in sql
-    assert "al.kategori_log = ANY($3::text[])" in sql
-    assert "al.ai_json_filter->>'provider' ILIKE ANY($4::text[])" in sql
+    assert "(al.hasil) = ANY($2::text[])" in sql and "CASE" not in sql
+    assert "al.kategori = ANY($3::text[])" in sql
+    assert "al.provider ILIKE ANY($4::text[])" in sql and "ai_json_filter" not in sql.split("WHERE")[1]
     assert args==[['failed','success'],['partial','error'],['admin','data_query'],['%groq%','%OpenAI%']]
     assert client.get('/admin/audit-logs?result_status=partial&result_status=unknown').status_code==422
 
@@ -161,10 +162,11 @@ def test_options_bawaan_tetap_lengkap_dan_bagian_tidak_dikenal_ditolak(audit_cli
 
 
 def _pool_opsi():
+    # Daftar opsi dibaca dari kolom nyata: `DISTINCT provider` dan `DISTINCT kategori` (tanpa membuka JSON).
     pool=MagicMock()
     pool.fetch=AsyncMock(side_effect=lambda sql,*a:
-        [{'value':'Bynara'}] if "'provider'" in sql else
-        [{'value':'data_query'}] if "'category'" in sql else
+        [{'value':'Bynara'}] if "DISTINCT provider" in sql else
+        [{'value':'data_query'}] if "DISTINCT kategori" in sql else
         [{'code':'C','name':'Company','branch_code':'B'}])
     return pool
 
@@ -204,9 +206,26 @@ def test_cache_opsi_terikat_pada_pool_dan_bagian_cabang_tidak_mengisinya(monkeyp
 
 
 def test_detail_tidak_membocorkan_kolom_turunan_kategori_log(audit_client):
-    # `SELECT al.*` ikut membawa kolom turunan migrasi 055; bentuk respons detail tidak boleh berubah karenanya.
+    # `SELECT al.*` ikut membawa kolom turunan migrasi 055 dan enam kolom kepala 057; bentuk respons detail tidak
+    # boleh berubah karenanya. `jalur_jawaban` tetap ada: `public_audit` selalu mengisinya dari JSON.
     client,pool=audit_client
-    pool.fetchrow.side_effect=[{'id':5,'status':'success','ai_json_filter':{},'kategori_log':'data_query','log_category':'data_query'},None]
+    kepala={'kategori':'data_query','kelas':'pengguna','provider':'openai','model':'gpt-x','jalur_jawaban':'vanna','hasil':'success'}
+    pool.fetchrow.side_effect=[{'id':5,'status':'success','ai_json_filter':{'jalur_jawaban':'vanna'},'kategori_log':'data_query','log_category':'data_query',**kepala},None]
     body=client.get('/admin/audit-logs/5').json()
     assert body['id']==5 and body['log_category']=='data_query'
     assert 'kategori_log' not in body
+    for kolom in ('kategori','kelas','provider','model','hasil'):
+        assert kolom not in body, kolom
+    assert body['jalur_jawaban']=='vanna' and body['result_status']=='success'
+
+
+def test_opsi_provider_dan_kategori_tidak_membuka_json():
+    import asyncio
+    from app.services import audit_log_data as svc
+    svc._cache_opsi.clear()
+    pool=_pool_opsi()
+    asyncio.run(svc.opsi_log(pool))
+    sql=[c.args[0] for c in pool.fetch.await_args_list if 'DISTINCT' in c.args[0]]
+    assert len(sql)==2 and all('ai_json_filter' not in s for s in sql)
+    assert any('provider' in s and "<> ''" in s for s in sql)    # provider kosong tetap tidak jadi opsi
+    svc._cache_opsi.clear()

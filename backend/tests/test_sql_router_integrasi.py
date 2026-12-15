@@ -288,20 +288,31 @@ async def _pasang_056(conn):
         await conn.execute(_MIGRASI_056.read_text(encoding="utf-8"))
 
 
+_MIGRASI_057 = AKAR / "sql" / "migrations" / "057_audit_kepala_tindakan_admin.sql"
+
+
+async def _pasang_057(conn):
+    """Sama seperti `_pasang_055`, untuk kolom kepala dan tabel `audit_tindakan_admin` (pembaca tab Aktivitas dkk.)."""
+    ada = await conn.fetchval("SELECT 1 FROM information_schema.columns "
+                              "WHERE table_name='audit_logs' AND column_name='hasil'")
+    if not ada:
+        await conn.execute(_MIGRASI_057.read_text(encoding="utf-8"))
+
+
 @pytest.mark.integration
 def test_kolom_kategori_log_sama_dengan_ekspresi_lama_pada_data_nyata():
-    from app.services import audit_kelas as k
+    from tests.audit_lama import kategori_lama, kelas_dari_lama
     from tests.test_fase1_integrasi import _jalan
-    lama = "COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')"
-    kelas_lama = (f"(CASE WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_ADMIN)}) THEN 'admin' "
-                  f"WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+    lama = kategori_lama()
+    kelas_lama = kelas_dari_lama(lama)
 
     async def uji(conn):
         await _pasang_055(conn)
         beda = await conn.fetchval(f"SELECT count(*) FROM audit_logs WHERE kategori_log IS DISTINCT FROM {lama}")
         assert beda == 0
+        # kolom `kategori_log` (055) masih ada sampai B3; kelas dari kolom itu harus sama dengan kelas dari JSON
         baru = {r["kelas"]: r["n"] for r in await conn.fetch(
-            f"SELECT {k.ekspresi_kelas_sql('audit_logs')} AS kelas, count(*) AS n FROM audit_logs GROUP BY 1")}
+            f"SELECT {kelas_dari_lama('kategori_log')} AS kelas, count(*) AS n FROM audit_logs GROUP BY 1")}
         lama_hitung = {r["kelas"]: r["n"] for r in await conn.fetch(
             f"SELECT {kelas_lama} AS kelas, count(*) AS n FROM audit_logs GROUP BY 1")}
         assert baru == lama_hitung
@@ -316,6 +327,7 @@ def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
 
     async def uji(conn):
         await _pasang_055(conn)
+        await _pasang_057(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -340,12 +352,26 @@ def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
 
 
 async def _semai_log(conn, cabang, filter_json, sql, status="success"):
-    """Satu baris `audit_logs` uji di transaksi yang di-rollback; `filter_json` Python -> JSONB (None -> NULL)."""
+    """Satu baris `audit_logs` uji di transaksi yang di-rollback; `filter_json` Python -> JSONB (None -> NULL).
+
+    Kolom kepala (057) dan baris `audit_tindakan_admin` diisi seperti `tulis_audit` (aturan `audit_struktur`):
+    pembaca tab memfilter kelas/kategori/hasil dari kolom itu, bukan dari JSON.
+    """
     import json
-    return await conn.fetchval(
-        "INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, generated_sql, status) "
-        "VALUES ($1, 'uji semai', $2::jsonb, $3, $4) RETURNING id",
-        cabang, None if filter_json is None else json.dumps(filter_json), sql, status)
+    from app.services.audit_struktur import kepala_dari_log, tindakan_admin
+    await _pasang_057(conn)
+    kepala = kepala_dari_log(ai_json=filter_json, status=status)
+    id_log = await conn.fetchval(
+        "INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, generated_sql, status, kategori, kelas, "
+        "provider, model, jalur_jawaban, hasil) VALUES ($1, 'uji semai', $2::jsonb, $3, $4, $5, $6, $7, $8, $9, $10) "
+        "RETURNING id",
+        cabang, None if filter_json is None else json.dumps(filter_json), sql, status, kepala.kategori,
+        kepala.kelas, kepala.provider, kepala.model, kepala.jalur_jawaban, kepala.hasil)
+    if kepala.kelas == "admin":
+        aksi, objek = tindakan_admin(ai_json=filter_json, prompt_text="uji semai", kategori=kepala.kategori)
+        await conn.execute("INSERT INTO audit_tindakan_admin (audit_id, aksi, objek) VALUES ($1, $2, $3)",
+                           id_log, aksi, objek)
+    return id_log
 
 
 def _kwargs_turunan(cabang, **ganti):
@@ -638,12 +664,12 @@ def test_jalur_cepat_tab_llm_dan_sql_sama_dengan_jalur_penuh_pada_json_ganjil(mo
 def test_kepala_python_sama_dengan_ekspresi_sql_lama():
     import json
     from app.services import audit_kelas as k
-    from app.services.audit_reporting import RESULT_STATE_SQL
     from app.services.audit_struktur import hasil_log, kategori_log
+    from tests.audit_lama import RESULT_STATE_SQL_LAMA as RESULT_STATE_SQL
+    from tests.audit_lama import kategori_lama, kelas_lama as kelas_lama_sql
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
-    lama = "COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')"
-    kelas_lama = (f"(CASE WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_ADMIN)}) THEN 'admin' "
-                  f"WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+    lama = kategori_lama()
+    kelas_lama = kelas_lama_sql()
     ganjil = [
         None, [], {}, "teks", 5, True, [{"category": "admin"}],
         {"category": 5}, {"category": True}, {"category": False}, {"category": 1.5}, {"category": {"a": 1}},

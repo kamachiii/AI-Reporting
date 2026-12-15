@@ -7,7 +7,7 @@ cabang di luar wewenang pembacanya.
 from datetime import timedelta, timezone
 
 from app.services.ai_usage import LOCAL_ZONE
-from app.services.audit_reporting import RESULT_STATE_SQL
+from app.services.audit_reporting import ADMIN_SQL, RESULT_STATE_SQL
 
 # Batas baris rincian: tabel dibaca manusia; cakupan sebesar itu disaring lewat filter perusahaan/cabang.
 BATAS_RINCIAN = 200
@@ -46,7 +46,7 @@ async def ringkasan_pembanding(connection, where, cabang, jendela):
         return None
     awal, akhir = jendela
     aktivitas = dict(await connection.fetchrow(f"""WITH scoped AS MATERIALIZED (
-            SELECT execution_time_ms, COALESCE(ai_json_filter->>'category','')='admin' AS is_admin,
+            SELECT execution_time_ms, {ADMIN_SQL} AS is_admin,
                    {RESULT_STATE_SQL} AS result_state
             FROM audit_logs WHERE {where})
         SELECT COUNT(*) AS total, COUNT(*) FILTER(WHERE result_state='success') AS success,
@@ -88,7 +88,7 @@ async def rincian_cabang(connection, where, cabang, start, end):
             AVG(execution_time_ms) FILTER(WHERE NOT is_admin AND result_state='success' AND execution_time_ms>=0)
                 AS chat_avg_latency_ms
             FROM (SELECT branch_code, execution_time_ms,
-                         COALESCE(ai_json_filter->>'category','')='admin' AS is_admin,
+                         {ADMIN_SQL} AS is_admin,
                          {RESULT_STATE_SQL} AS result_state
                   FROM audit_logs WHERE {where}) scoped
             GROUP BY 1),

@@ -75,7 +75,7 @@ def test_get_audit_logs_sort_by_ai_provider_and_category():
             assert res.status_code == 200
 
         call_args = mock_pool.fetch.call_args[0]
-        assert "ORDER BY al.ai_json_filter->>'provider' DESC, al.id DESC" in call_args[0]
+        assert "ORDER BY al.provider DESC, al.id DESC" in call_args[0]
     finally:
         app.dependency_overrides.pop(require_platform_admin, None)
 
@@ -95,8 +95,8 @@ def test_get_audit_logs_filter_provider_and_category():
 
         count_args = mock_pool.fetchval.call_args[0]
         count_sql = count_args[0]
-        assert "al.kategori_log = ANY($1::text[])" in count_sql
-        assert "al.ai_json_filter->>'provider' ILIKE ANY($2::text[])" in count_sql
+        assert "al.kategori = ANY($1::text[])" in count_sql
+        assert "al.provider ILIKE ANY($2::text[])" in count_sql
         assert count_args[1] == ["data_query"]
         assert count_args[2] == ["%groq%"]
     finally:

@@ -25,9 +25,11 @@ def test_rollback_hanya_menghapus_kolom_itu():
 
 
 def test_ekspresi_kategori_membaca_kolom_bukan_json():
-    assert k.ekspresi_kategori_sql("al") == "al.kategori_log"
-    assert k.ekspresi_kategori_sql("x") == "x.kategori_log"
-    assert "ai_json_filter" not in k.ekspresi_kelas_sql("al")
+    # Sejak Task 5 (migrasi 057) pembaca membaca kolom nyata `kategori`/`kelas`; `kategori_log` (055) tidak lagi
+    # dibaca kode aplikasi dan dibuang oleh migrasi 059.
+    assert k.ekspresi_kategori_sql("al") == "al.kategori"
+    assert k.ekspresi_kategori_sql("x") == "x.kategori"
+    assert "ai_json_filter" not in k.ekspresi_kelas_sql("al") and "kategori_log" not in k.ekspresi_kelas_sql("al")
 
 
 def test_klausa_sumber_tidak_membuka_json():

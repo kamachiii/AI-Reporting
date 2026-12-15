@@ -1,15 +1,19 @@
 """Shared audit result classification, independent of display text."""
 import json
 
-RESULT_STATE_SQL="""CASE WHEN status='partial' OR ai_json_filter#>>'{failure,code}'='partial_result'
-    OR ai_json_filter#>>'{trace,failure,code}'='partial_result' THEN 'partial'
-    WHEN status='success' THEN 'success' WHEN status='rejected' THEN 'rejected'
-    WHEN status IN ('error','failed') THEN 'error' ELSE 'other' END"""
+# Hasil dan penanda aksi admin dibaca dari kolom kepala `audit_logs` (migrasi 057), bukan diturunkan dari JSON
+# `ai_json_filter` tiap kali dibaca. Nilainya diisi `audit_struktur.kepala_dari_log` (log baru) dan
+# `scripts/isi_audit_log.py` (log lama) dengan aturan Python `audit_result_status` di bawah. Konstanta dan fungsi
+# di bawah harus berubah bersama: dashboard memakai konstanta, tab log memakai fungsi.
+RESULT_STATE_SQL="hasil"
+# `is_admin` dashboard hanya kategori 'admin' (bukan kelas admin, yang juga memuat insiden galat, penugasan admin,
+# registri platform, dan konfigurasi cakupan role), supaya angka dashboard tidak berubah.
+ADMIN_SQL="kategori = 'admin'"
 
 
 def result_state_sql(alias=''):
     prefix=f'{alias}.' if alias else ''
-    return RESULT_STATE_SQL.replace('ai_json_filter',prefix+'ai_json_filter').replace('status',prefix+'status')
+    return prefix+RESULT_STATE_SQL
 
 
 def audit_result_status(status,metadata):

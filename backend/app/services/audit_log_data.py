@@ -20,7 +20,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
-        q_ekstra=("COALESCE(al.ai_json_filter->>'provider', '')", "COALESCE(al.ai_json_filter->>'model', '')"))
+        q_ekstra=("COALESCE(al.provider, '')", "COALESCE(al.model, '')"))
     where = dasar.where
     params = dasar.params
     idx = dasar.next_idx
@@ -43,7 +43,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
         if klausa:
             where.append(klausa)
     if provider:
-        where.append(f"al.ai_json_filter->>'provider' ILIKE ANY(${idx}::text[])")
+        where.append(f"al.provider ILIKE ANY(${idx}::text[])")
         params.append([f"%{value}%" for value in provider])
         idx += 1
 
@@ -62,7 +62,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
         "branch_code": "al.branch_code",
         "execution_time_ms": "al.execution_time_ms",
         "status": "al.status",
-        "ai_provider": "al.ai_json_filter->>'provider'",
+        "ai_provider": "al.provider",
         "log_category": ekspresi_kategori_sql("al"),
     }
     col_sql = allowed_sorts.get(sort_by)
@@ -79,8 +79,8 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
                al.ai_json_filter, al.generated_sql, al.execution_time_ms,
                al.status, al.error_message, al.created_at,
                u.username AS user_name,
-               COALESCE(al.ai_json_filter->>'provider', '') AS ai_provider,
-               COALESCE(al.ai_json_filter->>'model', '') AS ai_model,
+               COALESCE(al.provider, '') AS ai_provider,
+               COALESCE(al.model, '') AS ai_model,
                {ekspresi_kategori_sql('al')} AS log_category
         FROM audit_logs al
         LEFT JOIN users u ON u.id = al.user_id
@@ -99,7 +99,8 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
 
 
 # Provider dan kategori hanya berubah saat ada provider/kategori baru pertama kali muncul di log, tetapi mencarinya
-# memindai JSON seluruh audit_logs. Disimpan sebentar per pool (proses); perusahaan dan cabang selalu dibaca langsung.
+# memindai seluruh audit_logs (DISTINCT atas kolom `provider`/`kategori`, tanpa membuka JSON). Disimpan sebentar per
+# pool (proses); perusahaan dan cabang selalu dibaca langsung.
 OPSI_CACHE_DETIK = 300
 _cache_opsi: dict = {}
 _sekarang = time.monotonic
@@ -109,10 +110,10 @@ async def _provider_dan_kategori(pool) -> tuple[list, list]:
     isi = _cache_opsi.get('isi')
     if isi and isi['pool'] is pool and _sekarang() < isi['berlaku_sampai']:
         return isi['providers'], isi['categories']
-    providers = await pool.fetch("""SELECT DISTINCT ai_json_filter->>'provider' AS value FROM audit_logs
-        WHERE COALESCE(ai_json_filter->>'provider','') <> '' ORDER BY value""")
-    categories = await pool.fetch("""SELECT DISTINCT COALESCE(ai_json_filter->>'category',ai_json_filter->>'mode','data_query') AS value
-        FROM audit_logs ORDER BY value""")
+    providers = await pool.fetch("""SELECT DISTINCT provider AS value FROM audit_logs
+        WHERE COALESCE(provider,'') <> '' ORDER BY value""")
+    categories = await pool.fetch("""SELECT DISTINCT kategori AS value FROM audit_logs
+        WHERE kategori IS NOT NULL ORDER BY value""")
     hasil = ([row['value'] for row in providers], [row['value'] for row in categories])
     _cache_opsi['isi'] = {'pool': pool, 'berlaku_sampai': _sekarang() + OPSI_CACHE_DETIK,
                           'providers': hasil[0], 'categories': hasil[1]}
@@ -121,8 +122,8 @@ async def _provider_dan_kategori(pool) -> tuple[list, list]:
 
 async def opsi_log(pool, bagian: str = 'semua') -> dict:
     # Metadata from the local core only, never test/open a tenant connection.
-    # bagian='cabang': hanya perusahaan dan cabang. Provider dan kategori butuh DISTINCT atas JSON seluruh audit_logs
-    # (sekitar 1,5 detik di 20 ribu log), sedangkan tab LLM/SQL/Tindakan Admin tidak memakainya.
+    # bagian='cabang': hanya perusahaan dan cabang. Provider dan kategori butuh DISTINCT atas seluruh audit_logs,
+    # sedangkan tab LLM/SQL/Tindakan Admin tidak memakainya.
     branches=await pool.fetch('''SELECT COALESCE(b.code,t.branch_code) AS branch_code,
         COALESCE(b.name,t.branch_code) AS branch_name,COALESCE(t.is_active,b.is_active) AS is_active,
         b.company_code,c.name AS company_name FROM branches b FULL JOIN tenants t ON t.branch_code=b.code
@@ -133,15 +134,22 @@ async def opsi_log(pool, bagian: str = 'semua') -> dict:
             'providers':list(providers),'categories':list(categories)}
 
 
+# `kategori_log` (055) dan kolom kepala 057 yang sudah punya padanan di respons (`log_category`, `ai_provider`,
+# `ai_model`, `result_status`); `jalur_jawaban` ditangani `public_audit`.
+_KOLOM_TURUNAN = ('kategori_log','kategori','kelas','provider','model','hasil')
+
+
 async def detail_log(pool, audit_id: int) -> dict:
     row=await pool.fetchrow("""SELECT al.*,u.username AS user_name,
-        COALESCE(al.ai_json_filter->>'provider','') AS ai_provider,
-        COALESCE(al.ai_json_filter->>'model','') AS ai_model,
-        COALESCE(al.ai_json_filter->>'category',al.ai_json_filter->>'mode','data_query') AS log_category
+        COALESCE(al.provider,'') AS ai_provider,
+        COALESCE(al.model,'') AS ai_model,
+        al.kategori AS log_category
         FROM audit_logs al LEFT JOIN users u ON u.id=al.user_id WHERE al.id = $1""",audit_id)
     if row is None: raise TidakDitemukan('Log tidak ditemukan.')
     detail=public_audit(row)
-    detail.pop('kategori_log',None)  # kolom turunan migrasi 055; `log_category` sudah membawa nilai yang sama
+    # `al.*` ikut membawa kolom turunan migrasi 055 dan kolom kepala 057; bentuk respons tidak boleh berubah.
+    # `jalur_jawaban` sengaja tidak dibuang: `public_audit` selalu mengisinya (dari JSON, nilai sama dengan kolom).
+    for kolom in _KOLOM_TURUNAN: detail.pop(kolom,None)
     # satu pencarian lewat indeks idx_admin_error_incidents_last_audit; tanpa insiden -> None
     insiden=await pool.fetchrow("""SELECT id, status FROM admin_error_incidents WHERE last_audit_id = $1
         ORDER BY last_seen_at DESC LIMIT 1""",audit_id)

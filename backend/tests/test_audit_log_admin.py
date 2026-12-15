@@ -17,9 +17,9 @@ WAKTU = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
 KOSONG = dict(page=1, per_page=20)
 
 
-def _row(prompt="[user-create] budi", aksi="user-create", kategori="admin", log_id=5, **extra):
+def _row(prompt="[user-create] budi", aksi="user-create", kategori="admin", log_id=5, objek=None, **extra):
     return {"id": log_id, "created_at": WAKTU, "user_id": 1, "user_name": "root", "branch_code": "GLOBAL",
-            "aksi": aksi, "kategori": kategori, "prompt_text": prompt, "status": "success",
+            "aksi": aksi, "objek": objek, "kategori": kategori, "prompt_text": prompt, "status": "success",
             "result_status": "success", "error_message": None, **extra}
 
 
@@ -52,13 +52,16 @@ async def test_hanya_kelas_admin():
     assert hasil["total"] == 1 and hasil["page"] == 1 and hasil["per_page"] == 20
     sql = pool.fetch.call_args.args[0]
     hitung = pool.fetchval.call_args.args[0]
-    assert f"{audit_kelas.ekspresi_kelas_sql('al')} = 'admin'" in sql
+    assert f"{audit_kelas.ekspresi_kelas_sql('al')} = 'admin'" in sql and "al.kelas = 'admin'" in sql
+    # LEFT JOIN (bukan JOIN dari tabel anak): log admin yang baris anaknya gagal tertulis tidak boleh hilang
+    assert "FROM audit_logs al LEFT JOIN audit_tindakan_admin ta ON ta.audit_id = al.id" in sql
+    assert "LEFT JOIN users u ON u.id = al.user_id" in sql
+    assert "ai_json_filter" not in sql and "ai_json_filter" not in hitung
     # kelas tetap admin: tidak ada parameter `sumber`, dan COUNT/data berbagi FROM + WHERE yang sama
     assert pool.fetchval.call_args.args[1:] == ()
     assert sql.split(" FROM ", 1)[1].split(" ORDER BY")[0] == hitung.split(" FROM ", 1)[1]
     sqlglot.parse_one(sql.replace("$", ":p"), read="postgres")
-    for kategori in audit_kelas.KATEGORI_ADMIN:
-        assert f"'{kategori}'" in sql
+    assert "COALESCE(ta.aksi, al.kategori) AS aksi" in sql and "ta.objek AS objek" in sql
 
 
 def test_objek_membuang_awalan_aksi():
@@ -83,6 +86,17 @@ async def test_baris_memuat_aksi_objek_dan_status():
 
 
 @pytest.mark.anyio
+async def test_objek_dari_tabel_anak_mengalahkan_prompt_dan_kosong_jatuh_ke_prompt():
+    pool = _pool([_row(objek="dari-anak"), _row(objek=None, log_id=6), _row(objek="", prompt="[x] y", log_id=7),
+                  _row(objek=None, prompt=None, log_id=8)])
+    satu, dua, tiga, empat = (await svc.cari_admin(pool, **KOSONG))["data"]
+    assert satu["objek"] == "dari-anak"        # kolom `ta.objek` dipakai apa adanya
+    assert dua["objek"] == "budi"              # tanpa baris anak: turunan dari prompt_text
+    assert tiga["objek"] == ""                 # objek kosong yang sah tidak diganti
+    assert empat["objek"] is None              # tanpa keduanya
+
+
+@pytest.mark.anyio
 async def test_log_admin_tanpa_aksi_memakai_kategori():
     pool = _pool([_row(aksi=None, kategori="company_admin_assignment", prompt="[company-admin-granted] u1"),
                   _row(aksi="", kategori="platform_admin_registry", prompt=None),
@@ -94,8 +108,7 @@ async def test_log_admin_tanpa_aksi_memakai_kategori():
     # filter `aksi` memakai ekspresi yang sama dengan tampilan: kunci aksi, kosong -> kategori
     await svc.cari_admin(pool, aksi=["user-create"], **KOSONG)
     sql, *params = pool.fetchval.call_args.args
-    assert ("COALESCE(NULLIF(al.ai_json_filter->>'aksi', ''), "
-            f"{audit_kelas.ekspresi_kategori_sql('al')}) = ANY($1::text[])") in sql
+    assert f"COALESCE(ta.aksi, {audit_kelas.ekspresi_kategori_sql('al')}) = ANY($1::text[])" in sql
     assert params == [["user-create"]]
 
 
@@ -116,7 +129,7 @@ async def test_filter_terikat_parameter_dan_q_escape():
     assert "al.branch_code = $1" in sql and "ILIKE $2" in sql
     assert "= ANY($3::text[])" in sql and "= ANY($4::text[])" in sql
     assert "user-create" not in sql and "50%" not in sql
-    assert "COALESCE(al.ai_json_filter->>'aksi', '') ILIKE $2" in sql  # q ikut mencari di aksi
+    assert "COALESCE(ta.aksi, al.kategori) ILIKE $2" in sql  # q ikut mencari di aksi
     assert "CASE WHEN status" not in sql  # klasifikasi hasil memakai alias `al.`
 
 
