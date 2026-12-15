@@ -26,13 +26,17 @@ export function auditFilterOptions(kind,values=[],selected=[],query='',labelOf=n
 }
 export const auditControl='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40';
 export const auditSumber=['pengguna','uji','semua'];
+// Periode log = periode dashboard + `7_days` (tujuh hari kalender lokal, termasuk hari ini) tepat setelah Hari ini.
+export const PERIODE_AUDIT=dashboardPeriods.flatMap(item=>item[0]==='today' ? [item,['7_days','7 hari']] : [item]);
+// Tab LLM dan SQL memindai JSON seluruh log: tanpa batas bawaan satu halaman butuh belasan detik di 20 ribu log.
+export const auditPeriodeBawaan=jenis=>jenis==='llm' || jenis==='sql' ? '7_days' : 'all';
 const positive=(value,fallback)=>/^\d+$/.test(value || '') && Number.isSafeInteger(Number(value)) && Number(value)>0 ? Number(value) : fallback;
 
-export function auditScope(params) {
+export function auditScope(params,jenis) {
   const period=params.get('period'),dates={date_from:params.get('date_from') || '',date_to:params.get('date_to') || ''};
   const values=key=>[...new Set(params.getAll(key).map(value=>value.trim()).filter(Boolean))];
   const validResults=new Set(auditStates.map(([key])=>key));
-  return {period:dashboardPeriods.some(([key])=>key===period) ? period : dates.date_from || dates.date_to ? 'custom' : 'all',
+  return {period:PERIODE_AUDIT.some(([key])=>key===period) ? period : dates.date_from || dates.date_to ? 'custom' : auditPeriodeBawaan(jenis),
     ...dates,legacy_range:!period && !!(dates.date_from || dates.date_to),company_code:params.get('company_code') || '',
     branch_code:params.get('branch_code') || '',branch_codes:[...new Set(params.getAll('branch_codes'))],
     q:params.get('q') || '',providers:values('provider'),categories:values('category'),statuses:values('status'),

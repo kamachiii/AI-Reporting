@@ -28,7 +28,7 @@ const kartu=row=>{
 };
 
 export default function AdminLogTab() {
-  const {scope,change,reset,sort,page}=useAuditScope();
+  const {scope,change,reset,sort,page}=useAuditScope('admin');
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsAdmin,scope);
   const facets=useMemo(()=>adminFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris dipegang di state, tidak di URL.

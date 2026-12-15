@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
-from app.routers.admin._audit_param import bersihkan, rentang
+from app.routers.admin._audit_param import PERIODE_POLA, bersihkan, rentang
 from app.services import audit_log_data as svc
 from app.services.audit_kelas import ID_LOG_MAKS, SUMBER_POLA
 from app.services.audit_log_admin import RESULT_STATUS_VALID
@@ -22,7 +22,7 @@ async def get_audit_logs(
     per_page: int = Query(20, ge=10, le=100),
     status: list[str] | None = Query(None,max_length=100),
     result_status: list[str] | None = Query(None,max_length=5),
-    period: str | None = Query(None,pattern='^(today|month|year|all|custom)$'),
+    period: str | None = Query(None,pattern=PERIODE_POLA),
     category: list[str] | None = Query(None,max_length=100),
     provider: list[str] | None = Query(None,max_length=100),
     sumber: str = Query('pengguna',pattern=SUMBER_POLA),

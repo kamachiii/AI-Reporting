@@ -252,9 +252,16 @@ Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task
     lingkungan itu). Pada gelombang perbaikan akhir, tes integrasi `test_sql_dinamis_audit_logs_{llm,sql,admin}`
     dijalankan pada core PostgreSQL lokal (transaksi yang di-rollback, data semai kecil dengan bentuk JSON
     aneh); itu membuktikan SQL sah dan baris/total benar untuk bentuk tersebut, bukan kinerjanya. Ukuran waktu
-    pada data besar tetap menunggu.
-
-Belum tercatat di dokumen ini: ukuran waktu endpoint LLM/SQL pada 20 ribu log dan pengecekan semua tab dan
-tautan di browser. Keduanya dilaporkan terpisah oleh pengendali. Unit test backend memakai pool tiruan
+    pada data besar diukur kemudian (butir 14).
+14. **Tab Panggilan LLM dan Query SQL membuka periode 7 hari secara bawaan, bukan Semua.** Diukur di core DB
+    lokal (20.338 log, hanya SELECT): dengan periode Semua satu halaman butuh 2,7-12 detik (LLM) dan 6,5-18
+    detik (SQL) karena JSON seluruh log dibuka tiap permintaan. Periode `7_days` (tujuh hari kalender lokal
+    termasuk hari ini; 1.228 log) menurunkannya ke sekitar 0,6-1,7 detik (LLM) dan 0,7-1,9 detik (SQL),
+    termasuk halaman terjauh, pencarian `q`, dan urutan durasi. `7_days` ditambahkan ke pola periode semua
+    daftar log (`PERIODE_POLA`) dan ke deretan tombol periode (setelah Hari ini). Pilihan Semua tetap ada dan
+    masih lambat pada data besar; tautan antar-log membawa `period=all` secara eksplisit, jadi tidak terpotong
+    bawaan ini. Aktivitas dan Tindakan Admin tetap Semua. Pengukuran ulang dengan periode Semua tetap perlu
+    bila tab itu hendak dibuka tanpa batas.
+Belum tercatat di dokumen ini: pengecekan semua tab dan tautan di browser dengan data nyata (dilaporkan terpisah oleh pengendali). Unit test backend memakai pool tiruan
 (SQL diperiksa bentuknya dan di-parse); eksekusi di PostgreSQL hanya dicakup tes integrasi (butir 13), jadi
 perilaku pada data lama yang sebenarnya hanya terbukti lewat pengecekan hidup.

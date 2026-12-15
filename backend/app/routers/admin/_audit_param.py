@@ -5,6 +5,9 @@ from fastapi import HTTPException
 
 from app.services.admin_report_scope import report_bounds
 
+# Satu pola periode untuk semua daftar log; `7_days` = tujuh hari kalender lokal termasuk hari ini.
+PERIODE_POLA = "^(today|7_days|month|year|all|custom)$"
+
 
 def bersihkan(values):
     """Nilai facet: dipotong spasi, tanpa kosong/duplikat, urutan asli dipertahankan."""

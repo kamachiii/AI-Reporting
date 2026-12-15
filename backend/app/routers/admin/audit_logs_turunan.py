@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
-from app.routers.admin._audit_param import bersihkan, nilai_sah, rentang
+from app.routers.admin._audit_param import PERIODE_POLA, bersihkan, nilai_sah, rentang
 from app.services import audit_log_admin as svc_admin
 from app.services import audit_log_turunan as svc
 from app.services.audit_kelas import ID_LOG_MAKS, SUMBER_POLA
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/admin", tags=["Admin - Audit Logs"])
 async def get_audit_logs_llm(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=10, le=100),
-    period: str | None = Query(None, pattern="^(today|month|year|all|custom)$"),
+    period: str | None = Query(None, pattern=PERIODE_POLA),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     branch_code: str | None = Query(None, max_length=100),
@@ -53,7 +53,7 @@ async def get_audit_logs_llm(
 async def get_audit_logs_sql(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=10, le=100),
-    period: str | None = Query(None, pattern="^(today|month|year|all|custom)$"),
+    period: str | None = Query(None, pattern=PERIODE_POLA),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     branch_code: str | None = Query(None, max_length=100),
@@ -83,7 +83,7 @@ async def get_audit_logs_sql(
 async def get_audit_logs_admin(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=10, le=100),
-    period: str | None = Query(None, pattern="^(today|month|year|all|custom)$"),
+    period: str | None = Query(None, pattern=PERIODE_POLA),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     branch_code: str | None = Query(None, max_length=100),

@@ -1,7 +1,7 @@
 import {useCallback,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {api} from '../../../services/api';
-import {auditControl as control,auditDate,auditListKey,auditTautanLog,auditTautanSql,llmFacets,llmRowView,llmTokenBaris} from '../../../utils/auditLog';
+import {auditControl as control,auditPeriodeBawaan,auditDate,auditListKey,auditTautanLog,auditTautanSql,llmFacets,llmRowView,llmTokenBaris} from '../../../utils/auditLog';
 import AuditFilters from './AuditFilters';
 import LogTurunanList from './LogTurunanList';
 import LlmDetailPanel from './LlmDetailPanel';
@@ -35,7 +35,7 @@ const kartu=row=>{
 };
 
 export default function LlmLogTab() {
-  const {scope,change,reset,sort,page}=useAuditScope();
+  const {scope,change,reset,sort,page}=useAuditScope('llm');
   const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsLlm,scope);
   const facets=useMemo(()=>llmFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks") bukan id log, jadi tidak masuk URL.
@@ -48,7 +48,7 @@ export default function LlmLogTab() {
   const induk=auditTautanLog(scope.induk),indukSql=auditTautanSql(scope.induk);
   return <div className="space-y-4">
     <p ref={fallback} tabIndex={-1} className="text-xs leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-primary/40">Setiap baris adalah satu panggilan ke model AI. Isi prompt dan jawaban tidak disimpan; hanya fase, hasil, durasi, dan token.</p>
-    <AuditFilters scope={scope} options={options} optionsError={optionsError} loading={loading} facets={facets} judulFilter="Filter panggilan LLM" onChange={change} onSearch={q=>change({q})} onRefresh={refresh} onReset={reset}/>
+    <AuditFilters scope={scope} periodeBawaan={auditPeriodeBawaan('llm')} options={options} optionsError={optionsError} loading={loading} facets={facets} judulFilter="Filter panggilan LLM" onChange={change} onSearch={q=>change({q})} onRefresh={refresh} onReset={reset}/>
     {scope.induk && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-xs"><p>Menampilkan panggilan untuk log #{scope.induk}. Sumber dan filter kategori diabaikan.</p><div className="flex flex-wrap gap-2">{induk && <Link to={induk} className={control}>Buka log di Aktivitas</Link>}{indukSql && <Link to={indukSql} className={control}>Query SQL log ini</Link>}<button type="button" className={control} onClick={()=>change({induk:''})}>Tampilkan semua panggilan</button></div></div>}
     {error && <div role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-xs text-danger-700"><p>{error}</p>{data && <p className="mt-1">Daftar di bawah adalah hasil pemuatan sebelumnya, belum berhasil diperbarui.</p>}<button type="button" className={`${control} mt-2`} onClick={refresh}>Coba lagi</button></div>}
     {!data && error ? null : <LogTurunanList data={data} loading={loading} scope={scope} judul="Panggilan LLM" satuan="panggilan" kolom={KOLOM} kartu={kartu} urutan={URUTAN} selectedId={selectedId} onOpen={open} onSort={sort} onPage={page}/>}

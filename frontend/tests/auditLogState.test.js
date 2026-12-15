@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditScope,auditParams,auditListKey,auditChange,auditStatus,auditUsage,auditMetadata,auditTrace,auditAppliedCount,auditFilterChips,auditRawJson} from '../src/utils/auditLog.js';
+import {auditPeriodeBawaan,PERIODE_AUDIT,auditScope,auditParams,auditListKey,auditChange,auditStatus,auditUsage,auditMetadata,auditTrace,auditAppliedCount,auditFilterChips,auditRawJson} from '../src/utils/auditLog.js';
 import {diagnoseAuditError} from '../src/utils/auditDiagnosis.js';
 
 test('URL restores scope and detail independently; old Dashboard date links stay valid',()=>{
@@ -157,4 +157,43 @@ test('perubahan sumber, induk, atau facet mengembalikan halaman ke 1 dan menutup
   }
   const detail=auditChange(old,{log_id:'5'});
   assert.equal(detail.page,4); assert.equal(detail.sumber,'uji'); assert.equal(detail.induk,'9');
+});
+
+test('periode bawaan: 7 hari untuk tab LLM dan SQL, semua untuk jenis lain',()=>{
+  assert.equal(auditPeriodeBawaan('llm'),'7_days'); assert.equal(auditPeriodeBawaan('sql'),'7_days');
+  for(const jenis of ['aktivitas','admin',undefined,'xyz']) assert.equal(auditPeriodeBawaan(jenis),'all',String(jenis));
+  assert.equal(auditScope(new URLSearchParams(),'llm').period,'7_days');
+  assert.equal(auditScope(new URLSearchParams(),'sql').period,'7_days');
+  assert.equal(auditScope(new URLSearchParams(),'admin').period,'all');
+  assert.equal(auditScope(new URLSearchParams()).period,'all');
+});
+
+test('periode eksplisit di URL mengalahkan bawaan tab, termasuk Semua',()=>{
+  for(const jenis of ['llm','sql']) {
+    assert.equal(auditScope(new URLSearchParams('period=all'),jenis).period,'all');
+    assert.equal(auditScope(new URLSearchParams('period=month'),jenis).period,'month');
+    assert.equal(auditScope(new URLSearchParams('period=7_days'),jenis).period,'7_days');
+  }
+  assert.equal(auditScope(new URLSearchParams('period=7_days')).period,'7_days');
+  assert.equal(auditScope(new URLSearchParams('period=minggu'),'llm').period,'7_days');
+});
+
+test('rentang tanggal lama tanpa period tetap custom di tab LLM/SQL',()=>{
+  const scope=auditScope(new URLSearchParams('date_from=2024-02-28&date_to=2024-02-29'),'llm');
+  assert.equal(scope.period,'custom'); assert.equal(scope.legacy_range,true);
+});
+
+test('periode 7 hari bertahan bolak-balik lewat URL dan ikut ke API',()=>{
+  const scope=auditScope(new URLSearchParams(),'sql');
+  const params=auditParams(scope);
+  assert.equal(params.get('period'),'7_days');
+  assert.equal(auditScope(params,'sql').period,'7_days');
+  const semua=auditChange(scope,{period:'all'});
+  assert.equal(auditParams(semua).get('period'),'all');
+  assert.equal(auditScope(auditParams(semua),'sql').period,'all');
+});
+
+test('PERIODE_AUDIT memuat 7 hari tepat setelah Hari ini dan tetap memuat periode dashboard',()=>{
+  assert.deepEqual(PERIODE_AUDIT.map(([key])=>key),['today','7_days','month','year','all','custom']);
+  assert.equal(PERIODE_AUDIT.find(([key])=>key==='7_days')[1],'7 hari');
 });

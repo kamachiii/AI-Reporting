@@ -4,8 +4,8 @@ import WorkspaceModal from '../../User/WorkspaceModal';
 import BranchScopeModal from '../dashboard/BranchScopeModal';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import AuditFilterPicker from './AuditFilterPicker';
-import {dashboardPeriods,dashboardRangeLabel} from '../../../utils/adminDashboard';
-import {auditAppliedCount,auditCategoryLabel,auditControl as control,auditStates,auditFilterChips,auditSumber,auditFacetValues,auditFacetLabel} from '../../../utils/auditLog';
+import {dashboardRangeLabel} from '../../../utils/adminDashboard';
+import {auditAppliedCount,auditCategoryLabel,auditControl as control,auditStates,auditFilterChips,auditSumber,auditFacetValues,auditFacetLabel,PERIODE_AUDIT} from '../../../utils/auditLog';
 import {kelasPil} from '../../../utils/adminUi';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 
@@ -47,7 +47,7 @@ function AdvancedFilter({scope,options,facets,judul,onApply,onClose}) {
 
 const sumberLabels={pengguna:'Pengguna',uji:'Uji',semua:'Semua'};
 
-export default function AuditFilters({scope,options,optionsError,loading,onChange,onSearch,onRefresh,onReset,sumberTampil=true,facets,judulFilter='Filter aktivitas'}) {
+export default function AuditFilters({scope,options,optionsError,loading,onChange,onSearch,onRefresh,onReset,sumberTampil=true,facets,periodeBawaan='all',judulFilter='Filter aktivitas'}) {
   const [modal,setModal]=useState('');
   const [search,setSearch]=useState({scope:scope.q,value:scope.q});
   const query=search.scope===scope.q ? search.value : scope.q;
@@ -59,9 +59,9 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
   const count=auditAppliedCount(scope,facets);
   const chips=auditFilterChips(scope,facets);
   const dates=scope.legacy_range && (!scope.date_from || !scope.date_to) ? `${scope.date_from ? `Sejak ${scope.date_from}` : `Sampai ${scope.date_to}`}` : dashboardRangeLabel(scope.date_from,scope.date_to);
-  const period=scope.period==='custom' ? dates : dashboardPeriods.find(([key])=>key===scope.period)?.[1];
+  const period=scope.period==='custom' ? dates : PERIODE_AUDIT.find(([key])=>key===scope.period)?.[1];
   const sumberAktif=sumberTampil && scope.sumber!=='pengguna';
-  const filtered=scope.q || count || sumberAktif || branchCount || scope.company_code || scope.period!=='all';
+  const filtered=scope.q || count || sumberAktif || branchCount || scope.company_code || scope.period!==periodeBawaan;
   return <section aria-label="Filter log aktivitas" className="rounded-xl border border-hairline bg-surface">
     <div className="flex flex-wrap items-center gap-2 p-3">
       <form className="flex min-w-0 flex-1 basis-64 items-center gap-2" onSubmit={event=>{event.preventDefault();onSearch(query.trim());}}>
@@ -73,7 +73,7 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
       <TombolMuatUlang ringkas onClick={onRefresh} sibuk={loading} label="Muat ulang log" />
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft px-3 py-2">
-      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{dashboardPeriods.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={kelasPil(scope.period===key)}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
+      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{PERIODE_AUDIT.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={kelasPil(scope.period===key)}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
       {sumberTampil && <div role="group" aria-label="Sumber log" title={!facets?.length && scope.categories.length ? 'Diabaikan selama kategori dipilih' : undefined} className="flex flex-wrap items-center gap-1"><span className="px-1 text-[11px] text-muted">Sumber</span>{auditSumber.map(key=><button key={key} type="button" aria-pressed={scope.sumber===key} onClick={()=>onChange({sumber:key})} className={kelasPil(scope.sumber===key)}>{sumberLabels[key]}</button>)}</div>}
       {filtered && <button type="button" onClick={()=>{setSearch({scope:'',value:''});onReset();}} className="inline-flex items-center gap-1 rounded px-2 py-1.5 text-[11px] text-muted focus-visible:ring-2 focus-visible:ring-primary/40"><RotateCcw size={12} aria-hidden="true"/>Reset</button>}
     </div>

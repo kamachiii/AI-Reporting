@@ -5,10 +5,10 @@ import {auditScope,auditParams,auditChange} from '../../../utils/auditLog';
 // Cakupan log hidup di URL. `pendingScope` menyimpan perubahan yang sudah
 // diminta tetapi belum dirender router, supaya dua perubahan berurutan tidak
 // saling menimpa.
-export default function useAuditScope() {
+export default function useAuditScope(jenis) {
   const [params,setParams]=useSearchParams();
   const query=params.toString();
-  const scope=useMemo(()=>auditScope(new URLSearchParams(query)),[query]);
+  const scope=useMemo(()=>auditScope(new URLSearchParams(query),jenis),[query,jenis]);
   const pendingScope=useRef(scope);
   useLayoutEffect(()=>{pendingScope.current=scope;},[scope]);
   const change=useCallback(update=>{
@@ -20,7 +20,7 @@ export default function useAuditScope() {
       pendingScope.current=value;setParams(next);
     }
   },[setParams]);
-  const reset=useCallback(()=>{const value=auditScope(new URLSearchParams());pendingScope.current=value;setParams(auditParams(value));},[setParams]);
+  const reset=useCallback(()=>{const value=auditScope(new URLSearchParams(),jenis);pendingScope.current=value;setParams(auditParams(value));},[setParams,jenis]);
   const sort=useCallback((key,direction)=>change(base=>({sort_by:key,sort_dir:direction || (base.sort_by===key && base.sort_dir==='asc' ? 'desc' : 'asc')})),[change]);
   const page=useCallback(value=>change({page:value}),[change]);
   return {scope,change,reset,sort,page};
