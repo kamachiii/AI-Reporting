@@ -26,7 +26,6 @@ const BATAS_BERKAS_BARU = 400;
 // Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
 const BATAS_BERKAS_BESAR = {
   'src/components/Admin/AIQuotasPage.jsx': 544,
-  'src/components/Admin/kategori/KategoriTab.jsx': 521,
   'src/components/Admin/kategori/DelegasiTab.jsx': 464,
   'src/components/Admin/EvaluasiTab.jsx': 426,
   'src/components/Admin/CompanyBranchesTab.jsx': 420,

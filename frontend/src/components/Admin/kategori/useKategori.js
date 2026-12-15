@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../../../services/api';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 // Permintaan tab Kategori Akses. Fungsi di tingkat modul punya identitas tetap, jadi aman dipakai di dependensi effect.
 const ambilKatalog = (sumberId, params) => api.getKategoriKatalog(sumberId, params);
@@ -24,9 +25,14 @@ function hitungSubtree(nodes) {
 }
 
 // Pohon kategori dan daftar sumber data beserta pemuatnya, ditambah permintaan tulis/baca lain tab ini.
+// Juga memegang status muat awal (`memuat`, `galat`) dan `versi`: menaikkan versi memuat ulang pohon dan sumber
+// (dan daftar objek di useDaftarObjek).
 export default function useKategori() {
   const [pohon, setPohon] = useState([]);
   const [sumber, setSumber] = useState([]);
+  const [memuat, setMemuat] = useState(true);
+  const [galat, setGalat] = useState('');
+  const [versi, setVersi] = useState(0);
 
   const muatKategori = useCallback(async () => {
     const data = await api.getKategori();
@@ -38,8 +44,24 @@ export default function useKategori() {
     setSumber(Array.isArray(data?.items) ? data.items : []);
   }, []);
 
+  useEffect(() => {
+    let batal = false;
+    (async () => {
+      setMemuat(true);
+      setGalat('');
+      try {
+        await Promise.all([muatKategori(), muatSumber()]);
+      } catch (error) {
+        if (!batal) setGalat(pesanGalat(error, 'Katalog kategori gagal dimuat.'));
+      } finally {
+        if (!batal) setMemuat(false);
+      }
+    })();
+    return () => { batal = true; };
+  }, [muatKategori, muatSumber, versi]);
+
   return {
-    pohon, sumber, muatKategori, muatSumber,
+    pohon, sumber, memuat, galat, versi, setVersi, muatKategori, muatSumber,
     ambilKatalog, ambilObjekTerpetakan, buatKategori, ubahKategori, hapusKategoriDiServer,
     petakanObjek, lepasPemetaan, ambilPratinjauAktivasi, setModeSumber,
   };
