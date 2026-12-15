@@ -9,22 +9,21 @@ Input pengguna hanya masuk lewat parameter $n; kolom urut lewat whitelist.
 from __future__ import annotations
 
 import json
-import math
 
 from app.services.audit_kelas import klausa_sumber
 from app.services.audit_log_filter import escape_like, susun_filter_dasar
+from app.services.audit_nilai import (  # noqa: F401 - aturan nilai dipindah ke audit_nilai (dipakai juga audit_struktur)
+    GATE_EKSEKUSI, HASIL_DITOLAK, HASIL_GAGAL, HASIL_LOLOS, STATUS_SUKSES, angka, hasil_sql, hasil_tunggal, teks)
 from app.services.galat_domain import PermintaanDitolak
 
 FASE_VALID = ("initial", "sql_repair", "after_tool")
 # Nilai `outcome` yang ditulis pembuat jejak (`services/agen/vanna_agen.py`); satu-satunya daftar nilai sah `hasil`.
 HASIL_VALID = ("response", "empty", "error", "usage_recording_failed")
 
-# Hasil percobaan SQL. `HASIL_SQL_VALID`, `hasil_sql`, dan CASE SQL pasangannya (`HASIL_ATTEMPT_SQL`,
-# `HASIL_TUNGGAL_SQL`) dibangun dari konstanta yang sama agar filter dan tampilan tidak bisa berbeda.
-HASIL_LOLOS, HASIL_DITOLAK, HASIL_GAGAL = "lolos", "ditolak_gerbang", "gagal_eksekusi"
+# Hasil percobaan SQL. `HASIL_SQL_VALID`, `hasil_sql` (di `audit_nilai`), dan CASE SQL pasangannya
+# (`HASIL_ATTEMPT_SQL`, `HASIL_TUNGGAL_SQL`) dibangun dari konstanta yang sama agar filter dan tampilan tidak
+# bisa berbeda.
 HASIL_SQL_VALID = (HASIL_LOLOS, HASIL_DITOLAK, HASIL_GAGAL)
-GATE_EKSEKUSI = "eksekusi"
-STATUS_SUKSES = "success"
 # Nilai `sql_attempts[].gate` yang ditulis kode: catatan verifier agen (`agen/vanna_agen.py`) dan verdict
 # `sql_guard`/`query_verifier`. Dijaga tes lintas-sumber; percobaan yang lolos menulis gate "" (bukan pilihan filter).
 GERBANG_VALID = ("arguments", "katalog", "ambiguity", "reference", "intent", "result_completeness", GATE_EKSEKUSI,
@@ -106,19 +105,6 @@ def json_aman(nilai):
     return nilai
 
 
-def angka(nilai):
-    """Angka JSON apa adanya; bool, teks, NaN/inf, dan bentuk lain -> None."""
-    if isinstance(nilai, bool) or not isinstance(nilai, (int, float)):
-        return None
-    if isinstance(nilai, float) and not math.isfinite(nilai):
-        return None
-    return nilai
-
-
-def teks(nilai):
-    return nilai if isinstance(nilai, str) else None
-
-
 def _token(usage) -> dict:
     usage = usage if isinstance(usage, dict) else {}
     return {nama: angka(usage.get(kunci)) for nama, kunci in _KUNCI_TOKEN.items()}
@@ -195,18 +181,6 @@ async def cari_llm(pool, *, page, per_page, q=None, branch_code=None, branch_cod
         f"ORDER BY {kolom_urut} {arah} NULLS LAST, al.id DESC, t.ord ASC LIMIT ${idx} OFFSET ${idx + 1}",
         *params_halaman)
     return {"data": [_baris_llm(r) for r in rows], "total": total, "page": page, "per_page": per_page}
-
-
-def hasil_sql(elem: dict) -> str:
-    """Hasil satu percobaan SQL: `ok` benar -> lolos; `gate='eksekusi'` -> gagal_eksekusi; selain itu ditolak."""
-    if elem.get("ok") is True:
-        return HASIL_LOLOS
-    return HASIL_GAGAL if elem.get("gate") == GATE_EKSEKUSI else HASIL_DITOLAK
-
-
-def hasil_tunggal(status) -> str:
-    """Baris sintetis dari `generated_sql` (log tanpa `sql_attempts`): hasil dari status log."""
-    return HASIL_LOLOS if status == STATUS_SUKSES else HASIL_GAGAL
 
 
 def _baris_sql(row) -> dict:
