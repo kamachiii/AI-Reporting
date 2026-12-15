@@ -25,7 +25,6 @@ const BATAS_BERKAS_BARU = 400;
 
 // Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
 const BATAS_BERKAS_BESAR = {
-  'src/components/Admin/CompanyBranchesTab.jsx': 420,
   'src/components/Admin/users/UserModal.jsx': 401,
 };
 
