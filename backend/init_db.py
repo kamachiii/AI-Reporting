@@ -78,7 +78,7 @@ def _write_database_backup(dump_cmd: list[str], dump_path: str, env: dict[str, s
                 dump_cmd,
                 stdout=backup_file,
                 stderr=subprocess.DEVNULL,
-                timeout=120,
+                timeout=900,
                 env=env,
                 check=False,
             )
@@ -91,6 +91,26 @@ def _write_database_backup(dump_cmd: list[str], dump_path: str, env: dict[str, s
                 os.remove(dump_path)
             except OSError:
                 pass
+
+
+def _berkas_migrasi() -> list[str]:
+    """Nama berkas migrasi yang dijalankan runner (urut); `*_rollback.sql` hanya dokumentasi rollback manual."""
+    if not os.path.isdir(MIGRATIONS_DIR):
+        return []
+    return [f for f in sorted(os.listdir(MIGRATIONS_DIR))
+            if f.endswith(".sql") and not f.endswith("_rollback.sql")]
+
+
+async def ada_migrasi_tertunda(conn) -> bool:
+    """True bila ada migrasi yang belum tercatat, atau keadaannya tak bisa dipastikan (tabel `_migrations` belum ada).
+
+    Backup hanya berguna sebelum skema berubah; menjalankan ulang init_db.py tanpa migrasi baru tidak perlu
+    membuang ratusan MB ke disk."""
+    ada = await conn.fetchval("SELECT to_regclass('public._migrations') IS NOT NULL")
+    if not ada:
+        return True
+    tercatat = {r["filename"] for r in await conn.fetch("SELECT filename FROM _migrations")}
+    return any(f not in tercatat for f in _berkas_migrasi())
 
 
 class MigrasiBerubah(RuntimeError):
@@ -129,8 +149,7 @@ async def run_migrations(conn):
     # File *_rollback.sql hanya dokumentasi rollback manual — TIDAK boleh
     # ter-apply otomatis, isinya justru membatalkan migration induknya
     # (mis. 005_knowledge_base_rollback.sql drop kolom buatan 005).
-    berkas = [f for f in sorted(os.listdir(MIGRATIONS_DIR))
-              if f.endswith(".sql") and not f.endswith("_rollback.sql")]
+    berkas = _berkas_migrasi()
     isi = {}
     for fname in berkas:
         isi[fname] = await asyncio.to_thread(
@@ -169,7 +188,7 @@ def _rotate_backups(backup_dir: str, max_keep: int = 3) -> None:
     if not os.path.exists(backup_dir):
         return
     existing_backups = sorted(
-        [os.path.join(backup_dir, f) for f in os.listdir(backup_dir) if f.endswith(".sql")],
+        [os.path.join(backup_dir, f) for f in os.listdir(backup_dir) if f.endswith((".dump", ".sql"))],
         key=os.path.getmtime
     )
     if len(existing_backups) > max_keep:
@@ -187,24 +206,81 @@ def _allow_migration_without_backup() -> bool:
 
 
 def _allow_backup_rotation() -> bool:
-    return os.getenv("ROTATE_DB_BACKUPS", "").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
+    """Rotasi menyala secara bawaan; `ROTATE_DB_BACKUPS=false` mematikannya (backup menumpuk tanpa batas)."""
+    return os.getenv("ROTATE_DB_BACKUPS", "").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _backup_keep() -> int:
+    """Jumlah backup terbaru yang disimpan (`BACKUP_KEEP`, bawaan 3, minimal 1)."""
+    try:
+        return max(1, int(os.getenv("BACKUP_KEEP", "3")))
+    except ValueError:
+        return 3
 
 
 def perintah_dump(db_name: str) -> list[str]:
-    """pg_dump lewat kontainer dms_pg (lokal) atau langsung ke CORE_DB_HOST (image backend, BACKUP_PG_DUMP=langsung)."""
+    """pg_dump lewat kontainer dms_pg (lokal) atau langsung ke CORE_DB_HOST (image backend, BACKUP_PG_DUMP=langsung).
+
+    Format custom (`-Fc`): terkompresi (sekitar sepersepuluh ukuran SQL polos), bisa dipulihkan sebagian, dan
+    bisa diperiksa dengan `pg_restore --list`."""
     user = os.getenv('CORE_DB_USER', 'postgres')
     if os.getenv("BACKUP_PG_DUMP", "docker").strip().lower() == "langsung":
         return ["pg_dump", "-h", os.getenv('CORE_DB_HOST', 'localhost'), "-p", os.getenv('CORE_DB_PORT', '5432'),
-                "-U", user, "-d", db_name]
-    return ["docker", "exec", "dms_pg", "pg_dump", "-U", user, "-d", db_name]
+                "-Fc", "-U", user, "-d", db_name]
+    return ["docker", "exec", "dms_pg", "pg_dump", "-Fc", "-U", user, "-d", db_name]
+
+
+def verifikasi_backup(dump_path: str, env: dict[str, str]) -> bool:
+    """Backup baru dianggap sah hanya bila `pg_restore --list` bisa membaca daftar isinya (bukan sekadar tidak kosong)."""
+    if os.getenv("BACKUP_PG_DUMP", "docker").strip().lower() == "langsung":
+        perintah, stdin_path = ["pg_restore", "--list", dump_path], None
+    else:
+        perintah, stdin_path = ["docker", "exec", "-i", "dms_pg", "pg_restore", "--list"], dump_path
+    try:
+        with open(dump_path, "rb") if stdin_path else open(os.devnull, "rb") as masukan:
+            hasil = subprocess.run(perintah, stdin=masukan, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   timeout=300, env=env, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return hasil.returncode == 0 and b"TABLE" in hasil.stdout
+
+
+async def _backup_sebelum_migrasi(conn, db_name: str) -> None:
+    """Dump database SEBELUM menyentuh apa pun, bila ada migrasi tertunda. Gagal -> `_enforce_backup_policy` memutuskan."""
+    # Insiden 2026-08-31: DDL lama DROP-CREATE semua tabel di DB live tanpa backup.
+    backup_dir = os.path.join(os.path.dirname(__file__), "backups")
+    if not await ada_migrasi_tertunda(conn):
+        print("[BACKUP] Dilewati: tidak ada migrasi tertunda.")
+        return
+    os.makedirs(backup_dir, exist_ok=True)
+    dump_path = os.path.join(backup_dir, f"{db_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.dump")
+    env = os.environ.copy()
+    env["PGPASSWORD"] = os.getenv('CORE_DB_PASSWORD', '')
+    backup_succeeded = False
+    try:
+        backup_succeeded, return_code, backup_size = await asyncio.to_thread(
+            _write_database_backup, perintah_dump(db_name), dump_path, env
+        )
+        if backup_succeeded and not await asyncio.to_thread(verifikasi_backup, dump_path, env):
+            backup_succeeded = False
+            print("[WARN] Backup tidak lolos pemeriksaan pg_restore --list; dibuang.")
+            try:
+                os.remove(dump_path)
+            except OSError:
+                pass
+        elif backup_succeeded:
+            print(f"[BACKUP] Backup tersimpan dan terverifikasi: {dump_path} ({backup_size // 1024} KB)")
+        else:
+            print(f"[WARN] Backup gagal (rc={return_code}).")
+    except FileNotFoundError:
+        print("[WARN] pg_dump atau Docker CLI tidak tersedia untuk membuat backup.")
+    _enforce_backup_policy(backup_succeeded, backup_dir)
 
 
 def _enforce_backup_policy(backup_succeeded: bool, backup_dir: str) -> None:
     if backup_succeeded:
         if _allow_backup_rotation():
-            _rotate_backups(backup_dir, max_keep=3)
+            _rotate_backups(backup_dir, max_keep=_backup_keep())
     elif _allow_migration_without_backup():
         print("[WARN] Melanjutkan tanpa backup karena opt-out eksplisit; gunakan hanya DB disposable.")
     else:
@@ -243,31 +319,12 @@ async def init_db():
                     "user": os.getenv('CORE_DB_USER'), "password": os.getenv('CORE_DB_PASSWORD'),
                     "database": os.getenv('CORE_DB_NAME'), "timeout": 10}
 
-    # 0. Auto-backup (jaring penyelamat) — dump database SEBELUM menyentuh apa pun.
-    #    Insiden 2026-08-31: DDL lama DROP-CREATE semua tabel di DB live tanpa backup.
     db_name = os.getenv('CORE_DB_NAME', 'ai-dms')
-    backup_dir = os.path.join(os.path.dirname(__file__), "backups")
-    os.makedirs(backup_dir, exist_ok=True)
-    dump_path = os.path.join(backup_dir, f"{db_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.sql")
-    env = os.environ.copy()
-    env["PGPASSWORD"] = os.getenv('CORE_DB_PASSWORD', '')
-    dump_cmd = perintah_dump(db_name)
-    backup_succeeded = False
-    try:
-        backup_succeeded, return_code, backup_size = await asyncio.to_thread(
-            _write_database_backup, dump_cmd, dump_path, env
-        )
-        if backup_succeeded:
-            print(f"[BACKUP] Backup tersimpan: {dump_path} ({backup_size // 1024} KB)")
-        else:
-            print(f"[WARN] Backup gagal (rc={return_code}).")
-    except FileNotFoundError:
-        print("[WARN] pg_dump atau Docker CLI tidak tersedia untuk membuat backup.")
-
-    _enforce_backup_policy(backup_succeeded, backup_dir)
-
     conn = await asyncpg.connect(**opsi_koneksi)
     try:
+        # 0. Auto-backup (jaring penyelamat), hanya bila ada migrasi tertunda.
+        await _backup_sebelum_migrasi(conn, db_name)
+
         # 1. Baca file DDL dasar (hapus karakter CR agar kompatibel Windows)
         ddl_path = os.path.join(os.path.dirname(__file__), "sql", "1_SCHEMA_BASE.sql")
         if os.path.exists(ddl_path):

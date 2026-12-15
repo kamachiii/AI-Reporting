@@ -39,7 +39,7 @@ A successful root/OpenAPI smoke test verifies API startup and routing only. It d
 
 ## Database safety
 
-`init_db.py` is a mutating bootstrap/migration command, not a status check. It now aborts when the Docker-based backup fails unless `ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true` is explicitly set; that bypass is only for disposable databases. Backup rotation is disabled by default; set `ROTATE_DB_BACKUPS=true` only when deleting backups beyond the latest three is acceptable. The runner can apply schema/migrations and seed accounts when the users table is empty.
+`init_db.py` is a mutating bootstrap/migration command, not a status check. It aborts when a verified backup (compressed `pg_dump -Fc`, checked with `pg_restore --list`) cannot be made before pending migrations, unless `ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true` is explicitly set; that bypass is only for disposable databases. No backup is made when no migration is pending. Rotation is on by default and keeps the latest `BACKUP_KEEP` (default 3) files in `backend/backups`; `ROTATE_DB_BACKUPS=false` turns it off. The runner can apply schema/migrations and seed accounts when the users table is empty.
 
 Empty-database seeding requires distinct `BOOTSTRAP_ADMIN_PASSWORD` and `BOOTSTRAP_USER_PASSWORD` values, each at least 16 characters and no more than 72 UTF-8 bytes. Do not use source-code defaults or print these values. Store them only in a protected local secret store or environment; remove them after bootstrap if no longer needed. Apply and re-apply migrations only against a disposable database unless the user explicitly authorizes a confirmed target.
 

@@ -6,13 +6,13 @@ This directory contains incremental core-database SQL plus manual rollback refer
 
 `backend/init_db.py` ensures the base schema, then sorts `.sql` filenames, skips filenames already recorded in `_migrations`, ignores files ending in `_rollback.sql`, and applies each remaining file transactionally while recording its filename. SQL statements are split on semicolons; avoid semicolons inside comments/literals unless the runner is changed and tested.
 
-This is not a safe inspection command. `init_db.py` requires a non-empty Docker `pg_dump` before migrating. `ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true` bypasses that protection and is only appropriate for a disposable database. Backup rotation is disabled unless `ROTATE_DB_BACKUPS=true`; enabling it deletes SQL backups beyond the latest three. On an empty users table, bootstrap seeding requires separate `BOOTSTRAP_ADMIN_PASSWORD` and `BOOTSTRAP_USER_PASSWORD` values; each must be at least 16 characters and at most 72 UTF-8 bytes. Do not use it against an important database merely to inspect status. Test application and re-application on a disposable PostgreSQL database.
+This is not a safe inspection command. `init_db.py` requires a verified `pg_dump` before it applies pending migrations, and skips the backup when nothing is pending. The dump uses PostgreSQL custom format (`-Fc`, compressed, about a tenth of plain SQL) and is accepted only if `pg_restore --list` can read it; it is written to `backend/backups/<db>_<timestamp>.dump` (git-ignored). Rotation is on by default and keeps the latest `BACKUP_KEEP` backups (default 3); `ROTATE_DB_BACKUPS=false` turns it off. `ALLOW_DB_MIGRATION_WITHOUT_BACKUP=true` bypasses the requirement and is only appropriate for a disposable database. Restore with `pg_restore --clean --if-exists -d <db> <file>.dump`, first into a scratch database to check it. On an empty users table, bootstrap seeding requires separate `BOOTSTRAP_ADMIN_PASSWORD` and `BOOTSTRAP_USER_PASSWORD` values; each must be at least 16 characters and at most 72 UTF-8 bytes. Do not use it against an important database merely to inspect status. Test application and re-application on a disposable PostgreSQL database.
 
 Rollback files are not executed by the runner. Review each rollback before relying on it; some changes involve data and are not automatically reversible.
 
 ## Current migration sequence
 
-The current main files are 001–015 and 017–030. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
+The current main files are 001–015 and 017–056. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
 
 | Migration | Purpose |
 | --- | --- |
@@ -44,6 +44,32 @@ The current main files are 001–015 and 017–030. There is no 016 file in this
 | 028 | Idempotently add missing role registry descriptions to databases where 027 predated that field |
 | 029 | Additive per-user, per-company role assignments and explicit configuration state; existing assignments are not copied or changed |
 | 030 | Add unrestricted, allow-only, and deny-only table policy modes per role/source; existing non-empty allowlists are unchanged, empty rules become unrestricted per the agreed default |
+| 031 | Default tenant quota sized for native-context prompts |
+| 032 | Remove the old SQL-memory engine and KB promotion queue |
+| 033 | Tiered access categories, object mapping, and per-role category permissions |
+| 034 | Category names without emoji |
+| 035 | Per-branch category rights may revoke (deny), not only grant |
+| 036 | Admin regions: one assignment, two tiers |
+| 037 | Company-level glossary shared by all branches |
+| 038 | Per-call cache-write token usage |
+| 039 | Follow-up eval cases: clarification and refusal |
+| 040 | Eval run health status |
+| 041 | Actual examiner recorded on eval runs |
+| 042 | Eval case categories and multi-block reference answers |
+| 043 | Admin-built data catalog (datasets and metrics) |
+| 044 | Disconnecting a branch connection no longer deletes `tenants` rows |
+| 045 | PostgreSQL TLS always follows `tls_mode` (default verify) |
+| 046 | `tenants.db_connection_id` must reference an existing registry entry |
+| 047 | Per-account token version (JWT claim `tv`) |
+| 048 | Indexes for chat history and audit log |
+| 049 | Custom roles with no rule for a source default to deny |
+| 050 | Eval runs as background jobs with per-case results |
+| 051 | Per-tenant data time zone |
+| 052 | Readiness of definitions per data source |
+| 053 | Evidence and author of dataset relations |
+| 054 | Readiness per domain |
+| 055 | Derived column `audit_logs.kategori_log` (log category without opening JSON) |
+| 056 | Derived columns `audit_logs.jumlah_baris_llm` / `jumlah_baris_sql` (row counts for the LLM and SQL log tabs) |
 
 ## Historical migration-record discrepancy
 
