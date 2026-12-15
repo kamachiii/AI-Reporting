@@ -158,3 +158,46 @@ def test_options_bawaan_tetap_lengkap_dan_bagian_tidak_dikenal_ditolak(audit_cli
     assert pool.fetch.await_count==4
     for nilai in ('x','CABANG',''):
         assert client.get(f'/admin/audit-logs/options?bagian={nilai}').status_code==422
+
+
+def _pool_opsi():
+    pool=MagicMock()
+    pool.fetch=AsyncMock(side_effect=lambda sql,*a:
+        [{'value':'Bynara'}] if "'provider'" in sql else
+        [{'value':'data_query'}] if "'category'" in sql else
+        [{'code':'C','name':'Company','branch_code':'B'}])
+    return pool
+
+
+def _jumlah_pindai(pool):
+    return sum('audit_logs' in call.args[0] for call in pool.fetch.await_args_list)
+
+
+def test_provider_dan_kategori_disimpan_sementara_cabang_selalu_baru(monkeypatch):
+    import asyncio
+    from app.services import audit_log_data as svc
+    sekarang=[1000.0]
+    monkeypatch.setattr(svc,'_sekarang',lambda:sekarang[0])
+    pool=_pool_opsi()
+    pertama=asyncio.run(svc.opsi_log(pool))
+    assert pertama['providers']==['Bynara'] and pertama['categories']==['data_query']
+    assert _jumlah_pindai(pool)==2
+    sekarang[0]+=svc.OPSI_CACHE_DETIK-1
+    kedua=asyncio.run(svc.opsi_log(pool))
+    assert kedua==pertama and _jumlah_pindai(pool)==2          # dari cache
+    assert pool.fetch.await_count==6                            # 4 dari panggilan pertama + cabang dan perusahaan lagi
+    sekarang[0]+=2
+    asyncio.run(svc.opsi_log(pool))
+    assert _jumlah_pindai(pool)==4                              # kedaluwarsa -> pindai ulang
+
+
+def test_cache_opsi_terikat_pada_pool_dan_bagian_cabang_tidak_mengisinya(monkeypatch):
+    import asyncio
+    from app.services import audit_log_data as svc
+    monkeypatch.setattr(svc,'_sekarang',lambda:5000.0)
+    pool_a,pool_b=_pool_opsi(),_pool_opsi()
+    asyncio.run(svc.opsi_log(pool_a,'cabang'))
+    assert _jumlah_pindai(pool_a)==0
+    asyncio.run(svc.opsi_log(pool_a))
+    asyncio.run(svc.opsi_log(pool_b))                                   # pool lain tidak memakai isi cache pool_a
+    assert _jumlah_pindai(pool_a)==2 and _jumlah_pindai(pool_b)==2

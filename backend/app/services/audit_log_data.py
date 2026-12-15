@@ -5,6 +5,8 @@ kolom tetap dan parameter $n; input pengguna tidak pernah disisipkan ke teks SQL
 """
 from __future__ import annotations
 
+import time
+
 from app.services.audit_kelas import klausa_sumber
 from app.services.audit_log_filter import susun_filter_dasar
 from app.services.audit_reporting import public_audit, result_state_sql
@@ -96,6 +98,27 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
     }
 
 
+# Provider dan kategori hanya berubah saat ada provider/kategori baru pertama kali muncul di log, tetapi mencarinya
+# memindai JSON seluruh audit_logs. Disimpan sebentar per pool (proses); perusahaan dan cabang selalu dibaca langsung.
+OPSI_CACHE_DETIK = 300
+_cache_opsi: dict = {}
+_sekarang = time.monotonic
+
+
+async def _provider_dan_kategori(pool) -> tuple[list, list]:
+    isi = _cache_opsi.get('isi')
+    if isi and isi['pool'] is pool and _sekarang() < isi['berlaku_sampai']:
+        return isi['providers'], isi['categories']
+    providers = await pool.fetch("""SELECT DISTINCT ai_json_filter->>'provider' AS value FROM audit_logs
+        WHERE COALESCE(ai_json_filter->>'provider','') <> '' ORDER BY value""")
+    categories = await pool.fetch("""SELECT DISTINCT COALESCE(ai_json_filter->>'category',ai_json_filter->>'mode','data_query') AS value
+        FROM audit_logs ORDER BY value""")
+    hasil = ([row['value'] for row in providers], [row['value'] for row in categories])
+    _cache_opsi['isi'] = {'pool': pool, 'berlaku_sampai': _sekarang() + OPSI_CACHE_DETIK,
+                          'providers': hasil[0], 'categories': hasil[1]}
+    return hasil
+
+
 async def opsi_log(pool, bagian: str = 'semua') -> dict:
     # Metadata from the local core only, never test/open a tenant connection.
     # bagian='cabang': hanya perusahaan dan cabang. Provider dan kategori butuh DISTINCT atas JSON seluruh audit_logs
@@ -105,14 +128,9 @@ async def opsi_log(pool, bagian: str = 'semua') -> dict:
         b.company_code,c.name AS company_name FROM branches b FULL JOIN tenants t ON t.branch_code=b.code
         LEFT JOIN companies c ON c.code=b.company_code ORDER BY 1''')
     companies=await pool.fetch('SELECT code,name,is_active FROM companies ORDER BY name,code')
-    providers=categories=[]
-    if bagian=='semua':
-        providers=await pool.fetch("""SELECT DISTINCT ai_json_filter->>'provider' AS value FROM audit_logs
-            WHERE COALESCE(ai_json_filter->>'provider','') <> '' ORDER BY value""")
-        categories=await pool.fetch("""SELECT DISTINCT COALESCE(ai_json_filter->>'category',ai_json_filter->>'mode','data_query') AS value
-            FROM audit_logs ORDER BY value""")
+    providers, categories = await _provider_dan_kategori(pool) if bagian=='semua' else ([], [])
     return {'branch_options':[dict(row) for row in branches],'company_options':[dict(row) for row in companies],
-            'providers':[row['value'] for row in providers],'categories':[row['value'] for row in categories]}
+            'providers':list(providers),'categories':list(categories)}
 
 
 async def detail_log(pool, audit_id: int) -> dict:
