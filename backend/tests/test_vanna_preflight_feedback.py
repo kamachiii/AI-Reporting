@@ -1,4 +1,5 @@
 """Planner success, cost rejection, and unavailable preflight are different facts."""
+import json
 import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -53,25 +54,49 @@ def test_kb_argument_feedback_names_required_input_without_filling_it_from_other
     assert 'field wajib pertanyaan' in helper('kb_domain_rules','Invalid arguments: missing',None)
     assert helper('kb_domain_rules','network unavailable',None)=='network unavailable'
 
+def _core_anak(rows):
+    return SimpleNamespace(fetch=AsyncMock(return_value=[{'elemen':e} for e in rows]))
+
 @pytest.mark.anyio
 async def test_legacy_failure_refresh_reads_only_its_owner_and_branch_audit():
     from app.services.vanna_audit import _refresh_recorded_sql_failure
     failure={'stage':'sql_check','audit_id':11813,'executed_queries':0,'safe_reason':'old','question':'2024'}
-    core=SimpleNamespace(fetchval=AsyncMock(return_value={'sql_attempts':[
-        {'ok':False,'gate':'explain','reason':'estimasi cost 118881 melebihi budget 100000'}]}))
+    core=_core_anak([{'ok':False,'gate':'explain','reason':'estimasi cost 118881 melebihi budget 100000'}])
     refreshed=await _refresh_recorded_sql_failure(core,{'user_id':7},'TST_01',failure)
     assert refreshed['failure_code']=='query_check_failed' and refreshed['audit_id']==11813
     assert failure['safe_reason']=='old'
-    args=core.fetchval.call_args.args
+    args=core.fetch.call_args.args
     assert args[1:]==(11813,7,'TST_01') and 'user_id=$2' in args[0] and 'branch_code=$3' in args[0]
-    core.fetchval=AsyncMock(return_value=None)
+    core.fetch=AsyncMock(return_value=[])
     assert await _refresh_recorded_sql_failure(core,{'user_id':8},'TST_02',failure) is failure
+
+@pytest.mark.anyio
+async def test_klasifikasi_ulang_memakai_baris_anak():
+    """Percobaan SQL dibaca dari `audit_sql_percobaan` (tab '' tanpa baris tunggal, urut indeks), bukan dari JSON log."""
+    from app.services.vanna_audit import _refresh_recorded_sql_failure
+    failure={'stage':'sql_check','audit_id':11813,'executed_queries':0,'safe_reason':'old','question':'2024'}
+    elemen=[{'ok':False,'gate':'whitelist','reason':'kolom tidak diizinkan'},{'ok':True,'gate':''},
+            {'ok':False,'gate':'explain','reason':'estimasi cost 118881 melebihi budget 100000'},{'ok':True}]
+    core=_core_anak([json.dumps(e) for e in elemen[:3]]+[elemen[3]])  # core DB tanpa codec jsonb: teks; dict juga diterima
+    core.fetchval=AsyncMock(side_effect=AssertionError('ai_json_filter tidak boleh dibaca'))
+    refreshed=await _refresh_recorded_sql_failure(core,{'user_id':7},'TST_01',failure)
+    assert refreshed['failure_code']=='query_check_failed'  # penolakan terakhir (explain), bukan whitelist
+    assert refreshed['admin_detail']['gate']=='explain'
+    sql=core.fetch.call_args.args[0]
+    assert 'FROM audit_sql_percobaan' in sql and "tab=''" in sql and 'NOT p.tunggal' in sql
+    assert sql.rstrip().endswith('ORDER BY p.indeks') and 'ai_json_filter' not in sql
+    # tanpa baris anak (log tanpa percobaan, termasuk yang hanya punya baris tunggal): dikembalikan apa adanya
+    assert await _refresh_recorded_sql_failure(_core_anak([]),{'user_id':7},'TST_01',failure) is failure
+    # semua percobaan lolos: tidak ada penolakan untuk dipakai ulang
+    assert await _refresh_recorded_sql_failure(_core_anak([{'ok':True},{'ok':True}]),{'user_id':7},'TST_01',failure) is failure
+    # teks JSON rusak tidak menggagalkan jawaban
+    assert await _refresh_recorded_sql_failure(_core_anak(['{rusak']),{'user_id':7},'TST_01',failure) is failure
 
 @pytest.mark.anyio
 @pytest.mark.parametrize('extra',[{'failure_code':'estimated_cost'},{'executed_queries':1},{'audit_id':None}])
 async def test_new_partial_or_unlinked_failure_does_not_read_arbitrary_audit(extra):
     from app.services.vanna_audit import _refresh_recorded_sql_failure
     failure={'stage':'sql_check','audit_id':11813,'executed_queries':0,**extra}
-    core=SimpleNamespace(fetchval=AsyncMock())
+    core=SimpleNamespace(fetch=AsyncMock())
     assert await _refresh_recorded_sql_failure(core,{'user_id':7},'TST_01',failure) is failure
-    core.fetchval.assert_not_called()
+    core.fetch.assert_not_called()

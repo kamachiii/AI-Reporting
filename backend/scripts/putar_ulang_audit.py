@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from korpus_gerbang import kandidat_dari_audit  # noqa: E402
+from korpus_gerbang import ambil_baris_audit, kandidat_dari_audit  # noqa: E402
 
 VALID_JUAL = "batal = false AND Retur = false"
 TAHUN_2023 = "tanggal >= toDate('2023-01-01') AND tanggal < toDate('2024-01-01')"
@@ -138,10 +138,8 @@ async def main(cabang: str, akun: str, jalankan: bool) -> int:
                             await tpool.release(conn)
                         print(f"          data: {[tuple(b) if not isinstance(b, dict) else tuple(b.values()) for b in baris][:4]}")
 
-            baris_audit = await pool.fetch(
-                "SELECT id, prompt_text, ai_json_filter FROM audit_logs WHERE branch_code = $1 "
-                "AND ai_json_filter ? 'sql_attempts' ORDER BY id", cabang)
-            items = kandidat_dari_audit([dict(b) for b in baris_audit])
+            baris_audit = await ambil_baris_audit(pool, cabang)
+            items = kandidat_dari_audit(baris_audit)
             print(f"\n2. Audit: {len(items)} SQL kandidat dari {len(baris_audit)} baris audit")
             ubah = Counter()
             for it in items:

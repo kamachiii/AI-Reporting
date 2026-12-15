@@ -3,7 +3,7 @@
 Gerbang makna (transaksi valid, bentuk hasil, kontrak SQL) deterministik, jadi perubahannya bisa
 diuji pada SQL yang pernah ditulis model, bukan dengan menyuruh model menulis ulang.
 
-  bangun  Ambil kandidat SQL dari audit cabang (`ai_json_filter.sql_attempts`). Kandidat yang
+  bangun  Ambil kandidat SQL dari audit cabang (tabel anak `audit_sql_percobaan`, tab ''). Kandidat yang
           pertanyaannya ada di golden set diberi label benar/salah: SQL kandidat dan SQL acuan
           dijalankan baca-saja (timeout 10 detik) lalu barisnya dibandingkan seperti eval.
           Hasil ke poc_vanna/_artefak/korpus_gerbang_<cabang>.json (diabaikan git).
@@ -94,6 +94,33 @@ def kandidat_dari_audit(baris: list[dict]) -> list[dict]:
     return hasil
 
 
+# Percobaan SQL tingkat log (tab '') dari tabel anak, urut `indeks`: `elemen` adalah elemen `sql_attempts` aslinya.
+# `NOT p.tunggal` membuang baris sintetis dari `generated_sql` (log tanpa `sql_attempts`), jadi daftarnya sama dengan
+# larik `ai_json_filter.sql_attempts` yang dulu dibaca (elemen bukan objek tidak punya baris anak, dan dulu pun
+# tidak menghasilkan kandidat). `request_context` tingkat log tetap dari JSON.
+_DARI_PERCOBAAN_LOG = "FROM audit_sql_percobaan p WHERE p.audit_id = a.id AND p.tab = '' AND NOT p.tunggal"
+SQL_BARIS_AUDIT = (
+    "SELECT a.id, a.prompt_text, a.ai_json_filter->'request_context' AS request_context, "
+    f"(SELECT jsonb_agg(p.elemen ORDER BY p.indeks) {_DARI_PERCOBAAN_LOG}) AS sql_attempts "
+    "FROM audit_logs a WHERE a.branch_code = $1 "
+    "AND ($2::int IS NULL OR a.created_at > now() - make_interval(days => $2)) "
+    f"AND EXISTS (SELECT 1 {_DARI_PERCOBAAN_LOG}) "
+    "ORDER BY CASE WHEN $3::boolean THEN -a.id ELSE a.id END")
+
+
+def _json_atau_none(nilai):
+    return json.loads(nilai) if isinstance(nilai, str) else nilai
+
+
+async def ambil_baris_audit(pool, cabang: str, hari: int | None = None, *, terbaru_dulu: bool = False) -> list[dict]:
+    """Baris audit cabang yang punya percobaan SQL, dalam bentuk masukan `kandidat_dari_audit`."""
+    baris = await pool.fetch(SQL_BARIS_AUDIT, cabang, hari, terbaru_dulu)
+    return [{"id": b["id"], "prompt_text": b["prompt_text"],
+             "ai_json_filter": {"request_context": _json_atau_none(b["request_context"]),
+                                "sql_attempts": _json_atau_none(b["sql_attempts"]) or []}}
+            for b in baris]
+
+
 async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
     from app.core.database import get_core_pool
     from app.services.chat_pipeline import resolve_tenant
@@ -120,11 +147,7 @@ async def bangun(cabang: str, akun: str, hari: int, maks: int | None) -> int:
         if r["sql_harapan"] and not baca_sql_harapan_blok(r["sql_harapan_blok"]):
             kasus[_norm_tanya(r["pertanyaan"])] = dict(r)
 
-    baris = await pool.fetch(
-        "SELECT id, prompt_text, ai_json_filter FROM audit_logs WHERE branch_code = $1 "
-        "AND created_at > now() - make_interval(days => $2) AND ai_json_filter ? 'sql_attempts' "
-        "ORDER BY id DESC", cabang, hari)
-    items = kandidat_dari_audit([dict(b) for b in baris])
+    items = kandidat_dari_audit(await ambil_baris_audit(pool, cabang, hari, terbaru_dulu=True))
     if maks:
         items = items[:maks]
 

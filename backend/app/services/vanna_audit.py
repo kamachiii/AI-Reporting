@@ -433,12 +433,15 @@ async def _refresh_recorded_sql_failure(core_pool,user,branch_code,failure):
     if (failure.get('stage')!='sql_check' or failure.get('failure_code')
             or type(failure.get('audit_id')) is not int or failure.get('executed_queries',0)):
         return failure
-    payload=await core_pool.fetchval(
-        'SELECT ai_json_filter FROM audit_logs WHERE id=$1 AND user_id=$2 AND branch_code=$3',
+    # Percobaan SQL tingkat log dibaca dari tabel anak (elemen JSON aslinya utuh), bukan dari `ai_json_filter`.
+    # `NOT p.tunggal` membuang baris sintetis dari `generated_sql` (log tanpa `sql_attempts`): JSON tidak punya
+    # elemennya, jadi hasil klasifikasi sama dengan membaca larik `sql_attempts` lama.
+    rows=await core_pool.fetch(
+        "SELECT p.elemen FROM audit_sql_percobaan p JOIN audit_logs a ON a.id=p.audit_id "
+        "WHERE p.audit_id=$1 AND a.user_id=$2 AND a.branch_code=$3 AND p.tab='' AND NOT p.tunggal ORDER BY p.indeks",
         failure['audit_id'],user['user_id'],branch_code)
     try:
-        payload=json.loads(payload) if isinstance(payload,str) else payload
-        attempts=payload.get('sql_attempts',[]) if isinstance(payload,dict) else []
+        attempts=[json.loads(r['elemen']) if isinstance(r['elemen'],str) else r['elemen'] for r in rows]
         rejected=next((a for a in reversed(attempts) if isinstance(a,dict) and not a.get('ok')),None)
     except (ValueError,TypeError):
         rejected=None
