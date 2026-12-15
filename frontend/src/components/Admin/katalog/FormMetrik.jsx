@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import {
   SATUAN_METRIK, formDariMetrik, formMetrikKosong, payloadMetrik, pesanGalatApi,
 } from '../../../utils/katalogData';
@@ -9,9 +8,11 @@ import ModalFrame from '../common/ModalFrame';
 import { INPUT, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
 import { kelasFooterForm } from '../../../utils/adminUi';
 import TombolTutupModal from '../common/TombolTutupModal';
+import useFormMetrik from './useFormMetrik';
 
 function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
   const ubah = Boolean(awal);
+  const { simpan: simpanMetrik } = useFormMetrik(dataset, awal);
   const [form, setForm] = useState(() => (awal ? formDariMetrik(awal) : formMetrikKosong()));
   const [galat, setGalat] = useState([]);
   const [sibuk, setSibuk] = useState(false);
@@ -24,9 +25,7 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
     setSibuk(true);
     setGalat([]);
     try {
-      const hasil = ubah
-        ? await api.ubahKatalogMetrik(awal.id, payload)
-        : await api.buatKatalogMetrik(dataset.id, payload);
+      const hasil = await simpanMetrik(payload);
       onTersimpan(hasil);
     } catch (error) {
       setGalat([pesanGalatApi(error, 'Metrik gagal disimpan.')]);

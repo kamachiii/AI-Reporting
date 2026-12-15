@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Building2, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
   diffKategori, efektifDenganTolak, formatAngka, gabungScope,
@@ -25,6 +24,7 @@ import { LABEL_BADGE } from './gayaKategori';
 import { bilahHalaman, tombolUtama } from '../../../utils/adminUi';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { KerangkaRolePerusahaan } from '../common/KerangkaAdmin';
+import useRolePerusahaan from './useRolePerusahaan';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -35,6 +35,10 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   // berlaku lintas perusahaan dan hanya admin sistem yang boleh mengubahnya.
   const adminSistem = tingkatAdmin(user) === TINGKAT.SISTEM;
   const { tanya, dialog } = useKonfirmasi();
+  const {
+    ambilPerusahaan, ambilRoles, ambilKatalogKategori, ambilCabang,
+    ambilGrantRole, ambilCakupanRole, simpanCakupanRole, simpanGrantRole, buatRolePerusahaan,
+  } = useRolePerusahaan();
   // Tinggi layar dipakai untuk membatasi wadah pohon kategori; lihat catatan
   // di wadah itu. Katalognya ratusan baris dan sebelumnya memanjang bebas.
   const tinggiLayar = useTinggiLayar();
@@ -188,31 +192,27 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   );
 
   const muatPerusahaan = useCallback(async () => {
-    const data = await api.getPerusahaanRingkasan();
-    const items = Array.isArray(data?.items) ? data.items : [];
+    const items = await ambilPerusahaan();
     setPerusahaan(items);
     setCompany((sekarang) => (items.some((i) => i.code === sekarang) ? sekarang : items[0]?.code || ''));
-  }, []);
+  }, [ambilPerusahaan]);
 
   const muatRoles = useCallback(async (kode) => {
     if (!kode) return;
-    const data = await api.getPerusahaanRoles(kode);
-    const items = Array.isArray(data?.items) ? data.items : [];
+    const items = await ambilRoles(kode);
     setRoles(items);
     setRole((sekarang) => (items.some((i) => i.role === sekarang) ? sekarang : items[0]?.role || ''));
-  }, []);
+  }, [ambilRoles]);
 
   const muatKatalog = useCallback(async () => {
-    const data = await api.getKatalogKategori();
-    setKategori(Array.isArray(data?.items) ? data.items : []);
-  }, []);
+    setKategori(await ambilKatalogKategori());
+  }, [ambilKatalogKategori]);
 
   const muatCabang = useCallback(async (kode) => {
     if (!kode) return;
-    const data = await api.getPerusahaanCabang(kode);
-    setCabang(Array.isArray(data?.items) ? data.items : []);
+    setCabang(await ambilCabang(kode));
     setBranch('');
-  }, []);
+  }, [ambilCabang]);
 
   // Permintaan yang datang belakangan harus menang, supaya klik cepat antar-role tidak ditimpa
   // jawaban yang lebih lambat. Tidak mengubah state sebelum await; pengosongan dilakukan pemanggil.
@@ -220,7 +220,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     if (!kode || !namaRole) return;
     const urut = (nomorGrant.current += 1);
     try {
-      const hasil = await api.getRoleKategori(namaRole, kode);
+      const hasil = await ambilGrantRole(namaRole, kode);
       if (nomorGrant.current === urut) setGrant(hasil);
     } catch (error) {
       if (nomorGrant.current === urut) {
@@ -229,7 +229,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     } finally {
       if (nomorGrant.current === urut) setMemuatGrant(false);
     }
-  }, []);
+  }, [ambilGrantRole]);
 
   // Muat ulang manual: grant role sebelumnya tidak boleh dipakai selama permintaan berjalan,
   // karena angka "efektif" akan menampilkan milik role lama.
@@ -396,7 +396,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     setMemuatSetelan(true);
     setGalatSetelan('');
     try {
-      const data = await api.getRoleCakupan(role);
+      const data = await ambilCakupanRole(role);
       const isi = {
         allowed_branches_mode: data?.allowed_branches_mode === 'all' ? 'all' : 'own',
         denied_columns: Array.isArray(data?.denied_columns) ? data.denied_columns : [],
@@ -414,7 +414,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     if (!role) return;
     setSibukSetelan(true);
     try {
-      await api.updateRoleCakupan(role, cakupan);
+      await simpanCakupanRole(role, cakupan);
       setCakupanAwal(cakupan);
       notify.success('Setelan role tersimpan.');
       setSetelanTerbuka(false);
@@ -445,7 +445,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     if (!konfirmasi) return;
     setSibuk(true);
     try {
-      const hasil = await api.setRoleKategori(role, {
+      const hasil = await simpanGrantRole(role, {
         company_code: company,
         branch_code: branch || null,
         izin_ids: konfirmasi.ids,
@@ -467,7 +467,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     if (!form.role.trim() || !form.label.trim()) return;
     setSibuk(true);
     try {
-      const hasil = await api.buatRolePerusahaan({
+      const hasil = await buatRolePerusahaan({
         company_code: company,
         role: form.role.trim(),
         label: form.label.trim(),

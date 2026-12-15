@@ -1,5 +1,5 @@
 import SortableHeader from '../common/SortableHeader';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
   X,
   Plus,
@@ -16,28 +16,26 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { notify } from '../../../utils/notification';
-import { api } from '../../../services/api';
 import SortIcon from '../common/SortIcon';
 
 import ModalFrame from '../common/ModalFrame';
 import TombolTutupModal from '../common/TombolTutupModal';
 import useTerakhir from '../../../hooks/useTerakhir';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
-
-const PAGE_SIZE = 15;
+import useGlobalKb, { PAGE_SIZE } from './useGlobalKb';
 
 export default function GlobalKbManager() {
-  // State data list & stats
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState({ total: 0, text: 0, example: 0 });
-  const [loading, setLoading] = useState(true);
-  const [statsLoading, setStatsLoading] = useState(false);
-
   // Filters & Pagination
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState(''); // '' | 'text' | 'example'
   const [page, setPage] = useState(1);
+
+  // Data list & stats (dimuat ulang tiap filter berubah)
+  const { items, total, stats, loading, statsLoading, muatUlang, buatItem, ubahItem, hapusItem } = useGlobalKb({
+    kindFilter,
+    search,
+    page,
+  });
 
   // State Sub-modal Form Create / Edit
   const [showItemForm, setShowItemForm] = useState(false);
@@ -84,64 +82,11 @@ export default function GlobalKbManager() {
     });
   }, [items, sortConfig]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setStatsLoading(true);
-    try {
-      const [s, itemsData] = await Promise.all([
-        api.getGlobalKBStats(),
-        api.getGlobalKBItems({
-          kind: kindFilter || undefined,
-          q: search || undefined,
-          limit: PAGE_SIZE,
-          offset: (page - 1) * PAGE_SIZE,
-        }),
-      ]);
-      setStats(s);
-      setItems(itemsData.items || []);
-      setTotal(itemsData.total || 0);
-    } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal memuat item Global KB');
-    } finally {
-      setLoading(false);
-      setStatsLoading(false);
-    }
-  }, [page, kindFilter, search]);
-
-  useEffect(() => {
-    {
-      let cancelled = false;
-      api.getGlobalKBStats().then((s) => {
-        if (!cancelled) setStats(s);
-      }).catch(() => {});
-
-      api.getGlobalKBItems({
-        kind: kindFilter || undefined,
-        q: search || undefined,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      }).then((itemsData) => {
-        if (!cancelled) {
-          setItems(itemsData.items || []);
-          setTotal(itemsData.total || 0);
-          setLoading(false);
-        }
-      }).catch((e) => {
-        if (!cancelled) {
-          notify.error(e.response?.data?.detail || 'Gagal memuat item Global KB');
-          setLoading(false);
-        }
-      });
-
-      return () => { cancelled = true; };
-    }
-  }, [page, kindFilter, search]);
-
   // Handle Search submit
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    loadData();
+    muatUlang();
   };
 
 
@@ -195,16 +140,16 @@ export default function GlobalKbManager() {
       };
 
       if (editingItem) {
-        await api.updateGlobalKBItem(editingItem.id, payload);
+        await ubahItem(editingItem.id, payload);
         notify.success(`Item #${editingItem.id} berhasil diperbarui`);
       } else {
-        await api.createGlobalKBItem(payload);
+        await buatItem(payload);
         notify.success('Item Global KB baru berhasil dibuat');
       }
 
       setShowItemForm(false);
       setEditingItem(null);
-      await loadData();
+      await muatUlang();
     } catch (err) {
       notify.error(err.response?.data?.detail || 'Gagal menyimpan item Global KB');
     } finally {
@@ -215,10 +160,10 @@ export default function GlobalKbManager() {
   // Handle Delete
   const handleDeleteItem = async (id) => {
     try {
-      await api.deleteGlobalKBItem(id);
+      await hapusItem(id);
       notify.success(`Item #${id} berhasil dihapus`);
       setDeletingId(null);
-      await loadData();
+      await muatUlang();
     } catch (e) {
       notify.error(e.response?.data?.detail || 'Gagal menghapus item');
     }

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Calculator, Check, Loader2, ScanSearch } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
   KEYAKINAN, barisDampak, payloadPilihan, pesanGalatApi, pilihanDariUsulan,
@@ -11,6 +10,8 @@ import ResourceError from '../common/ResourceError';
 import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
 import { kotakGulir } from '../../../utils/adminUi';
+import useEditorUsulan from './useEditorUsulan';
+import useUsulanDefinisi from './useUsulanDefinisi';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -48,6 +49,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   const [sibuk, setSibuk] = useState('');
   const [galat, setGalat] = useState('');
   const { tanya, dialog } = useKonfirmasi();
+  const { hitungDampak, simpanUsulan } = useEditorUsulan(sumberId);
   const x = u.usulan;
 
   // Kode/nama tidak mengubah angka; hanya pilihan definisi yang membatalkan hasil dampak.
@@ -63,7 +65,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   const hitung = async () => {
     setSibuk('dampak'); setGalat('');
     try {
-      setDampak(await api.hitungDampakUsulan(sumberId, payloadPilihan(pilihan)));
+      setDampak(await hitungDampak(payloadPilihan(pilihan)));
     } catch (error) {
       setGalat(pesanGalatApi(error, 'Dampak gagal dihitung.'));
     } finally { setSibuk(''); }
@@ -78,7 +80,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
     if (!ok) return;
     setSibuk('simpan'); setGalat('');
     try {
-      const hasil = await api.konfirmasiUsulan(sumberId, payloadPilihan(pilihan, u.domain));
+      const hasil = await simpanUsulan(payloadPilihan(pilihan, u.domain));
       notify.success(`Dataset ${hasil.kode} disimpan dengan metrik draf.`);
       onTersimpan(hasil);
     } catch (error) {
@@ -208,36 +210,10 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
 // Usulan dataset per domain dari snapshot skema dan profil data (Fase 2.2-2.3). Admin memilih tabel, tanggal,
 // nominal, dan arti NULL; menyimpan membuat dataset + metrik draf. Pengesahan tetap di bagian Dataset & metrik.
 export default function UsulanPanel({ sumberId, onTersimpan }) {
-  const [items, setItems] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [versi, setVersi] = useState(0);
+  const { items, galat, versi, segarkan, perluProfil, profil, jalankanProfil } = useUsulanDefinisi(sumberId);
   const [buka, setBuka] = useState('');
-  const [profil, setProfil] = useState(false);
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getUsulanDefinisi(sumberId, ctrl.signal)
-      .then((data) => { setItems(data.items || []); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Usulan gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  const perluProfil = [...new Set((items || []).flatMap((u) => u.perlu_profil || []))];
-
-  const jalankanProfil = async () => {
-    setProfil(true);
-    try {
-      for (let i = 0; i < perluProfil.length; i += 10) {
-        await api.jalankanProfilData(sumberId, perluProfil.slice(i, i + 10));
-      }
-      notify.success(`${perluProfil.length} tabel diprofil.`);
-      setVersi((v) => v + 1);
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Profil data gagal dijalankan.'));
-    } finally { setProfil(false); }
-  };
-
-  if (galat) return <ResourceError title="Usulan gagal dimuat" description={galat} onRetry={() => setVersi((v) => v + 1)} />;
+  if (galat) return <ResourceError title="Usulan gagal dimuat" description={galat} onRetry={segarkan} />;
   if (!items) return <KerangkaPanelKatalog label="Memuat usulan…" isi="kartu" />;
 
   return (

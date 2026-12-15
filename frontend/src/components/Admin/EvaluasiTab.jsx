@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Database, Loader2, Play } from 'lucide-react';
-import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import PemilihData from './common/PemilihData';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
@@ -17,6 +16,7 @@ import ModalKasus from './evaluasi/ModalKasus';
 import PanelRingkasan from './evaluasi/PanelRingkasan';
 import TabelRun from './evaluasi/TabelRun';
 import { FOKUS, TOMBOL_UTAMA } from './evaluasi/umum';
+import useEvaluasi from './evaluasi/useEvaluasi';
 import useTerakhir from '../../hooks/useTerakhir';
 import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../utils/adminUi';
 import { KerangkaEvaluasi, KerangkaPanelEvaluasi } from './common/KerangkaAdmin';
@@ -34,6 +34,7 @@ const JEDA_PANTAU_MS = 3000;
 
 export default function EvaluasiTab({ onNavigationStateChange }) {
   const { tanya, dialog } = useKonfirmasi();
+  const { muatCabang, muatData, muatRun, jalankanRun, ubahKasus, hapusKasus: hapusKasusUji } = useEvaluasi();
   const [params, setParams] = useSearchParams();
   const tab = TAB.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'ringkasan';
   const ubahParam = useCallback((kunci, nilai) => {
@@ -86,7 +87,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const paramCabang = params.get('cabang');
   useEffect(() => {
     const kontrol = new AbortController();
-    api.getTenants(kontrol.signal)
+    muatCabang(kontrol.signal)
       .then((hasil) => {
         const aktif = (Array.isArray(hasil) ? hasil : []).filter((t) => t.is_active !== false && t.branch_active !== false);
         setCabang(aktif);
@@ -103,11 +104,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   useEffect(() => {
     if (!kode) return undefined;
     const kontrol = new AbortController();
-    Promise.all([
-      api.getEvalRuns(kode, batasRun, kontrol.signal),
-      api.getEvalCases(kode, kontrol.signal),
-      api.getUsers(kontrol.signal).catch(() => null),
-    ]).then(([daftarRun, daftarKasus, daftarPengguna]) => {
+    muatData(kode, batasRun, kontrol.signal).then(([daftarRun, daftarKasus, daftarPengguna]) => {
       setData({
         kode, batasRun,
         runs: Array.isArray(daftarRun) ? daftarRun : [],
@@ -122,7 +119,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
       }
     });
     return () => kontrol.abort();
-  }, [kode, batasRun, muatUlang]);
+  }, [kode, batasRun, muatUlang, muatData]);
 
   const milik = data && data.kode === kode ? data : null;
   const runs = milik?.runs || KOSONG;
@@ -170,7 +167,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     let timer = null;
     const periksa = async () => {
       try {
-        const run = await api.getEvalRun(kodeRun, id, kontrol.signal);
+        const run = await muatRun(kodeRun, id, kontrol.signal);
         if (kontrol.signal.aborted) return;
         setKemajuan(run);
         if (runBerjalan(run)) {
@@ -194,18 +191,18 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     };
     periksa();
     return () => { kontrol.abort(); clearTimeout(timer); };
-  }, [idPantau, kodePantau, bukaPantau]);
+  }, [idPantau, kodePantau, bukaPantau, muatRun]);
 
   // Rincian run sah terakhir: bahan Ringkasan (kasus gagal) dan kolom hasil di daftar kasus.
   const idTerpercaya = ringkasan.terakhirDipercaya?.id ?? null;
   useEffect(() => {
     if (!kode || idTerpercaya === null) return undefined;
     const kontrol = new AbortController();
-    api.getEvalRun(kode, idTerpercaya, kontrol.signal)
+    muatRun(kode, idTerpercaya, kontrol.signal)
       .then((d) => setDetailRun({ kode, id: idTerpercaya, detail: d.detail }))
       .catch(() => {});
     return () => kontrol.abort();
-  }, [kode, idTerpercaya]);
+  }, [kode, idTerpercaya, muatRun]);
   const detailTerpercaya = detailRun && detailRun.kode === kode && detailRun.id === idTerpercaya ? detailRun.detail : null;
   const peta = useMemo(() => (detailTerpercaya ? hasilPerKasus(detailTerpercaya) : null), [detailTerpercaya]);
 
@@ -215,7 +212,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     const kodeRun = kode;
     setModalJalankan(false); setMemulai(true); setGalatRun('');
     try {
-      const hasil = await api.runEval(kodeRun, testerId, batas);
+      const hasil = await jalankanRun(kodeRun, testerId, batas);
       if (hidup.current) setPantau({ kode: kodeRun, id: hasil.run_id, mulai: Date.now(), bukaSaatSelesai: true });
     } catch (error) {
       if (!hidup.current) return;
@@ -233,7 +230,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
   const gantiStatus = async (k) => {
     setSibukId(k.id); setPesanKasus(null);
     try {
-      await api.updateEvalCase(kode, k.id, { aktif: !k.aktif });
+      await ubahKasus(kode, k.id, { aktif: !k.aktif });
       if (!hidup.current) return;
       setPesanKasus({
         teks: k.aktif
@@ -257,7 +254,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
     if (!setuju) return;
     setSibukId(k.id); setPesanKasus(null);
     try {
-      await api.deleteEvalCase(kode, k.id);
+      await hapusKasusUji(kode, k.id);
       if (!hidup.current) return;
       setPesanKasus({ teks: `Kasus #${k.id} dihapus.`, galat: false });
       setMuatUlang((n) => n + 1);

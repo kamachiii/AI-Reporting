@@ -1,7 +1,6 @@
 import { useId, useState } from 'react';
 import { Loader2, Plus, ScanSearch, Trash2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import {
   DOMAIN_KESIAPAN, OPERATOR_FILTER, formDariDataset, formDatasetKosong, infoOperator, payloadDataset, pesanGalatApi,
 } from '../../../utils/katalogData';
@@ -9,12 +8,14 @@ import ModalFrame from '../common/ModalFrame';
 import { INPUT, INPUT_DASAR, INPUT_MONO, INPUT_MONO_DASAR, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
 import { kelasFooterForm } from '../../../utils/adminUi';
 import TombolTutupModal from '../common/TombolTutupModal';
+import useFormDataset from './useFormDataset';
 
 // Formulir buat/ubah dataset. Kode tetap setelah dibuat (dirujuk metrik dan audit).
 // "Periksa" memvalidasi ke backend tanpa menyimpan dan mengisi daftar kolom keluaran
 // untuk saran pilihan filter/tanggal/dimensi.
 function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
   const ubah = Boolean(awal);
+  const { periksa: periksaDefinisi, simpan: simpanDataset } = useFormDataset(sumberId, awal);
   const idKolom = useId();
   const [form, setForm] = useState(() => (awal ? formDariDataset(awal) : formDatasetKosong()));
   const [kolom, setKolom] = useState(() => awal?.kolom || []);
@@ -35,7 +36,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
     setSibuk('periksa');
     setGalat([]);
     try {
-      const hasil = await api.periksaKatalogDataset(sumberId, payload);
+      const hasil = await periksaDefinisi(payload);
       setKolom(hasil.kolom || []);
       setSql(hasil.sql || '');
     } catch (error) {
@@ -53,9 +54,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
     setSibuk('simpan');
     setGalat([]);
     try {
-      const hasil = ubah
-        ? await api.ubahKatalogDataset(awal.id, payload)
-        : await api.buatKatalogDataset(sumberId, payload);
+      const hasil = await simpanDataset(payload);
       onTersimpan(hasil);
     } catch (error) {
       setGalat([pesanGalatApi(error, 'Dataset gagal disimpan.')]);

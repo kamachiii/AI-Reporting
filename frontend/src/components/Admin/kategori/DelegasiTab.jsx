@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Building2, Loader2, ShieldCheck, ShieldPlus, Trash2, User, UserCog,
 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
@@ -15,6 +14,7 @@ import TombolMuatUlang from '../common/TombolMuatUlang';
 import { kelasFooterForm, tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 import TombolTutupModal from '../common/TombolTutupModal';
 import { KerangkaDelegasi } from '../common/KerangkaAdmin';
+import useDelegasi from './useDelegasi';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -65,10 +65,11 @@ export default function DelegasiTab({ user }) {
   // Sembunyikan aksinya, jangan biarkan pengguna menekan tombol lalu kena 403.
   const root = user?.is_root_admin === true || user?.role === 'admin';
   const { tanya, dialog } = useKonfirmasi();
-  const [platform, setPlatform] = useState([]);
-  const [companyAdmins, setCompanyAdmins] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [companies, setCompanies] = useState([]);
+  const {
+    platform, companyAdmins, users, companies, muat,
+    angkatPlatform: kirimAngkatPlatform, cabutPlatform: kirimCabutPlatform,
+    angkatPerusahaan: kirimAngkatPerusahaan, cabutPerusahaan: kirimCabutPerusahaan,
+  } = useDelegasi();
   const [memuat, setMemuat] = useState(true);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState('');
@@ -79,16 +80,6 @@ export default function DelegasiTab({ user }) {
   const [calonPlatform, setCalonPlatform] = useState('');
   const [calonUser, setCalonUser] = useState('');
   const [calonPerusahaan, setCalonPerusahaan] = useState('');
-
-  const muat = useCallback(async () => {
-    const [p, c, u, k] = await Promise.all([
-      api.getPlatformAdmins(), api.getCompanyAdmins(), api.getUsers(), api.getCompanies(),
-    ]);
-    setPlatform(Array.isArray(p?.items) ? p.items.filter((row) => row.is_active !== false) : []);
-    setCompanyAdmins(Array.isArray(c?.items) ? c.items : []);
-    setUsers(Array.isArray(u) ? u : []);
-    setCompanies(Array.isArray(k) ? k : []);
-  }, []);
 
   useEffect(() => {
     let batal = false;
@@ -152,7 +143,7 @@ export default function DelegasiTab({ user }) {
     if (!calonPlatform) return;
     setSibuk(true);
     try {
-      await api.angkatPlatformAdmin(Number(calonPlatform));
+      await kirimAngkatPlatform(Number(calonPlatform));
       setCalonPlatform('');
       setPlatformTerbuka(false);
       await muat();
@@ -174,7 +165,7 @@ export default function DelegasiTab({ user }) {
     if (!ya) return;
     setSibuk(true);
     try {
-      await api.cabutPlatformAdmin(row.user_id);
+      await kirimCabutPlatform(row.user_id);
       await muat();
       notify.success('Akses admin sistem dicabut.');
     } catch (error) {
@@ -188,7 +179,7 @@ export default function DelegasiTab({ user }) {
     if (!calonUser || !calonPerusahaan) return;
     setSibuk(true);
     try {
-      await api.angkatCompanyAdmin(Number(calonUser), calonPerusahaan);
+      await kirimAngkatPerusahaan(Number(calonUser), calonPerusahaan);
       setCalonUser('');
       setCalonPerusahaan('');
       setCompanyTerbuka(false);
@@ -211,7 +202,7 @@ export default function DelegasiTab({ user }) {
     if (!ya) return;
     setSibuk(true);
     try {
-      await api.cabutCompanyAdmin(row.user_id, row.company_code);
+      await kirimCabutPerusahaan(row.user_id, row.company_code);
       await muat();
       notify.success('Wewenang admin perusahaan dicabut.');
     } catch (error) {

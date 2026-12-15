@@ -36,4 +36,16 @@ export default defineConfig([
       'react-hooks/refs': 'error',
     },
   },
+  {
+    // Komponen tidak memanggil backend langsung: data dan aksi lewat hook use*.js (lihat README, "Pola data").
+    files: ['src/**/*.jsx'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['**/services/api', '**/services/api.js', '**/services/endpoint/*'],
+          message: 'Komponen .jsx tidak boleh mengimpor services/api. Pakai hook use*.js di sebelah fitur atau di src/hooks.',
+        }],
+      }],
+    },
+  },
 ])

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import useDebounce from '../../../hooks/useDebounce';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
@@ -19,6 +18,7 @@ import KategoriPemetaanPanel from './KategoriPemetaanPanel';
 import KategoriTambahModal from './KategoriTambahModal';
 import KategoriUbahModal from './KategoriUbahModal';
 import { KerangkaKategori } from '../common/KerangkaAdmin';
+import useKategori from './useKategori';
 
 function ratakan(nodes, depth = 0) {
   return nodes.flatMap((node) => [
@@ -34,8 +34,11 @@ function pesanGalat(error, bawaan) {
 export default function KategoriTab() {
   const { tanya, dialog } = useKonfirmasi();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [pohon, setPohon] = useState([]);
-  const [sumber, setSumber] = useState([]);
+  const {
+    pohon, sumber, muatKategori, muatSumber,
+    ambilKatalog, ambilObjekTerpetakan, buatKategori, ubahKategori, hapusKategoriDiServer,
+    petakanObjek, lepasPemetaan, ambilPratinjauAktivasi, setModeSumber,
+  } = useKategori();
   const [sumberId, setSumberId] = useState(() => searchParams.get('sumber') || '');
   const [katalog, setKatalog] = useState(null);
   const [terpetakan, setTerpetakan] = useState(null);
@@ -81,23 +84,6 @@ export default function KategoriTab() {
     setSearchParams(next, { replace: true });
   }, [sumberId, subTab, offset, setSearchParams]);
 
-  const muatKategori = useCallback(async () => {
-    const data = await api.getKategori();
-    const items = Array.isArray(data?.items) ? data.items : [];
-    const hitung = (nodes) => nodes.map((node) => {
-      const anak = hitung(node.children || []);
-      const total = (node.objek_jumlah || 0)
-        + anak.reduce((jumlah, item) => jumlah + item.objek_subtree, 0);
-      return { ...node, children: anak, objek_subtree: total };
-    });
-    setPohon(hitung(items));
-  }, []);
-
-  const muatSumber = useCallback(async () => {
-    const data = await api.getKategoriSumber();
-    setSumber(Array.isArray(data?.items) ? data.items : []);
-  }, []);
-
   useEffect(() => {
     let batal = false;
     (async () => {
@@ -136,13 +122,13 @@ export default function KategoriTab() {
           const params = { limit: 100, offset, hanya_belum: hanyaBelum };
           if (cariDebounce.trim()) params.cari = cariDebounce.trim();
           if (tipe) params.tipe = tipe;
-          const data = await api.getKategoriKatalog(sumberId, params);
+          const data = await ambilKatalog(sumberId, params);
           if (!batal) setKatalog(data);
         } else {
           const params = { limit: 100, offset };
           if (cariDebounce.trim()) params.cari = cariDebounce.trim();
           if (kategoriFilter) params.kategori_ids = kategoriFilter.ids.join(',');
-          const data = await api.getKategoriObjek(sumberId, params);
+          const data = await ambilObjekTerpetakan(sumberId, params);
           if (!batal) setTerpetakan(data);
         }
       } catch (error) {
@@ -152,7 +138,7 @@ export default function KategoriTab() {
       }
     })();
     return () => { batal = true; };
-  }, [sumberId, subTab, offset, hanyaBelum, tipe, cariDebounce, kategoriFilter, versi]);
+  }, [sumberId, subTab, offset, hanyaBelum, tipe, cariDebounce, kategoriFilter, versi, ambilKatalog, ambilObjekTerpetakan]);
 
   const segarkan = async () => {
     setSibuk(true);
@@ -171,7 +157,7 @@ export default function KategoriTab() {
     if (!baru.nama.trim()) return;
     setSibuk(true);
     try {
-      await api.createKategori({
+      await buatKategori({
         nama: baru.nama.trim(),
         kode: baru.kode.trim() || null,
         parent_id: baru.parent ? Number(baru.parent) : null,
@@ -191,7 +177,7 @@ export default function KategoriTab() {
     if (!ubah?.nama?.trim()) return;
     setSibuk(true);
     try {
-      await api.updateKategori(ubah.id, { nama: ubah.nama.trim() });
+      await ubahKategori(ubah.id, { nama: ubah.nama.trim() });
       setUbah(null);
       await muatKategori();
       notify.success('Nama kategori diperbarui.');
@@ -212,7 +198,7 @@ export default function KategoriTab() {
     if (!ya) return;
     setSibuk(true);
     try {
-      await api.deleteKategori(node.id);
+      await hapusKategoriDiServer(node.id);
       await Promise.all([muatKategori(), muatSumber()]);
       notify.success('Kategori dihapus.');
     } catch (error) {
@@ -245,7 +231,7 @@ export default function KategoriTab() {
     if (!objek.length) return notify.error('Belum ada objek yang dipilih.');
     setSibuk(true);
     try {
-      const hasil = await api.petakanObjek(sumberId, {
+      const hasil = await petakanObjek(sumberId, {
         kategori_id: Number(tujuan),
         objek: objek.map((i) => ({ tipe: i.tipe, tabel: i.tabel, kolom: null })),
         ganti: false,
@@ -268,13 +254,13 @@ export default function KategoriTab() {
       if (cariDebounce.trim()) params.cari = cariDebounce.trim();
       if (tipe) params.tipe = tipe;
       const next = new Map(dipilih);
-      let halaman = await api.getKategoriKatalog(sumberId, params);
+      let halaman = await ambilKatalog(sumberId, params);
       let dimuat = 0;
       for (;;) {
         for (const item of halaman.items || []) next.set(kunciObjek(item), item);
         dimuat += (halaman.items || []).length;
         if (dimuat >= (halaman.total || 0) || !(halaman.items || []).length) break;
-        halaman = await api.getKategoriKatalog(sumberId, { ...params, offset: dimuat });
+        halaman = await ambilKatalog(sumberId, { ...params, offset: dimuat });
       }
       setDipilih(next);
       notify.success(`${formatAngka(next.size)} objek dipilih.`);
@@ -297,7 +283,7 @@ export default function KategoriTab() {
     if (!ya) return;
     setSibuk(true);
     try {
-      const hasil = await api.lepasPemetaan(sumberId, { objek });
+      const hasil = await lepasPemetaan(sumberId, { objek });
       notify.success(`${hasil?.dilepas ?? 0} pemetaan dilepas.`);
       setUndoLepas(objek);
       setDipilih(new Map());
@@ -322,7 +308,7 @@ export default function KategoriTab() {
         perKategori.set(item.kategori_id, daftar);
       }
       for (const [kategoriId, objek] of perKategori) {
-        await api.petakanObjek(sumberId, { kategori_id: Number(kategoriId), objek, ganti: false });
+        await petakanObjek(sumberId, { kategori_id: Number(kategoriId), objek, ganti: false });
       }
       notify.success('Pemetaan dikembalikan.');
       setUndoLepas(null);
@@ -342,7 +328,7 @@ export default function KategoriTab() {
     try {
       setSetujuAktivasi(false);
       setCabangPratinjau(cabang);
-      setPratinjau(await api.getPratinjauAktivasi(item.id, cabang));
+      setPratinjau(await ambilPratinjauAktivasi(item.id, cabang));
     } catch (error) {
       notify.error(pesanGalat(error, 'Pratinjau aktivasi gagal dimuat.'));
       setSumberAktivasi(null);
@@ -356,7 +342,7 @@ export default function KategoriTab() {
     setSibuk(true);
     try {
       setCabangPratinjau(kode);
-      setPratinjau(await api.getPratinjauAktivasi(sumberAktivasi.id, kode));
+      setPratinjau(await ambilPratinjauAktivasi(sumberAktivasi.id, kode));
     } catch (error) {
       notify.error(pesanGalat(error, 'Pratinjau cabang gagal dimuat.'));
     } finally {
@@ -367,7 +353,7 @@ export default function KategoriTab() {
   const ubahMode = async (item, mode) => {
     setSibuk(true);
     try {
-      await api.setModeSumber(item.id, mode);
+      await setModeSumber(item.id, mode);
       notify.success(mode === 'kategori' ? 'Sumber kini memakai izin kategori.' : 'Sumber kembali memakai izin lama.');
       setPratinjau(null);
       setSumberAktivasi(null);

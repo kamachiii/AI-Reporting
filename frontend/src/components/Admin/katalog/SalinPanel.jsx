@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Copy, Database, Loader2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import { STATUS_SALIN, namaButirSalin, pesanGalatApi, ringkasSalin } from '../../../utils/katalogData';
 import PemilihData from '../common/PemilihData';
 import { BADGE, TOMBOL, TOMBOL_UTAMA } from './gaya';
 import { kotakGulir } from '../../../utils/adminUi';
+import useSalinKatalog from './useSalinKatalog';
 
 const NADA = {
   success: 'border-success/30 bg-success/5 text-success',
@@ -24,6 +24,7 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
   const [galat, setGalat] = useState('');
   const [sibuk, setSibuk] = useState('');
   const [konfirmasi, setKonfirmasi] = useState(false);
+  const { salin } = useSalinKatalog(tujuan.id);
 
   const kandidat = semuaSumber.filter((s) => s.id !== tujuan.id && s.db_engine === tujuan.db_engine);
 
@@ -38,7 +39,7 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
     setSibuk(terapkan ? 'terapkan' : 'pratinjau');
     setGalat('');
     try {
-      const hasil = await api.salinKatalog(tujuan.id, { sumber_id: Number(asalId), terapkan });
+      const hasil = await salin(asalId, terapkan);
       setLaporan(hasil);
       if (terapkan) {
         notify.success(`${hasil.ringkasan.siap} definisi disalin ke ${tujuan.name}.`);

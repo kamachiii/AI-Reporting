@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Building2, MapPin, RotateCcw } from 'lucide-react';
-import { api } from '../../services/api';
 import ResourceError from './common/ResourceError';
 import PemilihBanyak from './common/PemilihBanyak';
 import PemilihData from './common/PemilihData';
 import RingkasanKuota from './kuota/RingkasanKuota';
 import RiwayatPemakaian from './kuota/RiwayatPemakaian';
+import useKuotaAI from './kuota/useKuotaAI';
 import { opsiCabang, opsiPerusahaan, rapikanCabang, saringTenant } from '../../utils/aiQuotaOverview';
 import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
@@ -116,6 +116,7 @@ function UsageFigure({ label, used, remaining, limit, currency = false, unlimite
 }
 
 export default function AIQuotasPage() {
+  const { muatKuota, simpanKuota, resetKuota } = useKuotaAI();
   const [tenants, setTenants] = useState(EMPTY);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [filterPerusahaan, setFilterPerusahaan] = useState(EMPTY);
@@ -155,11 +156,7 @@ export default function AIQuotasPage() {
     const controller = new AbortController();
     async function loadTenants() {
       try {
-        const response = await api.getAIQuotas(controller.signal);
-        if (!response || !Array.isArray(response.tenants)) {
-          throw new Error('Respons daftar kuota tidak sesuai kontrak: daftar cabang tidak tersedia.');
-        }
-        const records = response.tenants;
+        const records = await muatKuota(controller.signal);
         if (controller.signal.aborted) return;
         setTenants(records);
         // Tanpa cabang terpilih = ringkasan semua cabang; detail hanya dibuka
@@ -176,7 +173,7 @@ export default function AIQuotasPage() {
     }
     loadTenants();
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, muatKuota]);
 
   const reloadTenants = () => {
     setLoading(true);
@@ -254,7 +251,7 @@ export default function AIQuotasPage() {
 
     setSaving(true);
     try {
-      await api.updateAIQuota(selectedTenant.branch_code, payload);
+      await simpanKuota(selectedTenant.branch_code, payload);
       const savedLabel = section === 'quota' ? 'Kuota dan jadwal reset' : 'Masa langganan AI';
       setMessage({ type: 'success', text: `${savedLabel} untuk ${selectedTenant.branch_name || selectedTenant.branch_code} berhasil disimpan.` });
       reloadTenants();
@@ -270,7 +267,7 @@ export default function AIQuotasPage() {
     setResetting(true);
     setMessage(null);
     try {
-      await api.resetAIQuota(selectedTenant.branch_code);
+      await resetKuota(selectedTenant.branch_code);
       setConfirmReset(false);
       setMessage({ type: 'success', text: 'Jendela pemakaian baru dimulai. Riwayat pemakaian tetap tersimpan.' });
       reloadTenants();

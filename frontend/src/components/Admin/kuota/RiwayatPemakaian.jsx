@@ -4,7 +4,6 @@ import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 
-import { api } from '../../../services/api';
 import {
   dashboardBucketLabel, dashboardNumber, dashboardParams, dashboardPeriods, dashboardRangeLabel,
 } from '../../../utils/adminDashboard';
@@ -13,6 +12,7 @@ import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import { kelasPil } from '../../../utils/adminUi';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { KerangkaRiwayatKuota } from '../common/KerangkaAdmin';
+import useKuotaAI from './useKuotaAI';
 
 const tooltipStyle = { border: '1px solid var(--color-hairline)', borderRadius: 8, fontSize: 12, backgroundColor: 'var(--color-surface)' };
 const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
@@ -28,6 +28,7 @@ export default function RiwayatPemakaian({ kodeCabang }) {
   const [muatUlang, setMuatUlang] = useState(0);
   const [state, setState] = useState({ kunci: '', data: null, galat: '' });
   const pembuka = useRef(null);
+  const { muatRiwayat } = useKuotaAI();
 
   const kunci = JSON.stringify([periode, kodeCabang, muatUlang]);
   useEffect(() => {
@@ -36,14 +37,14 @@ export default function RiwayatPemakaian({ kodeCabang }) {
     const params = dashboardParams({
       ...periode, branch_code: '', company_code: '', branch_codes: kodeCabang, offset: 0,
     });
-    api.getAdminDashboard(params, batal.signal).then((data) => {
+    muatRiwayat(params, batal.signal).then((data) => {
       if (!data?.usage?.summary || !Array.isArray(data.timeline)) throw new Error('kontrak');
       if (aktif) setState({ kunci, data, galat: '' });
     }).catch(() => {
       if (aktif) setState({ kunci, data: null, galat: 'Riwayat pemakaian belum berhasil dimuat. Coba muat ulang.' });
     });
     return () => { aktif = false; batal.abort(); };
-  }, [kunci, periode, kodeCabang]);
+  }, [kunci, periode, kodeCabang, muatRiwayat]);
 
   const memuat = state.kunci !== kunci;
   const data = memuat ? null : state.data;

@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useState, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import {
   Plus, RefreshCw, Trash2, Pencil
@@ -18,25 +17,21 @@ import TombolIkon from './common/TombolIkon';
 import AIConfigModal from './ai/AIConfigModal';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
-import useResource from '../../hooks/useResource';
-import { requireList, connectionStatuses } from '../../utils/resourceStore';
+import { connectionStatuses } from '../../utils/resourceStore';
+import useAIConfigs from './ai/useAIConfigs';
 import ResourceError from './common/ResourceError';
 import useDaftarTabel from '../../hooks/useDaftarTabel';
 import { tombolUtama, tombolSekunder, kelasBaris } from '../../utils/adminUi';
 
-const EMPTY = [];
 const PAGE_SIZE = 10;
-async function loadConfigs(signal) {
-  return requireList(await api.getAIConfigs(signal));
-}
 
 export default function AIConfigTab() {
-  const { data: configData, loading, error, reload: fetchConfigs } = useResource(loadConfigs);
-  const configs = configData || EMPTY;
+  const {
+    data: configData, loading, error, reload: fetchConfigs, configs, health,
+    ujiKonfigurasi, buatKonfigurasi, ubahKonfigurasi, hapusKonfigurasi,
+  } = useAIConfigs();
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
-  const loadStatuses = useCallback(async signal => configs.length ? api.testAllAIConfigs(signal) : {}, [configs]);
-  const health = useResource(loadStatuses);
   const statusMap = useMemo(() => Object.fromEntries(Object.entries(connectionStatuses(configs, health.data, health.loading)).map(([id, value]) => [id, value.status])), [configs, health.data, health.loading]);
   const setStatus = (id, status) => health.updateData(previous => ({ ...previous, [String(id)]: { status } }));
   const [showModal, setShowModal] = useState(false);
@@ -59,7 +54,7 @@ export default function AIConfigTab() {
   const handleTestSingle = async (id) => {
     setStatus(id, 'checking');
     try {
-      const result = await api.testAIConfig(id);
+      const result = await ujiKonfigurasi(id);
       setStatus(id, result.status);
       if (result.status === 'connected') notify.success('Koneksi AI berhasil!');
       else notify.error(`Koneksi gagal: ${result.message || ''}`);
@@ -73,10 +68,10 @@ export default function AIConfigTab() {
     setSaving(true);
     try {
       if (editing) {
-        await api.updateAIConfig(editing.id, payload);
+        await ubahKonfigurasi(editing.id, payload);
         notify.success('Konfigurasi AI berhasil diperbarui!');
       } else {
-        await api.createAIConfig(payload);
+        await buatKonfigurasi(payload);
         notify.success('Konfigurasi AI berhasil disimpan!');
       }
       setShowModal(false);
@@ -104,7 +99,7 @@ export default function AIConfigTab() {
     if (!globalConflict) return;
     setSaving(true);
     try {
-      await api.updateAIConfig(globalConflict.existing.id, {
+      await ubahKonfigurasi(globalConflict.existing.id, {
         ...globalConflict.payload,
         scope: 'global',
         target_id: '',
@@ -124,7 +119,7 @@ export default function AIConfigTab() {
   const confirmDelete = async () => {
     if (!configToDelete) return;
     try {
-      await api.deleteAIConfig(configToDelete);
+      await hapusKonfigurasi(configToDelete);
       notify.success('Konfigurasi berhasil dihapus');
       setConfigToDelete(null);
       await fetchConfigs();

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Loader2, Check, Database, Server, KeyRound, LockKeyhole, ShieldCheck, ArrowRight, ArrowLeft, Eye, EyeOff, ChevronDown, AlertCircle } from 'lucide-react';
-import { api } from '../../../services/api';
-import useResource from '../../../hooks/useResource';
+import useDbEngine from './useDbEngine';
 import ResourceError from '../common/ResourceError';
 import { DATABASE_ENGINES, databaseForm, changeDatabaseEngine, changeDatabaseTls, databasePayload, databaseFormErrors } from '../../../utils/databaseSourceForm';
 import './dbConnection.css';
 
-const loadEngines=signal=>api.getDbEngines(signal);
 const PROFILES={postgresql:{mark:'PG',short:'Postgres',detail:'SQL relasional',note:'Gunakan akun baca-saja pada skema yang dipilih.'},mysql:{mark:'MY',short:'MySQL',detail:'SQL relasional',note:'Cakupan mengikuti satu database yang dipilih.'},mariadb:{mark:'MA',short:'MariaDB',detail:'SQL relasional',note:'Cakupan mengikuti satu database yang dipilih.'},sqlserver:{mark:'SQL',short:'SQL Server',detail:'T-SQL',note:'Gunakan SQL login dengan SELECT dan SHOWPLAN. Windows/AD belum didukung.'},clickhouse:{mark:'CH',short:'ClickHouse',detail:'HTTP / HTTPS',note:'Gunakan endpoint HTTP/HTTPS, bukan port native 9000. Akun baca-saja memerlukan batas eksekusi.'}};
 const TLS=[{value:'verify',title:'Verifikasi sertifikat',detail:'Terenkripsi; sertifikat server diperiksa memakai CA tepercaya di server aplikasi.',icon:ShieldCheck},{value:'require',title:'Enkripsi tanpa verifikasi',detail:'Terenkripsi, tetapi identitas server tidak diperiksa. Gunakan hanya bila verifikasi sertifikat belum bisa dilakukan.',icon:LockKeyhole},{value:'disable',title:'Tanpa TLS',detail:'Tanpa enkripsi. Hanya untuk koneksi lokal atau jaringan uji terisolasi.',icon:Server}];
 
@@ -31,7 +29,7 @@ export default function DbConnectionModal({isOpen,onClose,onSave,editing,isSavin
   const [discard,setDiscard]=useState(false);
   const [reveal,setReveal]=useState(false);
   const [menutup,setMenutup]=useState(false);
-  const engines=useResource(loadEngines);
+  const engines=useDbEngine();
   const engine=DATABASE_ENGINES.find(e=>e.id===form.db_engine);
   const profile=PROFILES[form.db_engine];
   const installed=engines.data?.find(e=>e.id===form.db_engine);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api';
+import useErrorCenter from './useErrorCenter';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import { bilahHalaman, kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
 import { KerangkaPanelDaftar } from './common/KerangkaAdmin';
@@ -23,6 +23,7 @@ const dateLabel = value => value ? new Intl.DateTimeFormat('id-ID', {
 
 export default function ErrorCenterTab({ halamanTersedia = null }) {
   const navigate = useNavigate();
+  const { muatInsiden, ubahStatus } = useErrorCenter();
   // `?insiden=<id>` (tautan dari detail log Aktivitas): buka filter "Semua", gulir ke kartu itu dan tandai.
   const [searchParams] = useSearchParams();
   const insidenId = insidenDariParams(searchParams);
@@ -52,7 +53,7 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
         controller = new AbortController();
         if (firstLoad) setLoading(true);
         try {
-          const response = await api.getErrorIncidents({ status: filter, limit: PAGE_SIZE, offset }, controller.signal);
+          const response = await muatInsiden({ status: filter, limit: PAGE_SIZE, offset }, controller.signal);
           if (!Array.isArray(response?.data) || !Number.isFinite(response.total)) {
             throw new Error('Respons pusat error tidak valid.');
           }
@@ -81,13 +82,13 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
       window.clearTimeout(timer);
       controller?.abort();
     };
-  }, [filter, offset, version]);
+  }, [filter, offset, version, muatInsiden]);
 
   const updateStatus = async (incident, status) => {
     setBusyId(incident.id);
     setError('');
     try {
-      await api.updateErrorIncidentStatus(incident.id, status);
+      await ubahStatus(incident.id, status);
       setVersion(value => value + 1);
     } catch {
       setError('Status insiden belum berhasil diperbarui. Coba lagi.');

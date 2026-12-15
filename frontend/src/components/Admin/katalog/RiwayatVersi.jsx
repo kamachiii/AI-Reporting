@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 
-import { api } from '../../../services/api';
-import { pesanGalatApi } from '../../../utils/katalogData';
 import ModalFrame from '../common/ModalFrame';
 import { TOMBOL_IKON } from './gaya';
+import useRiwayatVersi from './useRiwayatVersi';
 
 function formatWaktu(iso) {
   try {
@@ -15,18 +13,7 @@ function formatWaktu(iso) {
 }
 
 function IsiRiwayat({ entitas, id, judul, onTutup }) {
-  const [items, setItems] = useState(null);
-  const [galat, setGalat] = useState('');
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogRiwayat(entitas, id, ctrl.signal)
-      .then((data) => setItems(data.items || []))
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Riwayat gagal dimuat.'));
-      });
-    return () => ctrl.abort();
-  }, [entitas, id]);
+  const { items, galat } = useRiwayatVersi(entitas, id);
 
   return (
     <div className="w-full rounded-lg bg-surface p-5 shadow-lg">

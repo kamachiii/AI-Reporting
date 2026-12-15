@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Database, Layers, Loader2, Lightbulb, Car, Wrench, Package, Calendar, Table2, ShieldCheck, Code2, BarChart2, LineChart as LineChartIcon, Table as TableIcon } from 'lucide-react';
-import { api } from '../../services/api';
+import useAksiJawaban from './useAksiJawaban';
 import { deteksiKecocokanGrafik } from '../../utils/chartData';
 import { validatedTabs } from '../../utils/validatedTabs';
 import { incompleteCurrentAnswer, INCOMPLETE_ANSWER_NOTICE } from '../../utils/answerCompletion';
@@ -67,6 +67,7 @@ export default function AssistantAnswerCard({
   const [isCopied, setIsCopied] = useState(false);
   const [showExportExcel] = useState(true);
   const [showAuditSql, setShowAuditSql] = useState(false);
+  const { jelaskan, eksporExcel } = useAksiJawaban();
 
   // Empty verified results preserve the user's requested domain and period.
   const validTabs = useMemo(() => validatedTabs(answer), [answer]);
@@ -145,7 +146,7 @@ export default function AssistantAnswerCard({
     if (loadingExplain || !branchCode || !answer.query_id) return;
     setLoadingExplain(true);
     try {
-      const res = await api.explainChat({
+      const res = await jelaskan({
         branchCode,
         queryId: answer.query_id,
         conversationId: answer.conversation_id,
@@ -172,7 +173,7 @@ export default function AssistantAnswerCard({
           id: t.id,
         }));
 
-        const res = await api.exportExcel({
+        const res = await eksporExcel({
           branchCode,
           question: question || answer.question || 'Laporan Multi-Divisi',
           tabName: 'Multi-Divisi',
@@ -183,7 +184,6 @@ export default function AssistantAnswerCard({
           queryId: answer.query_id,
           conversationId: answer.conversation_id,
         });
-
         const filename = downloadExcel(res, branchCode);
         toast.success(`${filename} berhasil diunduh (multi-sheet).`);
       } catch (err) {
@@ -203,7 +203,7 @@ export default function AssistantAnswerCard({
     setIsExporting(true);
     try {
       const tabLabel = currentTab ? (currentTab.label || currentTab.title) : null;
-      const res = await api.exportExcel({
+      const res = await eksporExcel({
         branchCode,
         question: question || answer.question || 'Laporan Data Dealer',
         tabName: tabLabel,

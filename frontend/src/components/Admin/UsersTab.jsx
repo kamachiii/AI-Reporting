@@ -3,7 +3,6 @@ import {
   Loader2, Pencil, Plus, Power, Trash2,
 } from 'lucide-react';
 
-import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
 import KartuDaftar from './common/KartuDaftar';
 import KartuTabel from './common/KartuTabel';
@@ -18,29 +17,13 @@ import UserModal from './users/UserModal';
 import { ROLE_METADATA } from './roles/roleConstants';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
-import useResource from '../../hooks/useResource';
-import { requireList } from '../../utils/resourceStore';
+import useUsers from './users/useUsers';
 import { inisial, warnaAvatar } from '../../utils/inisial';
 import ResourceError from './common/ResourceError';
 import useDaftarTabel from '../../hooks/useDaftarTabel';
 import { kelasBaris, kelasPil, tombolUtama } from '../../utils/adminUi';
 
 const EMPTY = [];
-async function loadUsers(signal) {
-  const [users, branches, roleResponse, companies] = await Promise.all([
-    api.getUsers(signal),
-    api.getBranches(signal),
-    api.getRoles(signal).catch(() => null),
-    api.getCompanies(signal),
-  ]);
-  return {
-    users: requireList(users),
-    branches: requireList(branches),
-    roles: Array.isArray(roleResponse?.items) ? roleResponse.items : [],
-    companies: requireList(companies),
-  };
-}
-
 const PAGE_SIZE = 8;
 const FILTER = [
   { id: 'semua', label: 'Semua' },
@@ -66,7 +49,7 @@ function Chip({ children, tone = 'muted', title }) {
 }
 
 export default function UsersTab() {
-  const { data, error, loading, reload: fetchData } = useResource(loadUsers);
+  const { data, error, loading, reload: fetchData, buatUser, ubahUser, ubahStatusUser, hapusUser } = useUsers();
   const users = data?.users || EMPTY;
   const branches = data?.branches || EMPTY;
   const roles = data?.roles || EMPTY;
@@ -118,10 +101,10 @@ export default function UsersTab() {
       if (editingUser) {
         // username tidak ikut di-update (backend menerima tapi diabaikan utk edit)
         const { username, ...rest } = payload;
-        await api.updateUser(editingUser.id, rest);
+        await ubahUser(editingUser.id, rest);
         notify.success(`User '${editingUser.username}' berhasil diperbarui`);
       } else {
-        await api.createUser(payload);
+        await buatUser(payload);
         notify.success(`User '${payload.username}' berhasil dibuat`);
       }
       setShowUserModal(false);
@@ -145,7 +128,7 @@ export default function UsersTab() {
       onConfirm: async () => {
         setProcessingId(u.id);
         try {
-          await api.setUserStatus(u.id, !u.is_active);
+          await ubahStatusUser(u.id, !u.is_active);
           notify.success(`User '${u.username}' berhasil ${u.is_active ? 'dinonaktifkan' : 'diaktifkan'}`);
           await fetchData();
         } catch (e) {
@@ -167,7 +150,7 @@ export default function UsersTab() {
       onConfirm: async () => {
         setProcessingId(u.id);
         try {
-          await api.deleteUser(u.id);
+          await hapusUser(u.id);
           notify.success(`User '${u.username}' berhasil dihapus`);
           await fetchData();
         } catch (e) {

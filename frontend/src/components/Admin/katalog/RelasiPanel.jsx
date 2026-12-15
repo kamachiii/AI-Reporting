@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BadgeCheck, Ban, Loader2, Plus, Search, Trash2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import { STATUS_RELASI, pesanGalatApi, ringkasBukti, teksPasangan } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
@@ -9,6 +8,8 @@ import ResourceError from '../common/ResourceError';
 import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
 import { kotakGulir } from '../../../utils/adminUi';
+import useBuktiRelasi from './useBuktiRelasi';
+import useRelasiDataset from './useRelasiDataset';
 
 const TEKS_NADA = { success: 'text-success', warning: 'text-warning', error: 'text-error' };
 const ANGKA = new Intl.NumberFormat('id-ID');
@@ -20,11 +21,12 @@ function BuktiRelasi({ sumberId, pilihan, onTersimpan }) {
   const [sibuk, setSibuk] = useState('');
   const [galat, setGalat] = useState('');
   const ringkas = ringkasBukti(bukti);
+  const { hitungBukti, simpanRelasi } = useBuktiRelasi(sumberId);
 
   const periksa = async () => {
     setSibuk('bukti'); setGalat('');
     try {
-      setBukti(await api.buktiRelasi(sumberId, pilihan));
+      setBukti(await hitungBukti(pilihan));
     } catch (error) {
       setGalat(pesanGalatApi(error, 'Bukti relasi gagal dihitung.'));
     } finally { setSibuk(''); }
@@ -33,7 +35,7 @@ function BuktiRelasi({ sumberId, pilihan, onTersimpan }) {
   const simpan = async () => {
     setSibuk('simpan'); setGalat('');
     try {
-      const hasil = await api.simpanRelasi(sumberId, pilihan);
+      const hasil = await simpanRelasi(pilihan);
       notify.success(`Relasi ${hasil.asal} → ${hasil.tujuan} disimpan sebagai usulan.`);
       onTersimpan();
     } catch (error) {
@@ -120,26 +122,14 @@ function FormManual({ sumberId, dataset, onTersimpan }) {
 // Relasi resmi antar dataset (Fase 2.4). Usulan dari foreign key atau nama kolom kunci; setiap relasi dibuktikan
 // dari data sebelum disimpan. Penolakan JOIN di luar relasi resmi saat chat menyusul pada Fase 3.
 export default function RelasiPanel({ sumberId }) {
-  const [daftar, setDaftar] = useState(null);
-  const [usulan, setUsulan] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [versi, setVersi] = useState(0);
+  const { daftar, usulan, galat, segarkan, ubahStatus, hapus: hapusRelasi } = useRelasiDataset(sumberId);
   const [sibuk, setSibuk] = useState(0);
   const { tanya, dialog } = useKonfirmasi();
-  const segarkan = () => setVersi((v) => v + 1);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    Promise.all([api.getRelasiDataset(sumberId, ctrl.signal), api.getUsulanRelasi(sumberId, ctrl.signal)])
-      .then(([d, u]) => { setDaftar(d.items || []); setUsulan(u); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Relasi gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
 
   const status = async (r, baru) => {
     setSibuk(r.id);
     try {
-      await api.ubahStatusRelasi(r.id, baru);
+      await ubahStatus(r.id, baru);
       notify.success(`Relasi ${r.asal} → ${r.tujuan} ${STATUS_RELASI[baru].label.toLowerCase()}.`);
       segarkan();
     } catch (error) {
@@ -151,7 +141,7 @@ export default function RelasiPanel({ sumberId }) {
     if (!(await tanya({ judul: 'Hapus relasi', pesan: `Hapus relasi ${r.asal} → ${r.tujuan}?`, teksYa: 'Hapus' }))) return;
     setSibuk(r.id);
     try {
-      await api.hapusRelasi(r.id);
+      await hapusRelasi(r.id);
       segarkan();
     } catch (error) {
       notify.error(pesanGalatApi(error, 'Relasi gagal dihapus.'));

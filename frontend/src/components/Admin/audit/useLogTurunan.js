@@ -3,10 +3,18 @@ import {api} from '../../../services/api';
 import {auditListKey} from '../../../utils/auditLog';
 import {auditRequest} from '../../../utils/auditRequest';
 
-// Hook generik daftar log turunan (LLM, SQL, admin), pola useAuditLogs:
-// `fetcher(params,signal)` memuat satu halaman (20 baris) sesuai cakupan URL.
+// Pemuat per jenis log turunan; fungsi modul, jadi identitasnya tetap antar render.
+const PENGAMBIL={
+  llm:(params,signal)=>api.getAuditLogsLlm(params,signal),
+  sql:(params,signal)=>api.getAuditLogsSql(params,signal),
+  admin:(params,signal)=>api.getAuditLogsAdmin(params,signal),
+};
+
+// Hook generik daftar log turunan (`jenis`: 'llm' | 'sql' | 'admin'), pola useAuditLogs:
+// memuat satu halaman (20 baris) sesuai cakupan URL.
 // Data lama dipertahankan selama pemuatan ulang gagal pada cakupan yang sama.
-export default function useLogTurunan(fetcher,scope) {
+export default function useLogTurunan(jenis,scope) {
+  const fetcher=PENGAMBIL[jenis];
   const listKey=auditListKey(scope);
   const [version,setVersion]=useState(0);
   const key=`${listKey}|${version}`;

@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
-import { notify } from '../../../utils/notification';
-import { infoStatusKesiapan, pesanGalatApi } from '../../../utils/katalogData';
+import { infoStatusKesiapan } from '../../../utils/katalogData';
 import ResourceError from '../common/ResourceError';
 import { BADGE, TOMBOL } from './gaya';
+import useKesiapan from './useKesiapan';
 
 const NADA = {
   success: 'border-success/30 bg-success/5 text-success',
@@ -54,41 +52,7 @@ function KartuDomain({ d, sibuk, onTerima }) {
 // Kesiapan per domain (Fase 2.5-2.6). Status dihitung ulang setiap panel dibuka; chat memakai status yang sama
 // dan menghitung ulang sendiri bila skema atau katalog berubah.
 export default function KesiapanPanel({ sumberId }) {
-  const [data, setData] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [versi, setVersi] = useState(0);
-  const [sibuk, setSibuk] = useState(null);
-  const segarkan = () => setVersi((v) => v + 1);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKesiapan(sumberId, ctrl.signal)
-      .then((d) => { setData(d); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Kesiapan gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  const terima = async (ds) => {
-    setSibuk(ds.id);
-    try {
-      await api.terimaSidikTipe(ds.id);
-      notify.success(`Tipe kolom ${ds.kode} diterima sebagai acuan baru.`);
-      segarkan();
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Tipe kolom gagal diterima.'));
-    } finally { setSibuk(null); }
-  };
-
-  const wajib = async (t, aktif) => {
-    setSibuk(t.branch_code);
-    try {
-      await api.ubahKesiapanWajib(sumberId, t.branch_code, aktif);
-      notify.success(`Kesiapan wajib ${aktif ? 'diaktifkan' : 'dimatikan'} untuk ${t.branch_code}.`);
-      segarkan();
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Saklar kesiapan gagal diubah.'));
-    } finally { setSibuk(null); }
-  };
+  const { data, galat, segarkan, sibuk, terima, wajib } = useKesiapan(sumberId);
 
   if (galat) return <ResourceError title="Kesiapan gagal dimuat" description={galat} onRetry={segarkan} />;
   if (!data) return <p className="px-4 py-10 text-center text-xs text-muted">Menghitung kesiapan…</p>;

@@ -24,7 +24,9 @@ import { kegagalanProvider } from '../../utils/layananAi';
 import LayananAiBanner from './LayananAiBanner';
 import ChatHistorySidebar from './ChatHistorySidebar';
 import HistoryDrawer from './HistoryDrawer';
-import { api } from '../../services/api';
+import useRiwayatPercakapan from './useRiwayatPercakapan';
+import useKirimPertanyaan from './useKirimPertanyaan';
+import useCabangChat from './useCabangChat';
 import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, failureChat, failureHeading } from '../../utils/errorChat';
 import { createHistoryRequestGate } from '../../utils/historyRequestGate';
 import { jamPesan } from '../../utils/jamPesan';
@@ -284,17 +286,10 @@ const reportToolButton = 'flex h-10 sm:h-9 min-w-10 items-center justify-center 
 export default function UserWorkspace({ user, onLogout }) {
   const userKey=String(user.user_id || user.id || user.username);
   const navigate = useNavigate();
-  const [cabangServer,setCabangServer]=useState(null);
+  const { cabangServer, daftarSelesaiUntuk } = useCabangChat(userKey);
   const [cabangDipilih,setCabangDipilih]=useState(()=>bacaCabangChat(localStorage,userKey));
-  const [daftarSelesaiUntuk,setDaftarSelesaiUntuk]=useState(null);
-  useEffect(()=>{
-    const controller=new AbortController();
-    api.getChatBranches(controller.signal)
-      .then(data=>{if(Array.isArray(data?.branches)) setCabangServer(data.branches);})
-      .catch(()=>{/* tetap memakai kode cabang dari login */})
-      .finally(()=>{if(!controller.signal.aborted) setDaftarSelesaiUntuk(userKey);});
-    return ()=>controller.abort();
-  },[userKey]);
+  const riwayat = useRiwayatPercakapan();
+  const { tanyaAsisten } = useKirimPertanyaan();
   const kodeTersedia = kodeCabangChat(user, cabangServer);
   const { kode: branchCode, memuat: cabangMemuat } = cabangAktifChat({
     user, daftarServer: cabangServer, daftarSelesai: daftarSelesaiUntuk === userKey, tersimpan: cabangDipilih,
@@ -306,9 +301,9 @@ export default function UserWorkspace({ user, onLogout }) {
   },[userKey]);
   const loadCatalog = useCallback(async signal => {
     if (!branchCode || !userKey) return [];
-    const result = await api.getConversations(branchCode, signal);
+    const result = await riwayat.daftar(branchCode, signal);
     return requireList(Array.isArray(result) ? result : result?.conversations);
-  }, [branchCode, userKey]);
+  }, [branchCode, userKey, riwayat]);
   const { data: catalog, error: catalogError, loading: catalogLoading, reload: reloadCatalog, updateData: updateCatalog } = useResource(loadCatalog, { autoLoad: false });
   const conversations = catalog || EMPTY_CONVERSATIONS;
   const setConversations = update => updateCatalog(previous => typeof update === 'function' ? update(previous || EMPTY_CONVERSATIONS) : update);
@@ -383,7 +378,7 @@ export default function UserWorkspace({ user, onLogout }) {
       setActiveConversationId(id);
       if(!id) return;
       try {
-        const data=await api.getConversationMessages(id);
+        const data=await riwayat.pesan(id);
         if(cancelled || !gate.isCurrent(requestId)) return;
         setMessages((data.messages || []).map((m,i,arr)=>pesanDariHistory(m,i,arr)));
         setHistoryCursor(data.next_before_id || null);
@@ -398,7 +393,7 @@ export default function UserWorkspace({ user, onLogout }) {
       }
     }).finally(()=>{if(!cancelled && gate.finish(requestId)) setIsLoadingHistory(false);});
     return ()=>{cancelled=true;gate.cancel();};
-  },[branchCode,userKey,loadConversations,historyReload]);
+  },[branchCode,userKey,loadConversations,historyReload,riwayat]);
 
   useEffect(() => {
     if (messages.length > 0 && isAtBottomRef.current) {
@@ -424,7 +419,7 @@ export default function UserWorkspace({ user, onLogout }) {
     setIsLoadingHistory(true);setHistoryError(false);setLoadingOlder(false);setMessages([]);setHistoryCursor(null);
     setActiveConversationId(convId);
     try {
-      const data = await api.getConversationMessages(convId);
+      const data = await riwayat.pesan(convId);
       if (gate.isCurrent(requestId)) {
         setMessages((data.messages || []).map((m, idx, arr) => pesanDariHistory(m, idx, arr)));
         setHistoryCursor(data.next_before_id || null);
@@ -454,7 +449,7 @@ export default function UserWorkspace({ user, onLogout }) {
       return;
     }
     try {
-      await api.deleteConversation(convId);
+      await riwayat.hapus(convId);
       toast.success('Percakapan dihapus.');
       setConversations((prev) => prev.filter((c) => c.id !== convId));
       if (activeConversationId === convId) {
@@ -472,7 +467,7 @@ export default function UserWorkspace({ user, onLogout }) {
       return;
     }
     try {
-      await api.clearAllConversations(branchCode);
+      await riwayat.hapusSemua(branchCode);
       toast.success('Semua riwayat percakapan dihapus.');
       setConversations([]);
       handleNewChat();
@@ -487,7 +482,7 @@ export default function UserWorkspace({ user, onLogout }) {
     const element=mainRef.current, previousHeight=element?.scrollHeight || 0, previousTop=element?.scrollTop || 0;
     setLoadingOlder(true);
     try {
-      const data=await api.getConversationMessages(id,historyCursor);
+      const data=await riwayat.pesan(id,historyCursor);
       if(!historyGate.current.isCurrent(revision)) return;
       isAtBottomRef.current=false;
       setMessages(previous=>{
@@ -521,28 +516,22 @@ export default function UserWorkspace({ user, onLogout }) {
     ]);
 
     try {
-      let answer;
-      try {
-        answer = await api.askAssistantStream({
-          branchCode,
-          question: trimmed,
-          conversationId: activeConversationId,
-          signal: controller.signal,
-          onEvent: (ev) => {
-            const idAwal = idPercakapanDariEvent(ev);
-            if (idAwal) percakapanBerjalan.current = idAwal;
-            if (ev.jenis === 'status' && ev.pesan) {
-              const teks = ev.pesan;
-              setMessages((prev) => prev.map((m) => (
-                m.id === assistantId ? { ...m, tahap: teks } : m
-              )));
-            }
-          },
-        });
-      } catch (eStream) {
-        if (!eStream?.safeFallback || controller.signal.aborted) throw eStream;
-        answer = await api.askAssistant(branchCode, trimmed, activeConversationId, controller.signal);
-      }
+      const answer = await tanyaAsisten({
+        branchCode,
+        question: trimmed,
+        conversationId: activeConversationId,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          const idAwal = idPercakapanDariEvent(ev);
+          if (idAwal) percakapanBerjalan.current = idAwal;
+          if (ev.jenis === 'status' && ev.pesan) {
+            const teks = ev.pesan;
+            setMessages((prev) => prev.map((m) => (
+              m.id === assistantId ? { ...m, tahap: teks } : m
+            )));
+          }
+        },
+      });
       if(controller.signal.aborted)return;
       setMessages((prev) => prev.map((m) => (
         m.id === assistantId
@@ -572,7 +561,7 @@ export default function UserWorkspace({ user, onLogout }) {
       if(requestAbort.current===controller){requestAbort.current=null;setIsProcessing(false);}
       if(!controller.signal.aborted)periksaLayanan();
     }
-  },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey,periksaLayanan,tandaiLayananBermasalah]);
+  },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey,periksaLayanan,tandaiLayananBermasalah,tanyaAsisten]);
   useEffect(()=>{sendRef.current=handleSend;},[handleSend]);
 
   // Menutup koneksi stream membuat server membatalkan tugasnya (kerja model berhenti).

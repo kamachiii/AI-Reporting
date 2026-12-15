@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Table2, Trash2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import { STATUS_UJI_SILANG, payloadUjiSilang, pesanGalatApi } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
@@ -9,6 +8,7 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import { BADGE, NADA, INPUT, LABEL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
 import { kotakGulir } from '../../../utils/adminUi';
+import useUjiSilang from './useUjiSilang';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -19,31 +19,11 @@ const FORM_KOSONG = { tahun: String(new Date().getFullYear() - 1), jumlah: '', n
 // Uji silang dataset dengan angka laporan resmi dealer (Fase 2.3). Angka dataset dihitung ulang setiap kali
 // disimpan; baris "Selisih" tanpa penjelasan menahan status Siap domain.
 export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) {
-  const [daftar, setDaftar] = useState(null);
-  const [data, setData] = useState(null);
-  const [galat, setGalat] = useState('');
+  const { daftar, data, setData, galat, segarkan, simpan: simpanUjiSilang, hapus: hapusUjiSilang } = useUjiSilang(sumberId, datasetId);
   const [form, setForm] = useState(FORM_KOSONG);
   const [galatForm, setGalatForm] = useState([]);
   const [sibuk, setSibuk] = useState(false);
-  const [versi, setVersi] = useState(0);
   const { tanya, dialog } = useKonfirmasi();
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogDataset(sumberId, ctrl.signal)
-      .then((d) => setDaftar(d.items || []))
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Daftar dataset gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId]);
-
-  useEffect(() => {
-    if (!datasetId) return undefined;
-    const ctrl = new AbortController();
-    api.getUjiSilang(datasetId, ctrl.signal)
-      .then((d) => { setData(d); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Uji silang gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [datasetId, versi]);
 
   const ubah = (kunci) => (e) => setForm((f) => ({ ...f, [kunci]: e.target.value }));
 
@@ -54,7 +34,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
     if (!payload) return;
     setSibuk(true);
     try {
-      setData(await api.simpanUjiSilang(datasetId, payload));
+      await simpanUjiSilang(payload);
       notify.success(`Uji silang ${payload.tahun} disimpan.`);
       setForm((f) => ({ ...FORM_KOSONG, sumber: f.sumber }));
     } catch (error) {
@@ -65,8 +45,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
   const hapus = async (tahun) => {
     if (!(await tanya({ judul: 'Hapus uji silang', pesan: `Hapus angka pembanding tahun ${tahun}?`, teksYa: 'Hapus' }))) return;
     try {
-      await api.hapusUjiSilang(datasetId, tahun);
-      setVersi((v) => v + 1);
+      await hapusUjiSilang(tahun);
     } catch (error) {
       notify.error(pesanGalatApi(error, 'Uji silang gagal dihapus.'));
     }
@@ -105,7 +84,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
         </div>
       </div>
 
-      {galat && <ResourceError title="Uji silang gagal dimuat" description={galat} onRetry={() => setVersi((v) => v + 1)} />}
+      {galat && <ResourceError title="Uji silang gagal dimuat" description={galat} onRetry={segarkan} />}
       {!datasetId && !galat && <p className="py-6 text-center text-xs text-muted">Pilih dataset untuk diuji silang.</p>}
 
       {datasetId && data && (

@@ -45,3 +45,8 @@ export function kunciSesiAiConfig(isOpen, editing) {
   if (!isOpen) return null;
   return editing ? `edit:${editing.id}` : 'baru';
 }
+
+// Contoh isi kolom Base URL sesuai jenis API (hanya teks bantu; kolom kosong tetap kosong).
+export function placeholderBaseUrl(apiType) {
+  return apiType === 'anthropic' ? 'Kosongkan untuk https://api.anthropic.com' : 'https://openai.com/v1';
+}

@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { api } from '../../services/api';
 import { notify } from '../../utils/notification';
-
 import ConfirmationDialog from './common/ConfirmationDialog';
 import SkeletonTable from './common/SkeletonTable';
 import CompanyModal from './company/CompanyModal';
@@ -15,6 +13,7 @@ import BranchesTable from './branch/BranchesTable';
 import ConnectDbModal from './tenants/ConnectDbModal';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useCompanyBranchData from '../../hooks/useCompanyBranchData';
+import useCompanyBranchAksi from './useCompanyBranchAksi';
 import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
 import BilahCari from './common/BilahCari';
@@ -27,6 +26,7 @@ import { tombolUtama } from '../../utils/adminUi';
  */
 export default function CompanyBranchesTab() {
   const data = useCompanyBranchData();
+  const aksi = useCompanyBranchAksi();
   const {
     companies, branches, loading, fetchData, error, health,
     tenantData, connectionStatus, companiesByCode,
@@ -77,10 +77,10 @@ export default function CompanyBranchesTab() {
     setSaving(true);
     try {
       if (editingCompany) {
-        await api.updateCompany(editingCompany.code, form);
+        await aksi.ubahPerusahaan(editingCompany.code, form);
         notify.success('Perusahaan berhasil diperbarui!');
       } else {
-        await api.createCompany(form);
+        await aksi.buatPerusahaan(form);
         notify.success('Perusahaan berhasil ditambahkan!');
       }
       setShowCompanyModal(false);
@@ -104,7 +104,7 @@ export default function CompanyBranchesTab() {
       onConfirm: async () => {
         setProcessingCode(company.code);
         try {
-          await api.updateCompany(company.code, {
+          await aksi.ubahPerusahaan(company.code, {
             name: company.name,
             address: company.address || '',
             is_active: !company.is_active,
@@ -128,7 +128,7 @@ export default function CompanyBranchesTab() {
       onConfirm: async () => {
         setProcessingCode(code);
         try {
-          await api.deleteCompany(code);
+          await aksi.hapusPerusahaan(code);
           notify.success('Perusahaan berhasil dihapus');
           await fetchData();
         } catch (e) {
@@ -163,10 +163,10 @@ export default function CompanyBranchesTab() {
     setSaving(true);
     try {
       if (editingBranch) {
-        await api.updateBranch(editingBranch.code, form);
+        await aksi.ubahCabang(editingBranch.code, form);
         notify.success('Cabang berhasil diperbarui!');
       } else {
-        await api.createBranch(form);
+        await aksi.buatCabang(form);
         notify.success('Cabang berhasil ditambahkan!');
       }
       setShowBranchModal(false);
@@ -186,7 +186,7 @@ export default function CompanyBranchesTab() {
       onConfirm: async () => {
         setProcessingCode(code);
         try {
-          await api.deleteBranch(code);
+          await aksi.hapusCabang(code);
           notify.success('Cabang berhasil dihapus');
           await fetchData();
         } catch (e) {
@@ -205,7 +205,7 @@ export default function CompanyBranchesTab() {
   const handleTestTenant = async (branch_code) => {
     setTesting(true);
     try {
-      return await api.testTenantConnection(branch_code);
+      return await aksi.ujiKoneksiTenant(branch_code);
     } catch {
       return { status: 'disconnected', message: 'Terjadi kesalahan saat uji koneksi' };
     } finally {
@@ -217,10 +217,10 @@ export default function CompanyBranchesTab() {
     setSaving(true);
     try {
       if (isChange) {
-        await api.updateTenantDb(branch_code, db_connection_id);
+        await aksi.ubahDbTenant(branch_code, db_connection_id);
         notify.success('Database cabang berhasil diganti');
       } else {
-        await api.createTenant({ branch_code, db_connection_id });
+        await aksi.buatTenant({ branch_code, db_connection_id });
         notify.success('Database berhasil dihubungkan ke cabang');
       }
       setConnectDbBranch(null);
@@ -245,7 +245,7 @@ export default function CompanyBranchesTab() {
       onConfirm: async () => {
         setProcessingCode(code);
         try {
-          await api.deleteTenant(code);
+          await aksi.hapusTenant(code);
           notify.success(`Koneksi database cabang ${code} berhasil diputus`);
           setConnectDbBranch(null);
           await fetchData();
@@ -270,7 +270,7 @@ export default function CompanyBranchesTab() {
       onConfirm: async () => {
         setProcessingCode(b.code);
         try {
-          await api.setBranchStatus(b.code, !b.is_active);
+          await aksi.ubahStatusCabang(b.code, !b.is_active);
           notify.success(`Cabang ${b.code} berhasil ${!b.is_active ? 'diaktifkan' : 'dinonaktifkan'}`);
           await fetchData();
         } catch (e) {

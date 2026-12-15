@@ -103,10 +103,17 @@ lebih dari dua kali, jadikan konstanta di sana atau komponen bersama; jangan men
 
 ## Pola data
 
-- Memanggil backend hanya lewat objek `api` di `services/api.js`; permintaan yang mengubah data otomatis membawa
-  token CSRF, dan 401 mengakhiri sesi.
-- Pola yang dituju: komponen memuat data lewat hook per fitur (bungkus `useResource`), bukan memanggil `api.`
-  langsung. Kenyataannya 47 komponen masih memanggil `api.` langsung; jumlah itu dijaga agar tidak naik.
+- Memanggil backend hanya lewat objek `api` di `services/api.js` (fungsi per domain di `services/endpoint/`);
+  permintaan yang mengubah data otomatis membawa token CSRF, dan 401 mengakhiri sesi.
+- Komponen `.jsx` TIDAK memanggil `api.` dan TIDAK mengimpor `services/api`. Itu dijaga dua lapis: aturan ESLint
+  `no-restricted-imports` untuk `src/**/*.jsx` dan tes penjaga (batas 0). Data dan aksi lewat hook `use*.js`:
+  - Hook khusus satu fitur diletakkan di sebelah fiturnya (`components/Admin/katalog/useKesiapan.js`,
+    `components/User/useRiwayatPercakapan.js`, ...); hook yang dipakai lintas fitur ada di `src/hooks/`.
+  - Membaca data: bungkus `useResource(loader)` (loader harus stabil). Aksi tulis: fungsi bernama di hook
+    (`simpan`, `hapus`, `ubahStatus`). `useAksi` (`src/hooks/useAksi.js`) memegang status `sedang` dan toast
+    sukses/galat untuk aksi yang polanya sederhana; aksi dengan penanganan khusus (dialog tetap terbuka saat gagal,
+    pesan berbeda) cukup meneruskan ke `api.x` dan membiarkan komponen memutuskan tampilannya.
+  - Tes komponen bekerja di tingkat HTTP (MSW), jadi memindahkan panggilan ke hook tidak mengubah tesnya.
 - Logika yang bisa ditulis tanpa React (hitung, urut, format, aturan bisnis tampilan) masuk `utils/` dan diuji.
 - Izin dan tingkat admin: `utils/aksesAdmin.js` (`tingkatAdmin`, `bolehTab`). Jangan menyembunyikan tautan atau
   tombol dengan membandingkan nama peran di komponen. Server tetap yang memutuskan izin; UI hanya mengikuti.
@@ -137,8 +144,7 @@ Jujur apa adanya, urut dari yang paling berguna dibereskan:
 1. Berkas terlalu besar: `UserWorkspace.jsx` (811 baris, 46 pemanggilan hook), `GlobalKbManager.jsx`,
    `RolePerusahaanTab.jsx`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
 2. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
-3. Pemanggilan `api.` tersebar di komponen (lihat "Pola data").
-4. Modal lama masih memakai tombol X buatan sendiri.
-5. Bug kecil yang ditemukan saat menulis tes komponen dan belum diperbaiki: lihat tes `it.fails` dan daftar di
+3. Modal lama masih memakai tombol X buatan sendiri.
+4. Bug kecil yang ditemukan saat menulis tes komponen dan belum diperbaiki: lihat tes `it.fails` dan daftar di
    riwayat commit tes komponen (admin cabang satu cabang tidak bisa membuat pengguna, halaman Kategori terbongkar tiap
    `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`).

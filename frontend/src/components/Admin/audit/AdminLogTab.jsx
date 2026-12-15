@@ -1,5 +1,4 @@
 import {useMemo} from 'react';
-import {api} from '../../../services/api';
 import {adminFacets,adminRowView,auditDate} from '../../../utils/auditLog';
 import AuditFilters from './AuditFilters';
 import AuditStatus from './AuditStatus';
@@ -30,7 +29,7 @@ const kartu=row=>{
 
 export default function AdminLogTab() {
   const {scope,change,sort,page}=useAuditScope('admin');
-  const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsAdmin,scope);
+  const {data,loading,error,options,optionsError,refresh}=useLogTurunan('admin',scope);
   const facets=useMemo(()=>adminFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris dipegang di state, tidak di URL.
   const {selectedId,fallback,open,close}=useBarisTerpilih(scope);

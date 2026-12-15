@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import { api } from '../../services/api';
+import usePemakaianAi from './usePemakaianAi';
 import { formatManualCosts } from '../../utils/aiUsage';
 import { formatBiayaRingkas } from '../../utils/aiQuotaFormat';
 import { nominalRingkas } from '../../utils/formatAngka';
@@ -20,24 +20,12 @@ const subscriptionLabels = { active: 'Aktif', grace: 'Masa tenggang', expired: '
 const quotaDateTime = (value, timezone) => value ? new Intl.DateTimeFormat('id-ID', { timeZone: timezone || 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Belum ditentukan';
 
 export default function UsageModal({ open, onClose, branchCode }) {
-  const [state,setState] = useState({key:null,data:null,error:''});
   const [view,setView] = useState('overview');
   // Bulan berjalan: rentang yang paling sering ditanyakan dan jarang kosong, berbeda dengan "hari ini".
   const [period,setPeriod] = useState('month');
   const [offset,setOffset] = useState(0);
   const [version,setVersion] = useState(0);
-  const requestKey = `${branchCode}:${period}:${offset}:${version}`;
-  useEffect(() => {
-    if (!open) return;
-    let active=true;
-    api.getChatUsage(branchCode,{period,offset,limit:30}).then(data => {
-      if (!data?.today || !data?.summary || !data?.history || !Array.isArray(data.daily)) throw new Error('Laporan pemakaian belum lengkap.');
-      if (active) setState({key:requestKey,data,error:''});
-    }).catch(() => { if (active) setState({key:requestKey,data:null,error:'Pemakaian belum berhasil dimuat'}); });
-    return () => { active=false; };
-  },[open,branchCode,period,offset,requestKey]);
-  const loading=state.key!==requestKey;
-  const data=loading ? null : state.data;
+  const { loading, data, error: galatMuat } = usePemakaianAi({ open, branchCode, period, offset, version });
   const today=data?.today;
   const summary=data?.summary;
   const costs=summary?.costs || [];
@@ -66,7 +54,7 @@ export default function UsageModal({ open, onClose, branchCode }) {
     contentClassName="min-h-[24rem] px-5 py-6 sm:px-8 sm:py-7">
     <div className="mb-7 flex items-center justify-between gap-3">{pilihPeriode}{muatUlang}</div>
     {loading && <KerangkaPemakaian />}
-    {!loading && state.error && <ResourceError title={state.error} onRetry={()=>setVersion(v=>v+1)} />}
+    {!loading && galatMuat && <ResourceError title={galatMuat} onRetry={()=>setVersion(v=>v+1)} />}
     {today && summary && <>
       {view==='overview' && <div className="space-y-9">
         {today.subscription_state && today.subscription_state!=='active' && <p role="status" className={`rounded-lg px-4 py-3 text-xs ${today.subscription_state === 'grace' ? 'bg-surface-card text-body' : 'bg-warning/10 text-body'}`}>Langganan AI: {subscriptionLabels[today.subscription_state] || today.subscription_state}.{today.subscription_state === 'grace' ? ` Masa tenggang sampai ${quotaDateTime(today.subscription_ends_at, quotaTimezone)} ditambah ${number(today.subscription_grace_days)} hari.` : ''}{['expired','suspended','scheduled'].includes(today.subscription_state) ? ' Pertanyaan baru belum bisa dijawab AI; riwayat tetap bisa dilihat.' : ''}</p>}

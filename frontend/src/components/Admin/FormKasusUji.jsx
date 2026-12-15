@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
-import { api } from '../../services/api';
 import {
   MAKS_GILIRAN_AWAL, MAKS_PERTANYAAN, TIPE_KASUS, adaPerubahanKasus, formDariKasus,
   formKasusKosong, formKasusKotor, infoTipe, periksaFormKasus, pesanGalatEval,
   susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
 import { kotakGulir, tombolUtama } from '../../utils/adminUi';
+import useEvaluasi from './evaluasi/useEvaluasi';
 
 const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
 
@@ -40,6 +40,7 @@ function TabelPratinjau({ hasil }) {
 // Jenis kasus tidak dapat diubah selain antara Data dan Lanjutan (server menolak mengganti jenis).
 export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tanpaBingkai = false, onTersimpan, onKotorBerubah, onBatal }) {
   const modeUbah = Boolean(kasus);
+  const { pratinjauSql, ubahKasus, buatKasus } = useEvaluasi();
   const [form, setForm] = useState(() => (kasus ? formDariKasus(kasus) : formKasusKosong('data')));
   const [pratinjau, setPratinjau] = useState(null); // { sql, hasil } milik SQL yang dipratinjau
   const [memuatPratinjau, setMemuatPratinjau] = useState(false);
@@ -88,7 +89,7 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
   const jalankanPratinjau = async () => {
     setMemuatPratinjau(true); setGalatPratinjau(''); setDikonfirmasi(false);
     try {
-      const hasil = await api.previewEvalSql(kode, sqlBersih);
+      const hasil = await pratinjauSql(kode, sqlBersih);
       setPratinjau({ sql: sqlBersih, hasil });
     } catch (error) {
       setPratinjau(null);
@@ -103,11 +104,11 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
     setMenyimpan(true); setGalat(''); setBerhasil('');
     try {
       if (modeUbah) {
-        const diperbarui = await api.updateEvalCase(kode, kasus.id, susunPayloadUbah(form, kasus));
+        const diperbarui = await ubahKasus(kode, kasus.id, susunPayloadUbah(form, kasus));
         onTersimpan?.(diperbarui, 'diperbarui');
         return;
       }
-      const baru = await api.createEvalCase(kode, susunPayloadKasus(form));
+      const baru = await buatKasus(kode, susunPayloadKasus(form));
       setBerhasil(`Kasus #${baru.id} disimpan${baru.aktif ? '' : ' (nonaktif)'}.`);
       setForm(formKasusKosong(form.tipe));
       setPratinjau(null); setDikonfirmasi(false); setGalatPratinjau('');

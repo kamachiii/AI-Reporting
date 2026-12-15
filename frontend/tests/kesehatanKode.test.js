@@ -25,22 +25,22 @@ const BATAS_BERKAS_BARU = 400;
 
 // Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
 const BATAS_BERKAS_BESAR = {
-  'src/components/User/UserWorkspace.jsx': 811,
-  'src/components/Admin/kb/GlobalKbManager.jsx': 666,
+  'src/components/User/UserWorkspace.jsx': 800,
+  'src/components/Admin/kb/GlobalKbManager.jsx': 611,
   'src/components/Admin/kategori/RolePerusahaanTab.jsx': 635,
   'src/components/User/AssistantAnswerCard.jsx': 575,
-  'src/components/Admin/AIQuotasPage.jsx': 546,
+  'src/components/Admin/AIQuotasPage.jsx': 543,
   'src/utils/evaluasi.js': 537,
-  'src/components/Admin/kategori/KategoriTab.jsx': 535,
-  'src/components/Admin/kategori/DelegasiTab.jsx': 474,
+  'src/components/Admin/kategori/KategoriTab.jsx': 521,
+  'src/components/Admin/kategori/DelegasiTab.jsx': 465,
   'src/utils/smartInsights.js': 473,
-  'src/components/Admin/EvaluasiTab.jsx': 427,
+  'src/components/Admin/EvaluasiTab.jsx': 424,
   'src/components/Admin/CompanyBranchesTab.jsx': 420,
   'src/components/Admin/users/UserModal.jsx': 401,
 };
 
 const BATAS_CLASSNAME_PANJANG = 44; // jumlah className="..." berisi >= 200 karakter
-const BATAS_KOMPONEN_PANGGIL_API = 47; // berkas di components/ yang memuat `api.`
+const BATAS_KOMPONEN_PANGGIL_API = 0; // komponen .jsx yang memuat `api.` atau mengimpor services/api: nol, lewat hook
 const PEMILIK_LAPISAN_PENUH = new Set([
   'src/components/Admin/common/ModalFrame.jsx',
   'src/components/Admin/common/MenuAksi.jsx', // lapisan transparan penangkap klik luar menu
@@ -102,8 +102,8 @@ test('className inline sangat panjang tidak bertambah', () => {
     `${jumlah} className panjang (batas ${BATAS_CLASSNAME_PANJANG}). Pindahkan ke utils/adminUi.js atau komponen bersama.`);
 });
 
-test('komponen yang memanggil api. langsung tidak bertambah', () => {
-  const pemanggil = berkas.filter(({ rel: nama, teks }) => nama.startsWith('src/components/') && /\bapi\./.test(teks));
+test('komponen .jsx tidak memanggil api langsung (hanya hook use*.js)', () => {
+  const pemanggil = berkas.filter(({ rel: nama, teks }) => nama.endsWith('.jsx') && (/\bapi\.[a-z]/.test(teks) || /services\/api/.test(teks)));
   assert.ok(pemanggil.length <= BATAS_KOMPONEN_PANGGIL_API,
-    `${pemanggil.length} komponen memanggil api. (batas ${BATAS_KOMPONEN_PANGGIL_API}). Muat data lewat hook per fitur.`);
+    `${pemanggil.length} komponen .jsx memanggil api (batas ${BATAS_KOMPONEN_PANGGIL_API}): ${pemanggil.map((b) => b.rel).join(', ')}. Muat data lewat hook use*.js per fitur.`);
 });
