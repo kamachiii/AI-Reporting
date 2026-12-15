@@ -1,6 +1,5 @@
 import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
-import {api} from '../../../services/api';
 import {auditControl as control,auditDate,auditTautanLog,auditTautanSql,llmFacets,llmRowView,llmTokenBaris} from '../../../utils/auditLog';
 import AuditFilters from './AuditFilters';
 import LogTurunanList from './LogTurunanList';
@@ -37,7 +36,7 @@ const kartu=row=>{
 
 export default function LlmLogTab() {
   const {scope,change,sort,page}=useAuditScope('llm');
-  const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsLlm,scope);
+  const {data,loading,error,options,optionsError,refresh}=useLogTurunan('llm',scope);
   const facets=useMemo(()=>llmFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks") bukan id log, jadi tidak masuk URL.
   const {selectedId,fallback,open,close}=useBarisTerpilih(scope);

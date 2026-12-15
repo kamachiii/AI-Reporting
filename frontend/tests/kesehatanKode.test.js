@@ -23,25 +23,12 @@ const SRC = join(AKAR, 'src');
 
 const BATAS_BERKAS_BARU = 400;
 
-// Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
-const BATAS_BERKAS_BESAR = {
-  'src/components/User/UserWorkspace.jsx': 811,
-  'src/components/Admin/kb/GlobalKbManager.jsx': 666,
-  'src/components/Admin/kategori/RolePerusahaanTab.jsx': 635,
-  'src/services/api.js': 614,
-  'src/components/User/AssistantAnswerCard.jsx': 575,
-  'src/components/Admin/AIQuotasPage.jsx': 546,
-  'src/utils/evaluasi.js': 537,
-  'src/components/Admin/kategori/KategoriTab.jsx': 535,
-  'src/components/Admin/kategori/DelegasiTab.jsx': 474,
-  'src/utils/smartInsights.js': 473,
-  'src/components/Admin/EvaluasiTab.jsx': 427,
-  'src/components/Admin/CompanyBranchesTab.jsx': 420,
-  'src/components/Admin/users/UserModal.jsx': 401,
-};
+// Berkas yang melewati BATAS_BERKAS_BARU. Sekarang kosong (berkas terbesar 378 baris); bila ada yang melewati, isi di sini
+// dengan ukuran saat diukur (hanya boleh turun) dan jadwalkan pemecahannya.
+const BATAS_BERKAS_BESAR = {};
 
 const BATAS_CLASSNAME_PANJANG = 44; // jumlah className="..." berisi >= 200 karakter
-const BATAS_KOMPONEN_PANGGIL_API = 47; // berkas di components/ yang memuat `api.`
+const BATAS_KOMPONEN_PANGGIL_API = 0; // komponen .jsx yang memuat `api.` atau mengimpor services/api: nol, lewat hook
 const PEMILIK_LAPISAN_PENUH = new Set([
   'src/components/Admin/common/ModalFrame.jsx',
   'src/components/Admin/common/MenuAksi.jsx', // lapisan transparan penangkap klik luar menu
@@ -51,7 +38,7 @@ function kumpulkan(dir, hasil = []) {
   for (const entri of readdirSync(dir, { withFileTypes: true })) {
     const jalur = join(dir, entri.name);
     if (entri.isDirectory()) kumpulkan(jalur, hasil);
-    else if (/\.(jsx?|mjs)$/.test(entri.name)) hasil.push(jalur);
+    else if (/\.(jsx?|mjs|tsx?)$/.test(entri.name) && !/\.generated\.ts$/.test(entri.name)) hasil.push(jalur); // *.generated.ts: hasil mesin, tidak diukur
   }
   return hasil;
 }
@@ -103,8 +90,39 @@ test('className inline sangat panjang tidak bertambah', () => {
     `${jumlah} className panjang (batas ${BATAS_CLASSNAME_PANJANG}). Pindahkan ke utils/adminUi.js atau komponen bersama.`);
 });
 
-test('komponen yang memanggil api. langsung tidak bertambah', () => {
-  const pemanggil = berkas.filter(({ rel: nama, teks }) => nama.startsWith('src/components/') && /\bapi\./.test(teks));
+test('komponen .jsx tidak memanggil api langsung (hanya hook use*.js)', () => {
+  const pemanggil = berkas.filter(({ rel: nama, teks }) => nama.endsWith('.jsx') && (/\bapi\.[a-z]/.test(teks) || /services\/api/.test(teks)));
   assert.ok(pemanggil.length <= BATAS_KOMPONEN_PANGGIL_API,
-    `${pemanggil.length} komponen memanggil api. (batas ${BATAS_KOMPONEN_PANGGIL_API}). Muat data lewat hook per fitur.`);
+    `${pemanggil.length} komponen .jsx memanggil api (batas ${BATAS_KOMPONEN_PANGGIL_API}): ${pemanggil.map((b) => b.rel).join(', ')}. Muat data lewat hook use*.js per fitur.`);
+});
+
+// ---- Gaya: satu sumber di components/ui/gaya.js, dipakai lewat primitif components/ui ----
+const KELAS_INTI_TERLARANG = [
+  'min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md', // tombol utama/sekunder
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md', // tombol kecil
+  'rounded-md border border-hairline bg-surface px-2.5 py-2 text-sm text-ink', // kolom isian
+  'block text-[11px] font-medium text-muted', // label kolom
+  'rounded-lg border px-3 text-xs font-medium', // pil filter
+];
+const BATAS_SALINAN_KARTU = 73; // 'rounded-xl border border-hairline bg-surface' di luar ui/gaya.js; hanya boleh turun
+const BATAS_SALINAN_LENCANA = 2; // 'rounded-full border px-2 py-0.5 text-[11px]' di luar ui/gaya.js
+const BATAS_BARIS_TOMBOL_UTAMA_SALINAN = 36; // baris .jsx dengan bg-primary + text-on-primary tertulis langsung (varian satu kali); dihitung per baris agar memecah berkas tidak mengubah angkanya
+
+test('kelas tombol, kolom isian, label, dan pil tidak disalin: pakai Tombol/Input/Label/Pil dari components/ui', () => {
+  const pelanggar = [];
+  for (const { rel: nama, teks } of berkas) {
+    if (nama === 'src/components/ui/gaya.js') continue;
+    for (const kelas of KELAS_INTI_TERLARANG) if (teks.includes(kelas)) pelanggar.push(`${nama}: ${kelas}`);
+  }
+  assert.deepEqual(pelanggar, [], 'Gunakan primitif di src/components/ui (Tombol, Input, Select, Textarea, Label, Pil) atau tambah varian di ui/gaya.js.');
+});
+
+test('salinan kartu dan lencana serta tombol utama tertulis langsung tidak bertambah', () => {
+  const luar = berkas.filter(({ rel: nama }) => nama !== 'src/components/ui/gaya.js');
+  const hitung = (frasa) => luar.reduce((n, { teks }) => n + teks.split(frasa).length - 1, 0);
+  assert.ok(hitung('rounded-xl border border-hairline bg-surface') <= BATAS_SALINAN_KARTU, 'Salinan kelas kartu bertambah: pakai <Kartu> dari components/ui.');
+  assert.ok(hitung('rounded-full border px-2 py-0.5 text-[11px]') <= BATAS_SALINAN_LENCANA, 'Salinan kelas lencana bertambah: pakai <Lencana> dari components/ui.');
+  const tombol = luar.reduce((n, { rel: nama, teks }) => n + (nama.endsWith('.jsx')
+    ? teks.split('\n').filter((baris) => baris.includes('bg-primary') && baris.includes('text-on-primary')).length : 0), 0);
+  assert.ok(tombol <= BATAS_BARIS_TOMBOL_UTAMA_SALINAN, `${tombol} baris menulis gaya tombol utama langsung (batas ${BATAS_BARIS_TOMBOL_UTAMA_SALINAN}): pakai <Tombol variasi="utama">.`);
 });

@@ -3,7 +3,7 @@ import { Check, Database, Search } from 'lucide-react';
 import ModalFrame from '../Admin/common/ModalFrame';
 import { kelompokCabangChat } from '../../utils/cabangChat';
 import { saringPilihan } from '../../utils/pemilihData';
-import { tombolSekunderKecil } from '../../utils/adminUi';
+import Tombol from '../ui/Tombol';
 import TombolTutupModal from '../Admin/common/TombolTutupModal';
 
 // Pemilih sumber data chat memakai pola yang sama dengan PemilihData di panel admin
@@ -93,7 +93,7 @@ export default function BranchPickerModal({ open, onClose, kodeTersedia, cabangS
           <span className="text-[11px] text-muted tabular-nums">
             {tampil.length === semua.length ? `${semua.length} cabang` : `${tampil.length} dari ${semua.length} cabang`}
           </span>
-          <button type="button" onClick={tutup} className={tombolSekunderKecil}>Tutup</button>
+          <Tombol type="button" ukuran="kecil" onClick={tutup}>Tutup</Tombol>
         </footer>
       </div>
     </ModalFrame>

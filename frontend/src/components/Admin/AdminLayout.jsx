@@ -1,15 +1,14 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Users, Database, Bot, FileText, LogOut, Building2, BookOpen, LayoutDashboard, Gauge, CircleAlert, ShieldCheck, UserCog, Briefcase, MessageSquare, FlaskConical, Library } from 'lucide-react';
 
-import { api } from '../../services/api';
-import { notify } from '../../utils/notification';
 import { shouldBlockNavigation, adaYangBelumDisimpan, ingatKeadaanNavigasi, keadaanNavigasi, lupakanKeadaanNavigasi } from '../../utils/adminNavigationGuard';
 import { bolehChat, bolehTab, labelTingkat } from '../../utils/aksesAdmin';
 import useKonfirmasi from '../../hooks/useKonfirmasi';
 import ConfirmationDialog from './common/ConfirmationDialog';
 import { TAB_ADMIN } from '../../utils/tabAdmin';
 import SkeletonTable from './common/SkeletonTable';
+import useInsidenTerbuka from './useInsidenTerbuka';
 
 // Tiap tab dimuat saat dibuka: panel admin tidak lagi mengunduh semua tab (dan recharts) sekaligus.
 const CompanyBranchesTab = lazy(() => import('./CompanyBranchesTab'));
@@ -50,7 +49,6 @@ const NAV_GROUPS = [
 ];
 
 export default function AdminLayout({ user, onLogout }) {
-  const [openIncidentCount, setOpenIncidentCount] = useState(null);
   const navigate = useNavigate();
   const params = useParams();
   const location = useLocation();
@@ -134,38 +132,7 @@ export default function AdminLayout({ user, onLogout }) {
     document.title = `${activeTabObj?.label || 'Panel'} · DMS AI Platform`;
   }, [activeTabObj?.label]);
 
-  useEffect(() => {
-    let disposed = false;
-    let timer;
-    let previousActivity = null;
-    let controller;
-    const poll = async () => {
-      if (document.visibilityState === 'visible') {
-        controller = new AbortController();
-        try {
-          const summary = await api.getErrorIncidentSummary(controller.signal);
-          if (!disposed) {
-            setOpenIncidentCount(Number.isFinite(summary?.open_count) ? summary.open_count : null);
-            const latest = summary?.latest_activity;
-            const marker = latest ? `${latest.id}:${latest.occurrence_count}:${latest.last_seen_at}` : '';
-            if (previousActivity !== null && marker && marker !== previousActivity) {
-              notify.info('Ada kegagalan baru tercatat. Periksa tab Error & Alert.');
-            }
-            previousActivity = marker;
-          }
-        } catch {
-          // The tab itself exposes a readable retry state if the error API is unavailable.
-        }
-      }
-      if (!disposed) timer = window.setTimeout(poll, 15000);
-    };
-    poll();
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-      controller?.abort();
-    };
-  }, []);
+  const openIncidentCount = useInsidenTerbuka();
 
   // Pindah tab tidak selalu melewati `useBlocker` (mis. dari pemilih di layar
   // kecil), jadi perubahan yang belum disimpan ditanyakan di sini juga.

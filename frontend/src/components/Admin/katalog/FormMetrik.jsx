@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import {
   SATUAN_METRIK, formDariMetrik, formMetrikKosong, payloadMetrik, pesanGalatApi,
 } from '../../../utils/katalogData';
 import ModalFrame from '../common/ModalFrame';
-import { INPUT, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
-import { kelasFooterForm } from '../../../utils/adminUi';
+import { Input, Label, Select, Textarea } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import { LABEL, kelasFooterForm } from '../../ui/gaya';
 import TombolTutupModal from '../common/TombolTutupModal';
+import useFormMetrik from './useFormMetrik';
 
 function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
   const ubah = Boolean(awal);
+  const { simpan: simpanMetrik } = useFormMetrik(dataset, awal);
   const [form, setForm] = useState(() => (awal ? formDariMetrik(awal) : formMetrikKosong()));
   const [galat, setGalat] = useState([]);
   const [sibuk, setSibuk] = useState(false);
@@ -24,9 +26,7 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
     setSibuk(true);
     setGalat([]);
     try {
-      const hasil = ubah
-        ? await api.ubahKatalogMetrik(awal.id, payload)
-        : await api.buatKatalogMetrik(dataset.id, payload);
+      const hasil = await simpanMetrik(payload);
       onTersimpan(hasil);
     } catch (error) {
       setGalat([pesanGalatApi(error, 'Metrik gagal disimpan.')]);
@@ -54,22 +54,21 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={LABEL}>Kode
-          <input value={form.kode} disabled={ubah} autoFocus={!ubah} onChange={(e) => set('kode', e.target.value)}
-            placeholder="omzet_unit" className={INPUT_MONO} />
-        </label>
-        <label className={LABEL}>Nama
-          <input value={form.nama} onChange={(e) => set('nama', e.target.value)} placeholder="Omzet unit"
-            className={INPUT} />
-        </label>
+        <Label>Kode
+          <Input value={form.kode} disabled={ubah} autoFocus={!ubah} onChange={(e) => set('kode', e.target.value)}
+            placeholder="omzet_unit" mono />
+        </Label>
+        <Label>Nama
+          <Input value={form.nama} onChange={(e) => set('nama', e.target.value)} placeholder="Omzet unit" />
+        </Label>
       </div>
-      <label className={LABEL}>Ekspresi agregat
-        <textarea value={form.ekspresi} onChange={(e) => set('ekspresi', e.target.value)} rows={2}
-          spellCheck={false} placeholder="SUM(hjakhir)" className={INPUT_MONO} />
+      <Label>Ekspresi agregat
+        <Textarea value={form.ekspresi} onChange={(e) => set('ekspresi', e.target.value)} rows={2}
+          spellCheck={false} placeholder="SUM(hjakhir)" mono />
         <span className="mt-1 block font-normal">
           Satu ekspresi dengan agregat (SUM, COUNT, AVG, MIN, MAX) atas kolom dataset tanpa awalan alias.
         </span>
-      </label>
+      </Label>
       {(dataset.kolom || []).length > 0 && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer">Kolom dataset ({dataset.kolom.length})</summary>
@@ -93,21 +92,20 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
           </div>
           <span className="mt-1 block text-[11px] text-muted">AVG, rasio, dan COUNT DISTINCT tidak aditif.</span>
         </fieldset>
-        <label className={LABEL}>Satuan
-          <select value={form.satuan} onChange={(e) => set('satuan', e.target.value)} className={INPUT}>
+        <Label>Satuan
+          <Select value={form.satuan} onChange={(e) => set('satuan', e.target.value)}>
             <option value="">Pilih satuan</option>
             {SATUAN_METRIK.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </label>
+          </Select>
+        </Label>
       </div>
-      <label className={LABEL}>Sinonim (pisahkan dengan koma)
-        <input value={form.sinonim} onChange={(e) => set('sinonim', e.target.value)}
-          placeholder="omzet, penjualan rupiah" className={INPUT} />
-      </label>
-      <label className={LABEL}>Deskripsi (opsional)
-        <textarea value={form.deskripsi} onChange={(e) => set('deskripsi', e.target.value)} rows={2}
-          className={INPUT} />
-      </label>
+      <Label>Sinonim (pisahkan dengan koma)
+        <Input value={form.sinonim} onChange={(e) => set('sinonim', e.target.value)}
+          placeholder="omzet, penjualan rupiah" />
+      </Label>
+      <Label>Deskripsi (opsional)
+        <Textarea value={form.deskripsi} onChange={(e) => set('deskripsi', e.target.value)} rows={2} />
+      </Label>
 
       {galat.length > 0 && (
         <ul role="alert" className="space-y-1 rounded-md border border-error/20 bg-error/5 px-3 py-2 text-xs text-error">
@@ -116,11 +114,11 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
       )}
 
       <div className={kelasFooterForm}>
-        <button type="button" onClick={onTutup} disabled={sibuk} className={TOMBOL}>Batal</button>
-        <button type="submit" disabled={sibuk} className={TOMBOL_UTAMA}>
+        <Tombol type="button" onClick={onTutup} disabled={sibuk} variasi="sekunder" ukuran="kecil">Batal</Tombol>
+        <Tombol type="submit" disabled={sibuk} variasi="utama" ukuran="kecil">
           {sibuk && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
           {ubah ? 'Simpan perubahan' : 'Buat metrik'}
-        </button>
+        </Tombol>
       </div>
     </form>
   );

@@ -1,12 +1,13 @@
 // Bagian tab Kategori (dipindah apa adanya dari KategoriTab.jsx, review 4.4).
 import { Filter, Loader2, Search, Undo2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
-import { LABEL_BADGE } from './gayaKategori';
-import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import Kartu from '../../ui/Kartu';
+import Lencana from '../../ui/Lencana';
 
 export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, gantiSumber, tutupPemetaan, setSubTab, setKategoriFilter, subTab, kategoriFilter, cari, setCari, tipe, setTipe, hanyaBelum, setHanyaBelum, pilihSemuaFilter, memilihSemua, katalog, memuatPanel, galatPanel, setVersi, semuaHalamanDipilih, setDipilih, barisKatalog, kunciObjek, dipilih, cariDebounce, barisTerpetakan, sibuk, lepas, undoLepas, urungkanLepas, setUndoLepas, tujuan, setTujuan, datar, petakan, terpetakan, offset, setOffset, totalHalaman }) {
   return (
-        <section ref={panelRef} className="rounded-xl border border-hairline bg-surface">
+        <Kartu as="section" ref={panelRef}>
           <header className="flex flex-wrap items-center gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0 flex-1">
               <h3 id="judul-detail-sumber" className="text-sm font-semibold text-ink">Objek di sumber data</h3>
@@ -91,8 +92,8 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, g
                       <td className="px-3 py-1.5 text-muted">{item.tipe}</td>
                       <td className="px-3 py-1.5">
                         {item.kategori_kode?.length
-                          ? item.kategori_kode.map((kode) => <span key={kode} className={`${LABEL_BADGE} mr-1 border-primary/30 bg-primary/5 text-primary`}>{kode}</span>)
-                          : <span className={`${LABEL_BADGE} border-warning/40 text-warning`}>belum</span>}
+                          ? item.kategori_kode.map((kode) => <Lencana key={kode} nada="garis" className="mr-1 border-primary/30 bg-primary/5 text-primary">{kode}</Lencana>)
+                          : <Lencana nada="garis" className="border-warning/40 text-warning">belum</Lencana>}
                       </td>
                       <td className="px-3 py-1.5 text-right tabular-nums text-muted">{formatAngka(item.jumlah_kolom)}</td>
                     </tr>
@@ -115,7 +116,7 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, g
                       <td className="px-3 py-1.5 text-muted">{row.objek_tipe}</td>
                       <td className="px-3 py-1.5 font-mono text-ink">{row.objek_tabel}</td>
                       <td className="px-3 py-1.5 font-mono text-muted">{row.objek_kolom || '—'}</td>
-                      <td className="px-3 py-1.5"><span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{row.kategori_kode}</span></td>
+                      <td className="px-3 py-1.5"><Lencana nada="garis" className="border-primary/30 bg-primary/5 text-primary">{row.kategori_kode}</Lencana></td>
                       <td className="px-3 py-1.5 text-right">
                         <button type="button" disabled={sibuk} onClick={() => lepas([{ tipe: row.objek_tipe, tabel: row.objek_tabel, kolom: row.objek_kolom || null, kategori_id: row.kategori_id }])} className="text-muted hover:text-error" aria-label={`Lepas ${row.objek_tabel}`}>Lepas</button>
                       </td>
@@ -144,11 +145,11 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, g
                 <option value="">Kategori tujuan…</option>
                 {datar.map((node) => <option key={node.id} value={node.id}>{'· '.repeat(node.depth)}{node.nama}{node.depth > 0 ? ` (${node.kode})` : ''}</option>)}
               </select>
-              <button type="button" onClick={petakan} disabled={sibuk || !tujuan} className={`${tombolUtamaKecil}`}>Petakan terpilih</button>
-              <button type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} className={tombolSekunderKecil}>
+              <Tombol type="button" onClick={petakan} disabled={sibuk || !tujuan} variasi="utama" ukuran="kecil">Petakan terpilih</Tombol>
+              <Tombol type="button" onClick={pilihSemuaFilter} disabled={memilihSemua} variasi="sekunder" ukuran="kecil">
                 {memilihSemua ? <Loader2 size={13} className="animate-spin" /> : null} Pilih semua {formatAngka(katalog?.total ?? 0)} hasil filter
-              </button>
-              <button type="button" onClick={() => setDipilih(new Map())} className={tombolSekunderKecil}>Bersihkan</button>
+              </Tombol>
+              <Tombol type="button" onClick={() => setDipilih(new Map())} variasi="sekunder" ukuran="kecil">Bersihkan</Tombol>
               <span className="text-[11px] text-muted">Pilihan tetap tersimpan saat pindah halaman.</span>
             </div>
           )}
@@ -165,6 +166,6 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, g
               <button type="button" disabled={memuatPanel || offset + 100 >= ((subTab === 'katalog' ? katalog?.total : terpetakan?.total) ?? 0)} onClick={() => setOffset((v) => v + 100)} className="rounded border border-hairline px-2 py-1 disabled:opacity-40">Berikutnya</button>
             </span>
           </footer>
-        </section>
+        </Kartu>
   );
 }

@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Table2, Trash2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import { STATUS_UJI_SILANG, payloadUjiSilang, pesanGalatApi } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
-import { BADGE, NADA, INPUT, LABEL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
-import { kotakGulir } from '../../../utils/adminUi';
+import { Input, Label } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { TOMBOL_IKON, kotakGulir } from '../../ui/gaya';
+import useUjiSilang from './useUjiSilang';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -19,31 +21,11 @@ const FORM_KOSONG = { tahun: String(new Date().getFullYear() - 1), jumlah: '', n
 // Uji silang dataset dengan angka laporan resmi dealer (Fase 2.3). Angka dataset dihitung ulang setiap kali
 // disimpan; baris "Selisih" tanpa penjelasan menahan status Siap domain.
 export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) {
-  const [daftar, setDaftar] = useState(null);
-  const [data, setData] = useState(null);
-  const [galat, setGalat] = useState('');
+  const { daftar, data, setData, galat, segarkan, simpan: simpanUjiSilang, hapus: hapusUjiSilang } = useUjiSilang(sumberId, datasetId);
   const [form, setForm] = useState(FORM_KOSONG);
   const [galatForm, setGalatForm] = useState([]);
   const [sibuk, setSibuk] = useState(false);
-  const [versi, setVersi] = useState(0);
   const { tanya, dialog } = useKonfirmasi();
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogDataset(sumberId, ctrl.signal)
-      .then((d) => setDaftar(d.items || []))
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Daftar dataset gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId]);
-
-  useEffect(() => {
-    if (!datasetId) return undefined;
-    const ctrl = new AbortController();
-    api.getUjiSilang(datasetId, ctrl.signal)
-      .then((d) => { setData(d); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Uji silang gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [datasetId, versi]);
 
   const ubah = (kunci) => (e) => setForm((f) => ({ ...f, [kunci]: e.target.value }));
 
@@ -54,7 +36,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
     if (!payload) return;
     setSibuk(true);
     try {
-      setData(await api.simpanUjiSilang(datasetId, payload));
+      await simpanUjiSilang(payload);
       notify.success(`Uji silang ${payload.tahun} disimpan.`);
       setForm((f) => ({ ...FORM_KOSONG, sumber: f.sumber }));
     } catch (error) {
@@ -65,8 +47,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
   const hapus = async (tahun) => {
     if (!(await tanya({ judul: 'Hapus uji silang', pesan: `Hapus angka pembanding tahun ${tahun}?`, teksYa: 'Hapus' }))) return;
     try {
-      await api.hapusUjiSilang(datasetId, tahun);
-      setVersi((v) => v + 1);
+      await hapusUjiSilang(tahun);
     } catch (error) {
       notify.error(pesanGalatApi(error, 'Uji silang gagal dihapus.'));
     }
@@ -105,7 +86,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
         </div>
       </div>
 
-      {galat && <ResourceError title="Uji silang gagal dimuat" description={galat} onRetry={() => setVersi((v) => v + 1)} />}
+      {galat && <ResourceError title="Uji silang gagal dimuat" description={galat} onRetry={segarkan} />}
       {!datasetId && !galat && <p className="py-6 text-center text-xs text-muted">Pilih dataset untuk diuji silang.</p>}
 
       {datasetId && data && (
@@ -114,27 +95,27 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
             <p className="text-xs text-muted">Dataset ini belum punya metrik rupiah aditif; hanya jumlah baris yang dibandingkan.</p>
           )}
           <form onSubmit={simpan} className="grid gap-3 md:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
-            <label className={LABEL}>Tahun
-              <input className={INPUT} inputMode="numeric" value={form.tahun} onChange={ubah('tahun')} />
-            </label>
-            <label className={LABEL}>Jumlah di laporan
-              <input className={INPUT} inputMode="numeric" value={form.jumlah} onChange={ubah('jumlah')} placeholder="2.695" />
-            </label>
-            <label className={LABEL}>Nominal di laporan (Rp)
-              <input className={INPUT} inputMode="decimal" value={form.nominal} onChange={ubah('nominal')}
+            <Label>Tahun
+              <Input inputMode="numeric" value={form.tahun} onChange={ubah('tahun')} />
+            </Label>
+            <Label>Jumlah di laporan
+              <Input inputMode="numeric" value={form.jumlah} onChange={ubah('jumlah')} placeholder="2.695" />
+            </Label>
+            <Label>Nominal di laporan (Rp)
+              <Input inputMode="decimal" value={form.nominal} onChange={ubah('nominal')}
                 disabled={!data.metrik_nominal} placeholder={data.metrik_nominal ? '141.858.487.432' : 'tidak ada metrik rupiah'} />
-            </label>
-            <label className={LABEL}>Sumber angka
-              <input className={INPUT} value={form.sumber} onChange={ubah('sumber')} placeholder="Laporan penjualan tahunan DMS" />
-            </label>
-            <label className={`${LABEL} md:col-span-3`}>Penjelasan selisih (opsional)
-              <input className={INPUT} value={form.penjelasan} onChange={ubah('penjelasan')} />
-            </label>
+            </Label>
+            <Label>Sumber angka
+              <Input value={form.sumber} onChange={ubah('sumber')} placeholder="Laporan penjualan tahunan DMS" />
+            </Label>
+            <Label className="md:col-span-3">Penjelasan selisih (opsional)
+              <Input value={form.penjelasan} onChange={ubah('penjelasan')} />
+            </Label>
             <div className="flex items-end">
-              <button type="submit" className={TOMBOL_UTAMA} disabled={sibuk}>
+              <Tombol type="submit" variasi="utama" ukuran="kecil" disabled={sibuk}>
                 {sibuk && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
                 Hitung dan simpan
-              </button>
+              </Tombol>
             </div>
           </form>
           {galatForm.length > 0 && <p role="alert" className="text-xs text-error">{galatForm.join(' ')}</p>}
@@ -170,7 +151,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
                         <td className="px-3 py-2 text-muted">{fmt(b.nominal_pembanding)}</td>
                         <td className="px-3 py-2 text-muted">{fmtSelisih(b.selisih_nominal)}</td>
                         <td className="px-3 py-2 text-left">
-                          <span className={`${BADGE} whitespace-nowrap ${NADA[st.nada]}`}>{st.label}</span>
+                          <Lencana nada={st.nada} className="whitespace-nowrap">{st.label}</Lencana>
                           <p className="mt-1 max-w-56 text-[11px] text-muted">{b.sumber_pembanding}{b.penjelasan ? ` · ${b.penjelasan}` : ''}</p>
                         </td>
                         <td className="px-3 py-2">

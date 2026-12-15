@@ -2,10 +2,10 @@
 import { Loader2, MapPin, Save, Settings2, ShieldCheck } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import PemilihData from '../common/PemilihData';
-import { LABEL_BADGE } from './gayaKategori';
-import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 import KolomCari from '../common/KolomCari';
 import RolePerusahaanRingkasan from './RolePerusahaanRingkasan';
+import Lencana from '../../ui/Lencana';
 
 export default function RolePerusahaanHakPanel({ kategori, efektifLayar, kartuRef, batasKartu, roleAktif, role, adminSistem, bukaSetelan, branch, cabang, pindahScope, setBranch, cabangKhusus, totalEfektif, cari, setCari, setHanyaDiberikan, hanyaDiberikan, dipilih, tampilKategori, datarKategori, hasilCari, pilihSemuaHasil, kosongkanHasil, galatGrant, muatGrant, company, daftarRef, memuatGrant, renderKategoriNode, kotor, setDipilih, awal, setDitolak, awalTolak, mintaSimpan, sibuk }) {
   return (
@@ -71,11 +71,11 @@ export default function RolePerusahaanHakPanel({ kategori, efektifLayar, kartuRe
                 Hak cabang {branch} menimpa hak semua cabang. Tombol cabut menutup kategori di cabang ini.
               </span>
             )}
-            {branch && <span className={`${LABEL_BADGE} border-hairline bg-surface text-muted`}>efektif di cabang ini {formatAngka(totalEfektif)} kategori</span>}
+            {branch && <Lencana nada="garis" className="border-hairline bg-surface text-muted">efektif di cabang ini {formatAngka(totalEfektif)} kategori</Lencana>}
             {!branch && cabangKhusus.length > 0 && (
-              <span className={`${LABEL_BADGE} border-warning/40 bg-surface text-warning`} title="Cabang berikut tetap mendapat tambahan haknya sendiri">
+              <Lencana nada="garis" className="border-warning/40 bg-surface text-warning" title="Cabang berikut tetap mendapat tambahan haknya sendiri">
                 {cabangKhusus.length} cabang punya tambahan
-              </span>
+              </Lencana>
             )}
           </div>
           )}
@@ -151,15 +151,15 @@ export default function RolePerusahaanHakPanel({ kategori, efektifLayar, kartuRe
                 ? 'memuat hak kategori…'
                 : `${formatAngka(totalEfektif)} kategori`}
                 {!memuatGrant && ` · ${branch ? `cabang ${branch}` : 'semua cabang'}`}</span>
-              {kotor && <span className={`${LABEL_BADGE} border-warning/40 bg-warning/5 text-warning`}>belum disimpan</span>}
+              {kotor && <Lencana nada="garis" className="border-warning/40 bg-warning/5 text-warning">belum disimpan</Lencana>}
             </span>
             <div className="flex items-center gap-2">
               {kotor && (
-                <button type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} className={tombolSekunderKecil}>Batalkan perubahan</button>
+                <Tombol type="button" onClick={() => { setDipilih(new Set(awal)); setDitolak(new Set(awalTolak)); }} variasi="sekunder" ukuran="kecil">Batalkan perubahan</Tombol>
               )}
-              <button type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} className={tombolUtamaKecil}>
+              <Tombol type="button" onClick={mintaSimpan} disabled={sibuk || !role || !kotor} variasi="utama" ukuran="kecil">
                 <Save size={13} /> Simpan hak kategori
-              </button>
+              </Tombol>
             </div>
           </footer>
         </section>

@@ -1,12 +1,12 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Plus, Search, Pencil, Trash2, Check, Code2, Shield, Loader2, Save, ChevronLeft, ChevronRight, Settings2, ChevronDown } from 'lucide-react';
 import { notify } from '../../../utils/notification';
-import { api } from '../../../services/api';
 import { KB_SECTIONS, ACCESS_KEYS, kbEntries, kbChanges, parseKbObject, writeKbEntry, removeKbEntry } from '../../../utils/tenantKb';
 import TenantKbEntryDialog from './TenantKbEntryDialog';
 import TenantKbConfirm from './TenantKbConfirm';
-import { namaEngine } from '../../../utils/adminUi';
+import { namaEngine } from '../../../utils/teksAdmin';
 import KerangkaKb from './KerangkaKb';
+import useTenantKb from './useTenantKb';
 
 const PAGE_SIZE=10;
 const action='inline-flex items-center justify-center gap-2 rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50';
@@ -16,6 +16,7 @@ const problemMessages=error=>{
 };
 
 export default function TenantKbEditor({branchCode,engine='postgresql',onStateChange}) {
+  const {muat,validasi,simpan}=useTenantKb(branchCode);
   const [kb,setKb]=useState({}),[saved,setSaved]=useState({});
   const [meta,setMeta]=useState(null),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
   const [busy,setBusy]=useState(''),[errors,setErrors]=useState([]),[valid,setValid]=useState(false),[warnings,setWarnings]=useState([]);
@@ -33,13 +34,13 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
   const visible=filtered.slice((shownPage-1)*PAGE_SIZE,shownPage*PAGE_SIZE);
   useEffect(()=>{
     const controller=new AbortController();
-    api.getTenantKnowledgeBase(branchCode,controller.signal).then(data=>{
+    muat(controller.signal).then(data=>{
       if(controller.signal.aborted)return;
       setKb(data.knowledge_base ?? {});setSaved(data.knowledge_base ?? {});setMeta(data);setLoadError('');
     }).catch(error=>{if(!controller.signal.aborted)setLoadError(problemMessages(error).join(' '));})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[branchCode,reload]);
+  },[muat,reload]);
   useEffect(()=>{onStateChange?.({dirty,busy:Boolean(busy),editing:Boolean(editing)});},[dirty,busy,editing,onStateChange]);
   useEffect(()=>{
     const handler=e=>{if(dirty || editing || busy){e.preventDefault();e.returnValue='';}};
@@ -67,11 +68,11 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
   const validate=async(save=false)=>{
     setBusy(save ? 'save' : 'validate');setErrors([]);setValid(false);setWarnings([]);
     try{
-      const result=await api.validateTenantKnowledgeBase(branchCode,kb);
+      const result=await validasi(kb);
       if(!result.ok){setErrors(result.errors || ['Struktur KB belum valid.']);return;}
       setWarnings(result.peringatan || []);
       if(save){
-        const response=await api.saveTenantKnowledgeBase(branchCode,kb),normalized=response.knowledge_base || kb;
+        const response=await simpan(kb),normalized=response.knowledge_base || kb;
         setWarnings(response.peringatan || []);
         setKb(normalized);setSaved(normalized);setJsonText(JSON.stringify(normalized,null,2));
         setMeta(previous=>({...previous,sumber:'tersimpan'}));
@@ -85,7 +86,7 @@ export default function TenantKbEditor({branchCode,engine='postgresql',onStateCh
     try{parsed=parseKbObject(jsonText);}catch(error){setErrors([error.message]);return;}
     setBusy('json');setErrors([]);
     try{
-      const result=await api.validateTenantKnowledgeBase(branchCode,parsed);
+      const result=await validasi(parsed);
       if(!result.ok){setErrors(result.errors || ['JSON belum valid.']);return;}
       replace(parsed);setJsonText(JSON.stringify(parsed,null,2));setRawDirty(false);setValid(true);setWarnings(result.peringatan || []);
     }catch(error){setErrors(problemMessages(error));}finally{setBusy('');}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { notify } from '../../utils/notification';
 import ConfirmationDialog from './common/ConfirmationDialog';
@@ -7,24 +7,17 @@ import DbConnectionModal from './tenants/DbConnectionModal';
 import ConnectDbModal from './tenants/ConnectDbModal';
 import DatabaseRegistryTable from './tenants/DatabaseRegistryTable';
 import TenantConnectionsTable from './tenants/TenantConnectionsTable';
-import { api } from '../../services/api';
 import useDebounce from '../../hooks/useDebounce';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
-import useResource from '../../hooks/useResource';
-import { requireList, connectionStatuses } from '../../utils/resourceStore';
+import { connectionStatuses } from '../../utils/resourceStore';
+import useRegistryTenant from './tenants/useRegistryTenant';
 import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
 import BilahCari from './common/BilahCari';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import { tombolUtama } from '../../utils/adminUi';
+import Tombol from '../ui/Tombol';
 
 const EMPTY = [];
-async function loadRegistry(signal) {
-  const [connections, tenants, branches] = await Promise.all([
-    api.getDbConnections(signal), api.getTenants(signal), api.getBranches(signal),
-  ]);
-  return { connections: requireList(connections), tenants: requireList(tenants), branches: requireList(branches) };
-}
 
 const REFRESH_MS = 45000;
 
@@ -41,7 +34,11 @@ export default function TenantsTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
 
-  const { data, loading, error, reload: fetchData, updateData } = useResource(loadRegistry);
+  const {
+    data, loading, error, reload: fetchData, updateData, health,
+    ujiDb, buatDb, ubahDb, ubahStatusDb, hapusDb, segarkanSkema,
+    ubahDbTenant, buatTenant, ubahStatusTenant, ubahZonaWaktu, hapusTenant,
+  } = useRegistryTenant();
   const connections = data?.connections || EMPTY;
   const tenants = data?.tenants || EMPTY;
   const branches = data?.branches || EMPTY;
@@ -52,9 +49,6 @@ export default function TenantsTab() {
   const [confirmState, setConfirmState] = useState(null);
 
   // status koneksi NYATA milik DATABASE (registry): { "<id>": {status, message} }
-  const hasConnections = connections.length > 0;
-  const loadStatuses = useCallback(async signal => hasConnections ? api.testAllDbConnections(signal) : {}, [hasConnections]);
-  const health = useResource(loadStatuses);
   const dbStatus = useMemo(() => connectionStatuses(connections, health.data, health.loading), [connections, health.data, health.loading]);
   const statusLoading = health.loading;
   const fetchStatuses = health.reload;
@@ -81,7 +75,7 @@ export default function TenantsTab() {
   const handleTestRegistry = async (conn) => {
     setTestingId(conn.id);
     try {
-      const result = await api.testDbConnection(conn.id);
+      const result = await ujiDb(conn.id);
       health.updateData(previous => ({ ...previous, [String(conn.id)]: result }));
       result.status === 'connected'
         ? notify.success(`Koneksi "${conn.name}" berhasil!`)
@@ -99,10 +93,10 @@ export default function TenantsTab() {
     setSaving(true);
     try {
       if (id) {
-        await api.updateDbConnection(id, payload);
+        await ubahDb(id, payload);
         notify.success('Database berhasil diperbarui');
       } else {
-        await api.createDbConnection(payload);
+        await buatDb(payload);
         notify.success('Database berhasil didaftarkan');
       }
       setShowDbModal(false);
@@ -131,7 +125,7 @@ export default function TenantsTab() {
       onConfirm: async () => {
         setProcessingKey(`db-${conn.id}`);
         try {
-          await api.setDbConnectionStatus(conn.id, nextActive);
+          await ubahStatusDb(conn.id, nextActive);
           updateData(previous => previous ? {
             ...previous,
             connections: previous.connections.map(item => item.id === conn.id ? { ...item, is_active: nextActive } : item),
@@ -155,7 +149,7 @@ export default function TenantsTab() {
       onConfirm: async () => {
         setProcessingKey(`db-${conn.id}`);
         try {
-          await api.deleteDbConnection(conn.id);
+          await hapusDb(conn.id);
           notify.success('Database dihapus dari registry');
           setConfirmState(null);
           await fetchData();
@@ -174,7 +168,7 @@ export default function TenantsTab() {
   const handleRefreshSchema = async (t) => {
     setIntrospecting(t.branch_code);
     try {
-      const r = await api.refreshTenantSchema(t.branch_code);
+      const r = await segarkanSkema(t.branch_code);
       notify.success(r.message || `Skema ${t.branch_code} diperbarui`);
     } catch (e) {
       notify.error(e.response?.data?.detail || 'Gagal memperbarui skema');
@@ -187,10 +181,10 @@ export default function TenantsTab() {
     setSaving(true);
     try {
       if (isChange) {
-        await api.updateTenantDb(branch_code, db_connection_id);
+        await ubahDbTenant(branch_code, db_connection_id);
         notify.success('Database cabang berhasil diganti');
       } else {
-        await api.createTenant({ branch_code, db_connection_id });
+        await buatTenant({ branch_code, db_connection_id });
         notify.success('Database berhasil dihubungkan ke cabang');
       }
       setShowConnModal(false);
@@ -214,7 +208,7 @@ export default function TenantsTab() {
       onConfirm: async () => {
         setProcessingKey(tenant.branch_code);
         try {
-          await api.setTenantStatus(tenant.branch_code, nextActive);
+          await ubahStatusTenant(tenant.branch_code, nextActive);
           updateData(previous => previous ? {
             ...previous,
             tenants: previous.tenants.map(item => item.branch_code === tenant.branch_code ? { ...item, is_active: nextActive } : item),
@@ -235,7 +229,7 @@ export default function TenantsTab() {
     if (!zona || zona === tenant.zona_waktu_data) return;
     setProcessingKey(`zona:${tenant.branch_code}`);
     try {
-      await api.setTenantZonaWaktu(tenant.branch_code, zona);
+      await ubahZonaWaktu(tenant.branch_code, zona);
       updateData(previous => previous ? {
         ...previous,
         tenants: previous.tenants.map(item => item.branch_code === tenant.branch_code ? { ...item, zona_waktu_data: zona } : item),
@@ -257,7 +251,7 @@ export default function TenantsTab() {
       onConfirm: async () => {
         setProcessingKey(t.branch_code);
         try {
-          await api.deleteTenant(t.branch_code);
+          await hapusTenant(t.branch_code);
           notify.success(`Koneksi ${t.branch_code} diputus`);
           setConfirmState(null);
           await fetchData();
@@ -298,13 +292,13 @@ export default function TenantsTab() {
         onBersihkan={() => setSearchTerm('')}>
         <TombolMuatUlang onClick={fetchStatuses} sibuk={statusLoading} label="Perbarui status" labelSibuk="Memeriksa…" title="Perbarui status koneksi" />
         {activeTab === 'database' ? (
-          <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }}>
             <Plus size={16} aria-hidden="true" /> Daftarkan Database
-          </button>
+          </Tombol>
         ) : (
-          <button onClick={openConnectModal} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={openConnectModal}>
             <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
-          </button>
+          </Tombol>
         )}
       </BilahCari>
 

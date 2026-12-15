@@ -97,6 +97,7 @@ export function deteksiKecocokanGrafik(columns, rows, columnMetadata = {}, resul
     if (typeof catVal === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(catVal)) {
       catVal = catVal.substring(0, 10);
     }
+    /** @type {Record<string, any>} */
     const obj = { [categoryCol]: periodLabelForRow(columns, r, categoryIdx,columnMetadata) ?? String(catVal) };
     numericIndices.forEach((numIdx) => {
       const colName = columns[numIdx];

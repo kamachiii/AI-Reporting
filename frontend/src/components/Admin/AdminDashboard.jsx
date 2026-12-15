@@ -1,9 +1,8 @@
-import { useEffect,useMemo,useState } from 'react';
+import { useEffect,useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api';
 import { formatManualCosts } from '../../utils/aiUsage';
 import { formatDurationMs } from '../../utils/formatDuration';
-import { dashboardParams,dashboardScope,dashboardFilterScope,dashboardDataScopeKey,dashboardNumber as number,dashboardLogUrl,dashboardDelta,dashboardComparisonLabel,dashboardCompact,dashboardComparable } from '../../utils/adminDashboard';
+import { dashboardParams,dashboardScope,dashboardFilterScope,dashboardNumber as number,dashboardLogUrl,dashboardDelta,dashboardComparisonLabel,dashboardCompact,dashboardComparable } from '../../utils/adminDashboard';
 import { labelTingkat, wilayahAdmin } from '../../utils/aksesAdmin';
 import DashboardCharts from './dashboard/DashboardCharts';
 import DashboardFilters from './dashboard/DashboardFilters';
@@ -14,6 +13,7 @@ import DashboardSkeleton from './dashboard/DashboardSkeleton';
 import TabelPerWaktu from './dashboard/TabelPerWaktu';
 import KondisiHariIni from './dashboard/KondisiHariIni';
 import ResourceError from './common/ResourceError';
+import useDataDashboard from './dashboard/useDataDashboard';
 import { judulInsiden, langkahInsiden } from '../../utils/errorIncident';
 
 const reasonLabel={unknown:'Alasan belum terklasifikasi',provider_failure:'Gangguan provider',partial_result:'Laporan parsial',query_timeout:'Waktu SQL habis',request_timeout:'Waktu chat habis',access_denied:'Akses ditolak',sql_invalid:'SQL tidak sah',sql_parser_unsupported:'Bentuk SQL belum didukung',application_failure:'Kegagalan aplikasi',generation_failure:'Jawaban belum dihasilkan',token_quota_exhausted:'Kuota token habis',usd_quota_exhausted:'Batas estimasi USD habis'};
@@ -34,10 +34,6 @@ export default function AdminDashboard({ user, halamanTersedia = null, insidenTe
     const milik=user.companies || [];
     return milik.length===1 ? milik[0] : '';
   },[user]);
-  const [version,setVersion]=useState(0);
-  const [state,setState]=useState({key:null,scopeKey:null,data:null,error:''});
-  const key=JSON.stringify([scope,version]);
-  const scopeKey=dashboardDataScopeKey(scope);
   useEffect(()=>{
     if (!perusahaanWajib || scope.company_code) return;
     const next=dashboardParams({...scope,company_code:perusahaanWajib});
@@ -52,18 +48,7 @@ export default function AdminDashboard({ user, halamanTersedia = null, insidenTe
       label:labelTingkat(user),
     };
   },[user,scope.company_code,perusahaanWajib]);
-  useEffect(()=>{
-    let active=true;
-    const abort=new AbortController();
-    const params=dashboardParams(scope);
-    params.set('offset',String(scope.offset));
-    api.getAdminDashboard(params,abort.signal).then(data=>{
-      if (!data?.activity || !data?.usage?.summary || !Array.isArray(data.timeline)) throw new Error('Invalid dashboard');
-      if (active) setState({key,scopeKey,data,error:''});
-    }).catch(()=>{if(active)setState({key,scopeKey,data:null,error:'Dashboard belum berhasil dimuat'});});
-    return ()=>{active=false;abort.abort();};
-  },[scope,key,scopeKey]);
-  const loading=state.key!==key,data=loading && state.scopeKey!==scopeKey ? null : state.data;
+  const { loading, data, dataTerakhir, error, muatUlang } = useDataDashboard(scope);
   const summary=data?.usage.summary,costs=summary?.costs || [];
   const unpriced=costs.reduce((sum,row)=>sum+Number(row.unpriced_calls || 0),0);
   const changeScope=next=>{const value=dashboardFilterScope(scope,next);const params=dashboardParams(value);if(params.toString()===dashboardParams(scope).toString())return;setUrlParams(params);};
@@ -101,9 +86,9 @@ export default function AdminDashboard({ user, halamanTersedia = null, insidenTe
       tanpaBanding:banding && !pemakaianSebanding ? tipis('pemakaian') : null,
       catatan:unpriced ? `* ${number(unpriced)} panggilan belum punya tarif, jadi total ini sebagian.` : 'Tarif manual saat panggilan, bukan tagihan provider.'});
   return <div className="space-y-5">
-    <DashboardFilters scope={scope} options={data?.branch_options || state.data?.branch_options || []} companies={data?.company_options || state.data?.company_options || []} onApply={changeScope} logUrl={dashboardLogUrl(data?.scope)} loading={loading} onRefresh={()=>setVersion(value=>value+1)} updatedAt={data?.scope.generated_at} cakupan={cakupan} />
+    <DashboardFilters scope={scope} options={data?.branch_options || dataTerakhir?.branch_options || []} companies={data?.company_options || dataTerakhir?.company_options || []} onApply={changeScope} logUrl={dashboardLogUrl(data?.scope)} loading={loading} onRefresh={muatUlang} updatedAt={data?.scope.generated_at} cakupan={cakupan} />
     {loading && !data && <DashboardSkeleton />}
-    {!loading && state.error && <ResourceError title={state.error} onRetry={()=>setVersion(v=>v+1)} />}
+    {!loading && error && <ResourceError title={error} onRetry={muatUlang} />}
     {data && <>
       <KondisiHariIni quotas={data.quotas} insidenTerbuka={insidenTerbuka}
         tautanInsiden={bisaBuka('error-alert') ? '/admin/error-alert' : null} tautanKuota={bisaBuka('kuota-ai') ? '/admin/kuota-ai' : null} />

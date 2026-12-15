@@ -1,6 +1,5 @@
 import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
-import {api} from '../../../services/api';
 import {auditControl as control,auditDate,auditTautanLlm,auditTautanLog,sqlFacets,sqlJudul,sqlPratinjau,sqlRowView} from '../../../utils/auditLog';
 import AuditFilters from './AuditFilters';
 import LogTurunanList from './LogTurunanList';
@@ -33,7 +32,7 @@ const kartu=row=>{
 
 export default function SqlLogTab() {
   const {scope,change,sort,page}=useAuditScope('sql');
-  const {data,loading,error,options,optionsError,refresh}=useLogTurunan(api.getAuditLogsSql,scope);
+  const {data,loading,error,options,optionsError,refresh}=useLogTurunan('sql',scope);
   const facets=useMemo(()=>sqlFacets(),[]);
   // Baris terpilih hanya hidup selama cakupan daftarnya sama; id baris ("log:indeks") bukan id log, jadi tidak masuk URL.
   const {selectedId,fallback,open,close}=useBarisTerpilih(scope);

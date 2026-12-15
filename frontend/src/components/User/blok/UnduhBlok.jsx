@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { api } from '../../../services/api';
+import useAksiJawaban from '../useAksiJawaban';
 import { downloadExcel } from '../../../utils/excelDownload';
 
 /** Unduh Excel satu blok: server membuat lembar dari hasil tersimpan, dipilih lewat id blok. */
 export default function UnduhBlok({ blok, konteks }) {
   const [sibuk, setSibuk] = useState(false);
+  const { eksporExcel } = useAksiJawaban();
   const unduh = async () => {
     if (sibuk || blok.rows.length === 0) return;
     setSibuk(true);
     try {
-      const res = await api.exportExcel({
+      const res = await eksporExcel({
         branchCode: konteks.branchCode,
         question: konteks.question || 'Laporan Data Dealer',
         tabName: blok.title,

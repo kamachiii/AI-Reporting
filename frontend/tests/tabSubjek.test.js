@@ -5,8 +5,8 @@
 // berikutnya dengan nama lain tidak tertangkap. Dua penjaga di bawah menjaga
 // KELASNYA, bukan satu kejadian.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -146,6 +146,24 @@ const KOMPONEN = {
   errors: ['ErrorCenterTab.jsx'],
 };
 
+// Komponen tidak memanggil `api.` langsung; pemanggilnya hook `use*.js` yang diimpor komponen itu. Hook yang diimpor
+// (secara relatif) ikut dihitung sebagai milik tab; komponen anak yang diimpor tidak diikuti (aturan lama).
+function berkasDenganHook(awal) {
+  const hasil = new Set(awal);
+  const antre = [...awal];
+  while (antre.length) {
+    const f = antre.pop();
+    const teks = readFileSync(f, 'utf8');
+    for (const m of teks.matchAll(/from\s+'(\.{1,2}\/[^']*\/use[A-Z][A-Za-z0-9]*|\.\/use[A-Z][A-Za-z0-9]*)'/g)) {
+      for (const ekstensi of ['.js', '.jsx']) {
+        const kandidat = join(dirname(f), m[1] + ekstensi);
+        if (!hasil.has(kandidat) && existsSync(kandidat)) { hasil.add(kandidat); antre.push(kandidat); }
+      }
+    }
+  }
+  return hasil;
+}
+
 const cache = new Map();
 
 function endpointTab(id) {
@@ -165,7 +183,7 @@ function endpointTab(id) {
     } catch {
       continue;
     }
-    for (const f of berkas) {
+    for (const f of berkasDenganHook(berkas)) {
       const teks = readFileSync(f, 'utf8');
       for (const cocok of teks.matchAll(/\bapi\.([a-zA-Z0-9_]+)/g)) nama.add(cocok[1]);
     }

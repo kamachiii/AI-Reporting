@@ -1,7 +1,7 @@
 import KartuDaftar from './KartuDaftar';
 import TabelGeser from './TabelGeser';
 import PaginationBar from './PaginationBar';
-import { kelasTbody, kelasThead, tabelAksiMenempelRingan, tabelKartuHp } from '../../../utils/adminUi';
+import { kelasTbody, kelasThead, tabelAksiMenempelRingan, tabelKartuHp } from '../../ui/gaya';
 
 /**
  * Kartu daftar berisi tabel: kepala, tabel yang bisa digeser, dan penomoran halaman.

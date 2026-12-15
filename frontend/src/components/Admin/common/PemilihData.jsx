@@ -3,7 +3,7 @@ import { Check, ChevronDown } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { labelTerpilih, saringPilihan, inisial } from '../../../utils/pemilihData';
-import { tombolSekunderKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 import KolomCari from './KolomCari';
 import TombolTutupModal from './TombolTutupModal';
 
@@ -160,13 +160,9 @@ export default function PemilihData({
                 ? `${pilihan.length} pilihan`
                 : `${tampil.length} dari ${pilihan.length} pilihan`}
             </span>
-            <button
-              type="button"
-              onClick={() => setTerbuka(false)}
-              className={tombolSekunderKecil}
-            >
+            <Tombol type="button" ukuran="kecil" onClick={() => setTerbuka(false)}>
               Tutup
-            </button>
+            </Tombol>
           </footer>
         </div>
       </ModalFrame>

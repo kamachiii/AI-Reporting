@@ -1,7 +1,6 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useId,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {X,Maximize2,Minimize2,Link2,ChevronLeft,ChevronRight,AlertTriangle,Cpu,Database,CircleAlert} from 'lucide-react';
-import {api} from '../../../services/api';
 import {diagnoseAuditError} from '../../../utils/auditDiagnosis';
 import {formatDurationMs} from '../../../utils/formatDuration';
 import {formatManualCosts} from '../../../utils/aiUsage';
@@ -10,7 +9,7 @@ import AuditStatus from './AuditStatus';
 import AuditDialogFrame from './AuditDialogFrame';
 import SqlBlock from './SqlBlock';
 import {salinTeks} from '../../../utils/salinTeks';
-import {auditRequest} from '../../../utils/auditRequest';
+import useAuditLogDetail from './useAuditLogDetail';
 import {statusInsidenLabel} from '../../../utils/errorIncident';
 
 const tabs=[['summary','Ringkasan'],['sql','SQL'],['process','Proses'],['usage','Pemakaian']];
@@ -73,22 +72,14 @@ function ProcessEvidence({metadata,raw}) {
 
 export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
   const content=useRef(null),titleId=useId(),tabId=useId();
-  const [expanded,setExpanded]=useState(false),[choice,setChoice]=useState({id:'',tab:'summary',visited:['summary']}),[version,setVersion]=useState(0);
-  const [state,setState]=useState({key:null,data:null,error:''});
-  const key=`${id}|${version}`,tab=choice.id===id ? choice.tab : 'summary';
+  const [expanded,setExpanded]=useState(false),[choice,setChoice]=useState({id:'',tab:'summary',visited:['summary']});
+  const {data:detail,error:galatDetail,selesai,muatUlang}=useAuditLogDetail(id);
+  const tab=choice.id===id ? choice.tab : 'summary';
   const visited=choice.id===id ? choice.visited || [choice.tab] : ['summary'];
-  const log=cached || (state.key===key ? state.data : null),loading=!log && state.key!==key;
+  const log=cached || detail,loading=!log && !selesai;
   const metadata=auditMetadata(log?.ai_json_filter);
   // Baris daftar (`cached`) tidak membawa `insiden`; hanya endpoint detail (B5) yang mengisinya, jadi detail tetap dimuat di latar.
-  const insiden=(state.key===key ? state.data?.insiden : null) ?? log?.insiden,tautan=log ? auditTautanTurunan({...log,insiden},metadata) : null;
-  useEffect(()=>{
-    if(!id) return;
-    const request=auditRequest(signal=>api.getAuditLog(id,signal),data=>{
-      if(String(data?.id)!==id) throw new Error('Invalid log detail');
-      setState({key,data,error:''});
-    },error=>setState({key,data:null,error:error?.response?.status===404 ? 'Log tidak ditemukan.' : 'Detail belum berhasil dimuat. Coba lagi.'}));
-    return request.cancel;
-  },[id,key]);
+  const insiden=detail?.insiden ?? log?.insiden,tautan=log ? auditTautanTurunan({...log,insiden},metadata) : null;
   const index=rows.findIndex(item=>String(item.id)===id);
   const selectTab=value=>{setChoice(previous=>({id,tab:value,visited:[...new Set([...(previous.id===id ? previous.visited || [previous.tab] : ['summary']),value])]}));if(content.current)content.current.scrollTop=0;};
   return <AuditDialogFrame id={id} titleId={titleId} expanded={expanded} contentRef={content} onClose={onClose}>
@@ -101,7 +92,7 @@ export default function AuditDetailPanel({id,cached,rows,onClose,onNavigate}) {
     }} className={`flex-1 border-b-2 px-1 py-3 text-xs focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${tab===value ? 'border-primary text-primary-active' : 'border-transparent text-muted'}`}>{label}</button>)}</nav>
     <div ref={content} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
       {loading && <p role="status" className="text-xs text-muted">Memuat detail log…</p>}
-      {!log && state.key===key && state.error && <div role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-4 text-xs text-danger-700"><p>{state.error}</p><button type="button" className={`${control} mt-3`} onClick={()=>setVersion(value=>value+1)}>Coba lagi</button></div>}
+      {!log && selesai && galatDetail && <div role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-4 text-xs text-danger-700"><p>{galatDetail}</p><button type="button" className={`${control} mt-3`} onClick={muatUlang}>Coba lagi</button></div>}
       {log && <>
         <section role="tabpanel" id={`${tabId}-panel-summary`} aria-labelledby={`${tabId}-summary`} hidden={tab!=='summary'}><Summary log={log} metadata={metadata} tautan={tautan}/></section>
         {visited.includes('sql') && <section role="tabpanel" id={`${tabId}-panel-sql`} aria-labelledby={`${tabId}-sql`} hidden={tab!=='sql'} className="space-y-5">

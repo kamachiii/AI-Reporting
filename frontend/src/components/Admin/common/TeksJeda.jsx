@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { segmenJeda } from '../../../utils/adminUi';
+import { segmenJeda } from '../../../utils/teksAdmin';
 
 // Pengenal teknis yang hanya boleh patah di _ . - : /, bukan di tengah kata.
 export default function TeksJeda({ teks, className = '', title }) {

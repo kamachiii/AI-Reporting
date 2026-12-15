@@ -2,9 +2,10 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Filter, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
-import { LABEL_BADGE } from './gayaKategori';
-import { tombolUtama } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import Kartu from '../../ui/Kartu';
 import TombolMuatUlang from '../common/TombolMuatUlang';
+import Lencana from '../../ui/Lencana';
 
 // Pohon memakai satu titik Tab (roving tabindex): hanya baris aktif yang bisa di-Tab, dan tombol aksinya ikut
 // bisa di-Tab hanya di baris itu. Panah atas/bawah pindah baris, kanan/kiri buka/tutup atau ke anak/induk,
@@ -81,13 +82,13 @@ function NodePohon({ node, depth, bisaUbah, paksaBuka, aktifId, setAktif, onUbah
           <span className="font-mono text-xs text-muted max-md:break-all">{node.kode}</span>
         </span>
         <span className="ml-auto flex items-center gap-2 max-md:w-full max-md:pl-8">
-        <span
+        <Lencana
           title={`${node.objek_jumlah || 0} objek langsung di kategori ini; angka di baris sudah termasuk sub-kategori`}
-          className={`${LABEL_BADGE} min-w-18 justify-center tabular-nums max-md:mr-auto ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
+          nada="garis" className={`min-w-18 justify-center tabular-nums max-md:mr-auto ${node.objek_subtree ? 'border-primary/30 bg-primary/5 text-primary' : 'border-hairline text-muted'}`}
         >
           {formatAngka(node.objek_subtree || 0)} objek
-        </span>
-        {node.is_active === false && <span className={`${LABEL_BADGE} border-error/30 text-error`}>nonaktif</span>}
+        </Lencana>
+        {node.is_active === false && <Lencana nada="garis" className="border-error/30 text-error">nonaktif</Lencana>}
         {onLihatObjek && (
           <button type="button" tabIndex={tab} onClick={() => onLihatObjek(node)} disabled={!node.objek_subtree} title={node.objek_subtree ? 'Lihat tabel dan view di kategori ini' : 'Belum ada objek di kategori ini'} className="rounded p-1.5 max-md:p-2.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-30" aria-label={`Lihat objek kategori ${node.nama}`}><Filter size={14} /></button>
         )}
@@ -117,16 +118,16 @@ export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon
   const adaDiPohon = (daftar) => daftar.some((n) => n.id === aktifPilihan || adaDiPohon(n.children || []));
   const aktifId = aktifPilihan !== null && adaDiPohon(pohonTampil) ? aktifPilihan : pohonTampil[0]?.id;
   return (
-      <section className="rounded-xl border border-hairline bg-surface">
+      <Kartu as="section">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <div>
             <h3 className="font-serif text-lg text-ink">Kategori</h3>
             <p className="mt-1 text-sm text-muted">Kelompok tabel dan view, dengan sub-kategori sedalam yang dibutuhkan. Klik panah untuk membuka. Ikon corong di tiap baris menampilkan objek di kategori itu. Hanya admin sistem yang bisa menambah, mengubah, atau menghapus kategori.</p>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={bukaTambah} className={tombolUtama}>
+            <Tombol type="button" onClick={bukaTambah} variasi="utama">
               <Plus size={16} aria-hidden="true" /> Tambah kategori
-            </button>
+            </Tombol>
             <TombolMuatUlang onClick={segarkan} sibuk={sibuk} />
           </div>
         </header>
@@ -149,6 +150,6 @@ export default function KategoriKatalog({ bukaTambah, segarkan, sibuk, cariPohon
             berpindah dan membuka kategori, Tab untuk tombol di baris aktif.
           </p>
         </div>
-      </section>
+      </Kartu>
   );
 }

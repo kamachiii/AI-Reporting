@@ -1,7 +1,8 @@
 import { Check, Database, Eye } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import { ringkasSumber, tahapSumber } from '../../../utils/sumberKategori';
-import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import Kartu from '../../ui/Kartu';
 
 // Migrasi satu sumber berjalan berurutan: petakan objek -> tinjau dampak -> aktifkan.
 const LANGKAH = ['Petakan', 'Tinjau dampak', 'Aktifkan'];
@@ -57,13 +58,13 @@ function BarisSumber({ item, bukaPemetaan, sibuk, kembalikanKeLama, mintaAktivas
         <div className="flex flex-wrap items-center gap-2">
           {t.tahap === 'katalog' && <span className="text-xs text-muted">Struktur tabel sumber ini belum dibaca, jadi belum ada objek untuk dipetakan.</span>}
           {t.tahap === 'petakan' && (
-            <button type="button" onClick={() => bukaPemetaan(item)} className={tombolUtamaKecil}>Petakan {formatAngka(t.belum)} objek</button>
+            <Tombol type="button" onClick={() => bukaPemetaan(item)} variasi="utama" ukuran="kecil">Petakan {formatAngka(t.belum)} objek</Tombol>
           )}
           {t.tahap === 'aktifkan' && (
-            <button type="button" disabled={sibuk} onClick={() => mintaAktivasi(item)} className={tombolUtamaKecil}>Tinjau dampak & aktifkan</button>
+            <Tombol type="button" disabled={sibuk} onClick={() => mintaAktivasi(item)} variasi="utama" ukuran="kecil">Tinjau dampak & aktifkan</Tombol>
           )}
           {t.tahap !== 'katalog' && (
-            <button type="button" onClick={() => bukaPemetaan(item)} className={tombolSekunderKecil}><Eye size={13} aria-hidden="true" /> Lihat objek</button>
+            <Tombol type="button" onClick={() => bukaPemetaan(item)} variasi="sekunder" ukuran="kecil"><Eye size={13} aria-hidden="true" /> Lihat objek</Tombol>
           )}
           {t.tahap === 'aktif' && (
             <button type="button" disabled={sibuk} onClick={() => kembalikanKeLama(item)} className="rounded-md px-2 py-2 text-xs text-muted hover:bg-error/5 hover:text-error disabled:opacity-50">Kembali ke aturan lama</button>
@@ -80,7 +81,7 @@ export default function KategoriSumberData({ sumber, bukaPemetaan, sibuk, kembal
   const semuaAktif = sumber.length > 0 && hitung.aktif === sumber.length;
   const perluTindakan = sumber.length - hitung.aktif;
   return (
-    <section className="rounded-xl border border-hairline bg-surface">
+    <Kartu as="section">
       <header className="px-4 py-3">
         <h3 className="font-serif text-lg text-ink">Sumber data</h3>
         <p className="mt-1 max-w-3xl text-sm text-muted">
@@ -101,6 +102,6 @@ export default function KategoriSumberData({ sumber, bukaPemetaan, sibuk, kembal
           ))}
         </ul>
       )}
-    </section>
+    </Kartu>
   );
 }

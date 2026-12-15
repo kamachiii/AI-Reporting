@@ -41,6 +41,7 @@ export function bacaProfilTersimpan(storage) {
 
 // Sesi ditolak server (401): bersihkan, tandai untuk notifikasi, muat ulang ke halaman login.
 // Beberapa permintaan paralel bisa sama-sama mendapat 401: hanya yang pertama memuat ulang.
+/** @param {Window & { __sesiDiakhiri?: boolean }} [win] */
 export function akhiriSesiKedaluwarsa(win = globalThis.window) {
   if (win.__sesiDiakhiri) return;
   win.__sesiDiakhiri = true;
