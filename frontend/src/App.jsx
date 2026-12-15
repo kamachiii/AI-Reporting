@@ -2,8 +2,8 @@ import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
-import { api } from './services/api';
-import { bacaProfilTersimpan, hapusSesi, profilTanpaToken } from './utils/sesi';
+import useSesi from './hooks/useSesi';
+import { bacaProfilTersimpan, hapusSesi } from './utils/sesi';
 import { bolehChat, bolehPanelAdmin, tabPertama } from './utils/aksesAdmin';
 import { TAB_ADMIN } from './utils/tabAdmin';
 const AdminLayout=lazy(()=>import('./components/Admin/AdminLayout'));
@@ -22,23 +22,8 @@ function App() {
     if(sessionStorage.getItem('session_expired')) {sessionStorage.removeItem('session_expired');toast.error('Sesi kamu sudah berakhir. Silakan login kembali.');}
   },[]);
 
-  // Segarkan hak admin dari DB setiap kali aplikasi dimuat. `user_data` di
-  // localStorage adalah keadaan saat login, jadi tanpa ini menu panel tetap
-  // mengikuti hak lama setelah akses dicabut. Bila cookie sesi sudah tidak sah atau
-  // akun nonaktif, interceptor 401 menangani logout. Panggilan ini juga memuat token CSRF.
-  useEffect(()=>{
-    if(!localStorage.getItem('user_data'))return;
-    let batal=false;
-    api.getMe()
-      .then((segar)=>{
-        if(batal||!segar)return;
-        const profil=profilTanpaToken(segar);
-        setUser(profil);
-        localStorage.setItem('user_data',JSON.stringify(profil));
-      })
-      .catch(()=>{/* biarkan sesi berjalan; guard server tetap menolak bila hak sudah hilang */});
-    return ()=>{batal=true;};
-  },[]);
+  // Segarkan hak admin dari DB setiap kali aplikasi dimuat (lihat useSesi).
+  const { keluar } = useSesi(setUser);
 
   const handleLogin = (userData) => {
     setUser(userData);
@@ -49,7 +34,7 @@ function App() {
   const beranda = tabPertama(user, TAB_ADMIN)?.path || 'dashboard';
 
   const handleLogout = () => {
-    api.logout();
+    keluar();
     hapusSesi(localStorage);
     setUser(null);
     toast('Anda telah logout.');

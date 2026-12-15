@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Calculator, Check, Loader2, ScanSearch } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
   KEYAKINAN, barisDampak, payloadPilihan, pesanGalatApi, pilihanDariUsulan,
 } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
-import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { Input, Label, Select } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { LABEL, kotakGulir } from '../../ui/gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
-import { kotakGulir } from '../../../utils/adminUi';
+import useEditorUsulan from './useEditorUsulan';
+import useUsulanDefinisi from './useUsulanDefinisi';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -48,6 +51,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   const [sibuk, setSibuk] = useState('');
   const [galat, setGalat] = useState('');
   const { tanya, dialog } = useKonfirmasi();
+  const { hitungDampak, simpanUsulan } = useEditorUsulan(sumberId);
   const x = u.usulan;
 
   // Kode/nama tidak mengubah angka; hanya pilihan definisi yang membatalkan hasil dampak.
@@ -63,7 +67,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   const hitung = async () => {
     setSibuk('dampak'); setGalat('');
     try {
-      setDampak(await api.hitungDampakUsulan(sumberId, payloadPilihan(pilihan)));
+      setDampak(await hitungDampak(payloadPilihan(pilihan)));
     } catch (error) {
       setGalat(pesanGalatApi(error, 'Dampak gagal dihitung.'));
     } finally { setSibuk(''); }
@@ -78,7 +82,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
     if (!ok) return;
     setSibuk('simpan'); setGalat('');
     try {
-      const hasil = await api.konfirmasiUsulan(sumberId, payloadPilihan(pilihan, u.domain));
+      const hasil = await simpanUsulan(payloadPilihan(pilihan, u.domain));
       notify.success(`Dataset ${hasil.kode} disimpan dengan metrik draf.`);
       onTersimpan(hasil);
     } catch (error) {
@@ -92,20 +96,20 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   return (
     <div className="space-y-4 border-t border-hairline pt-4">
       <div className="grid gap-3 md:grid-cols-3">
-        <label className={LABEL}>Tabel sumber
-          <input className={INPUT_MONO} value={pilihan.tabel} readOnly aria-readonly="true" />
-        </label>
-        <label className={LABEL}>Kolom tanggal acuan
-          <select className={INPUT_MONO} value={pilihan.kolom_tanggal} onChange={(e) => ubah('kolom_tanggal', e.target.value)}>
+        <Label>Tabel sumber
+          <Input mono value={pilihan.tabel} readOnly aria-readonly="true" />
+        </Label>
+        <Label>Kolom tanggal acuan
+          <Select mono value={pilihan.kolom_tanggal} onChange={(e) => ubah('kolom_tanggal', e.target.value)}>
             {[x.kolom_tanggal, ...(x.alternatif_tanggal || [])].filter(Boolean).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
-        <label className={LABEL}>Kolom nominal
-          <select className={INPUT_MONO} value={pilihan.kolom_nominal} onChange={(e) => ubah('kolom_nominal', e.target.value)}>
+          </Select>
+        </Label>
+        <Label>Kolom nominal
+          <Select mono value={pilihan.kolom_nominal} onChange={(e) => ubah('kolom_nominal', e.target.value)}>
             <option value="">(tanpa nominal)</option>
             {[x.kolom_nominal, ...(x.alternatif_nominal || [])].filter(Boolean).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
+          </Select>
+        </Label>
       </div>
 
       <fieldset className="space-y-2">
@@ -139,10 +143,10 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={TOMBOL} disabled={Boolean(sibuk) || !pilihan.kolom_tanggal} onClick={hitung}>
+        <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={Boolean(sibuk) || !pilihan.kolom_tanggal} onClick={hitung}>
           {sibuk === 'dampak' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Calculator size={13} aria-hidden="true" />}
           Hitung dampak
-        </button>
+        </Tombol>
         <span className="text-xs text-muted">Membaca database sumber (baca-saja, lewat verifier).</span>
       </div>
 
@@ -184,16 +188,16 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
       )}
 
       <div className="grid gap-3 border-t border-hairline pt-4 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
-        <label className={LABEL}>Kode dataset
-          <input className={INPUT_MONO} value={pilihan.kode} onChange={(e) => ubah('kode', e.target.value)} />
-        </label>
-        <label className={LABEL}>Nama dataset
-          <input className={INPUT_MONO.replace('font-mono ', '')} value={pilihan.nama} onChange={(e) => ubah('nama', e.target.value)} />
-        </label>
-        <button type="button" className={TOMBOL_UTAMA} disabled={Boolean(sibuk) || !dampak || nullBelumDipilih} onClick={simpan}>
+        <Label>Kode dataset
+          <Input mono value={pilihan.kode} onChange={(e) => ubah('kode', e.target.value)} />
+        </Label>
+        <Label>Nama dataset
+          <Input className="text-xs" value={pilihan.nama} onChange={(e) => ubah('nama', e.target.value)} />
+        </Label>
+        <Tombol type="button" variasi="utama" ukuran="kecil" disabled={Boolean(sibuk) || !dampak || nullBelumDipilih} onClick={simpan}>
           {sibuk === 'simpan' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
           Simpan sebagai dataset
-        </button>
+        </Tombol>
       </div>
       {(!dampak || nullBelumDipilih) && (
         <p className="text-xs text-muted">
@@ -208,36 +212,10 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
 // Usulan dataset per domain dari snapshot skema dan profil data (Fase 2.2-2.3). Admin memilih tabel, tanggal,
 // nominal, dan arti NULL; menyimpan membuat dataset + metrik draf. Pengesahan tetap di bagian Dataset & metrik.
 export default function UsulanPanel({ sumberId, onTersimpan }) {
-  const [items, setItems] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [versi, setVersi] = useState(0);
+  const { items, galat, versi, segarkan, perluProfil, profil, jalankanProfil } = useUsulanDefinisi(sumberId);
   const [buka, setBuka] = useState('');
-  const [profil, setProfil] = useState(false);
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getUsulanDefinisi(sumberId, ctrl.signal)
-      .then((data) => { setItems(data.items || []); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Usulan gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  const perluProfil = [...new Set((items || []).flatMap((u) => u.perlu_profil || []))];
-
-  const jalankanProfil = async () => {
-    setProfil(true);
-    try {
-      for (let i = 0; i < perluProfil.length; i += 10) {
-        await api.jalankanProfilData(sumberId, perluProfil.slice(i, i + 10));
-      }
-      notify.success(`${perluProfil.length} tabel diprofil.`);
-      setVersi((v) => v + 1);
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Profil data gagal dijalankan.'));
-    } finally { setProfil(false); }
-  };
-
-  if (galat) return <ResourceError title="Usulan gagal dimuat" description={galat} onRetry={() => setVersi((v) => v + 1)} />;
+  if (galat) return <ResourceError title="Usulan gagal dimuat" description={galat} onRetry={segarkan} />;
   if (!items) return <KerangkaPanelKatalog label="Memuat usulan…" isi="kartu" />;
 
   return (
@@ -251,10 +229,10 @@ export default function UsulanPanel({ sumberId, onTersimpan }) {
           </p>
         </div>
         {perluProfil.length > 0 && (
-          <button type="button" className={TOMBOL} disabled={profil} onClick={jalankanProfil}>
+          <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={profil} onClick={jalankanProfil}>
             {profil ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={13} aria-hidden="true" />}
             Profil {perluProfil.length} tabel kandidat
-          </button>
+          </Tombol>
         )}
       </div>
 
@@ -282,13 +260,13 @@ export default function UsulanPanel({ sumberId, onTersimpan }) {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                {k && <span className={`${BADGE} ${NADA[k.nada]}`}>{k.label}</span>}
-                {x && !x.diprofil && <span className={`${BADGE} ${NADA.muted}`}>Belum diprofil</span>}
+                {k && <Lencana nada={k.nada}>{k.label}</Lencana>}
+                {x && !x.diprofil && <Lencana nada="muted">Belum diprofil</Lencana>}
                 {x && (
-                  <button type="button" className={TOMBOL} aria-expanded={buka === u.domain}
+                  <Tombol type="button" variasi="sekunder" ukuran="kecil" aria-expanded={buka === u.domain}
                     onClick={() => setBuka(buka === u.domain ? '' : u.domain)}>
                     {buka === u.domain ? 'Tutup' : 'Periksa'}
-                  </button>
+                  </Tombol>
                 )}
               </div>
             </div>

@@ -3,7 +3,7 @@ import { AlertTriangle, Loader2, Save } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import ModalFrame from '../common/ModalFrame';
 import TombolTutupModal from '../common/TombolTutupModal';
-import { tombolSekunderKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 
 export default function RolePerusahaanSimpanModal({ konfirmasi, setKonfirmasi, sibuk, tampil, role, company, branch, cabangKhusus, simpan }) {
   return (
@@ -84,7 +84,7 @@ export default function RolePerusahaanSimpanModal({ konfirmasi, setKonfirmasi, s
             )}
 
             <div className="mt-3 flex justify-end gap-2">
-              <button type="button" onClick={() => setKonfirmasi(null)} className={tombolSekunderKecil}>Batal</button>
+              <Tombol type="button" onClick={() => setKonfirmasi(null)} variasi="sekunder" ukuran="kecil">Batal</Tombol>
               <button type="button" onClick={simpan} disabled={sibuk} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Simpan sekarang
               </button>

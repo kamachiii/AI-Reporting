@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api';
+import useErrorCenter from './useErrorCenter';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import { bilahHalaman, kelasPil, tombolSekunderKecil, tombolUtamaKecil } from '../../utils/adminUi';
+import Kartu from '../ui/Kartu';
+import Pil from '../ui/Pil';
+import Tombol from '../ui/Tombol';
 import { KerangkaPanelDaftar } from './common/KerangkaAdmin';
 import { insidenDariParams, judulInsiden, langkahInsiden, RINGKASAN_UMUM, statusInsidenLabel } from '../../utils/errorIncident';
 import TeksJeda from './common/TeksJeda';
@@ -23,6 +25,7 @@ const dateLabel = value => value ? new Intl.DateTimeFormat('id-ID', {
 
 export default function ErrorCenterTab({ halamanTersedia = null }) {
   const navigate = useNavigate();
+  const { muatInsiden, ubahStatus } = useErrorCenter();
   // `?insiden=<id>` (tautan dari detail log Aktivitas): buka filter "Semua", gulir ke kartu itu dan tandai.
   const [searchParams] = useSearchParams();
   const insidenId = insidenDariParams(searchParams);
@@ -52,7 +55,7 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
         controller = new AbortController();
         if (firstLoad) setLoading(true);
         try {
-          const response = await api.getErrorIncidents({ status: filter, limit: PAGE_SIZE, offset }, controller.signal);
+          const response = await muatInsiden({ status: filter, limit: PAGE_SIZE, offset }, controller.signal);
           if (!Array.isArray(response?.data) || !Number.isFinite(response.total)) {
             throw new Error('Respons pusat error tidak valid.');
           }
@@ -81,13 +84,13 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
       window.clearTimeout(timer);
       controller?.abort();
     };
-  }, [filter, offset, version]);
+  }, [filter, offset, version, muatInsiden]);
 
   const updateStatus = async (incident, status) => {
     setBusyId(incident.id);
     setError('');
     try {
-      await api.updateErrorIncidentStatus(incident.id, status);
+      await ubahStatus(incident.id, status);
       setVersion(value => value + 1);
     } catch {
       setError('Status insiden belum berhasil diperbarui. Coba lagi.');
@@ -107,16 +110,15 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
   const openAudit = id => navigate(`/admin/audit-log?period=all&sumber=semua&log_id=${encodeURIComponent(id)}`);
 
   return <section className="space-y-4" aria-label="Pusat error">
-    <section aria-label="Filter insiden" className={`${bilahHalaman} justify-between`}>
+    <Kartu as="section" variasi="bilah" aria-label="Filter insiden" className="justify-between">
       <nav aria-label="Filter status insiden" className="flex flex-wrap items-center gap-1">
-        {FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
-          onClick={() => { setOffset(0); setFilter(value); }}
-          className={kelasPil(filter === value)}>
+        {FILTERS.map(([value, label]) => <Pil key={value} aktif={filter === value} aria-pressed={filter === value}
+          onClick={() => { setOffset(0); setFilter(value); }}>
           {label}
-        </button>)}
+        </Pil>)}
       </nav>
       <TombolMuatUlang ringkas onClick={() => setVersion(value => value + 1)} sibuk={loading} label="Muat ulang insiden" />
-    </section>
+    </Kartu>
 
     {error && <div role="alert" className="rounded-xl border border-error/40 bg-surface px-4 py-3 text-sm text-body">
       <p>{error}</p><button type="button" onClick={() => setVersion(value => value + 1)} className="mt-2 min-h-11 text-sm font-medium text-primary-active underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-primary/40">Coba lagi</button>
@@ -149,26 +151,26 @@ export default function ErrorCenterTab({ halamanTersedia = null }) {
           </dl>
         </div>
         <div className="flex flex-wrap gap-2 xl:justify-end">
-          {langkah.ke && <button type="button" onClick={() => navigate(`/admin/${langkah.ke.path}`)}
-            className={`${tombolUtamaKecil} min-h-11`}>{langkah.ke.label}</button>}
-          {incident.status === 'open' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
-            className={`${tombolSekunderKecil} min-h-11`}>Tandai ditangani</button>}
-          {incident.status !== 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
-            className={`${tombolSekunderKecil} min-h-11`}>Selesaikan</button>}
-          {incident.status === 'resolved' && <button type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'open')}
-            className={`${tombolSekunderKecil} min-h-11`}>Buka kembali</button>}
-          {incident.last_audit_id && <button type="button" onClick={() => openAudit(incident.last_audit_id)}
-            className={`${tombolSekunderKecil} min-h-11`}>Buka log audit</button>}
+          {langkah.ke && <Tombol variasi="utama" ukuran="kecil" type="button" onClick={() => navigate(`/admin/${langkah.ke.path}`)}
+            className="min-h-11">{langkah.ke.label}</Tombol>}
+          {incident.status === 'open' && <Tombol ukuran="kecil" type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'acknowledged')}
+            className="min-h-11">Tandai ditangani</Tombol>}
+          {incident.status !== 'resolved' && <Tombol ukuran="kecil" type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'resolved')}
+            className="min-h-11">Selesaikan</Tombol>}
+          {incident.status === 'resolved' && <Tombol ukuran="kecil" type="button" disabled={busyId === incident.id} onClick={() => updateStatus(incident, 'open')}
+            className="min-h-11">Buka kembali</Tombol>}
+          {incident.last_audit_id && <Tombol ukuran="kecil" type="button" onClick={() => openAudit(incident.last_audit_id)}
+            className="min-h-11">Buka log audit</Tombol>}
         </div>
       </article>; })}
       </div>
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline-soft px-4 py-3 text-xs text-muted sm:px-5" aria-live="polite">
         <p>Menampilkan {data.total === 0 ? 0 : offset + 1}–{Math.min(offset + PAGE_SIZE, data.total)} dari {data.total.toLocaleString('id-ID')} insiden</p>
       {data.total > PAGE_SIZE && <div className="flex gap-2">
-        <button type="button" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - PAGE_SIZE))}
-          className={`${tombolSekunderKecil} min-h-11`}>Sebelumnya</button>
-        <button type="button" disabled={offset + PAGE_SIZE >= data.total} onClick={() => setOffset(value => value + PAGE_SIZE)}
-          className={`${tombolSekunderKecil} min-h-11`}>Berikutnya</button>
+        <Tombol ukuran="kecil" type="button" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - PAGE_SIZE))}
+          className="min-h-11">Sebelumnya</Tombol>
+        <Tombol ukuran="kecil" type="button" disabled={offset + PAGE_SIZE >= data.total} onClick={() => setOffset(value => value + PAGE_SIZE)}
+          className="min-h-11">Berikutnya</Tombol>
       </div>}
       </footer>
     </KartuDaftar>}

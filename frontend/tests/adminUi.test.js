@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { segmenJeda, namaEngine, kelasPil, kelasTab } from '../src/utils/adminUi.js';
+import { segmenJeda, namaEngine } from '../src/utils/teksAdmin.js';
+import { kelasPil, kelasTab } from '../src/components/ui/gaya.js';
 import { formatBiaya } from '../src/utils/aiQuotaFormat.js';
 
 test('pengenal teknis dipecah hanya setelah _ . - : /', () => {

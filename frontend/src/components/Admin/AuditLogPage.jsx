@@ -1,6 +1,6 @@
 import {Link,useSearchParams} from 'react-router-dom';
 import {JENIS_LOG,jenisLog,auditLogUrl,auditCarryParams} from '../../utils/auditLog';
-import {kelasTab} from '../../utils/adminUi';
+import {kelasTab} from '../ui/gaya';
 import AuditLogTab from './AuditLogTab';
 import LlmLogTab from './audit/LlmLogTab';
 import SqlLogTab from './audit/SqlLogTab';

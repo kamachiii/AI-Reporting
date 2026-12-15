@@ -2,7 +2,7 @@
 import { Download, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import PemilihData from '../common/PemilihData';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 
 export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratinjau, sibuk, pratinjau, gantiCabangPratinjau, setPratinjau, setSumberAktivasi, setSetujuAktivasi, setCabangPratinjau, setBukaSemuaPratinjau, bukaSemuaPratinjau, unduhPratinjau, setujuAktivasi, ubahMode }) {
   return (
@@ -141,7 +141,7 @@ export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratin
               {setujuAktivasi ? 'Langkah 2 dari 2 siap.' : 'Langkah 1 dari 2: baca pratinjau, lalu centang pernyataan.'}
             </span>
             <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface">Batal</button>
-            <button type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} className={`${tombolUtamaKecil}`}>Aktifkan sekarang</button>
+            <Tombol type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} variasi="utama" ukuran="kecil">Aktifkan sekarang</Tombol>
           </div>
         </section>
   );

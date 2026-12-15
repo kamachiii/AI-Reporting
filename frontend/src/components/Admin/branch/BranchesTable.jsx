@@ -8,7 +8,8 @@ import LencanaStatus from '../common/LencanaStatus';
 import MenuAksi from '../common/MenuAksi';
 import StatusKoneksi from '../common/StatusKoneksi';
 import TombolIkon from '../common/TombolIkon';
-import { kelasBaris, tombolSekunderKecil } from '../../../utils/adminUi';
+import { kelasBaris } from '../../ui/gaya';
+import Tombol from '../../ui/Tombol';
 
 /**
  * Sub-tabel cabang.
@@ -99,18 +100,17 @@ export default function BranchesTable({
               <div className="flex justify-end gap-1">
                 {tenant && (
                   <>
-                    <button type="button"
+                    <Tombol ukuran="kecil" type="button"
                       onClick={async () => {
                         const result = await onTestConnection(b.code);
                         if (result.status === 'connected') notify.success('Koneksi berhasil!');
                         else notify.error(`Koneksi gagal: ${result.message || ''}`);
                       }}
                       disabled={isProcessing}
-                      className={tombolSekunderKecil}
                       aria-label={`Uji koneksi ${b.code}`}
                     >
                       <Wifi size={14} aria-hidden="true" /> Uji koneksi
-                    </button>
+                    </Tombol>
                     <TombolIkon nada="primer" onClick={() => onConnectDb(b)} disabled={!bisaGantiDb}
                       title={!companyIsActive ? 'Aktifkan perusahaan induk sebelum mengganti database' : !b.is_active ? 'Aktifkan cabang sebelum mengganti database' : 'Ganti Database'}
                       aria-label={`Ganti database ${b.code}`}>

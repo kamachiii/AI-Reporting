@@ -1,17 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
-import { notify } from '../../../utils/notification';
-import { infoStatusKesiapan, pesanGalatApi } from '../../../utils/katalogData';
+import { infoStatusKesiapan } from '../../../utils/katalogData';
 import ResourceError from '../common/ResourceError';
-import { BADGE, TOMBOL } from './gaya';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  warning: 'border-warning/40 bg-warning/5 text-warning',
-  muted: 'border-hairline bg-surface-soft text-muted',
-};
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import useKesiapan from './useKesiapan';
 
 function KartuDomain({ d, sibuk, onTerima }) {
   const st = infoStatusKesiapan(d.status);
@@ -19,7 +12,7 @@ function KartuDomain({ d, sibuk, onTerima }) {
     <div className="space-y-2 rounded-lg border border-hairline bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-semibold capitalize text-ink">{d.label}</h4>
-        <span className={`${BADGE} ${NADA[st.nada]}`}>{st.label}</span>
+        <Lencana nada={st.nada}>{st.label}</Lencana>
       </div>
       {d.dataset.length === 0 ? (
         <p className="text-xs text-muted">Belum ada dataset untuk domain ini. Pilih domain di formulir dataset.</p>
@@ -38,10 +31,10 @@ function KartuDomain({ d, sibuk, onTerima }) {
                 </ul>
               )}
               {ds.perubahan_tipe.length > 0 && (
-                <button type="button" className={TOMBOL} disabled={sibuk === ds.id} onClick={() => onTerima(ds)}>
+                <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={sibuk === ds.id} onClick={() => onTerima(ds)}>
                   {sibuk === ds.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
                   Terima tipe kolom saat ini
-                </button>
+                </Tombol>
               )}
             </li>
           ))}
@@ -54,41 +47,7 @@ function KartuDomain({ d, sibuk, onTerima }) {
 // Kesiapan per domain (Fase 2.5-2.6). Status dihitung ulang setiap panel dibuka; chat memakai status yang sama
 // dan menghitung ulang sendiri bila skema atau katalog berubah.
 export default function KesiapanPanel({ sumberId }) {
-  const [data, setData] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [versi, setVersi] = useState(0);
-  const [sibuk, setSibuk] = useState(null);
-  const segarkan = () => setVersi((v) => v + 1);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKesiapan(sumberId, ctrl.signal)
-      .then((d) => { setData(d); setGalat(''); })
-      .catch((error) => { if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Kesiapan gagal dimuat.')); });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  const terima = async (ds) => {
-    setSibuk(ds.id);
-    try {
-      await api.terimaSidikTipe(ds.id);
-      notify.success(`Tipe kolom ${ds.kode} diterima sebagai acuan baru.`);
-      segarkan();
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Tipe kolom gagal diterima.'));
-    } finally { setSibuk(null); }
-  };
-
-  const wajib = async (t, aktif) => {
-    setSibuk(t.branch_code);
-    try {
-      await api.ubahKesiapanWajib(sumberId, t.branch_code, aktif);
-      notify.success(`Kesiapan wajib ${aktif ? 'diaktifkan' : 'dimatikan'} untuk ${t.branch_code}.`);
-      segarkan();
-    } catch (error) {
-      notify.error(pesanGalatApi(error, 'Saklar kesiapan gagal diubah.'));
-    } finally { setSibuk(null); }
-  };
+  const { data, galat, segarkan, sibuk, terima, wajib } = useKesiapan(sumberId);
 
   if (galat) return <ResourceError title="Kesiapan gagal dimuat" description={galat} onRetry={segarkan} />;
   if (!data) return <p className="px-4 py-10 text-center text-xs text-muted">Menghitung kesiapan…</p>;

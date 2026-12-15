@@ -9,7 +9,9 @@ import StatusKoneksi from '../common/StatusKoneksi';
 import TeksJeda from '../common/TeksJeda';
 import TombolIkon from '../common/TombolIkon';
 import useDaftarTabel from '../../../hooks/useDaftarTabel';
-import { kelasBaris, namaEngine, tombolSekunderKecil } from '../../../utils/adminUi';
+import { kelasBaris } from '../../ui/gaya';
+import Tombol from '../../ui/Tombol';
+import { namaEngine } from '../../../utils/teksAdmin';
 import { alasanHakAkun } from '../../../utils/databaseSourceForm';
 
 const PAGE_SIZE = 10; // sinkron dengan TenantConnectionsTable (ukuran halaman tabel admin)
@@ -110,10 +112,10 @@ export default function DatabaseRegistryTable({
                 )}
               </div>
               <div className="mt-2">
-                <button type="button" onClick={() => onTest(c)} disabled={testingId === c.id} aria-label={`Uji koneksi ${c.name}`} className={`${tombolSekunderKecil} min-h-9`}>
+                <Tombol ukuran="kecil" type="button" onClick={() => onTest(c)} disabled={testingId === c.id} aria-label={`Uji koneksi ${c.name}`} className="min-h-9">
                   {testingId === c.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wifi size={14} aria-hidden="true" />}
                   Uji koneksi
-                </button>
+                </Tombol>
               </div>
             </td>
             <td className="p-3">

@@ -4,7 +4,8 @@ import { usulkanKode } from '../../../utils/kategoriIzin';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
 import TombolTutupModal from '../common/TombolTutupModal';
-import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import { kelasFooterForm } from '../../ui/gaya';
 
 export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk, tambahKategori, baru, setBaru, datar }) {
   return (
@@ -64,7 +65,7 @@ export default function KategoriTambahModal({ tambahTerbuka, tutupTambah, sibuk,
               />
             </div>
             <div className={kelasFooterForm}>
-              <button type="button" onClick={tutupTambah} className={tombolSekunderKecil}>Batal</button>
+              <Tombol type="button" onClick={tutupTambah} variasi="sekunder" ukuran="kecil">Batal</Tombol>
               <button
                 type="submit"
                 disabled={sibuk || !baru.nama.trim()}

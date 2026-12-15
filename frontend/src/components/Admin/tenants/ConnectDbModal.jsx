@@ -1,13 +1,12 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useRef } from 'react';
 import {
   X, Loader2, Database, Check, Plus, Server, Unlink, MapPin
 } from 'lucide-react';
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import DbConnectionModal from './DbConnectionModal';
-import useResource from '../../../hooks/useResource';
+import useKoneksiDb from './useKoneksiDb';
 import useTerakhir from '../../../hooks/useTerakhir';
-import { requireList, selectedConnectionReady } from '../../../utils/resourceStore';
+import { selectedConnectionReady } from '../../../utils/resourceStore';
 import ResourceError from '../common/ResourceError';
 
 import ModalFrame from '../common/ModalFrame';
@@ -49,8 +48,7 @@ function ConnectDbContent({
   const [selectedBranch, setSelectedBranch] = useState('');
   const activeBranch = branchCode || selectedBranch;
 
-  const loadConnections = useCallback(async signal => requireList(await api.getDbConnections(signal)).filter(connection => connection.is_active || connection.id === currentConnId), [currentConnId]);
-  const { data, error, loading, reload } = useResource(loadConnections);
+  const { data, error, loading, reload, buatDb } = useKoneksiDb(currentConnId);
   const connections = data || EMPTY;
   const [selectedId, setSelectedId] = useState(currentConnId || null);
   const [saving, setSaving] = useState(false);
@@ -80,7 +78,7 @@ function ConnectDbContent({
   const handleNewDatabase = async (payload) => {
     if (!activeBranch) return {error:'Pilih cabang pada dialog Hubungkan Database terlebih dahulu.'};
     try {
-      const result = await api.createDbConnection(payload);
+      const result = await buatDb(payload);
       const newId = result?.id;
       if (!newId) throw new Error('id tidak dikembalikan');
       await onSaved({ branch_code: activeBranch, db_connection_id: newId, isChange });

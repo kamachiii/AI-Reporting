@@ -1,4 +1,4 @@
-import { tombolSekunder, tombolUtama } from '../../../utils/adminUi';
+import { tombolSekunder, tombolUtama } from '../../ui/gaya';
 
 // Elemen bersama halaman Evaluasi. Kelas fokus mengikuti panduan antarmuka repo:
 // cincin tipis tembaga pada :focus-visible, tanpa menghapus outline tanpa pengganti.

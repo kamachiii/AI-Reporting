@@ -1,36 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 
-import { api } from '../../../services/api';
-import { notify } from '../../../utils/notification';
-import { pesanGalatApi } from '../../../utils/katalogData';
 import useDebounce from '../../../hooks/useDebounce';
 import ResourceError from '../common/ResourceError';
-import { BADGE, INPUT, INPUT_DASAR, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { Input, Label, Textarea } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import { BADGE } from '../../ui/gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
+import useDeskripsiKatalog from './useDeskripsiKatalog';
+import useEditorDeskripsi from './useEditorDeskripsi';
 
 const KUNCI_TABEL = '';
 
 function EditorTabel({ sumberId, nama, onBerubah }) {
-  const [objek, setObjek] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [draf, setDraf] = useState({});
-  const [sibuk, setSibuk] = useState(false);
-  const [muatUlang, setMuatUlang] = useState(0);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogTabel(sumberId, nama, ctrl.signal)
-      .then((data) => {
-        setObjek(data);
-        setGalat('');
-        setDraf({});
-      })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Kolom tabel gagal dimuat.'));
-      });
-    return () => ctrl.abort();
-  }, [sumberId, nama, muatUlang]);
+  const { objek, galat, draf, setDraf, sibuk, simpan: simpanDraf, segarkan: muatUlang } = useEditorDeskripsi(sumberId, nama, onBerubah);
 
   const asli = useMemo(() => {
     if (!objek) return {};
@@ -41,27 +24,9 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
 
   const berubah = Object.keys(draf).filter((k) => draf[k].trim() !== (asli[k] || '').trim());
 
-  const simpan = async () => {
-    setSibuk(true);
-    let gagal = 0;
-    for (const kunci of berubah) {
-      const teks = draf[kunci].trim();
-      const sasaran = { tabel: objek.tabel, kolom: kunci === KUNCI_TABEL ? null : kunci };
-      try {
-        if (teks) await api.simpanKatalogDeskripsi(sumberId, { ...sasaran, deskripsi: teks });
-        else await api.hapusKatalogDeskripsi(sumberId, sasaran);
-      } catch (error) {
-        gagal += 1;
-        notify.error(`${kunci || objek.tabel}: ${pesanGalatApi(error, 'gagal disimpan.')}`);
-      }
-    }
-    setSibuk(false);
-    if (berubah.length - gagal > 0) notify.success(`${berubah.length - gagal} deskripsi disimpan.`);
-    setMuatUlang((v) => v + 1);
-    onBerubah();
-  };
+  const simpan = () => simpanDraf(berubah, KUNCI_TABEL);
 
-  if (galat) return <ResourceError title={`Tabel ${nama} gagal dimuat`} description={galat} onRetry={() => setMuatUlang((v) => v + 1)} />;
+  if (galat) return <ResourceError title={`Tabel ${nama} gagal dimuat`} description={galat} onRetry={muatUlang} />;
   if (!objek) {
     return <KerangkaPanelKatalog label="Memuat kolom…" />;
   }
@@ -78,17 +43,17 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
         </h3>
         <div className="flex items-center gap-2">
           {berubah.length > 0 && <span className="text-xs text-muted tabular-nums">{berubah.length} belum disimpan</span>}
-          <button type="button" onClick={() => setDraf({})} disabled={sibuk || !berubah.length} className={TOMBOL}>Batalkan</button>
-          <button type="button" onClick={simpan} disabled={sibuk || !berubah.length} className={TOMBOL_UTAMA}>
+          <Tombol type="button" onClick={() => setDraf({})} disabled={sibuk || !berubah.length} variasi="sekunder" ukuran="kecil">Batalkan</Tombol>
+          <Tombol type="button" onClick={simpan} disabled={sibuk || !berubah.length} variasi="utama" ukuran="kecil">
             {sibuk && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Simpan
-          </button>
+          </Tombol>
         </div>
       </header>
       <div className="space-y-3 px-4 py-3">
-        <label className={LABEL}>Deskripsi tabel
-          <textarea value={nilai(KUNCI_TABEL)} onChange={(e) => ubah(KUNCI_TABEL, e.target.value)} rows={2}
-            maxLength={1000} placeholder="Apa isi tabel ini dan kapan dipakai" className={INPUT} />
-        </label>
+        <Label>Deskripsi tabel
+          <Textarea value={nilai(KUNCI_TABEL)} onChange={(e) => ubah(KUNCI_TABEL, e.target.value)} rows={2}
+            maxLength={1000} placeholder="Apa isi tabel ini dan kapan dipakai" />
+        </Label>
         <p className="text-[11px] text-muted">Kosongkan deskripsi lalu simpan untuk menghapusnya.</p>
       </div>
       <table className="w-full border-t border-hairline text-sm">
@@ -107,9 +72,9 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
                   {k.nama}{kotor && <span className="ml-1 text-primary" aria-label="belum disimpan">•</span>}
                 </th>
                 <td className="px-4 py-1.5">
-                  <input aria-label={`Deskripsi kolom ${k.nama}`} value={nilai(k.nama)} maxLength={1000}
+                  <Input aria-label={`Deskripsi kolom ${k.nama}`} value={nilai(k.nama)} maxLength={1000}
                     onChange={(e) => ubah(k.nama, e.target.value)}
-                    className={`${INPUT_DASAR} w-full py-1.5`} />
+                    penuh={false} className="w-full py-1.5" />
                 </td>
               </tr>
             );
@@ -123,31 +88,8 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
 export default function DeskripsiPanel({ sumberId }) {
   const [cari, setCari] = useState('');
   const cariDebounce = useDebounce(cari.trim(), 300);
-  const [hasilCari, setHasilCari] = useState(null);
-  const [terisi, setTerisi] = useState(null);
-  const [galat, setGalat] = useState('');
   const [pilih, setPilih] = useState('');
-  const [versi, setVersi] = useState(0);
-  const segarkan = useCallback(() => setVersi((v) => v + 1), []);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogDeskripsi(sumberId, ctrl.signal)
-      .then((data) => { setTerisi(data.items || []); setGalat(''); })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Daftar deskripsi gagal dimuat.'));
-      });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  useEffect(() => {
-    if (cariDebounce.length < 2) return undefined;
-    const ctrl = new AbortController();
-    api.getKategoriKatalog(sumberId, { cari: cariDebounce, limit: 30 }, ctrl.signal)
-      .then((data) => setHasilCari({ kunci: cariDebounce, items: data.items || [] }))
-      .catch(() => { if (!ctrl.signal.aborted) setHasilCari({ kunci: cariDebounce, items: [], galat: true }); });
-    return () => ctrl.abort();
-  }, [sumberId, cariDebounce]);
+  const { terisi, galat, segarkan, hasilCari } = useDeskripsiKatalog(sumberId, cariDebounce);
 
   const ringkasan = useMemo(() => {
     const peta = new Map();
@@ -173,8 +115,8 @@ export default function DeskripsiPanel({ sumberId }) {
             <label className="relative block">
               <span className="sr-only">Nama tabel</span>
               <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-              <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="mis. penjualan"
-                className={`${INPUT_DASAR} w-full pl-8`} />
+              <Input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="mis. penjualan"
+                penuh={false} className="w-full pl-8" />
             </label>
             {daftarCari && (
               <ul className="mt-2 max-h-64 overflow-y-auto">

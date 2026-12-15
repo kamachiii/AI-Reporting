@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide-react';
-import { tombolSekunder } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 
 // Satu bentuk tombol muat ulang untuk semua halaman admin.
 // ringkas: hanya ikon (untuk bilah filter yang sempit).
@@ -14,8 +14,8 @@ export default function TombolMuatUlang({ onClick, sibuk = false, label = 'Muat 
     );
   }
   return (
-    <button type="button" onClick={onClick} disabled={sibuk} aria-label={ariaLabel} title={title} className={`${tombolSekunder} disabled:cursor-wait ${className}`}>
+    <Tombol type="button" onClick={onClick} disabled={sibuk} aria-label={ariaLabel} title={title} className={`disabled:cursor-wait ${className}`}>
       {ikon}<span>{sibuk ? labelSibuk : label}</span>
-    </button>
+    </Tombol>
   );
 }

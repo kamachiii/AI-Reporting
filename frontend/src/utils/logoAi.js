@@ -46,6 +46,7 @@ export const LABEL_LOGO = {
 // Urutan menentukan pemenang saat beberapa pola cocok. Yang lebih khusus
 // diletakkan lebih dulu (claude sebelum anthropic, meta-llama sebelum llama,
 // azure sebelum microsoft).
+/** @type {Array<[RegExp, string]>} */
 const POLA = [
   [/claude|anthropic/i, 'claude'],
   [/\bopenai\b|\bchatgpt\b|\bgpt\b|\bgpt-|\bo[1-4][-_ ]/i, 'openai'],

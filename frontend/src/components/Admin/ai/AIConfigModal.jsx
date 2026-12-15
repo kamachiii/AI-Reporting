@@ -4,9 +4,9 @@ import ModalFrame from '../common/ModalFrame';
 import ModelPickerModal from './ModelPickerModal';
 import TargetPicker from './TargetPicker';
 import PemilihData from '../common/PemilihData';
-import { api } from '../../../services/api';
 import toast from 'react-hot-toast';
-import { formAwalAiConfig, kunciSesiAiConfig, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
+import { formAwalAiConfig, kunciSesiAiConfig, placeholderBaseUrl, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
+import useAIConfigModal from './useAIConfigModal';
 
 /**
  * Modal tambah/edit konfigurasi AI.
@@ -15,6 +15,7 @@ import { formAwalAiConfig, kunciSesiAiConfig, tarifAwalAiConfig } from '../../..
  */
 export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   const isEdit = !!editing;
+  const { muatOpsiTarget, ujiDraft, ambilModel } = useAIConfigModal();
 
   const [form, setForm] = useState(() => formAwalAiConfig(editing));
   const [pricing, setPricing] = useState(() => tarifAwalAiConfig(editing));
@@ -47,23 +48,15 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   useEffect(() => {
     if (!isOpen || form.scope === 'global') return;
     let cancelled = false;
-    if (form.scope === 'tenant') {
-      api.getBranchesWithTenants().then((rows) => {
+    const dimuat = muatOpsiTarget(form.scope);
+    if (dimuat) {
+      dimuat.then((opsi) => {
         if (cancelled) return;
-        setTargetOptions((rows || [])
-          .filter((r) => r.is_active && r.company_active && r.tenant_active && r.db_connection_active && r.db_host)
-          .map((r) => ({ value: r.code, label: `${r.code}: ${r.name}`, sub: `${r.db_name_label || ''}` })));
-      }).catch(() => setTargetOptions([]));
-    } else if (form.scope === 'user') {
-      api.getUsers().then((rows) => {
-        if (cancelled) return;
-        setTargetOptions((rows || [])
-          .filter((u) => u.role === 'user')
-          .map((u) => ({ value: u.username, label: u.username, sub: u.email || '' })));
+        setTargetOptions(opsi);
       }).catch(() => setTargetOptions([]));
     }
     return () => { cancelled = true; };
-  }, [isOpen, form.scope]);
+  }, [isOpen, form.scope, muatOpsiTarget]);
 
 
   const handleTestDraft = async () => {
@@ -78,7 +71,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
     setTestResult(null);
     setIsTesting(true);
     try {
-      const result = await api.testAIConfigDraft(form.api_type, form.base_url, form.api_key, isEdit ? editing.id : null);
+      const result = await ujiDraft(form.api_type, form.base_url, form.api_key, isEdit ? editing.id : null);
       setTestResult(result);
     } catch {
       setTestResult({ status: 'disconnected', message: 'Gagal melakukan uji koneksi' });
@@ -99,7 +92,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
     setFetchingModels(true);
     setModels([]);
     try {
-      const result = await api.fetchProviderModels(form.provider || 'Custom', form.api_key, form.api_type, form.base_url, isEdit ? editing.id : null);
+      const result = await ambilModel(form.provider || 'Custom', form.api_key, form.api_type, form.base_url, isEdit ? editing.id : null);
       setModels(result.models || []);
       if (result.models?.length > 0) {
         toast.success(`Berhasil mengambil ${result.models.length} model!`);
@@ -228,7 +221,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
             <div>
               <label className="block text-sm font-medium text-ink mb-1">Base URL</label>
               <input type="text" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })}
-                placeholder={form.api_type === 'anthropic' ? 'Kosongkan untuk https://api.anthropic.com' : 'https://openai.com/v1'}
+                placeholder={placeholderBaseUrl(form.api_type)}
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 h-9 text-sm" />
             </div>
             <div>

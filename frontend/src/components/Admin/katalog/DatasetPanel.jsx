@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   BadgeCheck, ChevronDown, ChevronRight, History, Pencil, Plus, Trash2, Undo2,
 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
-import { infoOperator, pesanGalatApi, teksDariNilai } from '../../../utils/katalogData';
+import { infoOperator, teksDariNilai } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
 import FormDataset from './FormDataset';
 import FormMetrik from './FormMetrik';
 import RiwayatVersi from './RiwayatVersi';
-import { BADGE, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA, badgeStatus } from './gaya';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { BADGE, TOMBOL_IKON } from '../../ui/gaya';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
+import useKatalogDataset from './useKatalogDataset';
+import useSqlMetrik from './useSqlMetrik';
 
 function teksFilter(f) {
   const op = infoOperator(f.operator);
@@ -21,19 +24,12 @@ function teksFilter(f) {
 
 function BarisMetrik({ m, sibuk, onUbah, onSahkan, onCabut, onRiwayat, onHapus }) {
   const [buka, setBuka] = useState(false);
-  const [sql, setSql] = useState(null);
+  const { sql, muat } = useSqlMetrik(m.id);
 
   const toggle = async () => {
     const berikut = !buka;
     setBuka(berikut);
-    if (berikut && sql === null) {
-      try {
-        const d = await api.getKatalogMetrikDetail(m.id);
-        setSql(d.galat ? { galat: d.galat } : { sql: d.sql });
-      } catch (error) {
-        setSql({ galat: pesanGalatApi(error, 'SQL pratinjau gagal dimuat.') });
-      }
-    }
+    if (berikut && sql === null) await muat();
   };
 
   return (
@@ -47,7 +43,7 @@ function BarisMetrik({ m, sibuk, onUbah, onSahkan, onCabut, onRiwayat, onHapus }
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium text-ink">{m.nama}</span>
             <span className="font-mono text-xs text-muted">{m.kode}</span>
-            <span className={badgeStatus(m.status)}>{m.status}</span>
+            <Lencana nada={m.status === 'disahkan' ? 'success' : 'warning'}>{m.status}</Lencana>
             {!m.aktif && <span className={`${BADGE} border-hairline text-muted`}>nonaktif</span>}
           </p>
           <p className="mt-0.5 break-all font-mono text-xs text-muted">
@@ -56,13 +52,13 @@ function BarisMetrik({ m, sibuk, onUbah, onSahkan, onCabut, onRiwayat, onHapus }
         </div>
         <div className="flex items-center gap-1">
           {m.status === 'disahkan' ? (
-            <button type="button" disabled={sibuk} onClick={() => onCabut(m)} className={TOMBOL}>
+            <Tombol type="button" disabled={sibuk} onClick={() => onCabut(m)} variasi="sekunder" ukuran="kecil">
               <Undo2 size={13} aria-hidden="true" /> Cabut
-            </button>
+            </Tombol>
           ) : (
-            <button type="button" disabled={sibuk} onClick={() => onSahkan(m)} className={TOMBOL}>
+            <Tombol type="button" disabled={sibuk} onClick={() => onSahkan(m)} variasi="sekunder" ukuran="kecil">
               <BadgeCheck size={13} aria-hidden="true" /> Sahkan
-            </button>
+            </Tombol>
           )}
           <button type="button" onClick={() => onUbah(m)} className={TOMBOL_IKON} aria-label={`Ubah metrik ${m.kode}`}><Pencil size={14} /></button>
           <button type="button" onClick={() => onRiwayat(m)} className={TOMBOL_IKON} aria-label={`Riwayat metrik ${m.kode}`}><History size={14} /></button>
@@ -99,7 +95,7 @@ function DetailDataset({ detail, sibuk, onUbah, onHapus, onRiwayat, onMetrikBaru
             {detail.deskripsi && <p className="mt-1 text-xs text-ink">{detail.deskripsi}</p>}
           </div>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={onUbah} className={TOMBOL}><Pencil size={13} aria-hidden="true" /> Ubah</button>
+            <Tombol type="button" onClick={onUbah} variasi="sekunder" ukuran="kecil"><Pencil size={13} aria-hidden="true" /> Ubah</Tombol>
             <button type="button" onClick={onRiwayat} className={TOMBOL_IKON} aria-label="Riwayat dataset"><History size={14} /></button>
             <button type="button" disabled={sibuk} onClick={onHapus} className={TOMBOL_IKON} aria-label="Hapus dataset"><Trash2 size={14} /></button>
           </div>
@@ -158,10 +154,10 @@ function DetailDataset({ detail, sibuk, onUbah, onHapus, onRiwayat, onMetrikBaru
             <h3 className="text-sm font-semibold text-ink">Metrik</h3>
             <p className="text-xs text-muted">Hanya metrik berstatus disahkan yang akan dipakai AI sebagai definisi resmi.</p>
           </div>
-          <button type="button" onClick={onMetrikBaru} disabled={Boolean(detail.galat)} className={TOMBOL_UTAMA}
+          <Tombol type="button" onClick={onMetrikBaru} disabled={Boolean(detail.galat)} variasi="utama" ukuran="kecil"
             title={detail.galat ? 'Perbaiki definisi dataset dulu' : undefined}>
             <Plus size={13} aria-hidden="true" /> Metrik baru
-          </button>
+          </Tombol>
         </header>
         {(detail.metrik || []).length === 0
           ? <p className="px-4 py-6 text-center text-xs text-muted">Belum ada metrik untuk dataset ini.</p>
@@ -172,71 +168,22 @@ function DetailDataset({ detail, sibuk, onUbah, onHapus, onRiwayat, onMetrikBaru
 }
 
 export default function DatasetPanel({ sumberId }) {
-  const [daftar, setDaftar] = useState(null);
-  const [galatDaftar, setGalatDaftar] = useState('');
-  const [pilihId, setPilihId] = useState(null);
-  const [detail, setDetail] = useState(null);
-  const [galatDetailRaw, setGalatDetail] = useState(null); // { id, pesan }
-  const [versi, setVersi] = useState(0);
+  const {
+    daftar, galatDaftar, pilihId, setPilihId, detailAktif, galatDetail, sibuk, segarkan,
+    hapusDataset: hapusDatasetTerpilih, sahkanMetrik, cabutMetrik, hapusMetrik,
+  } = useKatalogDataset(sumberId);
   const [formDataset, setFormDataset] = useState(null); // { awal }
   const [formMetrik, setFormMetrik] = useState(null); // { awal }
   const [riwayat, setRiwayat] = useState(null);
-  const [sibuk, setSibuk] = useState(false);
   const { tanya, dialog } = useKonfirmasi();
-
-  const segarkan = useCallback(() => setVersi((v) => v + 1), []);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKatalogDataset(sumberId, ctrl.signal)
-      .then((data) => {
-        const items = data.items || [];
-        setDaftar(items);
-        setGalatDaftar('');
-        // Panel kanan tidak dibiarkan kosong: tanpa pilihan yang masih ada, pilih dataset pertama.
-        setPilihId((lama) => (items.some((d) => d.id === lama) ? lama : (items[0]?.id ?? null)));
-      })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalatDaftar(pesanGalatApi(error, 'Daftar dataset gagal dimuat.'));
-      });
-    return () => ctrl.abort();
-  }, [sumberId, versi]);
-
-  useEffect(() => {
-    if (!pilihId) return undefined;
-    const ctrl = new AbortController();
-    api.getKatalogDatasetDetail(pilihId, ctrl.signal)
-      .then((data) => { setDetail(data); setGalatDetail(null); })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalatDetail({ id: pilihId, pesan: pesanGalatApi(error, 'Detail dataset gagal dimuat.') });
-      });
-    return () => ctrl.abort();
-  }, [pilihId, versi]);
-
-  const jalankan = async (aksi, pesanSukses, bawaanGalat) => {
-    setSibuk(true);
-    try {
-      const hasil = await aksi();
-      if (pesanSukses) notify.success(typeof pesanSukses === 'function' ? pesanSukses(hasil) : pesanSukses);
-      segarkan();
-      return hasil;
-    } catch (error) {
-      notify.error(pesanGalatApi(error, bawaanGalat));
-      return null;
-    } finally {
-      setSibuk(false);
-    }
-  };
 
   const hapusDataset = async () => {
     if (!(await tanya({
       judul: 'Hapus dataset',
-      pesan: `Hapus dataset ${detail.kode}? Dataset yang masih punya metrik tidak bisa dihapus; hapus metriknya dulu. Riwayat versi tetap tersimpan.`,
+      pesan: `Hapus dataset ${detailAktif.kode}? Dataset yang masih punya metrik tidak bisa dihapus; hapus metriknya dulu. Riwayat versi tetap tersimpan.`,
       teksYa: 'Hapus',
     }))) return;
-    const hasil = await jalankan(() => api.hapusKatalogDataset(detail.id), `Dataset ${detail.kode} dihapus.`,
-      'Dataset gagal dihapus.');
-    if (hasil) { setPilihId(null); setDetail(null); }
+    await hapusDatasetTerpilih(detailAktif);
   };
 
   const aksiMetrik = {
@@ -245,11 +192,11 @@ export default function DatasetPanel({ sumberId }) {
     onSahkan: async (m) => {
       if (!(await tanya({
         judul: 'Sahkan metrik',
-        pesan: `Sahkan ${m.kode} (${m.ekspresi}) atas dataset ${detail.kode} v${detail.versi}? Setelah disahkan, metrik ini menjadi definisi resmi. Perubahan ekspresi atau definisi dataset nanti mengembalikannya ke draf.`,
+        pesan: `Sahkan ${m.kode} (${m.ekspresi}) atas dataset ${detailAktif.kode} v${detailAktif.versi}? Setelah disahkan, metrik ini menjadi definisi resmi. Perubahan ekspresi atau definisi dataset nanti mengembalikannya ke draf.`,
         teksYa: 'Sahkan',
         ragam: 'primary',
       }))) return;
-      await jalankan(() => api.sahkanKatalogMetrik(m.id), `Metrik ${m.kode} disahkan.`, 'Metrik gagal disahkan.');
+      await sahkanMetrik(m);
     },
     onCabut: async (m) => {
       if (!(await tanya({
@@ -258,7 +205,7 @@ export default function DatasetPanel({ sumberId }) {
         teksYa: 'Cabut',
         ragam: 'warning',
       }))) return;
-      await jalankan(() => api.cabutKatalogMetrik(m.id), `Pengesahan ${m.kode} dicabut.`, 'Pengesahan gagal dicabut.');
+      await cabutMetrik(m);
     },
     onHapus: async (m) => {
       if (!(await tanya({
@@ -266,7 +213,7 @@ export default function DatasetPanel({ sumberId }) {
         pesan: `Hapus metrik ${m.kode}? Riwayat versinya tetap tersimpan.`,
         teksYa: 'Hapus',
       }))) return;
-      await jalankan(() => api.hapusKatalogMetrik(m.id), `Metrik ${m.kode} dihapus.`, 'Metrik gagal dihapus.');
+      await hapusMetrik(m);
     },
   };
 
@@ -290,17 +237,14 @@ export default function DatasetPanel({ sumberId }) {
     segarkan();
   };
 
-  const detailAktif = detail && detail.id === pilihId ? detail : null;
-  const galatDetail = galatDetailRaw?.id === pilihId ? galatDetailRaw.pesan : '';
-
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <section className="self-start rounded-lg border border-hairline bg-surface">
         <header className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <h3 className="text-sm font-semibold text-ink">Dataset</h3>
-          <button type="button" onClick={() => setFormDataset({ awal: null })} className={TOMBOL_UTAMA}>
+          <Tombol type="button" onClick={() => setFormDataset({ awal: null })} variasi="utama" ukuran="kecil">
             <Plus size={13} aria-hidden="true" /> Baru
-          </button>
+          </Tombol>
         </header>
         {galatDaftar && <div className="p-3"><ResourceError title="Dataset gagal dimuat" description={galatDaftar} onRetry={segarkan} /></div>}
         {!galatDaftar && daftar === null && (

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { api } from '../../../services/api';
 import useTerakhir from '../../../hooks/useTerakhir';
 import ModalFrame from '../common/ModalFrame';
 import {
@@ -9,6 +8,7 @@ import {
 } from '../../../utils/evaluasi';
 import KelompokGagal from './KelompokGagal';
 import { FOKUS, waktuTeks } from './umum';
+import useEvaluasi from './useEvaluasi';
 import { LabelKesehatan, SelAkurasi } from './elemen';
 
 const FORMAT_ANGKA = new Intl.NumberFormat('id-ID');
@@ -30,13 +30,14 @@ function Statistik({ judul, nilai }) {
 export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, onClose }) {
   // Modal selalu terpasang (animasi keluarnya perlu itu): id ditahan selama memudar.
   const runId = useTerakhir(runIdProp);
+  const { muatRun } = useEvaluasi();
   const [hasil, setHasil] = useState(null); // { runId, data, galat }
   const [semuaKasus, setSemuaKasus] = useState(false);
 
   useEffect(() => {
     if (runId === null || runId === undefined) return undefined;
     const kontrol = new AbortController();
-    api.getEvalRun(kode, runId, kontrol.signal)
+    muatRun(kode, runId, kontrol.signal)
       .then((data) => setHasil({ runId, data, galat: '' }))
       .catch((error) => {
         if (error?.code !== 'ERR_CANCELED') {
@@ -44,7 +45,7 @@ export default function ModalDetailRun({ kode, runId: runIdProp, open, kasus, on
         }
       });
     return () => kontrol.abort();
-  }, [kode, runId]);
+  }, [kode, runId, muatRun]);
 
   const milik = hasil && hasil.runId === runId ? hasil : null;
   const data = milik?.data || null;

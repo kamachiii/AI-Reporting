@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { api } from '../../../services/api';
 import TombolTutupModal from '../common/TombolTutupModal';
 import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
+import Tombol from '../../ui/Tombol';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
+import useGlosariumPerusahaan from './useGlosariumPerusahaan';
 
 /**
  * Glosarium tingkat perusahaan: satu definisi untuk semua cabangnya.
@@ -18,6 +19,7 @@ import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
  */
 export default function GlosariumPerusahaan({ onStateChange }) {
   const { tanya, dialog } = useKonfirmasi();
+  const { muatPerusahaan, muatGlosarium, simpanGlosarium } = useGlosariumPerusahaan();
   const [perusahaan, setPerusahaan] = useState([]);
   const [company, setCompany] = useState('');
   const [tersimpan, setTersimpan] = useState([]);
@@ -39,7 +41,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
 
   useEffect(() => {
     let batal = false;
-    api.getCompanies()
+    muatPerusahaan()
       .then((data) => {
         if (batal) return;
         const daftar = Array.isArray(data) ? data : (data?.items || []);
@@ -49,12 +51,12 @@ export default function GlosariumPerusahaan({ onStateChange }) {
       .catch(() => { if (!batal) notify.error('Gagal memuat daftar perusahaan'); })
       .finally(() => { if (!batal) setMemuatDaftar(false); });
     return () => { batal = true; };
-  }, []);
+  }, [muatPerusahaan]);
 
   useEffect(() => {
     if (!company) return undefined;
     let batal = false;
-    api.getGlosariumPerusahaan(company)
+    muatGlosarium(company)
       .then((data) => {
         if (batal) return;
         const items = data?.items || [];
@@ -64,7 +66,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
       })
       .catch(() => { if (!batal) notify.error('Gagal memuat glosarium perusahaan'); });
     return () => { batal = true; };
-  }, [company]);
+  }, [company, muatGlosarium]);
 
   const bukaTambah = () => setForm({ mode: 'tambah', indeks: -1, istilah: '', arti: '' });
   const bukaUbah = (indeks) => setForm({
@@ -105,7 +107,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
   const simpan = async () => {
     setSibuk(true);
     try {
-      const hasil = await api.saveGlosariumPerusahaan(company, draf);
+      const hasil = await simpanGlosarium(company, draf);
       const items = hasil?.items || draf;
       setTersimpan(items);
       setDraf(items);
@@ -155,21 +157,21 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-hairline bg-surface">
+      <Kartu>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <p className="text-xs text-muted">
             {kotor
               ? 'Ada perubahan yang belum disimpan.'
               : `${tersimpan.length} istilah tersimpan untuk ${namaPerusahaan}.`}
           </p>
-          <button
+          <Tombol
+            variasi="utama" ukuran="kecil"
             type="button"
             onClick={bukaTambah}
             disabled={!company || memuat || sibuk}
-            className={`${tombolUtamaKecil}`}
           >
             <Plus size={14} aria-hidden="true" /> Tambah istilah
-          </button>
+          </Tombol>
         </div>
 
         {memuat ? (
@@ -223,17 +225,17 @@ export default function GlosariumPerusahaan({ onStateChange }) {
             >
               Batalkan perubahan
             </button>
-            <button
+            <Tombol
+              variasi="utama" ukuran="kecil"
               type="button"
               onClick={simpan}
               disabled={!kotor || sibuk}
-              className={`${tombolUtamaKecil}`}
             >
               {sibuk ? 'Menyimpan…' : 'Simpan glosarium'}
-            </button>
+            </Tombol>
           </div>
         </div>
-      </div>
+      </Kartu>
 
       <ModalFrame
         open={Boolean(form)}
@@ -279,13 +281,13 @@ export default function GlosariumPerusahaan({ onStateChange }) {
               >
                 Batal
               </button>
-              <button
+              <Tombol
+                variasi="utama" ukuran="kecil"
                 type="button"
                 onClick={simpanForm}
-                className={`${tombolUtamaKecil}`}
               >
                 {form.mode === 'tambah' ? 'Tambahkan' : 'Simpan perubahan'}
-              </button>
+              </Tombol>
             </div>
           </div>
         )}

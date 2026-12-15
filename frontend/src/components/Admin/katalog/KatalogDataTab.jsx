@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Database } from 'lucide-react';
 
-import { api } from '../../../services/api';
-import { pesanGalatApi } from '../../../utils/katalogData';
 import PemilihData from '../common/PemilihData';
 import TabGaris from '../common/TabGaris';
-import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
+import { kelasPemilihHalaman } from '../../ui/gaya';
+import { namaEngine } from '../../../utils/teksAdmin';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
@@ -15,6 +15,7 @@ import RelasiPanel from './RelasiPanel';
 import SalinPanel from './SalinPanel';
 import UjiSilangPanel from './UjiSilangPanel';
 import UsulanPanel from './UsulanPanel';
+import useKatalogSumber from './useKatalogSumber';
 import AlurAkses from '../kategori/AlurAkses';
 
 const BAGIAN = [
@@ -32,22 +33,10 @@ const BAGIAN = [
 // belum dipakai runtime chat; pemakaiannya oleh AI masuk fase 4.
 export default function KatalogDataTab() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [sumber, setSumber] = useState(null);
-  const [galat, setGalat] = useState('');
-  const [muatUlang, setMuatUlang] = useState(0);
+  const { sumber, galat, muatUlang } = useKatalogSumber();
   const sumberId = searchParams.get('sumber') || '';
   const bagianUrl = searchParams.get('bagian');
   const bagian = BAGIAN.some((b) => b.id === bagianUrl) ? bagianUrl : 'dataset';
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api.getKategoriSumber(ctrl.signal)
-      .then((data) => { setSumber(Array.isArray(data?.items) ? data.items : []); setGalat(''); })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setGalat(pesanGalatApi(error, 'Daftar sumber data gagal dimuat.'));
-      });
-    return () => ctrl.abort();
-  }, [muatUlang]);
 
   const ganti = (kunci, nilai) => {
     const berikut = new URLSearchParams(searchParams);
@@ -80,7 +69,7 @@ export default function KatalogDataTab() {
         </p>
       </AlurAkses>
 
-      <section className={bilahHalaman}>
+      <Kartu as="section" variasi="bilah">
         <div className="w-full sm:w-auto">
           <PemilihData
             label="Sumber data"
@@ -102,7 +91,7 @@ export default function KatalogDataTab() {
           (bila kesiapan wajib diaktifkan untuk tenant). SQL belum disusun langsung dari definisi;
           itu menunggu uji terhadap golden set.
         </p>
-      </section>
+      </Kartu>
 
       {aktif && (
         <TabGaris label="Bagian katalog" idDasar="tab-katalog" nilai={bagian}
@@ -110,7 +99,7 @@ export default function KatalogDataTab() {
           pilihan={BAGIAN.map((b) => ({ value: b.id, label: b.label }))} />
       )}
 
-      {galat && <ResourceError title="Sumber data gagal dimuat" description={galat} onRetry={() => setMuatUlang((v) => v + 1)} />}
+      {galat && <ResourceError title="Sumber data gagal dimuat" description={galat} onRetry={muatUlang} />}
       {sumber && !aktif && !galat && (
         <p className="rounded-lg border border-dashed border-hairline px-4 py-10 text-center text-xs text-muted">
           {sumberId ? 'Sumber tidak ditemukan atau tidak aktif. Pilih sumber lain.' : 'Pilih sumber data untuk mengelola katalognya.'}

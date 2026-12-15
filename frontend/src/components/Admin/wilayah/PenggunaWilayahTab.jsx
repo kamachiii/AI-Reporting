@@ -1,16 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Building2, MapPin, Pencil, Plus, Search, ToggleLeft, ToggleRight } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import { cabangTerpilih, wilayahAdmin } from '../../../utils/aksesAdmin';
-import { requireList } from '../../../utils/resourceStore';
-import useResource from '../../../hooks/useResource';
 import ConfirmationDialog from '../common/ConfirmationDialog';
 import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
-import { tombolUtama } from '../../../utils/adminUi';
+import usePenggunaWilayah from './usePenggunaWilayah';
+import Tombol from '../../ui/Tombol';
 
 const KARTU = 'rounded-xl border border-hairline bg-surface shadow-kartu';
 const KONTROL = 'rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-kartu';
@@ -18,25 +16,6 @@ const KEPALA = 'whitespace-nowrap border-b border-hairline px-4 py-2.5 text-left
 const SEL = 'border-b border-hairline-soft px-4 py-2.5 align-middle';
 // Array kosong bersama supaya useMemo di bawah tidak dihitung ulang tiap render.
 const KOSONG = [];
-
-async function muatPerusahaan(signal) {
-  const hasil = await api.getPerusahaanRingkasan(signal);
-  return requireList(hasil?.items);
-}
-
-async function muatWilayah(company, signal) {
-  if (!company) return { pengguna: [], cabang: [], roles: [] };
-  const [pengguna, cabang, roles] = await Promise.all([
-    api.getPerusahaanPengguna(company, signal),
-    api.getPerusahaanCabang(company, signal),
-    api.getPerusahaanRoles(company, signal).catch(() => ({ items: [] })),
-  ]);
-  return {
-    pengguna: requireList(pengguna?.items),
-    cabang: requireList(cabang?.items),
-    roles: Array.isArray(roles?.items) ? roles.items : [],
-  };
-}
 
 export default function PenggunaWilayahTab({ user }) {
   const [perusahaanPilih, setPerusahaanPilih] = useState('');
@@ -47,12 +26,7 @@ export default function PenggunaWilayahTab({ user }) {
   const [menyimpan, setMenyimpan] = useState(false);
   const [konfirmasi, setKonfirmasi] = useState(null);
 
-  const sumberPerusahaan = useResource(muatPerusahaan);
-  const perusahaan = sumberPerusahaan.data || KOSONG;
-  const company = perusahaanPilih || perusahaan[0]?.code || '';
-
-  const sumber = useResource(
-    useCallback((signal) => muatWilayah(company, signal), [company]));
+  const { perusahaan, company, sumber, simpanPengguna, setStatusPengguna } = usePenggunaWilayah(perusahaanPilih);
   const data = sumber.data;
   const daftar = data?.pengguna || KOSONG;
   const semuaCabang = data?.cabang || KOSONG;
@@ -77,8 +51,7 @@ export default function PenggunaWilayahTab({ user }) {
   const simpan = async (payload, pengguna) => {
     setMenyimpan(true);
     try {
-      if (pengguna) await api.ubahPenggunaWilayah(pengguna.id, payload);
-      else await api.buatPenggunaWilayah(payload);
+      await simpanPengguna(payload, pengguna);
       notify.success(pengguna ? 'Pengguna diperbarui.' : 'Pengguna dibuat.');
       setModalBuka(false);
       setDisunting(null);
@@ -90,9 +63,7 @@ export default function PenggunaWilayahTab({ user }) {
 
   const ubahStatus = async (baris) => {
     try {
-      await api.setStatusPenggunaWilayah(baris.id, {
-        company_code: company, is_active: !baris.is_active,
-      });
+      await setStatusPengguna(baris);
       notify.success(baris.is_active ? 'Pengguna dinonaktifkan.' : 'Pengguna diaktifkan.');
       await sumber.reload();
     } catch (error) {
@@ -157,15 +128,15 @@ export default function PenggunaWilayahTab({ user }) {
             className={`${KONTROL} w-full pl-8`}
           />
         </label>
-        <button
+        <Tombol
           type="button"
           onClick={() => { setDisunting(null); setModalBuka(true); }}
           disabled={Boolean(company) && wilayah !== null && wilayah.length === 0}
-          className={`${tombolUtama}`}
+          variasi="utama"
         >
           <Plus size={14} aria-hidden="true" />
           Pengguna baru
-        </button>
+        </Tombol>
       </div>
 
       <div className={`${KARTU} relative overflow-x-auto`}>

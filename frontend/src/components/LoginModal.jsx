@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Bot, Eye, EyeOff } from 'lucide-react';
-import { api } from '../services/api';
+import { useLogin } from '../hooks/useSesi';
 import { notify } from '../utils/notification';
 import { profilTanpaToken, simpanSesi } from '../utils/sesi';
 
@@ -10,6 +10,7 @@ export default function LoginModal({ onLoginSuccess }) {
   const [tampilPassword, setTampilPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const { masuk } = useLogin();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -17,7 +18,7 @@ export default function LoginModal({ onLoginSuccess }) {
     setIsLoading(true);
 
     try {
-      const data = await api.login(username, password);
+      const data = await masuk(username, password);
       simpanSesi(localStorage, data);
       notify.success(`Selamat datang, ${data.username}!`);
       onLoginSuccess(profilTanpaToken(data));

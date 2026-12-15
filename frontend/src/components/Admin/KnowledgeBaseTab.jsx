@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Globe, ArrowUp, Building2 } from 'lucide-react';
-import { api } from '../../services/api';
+import useKnowledgeBase from './useKnowledgeBase';
 import TenantKbEditor from './kb/TenantKbEditor';
 import TenantKbSourcePicker from './kb/TenantKbSourcePicker';
 import './kb/tenantKb.css';
@@ -25,6 +25,7 @@ const SUB_TABS = [
 
 export default function KnowledgeBaseTab({ onNavigationStateChange }) {
   const { tanya, dialog } = useKonfirmasi();
+  const { muatTenants } = useKnowledgeBase();
   const [subTab, setSubTab] = useState('tenant'); // tenant|global
   const [tenants, setTenants] = useState([]);
   const [cabang, setCabang] = useState('');
@@ -62,7 +63,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
 
   useEffect(() => {
     let batal = false;
-    api.getTenants()
+    muatTenants()
       .then((data) => {
         if (batal) return;
         const list = Array.isArray(data) ? data : (data?.tenants || []);
@@ -79,7 +80,7 @@ export default function KnowledgeBaseTab({ onNavigationStateChange }) {
     return () => {
       batal = true;
     };
-  }, [percobaan]);
+  }, [percobaan, muatTenants]);
 
   const muatUlang = () => {
     setMemuat(true);

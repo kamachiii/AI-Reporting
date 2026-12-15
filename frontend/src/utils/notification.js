@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { TriangleAlert } from 'lucide-react';
 
 // Wrapper untuk memastikan semua toast punya gaya yang sama (durasi, posisi)
+/** @type {import('react-hot-toast').ToastOptions} */
 const defaultOptions = {
   duration: 4000,
   position: 'top-right',

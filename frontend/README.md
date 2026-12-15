@@ -3,7 +3,8 @@
 Panduan untuk siapa pun yang meneruskan frontend ini. Kode dan tes adalah sumber kebenaran; dokumen ini peta dan
 aturan mainnya, ditulis dari kode per 15 Des 2026. Bila kode sudah berbeda, ikuti kode lalu perbarui dokumen ini.
 
-Stack: React 19, Vite, Tailwind v4, axios, react-router, framer-motion. JavaScript biasa (tanpa TypeScript).
+Stack: React 19, Vite, Tailwind v4, axios, react-router, framer-motion. JavaScript dengan migrasi bertahap ke TypeScript
+(lihat "TypeScript"): `services/`, `utils/`, dan `types/` diperiksa tipenya; komponen masih JavaScript.
 
 ## Menjalankan dan menguji
 
@@ -11,14 +12,27 @@ Dari `frontend/` (PowerShell):
 
 ```powershell
 npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
-npm.cmd test                # node --test tests/**/*.test.js (logika murni, tanpa peramban)
-npm.cmd run lint            # batas 99 peringatan; lint:strict = 0 peringatan
+npm.cmd test                # logika murni (node --test) lalu tes komponen (vitest), tanpa backend dan tanpa peramban
+npm.cmd run test:logika     # hanya tests/*.test.js (cepat)
+npm.cmd run test:komponen   # hanya tests/komponen (Vitest + Testing Library + MSW)
+npm.cmd run lint            # batas 0 peringatan
+npm.cmd run typecheck       # tsc: services, utils, types (JavaScript + JSDoc dan .ts)
+npm.cmd run tipe:api        # buat ulang src/types/api.generated.ts dari skema OpenAPI backend (tanpa server)
 npm.cmd run build
 ```
 
-- `npm.cmd test` mengukur logika di `src/utils` dan `src/hooks`, bukan tampilan. Tidak ada tes render komponen.
-- `e2e/` berisi skenario Playwright untuk alur admin dan chat. Skenario itu mengasumsikan frontend dan backend sudah
-  berjalan dan memakai akun uji (lihat `AGENTS.md` bagian menguji). Jalankan berurutan (`workers: 1`).
+- **Tes logika** (`tests/*.test.js`, `node:test`): fungsi murni di `src/utils`. Berkas baru di `src/utils` wajib punya tes.
+- **Tes komponen** (`tests/komponen/**/*.spec.jsx`, Vitest + Testing Library + MSW): merender komponen sungguhan di jsdom
+  dengan backend palsu. Tidak ada Playwright dan tidak ada backend yang harus berjalan. Konfigurasi di `vitest.config.js`.
+  - `tests/komponen/server.js`: server MSW. Permintaan tanpa handler dianggap galat. `rekam('put', '/path', balasan)`
+    mencatat badan JSON dan token CSRF permintaan tulis, dipakai untuk mengunci payload kebijakan akses.
+  - `common/` komponen bersama, `hooks/`, `halaman/` satu spec per halaman admin, `user/` ruang kerja chat (SSE palsu),
+    `api/` lapisan HTTP (daftar fungsi `api` dikunci di `api/kunci-api.json`).
+  - Tiap halaman diuji: tampil, memuat, galat + coba lagi, kosong, dan satu alur yang mengubah data dengan badan permintaan
+    yang diperiksa persis. Modal: tombol X dan Batal tidak mengirim apa pun.
+  - Yang tidak bisa diuji di jsdom: tata letak (overflow, lebar 375 px), posisi piksel, animasi, model AI sungguhan.
+    Untuk itu lihat halaman di peramban (lihat bawah).
+  - Tes `it.fails` menandai bug yang diketahui; saat bug diperbaiki tesnya merah, ganti jadi `it`.
 - `tests/kesehatanKode.test.js` menjaga ukuran dan pola kode (lihat bagian "Penjaga kesehatan kode").
 - Perubahan tampilan harus dilihat di peramban pada lebar desktop dan 375 px; lulus lint dan tes belum berarti tampil benar.
 
@@ -27,10 +41,14 @@ npm.cmd run build
 ```
 src/
   App.jsx                    rute: login, /admin/:tabSlug, ruang kerja pengguna (keduanya lazy)
-  services/api.js            SATU-SATUNYA tempat memanggil backend (axios + CSRF + penanganan 401)
+  services/api.js            SATU-SATUNYA pintu ke backend: menggabungkan fungsi per domain jadi satu objek `api`
+  services/endpoint/         fungsi per domain (auth, perusahaan, chat, kategori, katalog, ...) dan `http.ts` (axios,
+                             CSRF di memori, penanganan 401). Tambah fungsi baru di modul domainnya, bukan di api.js
   utils/                     logika murni, tanpa React; setiap berkas baru wajib punya tes di tests/
   hooks/                     hook bersama (useResource, useDaftarTabel, useKonfirmasi, useTerakhir, ...)
+  types/                     api.ts (alias tipe) dan api.generated.ts (hasil mesin dari OpenAPI backend; jangan diedit)
   components/
+    ui/                      primitif gaya (Tombol, Pil, Lencana, Input/Select/Textarea/Label, Kartu) + gaya.js
     common/                  kerangka umum
     Admin/
       AdminLayout.jsx        kerangka panel admin: menu samping, pemilihan tab, lazy-load tiap tab
@@ -40,7 +58,6 @@ src/
     User/                    ruang kerja chat: UserWorkspace, kartu jawaban, template laporan, cetak PDF
       blok/, jawaban/        potongan kartu jawaban (tabel hasil, grafik, narasi)
 tests/                       tes logika (node --test) + kesehatanKode.test.js
-e2e/                         Playwright
 ```
 
 Penamaan: berkas dan identifier domain memakai bahasa Indonesia (`KartuTabel`, `useDaftarTabel`, `kelasThead`);
@@ -77,9 +94,30 @@ Semua di `components/Admin/common/` kecuali dinyatakan lain. Komentar di kepala 
 | Menahan nilai terakhir agar modal tidak berkedip saat memudar | `hooks/useTerakhir` |
 | Jalur Katalog Data > Kategori > Role > Pengguna | `components/Admin/kategori/AlurAkses.jsx` |
 
-Kelas Tailwind yang dipakai berulang adalah konstanta di `utils/adminUi.js` (`tombolUtama`, `tombolSekunderKecil`,
-`kelasThead`, `kelasTbody`, `kotakGulir`, `kelasFooterForm`, `bilahHalaman`, ...). Bila satu susunan kelas muncul
-lebih dari dua kali, jadikan konstanta di sana atau komponen bersama; jangan menyalin.
+### Gaya: `components/ui/`
+
+Satu sumber kelas Tailwind: `components/ui/gaya.js` (menggantikan tiga modul paralel `utils/adminUi`, `katalog/gaya`,
+`kategori/gayaKategori`). Komponen memakai primitif, bukan menyalin string kelas:
+
+| Primitif | Untuk |
+|---|---|
+| `Tombol` (`variasi` utama/sekunder, `ukuran` sedang/kecil) | tombol teks. Tidak menetapkan `type`: di dalam `<form>` bawaannya submit, jadi beri `type="button"` untuk aksi lain |
+| `Pil` | pil filter (periode, status) |
+| `Lencana` (`nada` success/warning/error/muted/garis) | lencana kecil |
+| `Input`, `Select`, `Textarea`, `Label` (`mono`, `penuh`) | kolom isian dan labelnya |
+| `Kartu` (`variasi` halaman/bilah/daftar, `as`) | kartu halaman, bilah alat, kartu daftar/tabel |
+
+Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)` dari `ui/gaya`. Kelas tata letak dan tabel
+(`tabelKartuHp`, `kelasThead`, `kotakGulir`, `kelasFooterForm`, ...) diimpor langsung dari `ui/gaya`. Pembantu teks
+(`segmenJeda`, `namaEngine`) ada di `utils/teksAdmin.js`.
+
+- `tests/komponen/ui/primitif.spec.jsx` membuktikan tiap primitif merender string kelas yang sama persis dengan konstanta lama
+  (`kelas-lama.json` disalin dari sebelum pemusatan). Mengubah kelas di `gaya.js` berarti memperbarui fixture itu dengan sengaja.
+- Penjaga di `kesehatanKode.test.js`: kelas inti tombol/isian/label/pil tidak boleh muncul di luar `ui/gaya.js` (batas 0);
+  salinan kelas kartu, lencana, dan tombol utama tertulis langsung hanya boleh turun.
+- Varian satu kali (mis. tombol dengan `rounded-lg`, isian `bg-canvas`) boleh tetap tertulis di komponennya. Bila varian yang
+  sama muncul lebih dari dua kali, jadikan varian di `ui/gaya.js` dan primitifnya.
+- Judul/heading belum punya primitif: gayanya belum cukup seragam untuk disatukan tanpa mengubah tampilan.
 
 ### Aturan modal
 
@@ -91,13 +129,57 @@ lebih dari dua kali, jadikan konstanta di sana atau komponen bersama; jangan men
 
 ## Pola data
 
-- Memanggil backend hanya lewat objek `api` di `services/api.js`; permintaan yang mengubah data otomatis membawa
-  token CSRF, dan 401 mengakhiri sesi.
-- Pola yang dituju: komponen memuat data lewat hook per fitur (bungkus `useResource`), bukan memanggil `api.`
-  langsung. Kenyataannya 47 komponen masih memanggil `api.` langsung; jumlah itu dijaga agar tidak naik.
+- Memanggil backend hanya lewat objek `api` di `services/api.js` (fungsi per domain di `services/endpoint/`);
+  permintaan yang mengubah data otomatis membawa token CSRF, dan 401 mengakhiri sesi.
+- Komponen `.jsx` TIDAK memanggil `api.` dan TIDAK mengimpor `services/api`. Itu dijaga dua lapis: aturan ESLint
+  `no-restricted-imports` untuk `src/**/*.jsx` dan tes penjaga (batas 0). Data dan aksi lewat hook `use*.js`:
+  - Hook khusus satu fitur diletakkan di sebelah fiturnya (`components/Admin/katalog/useKesiapan.js`,
+    `components/User/useRiwayatPercakapan.js`, ...); hook yang dipakai lintas fitur ada di `src/hooks/`.
+  - Membaca data: bungkus `useResource(loader)` (loader harus stabil). Aksi tulis: fungsi bernama di hook
+    (`simpan`, `hapus`, `ubahStatus`). `useAksi` (`src/hooks/useAksi.js`) memegang status `sedang` dan toast
+    sukses/galat untuk aksi yang polanya sederhana; aksi dengan penanganan khusus (dialog tetap terbuka saat gagal,
+    pesan berbeda) cukup meneruskan ke `api.x` dan membiarkan komponen memutuskan tampilannya.
+  - Tes komponen bekerja di tingkat HTTP (MSW), jadi memindahkan panggilan ke hook tidak mengubah tesnya.
 - Logika yang bisa ditulis tanpa React (hitung, urut, format, aturan bisnis tampilan) masuk `utils/` dan diuji.
 - Izin dan tingkat admin: `utils/aksesAdmin.js` (`tingkatAdmin`, `bolehTab`). Jangan menyembunyikan tautan atau
   tombol dengan membandingkan nama peran di komponen. Server tetap yang memutuskan izin; UI hanya mengikuti.
+
+## Memecah berkas besar
+
+Batas 400 baris per berkas (daftar pengecualian di `kesehatanKode.test.js` kini kosong; berkas terbesar 378 baris).
+Pola yang dipakai untuk memecah `UserWorkspace`, `GlobalKbManager`, `RolePerusahaanTab`, dan sembilan berkas lain, dan yang
+sebaiknya diikuti untuk berkas baru:
+
+1. **Logika murni** (hitung, urut, bentuk payload, validasi, teks) ke `src/utils/<nama>.js` dengan tes `node:test`.
+2. **Data + state + efek yang saling terkait** ke SATU hook per fitur di sebelah komponennya (`useSesiRiwayat`,
+   `useFormUser`, `useDataRole`, ...). Urutan efek dan penjaga balapan (nomor permintaan, `AbortController`) dipindah apa
+   adanya; jangan menyatukan atau mengurutkan ulang saat memindah.
+3. **Tampilan** dipecah per bagian layar menjadi komponen sebelah dengan props eksplisit dan komentar kepala. Induk tinggal
+   perakit. State yang harus hidup selama bagian lain berganti (mis. urutan tabel saat kerangka memuat tampil) tetap di induk.
+4. Tes komponen yang ada adalah jaring pengaman: jangan ubah agar lulus. Bila pemecahan membuka perilaku yang belum terukur,
+   tulis tes penjaga dan jalankan juga terhadap versi lama (`git show HEAD:...`) untuk membuktikan perilaku tidak berubah.
+
+## TypeScript
+
+Bertahap, dengan `allowJs` + `checkJs`. `tsconfig.json` memeriksa `src/services`, `src/utils`, dan `src/types`; komponen
+(`.jsx`) belum. `npm run typecheck` dijalankan di CI setelah lint.
+
+- **Berkas baru** di area yang diperiksa boleh `.ts`/`.tsx`; berkas lama bermigrasi bila disentuh. ESLint memakai
+  `typescript-eslint` (rekomendasi) untuk `*.ts`/`*.tsx`; `any` tanpa alasan ditolak.
+- **Kendala tes logika**: `node --test` tidak bisa mengimpor `.ts`. Util yang diuji `node:test` tetap `.js` (tipe lewat JSDoc);
+  menjadikannya `.ts` berarti memindahkan tesnya ke Vitest dalam commit yang sama.
+- **Penjaga** (`kesehatanKode.test.js`) ikut mengukur `.ts/.tsx`, kecuali `*.generated.ts`.
+- **Tipe dari backend**: `npm run tipe:api` membaca `app.openapi()` langsung dari kode FastAPI (butuh `backend/.venv`; tanpa
+  server, tanpa database) dan menulis `src/types/api.generated.ts`. Hasilnya di-commit; jalankan ulang bila model request
+  backend berubah. Pakai di JSDoc: `/** @param {import('../../types/api').Skema['GlobalKBItemCreate']} data */`
+  (contoh di `services/endpoint/kb.js`). Payload yang salah dilaporkan `tsc`.
+  Batasnya: backend baru mendeklarasikan `response_model` di 2 dari 174 operasi, jadi yang terlindungi terutama badan
+  PERMINTAAN. Tipe respons ditulis tangan di tempat pemakaian sampai backend mendeklarasikannya.
+- **PropTypes tidak dipakai**: React 19 menghapus pemeriksaannya. Props komponen didokumentasikan di komentar kepala dan, saat
+  komponen dimigrasi ke `.tsx`, lewat tipe.
+- **Belum dinyalakan**: `strictNullChecks` (16 galat di `utils/`, beberapa mengarah ke bug laten, mis. `databaseSourceForm.js`
+  memakai `previous.id` saat mesin tidak dikenal) dan `noImplicitAny` (~1.600 parameter tanpa tipe). Nyalakan satu per satu
+  setelah galatnya dibereskan, jangan dengan `// @ts-ignore`.
 
 ## Bahasa antarmuka
 
@@ -109,11 +191,13 @@ Istilah domain: objek = tabel atau view; kategori = kelompok objek; role = peran
 
 `tests/kesehatanKode.test.js` gagal bila:
 
-- berkas baru melebihi 400 baris, atau berkas besar yang tercatat bertambah panjang;
+- berkas (`.js/.jsx/.ts/.tsx`, kecuali `*.generated.ts`) melebihi 400 baris; daftar pengecualian `BATAS_BERKAS_BESAR` kosong;
 - ada `role="dialog"` / `fixed inset-0` di luar `ModalFrame` dan `MenuAksi`;
 - ada `window.confirm/alert/prompt`;
 - jumlah `className` inline >= 200 karakter bertambah (batas 44);
-- jumlah komponen yang memanggil `api.` langsung bertambah (batas 47).
+- ada komponen `.jsx` yang memanggil `api.` atau mengimpor `services/api` (batas 0);
+- salinan kelas inti Tombol/Input/Label/Pil di luar `components/ui/gaya.js`, atau salinan kartu/lencana/tombol utama bertambah
+  (tombol utama dihitung per baris, bukan per berkas, supaya memecah berkas tidak mengubah angkanya).
 
 Bila angka turun karena perbaikan, turunkan batasnya di berkas tes pada commit yang sama. Jangan menaikkan batas
 untuk meluluskan perubahan; pecah kodenya.
@@ -122,12 +206,13 @@ untuk meluluskan perubahan; pecah kodenya.
 
 Jujur apa adanya, urut dari yang paling berguna dibereskan:
 
-1. Berkas terlalu besar: `UserWorkspace.jsx` (811 baris, 46 pemanggilan hook), `GlobalKbManager.jsx`,
-   `RolePerusahaanTab.jsx`, `api.js`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
-2. Tidak ada tes render komponen; pengamannya hanya tes logika dan e2e.
-3. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
-4. Pemanggilan `api.` tersebar di komponen (lihat "Pola data").
-5. Modal lama masih memakai tombol X buatan sendiri.
-6. Empat peringatan lint "setState di dalam effect" belum dibereskan, dan batas lint 99 peringatan terlalu longgar.
-7. Akhir baris campur: sebagian berkas CRLF, sebagian LF. Jangan menyeragamkan dalam commit fitur; lakukan
-   dalam satu commit khusus agar riwayat diff tidak berisik.
+1. TypeScript baru mencakup `services/`, `utils/`, `types/` dengan `strict` mati; komponen dan hook masih JavaScript tanpa
+   tipe props. Langkah berikutnya: `strictNullChecks`, lalu hook di `src/hooks`, lalu komponen satu per satu.
+2. Modal lama masih memakai tombol X buatan sendiri (`KategoriPratinjauAktivasi`, `KategoriPemetaanPanel`, `RiwayatVersi`,
+   modal form Global KB).
+3. Bug kecil yang ditemukan saat menulis tes komponen dan memecah berkas, belum diperbaiki: lihat tes `it.fails` (admin cabang
+   satu cabang tidak bisa membuat pengguna) dan daftar di riwayat commit tes komponen serta commit pemecahan berkas
+   (halaman Kategori terbongkar tiap `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`, aliran
+   chat yang tertutup tanpa `selesai` menampilkan pesan "tidak dapat terhubung", `useKonfirmasi` memanggil kedua `tanya()`
+   tanpa menyelesaikan yang pertama).
+4. Tampilan belum diuji secara visual otomatis (tata letak, 375 px): hanya lewat peramban oleh manusia.

@@ -11,6 +11,11 @@ export function clientBudgetMs(config) {
 
 function cancelled(status, detail) { return { response: { status, data: { detail } }, safeFallback: false }; }
 
+/**
+ * @param {Function} load
+ * @param {Function} run
+ * @param {{ signal?: AbortSignal, setTimer?: Function, clearTimer?: Function }} [opsi]
+ */
 export async function withChatBudget(load, run, { signal, setTimer=setTimeout, clearTimer=clearTimeout }={}) {
   const controller=new AbortController();
   const relay=()=>controller.abort(signal.reason);

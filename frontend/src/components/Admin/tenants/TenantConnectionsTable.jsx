@@ -9,7 +9,7 @@ import StatusKoneksi from '../common/StatusKoneksi';
 import TeksJeda from '../common/TeksJeda';
 import TombolIkon from '../common/TombolIkon';
 import useDaftarTabel from '../../../hooks/useDaftarTabel';
-import { kelasBaris } from '../../../utils/adminUi';
+import { kelasBaris } from '../../ui/gaya';
 
 const PAGE_SIZE = 10; // sinkron dengan DatabaseRegistryTable (ukuran halaman tabel admin)
 

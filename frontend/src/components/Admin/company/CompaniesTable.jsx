@@ -6,7 +6,7 @@ import KolomUrut from '../common/KolomUrut';
 import LencanaStatus from '../common/LencanaStatus';
 import MenuAksi from '../common/MenuAksi';
 import TombolIkon from '../common/TombolIkon';
-import { kelasBaris } from '../../../utils/adminUi';
+import { kelasBaris } from '../../ui/gaya';
 
 /**
  * Sub-tabel perusahaan.

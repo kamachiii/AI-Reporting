@@ -1,20 +1,22 @@
 import { useId, useState } from 'react';
 import { Loader2, Plus, ScanSearch, Trash2 } from 'lucide-react';
 
-import { api } from '../../../services/api';
 import {
   DOMAIN_KESIAPAN, OPERATOR_FILTER, formDariDataset, formDatasetKosong, infoOperator, payloadDataset, pesanGalatApi,
 } from '../../../utils/katalogData';
 import ModalFrame from '../common/ModalFrame';
-import { INPUT, INPUT_DASAR, INPUT_MONO, INPUT_MONO_DASAR, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
-import { kelasFooterForm } from '../../../utils/adminUi';
+import { Input, Label, Select, Textarea } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import { LABEL, TOMBOL_IKON, kelasFooterForm } from '../../ui/gaya';
 import TombolTutupModal from '../common/TombolTutupModal';
+import useFormDataset from './useFormDataset';
 
 // Formulir buat/ubah dataset. Kode tetap setelah dibuat (dirujuk metrik dan audit).
 // "Periksa" memvalidasi ke backend tanpa menyimpan dan mengisi daftar kolom keluaran
 // untuk saran pilihan filter/tanggal/dimensi.
 function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
   const ubah = Boolean(awal);
+  const { periksa: periksaDefinisi, simpan: simpanDataset } = useFormDataset(sumberId, awal);
   const idKolom = useId();
   const [form, setForm] = useState(() => (awal ? formDariDataset(awal) : formDatasetKosong()));
   const [kolom, setKolom] = useState(() => awal?.kolom || []);
@@ -35,7 +37,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
     setSibuk('periksa');
     setGalat([]);
     try {
-      const hasil = await api.periksaKatalogDataset(sumberId, payload);
+      const hasil = await periksaDefinisi(payload);
       setKolom(hasil.kolom || []);
       setSql(hasil.sql || '');
     } catch (error) {
@@ -53,9 +55,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
     setSibuk('simpan');
     setGalat([]);
     try {
-      const hasil = ubah
-        ? await api.ubahKatalogDataset(awal.id, payload)
-        : await api.buatKatalogDataset(sumberId, payload);
+      const hasil = await simpanDataset(payload);
       onTersimpan(hasil);
     } catch (error) {
       setGalat([pesanGalatApi(error, 'Dataset gagal disimpan.')]);
@@ -85,41 +85,40 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={LABEL}>Kode
-          <input value={ubah ? awal.kode : form.kode} disabled={ubah} autoFocus={!ubah}
+        <Label>Kode
+          <Input value={ubah ? awal.kode : form.kode} disabled={ubah} autoFocus={!ubah}
             onChange={(e) => set('kode', e.target.value)} placeholder="penjualan_unit_valid"
-            className={INPUT_MONO} />
-        </label>
-        <label className={LABEL}>Nama
-          <input value={form.nama} onChange={(e) => set('nama', e.target.value)}
-            placeholder="Penjualan unit valid" className={INPUT} />
-        </label>
+            mono />
+        </Label>
+        <Label>Nama
+          <Input value={form.nama} onChange={(e) => set('nama', e.target.value)}
+            placeholder="Penjualan unit valid" />
+        </Label>
       </div>
-      <label className={LABEL}>Grain: arti satu baris
-        <input value={form.grain} onChange={(e) => set('grain', e.target.value)}
-          placeholder="satu unit kendaraan terjual" className={INPUT} />
-      </label>
-      <label className={LABEL}>Domain kesiapan
-        <select value={form.domain} onChange={(e) => set('domain', e.target.value)} className={INPUT}>
+      <Label>Grain: arti satu baris
+        <Input value={form.grain} onChange={(e) => set('grain', e.target.value)}
+          placeholder="satu unit kendaraan terjual" />
+      </Label>
+      <Label>Domain kesiapan
+        <Select value={form.domain} onChange={(e) => set('domain', e.target.value)}>
           <option value="">Tidak dihitung untuk kesiapan</option>
           {DOMAIN_KESIAPAN.map((d) => <option key={d.nilai} value={d.nilai}>{d.label}</option>)}
-        </select>
+        </Select>
         <span className="mt-1 block font-normal">
           Dataset ini menjadi acuan status Siap/Sebagian/Belum untuk domain yang dipilih.
         </span>
-      </label>
-      <label className={LABEL}>Deskripsi (opsional)
-        <textarea value={form.deskripsi} onChange={(e) => set('deskripsi', e.target.value)} rows={2}
-          className={INPUT} />
-      </label>
-      <label className={LABEL}>Sumber: FROM dan JOIN saja
-        <textarea value={form.sumber_sql_from} onChange={(e) => set('sumber_sql_from', e.target.value)}
-          rows={3} spellCheck={false} className={INPUT_MONO}
+      </Label>
+      <Label>Deskripsi (opsional)
+        <Textarea value={form.deskripsi} onChange={(e) => set('deskripsi', e.target.value)} rows={2} />
+      </Label>
+      <Label>Sumber: FROM dan JOIN saja
+        <Textarea value={form.sumber_sql_from} onChange={(e) => set('sumber_sql_from', e.target.value)}
+          rows={3} spellCheck={false} mono
           placeholder="untt_penjualan p LEFT JOIN untm_salesman s ON s.kode = p.kode_salesman" />
         <span className="mt-1 block font-normal">
           Tanpa WHERE, subquery, atau fungsi. Syarat join hanya kolom = kolom/nilai yang digabung AND.
         </span>
-      </label>
+      </Label>
 
       <datalist id={idKolom}>
         {kolom.map((k) => <option key={k.nama} value={k.nama}>{`${k.tabel}.${k.kolom}`}</option>)}
@@ -131,55 +130,55 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
           const op = infoOperator(f.operator);
           return (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <input aria-label={`Kolom filter ${i + 1}`} list={idKolom} value={f.kolom}
+              <Input aria-label={`Kolom filter ${i + 1}`} list={idKolom} value={f.kolom}
                 onChange={(e) => setBaris('filter', i, { kolom: e.target.value })} placeholder="kolom"
-                className={`${INPUT_MONO_DASAR} w-40 flex-none`} />
-              <select aria-label={`Operator filter ${i + 1}`} value={f.operator}
+                mono penuh={false} className="w-40 flex-none" />
+              <Select aria-label={`Operator filter ${i + 1}`} value={f.operator}
                 onChange={(e) => setBaris('filter', i, { operator: e.target.value })}
-                className={`${INPUT_DASAR} w-auto flex-none text-xs`}>
+                penuh={false} className="w-auto flex-none text-xs">
                 {OPERATOR_FILTER.map((o) => <option key={o.nilai} value={o.nilai}>{o.label}</option>)}
-              </select>
-              <input aria-label={`Nilai filter ${i + 1}`} value={op.butuhNilai ? f.nilai : ''}
+              </Select>
+              <Input aria-label={`Nilai filter ${i + 1}`} value={op.butuhNilai ? f.nilai : ''}
                 disabled={!op.butuhNilai} onChange={(e) => setBaris('filter', i, { nilai: e.target.value })}
                 placeholder={op.daftar ? "A, B, '01'" : op.butuhNilai ? 'nilai' : '—'}
-                className={`${INPUT_MONO_DASAR} min-w-0 flex-1`} />
+                mono penuh={false} className="min-w-0 flex-1" />
               <button type="button" onClick={() => hapusBaris('filter', i)} className={TOMBOL_IKON}
                 aria-label={`Hapus filter ${i + 1}`}><Trash2 size={14} /></button>
             </div>
           );
         })}
-        <button type="button" className={TOMBOL}
+        <Tombol type="button" variasi="sekunder" ukuran="kecil"
           onClick={() => set('filter', [...form.filter, { kolom: '', operator: 'bukan_benar', nilai: '' }])}>
           <Plus size={13} aria-hidden="true" /> Tambah filter
-        </button>
+        </Tombol>
         <p className="text-[11px] text-muted">
           Angka dan true/false dikenali otomatis; beri kutip untuk memaksa teks, mis. &apos;01&apos;.
         </p>
       </fieldset>
 
-      <label className={LABEL}>Kolom tanggal utama (opsional)
-        <input list={idKolom} value={form.kolom_tanggal} onChange={(e) => set('kolom_tanggal', e.target.value)}
-          placeholder="tanggal" className={`${INPUT_MONO_DASAR} mt-1 block w-full sm:w-60`} />
-      </label>
+      <Label>Kolom tanggal utama (opsional)
+        <Input list={idKolom} value={form.kolom_tanggal} onChange={(e) => set('kolom_tanggal', e.target.value)}
+          placeholder="tanggal" mono penuh={false} className="mt-1 block w-full sm:w-60" />
+      </Label>
 
       <fieldset className="space-y-2">
         <legend className={LABEL}>Dimensi: kolom yang boleh dipakai untuk mengelompokkan</legend>
         {form.dimensi.map((d, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
-            <input aria-label={`Kolom dimensi ${i + 1}`} list={idKolom} value={d.kolom}
+            <Input aria-label={`Kolom dimensi ${i + 1}`} list={idKolom} value={d.kolom}
               onChange={(e) => setBaris('dimensi', i, { kolom: e.target.value })} placeholder="kolom"
-              className={`${INPUT_MONO_DASAR} w-48 flex-none`} />
-            <input aria-label={`Label dimensi ${i + 1}`} value={d.label}
+              mono penuh={false} className="w-48 flex-none" />
+            <Input aria-label={`Label dimensi ${i + 1}`} value={d.label}
               onChange={(e) => setBaris('dimensi', i, { label: e.target.value })} placeholder="label tampilan"
-              className={`${INPUT_DASAR} min-w-0 flex-1`} />
+              penuh={false} className="min-w-0 flex-1" />
             <button type="button" onClick={() => hapusBaris('dimensi', i)} className={TOMBOL_IKON}
               aria-label={`Hapus dimensi ${i + 1}`}><Trash2 size={14} /></button>
           </div>
         ))}
-        <button type="button" className={TOMBOL}
+        <Tombol type="button" variasi="sekunder" ukuran="kecil"
           onClick={() => set('dimensi', [...form.dimensi, { kolom: '', label: '' }])}>
           <Plus size={13} aria-hidden="true" /> Tambah dimensi
-        </button>
+        </Tombol>
       </fieldset>
 
       {galat.length > 0 && (
@@ -196,15 +195,15 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
       )}
 
       <div className={`${kelasFooterForm} flex-wrap`}>
-        <button type="button" onClick={onTutup} disabled={Boolean(sibuk)} className={TOMBOL}>Batal</button>
-        <button type="button" onClick={periksa} disabled={Boolean(sibuk)} className={TOMBOL}>
+        <Tombol type="button" onClick={onTutup} disabled={Boolean(sibuk)} variasi="sekunder" ukuran="kecil">Batal</Tombol>
+        <Tombol type="button" onClick={periksa} disabled={Boolean(sibuk)} variasi="sekunder" ukuran="kecil">
           {sibuk === 'periksa' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={13} aria-hidden="true" />}
           Periksa
-        </button>
-        <button type="submit" disabled={Boolean(sibuk)} className={TOMBOL_UTAMA}>
+        </Tombol>
+        <Tombol type="submit" disabled={Boolean(sibuk)} variasi="utama" ukuran="kecil">
           {sibuk === 'simpan' && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
           {ubah ? 'Simpan perubahan' : 'Buat dataset'}
-        </button>
+        </Tombol>
       </div>
     </form>
   );
