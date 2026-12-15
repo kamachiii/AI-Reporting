@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { filterRuns, pengujiRun, ringkasRun, runLengkap, totalAcuanRun } from '../../../utils/evaluasi';
 import { FOKUS, TOMBOL_SEKUNDER, waktuTeks } from './umum';
 import { LabelKesehatan, SelAkurasi } from './elemen';
-import { kelasPil } from '../../../utils/adminUi';
+import Pil from '../../ui/Pil';
 
 const FILTER = [
   { id: 'semua', label: 'Semua' },
@@ -20,13 +20,12 @@ export default function TabelRun({ runs, bisaMuatLagi, memuatLagi, onMuatLagi, o
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Saring riwayat run" className="flex flex-wrap gap-1">
           {FILTER.map((f) => (
-            <button
-              key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
-              className={kelasPil(filter === f.id)}
+            <Pil
+              key={f.id} aktif={filter === f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
             >
               {f.label}
               <span className="font-mono text-xs tabular-nums text-muted">{filterRuns(runs, f.id).length}</span>
-            </button>
+            </Pil>
           ))}
         </div>
         <p className="text-xs text-muted">Klik sebuah run untuk melihat kasus yang gagal dan alasannya.</p>

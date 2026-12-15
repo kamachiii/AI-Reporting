@@ -8,7 +8,7 @@ import PemilihData from '../common/PemilihData';
 import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
 import usePenggunaWilayah from './usePenggunaWilayah';
-import { tombolUtama } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 
 const KARTU = 'rounded-xl border border-hairline bg-surface shadow-kartu';
 const KONTROL = 'rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-kartu';
@@ -128,15 +128,15 @@ export default function PenggunaWilayahTab({ user }) {
             className={`${KONTROL} w-full pl-8`}
           />
         </label>
-        <button
+        <Tombol
           type="button"
           onClick={() => { setDisunting(null); setModalBuka(true); }}
           disabled={Boolean(company) && wilayah !== null && wilayah.length === 0}
-          className={`${tombolUtama}`}
+          variasi="utama"
         >
           <Plus size={14} aria-hidden="true" />
           Pengguna baru
-        </button>
+        </Tombol>
       </div>
 
       <div className={`${KARTU} relative overflow-x-auto`}>

@@ -5,9 +5,11 @@ import { notify } from '../../../utils/notification';
 import { STATUS_RELASI, pesanGalatApi, ringkasBukti, teksPasangan } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
-import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_IKON, TOMBOL_UTAMA } from './gaya';
+import { Label, Select } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { TOMBOL_IKON, kotakGulir } from '../../ui/gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
-import { kotakGulir } from '../../../utils/adminUi';
 import useBuktiRelasi from './useBuktiRelasi';
 import useRelasiDataset from './useRelasiDataset';
 
@@ -46,15 +48,15 @@ function BuktiRelasi({ sumberId, pilihan, onTersimpan }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={TOMBOL} disabled={Boolean(sibuk)} onClick={periksa}>
+        <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={Boolean(sibuk)} onClick={periksa}>
           {sibuk === 'bukti' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Search size={13} aria-hidden="true" />}
           Periksa bukti
-        </button>
+        </Tombol>
         {ringkas?.layak && (
-          <button type="button" className={TOMBOL_UTAMA} disabled={Boolean(sibuk)} onClick={simpan}>
+          <Tombol type="button" variasi="utama" ukuran="kecil" disabled={Boolean(sibuk)} onClick={simpan}>
             {sibuk === 'simpan' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
             Simpan relasi
-          </button>
+          </Tombol>
         )}
       </div>
       {galat && <p role="alert" className="text-xs text-error">{galat}</p>}
@@ -87,30 +89,30 @@ function FormManual({ sumberId, dataset, onTersimpan }) {
     <div className="space-y-3 rounded-lg border border-hairline bg-surface p-4">
       <h4 className="text-sm font-semibold text-ink">Relasi manual</h4>
       <div className="grid gap-3 md:grid-cols-4">
-        <label className={LABEL}>Dataset asal
-          <select className={INPUT_MONO} value={asal} onChange={(e) => { setAsal(e.target.value); setKa(''); }}>
+        <Label>Dataset asal
+          <Select mono value={asal} onChange={(e) => { setAsal(e.target.value); setKa(''); }}>
             <option value="">Pilih</option>
             {dataset.map((d) => <option key={d.id} value={d.id}>{d.kode}</option>)}
-          </select>
-        </label>
-        <label className={LABEL}>Kolom asal
-          <select className={INPUT_MONO} value={ka} onChange={(e) => setKa(e.target.value)} disabled={!da}>
+          </Select>
+        </Label>
+        <Label>Kolom asal
+          <Select mono value={ka} onChange={(e) => setKa(e.target.value)} disabled={!da}>
             <option value="">Pilih</option>
             {(da?.kolom || []).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
-        <label className={LABEL}>Dataset tujuan
-          <select className={INPUT_MONO} value={tujuan} onChange={(e) => { setTujuan(e.target.value); setKt(''); }}>
+          </Select>
+        </Label>
+        <Label>Dataset tujuan
+          <Select mono value={tujuan} onChange={(e) => { setTujuan(e.target.value); setKt(''); }}>
             <option value="">Pilih</option>
             {dataset.filter((d) => String(d.id) !== asal).map((d) => <option key={d.id} value={d.id}>{d.kode}</option>)}
-          </select>
-        </label>
-        <label className={LABEL}>Kolom kunci tujuan
-          <select className={INPUT_MONO} value={kt} onChange={(e) => setKt(e.target.value)} disabled={!dt}>
+          </Select>
+        </Label>
+        <Label>Kolom kunci tujuan
+          <Select mono value={kt} onChange={(e) => setKt(e.target.value)} disabled={!dt}>
             <option value="">Pilih</option>
             {(dt?.kolom || []).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
+          </Select>
+        </Label>
       </div>
       {pilihan
         ? <BuktiRelasi key={JSON.stringify(pilihan)} sumberId={sumberId} pilihan={pilihan} onTersimpan={onTersimpan} />
@@ -187,7 +189,7 @@ export default function RelasiPanel({ sumberId }) {
                       <td className="px-3 py-2 text-muted">{r.kardinalitas}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-muted">{r.bukti?.persen_cocok != null ? `${r.bukti.persen_cocok}%` : '–'}</td>
                       <td className="px-3 py-2">
-                        <span className={`${BADGE} whitespace-nowrap ${NADA[st.nada]}`}>{st.label}</span>
+                        <Lencana nada={st.nada} className="whitespace-nowrap">{st.label}</Lencana>
                         {r.galat && <p className="mt-1 max-w-64 text-[11px] text-error">{r.galat}</p>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right">
@@ -230,7 +232,7 @@ export default function RelasiPanel({ sumberId }) {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-mono text-ink">{u.asal} → {u.tujuan}</span>
               <span className="font-mono text-muted">{teksPasangan(u.pasangan_kolom)}</span>
-              <span className={`${BADGE} ${NADA.muted}`}>{u.sumber_usulan === 'foreign_key' ? 'Foreign key' : 'Nama kolom'}</span>
+              <Lencana nada="muted">{u.sumber_usulan === 'foreign_key' ? 'Foreign key' : 'Nama kolom'}</Lencana>
             </div>
             <p className="text-[11px] text-muted">{u.alasan}</p>
             <BuktiRelasi sumberId={sumberId} pilihan={u} onTersimpan={segarkan} />

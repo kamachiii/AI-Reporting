@@ -9,12 +9,13 @@ import ResourceError from '../common/ResourceError';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
 import { inisial, warnaAvatar } from '../../../utils/inisial';
-import { LABEL_BADGE } from './gayaKategori';
+import Tombol from '../../ui/Tombol';
+import { kelasFooterForm } from '../../ui/gaya';
 import TombolMuatUlang from '../common/TombolMuatUlang';
-import { kelasFooterForm, tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
 import TombolTutupModal from '../common/TombolTutupModal';
 import { KerangkaDelegasi } from '../common/KerangkaAdmin';
 import useDelegasi from './useDelegasi';
+import Lencana from '../../ui/Lencana';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -35,10 +36,10 @@ function BarisAdmin({ username, meta, badge, saya, onCabut, sibuk, labelCabut })
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-sm font-medium text-ink">{username}</p>
           {saya && (
-            <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>Anda</span>
+            <Lencana nada="garis" className="border-primary/30 bg-primary/5 text-primary">Anda</Lencana>
           )}
           {badge && (
-            <span className={`${LABEL_BADGE} border-hairline bg-surface-soft text-muted`}>{badge}</span>
+            <Lencana nada="garis" className="border-hairline bg-surface-soft text-muted">{badge}</Lencana>
           )}
         </div>
         <p className="mt-0.5 truncate text-xs text-muted">{meta}</p>
@@ -244,22 +245,22 @@ export default function DelegasiTab({ user }) {
             <div className="min-w-[12rem] flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-ink">Admin sistem</h3>
-                <span className={`${LABEL_BADGE} border-hairline text-muted`}>{platform.length} akun</span>
+                <Lencana nada="garis" className="border-hairline text-muted">{platform.length} akun</Lencana>
               </div>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">
                 Akses penuh ke semua perusahaan: kategori, pemetaan objek, dan delegasi.
               </p>
             </div>
             {root && (
-              <button
+              <Tombol
                 type="button"
                 onClick={() => setPlatformTerbuka(true)}
                 disabled={!kandidatPlatform.length}
                 title={kandidatPlatform.length ? 'Angkat admin sistem' : 'Semua akun aktif sudah menjadi admin'}
-                className={`${tombolUtamaKecil} shrink-0`}
+                variasi="utama" ukuran="kecil" className="shrink-0"
               >
                 <ShieldPlus size={13} aria-hidden="true" /> Angkat admin sistem
-              </button>
+              </Tombol>
             )}
           </header>
           {platform.length ? (
@@ -298,21 +299,21 @@ export default function DelegasiTab({ user }) {
             <div className="min-w-[12rem] flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-ink">Admin perusahaan</h3>
-                <span className={`${LABEL_BADGE} border-hairline text-muted`}>{companyAdmins.length} penugasan</span>
+                <Lencana nada="garis" className="border-hairline text-muted">{companyAdmins.length} penugasan</Lencana>
               </div>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">
                 Mengelola role dan kategori untuk perusahaannya; tidak melihat daftar objek.
               </p>
             </div>
-            <button
+            <Tombol
               type="button"
               onClick={() => setCompanyTerbuka(true)}
               disabled={!kandidatPerusahaan.length}
               title={kandidatPerusahaan.length ? 'Angkat admin perusahaan' : 'Semua akun aktif sudah menjadi admin sistem'}
-              className={`${tombolUtamaKecil} shrink-0`}
+              variasi="utama" ukuran="kecil" className="shrink-0"
             >
               <ShieldPlus size={13} aria-hidden="true" /> Angkat admin perusahaan
-            </button>
+            </Tombol>
           </header>
           {companyAdmins.length ? (
             <div>
@@ -389,14 +390,13 @@ export default function DelegasiTab({ user }) {
               </p>
             )}
             <div className={kelasFooterForm}>
-              <button type="button" onClick={() => setPlatformTerbuka(false)}
-                className={tombolSekunderKecil}>
+              <Tombol type="button" onClick={() => setPlatformTerbuka(false)} variasi="sekunder" ukuran="kecil">
                 Batal
-              </button>
-              <button type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
-                className={`${tombolUtamaKecil}`}>
+              </Tombol>
+              <Tombol type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
+                variasi="utama" ukuran="kecil">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <ShieldPlus size={13} />} Angkat admin
-              </button>
+              </Tombol>
             </div>
           </div>
         )}
@@ -447,14 +447,13 @@ export default function DelegasiTab({ user }) {
               />
             </div>
             <div className={kelasFooterForm}>
-              <button type="button" onClick={() => setCompanyTerbuka(false)}
-                className={tombolSekunderKecil}>
+              <Tombol type="button" onClick={() => setCompanyTerbuka(false)} variasi="sekunder" ukuran="kecil">
                 Batal
-              </button>
-              <button type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}
-                className={`${tombolUtamaKecil}`}>
+              </Tombol>
+              <Tombol type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}
+                variasi="utama" ukuran="kecil">
                 {sibuk ? <Loader2 size={13} className="animate-spin" /> : <UserCog size={13} />} Angkat admin
-              </button>
+              </Tombol>
             </div>
           </div>
         )}

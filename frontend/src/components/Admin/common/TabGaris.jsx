@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { kelasTab } from '../../../utils/adminUi';
+import { kelasTab } from '../../ui/gaya';
 
 const tombolGeser = 'absolute top-0 bottom-px z-10 flex w-9 items-center text-muted hover:text-ink';
 

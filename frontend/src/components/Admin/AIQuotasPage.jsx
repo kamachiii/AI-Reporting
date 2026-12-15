@@ -12,7 +12,8 @@ import { buildQuotaPayload, createQuotaDraft } from '../../utils/aiQuotaForm';
 import { formatQuotaUSD } from '../../utils/aiQuotaFormat';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import { KerangkaKuota } from './common/KerangkaAdmin';
-import { bilahHalaman, kelasPil } from '../../utils/adminUi';
+import Kartu from '../ui/Kartu';
+import Pil from '../ui/Pil';
 
 const EMPTY = [];
 const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
@@ -326,7 +327,7 @@ export default function AIQuotasPage() {
         })}
       </div>}
 
-      {!selectedTenant && <div className={bilahHalaman}>
+      {!selectedTenant && <Kartu variasi="bilah">
         <PemilihBanyak
           label="Perusahaan"
           judul="Pilih perusahaan"
@@ -352,11 +353,11 @@ export default function AIQuotasPage() {
           kelasTombol="w-full sm:w-auto sm:max-w-64"
         />
         {filterAktif && (
-          <button type="button" onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className={`${kelasPil(false)} ml-auto`}>
+          <Pil onClick={() => { setFilterPerusahaan(EMPTY); setFilterCabang(EMPTY); }} className="ml-auto">
             Atur ulang filter
-          </button>
+          </Pil>
         )}
-      </div>}
+      </Kartu>}
 
       {loadError && <ResourceError title="Data pemakaian belum berhasil diperbarui" stale description={loadError} onRetry={reloadTenants} busy={loading} />}
 

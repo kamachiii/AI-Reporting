@@ -4,7 +4,7 @@ import { notify } from '../../../utils/notification';
 import { KB_SECTIONS, ACCESS_KEYS, kbEntries, kbChanges, parseKbObject, writeKbEntry, removeKbEntry } from '../../../utils/tenantKb';
 import TenantKbEntryDialog from './TenantKbEntryDialog';
 import TenantKbConfirm from './TenantKbConfirm';
-import { namaEngine } from '../../../utils/adminUi';
+import { namaEngine } from '../../../utils/teksAdmin';
 import KerangkaKb from './KerangkaKb';
 import useTenantKb from './useTenantKb';
 

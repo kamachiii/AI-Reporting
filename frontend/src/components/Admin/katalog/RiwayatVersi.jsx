@@ -1,7 +1,7 @@
 import { Loader2, X } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
-import { TOMBOL_IKON } from './gaya';
+import { TOMBOL_IKON } from '../../ui/gaya';
 import useRiwayatVersi from './useRiwayatVersi';
 
 function formatWaktu(iso) {

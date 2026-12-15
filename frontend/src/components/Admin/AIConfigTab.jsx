@@ -21,7 +21,8 @@ import { connectionStatuses } from '../../utils/resourceStore';
 import useAIConfigs from './ai/useAIConfigs';
 import ResourceError from './common/ResourceError';
 import useDaftarTabel from '../../hooks/useDaftarTabel';
-import { tombolUtama, tombolSekunder, kelasBaris } from '../../utils/adminUi';
+import { kelasBaris, kelasTombol } from '../ui/gaya';
+import Tombol from '../ui/Tombol';
 
 const PAGE_SIZE = 10;
 
@@ -149,10 +150,10 @@ export default function AIConfigTab() {
 
       <BilahCari id="aiconfig-search" label="Cari provider atau model" placeholder="Cari nama provider atau model…"
         nilai={searchTerm} onUbah={setSearchTerm} onBersihkan={() => setSearchTerm('')}>
-        <Link to="/admin/kuota-ai" className={tombolSekunder}>Kuota & langganan per cabang</Link>
-        <button type="button" onClick={() => { setEditing(null); setShowModal(true); }} className={tombolUtama}>
+        <Link to="/admin/kuota-ai" className={kelasTombol('sekunder')}>Kuota & langganan per cabang</Link>
+        <Tombol variasi="utama" type="button" onClick={() => { setEditing(null); setShowModal(true); }}>
           <Plus size={16} aria-hidden="true" /> Tambah konfigurasi
-        </button>
+        </Tombol>
       </BilahCari>
 
       {filteredConfigs.length === 0 ? (

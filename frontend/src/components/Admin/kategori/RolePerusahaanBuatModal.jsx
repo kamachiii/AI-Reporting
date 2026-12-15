@@ -2,7 +2,7 @@
 import { Plus } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
 import TombolTutupModal from '../common/TombolTutupModal';
-import { tombolSekunderKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 
 export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, sibuk, buatRole, form, setForm }) {
   return (
@@ -50,7 +50,7 @@ export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, s
               />
             </label>
             <div className="flex items-center justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setBuatTerbuka(false)} className={tombolSekunderKecil}>Batal</button>
+              <Tombol type="button" onClick={() => setBuatTerbuka(false)} variasi="sekunder" ukuran="kecil">Batal</Tombol>
               <button type="submit" disabled={sibuk || !form.role.trim() || !form.label.trim()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 <Plus size={13} /> Buat role
               </button>

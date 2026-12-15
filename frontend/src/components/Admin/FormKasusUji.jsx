@@ -5,7 +5,8 @@ import {
   formKasusKosong, formKasusKotor, infoTipe, periksaFormKasus, pesanGalatEval,
   susunPayloadKasus, susunPayloadUbah, tipeBolehDiganti,
 } from '../../utils/evaluasi';
-import { kotakGulir, tombolUtama } from '../../utils/adminUi';
+import { kotakGulir } from '../ui/gaya';
+import Tombol from '../ui/Tombol';
 import useEvaluasi from './evaluasi/useEvaluasi';
 
 const KELAS_INPUT = 'w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
@@ -271,13 +272,12 @@ export default function FormKasusUji({ kode, kasus = null, nonaktif = false, tan
       {berhasil && <p role="status" className="text-sm text-positive-800">{berhasil}</p>}
 
       <div className="flex items-center gap-3">
-        <button
-          type="submit" disabled={sibuk || !periksa.bisa}
-          className={`${tombolUtama}`}
+        <Tombol
+          variasi="utama" type="submit" disabled={sibuk || !periksa.bisa}
         >
           {menyimpan && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
           {modeUbah ? 'Simpan perubahan' : 'Simpan kasus'}
-        </button>
+        </Tombol>
         <button
           type="button" onClick={onBatal} disabled={menyimpan}
           className="inline-flex min-h-10 items-center rounded-md border border-hairline bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-canvas focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"

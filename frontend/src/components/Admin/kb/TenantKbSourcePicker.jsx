@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { Database } from 'lucide-react';
 
 import PemilihData from '../common/PemilihData';
-import { kelasPemilihHalaman, namaEngine } from '../../../utils/adminUi';
+import { kelasPemilihHalaman } from '../../ui/gaya';
+import { namaEngine } from '../../../utils/teksAdmin';
 
 // Memakai pemilih bersama agar modalnya sama dengan modal pemilih lain di panel admin.
 export default function TenantKbSourcePicker({tenants,value,disabled,onChange}) {

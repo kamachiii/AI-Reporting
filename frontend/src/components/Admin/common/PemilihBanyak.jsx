@@ -3,7 +3,7 @@ import { Check, ChevronDown, X } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { saringPilihan, inisial } from '../../../utils/pemilihData';
-import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
 import KolomCari from './KolomCari';
 
 // Pemilih banyak pilihan yang dibuka sebagai modal. Pasangan PemilihData
@@ -157,8 +157,8 @@ export default function PemilihBanyak({
                 : `Semua ${satuan} (${pilihan.length})`}
             </p>
             <div className="flex gap-2">
-              <button type="button" onClick={() => setTerbuka(false)} className={tombolSekunderKecil}>Batal</button>
-              <button type="button" onClick={terapkan} className={`${tombolUtamaKecil}`}>Terapkan</button>
+              <Tombol type="button" ukuran="kecil" onClick={() => setTerbuka(false)}>Batal</Tombol>
+              <Tombol type="button" variasi="utama" ukuran="kecil" onClick={terapkan}>Terapkan</Tombol>
             </div>
           </footer>
         </div>

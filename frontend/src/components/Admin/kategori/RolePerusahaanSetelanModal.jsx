@@ -3,7 +3,8 @@ import { Loader2, Save } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
 import TombolTutupModal from '../common/TombolTutupModal';
 import ColumnChipInput from '../roles/ColumnChipInput';
-import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import { kelasFooterForm } from '../../ui/gaya';
 
 export default function RolePerusahaanSetelanModal({ kategoriBelumDisimpan, setelanTerbuka, setSetelanTerbuka, sibukSetelan, roleAktif, role, galatSetelan, memuatSetelan, cakupan, setCakupan, simpanSetelan, cakupanAwal }) {
   return (
@@ -80,10 +81,10 @@ export default function RolePerusahaanSetelanModal({ kategoriBelumDisimpan, sete
             )}
 
             <div className={kelasFooterForm}>
-              <button type="button" onClick={() => setSetelanTerbuka(false)}
-                className={tombolSekunderKecil}>
+              <Tombol type="button" onClick={() => setSetelanTerbuka(false)}
+                variasi="sekunder" ukuran="kecil">
                 Batal
-              </button>
+              </Tombol>
               <button type="button" onClick={simpanSetelan}
                 disabled={sibukSetelan || memuatSetelan || !cakupanAwal}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">

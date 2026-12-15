@@ -21,7 +21,9 @@ import useUsers from './users/useUsers';
 import { inisial, warnaAvatar } from '../../utils/inisial';
 import ResourceError from './common/ResourceError';
 import useDaftarTabel from '../../hooks/useDaftarTabel';
-import { kelasBaris, kelasPil, tombolUtama } from '../../utils/adminUi';
+import { kelasBaris } from '../ui/gaya';
+import Pil from '../ui/Pil';
+import Tombol from '../ui/Tombol';
 
 const EMPTY = [];
 const PAGE_SIZE = 8;
@@ -205,16 +207,16 @@ export default function UsersTab() {
             {FILTER.map((item) => {
               const aktif = statusFilter === item.id;
               return (
-                <button key={item.id} type="button" onClick={() => setStatusFilter(item.id)} aria-pressed={aktif} className={kelasPil(aktif)}>
+                <Pil key={item.id} aktif={aktif} onClick={() => setStatusFilter(item.id)} aria-pressed={aktif}>
                   {item.label}
                   <span className="font-mono text-xs tabular-nums text-muted">{jumlah[item.id]}</span>
-                </button>
+                </Pil>
               );
             })}
           </div>
-          <button type="button" onClick={() => { setEditingUser(null); setShowUserModal(true); }} className={tombolUtama}>
+          <Tombol variasi="utama" type="button" onClick={() => { setEditingUser(null); setShowUserModal(true); }}>
             <Plus size={16} aria-hidden="true" /> Tambah pengguna
-          </button>
+          </Tombol>
         </BilahCari>
 
         {filteredUsers.length === 0 ? (

@@ -7,9 +7,11 @@ import {
 } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
-import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { Input, Label, Select } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { LABEL, kotakGulir } from '../../ui/gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
-import { kotakGulir } from '../../../utils/adminUi';
 import useEditorUsulan from './useEditorUsulan';
 import useUsulanDefinisi from './useUsulanDefinisi';
 
@@ -94,20 +96,20 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
   return (
     <div className="space-y-4 border-t border-hairline pt-4">
       <div className="grid gap-3 md:grid-cols-3">
-        <label className={LABEL}>Tabel sumber
-          <input className={INPUT_MONO} value={pilihan.tabel} readOnly aria-readonly="true" />
-        </label>
-        <label className={LABEL}>Kolom tanggal acuan
-          <select className={INPUT_MONO} value={pilihan.kolom_tanggal} onChange={(e) => ubah('kolom_tanggal', e.target.value)}>
+        <Label>Tabel sumber
+          <Input mono value={pilihan.tabel} readOnly aria-readonly="true" />
+        </Label>
+        <Label>Kolom tanggal acuan
+          <Select mono value={pilihan.kolom_tanggal} onChange={(e) => ubah('kolom_tanggal', e.target.value)}>
             {[x.kolom_tanggal, ...(x.alternatif_tanggal || [])].filter(Boolean).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
-        <label className={LABEL}>Kolom nominal
-          <select className={INPUT_MONO} value={pilihan.kolom_nominal} onChange={(e) => ubah('kolom_nominal', e.target.value)}>
+          </Select>
+        </Label>
+        <Label>Kolom nominal
+          <Select mono value={pilihan.kolom_nominal} onChange={(e) => ubah('kolom_nominal', e.target.value)}>
             <option value="">(tanpa nominal)</option>
             {[x.kolom_nominal, ...(x.alternatif_nominal || [])].filter(Boolean).map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
+          </Select>
+        </Label>
       </div>
 
       <fieldset className="space-y-2">
@@ -141,10 +143,10 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={TOMBOL} disabled={Boolean(sibuk) || !pilihan.kolom_tanggal} onClick={hitung}>
+        <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={Boolean(sibuk) || !pilihan.kolom_tanggal} onClick={hitung}>
           {sibuk === 'dampak' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Calculator size={13} aria-hidden="true" />}
           Hitung dampak
-        </button>
+        </Tombol>
         <span className="text-xs text-muted">Membaca database sumber (baca-saja, lewat verifier).</span>
       </div>
 
@@ -186,16 +188,16 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
       )}
 
       <div className="grid gap-3 border-t border-hairline pt-4 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
-        <label className={LABEL}>Kode dataset
-          <input className={INPUT_MONO} value={pilihan.kode} onChange={(e) => ubah('kode', e.target.value)} />
-        </label>
-        <label className={LABEL}>Nama dataset
-          <input className={INPUT_MONO.replace('font-mono ', '')} value={pilihan.nama} onChange={(e) => ubah('nama', e.target.value)} />
-        </label>
-        <button type="button" className={TOMBOL_UTAMA} disabled={Boolean(sibuk) || !dampak || nullBelumDipilih} onClick={simpan}>
+        <Label>Kode dataset
+          <Input mono value={pilihan.kode} onChange={(e) => ubah('kode', e.target.value)} />
+        </Label>
+        <Label>Nama dataset
+          <Input className="text-xs" value={pilihan.nama} onChange={(e) => ubah('nama', e.target.value)} />
+        </Label>
+        <Tombol type="button" variasi="utama" ukuran="kecil" disabled={Boolean(sibuk) || !dampak || nullBelumDipilih} onClick={simpan}>
           {sibuk === 'simpan' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
           Simpan sebagai dataset
-        </button>
+        </Tombol>
       </div>
       {(!dampak || nullBelumDipilih) && (
         <p className="text-xs text-muted">
@@ -227,10 +229,10 @@ export default function UsulanPanel({ sumberId, onTersimpan }) {
           </p>
         </div>
         {perluProfil.length > 0 && (
-          <button type="button" className={TOMBOL} disabled={profil} onClick={jalankanProfil}>
+          <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={profil} onClick={jalankanProfil}>
             {profil ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <ScanSearch size={13} aria-hidden="true" />}
             Profil {perluProfil.length} tabel kandidat
-          </button>
+          </Tombol>
         )}
       </div>
 
@@ -258,13 +260,13 @@ export default function UsulanPanel({ sumberId, onTersimpan }) {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                {k && <span className={`${BADGE} ${NADA[k.nada]}`}>{k.label}</span>}
-                {x && !x.diprofil && <span className={`${BADGE} ${NADA.muted}`}>Belum diprofil</span>}
+                {k && <Lencana nada={k.nada}>{k.label}</Lencana>}
+                {x && !x.diprofil && <Lencana nada="muted">Belum diprofil</Lencana>}
                 {x && (
-                  <button type="button" className={TOMBOL} aria-expanded={buka === u.domain}
+                  <Tombol type="button" variasi="sekunder" ukuran="kecil" aria-expanded={buka === u.domain}
                     onClick={() => setBuka(buka === u.domain ? '' : u.domain)}>
                     {buka === u.domain ? 'Tutup' : 'Periksa'}
-                  </button>
+                  </Tombol>
                 )}
               </div>
             </div>

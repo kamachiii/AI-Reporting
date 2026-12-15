@@ -8,13 +8,12 @@ import Lencana from '../../../src/components/ui/Lencana';
 import Kartu from '../../../src/components/ui/Kartu';
 import { Input, Label, Select, Textarea } from '../../../src/components/ui/Kolom';
 import * as gaya from '../../../src/components/ui/gaya';
-import * as adminUiLama from '../../../src/utils/adminUi';
 
 // kelas-lama.json adalah salinan kelas dari tiga modul gaya SEBELUM dipusatkan (adminUi, katalog/gaya, gayaKategori).
 // Tes ini memastikan primitif menghasilkan string kelas yang sama persis, jadi tampilan tidak berubah.
 const kelasDari = (el) => el.getAttribute('class');
 
-describe('ui/gaya: konstanta sama dengan modul lama', () => {
+describe('ui/gaya: konstanta sama dengan tiga modul lama (sudah dihapus)', () => {
   it('tombol, pil, tab, kartu, kolom, label, ikon, lencana', () => {
     expect(gaya.tombolUtama).toBe(lama.tombolUtama);
     expect(gaya.tombolSekunder).toBe(lama.tombolSekunder);
@@ -38,11 +37,6 @@ describe('ui/gaya: konstanta sama dengan modul lama', () => {
     expect(gaya.badgeStatus('disahkan')).toBe(lama.badgeDisahkan);
     expect(gaya.badgeStatus('draf')).toBe(lama.badgeLain);
     expect(gaya.LABEL_BADGE).toBe(lama.LABEL_BADGE);
-  });
-
-  it('pintu lama (utils/adminUi) masih meneruskan konstanta yang sama selama peralihan', () => {
-    expect(adminUiLama.tombolUtama).toBe(lama.tombolUtama);
-    expect(adminUiLama.kartuDaftar).toBe(lama.kartuDaftar);
   });
 });
 

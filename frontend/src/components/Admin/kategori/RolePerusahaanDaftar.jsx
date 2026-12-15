@@ -1,6 +1,6 @@
 // Bagian tab Role perusahaan (dipindah apa adanya dari RolePerusahaanTab.jsx, review 4.4).
 import { formatAngka, kategoriEfektif, ringkasAkses } from '../../../utils/kategoriIzin';
-import { LABEL_BADGE } from './gayaKategori';
+import Lencana from '../../ui/Lencana';
 
 // Garis mini per kelompok utama: seberapa banyak isi kelompok itu yang dibuka untuk role ini.
 function namaPendek(nama) {
@@ -65,16 +65,16 @@ export default function RolePerusahaanDaftar({ efektifLayar, batasKartu, roles, 
                       <span className={`block wrap-break-word text-ink ${aktif ? 'font-semibold' : 'font-medium'}`}>{item.label}</span>
                       <span className="font-mono text-[11px] text-muted">{item.role}{item.company_code ? ` · ${item.company_code}` : ''}</span>
                     </span>
-                    <span
-                      className={`${LABEL_BADGE} ${belumDisimpan ? 'border-warning/40 bg-warning/5 text-warning' : 'border-hairline text-muted'}`}
+                    <Lencana
+                      nada="garis" className={belumDisimpan ? 'border-warning/40 bg-warning/5 text-warning' : 'border-hairline text-muted'}
                       title={belumDisimpan
                         ? `${formatAngka(jumlahRole)} kategori tersimpan; di layar ${formatAngka(totalDipilih)} kategori — belum disimpan`
                         : `${formatAngka(jumlahRole)} kategori efektif berlaku di semua cabang, berasal dari ${formatAngka(izinMentah)} pilihan tersimpan (induk mencakup turunannya)`}
                     >
                       {belumDisimpan && `${formatAngka(jumlahRole)} → `}
                       {formatAngka(jumlahBadge)} kategori
-                    </span>
-                    {perCabang > 0 && <span className={`${LABEL_BADGE} border-primary/30 bg-primary/5 text-primary`}>{perCabang} cabang khusus</span>}
+                    </Lencana>
+                    {perCabang > 0 && <Lencana nada="garis" className="border-primary/30 bg-primary/5 text-primary">{perCabang} cabang khusus</Lencana>}
                     {kelompok.length > 0 && <PetaAkses kelompok={kelompok} namaRole={item.label} />}
                   </button>
                 </li>

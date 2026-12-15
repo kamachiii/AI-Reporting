@@ -9,7 +9,7 @@ import {
 } from '../../../utils/adminDashboard';
 import { formatBiaya } from '../../../utils/aiQuotaFormat';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
-import { kelasPil } from '../../../utils/adminUi';
+import Pil from '../../ui/Pil';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { KerangkaRiwayatKuota } from '../common/KerangkaAdmin';
 import useKuotaAI from './useKuotaAI';
@@ -82,31 +82,30 @@ export default function RiwayatPemakaian({ kodeCabang }) {
         </div>
         <nav aria-label="Rentang riwayat" className="flex flex-wrap items-center gap-1">
           {dashboardPeriods.map(([nilai, label]) => (nilai === 'custom' ? (
-            <button
+            <Pil
               key={nilai}
               ref={pembuka}
-              type="button"
+              aktif={periode.period === 'custom'}
               aria-haspopup="dialog"
               aria-pressed={periode.period === 'custom'}
               disabled={memuat}
               onClick={() => setModalTanggal(true)}
-              className={`${kelasPil(periode.period === 'custom')} max-w-56`}
+              className="max-w-56"
             >
               <CalendarDays size={14} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{periode.period === 'custom' ? labelRentang : label}</span>
               <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
-            </button>
+            </Pil>
           ) : (
-            <button
+            <Pil
               key={nilai}
-              type="button"
+              aktif={periode.period === nilai}
               aria-pressed={periode.period === nilai}
               disabled={memuat}
               onClick={() => setPeriode({ period: nilai, date_from: '', date_to: '' })}
-              className={kelasPil(periode.period === nilai)}
             >
               {label}
-            </button>
+            </Pil>
           )))}
           <TombolMuatUlang ringkas onClick={() => setMuatUlang((n) => n + 1)} sibuk={memuat} label="Muat ulang riwayat" />
         </nav>

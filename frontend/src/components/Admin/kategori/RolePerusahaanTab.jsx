@@ -20,11 +20,12 @@ import RolePerusahaanHakPanel from './RolePerusahaanHakPanel';
 import RolePerusahaanSimpanModal from './RolePerusahaanSimpanModal';
 import RolePerusahaanBuatModal from './RolePerusahaanBuatModal';
 import RolePerusahaanSetelanModal from './RolePerusahaanSetelanModal';
-import { LABEL_BADGE } from './gayaKategori';
-import { bilahHalaman, tombolUtama } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import Kartu from '../../ui/Kartu';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { KerangkaRolePerusahaan } from '../common/KerangkaAdmin';
 import useRolePerusahaan from './useRolePerusahaan';
+import Lencana from '../../ui/Lencana';
 
 function pesanGalat(error, bawaan) {
   return error?.response?.data?.detail || bawaan;
@@ -555,7 +556,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   if (galat) return <ResourceError title="Panel perusahaan belum bisa dimuat" description={galat} onRetry={() => { setGalat(''); muatPerusahaan(); muatKatalog(); }} busy={sibuk} />;
 
   if (!perusahaan.length) {
-    return <p className="rounded-xl border border-hairline bg-surface p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</p>;
+    return <Kartu as="p" className="p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</Kartu>;
   }
 
   const cabangKhusus = Object.entries(grant?.per_cabang || {});
@@ -592,7 +593,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
         </ol>
       </AlurAkses>
 
-      <section className={bilahHalaman}>
+      <Kartu as="section" variasi="bilah">
         <span className="text-xs text-muted">Perusahaan</span>
         <PemilihData
           label="Perusahaan"
@@ -604,17 +605,15 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
           ikon={Building2}
           cadangan="Pilih perusahaan…"
         />
-        <span className={`${LABEL_BADGE} border-hairline text-muted`}>{roles.length} role · {cabang.length} cabang</span>
+        <Lencana nada="garis" className="border-hairline text-muted">{roles.length} role · {cabang.length} cabang</Lencana>
         {/* Aksi halaman dikumpulkan di kanan header ini: Buat role dan Muat ulang.
             Sebelumnya "Buat role lokal" menempel di bawah daftar role, jauh dari
             aksi lain, dan terlihat sebagai bagian dari daftar. */}
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={() => setBuatTerbuka(true)} className={tombolUtama}>
-            <Plus size={16} aria-hidden="true" /> Buat role
-          </button>
+          <Tombol type="button" onClick={() => setBuatTerbuka(true)} variasi="utama"><Plus size={16} aria-hidden="true" /> Buat role</Tombol>
           <TombolMuatUlang onClick={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }} sibuk={sibuk} />
         </div>
-      </section>
+      </Kartu>
 
       {/* Daftar role cukup sempit; sisa lebar untuk pohon hak kategori yang memuat nama, kode, dan hitungan. */}
       <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[18rem_minmax(0,1fr)]">

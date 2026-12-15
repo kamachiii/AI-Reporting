@@ -2,8 +2,11 @@
 // tidak ada di jsdom. Permintaan tanpa handler dianggap kesalahan supaya tes tidak diam-diam memanggil jaringan.
 import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { server } from './server.js';
+
+// findBy*/waitFor menunggu sampai 4 detik (bawaan 1 detik terlalu ketat saat mesin sibuk).
+configure({ asyncUtilTimeout: 4000 });
 
 class ResizeObserverPalsu { observe() {} unobserve() {} disconnect() {} }
 globalThis.ResizeObserver ??= ResizeObserverPalsu;

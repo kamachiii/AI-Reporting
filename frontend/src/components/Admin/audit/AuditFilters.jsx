@@ -6,7 +6,8 @@ import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import AuditFilterPicker from './AuditFilterPicker';
 import {dashboardRangeLabel} from '../../../utils/adminDashboard';
 import {auditAppliedCount,auditCategoryLabel,auditControl as control,auditStates,auditFilterChips,auditSumber,auditFacetValues,auditFacetLabel,PERIODE_AUDIT} from '../../../utils/auditLog';
-import {kelasPil} from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
+import Pil from '../../ui/Pil';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 
 function toggleValue(values,value) {
@@ -60,7 +61,7 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
   const chips=auditFilterChips(scope,facets);
   const dates=scope.legacy_range && (!scope.date_from || !scope.date_to) ? `${scope.date_from ? `Sejak ${scope.date_from}` : `Sampai ${scope.date_to}`}` : dashboardRangeLabel(scope.date_from,scope.date_to);
   const period=scope.period==='custom' ? dates : PERIODE_AUDIT.find(([key])=>key===scope.period)?.[1];
-  return <section aria-label="Filter log aktivitas" className="rounded-xl border border-hairline bg-surface">
+  return <Kartu as="section" aria-label="Filter log aktivitas">
     <div className="flex flex-wrap items-center gap-2 p-3">
       <form className="flex min-w-0 flex-1 basis-64 items-center gap-2" onSubmit={event=>{event.preventDefault();onSearch(query.trim());}}>
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 focus-within:ring-2 focus-within:ring-primary/20"><Search size={15} aria-hidden="true" className="shrink-0 text-muted"/><input aria-label="Cari log aktivitas" placeholder="Cari pertanyaan, pengguna, atau model…" value={query} onChange={event=>setSearch({scope:scope.q,value:event.target.value})} className="min-w-0 w-full bg-transparent py-2.5 text-xs focus-visible:outline-none"/>{query && <button type="button" aria-label="Bersihkan pencarian" title="Bersihkan pencarian" onClick={()=>{setSearch({scope:'',value:''});onSearch('');}} className="rounded p-1 text-muted focus-visible:ring-2 focus-visible:ring-primary/40"><X size={13} aria-hidden="true"/></button>}</label>
@@ -71,13 +72,13 @@ export default function AuditFilters({scope,options,optionsError,loading,onChang
       <TombolMuatUlang ringkas onClick={onRefresh} sibuk={loading} label="Muat ulang log" />
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft px-3 py-2">
-      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{PERIODE_AUDIT.map(([key,label])=><button key={key} type="button" aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})} className={kelasPil(scope.period===key)}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</button>)}</nav>
-      {sumberTampil && <div role="group" aria-label="Sumber log" title={!facets?.length && scope.categories.length ? 'Diabaikan selama kategori dipilih' : undefined} className="flex flex-wrap items-center gap-1"><span className="px-1 text-[11px] text-muted">Sumber</span>{auditSumber.map(key=><button key={key} type="button" aria-pressed={scope.sumber===key} onClick={()=>onChange({sumber:key})} className={kelasPil(scope.sumber===key)}>{sumberLabels[key]}</button>)}</div>}
+      <nav aria-label="Periode log" className="flex flex-wrap items-center gap-1">{PERIODE_AUDIT.map(([key,label])=><Pil key={key} aktif={scope.period===key} aria-pressed={scope.period===key} onClick={event=>key==='custom' ? open('dates',event) : onChange({period:key})}>{key==='custom' && <CalendarDays size={12} aria-hidden="true" className="mr-1 inline"/>}{label}</Pil>)}</nav>
+      {sumberTampil && <div role="group" aria-label="Sumber log" title={!facets?.length && scope.categories.length ? 'Diabaikan selama kategori dipilih' : undefined} className="flex flex-wrap items-center gap-1"><span className="px-1 text-[11px] text-muted">Sumber</span>{auditSumber.map(key=><Pil key={key} aktif={scope.sumber===key} aria-pressed={scope.sumber===key} onClick={()=>onChange({sumber:key})}>{sumberLabels[key]}</Pil>)}</div>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline-soft bg-canvas/40 px-3 py-2.5"><p className="text-[11px] leading-relaxed text-muted">{period} · {company?.name || scope.company_code || 'Semua perusahaan'} · {branchCount ? `${branchCount} cabang` : 'Seluruh cabang'} · WIB {loading && <span role="status">· Memuat…</span>}</p>{chips.length>0 && <div className="flex max-w-full flex-wrap gap-1.5" aria-label="Filter tambahan aktif">{chips.map(chip=><button type="button" key={chip.key} title={`Hapus ${chip.label}`} aria-label={`Hapus ${chip.label}`} onClick={()=>{onChange(chip.clear);filterButton.current?.focus({preventScroll:true});}} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-primary/20 bg-surface px-2 py-1 text-[10px] text-body transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary/40"><span className="min-w-0 break-words">{chip.label}</span><X size={11} className="shrink-0 text-muted" aria-hidden="true"/></button>)}</div>}</div>
     {optionsError && <p role="alert" className="px-3 pb-3 text-xs text-danger-700">{optionsError} <button type="button" onClick={onRefresh} className="underline">Coba lagi</button></p>}
     {modal==='branches' && <BranchScopeModal value={scope} options={options?.branch_options || []} companies={options?.company_options || []} eyebrow="Cakupan log" onClose={close} onConfirm={value=>{close();onChange({...value,branch_code:''});}}/>}
     {modal==='dates' && <DashboardDateRangeModal scope={scope} onClose={close} onApply={value=>{close();onChange({...value,period:'custom'});}}/>}
     {modal==='advanced' && <AdvancedFilter scope={scope} options={options} facets={facets} judul={judulFilter} onClose={close} onApply={value=>{close();onChange(value);}}/>}
-  </section>;
+  </Kartu>;
 }

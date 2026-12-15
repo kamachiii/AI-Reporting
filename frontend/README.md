@@ -44,6 +44,7 @@ src/
   utils/                     logika murni, tanpa React; setiap berkas baru wajib punya tes di tests/
   hooks/                     hook bersama (useResource, useDaftarTabel, useKonfirmasi, useTerakhir, ...)
   components/
+    ui/                      primitif gaya (Tombol, Pil, Lencana, Input/Select/Textarea/Label, Kartu) + gaya.js
     common/                  kerangka umum
     Admin/
       AdminLayout.jsx        kerangka panel admin: menu samping, pemilihan tab, lazy-load tiap tab
@@ -89,9 +90,30 @@ Semua di `components/Admin/common/` kecuali dinyatakan lain. Komentar di kepala 
 | Menahan nilai terakhir agar modal tidak berkedip saat memudar | `hooks/useTerakhir` |
 | Jalur Katalog Data > Kategori > Role > Pengguna | `components/Admin/kategori/AlurAkses.jsx` |
 
-Kelas Tailwind yang dipakai berulang adalah konstanta di `utils/adminUi.js` (`tombolUtama`, `tombolSekunderKecil`,
-`kelasThead`, `kelasTbody`, `kotakGulir`, `kelasFooterForm`, `bilahHalaman`, ...). Bila satu susunan kelas muncul
-lebih dari dua kali, jadikan konstanta di sana atau komponen bersama; jangan menyalin.
+### Gaya: `components/ui/`
+
+Satu sumber kelas Tailwind: `components/ui/gaya.js` (menggantikan tiga modul paralel `utils/adminUi`, `katalog/gaya`,
+`kategori/gayaKategori`). Komponen memakai primitif, bukan menyalin string kelas:
+
+| Primitif | Untuk |
+|---|---|
+| `Tombol` (`variasi` utama/sekunder, `ukuran` sedang/kecil) | tombol teks. Tidak menetapkan `type`: di dalam `<form>` bawaannya submit, jadi beri `type="button"` untuk aksi lain |
+| `Pil` | pil filter (periode, status) |
+| `Lencana` (`nada` success/warning/error/muted/garis) | lencana kecil |
+| `Input`, `Select`, `Textarea`, `Label` (`mono`, `penuh`) | kolom isian dan labelnya |
+| `Kartu` (`variasi` halaman/bilah/daftar, `as`) | kartu halaman, bilah alat, kartu daftar/tabel |
+
+Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)` dari `ui/gaya`. Kelas tata letak dan tabel
+(`tabelKartuHp`, `kelasThead`, `kotakGulir`, `kelasFooterForm`, ...) diimpor langsung dari `ui/gaya`. Pembantu teks
+(`segmenJeda`, `namaEngine`) ada di `utils/teksAdmin.js`.
+
+- `tests/komponen/ui/primitif.spec.jsx` membuktikan tiap primitif merender string kelas yang sama persis dengan konstanta lama
+  (`kelas-lama.json` disalin dari sebelum pemusatan). Mengubah kelas di `gaya.js` berarti memperbarui fixture itu dengan sengaja.
+- Penjaga di `kesehatanKode.test.js`: kelas inti tombol/isian/label/pil tidak boleh muncul di luar `ui/gaya.js` (batas 0);
+  salinan kelas kartu, lencana, dan tombol utama tertulis langsung hanya boleh turun.
+- Varian satu kali (mis. tombol dengan `rounded-lg`, isian `bg-canvas`) boleh tetap tertulis di komponennya. Bila varian yang
+  sama muncul lebih dari dua kali, jadikan varian di `ui/gaya.js` dan primitifnya.
+- Judul/heading belum punya primitif: gayanya belum cukup seragam untuk disatukan tanpa mengubah tampilan.
 
 ### Aturan modal
 

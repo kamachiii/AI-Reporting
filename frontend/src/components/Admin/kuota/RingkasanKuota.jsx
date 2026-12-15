@@ -5,7 +5,7 @@ import { formatBiayaRingkas, formatQuotaUSD } from '../../../utils/aiQuotaFormat
 import {
   persenPakai, ringkasTenant, sisaHari, tingkatPakai, URUTAN_STATUS,
 } from '../../../utils/aiQuotaOverview';
-import { gridKartuAngka, kelasBaris } from '../../../utils/adminUi';
+import { gridKartuAngka, kelasBaris } from '../../ui/gaya';
 import KartuAngka from '../common/KartuAngka';
 import KartuTabel from '../common/KartuTabel';
 

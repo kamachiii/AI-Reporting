@@ -1,11 +1,11 @@
 import { Search, X } from 'lucide-react';
-import { bilahHalaman } from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
 
 // Bilah di atas daftar admin: kolom cari di kiri, aksi halaman (children) di kanan. Satu kartu, sama dengan
 // bilah filter di halaman Log. Label kolom cari lewat aria-label; teks bantu cukup di placeholder.
 export default function BilahCari({ id, label, placeholder, nilai, onUbah, onBersihkan, children }) {
   return (
-    <section aria-label="Pencarian dan aksi" className={bilahHalaman}>
+    <Kartu as="section" variasi="bilah" aria-label="Pencarian dan aksi">
       <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 focus-within:ring-2 focus-within:ring-primary/20">
         <Search size={15} aria-hidden="true" className="shrink-0 text-muted" />
         <input
@@ -24,6 +24,6 @@ export default function BilahCari({ id, label, placeholder, nilai, onUbah, onBer
         )}
       </label>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-    </section>
+    </Kartu>
   );
 }

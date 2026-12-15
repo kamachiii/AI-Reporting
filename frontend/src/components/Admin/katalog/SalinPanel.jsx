@@ -4,15 +4,10 @@ import { Copy, Database, Loader2 } from 'lucide-react';
 import { notify } from '../../../utils/notification';
 import { STATUS_SALIN, namaButirSalin, pesanGalatApi, ringkasSalin } from '../../../utils/katalogData';
 import PemilihData from '../common/PemilihData';
-import { BADGE, TOMBOL, TOMBOL_UTAMA } from './gaya';
-import { kotakGulir } from '../../../utils/adminUi';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
+import { kotakGulir } from '../../ui/gaya';
 import useSalinKatalog from './useSalinKatalog';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  muted: 'border-hairline bg-surface-soft text-muted',
-  error: 'border-error/30 bg-error/5 text-error',
-};
 
 const JENIS = { deskripsi: 'Deskripsi', dataset: 'Dataset', metrik: 'Metrik' };
 
@@ -82,10 +77,10 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
             kelasTombol="min-h-10 w-72 max-w-full"
           />
         </div>
-        <button type="button" className={TOMBOL} disabled={!asalId || Boolean(sibuk)} onClick={() => jalankan(false)}>
+        <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={!asalId || Boolean(sibuk)} onClick={() => jalankan(false)}>
           {sibuk === 'pratinjau' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : null}
           Periksa
-        </button>
+        </Tombol>
       </div>
 
       {galat && <p role="alert" className="text-xs text-error">{galat}</p>}
@@ -101,16 +96,16 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
             konfirmasi ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-ink">Simpan {laporan.ringkasan.siap} definisi ke {tujuan.name}?</span>
-                <button type="button" className={TOMBOL_UTAMA} disabled={Boolean(sibuk)} onClick={() => jalankan(true)}>
+                <Tombol type="button" variasi="utama" ukuran="kecil" disabled={Boolean(sibuk)} onClick={() => jalankan(true)}>
                   {sibuk === 'terapkan' ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                   Ya, salin
-                </button>
-                <button type="button" className={TOMBOL} disabled={Boolean(sibuk)} onClick={() => setKonfirmasi(false)}>Batal</button>
+                </Tombol>
+                <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={Boolean(sibuk)} onClick={() => setKonfirmasi(false)}>Batal</Tombol>
               </div>
             ) : (
-              <button type="button" className={TOMBOL_UTAMA} onClick={() => setKonfirmasi(true)}>
+              <Tombol type="button" variasi="utama" ukuran="kecil" onClick={() => setKonfirmasi(true)}>
                 <Copy size={13} aria-hidden="true" /> Salin {laporan.ringkasan.siap} definisi
-              </button>
+              </Tombol>
             )
           )}
           <div className={kotakGulir}>
@@ -130,7 +125,7 @@ export default function SalinPanel({ tujuan, semuaSumber, onSelesai }) {
                     <tr key={`${b.jenis}-${namaButirSalin(b)}-${i}`} className="border-t border-hairline align-top">
                       <td className="px-3 py-2 text-muted">{JENIS[b.jenis] || b.jenis}</td>
                       <td className="px-3 py-2 font-mono text-[11px] text-ink">{namaButirSalin(b)}</td>
-                      <td className="px-3 py-2"><span className={`${BADGE} whitespace-nowrap ${NADA[st.nada]}`}>{st.label}</span></td>
+                      <td className="px-3 py-2"><Lencana nada={st.nada} className="whitespace-nowrap">{st.label}</Lencana></td>
                       <td className="px-3 py-2 text-muted">
                         {b.galat || (b.jenis === 'metrik' && b.status_sumber === 'disahkan' && b.status === 'siap'
                           ? 'Disahkan di sumber asal; masuk sebagai draf' : '')}

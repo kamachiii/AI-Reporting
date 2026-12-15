@@ -17,7 +17,7 @@ import useCompanyBranchAksi from './useCompanyBranchAksi';
 import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
 import BilahCari from './common/BilahCari';
-import { tombolUtama } from '../../utils/adminUi';
+import Tombol from '../ui/Tombol';
 
 /**
  * Orkestrator tipis: state data & tabel ada di useCompanyBranchData +
@@ -303,13 +303,13 @@ export default function CompanyBranchesTab() {
         placeholder={activeTab === 'companies' ? 'Cari kode atau nama perusahaan…' : 'Cari kode, nama, atau host…'}
         nilai={searchTerm} onUbah={setSearchTerm} onBersihkan={() => setSearchTerm('')}>
         {activeTab === 'companies' ? (
-          <button onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={() => { setEditingCompany(null); setShowCompanyModal(true); }}>
             <Plus size={16} aria-hidden="true" /> Tambah Perusahaan
-          </button>
+          </Tombol>
         ) : (
-          <button onClick={() => { setEditingBranch(null); setShowBranchModal(true); }} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={() => { setEditingBranch(null); setShowBranchModal(true); }}>
             <Plus size={16} aria-hidden="true" /> Tambah Cabang
-          </button>
+          </Tombol>
         )}
       </BilahCari>
 

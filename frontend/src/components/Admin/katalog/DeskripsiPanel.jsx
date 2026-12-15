@@ -3,7 +3,9 @@ import { Loader2, Search } from 'lucide-react';
 
 import useDebounce from '../../../hooks/useDebounce';
 import ResourceError from '../common/ResourceError';
-import { BADGE, INPUT, INPUT_DASAR, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { Input, Label, Textarea } from '../../ui/Kolom';
+import Tombol from '../../ui/Tombol';
+import { BADGE } from '../../ui/gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
 import useDeskripsiKatalog from './useDeskripsiKatalog';
 import useEditorDeskripsi from './useEditorDeskripsi';
@@ -41,17 +43,17 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
         </h3>
         <div className="flex items-center gap-2">
           {berubah.length > 0 && <span className="text-xs text-muted tabular-nums">{berubah.length} belum disimpan</span>}
-          <button type="button" onClick={() => setDraf({})} disabled={sibuk || !berubah.length} className={TOMBOL}>Batalkan</button>
-          <button type="button" onClick={simpan} disabled={sibuk || !berubah.length} className={TOMBOL_UTAMA}>
+          <Tombol type="button" onClick={() => setDraf({})} disabled={sibuk || !berubah.length} variasi="sekunder" ukuran="kecil">Batalkan</Tombol>
+          <Tombol type="button" onClick={simpan} disabled={sibuk || !berubah.length} variasi="utama" ukuran="kecil">
             {sibuk && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Simpan
-          </button>
+          </Tombol>
         </div>
       </header>
       <div className="space-y-3 px-4 py-3">
-        <label className={LABEL}>Deskripsi tabel
-          <textarea value={nilai(KUNCI_TABEL)} onChange={(e) => ubah(KUNCI_TABEL, e.target.value)} rows={2}
-            maxLength={1000} placeholder="Apa isi tabel ini dan kapan dipakai" className={INPUT} />
-        </label>
+        <Label>Deskripsi tabel
+          <Textarea value={nilai(KUNCI_TABEL)} onChange={(e) => ubah(KUNCI_TABEL, e.target.value)} rows={2}
+            maxLength={1000} placeholder="Apa isi tabel ini dan kapan dipakai" />
+        </Label>
         <p className="text-[11px] text-muted">Kosongkan deskripsi lalu simpan untuk menghapusnya.</p>
       </div>
       <table className="w-full border-t border-hairline text-sm">
@@ -70,9 +72,9 @@ function EditorTabel({ sumberId, nama, onBerubah }) {
                   {k.nama}{kotor && <span className="ml-1 text-primary" aria-label="belum disimpan">•</span>}
                 </th>
                 <td className="px-4 py-1.5">
-                  <input aria-label={`Deskripsi kolom ${k.nama}`} value={nilai(k.nama)} maxLength={1000}
+                  <Input aria-label={`Deskripsi kolom ${k.nama}`} value={nilai(k.nama)} maxLength={1000}
                     onChange={(e) => ubah(k.nama, e.target.value)}
-                    className={`${INPUT_DASAR} w-full py-1.5`} />
+                    penuh={false} className="w-full py-1.5" />
                 </td>
               </tr>
             );
@@ -113,8 +115,8 @@ export default function DeskripsiPanel({ sumberId }) {
             <label className="relative block">
               <span className="sr-only">Nama tabel</span>
               <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-              <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="mis. penjualan"
-                className={`${INPUT_DASAR} w-full pl-8`} />
+              <Input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="mis. penjualan"
+                penuh={false} className="w-full pl-8" />
             </label>
             {daftarCari && (
               <ul className="mt-2 max-h-64 overflow-y-auto">

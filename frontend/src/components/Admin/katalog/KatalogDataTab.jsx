@@ -4,7 +4,9 @@ import { Database } from 'lucide-react';
 
 import PemilihData from '../common/PemilihData';
 import TabGaris from '../common/TabGaris';
-import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
+import { kelasPemilihHalaman } from '../../ui/gaya';
+import { namaEngine } from '../../../utils/teksAdmin';
 import ResourceError from '../common/ResourceError';
 import DatasetPanel from './DatasetPanel';
 import DeskripsiPanel from './DeskripsiPanel';
@@ -67,7 +69,7 @@ export default function KatalogDataTab() {
         </p>
       </AlurAkses>
 
-      <section className={bilahHalaman}>
+      <Kartu as="section" variasi="bilah">
         <div className="w-full sm:w-auto">
           <PemilihData
             label="Sumber data"
@@ -89,7 +91,7 @@ export default function KatalogDataTab() {
           (bila kesiapan wajib diaktifkan untuk tenant). SQL belum disusun langsung dari definisi;
           itu menunggu uji terhadap golden set.
         </p>
-      </section>
+      </Kartu>
 
       {aktif && (
         <TabGaris label="Bagian katalog" idDasar="tab-katalog" nilai={bagian}

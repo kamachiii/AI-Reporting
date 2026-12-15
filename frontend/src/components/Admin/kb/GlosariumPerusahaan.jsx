@@ -5,7 +5,8 @@ import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
 import PemilihData from '../common/PemilihData';
-import { tombolUtamaKecil } from '../../../utils/adminUi';
+import Kartu from '../../ui/Kartu';
+import Tombol from '../../ui/Tombol';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 import useGlosariumPerusahaan from './useGlosariumPerusahaan';
 
@@ -156,21 +157,21 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-hairline bg-surface">
+      <Kartu>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
           <p className="text-xs text-muted">
             {kotor
               ? 'Ada perubahan yang belum disimpan.'
               : `${tersimpan.length} istilah tersimpan untuk ${namaPerusahaan}.`}
           </p>
-          <button
+          <Tombol
+            variasi="utama" ukuran="kecil"
             type="button"
             onClick={bukaTambah}
             disabled={!company || memuat || sibuk}
-            className={`${tombolUtamaKecil}`}
           >
             <Plus size={14} aria-hidden="true" /> Tambah istilah
-          </button>
+          </Tombol>
         </div>
 
         {memuat ? (
@@ -224,17 +225,17 @@ export default function GlosariumPerusahaan({ onStateChange }) {
             >
               Batalkan perubahan
             </button>
-            <button
+            <Tombol
+              variasi="utama" ukuran="kecil"
               type="button"
               onClick={simpan}
               disabled={!kotor || sibuk}
-              className={`${tombolUtamaKecil}`}
             >
               {sibuk ? 'Menyimpan…' : 'Simpan glosarium'}
-            </button>
+            </Tombol>
           </div>
         </div>
-      </div>
+      </Kartu>
 
       <ModalFrame
         open={Boolean(form)}
@@ -280,13 +281,13 @@ export default function GlosariumPerusahaan({ onStateChange }) {
               >
                 Batal
               </button>
-              <button
+              <Tombol
+                variasi="utama" ukuran="kecil"
                 type="button"
                 onClick={simpanForm}
-                className={`${tombolUtamaKecil}`}
               >
                 {form.mode === 'tambah' ? 'Tambahkan' : 'Simpan perubahan'}
-              </button>
+              </Tombol>
             </div>
           </div>
         )}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import TabelGeser from '../common/TabelGeser';
-import { tabelKartuHp } from '../../../utils/adminUi';
+import { tabelKartuHp } from '../../ui/gaya';
 import { dashboardCompact, dashboardLogUrl, dashboardNumber as number } from '../../../utils/adminDashboard';
 import { formatDurationMs } from '../../../utils/formatDuration';
 

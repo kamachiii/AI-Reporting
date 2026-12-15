@@ -2,14 +2,9 @@ import { Check, Loader2 } from 'lucide-react';
 
 import { infoStatusKesiapan } from '../../../utils/katalogData';
 import ResourceError from '../common/ResourceError';
-import { BADGE, TOMBOL } from './gaya';
+import Tombol from '../../ui/Tombol';
+import Lencana from '../../ui/Lencana';
 import useKesiapan from './useKesiapan';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  warning: 'border-warning/40 bg-warning/5 text-warning',
-  muted: 'border-hairline bg-surface-soft text-muted',
-};
 
 function KartuDomain({ d, sibuk, onTerima }) {
   const st = infoStatusKesiapan(d.status);
@@ -17,7 +12,7 @@ function KartuDomain({ d, sibuk, onTerima }) {
     <div className="space-y-2 rounded-lg border border-hairline bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-semibold capitalize text-ink">{d.label}</h4>
-        <span className={`${BADGE} ${NADA[st.nada]}`}>{st.label}</span>
+        <Lencana nada={st.nada}>{st.label}</Lencana>
       </div>
       {d.dataset.length === 0 ? (
         <p className="text-xs text-muted">Belum ada dataset untuk domain ini. Pilih domain di formulir dataset.</p>
@@ -36,10 +31,10 @@ function KartuDomain({ d, sibuk, onTerima }) {
                 </ul>
               )}
               {ds.perubahan_tipe.length > 0 && (
-                <button type="button" className={TOMBOL} disabled={sibuk === ds.id} onClick={() => onTerima(ds)}>
+                <Tombol type="button" variasi="sekunder" ukuran="kecil" disabled={sibuk === ds.id} onClick={() => onTerima(ds)}>
                   {sibuk === ds.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
                   Terima tipe kolom saat ini
-                </button>
+                </Tombol>
               )}
             </li>
           ))}

@@ -27,14 +27,14 @@ const BATAS_BERKAS_BARU = 400;
 const BATAS_BERKAS_BESAR = {
   'src/components/User/UserWorkspace.jsx': 800,
   'src/components/Admin/kb/GlobalKbManager.jsx': 611,
-  'src/components/Admin/kategori/RolePerusahaanTab.jsx': 635,
+  'src/components/Admin/kategori/RolePerusahaanTab.jsx': 634,
   'src/components/User/AssistantAnswerCard.jsx': 575,
-  'src/components/Admin/AIQuotasPage.jsx': 543,
+  'src/components/Admin/AIQuotasPage.jsx': 544,
   'src/utils/evaluasi.js': 537,
   'src/components/Admin/kategori/KategoriTab.jsx': 521,
-  'src/components/Admin/kategori/DelegasiTab.jsx': 465,
+  'src/components/Admin/kategori/DelegasiTab.jsx': 464,
   'src/utils/smartInsights.js': 473,
-  'src/components/Admin/EvaluasiTab.jsx': 424,
+  'src/components/Admin/EvaluasiTab.jsx': 426,
   'src/components/Admin/CompanyBranchesTab.jsx': 420,
   'src/components/Admin/users/UserModal.jsx': 401,
 };
@@ -106,4 +106,34 @@ test('komponen .jsx tidak memanggil api langsung (hanya hook use*.js)', () => {
   const pemanggil = berkas.filter(({ rel: nama, teks }) => nama.endsWith('.jsx') && (/\bapi\.[a-z]/.test(teks) || /services\/api/.test(teks)));
   assert.ok(pemanggil.length <= BATAS_KOMPONEN_PANGGIL_API,
     `${pemanggil.length} komponen .jsx memanggil api (batas ${BATAS_KOMPONEN_PANGGIL_API}): ${pemanggil.map((b) => b.rel).join(', ')}. Muat data lewat hook use*.js per fitur.`);
+});
+
+// ---- Gaya: satu sumber di components/ui/gaya.js, dipakai lewat primitif components/ui ----
+const KELAS_INTI_TERLARANG = [
+  'min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md', // tombol utama/sekunder
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md', // tombol kecil
+  'rounded-md border border-hairline bg-surface px-2.5 py-2 text-sm text-ink', // kolom isian
+  'block text-[11px] font-medium text-muted', // label kolom
+  'rounded-lg border px-3 text-xs font-medium', // pil filter
+];
+const BATAS_SALINAN_KARTU = 73; // 'rounded-xl border border-hairline bg-surface' di luar ui/gaya.js; hanya boleh turun
+const BATAS_SALINAN_LENCANA = 2; // 'rounded-full border px-2 py-0.5 text-[11px]' di luar ui/gaya.js
+const BATAS_BERKAS_TOMBOL_UTAMA_SALINAN = 26; // berkas .jsx dengan bg-primary + text-on-primary tertulis langsung (varian satu kali)
+
+test('kelas tombol, kolom isian, label, dan pil tidak disalin: pakai Tombol/Input/Label/Pil dari components/ui', () => {
+  const pelanggar = [];
+  for (const { rel: nama, teks } of berkas) {
+    if (nama === 'src/components/ui/gaya.js') continue;
+    for (const kelas of KELAS_INTI_TERLARANG) if (teks.includes(kelas)) pelanggar.push(`${nama}: ${kelas}`);
+  }
+  assert.deepEqual(pelanggar, [], 'Gunakan primitif di src/components/ui (Tombol, Input, Select, Textarea, Label, Pil) atau tambah varian di ui/gaya.js.');
+});
+
+test('salinan kartu dan lencana serta tombol utama tertulis langsung tidak bertambah', () => {
+  const luar = berkas.filter(({ rel: nama }) => nama !== 'src/components/ui/gaya.js');
+  const hitung = (frasa) => luar.reduce((n, { teks }) => n + teks.split(frasa).length - 1, 0);
+  assert.ok(hitung('rounded-xl border border-hairline bg-surface') <= BATAS_SALINAN_KARTU, 'Salinan kelas kartu bertambah: pakai <Kartu> dari components/ui.');
+  assert.ok(hitung('rounded-full border px-2 py-0.5 text-[11px]') <= BATAS_SALINAN_LENCANA, 'Salinan kelas lencana bertambah: pakai <Lencana> dari components/ui.');
+  const tombol = luar.filter(({ rel: nama, teks }) => nama.endsWith('.jsx') && /bg-primary[^"`']*text-on-primary|text-on-primary[^"`']*bg-primary/.test(teks));
+  assert.ok(tombol.length <= BATAS_BERKAS_TOMBOL_UTAMA_SALINAN, `${tombol.length} berkas menulis gaya tombol utama langsung (batas ${BATAS_BERKAS_TOMBOL_UTAMA_SALINAN}): pakai <Tombol variasi="utama">.`);
 });

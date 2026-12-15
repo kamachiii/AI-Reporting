@@ -18,7 +18,9 @@ import TabelRun from './evaluasi/TabelRun';
 import { FOKUS, TOMBOL_UTAMA } from './evaluasi/umum';
 import useEvaluasi from './evaluasi/useEvaluasi';
 import useTerakhir from '../../hooks/useTerakhir';
-import { bilahHalaman, kelasPemilihHalaman, namaEngine } from '../../utils/adminUi';
+import { kelasPemilihHalaman } from '../ui/gaya';
+import Kartu from '../ui/Kartu';
+import { namaEngine } from '../../utils/teksAdmin';
 import { KerangkaEvaluasi, KerangkaPanelEvaluasi } from './common/KerangkaAdmin';
 
 const BATAS_AWAL = 20;
@@ -305,7 +307,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
 
   return (
     <div className="space-y-6">
-      <header className={`${bilahHalaman} justify-between`}>
+      <Kartu as="header" variasi="bilah" className="justify-between">
         <div className="w-full sm:w-auto">
           <PemilihData
             label="Cabang"
@@ -325,7 +327,7 @@ export default function EvaluasiTab({ onNavigationStateChange }) {
           {berjalan ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
           {berjalan ? 'Berjalan…' : 'Jalankan evaluasi'}
         </button>
-      </header>
+      </Kartu>
 
       <div aria-live="polite">
         {berjalan && (

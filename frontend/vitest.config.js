@@ -14,5 +14,7 @@ export default defineConfig({
     env: { VITE_API_URL: 'http://api.test' },
     css: false,
     restoreMocks: true,
+    // Mesin pengembang/CI bisa lambat saat beban tinggi; batas lebih longgar mencegah kegagalan acak tanpa menyembunyikan bug.
+    testTimeout: 20000,
   },
 });

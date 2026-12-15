@@ -15,7 +15,7 @@ import ResourceError from './common/ResourceError';
 import TabGaris from './common/TabGaris';
 import BilahCari from './common/BilahCari';
 import TombolMuatUlang from './common/TombolMuatUlang';
-import { tombolUtama } from '../../utils/adminUi';
+import Tombol from '../ui/Tombol';
 
 const EMPTY = [];
 
@@ -292,13 +292,13 @@ export default function TenantsTab() {
         onBersihkan={() => setSearchTerm('')}>
         <TombolMuatUlang onClick={fetchStatuses} sibuk={statusLoading} label="Perbarui status" labelSibuk="Memeriksa…" title="Perbarui status koneksi" />
         {activeTab === 'database' ? (
-          <button onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={event => { dbModalOpener.current = event.currentTarget; setEditingDb(null); setShowDbModal(true); }}>
             <Plus size={16} aria-hidden="true" /> Daftarkan Database
-          </button>
+          </Tombol>
         ) : (
-          <button onClick={openConnectModal} className={tombolUtama}>
+          <Tombol variasi="utama" onClick={openConnectModal}>
             <Plus size={16} aria-hidden="true" /> Hubungkan Cabang
-          </button>
+          </Tombol>
         )}
       </BilahCari>
 
