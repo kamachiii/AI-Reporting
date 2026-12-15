@@ -1,9 +1,10 @@
-"""Penulisan log audit: kolom kepala, RETURNING di semua jalur, tindakan admin, tandai log uji (Fase B1, Task 3)."""
+"""Penulisan log audit: kolom kepala, RETURNING di semua jalur, tindakan admin, baris anak, tandai log uji (Fase B)."""
 import asyncio
 import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from decimal import Decimal
 
 import asyncpg
 import pytest
@@ -26,11 +27,11 @@ class _Transaksi:
 
 
 class _Koneksi:
-    """Koneksi tiruan: merekam SQL, id berurutan dari RETURNING, transaksi, dan kegagalan tabel turunan."""
+    """Koneksi tiruan: merekam SQL, id berurutan dari RETURNING, transaksi, dan kegagalan tabel turunan/anak."""
 
-    def __init__(self, gagal_turunan=False):
-        self.fetchval_calls, self.execute_calls, self.riwayat = [], [], []
-        self.gagal_turunan = gagal_turunan
+    def __init__(self, gagal_turunan=False, gagal_anak=False):
+        self.fetchval_calls, self.execute_calls, self.executemany_calls, self.riwayat = [], [], [], []
+        self.gagal_turunan, self.gagal_anak = gagal_turunan, gagal_anak
         self._id = 100
         self._jumlah_transaksi = 0
 
@@ -48,6 +49,11 @@ class _Koneksi:
         self.execute_calls.append((sql, args))
         if self.gagal_turunan and "audit_tindakan_admin" in sql:
             raise asyncpg.UndefinedTableError('relation "audit_tindakan_admin" does not exist')
+
+    async def executemany(self, sql, daftar):
+        self.executemany_calls.append((sql, list(daftar)))
+        if self.gagal_anak:
+            raise asyncpg.DataError("nilai anak melanggar kolom")
 
 
 class _Kolam:
@@ -157,10 +163,114 @@ def test_log_admin_menulis_tindakan_admin():
     assert conn.riwayat == ["acquire", "mulai:tx1", "mulai:tx2", "selesai:tx2", "selesai:tx1", "release"]
 
 
+_TRACE = [{"phase": "initial", "outcome": "response", "provider_model": "openai/gpt-x", "duration_ms": 12.5},
+          {"phase": "after_tool", "outcome": "error", "provider_model": "openai/gpt-x", "duration_ms": 30}]
+_USAGE = [{"prompt_tokens": 5, "completion_tokens": 2, "cached_tokens": 1, "total_tokens": 7}, None]
+_ATTEMPTS = [{"sql": "SELECT 1", "ok": True, "gate": ""},
+             {"sql": "SELECT x", "ok": False, "gate": "eksekusi", "reason": "kolom x tidak ada"}]
+
+
+def _anak(conn):
+    """`{tabel: [argumen]}` dari panggilan executemany yang direkam."""
+    hasil = {}
+    for sql, daftar in conn.executemany_calls:
+        tabel = "llm" if "audit_llm_panggilan" in sql else "sql"
+        assert tabel not in hasil, "satu executemany per tabel"
+        hasil[tabel] = daftar
+    return hasil
+
+
+def test_tulis_audit_menulis_baris_anak_llm_dan_sql():
+    conn = _Koneksi()
+    ai_json = {"provider": "openai", "model": "gpt-x",
+               "stage_timing": {"llm_call_trace": _TRACE, "llm_per_call_usage": _USAGE}, "sql_attempts": _ATTEMPTS}
+    audit_id = _tulis(_Kolam(conn), ai_json_filter=ai_json, generated_sql="SELECT 1")
+    anak = _anak(conn)
+    assert set(anak) == {"llm", "sql"}
+    llm = anak["llm"]
+    assert [(r[0], r[1], r[2], r[3], r[4], r[5]) for r in llm] == [
+        (audit_id, "", 0, "initial", "response", "openai/gpt-x"),
+        (audit_id, "", 1, "after_tool", "error", "openai/gpt-x")]
+    assert [r[7:11] for r in llm] == [(5, 2, 1, 7), (None, None, None, None)]
+    assert json.loads(llm[0][11]) == _TRACE[0] and "$12::jsonb" in conn.executemany_calls[0][0]
+    sql = anak["sql"]
+    assert [(r[0], r[1], r[2], r[3], r[6], r[7], r[10]) for r in sql] == [
+        (audit_id, "", 0, "SELECT 1", "lolos", None, False),
+        (audit_id, "", 1, "SELECT x", "gagal_eksekusi", "kolom x tidak ada", False)]
+    # Anak ditulis di savepoint yang sama dengan turunan lain, setelah kepala.
+    assert conn.riwayat == ["acquire", "mulai:tx1", "mulai:tx2", "selesai:tx2", "selesai:tx1", "release"]
+
+
+def test_durasi_ms_diikat_sebagai_decimal_bukan_float():
+    conn = _Koneksi()
+    trace = [{"phase": "a", "duration_ms": 0.1}, {"phase": "b", "duration_ms": 12}, {"phase": "c"},
+             {"phase": "d", "duration_ms": 1e-05}, {"phase": "e", "duration_ms": 1.5e+20}]
+    _tulis(_Kolam(conn), ai_json_filter={"stage_timing": {"llm_call_trace": trace}}, generated_sql=None)
+    durasi = [r[6] for r in _anak(conn)["llm"]]
+    assert durasi == [Decimal("0.1"), Decimal("12"), None, Decimal("0.00001"), Decimal("150000000000000000000")]
+    assert all(d is None or isinstance(d, Decimal) for d in durasi)
+    assert str(durasi[0]) == "0.1"     # float(0.1) sebagai Decimal akan 0.1000000000000000055511151231257827...
+
+
+def test_elemen_anak_utuh_dan_unicode_tidak_di_escape():
+    conn = _Koneksi()
+    asli = {"phase": "initial", "catatan": "penjualan bulan lalu \u2013 \u00e9", "bersarang": {"a": [1, 2.5, None, True]}}
+    _tulis(_Kolam(conn), ai_json_filter={"stage_timing": {"llm_call_trace": [asli]}}, generated_sql=None)
+    teks = _anak(conn)["llm"][0][11]
+    assert isinstance(teks, str) and json.loads(teks) == asli
+    assert "\\u" not in teks and "\u2013" in teks
+
+
+def test_log_fanout_menulis_baris_per_tab_dengan_indeks_per_tab():
+    conn = _Koneksi()
+    ai_json = {"stage_timing": {"llm_call_trace": _TRACE[:1]},
+               "tab_stage_timing": {"Penjualan": {"llm_call_trace": _TRACE}, "Stok": {"llm_call_trace": _TRACE[1:]}},
+               "tab_sql_attempts": {"Penjualan": _ATTEMPTS, "Stok": [{"sql": "SELECT s", "ok": True}]}}
+    audit_id = _tulis(_Kolam(conn), ai_json_filter=ai_json, generated_sql="SELECT gabung")
+    anak = _anak(conn)
+    assert [(r[1], r[2]) for r in anak["llm"]] == [("", 0), ("Penjualan", 0), ("Penjualan", 1), ("Stok", 0)]
+    # Tanpa sql_attempts tingkat log: baris tunggal (tab '') dari generated_sql ditambah baris per tab.
+    assert [(r[0], r[1], r[2], r[3], r[10]) for r in anak["sql"]] == [
+        (audit_id, "", 0, "SELECT gabung", True), (audit_id, "Penjualan", 0, "SELECT 1", False),
+        (audit_id, "Penjualan", 1, "SELECT x", False), (audit_id, "Stok", 0, "SELECT s", False)]
+
+
+@pytest.mark.parametrize("ai_json", [
+    None, [], "teks", 5, {"stage_timing": "teks", "sql_attempts": {"a": 1}},
+    {"stage_timing": {"llm_call_trace": {"phase": "x"}, "llm_per_call_usage": 3}, "sql_attempts": "x"},
+    {"stage_timing": {"llm_call_trace": [1, "x", None, []]}, "sql_attempts": [None, 2]},
+    {"tab_stage_timing": [], "tab_sql_attempts": {"A": "x", "": [{"sql": "S"}]}},
+])
+def test_json_ganjil_tanpa_baris_anak_dan_tanpa_galat(ai_json):
+    conn = _Koneksi()
+    assert _tulis(_Kolam(conn), ai_json_filter=ai_json, generated_sql=None) == 101
+    assert conn.executemany_calls == []
+
+
+def test_kegagalan_tulis_anak_membatalkan_savepoint_tetapi_kepala_tetap_dikembalikan(caplog):
+    conn = _Koneksi(gagal_anak=True)
+    with caplog.at_level(logging.WARNING, logger="app.services.audit_tulis"):
+        audit_id = _tulis(_Kolam(conn), ai_json_filter={"stage_timing": {"llm_call_trace": _TRACE}},
+                          generated_sql="SELECT 1")
+    assert audit_id == 101
+    assert conn.riwayat == ["acquire", "mulai:tx1", "mulai:tx2", "batal:tx2", "selesai:tx1", "release"]
+    assert any("DataError" in r.getMessage() and "101" in r.getMessage() for r in caplog.records)
+
+
+def test_galat_bukan_postgres_pada_penulisan_anak_tidak_ditelan():
+    class _Rusak(_Koneksi):
+        async def executemany(self, sql, daftar):
+            raise RuntimeError("bug")
+    with pytest.raises(RuntimeError):
+        _tulis(_Kolam(_Rusak()), ai_json_filter={"stage_timing": {"llm_call_trace": _TRACE}}, generated_sql=None)
+
+
 def test_log_pengguna_tidak_menulis_tindakan_admin():
     conn = _Koneksi()
     _tulis(_Kolam(conn))
     assert not conn.execute_calls
+    # `generated_sql` "SELECT 1" tanpa sql_attempts menghasilkan satu baris tunggal di tabel anak SQL saja.
+    assert [r[10] for r in _anak(conn)["sql"]] == [True] and "llm" not in _anak(conn)
 
 
 def test_kegagalan_tulis_turunan_tidak_menggagalkan_kepala(caplog):

@@ -1,19 +1,26 @@
-"""Isi kolom kepala `audit_logs` dan tabel `audit_tindakan_admin` untuk log lama (Fase B, migrasi 057).
+"""Isi kolom kepala `audit_logs`, `audit_tindakan_admin`, dan tabel anak LLM/SQL untuk log lama (Fase B, 057/059).
 
 Log yang ditulis sebelum migrasi 057 punya kolom `kategori`, `kelas`, `provider`, `model`, `jalur_jawaban`, `hasil`
 bernilai NULL. Skrip ini menurunkannya dari `ai_json_filter` dan `status` dengan aturan yang sama dengan penulisan log
 baru (`app.services.audit_struktur`), per kelompok log urut id, satu transaksi per kelompok. Log kelas `admin` juga
 mendapat satu baris `audit_tindakan_admin`.
 
+Baris anak (`audit_llm_panggilan`, `audit_sql_percobaan`) diturunkan dari `ai_json_filter`, `generated_sql`, dan
+`status` oleh pengurai yang sama dengan penulisan log baru. `isi_anak` membandingkan, per log, hitungan baris tiap
+`(audit_id, tab)` di tabel anak dengan hitungan yang dihasilkan pengurai; log yang berbeda (kurang atau berlebih)
+dibersihkan baris anaknya lalu diisi ulang dari pengurai, dalam satu transaksi per kelompok. Perbandingan hanya pada
+hitungan, bukan isi kolom.
+
 Aman diulang: hanya kolom yang masih NULL yang diisi (isi yang ada tidak pernah ditimpa), baris anak memakai
 `ON CONFLICT DO NOTHING`, dan log admin yang kepalanya sudah terisi tetapi baris anaknya belum ada dilengkapi pada
-run berikutnya. Hanya core DB yang ditulis (kolom kepala dan `audit_tindakan_admin`); data tenant tidak disentuh.
+run berikutnya; run kedua `isi_anak` tidak mengubah apa pun. Hanya core DB yang ditulis (kolom kepala,
+`audit_tindakan_admin`, dan dua tabel anak); data tenant tidak disentuh.
 
 Contoh:
     .venv/Scripts/python.exe scripts/isi_audit_log.py
     .venv/Scripts/python.exe scripts/isi_audit_log.py --ukuran 1000
 
-Kode keluar 0 hanya bila tidak ada sisa (kepala kosong dan tindakan admin kurang sama-sama nol).
+Kode keluar 0 hanya bila tidak ada sisa (kepala kosong, tindakan admin kurang, dan anak kurang semuanya nol).
 """
 from __future__ import annotations
 
@@ -25,7 +32,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services.audit_struktur import kategori_log, kepala_dari_log, tindakan_admin  # noqa: E402
+from app.services.audit_struktur import (  # noqa: E402
+    baris_llm, baris_sql, kategori_log, kepala_dari_log, tindakan_admin)
+from app.services.audit_tulis import SISIP_LLM, SISIP_SQL, argumen_llm, argumen_sql  # noqa: E402
 
 UKURAN_BAWAAN = 500
 
@@ -46,6 +55,19 @@ _ISI_KEPALA = (
     "jalur_jawaban = COALESCE(jalur_jawaban, $6), hasil = COALESCE(hasil, $7) WHERE id = $1")
 _SISIP_ANAK = ("INSERT INTO audit_tindakan_admin (audit_id, aksi, objek) VALUES ($1, $2, $3) "
                "ON CONFLICT (audit_id) DO NOTHING")
+# Semua log, bukan hanya yang kepalanya terisi: pembanding anak memakai isi log apa adanya.
+_AMBIL_LOG_ANAK = (
+    "SELECT id, status, generated_sql, ai_json_filter::text AS ai_json FROM audit_logs "
+    "WHERE id > $1 ORDER BY id LIMIT $2")
+_HITUNG_ANAK = {
+    "audit_llm_panggilan": "SELECT audit_id, tab, count(*) AS n FROM audit_llm_panggilan "
+                           "WHERE audit_id = ANY($1::int[]) GROUP BY audit_id, tab",
+    "audit_sql_percobaan": "SELECT audit_id, tab, count(*) AS n FROM audit_sql_percobaan "
+                           "WHERE audit_id = ANY($1::int[]) GROUP BY audit_id, tab",
+}
+_HAPUS_ANAK = (
+    "DELETE FROM audit_llm_panggilan WHERE audit_id = ANY($1::int[])",
+    "DELETE FROM audit_sql_percobaan WHERE audit_id = ANY($1::int[])")
 _SISA = (
     f"SELECT count(*) FILTER (WHERE {_KEPALA_KOSONG}) AS kepala_kosong, "
     f"count(*) FILTER (WHERE kelas = 'admin' AND NOT {_ANAK_ADA}) AS tindakan_admin_kurang FROM audit_logs")
@@ -113,17 +135,93 @@ async def isi_kepala(conn, *, ukuran: int = UKURAN_BAWAAN) -> int:
     return terisi
 
 
-async def laporan_sisa(conn) -> dict[str, int]:
-    """Hitung yang belum terisi; hanya membaca."""
+def _hitungan(audit_id: int, baris) -> dict:
+    """`{(audit_id, tab): jumlah}` dari baris pengurai."""
+    hasil: dict = {}
+    for b in baris:
+        hasil[(audit_id, b.tab)] = hasil.get((audit_id, b.tab), 0) + 1
+    return hasil
+
+
+async def _anak_berbeda(conn, kelompok) -> list[tuple]:
+    """Log di `kelompok` yang hitungan anaknya berbeda dari pengurai: `[(audit_id, baris_llm, baris_sql)]`.
+
+    Hanya membaca. Hitungan anak di DB per `(audit_id, tab)` untuk seluruh kelompok diambil dengan satu GROUP BY
+    per tabel.
+    """
+    ids = [r["id"] for r in kelompok]
+    ada = {}
+    for tabel, sql in _HITUNG_ANAK.items():
+        per_log: dict = {}
+        for r in await conn.fetch(sql, ids):
+            per_log.setdefault(r["audit_id"], {})[(r["audit_id"], r["tab"])] = r["n"]
+        ada[tabel] = per_log
+    berbeda = []
+    for r in kelompok:
+        ai_json = _decode(r["ai_json"])
+        llm = baris_llm(ai_json)
+        sql = baris_sql(ai_json=ai_json, generated_sql=r["generated_sql"], status=r["status"])
+        if (_hitungan(r["id"], llm) != ada["audit_llm_panggilan"].get(r["id"], {})
+                or _hitungan(r["id"], sql) != ada["audit_sql_percobaan"].get(r["id"], {})):
+            berbeda.append((r["id"], llm, sql))
+    return berbeda
+
+
+async def isi_anak(conn, *, ukuran: int = UKURAN_BAWAAN, sejak_id: int = 0) -> int:
+    """Samakan tabel anak LLM/SQL dengan pengurai (urut id, satu transaksi per kelompok); kembalikan jumlah log diperbaiki.
+
+    Log yang hitungan per `(audit_id, tab)` anaknya berbeda (kurang atau berlebih) dihapus baris anaknya di kedua tabel
+    lalu disisipkan ulang dari pengurai. Run kedua tidak mengubah apa pun dan mengembalikan 0. `sejak_id` hanya
+    memeriksa log berid > nilai itu (bawaan semua log; dipakai tes agar tidak menyisir puluhan ribu log nyata).
+    """
+    if ukuran < 1:
+        raise ValueError("ukuran harus >= 1")
+    diperbaiki, terakhir = 0, sejak_id
+    while True:
+        kelompok = await conn.fetch(_AMBIL_LOG_ANAK, terakhir, ukuran)
+        if not kelompok:
+            return diperbaiki
+        berbeda = await _anak_berbeda(conn, kelompok)
+        if berbeda:
+            ids = [audit_id for audit_id, _, _ in berbeda]
+            llm = [argumen_llm(i, b) for i, baris, _ in berbeda for b in baris]
+            sql = [argumen_sql(i, b) for i, _, baris in berbeda for b in baris]
+            async with conn.transaction():
+                for perintah in _HAPUS_ANAK:
+                    await conn.execute(perintah, ids)
+                if llm:
+                    await conn.executemany(SISIP_LLM, llm)
+                if sql:
+                    await conn.executemany(SISIP_SQL, sql)
+            diperbaiki += len(berbeda)
+        terakhir = kelompok[-1]["id"]
+
+
+async def _anak_kurang(conn, ukuran: int, sejak_id: int) -> int:
+    """Jumlah log (id > `sejak_id`) yang anaknya masih berbeda dari pengurai; hanya membaca."""
+    kurang, terakhir = 0, sejak_id
+    while True:
+        kelompok = await conn.fetch(_AMBIL_LOG_ANAK, terakhir, ukuran)
+        if not kelompok:
+            return kurang
+        kurang += len(await _anak_berbeda(conn, kelompok))
+        terakhir = kelompok[-1]["id"]
+
+
+async def laporan_sisa(conn, *, sejak_id: int = 0) -> dict[str, int]:
+    """Hitung yang belum terisi; hanya membaca. `sejak_id` hanya membatasi hitungan `anak_kurang` (lihat `isi_anak`)."""
     baris = await conn.fetchrow(_SISA)
-    return {"kepala_kosong": baris["kepala_kosong"], "tindakan_admin_kurang": baris["tindakan_admin_kurang"]}
+    return {"kepala_kosong": baris["kepala_kosong"], "tindakan_admin_kurang": baris["tindakan_admin_kurang"],
+            "anak_kurang": await _anak_kurang(conn, UKURAN_BAWAAN, sejak_id)}
 
 
 async def jalankan(conn, ukuran: int) -> int:
     """Isi, cetak ringkasan, dan kembalikan kode keluar: 0 hanya bila semua sisa nol."""
     terisi = await isi_kepala(conn, ukuran=ukuran)
+    diperbaiki = await isi_anak(conn, ukuran=ukuran)
     sisa = await laporan_sisa(conn)
     print(f"log terisi: {terisi}")
+    print(f"log anak diperbaiki: {diperbaiki}")
     for nama, jumlah in sisa.items():
         print(f"sisa {nama}: {jumlah}")
     return 0 if not any(sisa.values()) else 1

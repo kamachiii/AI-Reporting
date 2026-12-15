@@ -4,17 +4,22 @@
 turunan hanya membatalkan savepoint: kepala tetap tersimpan dan id-nya dikembalikan, sebab kepala adalah catatan
 yang tidak boleh hilang dan turunan bisa diisi ulang dari `ai_json_filter` oleh skrip backfill.
 
+Baris anak (`audit_llm_panggilan`, `audit_sql_percobaan`) dibuat oleh pengurai murni `audit_struktur.baris_llm` /
+`baris_sql` dan ditulis dengan satu `executemany` per tabel (`sisip_anak`). Skrip backfill memakai `SISIP_LLM`,
+`SISIP_SQL`, `argumen_llm`, dan `argumen_sql` yang sama agar isi log lama sama persis dengan log baru.
+
 Semua fungsi menerima `ai_json` yang SUDAH didecode (lihat docstring `audit_struktur`).
 """
 from __future__ import annotations
 
 import json
 import logging
+from decimal import Decimal
 
 import asyncpg
 
 from app.services import audit_struktur
-from app.services.audit_struktur import Kepala
+from app.services.audit_struktur import BarisLlm, BarisSql, Kepala
 
 logger = logging.getLogger(__name__)
 
@@ -22,21 +27,61 @@ _SISIP_TINDAKAN_ADMIN = (
     "INSERT INTO audit_tindakan_admin (audit_id, aksi, objek) VALUES ($1, $2, $3) "
     "ON CONFLICT (audit_id) DO NOTHING")
 
+SISIP_LLM = (
+    "INSERT INTO audit_llm_panggilan (audit_id, tab, indeks, fase, hasil, provider_model, durasi_ms, token_prompt, "
+    "token_completion, token_cached, token_total, elemen) "
+    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)")
+SISIP_SQL = (
+    "INSERT INTO audit_sql_percobaan (audit_id, tab, indeks, sql, final_sql, gate, hasil, alasan, meta, duplikat, "
+    "tunggal, elemen) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)")
+
 _TANDAI_LOG_UJI = (
     "UPDATE audit_logs SET ai_json_filter = COALESCE(ai_json_filter, '{}'::jsonb) || $1::jsonb, "
     "kategori = 'golden_set_eval', kelas = 'uji' "
     "WHERE id = $2 AND user_id = $3 AND branch_code = $4")
 
 
-async def tulis_turunan(conn, audit_id: int, *, ai_json, prompt_text, kepala: Kepala) -> None:
-    """Tulis baris turunan log `audit_id`. Log kelas `admin` mendapat satu baris `audit_tindakan_admin`."""
+def _jsonb(elemen: dict) -> str:
+    """Objek elemen apa adanya sebagai teks JSON; kolom jsonb di core DB tidak memakai codec, jadi `$n::jsonb`."""
+    return json.dumps(elemen, ensure_ascii=False)
+
+
+def argumen_llm(audit_id: int, b: BarisLlm) -> tuple:
+    # NUMERIC: lewat teks desimal, bukan float biner (0.1 tidak menjadi 0.1000000000000000055...).
+    durasi = None if b.durasi_ms is None else Decimal(str(b.durasi_ms))
+    return (audit_id, b.tab, b.indeks, b.fase, b.hasil, b.provider_model, durasi, b.token_prompt,
+            b.token_completion, b.token_cached, b.token_total, _jsonb(b.elemen))
+
+
+def argumen_sql(audit_id: int, b: BarisSql) -> tuple:
+    return (audit_id, b.tab, b.indeks, b.sql, b.final_sql, b.gate, b.hasil, b.alasan, b.meta, b.duplikat, b.tunggal,
+            _jsonb(b.elemen))
+
+
+async def sisip_anak(conn, audit_id: int, *, ai_json, generated_sql, status) -> None:
+    """Sisipkan baris anak LLM dan SQL log `audit_id` (satu `executemany` per tabel; tabel tanpa baris dilewati)."""
+    llm = audit_struktur.baris_llm(ai_json)
+    if llm:
+        await conn.executemany(SISIP_LLM, [argumen_llm(audit_id, b) for b in llm])
+    sql = audit_struktur.baris_sql(ai_json=ai_json, generated_sql=generated_sql, status=status)
+    if sql:
+        await conn.executemany(SISIP_SQL, [argumen_sql(audit_id, b) for b in sql])
+
+
+async def tulis_turunan(conn, audit_id: int, *, ai_json, prompt_text, kepala: Kepala, generated_sql, status) -> None:
+    """Tulis baris turunan log `audit_id`: baris anak LLM/SQL, dan satu baris `audit_tindakan_admin` bila kelas admin.
+
+    `generated_sql` dan `status` adalah nilai yang sama dengan yang ditulis ke kepala.
+    """
     if kepala.kelas == "admin":
         aksi, objek = audit_struktur.tindakan_admin(
             ai_json=ai_json, prompt_text=prompt_text, kategori=kepala.kategori)
         await conn.execute(_SISIP_TINDAKAN_ADMIN, audit_id, aksi, objek)
+    await sisip_anak(conn, audit_id, ai_json=ai_json, generated_sql=generated_sql, status=status)
 
 
-async def sisip_log(conn, insert_sql: str, values: tuple, *, ai_json, prompt_text, kepala: Kepala) -> int:
+async def sisip_log(conn, insert_sql: str, values: tuple, *, ai_json, prompt_text, kepala: Kepala,
+                    generated_sql, status) -> int:
     """Sisipkan kepala (`insert_sql` TANPA `RETURNING`), lalu turunannya di savepoint; kembalikan id kepala.
 
     `conn` adalah koneksi asyncpg yang sudah berada di dalam transaksi (milik `sisip_log_di_kolam` atau pemanggil).
@@ -44,16 +89,19 @@ async def sisip_log(conn, insert_sql: str, values: tuple, *, ai_json, prompt_tex
     audit_id = await conn.fetchval(insert_sql + " RETURNING id", *values)
     try:
         async with conn.transaction():
-            await tulis_turunan(conn, audit_id, ai_json=ai_json, prompt_text=prompt_text, kepala=kepala)
+            await tulis_turunan(conn, audit_id, ai_json=ai_json, prompt_text=prompt_text, kepala=kepala,
+                                generated_sql=generated_sql, status=status)
     except asyncpg.PostgresError as error:
         logger.warning("Turunan audit %s gagal ditulis, kepala tetap tersimpan (%s)", audit_id, type(error).__name__)
     return audit_id
 
 
-async def sisip_log_di_kolam(pool, insert_sql: str, values: tuple, *, ai_json, prompt_text, kepala: Kepala) -> int:
+async def sisip_log_di_kolam(pool, insert_sql: str, values: tuple, *, ai_json, prompt_text, kepala: Kepala,
+                             generated_sql, status) -> int:
     """Seperti `sisip_log`, dengan koneksi dan transaksi sendiri dari `pool` (asyncpg Pool)."""
     async with pool.acquire() as conn, conn.transaction():
-        return await sisip_log(conn, insert_sql, values, ai_json=ai_json, prompt_text=prompt_text, kepala=kepala)
+        return await sisip_log(conn, insert_sql, values, ai_json=ai_json, prompt_text=prompt_text, kepala=kepala,
+                               generated_sql=generated_sql, status=status)
 
 
 async def tandai_log_uji(conn, *, audit_id: int, user_id: int, branch_code: str, case_id: int,

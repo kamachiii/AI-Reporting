@@ -284,7 +284,8 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
         json_filter,
         generated_sql, execution_time_ms, status, error_message,
         kepala.kategori, kepala.kelas, kepala.provider, kepala.model, kepala.jalur_jawaban, kepala.hasil)
-    turunan = dict(ai_json=ai_json_filter, prompt_text=prompt_text, kepala=kepala)
+    turunan = dict(ai_json=ai_json_filter, prompt_text=prompt_text, kepala=kepala,
+                   generated_sql=generated_sql, status=status)
     if hasattr(core_pool, "acquire"):
         # Pool asyncpg asli: kepala dan turunannya satu transaksi, id dari RETURNING (bukan dibaca ulang).
         audit_id = await sisip_log_di_kolam(core_pool, insert_sql, values, **turunan)
