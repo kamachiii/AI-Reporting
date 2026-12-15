@@ -8,15 +8,9 @@ import {
 } from '../../../utils/katalogData';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ResourceError from '../common/ResourceError';
-import { BADGE, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
+import { BADGE, NADA, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
 import { KerangkaPanelKatalog } from '../common/KerangkaAdmin';
-
-const NADA = {
-  success: 'border-success/30 bg-success/5 text-success',
-  warning: 'border-warning/40 bg-warning/5 text-warning',
-  error: 'border-error/30 bg-error/5 text-error',
-  muted: 'border-hairline bg-surface-soft text-muted',
-};
+import { kotakGulir } from '../../../utils/adminUi';
 
 const ANGKA = new Intl.NumberFormat('id-ID');
 const fmt = (n) => (n == null ? '–' : ANGKA.format(n));
@@ -29,7 +23,7 @@ function TabelContoh({ judul, data }) {
     <div>
       <p className="mb-1 text-[11px] font-medium text-muted">{judul} ({baris.length} baris)</p>
       {baris.length === 0 ? <p className="text-xs text-muted">Tidak ada baris.</p> : (
-        <div className="relative overflow-x-auto rounded-md border border-hairline">
+        <div className={kotakGulir}>
           <table className="w-full text-left font-mono text-[11px]">
             <thead className="bg-surface-soft text-muted">
               <tr>{data.kolom.map((k) => <th key={k} scope="col" className="px-2 py-1 font-medium">{k}</th>)}</tr>
@@ -157,7 +151,7 @@ function EditorUsulan({ sumberId, u, onTersimpan }) {
       {dampak && (
         <div className="space-y-3">
           {dampak.dampak?.status ? <p className="text-xs text-error">{dampak.dampak.alasan}</p> : (
-            <div className="relative overflow-x-auto rounded-md border border-hairline">
+            <div className={kotakGulir}>
               <table className="w-full text-right text-xs">
                 <thead className="bg-surface-soft text-[11px] text-muted">
                   <tr>

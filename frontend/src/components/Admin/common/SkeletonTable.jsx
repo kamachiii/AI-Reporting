@@ -27,7 +27,13 @@ export default function SkeletonTable({ rows = 5, columns = 4, kepala = true, ta
           {tab && <div className="h-9 w-64 rounded-lg bg-surface-card" />}
         </div>
       )}
-      {tabLebar && <div className="h-10 w-full rounded-lg bg-surface-card" />}
+      {tabLebar && <div className="flex h-11 items-center gap-10 border-b border-hairline px-4">{bar('h-4 w-24')}{bar('h-4 w-28')}</div>}
+      {bilah === 'kartu' && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-surface p-3">
+          <div className="h-11 min-w-0 flex-1 basis-64 rounded-lg bg-surface-card" />
+          <div className="h-11 w-44 rounded-md bg-surface-card" />
+        </div>
+      )}
       {bilah === 'luar' && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="w-full space-y-1.5 sm:max-w-sm">{bar('h-3.5 w-24')}<div className="h-11 rounded-md bg-surface-card" /></div>

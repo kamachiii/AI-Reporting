@@ -11,6 +11,14 @@ export const TOMBOL_UTAMA = tombolUtamaKecil;
 export const TOMBOL_IKON = 'rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-30';
 export const BADGE = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
+// Warna lencana menurut nada dari backend (kesiapan, uji silang, usulan).
+export const NADA = {
+  success: 'border-success/30 bg-success/5 text-success',
+  warning: 'border-warning/40 bg-warning/5 text-warning',
+  error: 'border-error/30 bg-error/5 text-error',
+  muted: 'border-hairline bg-surface-soft text-muted',
+};
+
 export function badgeStatus(status) {
   return status === 'disahkan'
     ? `${BADGE} border-success/30 bg-success/5 text-success`
