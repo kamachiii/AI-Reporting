@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import asyncpg
 
+from app.services.audit_tulis import tandai_log_uji
 from app.services.chat_deadline import ChatCleanupError
 from app.services.chat_pipeline import (
     _parse_schema_config, _siapkan_skema_efektif, resolve_tenant,
@@ -340,15 +341,9 @@ async def _tag_chat_side_effects(core_pool, branch_code: str, user: dict,
             "AND user_id = $3 AND branch_code = $4",
             title, conversation_id, user["user_id"], branch_code)
     if type(query_id) is int:
-        await core_pool.execute(
-            "UPDATE audit_logs SET ai_json_filter = "
-            "COALESCE(ai_json_filter, '{}'::jsonb) || $1::jsonb "
-            "WHERE id = $2 AND user_id = $3 AND branch_code = $4",
-            json.dumps({"category": "golden_set_eval",
-                        "evaluation": {"case_id": case["id"],
-                                       "tester_user_id": user["user_id"]}},
-                       ensure_ascii=False),
-            query_id, user["user_id"], branch_code)
+        await tandai_log_uji(
+            core_pool, audit_id=query_id, user_id=user["user_id"], branch_code=branch_code,
+            case_id=case["id"], tester_user_id=user["user_id"])
     return {"conversation_id": conversation_id, "query_id": query_id}
 
 

@@ -50,9 +50,11 @@ def test_sukses_audit_dan_hasil_utuh(pool, monkeypatch):
         buat({"code": "X1"}, user={"user_id": 1}))
     assert hasil == {"code": "X1"}
     assert len(pool.audits) == 1
-    user_id, branch, prompt, _f, _sql, _ms, status, _err = pool.audits[0]
+    user_id, branch, prompt, _f, _sql, _ms, status, _err, *kepala = pool.audits[0]
     assert (user_id, branch, status) == (1, "", "success")
     assert prompt == "[uji-buat] X1"
+    # Enam kolom kepala ikut ditulis: kategori, kelas, provider, model, jalur_jawaban, hasil.
+    assert kepala == ["admin", "admin", None, None, None, "success"]
 
 
 def test_http_exception_audit_error_dan_raise(pool, monkeypatch):

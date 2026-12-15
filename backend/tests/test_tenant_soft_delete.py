@@ -131,7 +131,9 @@ async def test_hapus_permanen_mengembalikan_ekspor():
                   'schema_config_json': {'tables': {}}})
     with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))):
         hasil = await _panggil(tenants.delete_tenant_permanen, 'TST_01', user={'is_root_admin': True})
-    assert conn.dieksekusi == ['DELETE FROM tenants WHERE branch_code = $1']
+    # Log admin ditulis dalam transaksi yang sama; detail tindakannya ikut (savepoint di koneksi ini).
+    assert conn.dieksekusi[0] == 'DELETE FROM tenants WHERE branch_code = $1'
+    assert len(conn.dieksekusi) == 2 and conn.dieksekusi[1].startswith('INSERT INTO audit_tindakan_admin')
     assert conn.audit and '[tenant-delete-permanent-commit] TST_01' in conn.audit[0]
     assert hasil['ekspor']['knowledge_base'] == {'glosarium': []}
     assert 'schema_config_json' not in hasil['ekspor']

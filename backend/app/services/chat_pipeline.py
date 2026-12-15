@@ -16,6 +16,8 @@ from datetime import datetime
 
 from app.core.config import settings
 
+from app.services.audit_struktur import kepala_dari_log
+from app.services.audit_tulis import sisip_log, sisip_log_di_kolam
 from app.services.knowledge_base import (
     muat_kb_gabungan,
     suntikkan_relasi_ke_skema,
@@ -270,15 +272,26 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
         from app.services.jawaban_katalog import jalur_jawaban
         ai_json_filter={**ai_json_filter,'jalur_jawaban':jalur_jawaban(generated_sql,ai_json_filter.get('stage_timing'))}
     json_filter = json.dumps(ai_json_filter, ensure_ascii=False) if ai_json_filter is not None else None
+    # `ai_json_filter` di sini sudah berupa dict akhir (dengan jalur_jawaban dkk.), bukan teks JSON.
+    kepala = kepala_dari_log(ai_json=ai_json_filter, status=status)
     insert_sql = (
         "INSERT INTO audit_logs (user_id, branch_code, prompt_text, "
         "ai_json_filter, generated_sql, execution_time_ms, status, "
-        "error_message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
+        "error_message, kategori, kelas, provider, model, jalur_jawaban, hasil) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)")
     values = (
         user_id, branch_code, prompt_text,
         json_filter,
-        generated_sql, execution_time_ms, status, error_message)
-    if atomic_id:
+        generated_sql, execution_time_ms, status, error_message,
+        kepala.kategori, kepala.kelas, kepala.provider, kepala.model, kepala.jalur_jawaban, kepala.hasil)
+    turunan = dict(ai_json=ai_json_filter, prompt_text=prompt_text, kepala=kepala)
+    if hasattr(core_pool, "acquire"):
+        # Pool asyncpg asli: kepala dan turunannya satu transaksi, id dari RETURNING (bukan dibaca ulang).
+        audit_id = await sisip_log_di_kolam(core_pool, insert_sql, values, **turunan)
+    elif hasattr(core_pool, "transaction") and hasattr(core_pool, "fetchval"):
+        # Koneksi asyncpg milik pemanggil (mis. `catat_admin_wajib`): ikut transaksinya, turunan di savepoint.
+        audit_id = await sisip_log(core_pool, insert_sql, values, **turunan)
+    elif atomic_id:
         audit_id = await core_pool.fetchval(insert_sql + " RETURNING id", *values)
     elif status in ("error", "failed") and hasattr(core_pool, "fetchval"):
         try:
@@ -293,15 +306,9 @@ async def tulis_audit(core_pool, *, user_id, branch_code, prompt_text,
             await core_pool.execute(insert_sql, *values)
             audit_id = None
     else:
+        # Kolam tiruan minimal: kontrak `execute` lama, tanpa id dan tanpa turunan.
         await core_pool.execute(insert_sql, *values)
         audit_id = None
-        try:
-            if hasattr(core_pool, "fetchval"):
-                audit_id = await core_pool.fetchval(
-                    "SELECT id FROM audit_logs WHERE user_id = $1 AND branch_code = $2 ORDER BY id DESC LIMIT 1",
-                    user_id, branch_code)
-        except Exception as error:
-            logger.warning("ID audit tidak dapat dibaca ulang (%s)", type(error).__name__)
 
     if status in ("error", "failed") and audit_id is not None:
         try:

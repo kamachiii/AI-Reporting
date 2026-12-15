@@ -7,25 +7,15 @@ Input pengguna hanya masuk lewat parameter $n; kolom urut lewat whitelist.
 """
 from __future__ import annotations
 
-import re
-
 from app.services.audit_kelas import ekspresi_kategori_sql, ekspresi_kelas_sql
 from app.services.audit_log_filter import susun_filter_dasar
 from app.services.audit_reporting import result_state_sql
+from app.services.audit_struktur import objek_dari  # noqa: F401 - dipindah ke audit_struktur (memutus siklus impor)
 from app.services.galat_domain import PermintaanDitolak
 
 # Nilai `result_state_sql` (`audit_reporting.RESULT_STATE_SQL`); satu-satunya daftar nilai sah `result_status`.
 RESULT_STATUS_VALID = ("success", "partial", "error", "rejected", "other")
-_AWALAN_AKSI = re.compile(r"\[[^\]\r\n]*\](?: |$)")
 _URUTAN_ADMIN = {"created_at": "al.created_at"}
-
-
-def objek_dari(prompt_text):
-    """`'[user-create] budi'` -> `'budi'`; teks tanpa awalan `[aksi] ` apa adanya; bukan teks -> None."""
-    if not isinstance(prompt_text, str):
-        return None
-    awalan = _AWALAN_AKSI.match(prompt_text)
-    return prompt_text[awalan.end():] if awalan else prompt_text
 
 
 def _baris_admin(row) -> dict:

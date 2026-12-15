@@ -12,11 +12,21 @@ sebagai skalar, sama dengan jsonb string di PostgreSQL; pemanggil yang membaca k
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from app.services.audit_kelas import kelas_log
-from app.services.audit_log_admin import objek_dari
 from app.services.audit_reporting import audit_result_status
+
+_AWALAN_AKSI = re.compile(r"\[[^\]\r\n]*\](?: |$)")
+
+
+def objek_dari(prompt_text):
+    """`'[user-create] budi'` -> `'budi'`; teks tanpa awalan `[aksi] ` apa adanya; bukan teks -> None."""
+    if not isinstance(prompt_text, str):
+        return None
+    awalan = _AWALAN_AKSI.match(prompt_text)
+    return prompt_text[awalan.end():] if awalan else prompt_text
 
 
 def teks_jsonb(nilai) -> str | None:
