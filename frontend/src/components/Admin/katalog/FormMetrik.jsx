@@ -8,6 +8,7 @@ import {
 import ModalFrame from '../common/ModalFrame';
 import { INPUT, INPUT_MONO, LABEL, TOMBOL, TOMBOL_UTAMA } from './gaya';
 import { kelasFooterForm } from '../../../utils/adminUi';
+import TombolTutupModal from '../common/TombolTutupModal';
 
 function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
   const ubah = Boolean(awal);
@@ -34,8 +35,9 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
   };
 
   return (
-    <form onSubmit={simpan} className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-      <div>
+    <form onSubmit={simpan} className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
+      <TombolTutupModal onClick={onTutup} />
+      <div className="pr-8">
         <h3 id="judul-form-metrik" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah metrik · ${awal.kode}` : `Metrik baru · ${dataset.kode}`}
         </h3>

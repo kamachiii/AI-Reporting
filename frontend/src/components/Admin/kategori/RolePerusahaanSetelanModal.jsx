@@ -1,6 +1,7 @@
 // Bagian tab Role perusahaan (dipindah apa adanya dari RolePerusahaanTab.jsx, review 4.4).
 import { Loader2, Save } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
 import ColumnChipInput from '../roles/ColumnChipInput';
 import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
 
@@ -14,8 +15,9 @@ export default function RolePerusahaanSetelanModal({ kategoriBelumDisimpan, sete
         panelClassName="max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto"
       >
         {setelanTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-            <div>
+          <div className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
+            <TombolTutupModal onClick={() => setSetelanTerbuka(false)} disabled={sibukSetelan} />
+            <div className="pr-8">
               <h3 id="judul-setelan-role" className="text-sm font-semibold text-ink">
                 Setelan role · {roleAktif?.label || role}
               </h3>

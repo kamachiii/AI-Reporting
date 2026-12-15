@@ -1,5 +1,6 @@
 // Bagian tab Kategori (dipindah apa adanya dari KategoriTab.jsx, review 4.4).
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
 
 export default function KategoriUbahModal({ ubah, setUbah, sibuk, simpanUbah }) {
   return (
@@ -10,8 +11,9 @@ export default function KategoriUbahModal({ ubah, setUbah, sibuk, simpanUbah }) 
         labelId="judul-ubah-kategori"
         panelClassName="max-w-sm"
       >
-        <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
-          <h3 id="judul-ubah-kategori" className="text-sm font-semibold text-ink">Ubah nama kategori</h3>
+        <div className="relative w-full rounded-lg bg-surface p-4 shadow-lg">
+          <TombolTutupModal onClick={() => setUbah(null)} disabled={sibuk} className="absolute right-2 top-2" />
+          <h3 id="judul-ubah-kategori" className="pr-8 text-sm font-semibold text-ink">Ubah nama kategori</h3>
           <label className="mt-3 block text-[11px] text-muted">Nama tampilan
             <input autoFocus value={ubah?.nama || ''} onChange={(e) => setUbah({ ...ubah, nama: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') simpanUbah(); }} className="mt-1 w-full rounded-md border border-hairline px-2.5 py-2 text-sm" />
           </label>

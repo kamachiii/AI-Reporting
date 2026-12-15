@@ -13,6 +13,7 @@ import { inisial, warnaAvatar } from '../../../utils/inisial';
 import { LABEL_BADGE } from './gayaKategori';
 import TombolMuatUlang from '../common/TombolMuatUlang';
 import { kelasFooterForm, tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import TombolTutupModal from '../common/TombolTutupModal';
 import { KerangkaDelegasi } from '../common/KerangkaAdmin';
 
 function pesanGalat(error, bawaan) {
@@ -368,8 +369,9 @@ export default function DelegasiTab({ user }) {
         panelClassName="max-w-md"
       >
         {platformTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-            <div>
+          <div className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
+            <TombolTutupModal onClick={() => setPlatformTerbuka(false)} disabled={sibuk} />
+            <div className="pr-8">
               <h3 id="judul-angkat-platform" className="text-sm font-semibold text-ink">Angkat admin sistem</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
                 Akun ini mendapat akses ke semua perusahaan. Akun yang sudah menjadi
@@ -417,8 +419,9 @@ export default function DelegasiTab({ user }) {
         panelClassName="max-w-md"
       >
         {companyTerbuka && (
-          <div className="w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-            <div>
+          <div className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
+            <TombolTutupModal onClick={() => setCompanyTerbuka(false)} disabled={sibuk} />
+            <div className="pr-8">
               <h3 id="judul-angkat-perusahaan" className="text-sm font-semibold text-ink">Angkat admin perusahaan</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
                 Wewenang berlaku untuk seluruh cabang perusahaan yang dipilih.

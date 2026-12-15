@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../../services/api';
+import TombolTutupModal from '../common/TombolTutupModal';
 import { notify } from '../../../utils/notification';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
 import ModalFrame from '../common/ModalFrame';
@@ -242,8 +243,9 @@ export default function GlosariumPerusahaan({ onStateChange }) {
         panelClassName="max-w-lg"
       >
         {form && (
-          <div className="w-full rounded-lg bg-surface p-4 shadow-lg">
-            <h3 id="judul-istilah-perusahaan" className="text-sm font-semibold text-ink">
+          <div className="relative w-full rounded-lg bg-surface p-4 shadow-lg">
+            <TombolTutupModal onClick={() => setForm(null)} disabled={sibuk} className="absolute right-2 top-2" />
+            <h3 id="judul-istilah-perusahaan" className="pr-8 text-sm font-semibold text-ink">
               {form.mode === 'tambah' ? 'Tambah istilah perusahaan' : 'Ubah istilah perusahaan'}
             </h3>
             <p className="mt-1 text-xs text-muted">

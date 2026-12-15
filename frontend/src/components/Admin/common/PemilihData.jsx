@@ -5,6 +5,7 @@ import ModalFrame from './ModalFrame';
 import { labelTerpilih, saringPilihan, inisial } from '../../../utils/pemilihData';
 import { tombolSekunderKecil } from '../../../utils/adminUi';
 import KolomCari from './KolomCari';
+import TombolTutupModal from './TombolTutupModal';
 
 // Pemilih daftar data (perusahaan, cabang, model AI) yang dibuka sebagai modal
 // dengan kotak cari.
@@ -87,6 +88,7 @@ export default function PemilihData({
             <h2 id="pemilih-data-judul" className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
               {judul || label || 'Pilih'}
             </h2>
+            <TombolTutupModal onClick={() => setTerbuka(false)} className="shrink-0" />
           </header>
 
           <div className="border-b border-hairline px-4 py-2">

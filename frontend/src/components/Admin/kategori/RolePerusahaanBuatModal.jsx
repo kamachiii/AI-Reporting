@@ -1,6 +1,7 @@
 // Bagian tab Role perusahaan (dipindah apa adanya dari RolePerusahaanTab.jsx, review 4.4).
 import { Plus } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
 import { tombolSekunderKecil } from '../../../utils/adminUi';
 
 export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, sibuk, buatRole, form, setForm }) {
@@ -17,8 +18,9 @@ export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, s
             ada. Form-nya sendiri tetap dijaga `buatTerbuka` supaya tidak
             dirender saat modal tertutup. */}
         {buatTerbuka && (
-          <form onSubmit={buatRole} className="w-full space-y-3 rounded-lg bg-surface p-4 shadow-lg">
-            <div>
+          <form onSubmit={buatRole} className="relative w-full space-y-3 rounded-lg bg-surface p-4 shadow-lg">
+            <TombolTutupModal onClick={() => setBuatTerbuka(false)} disabled={sibuk} className="absolute right-2 top-2" />
+            <div className="pr-8">
               <h3 id="judul-buat-role" className="text-sm font-semibold text-ink">Buat role lokal</h3>
               <p className="mt-1 text-xs text-muted">Role lokal hanya berlaku di perusahaan ini.</p>
             </div>

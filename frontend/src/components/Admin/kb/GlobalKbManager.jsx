@@ -20,6 +20,7 @@ import { api } from '../../../services/api';
 import SortIcon from '../common/SortIcon';
 
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
 import useTerakhir from '../../../hooks/useTerakhir';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 
@@ -504,6 +505,7 @@ export default function GlobalKbManager() {
                   <button
                     onClick={() => setShowItemForm(false)}
                     disabled={formSaving}
+                    aria-label="Tutup"
                     className="p-1 text-muted hover:text-ink rounded cursor-pointer"
                   >
                     <X size={16} />
@@ -630,8 +632,9 @@ export default function GlobalKbManager() {
           zClass="z-[70]"
           panelClassName="max-w-sm"
         >
-              <div className="w-full space-y-3 rounded-xl border border-hairline bg-surface p-5 text-xs shadow-xl">
-                <div className="flex items-center gap-2.5 text-danger-600 font-semibold text-sm">
+              <div className="relative w-full space-y-3 rounded-xl border border-hairline bg-surface p-5 text-xs shadow-xl">
+                <TombolTutupModal onClick={() => setDeletingId(null)} className="absolute right-2 top-2" />
+                <div className="flex items-center gap-2.5 pr-8 text-danger-600 font-semibold text-sm">
                   <Trash2 size={18} />
                   {/* id terakhir ditahan: deletingId dikosongkan begitu dialog
                       ditutup, dan tanpa ini judulnya berubah jadi "Hapus Item #?" */}
