@@ -3,6 +3,9 @@
 Tanggal: 15 Des 2026. Status: rancangan, menunggu persetujuan. Lanjutan dari
 `2026-12-14-log-terpisah-design.md` (empat tab Log) dan migrasi 055/056.
 
+Status: B1 selesai (migrasi 057 terpasang, backfill dijalankan 15 Des 2026, kode pembaca digabung ke master).
+B2 dan B3 menunggu.
+
 ## 1. Maksud
 
 `audit_logs` sekarang 13 kolom dengan isi sebenarnya di satu kolom JSON (`ai_json_filter`). Setiap kebutuhan baru
@@ -158,9 +161,24 @@ berbeda.
 |---|---|
 | tab Aktivitas (`audit_log_data`) | filter/urut kategori, provider, kelas dari kolom kepala; daftar opsi provider/kategori dari `SELECT DISTINCT` kolom nyata (tanpa membuka JSON) |
 | tab LLM / SQL (`audit_log_turunan`) | kueri biasa atas tabel anak + `audit_logs`; seluruh jalur cepat/penuh dan CTE `kandidat` hilang |
-| tab Tindakan Admin (`audit_log_admin`) | `audit_tindakan_admin` JOIN `audit_logs` |
-| dashboard (`admin_dashboard`, `dashboard_banding`) | `is_admin` = `kelas = 'admin'`, `result_state` = `hasil`; angka tidak berubah |
+| tab Tindakan Admin (`audit_log_admin`) | `audit_logs` LEFT JOIN `audit_tindakan_admin` (log admin yang baris detailnya gagal tertulis tidak tersembunyi); `aksi = COALESCE(ta.aksi, kategori)`; `objek` kembali ke teks hasil urai `prompt_text` bila NULL |
+| dashboard (`admin_dashboard`, `dashboard_banding`) | `is_admin` = `kategori = 'admin'` (hanya kategori `admin`, sama seperti sebelumnya), `result_state` = `hasil`; angka tidak berubah |
 | `vanna_audit` (klasifikasi ulang), 3 skrip | membaca `audit_sql_percobaan` bukan JSON (B3) |
+
+Dashboard memakai `kategori = 'admin'`, bukan `kelas = 'admin'`: `kelas = 'admin'` juga menghitung 41 baris dari empat
+kategori admin lain (`admin_error_incident`, `company_admin_assignment`, `platform_admin_registry`,
+`role_scope_configuration`) dan mengubah angka dashboard. Tab Log memakai `kelas`. Akibatnya ada perbedaan lama yang
+sudah ada sebelum B1 dan dibiarkan: "aksi admin" di dashboard hanya menghitung kategori `admin`, sedangkan tab Log
+menghitung lima kategori admin. Ini temuan untuk pemilik, tidak diubah.
+
+#### Perbedaan yang diterima (B1)
+
+- Urut menurut provider: satu log nyata dengan provider `''` disimpan sebagai NULL, sehingga posisinya pada
+  `sort_by=ai_provider` bisa berbeda.
+- `kategori` untuk log dengan kategori NULL dan mode `admin` kini menghasilkan `admin` (tidak ada penulis yang
+  mengeluarkannya).
+- `aksi` yang bukan string (misalnya angka) kini kembali ke kategori, bukan ke teksnya.
+- Di tab Tindakan Admin, `q` juga mencocokkan kategori log yang tidak punya `aksi`.
 
 ### 5.6 Tahap dan urutan penerapan
 
