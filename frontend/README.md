@@ -3,7 +3,8 @@
 Panduan untuk siapa pun yang meneruskan frontend ini. Kode dan tes adalah sumber kebenaran; dokumen ini peta dan
 aturan mainnya, ditulis dari kode per 15 Des 2026. Bila kode sudah berbeda, ikuti kode lalu perbarui dokumen ini.
 
-Stack: React 19, Vite, Tailwind v4, axios, react-router, framer-motion. JavaScript biasa (tanpa TypeScript).
+Stack: React 19, Vite, Tailwind v4, axios, react-router, framer-motion. JavaScript dengan migrasi bertahap ke TypeScript
+(lihat "TypeScript"): `services/`, `utils/`, dan `types/` diperiksa tipenya; komponen masih JavaScript.
 
 ## Menjalankan dan menguji
 
@@ -15,6 +16,8 @@ npm.cmd test                # logika murni (node --test) lalu tes komponen (vite
 npm.cmd run test:logika     # hanya tests/*.test.js (cepat)
 npm.cmd run test:komponen   # hanya tests/komponen (Vitest + Testing Library + MSW)
 npm.cmd run lint            # batas 0 peringatan
+npm.cmd run typecheck       # tsc: services, utils, types (JavaScript + JSDoc dan .ts)
+npm.cmd run tipe:api        # buat ulang src/types/api.generated.ts dari skema OpenAPI backend (tanpa server)
 npm.cmd run build
 ```
 
@@ -39,10 +42,11 @@ npm.cmd run build
 src/
   App.jsx                    rute: login, /admin/:tabSlug, ruang kerja pengguna (keduanya lazy)
   services/api.js            SATU-SATUNYA pintu ke backend: menggabungkan fungsi per domain jadi satu objek `api`
-  services/endpoint/         fungsi per domain (auth, perusahaan, chat, kategori, katalog, ...) dan `http.js` (axios,
+  services/endpoint/         fungsi per domain (auth, perusahaan, chat, kategori, katalog, ...) dan `http.ts` (axios,
                              CSRF di memori, penanganan 401). Tambah fungsi baru di modul domainnya, bukan di api.js
   utils/                     logika murni, tanpa React; setiap berkas baru wajib punya tes di tests/
   hooks/                     hook bersama (useResource, useDaftarTabel, useKonfirmasi, useTerakhir, ...)
+  types/                     api.ts (alias tipe) dan api.generated.ts (hasil mesin dari OpenAPI backend; jangan diedit)
   components/
     ui/                      primitif gaya (Tombol, Pil, Lencana, Input/Select/Textarea/Label, Kartu) + gaya.js
     common/                  kerangka umum
@@ -140,6 +144,43 @@ Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)
 - Izin dan tingkat admin: `utils/aksesAdmin.js` (`tingkatAdmin`, `bolehTab`). Jangan menyembunyikan tautan atau
   tombol dengan membandingkan nama peran di komponen. Server tetap yang memutuskan izin; UI hanya mengikuti.
 
+## Memecah berkas besar
+
+Batas 400 baris per berkas (daftar pengecualian di `kesehatanKode.test.js` kini kosong; berkas terbesar 378 baris).
+Pola yang dipakai untuk memecah `UserWorkspace`, `GlobalKbManager`, `RolePerusahaanTab`, dan sembilan berkas lain, dan yang
+sebaiknya diikuti untuk berkas baru:
+
+1. **Logika murni** (hitung, urut, bentuk payload, validasi, teks) ke `src/utils/<nama>.js` dengan tes `node:test`.
+2. **Data + state + efek yang saling terkait** ke SATU hook per fitur di sebelah komponennya (`useSesiRiwayat`,
+   `useFormUser`, `useDataRole`, ...). Urutan efek dan penjaga balapan (nomor permintaan, `AbortController`) dipindah apa
+   adanya; jangan menyatukan atau mengurutkan ulang saat memindah.
+3. **Tampilan** dipecah per bagian layar menjadi komponen sebelah dengan props eksplisit dan komentar kepala. Induk tinggal
+   perakit. State yang harus hidup selama bagian lain berganti (mis. urutan tabel saat kerangka memuat tampil) tetap di induk.
+4. Tes komponen yang ada adalah jaring pengaman: jangan ubah agar lulus. Bila pemecahan membuka perilaku yang belum terukur,
+   tulis tes penjaga dan jalankan juga terhadap versi lama (`git show HEAD:...`) untuk membuktikan perilaku tidak berubah.
+
+## TypeScript
+
+Bertahap, dengan `allowJs` + `checkJs`. `tsconfig.json` memeriksa `src/services`, `src/utils`, dan `src/types`; komponen
+(`.jsx`) belum. `npm run typecheck` dijalankan di CI setelah lint.
+
+- **Berkas baru** di area yang diperiksa boleh `.ts`/`.tsx`; berkas lama bermigrasi bila disentuh. ESLint memakai
+  `typescript-eslint` (rekomendasi) untuk `*.ts`/`*.tsx`; `any` tanpa alasan ditolak.
+- **Kendala tes logika**: `node --test` tidak bisa mengimpor `.ts`. Util yang diuji `node:test` tetap `.js` (tipe lewat JSDoc);
+  menjadikannya `.ts` berarti memindahkan tesnya ke Vitest dalam commit yang sama.
+- **Penjaga** (`kesehatanKode.test.js`) ikut mengukur `.ts/.tsx`, kecuali `*.generated.ts`.
+- **Tipe dari backend**: `npm run tipe:api` membaca `app.openapi()` langsung dari kode FastAPI (butuh `backend/.venv`; tanpa
+  server, tanpa database) dan menulis `src/types/api.generated.ts`. Hasilnya di-commit; jalankan ulang bila model request
+  backend berubah. Pakai di JSDoc: `/** @param {import('../../types/api').Skema['GlobalKBItemCreate']} data */`
+  (contoh di `services/endpoint/kb.js`). Payload yang salah dilaporkan `tsc`.
+  Batasnya: backend baru mendeklarasikan `response_model` di 2 dari 174 operasi, jadi yang terlindungi terutama badan
+  PERMINTAAN. Tipe respons ditulis tangan di tempat pemakaian sampai backend mendeklarasikannya.
+- **PropTypes tidak dipakai**: React 19 menghapus pemeriksaannya. Props komponen didokumentasikan di komentar kepala dan, saat
+  komponen dimigrasi ke `.tsx`, lewat tipe.
+- **Belum dinyalakan**: `strictNullChecks` (16 galat di `utils/`, beberapa mengarah ke bug laten, mis. `databaseSourceForm.js`
+  memakai `previous.id` saat mesin tidak dikenal) dan `noImplicitAny` (~1.600 parameter tanpa tipe). Nyalakan satu per satu
+  setelah galatnya dibereskan, jangan dengan `// @ts-ignore`.
+
 ## Bahasa antarmuka
 
 Semua teks bagi pengguna berbahasa Indonesia, kalimat biasa, tanpa istilah internal. Tombol memakai kata kerja
@@ -150,11 +191,13 @@ Istilah domain: objek = tabel atau view; kategori = kelompok objek; role = peran
 
 `tests/kesehatanKode.test.js` gagal bila:
 
-- berkas baru melebihi 400 baris, atau berkas besar yang tercatat bertambah panjang;
+- berkas (`.js/.jsx/.ts/.tsx`, kecuali `*.generated.ts`) melebihi 400 baris; daftar pengecualian `BATAS_BERKAS_BESAR` kosong;
 - ada `role="dialog"` / `fixed inset-0` di luar `ModalFrame` dan `MenuAksi`;
 - ada `window.confirm/alert/prompt`;
 - jumlah `className` inline >= 200 karakter bertambah (batas 44);
-- jumlah komponen yang memanggil `api.` langsung bertambah (batas 47).
+- ada komponen `.jsx` yang memanggil `api.` atau mengimpor `services/api` (batas 0);
+- salinan kelas inti Tombol/Input/Label/Pil di luar `components/ui/gaya.js`, atau salinan kartu/lencana/tombol utama bertambah
+  (tombol utama dihitung per baris, bukan per berkas, supaya memecah berkas tidak mengubah angkanya).
 
 Bila angka turun karena perbaikan, turunkan batasnya di berkas tes pada commit yang sama. Jangan menaikkan batas
 untuk meluluskan perubahan; pecah kodenya.
@@ -163,10 +206,13 @@ untuk meluluskan perubahan; pecah kodenya.
 
 Jujur apa adanya, urut dari yang paling berguna dibereskan:
 
-1. Berkas terlalu besar: `UserWorkspace.jsx` (811 baris, 46 pemanggilan hook), `GlobalKbManager.jsx`,
-   `RolePerusahaanTab.jsx`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
-2. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
-3. Modal lama masih memakai tombol X buatan sendiri.
-4. Bug kecil yang ditemukan saat menulis tes komponen dan belum diperbaiki: lihat tes `it.fails` dan daftar di
-   riwayat commit tes komponen (admin cabang satu cabang tidak bisa membuat pengguna, halaman Kategori terbongkar tiap
-   `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`).
+1. TypeScript baru mencakup `services/`, `utils/`, `types/` dengan `strict` mati; komponen dan hook masih JavaScript tanpa
+   tipe props. Langkah berikutnya: `strictNullChecks`, lalu hook di `src/hooks`, lalu komponen satu per satu.
+2. Modal lama masih memakai tombol X buatan sendiri (`KategoriPratinjauAktivasi`, `KategoriPemetaanPanel`, `RiwayatVersi`,
+   modal form Global KB).
+3. Bug kecil yang ditemukan saat menulis tes komponen dan memecah berkas, belum diperbaiki: lihat tes `it.fails` (admin cabang
+   satu cabang tidak bisa membuat pengguna) dan daftar di riwayat commit tes komponen serta commit pemecahan berkas
+   (halaman Kategori terbongkar tiap `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`, aliran
+   chat yang tertutup tanpa `selesai` menampilkan pesan "tidak dapat terhubung", `useKonfirmasi` memanggil kedua `tanya()`
+   tanpa menyelesaikan yang pertama).
+4. Tampilan belum diuji secara visual otomatis (tata letak, 375 px): hanya lewat peramban oleh manusia.

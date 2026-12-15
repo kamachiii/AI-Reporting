@@ -56,6 +56,7 @@ export const LABEL_SEJAK_RUN = { diubah: 'diubah sejak run', dihapus: 'sudah dih
 
 // Kelompok alasan gagal. Pola dicocokkan dengan teks alasan dari penilai eval (eval_runner);
 // teks yang tidak dikenal masuk "Lainnya" supaya tidak ada kasus yang hilang dari hitungan.
+/** @type {Array<[RegExp, string]>} */
 const KELOMPOK_ALASAN = [
   [/Layanan AI gagal|Sisa anggaran|Batas token|Batas estimasi|kuota|HTTP 429/i, 'Layanan AI atau kuota'],
   [/ditolak verifier/i, 'SQL ditolak verifier'],

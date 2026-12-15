@@ -38,7 +38,7 @@ function kumpulkan(dir, hasil = []) {
   for (const entri of readdirSync(dir, { withFileTypes: true })) {
     const jalur = join(dir, entri.name);
     if (entri.isDirectory()) kumpulkan(jalur, hasil);
-    else if (/\.(jsx?|mjs)$/.test(entri.name)) hasil.push(jalur);
+    else if (/\.(jsx?|mjs|tsx?)$/.test(entri.name) && !/\.generated\.ts$/.test(entri.name)) hasil.push(jalur); // *.generated.ts: hasil mesin, tidak diukur
   }
   return hasil;
 }

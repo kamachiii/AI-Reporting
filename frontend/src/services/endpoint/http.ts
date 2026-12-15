@@ -1,5 +1,5 @@
 // Klien HTTP bersama: axios, token CSRF di memori, dan penanganan sesi kedaluwarsa. Modul per domain memakai ini.
-import axios from 'axios';
+import axios, { type AxiosError } from 'axios';
 import { DEFAULT_CHAT_BUDGET } from '../../utils/chatRequestBudget';
 import { akhiriSesiKedaluwarsa } from '../../utils/sesi';
 
@@ -17,13 +17,13 @@ export const apiClient = axios.create({
 });
 
 // Token CSRF hanya di memori: diterima dari /auth/login, dimuat ulang dari /auth/me setelah halaman dimuat ulang.
-let tokenCsrf = null;
-let muatCsrfBerjalan = null;
+let tokenCsrf: string | null = null;
+let muatCsrfBerjalan: Promise<string | null> | null = null;
 const METODE_AMAN = new Set(['get', 'head', 'options']);
 
-export function aturTokenCsrf(nilai) { tokenCsrf = nilai || null; }
+export function aturTokenCsrf(nilai?: string | null) { tokenCsrf = nilai || null; }
 
-export async function pastikanTokenCsrf() {
+export async function pastikanTokenCsrf(): Promise<string | null> {
   if (tokenCsrf) return tokenCsrf;
   muatCsrfBerjalan ??= apiClient.get('/auth/me')
     .then((r) => { aturTokenCsrf(r.data?.csrf_token); return tokenCsrf; })
@@ -31,7 +31,7 @@ export async function pastikanTokenCsrf() {
   return muatCsrfBerjalan;
 }
 
-export async function loadChatBudget(signal) {
+export async function loadChatBudget(signal?: AbortSignal) {
   try {
     return (await apiClient.get('/chat/runtime-config',{timeout:5000,signal})).data;
   } catch(error) {
@@ -53,7 +53,7 @@ apiClient.interceptors.request.use(async (config) => {
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
+  (error: AxiosError) => {
     const isLoginCall = error.config?.url?.includes('/auth/login');
     if (error.response?.status === 401 && !isLoginCall) akhiriSesiKedaluwarsa();
     return Promise.reject(error);

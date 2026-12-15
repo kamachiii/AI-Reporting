@@ -40,8 +40,9 @@ export function entryValues(key,record,engine='postgresql') {
   if(key==='contoh_tanya')return {...e,tables:e.tabel?.join(', ') || ''};
   return {...e};
 }
-export function writeKbEntry(kb,key,recordKey,values,{branch,id}={}) {
+export function writeKbEntry(kb,key,recordKey,values,{branch,id}=/** @type {{ branch?: any, id?: any }} */ ({})) {
   const previous=kb[key];
+  /** @type {Record<string, any>} */
   let entry;
   if(key==='glossary')entry={istilah:required(values.istilah,'Istilah'),arti:required(values.arti,'Definisi')};
   else if(key==='catatan_kolom' || key==='nilai_map') {

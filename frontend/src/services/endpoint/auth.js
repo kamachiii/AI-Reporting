@@ -13,7 +13,7 @@ export const apiAuth = {
     aturTokenCsrf(null);
   },
   login: async (username, password) => {
-    const response = await apiClient.post('/auth/login', { username, password });
+    const response = await apiClient.post('/auth/login', /** @type {import('../../types/api').Skema['LoginRequest']} */ ({ username, password }));
     aturTokenCsrf(response.data?.csrf_token);
     return response.data;
   },
