@@ -26,7 +26,6 @@ const BATAS_BERKAS_BARU = 400;
 // Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
 const BATAS_BERKAS_BESAR = {
   'src/components/User/UserWorkspace.jsx': 800,
-  'src/components/Admin/kb/GlobalKbManager.jsx': 611,
   'src/components/Admin/kategori/RolePerusahaanTab.jsx': 634,
   'src/components/User/AssistantAnswerCard.jsx': 575,
   'src/components/Admin/AIQuotasPage.jsx': 544,
@@ -116,7 +115,7 @@ const KELAS_INTI_TERLARANG = [
 ];
 const BATAS_SALINAN_KARTU = 73; // 'rounded-xl border border-hairline bg-surface' di luar ui/gaya.js; hanya boleh turun
 const BATAS_SALINAN_LENCANA = 2; // 'rounded-full border px-2 py-0.5 text-[11px]' di luar ui/gaya.js
-const BATAS_BERKAS_TOMBOL_UTAMA_SALINAN = 26; // berkas .jsx dengan bg-primary + text-on-primary tertulis langsung (varian satu kali)
+const BATAS_BARIS_TOMBOL_UTAMA_SALINAN = 36; // baris .jsx dengan bg-primary + text-on-primary tertulis langsung (varian satu kali); dihitung per baris agar memecah berkas tidak mengubah angkanya
 
 test('kelas tombol, kolom isian, label, dan pil tidak disalin: pakai Tombol/Input/Label/Pil dari components/ui', () => {
   const pelanggar = [];
@@ -132,6 +131,7 @@ test('salinan kartu dan lencana serta tombol utama tertulis langsung tidak berta
   const hitung = (frasa) => luar.reduce((n, { teks }) => n + teks.split(frasa).length - 1, 0);
   assert.ok(hitung('rounded-xl border border-hairline bg-surface') <= BATAS_SALINAN_KARTU, 'Salinan kelas kartu bertambah: pakai <Kartu> dari components/ui.');
   assert.ok(hitung('rounded-full border px-2 py-0.5 text-[11px]') <= BATAS_SALINAN_LENCANA, 'Salinan kelas lencana bertambah: pakai <Lencana> dari components/ui.');
-  const tombol = luar.filter(({ rel: nama, teks }) => nama.endsWith('.jsx') && /bg-primary[^"`']*text-on-primary|text-on-primary[^"`']*bg-primary/.test(teks));
-  assert.ok(tombol.length <= BATAS_BERKAS_TOMBOL_UTAMA_SALINAN, `${tombol.length} berkas menulis gaya tombol utama langsung (batas ${BATAS_BERKAS_TOMBOL_UTAMA_SALINAN}): pakai <Tombol variasi="utama">.`);
+  const tombol = luar.reduce((n, { rel: nama, teks }) => n + (nama.endsWith('.jsx')
+    ? teks.split('\n').filter((baris) => baris.includes('bg-primary') && baris.includes('text-on-primary')).length : 0), 0);
+  assert.ok(tombol <= BATAS_BARIS_TOMBOL_UTAMA_SALINAN, `${tombol} baris menulis gaya tombol utama langsung (batas ${BATAS_BARIS_TOMBOL_UTAMA_SALINAN}): pakai <Tombol variasi="utama">.`);
 });
