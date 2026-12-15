@@ -28,7 +28,6 @@ const BATAS_BERKAS_BESAR = {
   'src/components/User/UserWorkspace.jsx': 811,
   'src/components/Admin/kb/GlobalKbManager.jsx': 666,
   'src/components/Admin/kategori/RolePerusahaanTab.jsx': 635,
-  'src/services/api.js': 614,
   'src/components/User/AssistantAnswerCard.jsx': 575,
   'src/components/Admin/AIQuotasPage.jsx': 546,
   'src/utils/evaluasi.js': 537,

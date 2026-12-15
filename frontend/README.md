@@ -38,7 +38,9 @@ npm.cmd run build
 ```
 src/
   App.jsx                    rute: login, /admin/:tabSlug, ruang kerja pengguna (keduanya lazy)
-  services/api.js            SATU-SATUNYA tempat memanggil backend (axios + CSRF + penanganan 401)
+  services/api.js            SATU-SATUNYA pintu ke backend: menggabungkan fungsi per domain jadi satu objek `api`
+  services/endpoint/         fungsi per domain (auth, perusahaan, chat, kategori, katalog, ...) dan `http.js` (axios,
+                             CSRF di memori, penanganan 401). Tambah fungsi baru di modul domainnya, bukan di api.js
   utils/                     logika murni, tanpa React; setiap berkas baru wajib punya tes di tests/
   hooks/                     hook bersama (useResource, useDaftarTabel, useKonfirmasi, useTerakhir, ...)
   components/
@@ -133,7 +135,7 @@ untuk meluluskan perubahan; pecah kodenya.
 Jujur apa adanya, urut dari yang paling berguna dibereskan:
 
 1. Berkas terlalu besar: `UserWorkspace.jsx` (811 baris, 46 pemanggilan hook), `GlobalKbManager.jsx`,
-   `RolePerusahaanTab.jsx`, `api.js`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
+   `RolePerusahaanTab.jsx`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
 2. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
 3. Pemanggilan `api.` tersebar di komponen (lihat "Pola data").
 4. Modal lama masih memakai tombol X buatan sendiri.
