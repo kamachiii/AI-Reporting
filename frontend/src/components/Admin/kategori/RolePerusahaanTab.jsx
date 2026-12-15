@@ -5,7 +5,7 @@ import { api } from '../../../services/api';
 import { notify } from '../../../utils/notification';
 import {
   diffKategori, efektifDenganTolak, formatAngka, gabungScope,
-  idUntukSimpan, kategoriEfektif, ratakanPohon,
+  idUntukSimpan, kategoriEfektif, petaTurunan as buatPetaTurunan, pilihanDariGrant, ratakanPohon,
   samaSet, saringDatar,
 } from '../../../utils/kategoriIzin';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
@@ -145,17 +145,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   }, [kotor, sibuk, onNavigationStateChange]);
 
   // Peta id -> seluruh id subtree (diri sendiri + turunan) untuk tri-state.
-  const petaTurunan = useMemo(() => {
-    const peta = new Map();
-    const jalan = (node) => {
-      const ids = [node.id];
-      for (const anak of node.children || []) ids.push(...jalan(anak));
-      peta.set(node.id, ids);
-      return ids;
-    };
-    (kategori || []).forEach(jalan);
-    return peta;
-  }, [kategori]);
+  const petaTurunan = useMemo(() => buatPetaTurunan(kategori), [kategori]);
 
   const jumlahTurunan = useCallback((node) => (
     ((petaTurunan.get(node.id) || []).length - 1)
@@ -224,16 +214,11 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     setBranch('');
   }, []);
 
-  const muatGrant = useCallback(async (kode, namaRole) => {
+  // Permintaan yang datang belakangan harus menang, supaya klik cepat antar-role tidak ditimpa
+  // jawaban yang lebih lambat. Tidak mengubah state sebelum await; pengosongan dilakukan pemanggil.
+  const ambilGrant = useCallback(async (kode, namaRole) => {
     if (!kode || !namaRole) return;
-    // Grant milik role sebelumnya tidak boleh dipakai untuk role baru: angka
-    // "efektif" akan menampilkan milik role lama selama permintaan berjalan.
-    // Permintaan yang datang belakangan juga harus menang, supaya klik cepat
-    // antar-role tidak ditimpa jawaban yang lebih lambat.
     const urut = (nomorGrant.current += 1);
-    setGrant(null);
-    setMemuatGrant(true);
-    setGalatGrant('');
     try {
       const hasil = await api.getRoleKategori(namaRole, kode);
       if (nomorGrant.current === urut) setGrant(hasil);
@@ -245,6 +230,16 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
       if (nomorGrant.current === urut) setMemuatGrant(false);
     }
   }, []);
+
+  // Muat ulang manual: grant role sebelumnya tidak boleh dipakai selama permintaan berjalan,
+  // karena angka "efektif" akan menampilkan milik role lama.
+  const muatGrant = useCallback((kode, namaRole) => {
+    if (!kode || !namaRole) return Promise.resolve();
+    setGrant(null);
+    setMemuatGrant(true);
+    setGalatGrant('');
+    return ambilGrant(kode, namaRole);
+  }, [ambilGrant]);
 
   useEffect(() => {
     let batal = false;
@@ -263,46 +258,46 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   }, [muatPerusahaan, muatKatalog]);
 
   useEffect(() => {
-    if (!company) return;
-    Promise.all([muatRoles(company), muatCabang(company)]).catch((error) => {
-      setGalat(pesanGalat(error, 'Role perusahaan gagal dimuat.'));
-    });
+    if (!company) return undefined;
+    let batal = false;
+    (async () => {
+      try {
+        await Promise.all([muatRoles(company), muatCabang(company)]);
+      } catch (error) {
+        if (!batal) setGalat(pesanGalat(error, 'Role perusahaan gagal dimuat.'));
+      }
+    })();
+    return () => { batal = true; };
   }, [company, muatRoles, muatCabang]);
 
+  // Ganti perusahaan/role: kosongkan grant lama saat render (bukan lewat effect) lalu ambil yang baru.
+  const kunciGrant = `${company}\u0000${role}`;
+  const [kunciGrantLama, setKunciGrantLama] = useState(kunciGrant);
+  if (kunciGrantLama !== kunciGrant) {
+    setKunciGrantLama(kunciGrant);
+    setGrant(null);
+    setMemuatGrant(Boolean(company && role));
+    setGalatGrant('');
+  }
   useEffect(() => {
-    muatGrant(company, role);
-  }, [company, role, muatGrant]);
+    (async () => { await ambilGrant(company, role); })();
+  }, [company, role, ambilGrant]);
 
-  // Muat pilihan dari server lalu kembangkan warisan: menyimpan induk berarti
-  // seluruh turunannya efektif, jadi tampilan harus mencentang turunannya juga.
-  useEffect(() => {
-    if (!grant || !kategori.length) return;
-    // Dukung bentuk baru {izin, tolak}; bentuk lama berupa array = izin.
-    const scope = branch
-      ? (grant?.per_cabang?.[branch] || {})
-      : (grant?.semua_cabang || {});
-    const izin = Array.isArray(scope) ? scope : (scope.izin || []);
-    const tolak = Array.isArray(scope) ? [] : (scope.tolak || []);
-    const setIzin = kategoriEfektif(kategori, new Set(izin));
-    const setTolak = branch ? kategoriEfektif(kategori, new Set(tolak)) : new Set();
-    setDipilih(setIzin);
-    setAwal(new Set(setIzin));
-    setDitolak(setTolak);
-    setAwalTolak(new Set(setTolak));
-    // Lipatan awal: kategori tingkat atas yang belum seluruh turunannya
-    // terpilih dimulai tertutup. Katalognya ratusan baris — membuka semuanya
-    // membuat panel setinggi ribuan piksel, dan yang perlu diperiksa admin
-    // justru yang belum lengkap.
-    setLipat(() => {
-      const tutup = new Set();
-      for (const node of kategori || []) {
-        if (!(node.children || []).length) continue;
-        const ids = petaTurunan.get(node.id) || [node.id];
-        if (!ids.every((id) => setIzin.has(id))) tutup.add(node.id);
-      }
-      return tutup;
-    });
-  }, [grant, branch, kategori, petaTurunan]);
+  // Muat pilihan dari server lalu kembangkan warisan: menyimpan induk berarti seluruh turunannya efektif,
+  // jadi tampilan harus mencentang turunannya juga. Disinkronkan saat render ketika grant, cabang, atau
+  // katalog berganti (pola React untuk state turunan; effect akan menambah satu render berantai).
+  const [sumberPilihan, setSumberPilihan] = useState(() => ({ grant, branch, kategori }));
+  if (sumberPilihan.grant !== grant || sumberPilihan.branch !== branch || sumberPilihan.kategori !== kategori) {
+    setSumberPilihan({ grant, branch, kategori });
+    if (grant && kategori.length) {
+      const pilihan = pilihanDariGrant(kategori, grant, branch, petaTurunan);
+      setDipilih(pilihan.izin);
+      setAwal(new Set(pilihan.izin));
+      setDitolak(pilihan.tolak);
+      setAwalTolak(new Set(pilihan.tolak));
+      setLipat(pilihan.lipat);
+    }
+  }
 
   const pindahScope = async (aksi) => {
     if (kotor) {

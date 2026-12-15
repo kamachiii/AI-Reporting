@@ -67,7 +67,11 @@ export default function AdminLayout({ user, onLogout }) {
   // Perubahan yang belum disimpan ditanyakan lewat modal, bukan dialog bawaan
   // browser: dialog bawaan memblokir seluruh halaman dan tidak bisa ditata,
   // sementara `useBlocker` sudah menahan navigasinya untuk kita.
-  const [tanyaTinggal, setTanyaTinggal] = useState(false);
+  // Dialog "tinggalkan perubahan?" tampil selama navigasi tertahan DAN halaman ini memang punya perubahan.
+  // Diturunkan saat render dari blocker, bukan diisi lewat effect, supaya tidak ada render berantai.
+  const keadaanHalaman = keadaanNavigasi(location.pathname) || {};
+  const tanyaTinggal = blocker.state === 'blocked' && !keadaanHalaman.busy
+    && Boolean(keadaanHalaman.dirty || keadaanHalaman.editing);
   const { tanya, dialog } = useKonfirmasi();
 
   useEffect(() => {
@@ -81,9 +85,7 @@ export default function AdminLayout({ user, onLogout }) {
     }
     if (!(state.dirty || state.editing)) {
       blocker.proceed();
-      return;
     }
-    setTanyaTinggal(true);
   }, [blocker, location.pathname]);
 
   // Menutup tab tidak bisa ditahan modal, jadi tetap pakai dialog bawaan.
@@ -113,11 +115,9 @@ export default function AdminLayout({ user, onLogout }) {
   };
 
   const lanjutTinggal = () => {
-    setTanyaTinggal(false);
     blocker.proceed?.();
   };
   const batalTinggal = () => {
-    setTanyaTinggal(false);
     blocker.reset?.();
   };
   // URL: /admin/:tabSlug — fallback ke tab pertama yang boleh diakses akun ini
