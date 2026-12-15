@@ -180,6 +180,18 @@ menghitung lima kategori admin. Ini temuan untuk pemilik, tidak diubah.
 - `aksi` yang bukan string (misalnya angka) kini kembali ke kategori, bukan ke teksnya.
 - Di tab Tindakan Admin, `q` juga mencocokkan kategori log yang tidak punya `aksi`.
 
+#### Perbedaan yang diterima (B2, tab LLM dan SQL)
+
+- Elemen JSON `provider_model` (LLM) atau `sql` (SQL) yang bukan string dulu cocok dengan filter provider dan
+  pencarian `q` lewat `->>` (teks); kini disimpan sebagai NULL (pengurai hanya menerima string) dan tidak lagi cocok.
+- Durasi bulat yang tertulis `12.0` di JSON tampil `12` (kolom `durasi_ms` NUMERIC); nilainya sama, hanya bentuk
+  angka JSON respons yang berbeda.
+- Nilai token yang bukan bilangan bulat (mis. `1.5`) menjadi null (kolom bigint); bilangan bulat berbentuk float
+  (`5.0`) tersimpan `5`.
+- Log fan-out (berkunci `tab_*`) kini juga menampilkan baris `tab_*`-nya: kolom `tab` berisi label tab dan id baris
+  `log:tab:indeks` (tab disandi persen); baris tingkat log (`tab = ''`) tetap identik dan beridentitas `log:indeks`.
+  Total tab untuk periode yang memuat log fan-out bertambah sebesar baris itu.
+
 ### 5.6 Tahap dan urutan penerapan
 
 Pola **perluas lalu rapatkan** (expand/contract). Tiap tahap menambah struktur yang kompatibel dengan kode lama:
