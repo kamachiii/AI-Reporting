@@ -27,13 +27,13 @@ export default defineConfig([
       // (const { password, ...rest } = form) juga disengaja.
       'no-unused-vars': ['error', { caughtErrors: 'none', ignoreRestSiblings: true }],
 
-      // Rules pedantic dari plugin react-hooks v6 — turun jadi warning
-      // supaya CI ketat pada hal yang benar-benar merusak runtime.
-      'react-hooks/set-state-in-effect': 'warn',
-      'react-hooks/static-components': 'warn',
-      'react-hooks/immutability': 'warn',
-      'react-hooks/globals': 'warn',
-      'react-hooks/refs': 'warn',
+      // Aturan react-hooks v6 yang dulu diturunkan jadi warning; kini semuanya error karena kode sudah bersih.
+      // Jangan menurunkannya lagi: perbaiki kodenya (state turunan dihitung saat render, bukan lewat effect).
+      'react-hooks/set-state-in-effect': 'error',
+      'react-hooks/static-components': 'error',
+      'react-hooks/immutability': 'error',
+      'react-hooks/globals': 'error',
+      'react-hooks/refs': 'error',
     },
   },
 ])

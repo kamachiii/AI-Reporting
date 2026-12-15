@@ -58,6 +58,38 @@ export function saringPohon(nodes, kata) {
   return jalan(nodes || []);
 }
 
+// Peta id -> seluruh id subtree (diri sendiri + turunan), dasar tri-state pohon.
+export function petaTurunan(nodes) {
+  const peta = new Map();
+  const jalan = (node) => {
+    const ids = [node.id];
+    for (const anak of node.children || []) ids.push(...jalan(anak));
+    peta.set(node.id, ids);
+    return ids;
+  };
+  (nodes || []).forEach(jalan);
+  return peta;
+}
+
+// Pilihan awal editor dari grant yang dimuat server: izin yang dikembangkan ke turunannya, kategori yang
+// dicabut di cabang (hanya bila ada cabang), dan lipatan awal (induk yang belum seluruh turunannya terpilih
+// dimulai tertutup, supaya panel tidak setinggi ribuan piksel dan admin langsung melihat yang belum lengkap).
+// Mendukung bentuk baru {izin, tolak} dan bentuk lama berupa array = izin.
+export function pilihanDariGrant(nodes, grant, branch, peta = petaTurunan(nodes)) {
+  const scope = branch ? (grant?.per_cabang?.[branch] || {}) : (grant?.semua_cabang || {});
+  const izin = Array.isArray(scope) ? scope : (scope.izin || []);
+  const tolak = Array.isArray(scope) ? [] : (scope.tolak || []);
+  const setIzin = kategoriEfektif(nodes, new Set(izin));
+  const setTolak = branch ? kategoriEfektif(nodes, new Set(tolak)) : new Set();
+  const lipat = new Set();
+  for (const node of nodes || []) {
+    if (!(node.children || []).length) continue;
+    const ids = peta.get(node.id) || [node.id];
+    if (!ids.every((id) => setIzin.has(id))) lipat.add(node.id);
+  }
+  return { izin: setIzin, tolak: setTolak, lipat };
+}
+
 // Backend menggabungkan (union) kategori yang dicentang dengan SELURUH
 // turunannya. Fungsi ini meniru efek itu untuk ditampilkan di UI.
 export function kategoriEfektif(nodes, tercentang) {

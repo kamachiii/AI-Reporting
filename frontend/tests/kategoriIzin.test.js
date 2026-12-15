@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   bedaSet, diffKategori, efektifDenganTolak, gabungScope, idSubtree,
-  idUntukSimpan, kategoriEfektif, ratakanPohon, samaSet, saringPohon,
+  idUntukSimpan, kategoriEfektif, petaTurunan, pilihanDariGrant, ratakanPohon, samaSet, saringPohon,
   usulkanKode,
 } from '../src/utils/kategoriIzin.js';
 
@@ -120,4 +120,37 @@ test('efektifDenganTolak: mencabut induk menutup seluruh turunannya', () => {
 test('efektifDenganTolak tanpa pencabutan sama dengan izin biasa', () => {
   const izin = kategoriEfektif(POHON, new Set([1]));
   assert.deepEqual([...efektifDenganTolak(POHON, izin, new Set())].sort(), [...izin].sort());
+});
+
+test('petaTurunan: tiap id memetakan diri sendiri dan seluruh turunannya', () => {
+  const peta = petaTurunan(POHON);
+  const induk = POHON[0];
+  assert.deepEqual(peta.get(induk.id)[0], induk.id);
+  assert.equal(peta.get(induk.id).length, 1 + ratakanPohon(induk.children || []).length);
+  for (const anak of induk.children || []) assert.ok(peta.get(induk.id).includes(anak.id));
+});
+
+test('pilihanDariGrant: izin dikembangkan ke turunan dan induk yang belum penuh dilipat', () => {
+  const induk = POHON.find((n) => (n.children || []).length);
+  const anak = induk.children[0];
+  const hasil = pilihanDariGrant(POHON, { semua_cabang: { izin: [anak.id] } }, '');
+  assert.ok(hasil.izin.has(anak.id));
+  assert.ok(!hasil.izin.has(induk.id));
+  assert.ok(hasil.lipat.has(induk.id), 'induk belum penuh, mulai tertutup');
+  assert.equal(hasil.tolak.size, 0);
+});
+
+test('pilihanDariGrant: induk yang dicentang penuh tidak dilipat dan bentuk lama array dikenali', () => {
+  const induk = POHON.find((n) => (n.children || []).length);
+  const penuh = pilihanDariGrant(POHON, { semua_cabang: [induk.id] }, '');
+  assert.ok(!penuh.lipat.has(induk.id));
+  assert.ok(induk.children.every((a) => penuh.izin.has(a.id)));
+});
+
+test('pilihanDariGrant: tolak hanya dibaca untuk cabang tertentu', () => {
+  const induk = POHON.find((n) => (n.children || []).length);
+  const anak = induk.children[0];
+  const grant = { semua_cabang: { izin: [induk.id] }, per_cabang: { B1: { izin: [], tolak: [anak.id] } } };
+  assert.equal(pilihanDariGrant(POHON, grant, '').tolak.size, 0);
+  assert.ok(pilihanDariGrant(POHON, grant, 'B1').tolak.has(anak.id));
 });

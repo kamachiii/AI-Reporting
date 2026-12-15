@@ -2,7 +2,7 @@
 //
 // Angka di bawah adalah batas atas hasil ukur 15 Des 2026. Tes gagal bila angka naik. Bila angka turun
 // karena perbaikan, turunkan batasnya di berkas ini pada commit yang sama agar tidak naik lagi.
-// Panduan lengkap ada di docs/FRONTEND.md.
+// Panduan lengkap ada di frontend/README.md.
 //
 // Yang dijaga:
 // - baris per berkas: berkas baru paling banyak BATAS_BERKAS_BARU baris; berkas lama yang sudah besar punya
@@ -27,7 +27,7 @@ const BATAS_BERKAS_BARU = 400;
 const BATAS_BERKAS_BESAR = {
   'src/components/User/UserWorkspace.jsx': 811,
   'src/components/Admin/kb/GlobalKbManager.jsx': 666,
-  'src/components/Admin/kategori/RolePerusahaanTab.jsx': 640,
+  'src/components/Admin/kategori/RolePerusahaanTab.jsx': 635,
   'src/services/api.js': 614,
   'src/components/User/AssistantAnswerCard.jsx': 575,
   'src/components/Admin/AIQuotasPage.jsx': 546,

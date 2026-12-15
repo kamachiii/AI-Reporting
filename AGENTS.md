@@ -21,7 +21,7 @@ dengan tugas, dan cocokkan dengan kode sebelum mengikutinya. Versi panjang lama 
 ## Peta kode
 
 - Backend FastAPI + asyncpg (`backend/app`), frontend React/Vite (`frontend/src`; peta folder,
-  komponen bersama, dan aturan modal di `docs/FRONTEND.md`, dijaga `frontend/tests/kesehatanKode.test.js`).
+  komponen bersama, dan aturan modal di `frontend/README.md`, dijaga `frontend/tests/kesehatanKode.test.js`).
 - Chat: `routers/chat.py` -> `services/vanna_engine.py` (orkestrasi) -> `services/agen/vanna_agen.py`
   (Agent Vanna, tool `run_sql`, verifier, prompt). Selalu Vanna; mesin Tier 1/2, SQL memory, `query_planner`, dan
   `sql_composer` sudah dihapus. Pemanggil LLM dan resolusi config AI ada di `services/llm_config.py`; galat jalur
