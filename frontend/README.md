@@ -11,14 +11,25 @@ Dari `frontend/` (PowerShell):
 
 ```powershell
 npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
-npm.cmd test                # node --test tests/**/*.test.js (logika murni, tanpa peramban)
-npm.cmd run lint            # batas 99 peringatan; lint:strict = 0 peringatan
+npm.cmd test                # logika murni (node --test) lalu tes komponen (vitest), tanpa backend dan tanpa peramban
+npm.cmd run test:logika     # hanya tests/*.test.js (cepat)
+npm.cmd run test:komponen   # hanya tests/komponen (Vitest + Testing Library + MSW)
+npm.cmd run lint            # batas 0 peringatan
 npm.cmd run build
 ```
 
-- `npm.cmd test` mengukur logika di `src/utils` dan `src/hooks`, bukan tampilan. Tidak ada tes render komponen.
-- `e2e/` berisi skenario Playwright untuk alur admin dan chat. Skenario itu mengasumsikan frontend dan backend sudah
-  berjalan dan memakai akun uji (lihat `AGENTS.md` bagian menguji). Jalankan berurutan (`workers: 1`).
+- **Tes logika** (`tests/*.test.js`, `node:test`): fungsi murni di `src/utils`. Berkas baru di `src/utils` wajib punya tes.
+- **Tes komponen** (`tests/komponen/**/*.spec.jsx`, Vitest + Testing Library + MSW): merender komponen sungguhan di jsdom
+  dengan backend palsu. Tidak ada Playwright dan tidak ada backend yang harus berjalan. Konfigurasi di `vitest.config.js`.
+  - `tests/komponen/server.js`: server MSW. Permintaan tanpa handler dianggap galat. `rekam('put', '/path', balasan)`
+    mencatat badan JSON dan token CSRF permintaan tulis, dipakai untuk mengunci payload kebijakan akses.
+  - `common/` komponen bersama, `hooks/`, `halaman/` satu spec per halaman admin, `user/` ruang kerja chat (SSE palsu),
+    `api/` lapisan HTTP (daftar fungsi `api` dikunci di `api/kunci-api.json`).
+  - Tiap halaman diuji: tampil, memuat, galat + coba lagi, kosong, dan satu alur yang mengubah data dengan badan permintaan
+    yang diperiksa persis. Modal: tombol X dan Batal tidak mengirim apa pun.
+  - Yang tidak bisa diuji di jsdom: tata letak (overflow, lebar 375 px), posisi piksel, animasi, model AI sungguhan.
+    Untuk itu lihat halaman di peramban (lihat bawah).
+  - Tes `it.fails` menandai bug yang diketahui; saat bug diperbaiki tesnya merah, ganti jadi `it`.
 - `tests/kesehatanKode.test.js` menjaga ukuran dan pola kode (lihat bagian "Penjaga kesehatan kode").
 - Perubahan tampilan harus dilihat di peramban pada lebar desktop dan 375 px; lulus lint dan tes belum berarti tampil benar.
 
@@ -40,7 +51,6 @@ src/
     User/                    ruang kerja chat: UserWorkspace, kartu jawaban, template laporan, cetak PDF
       blok/, jawaban/        potongan kartu jawaban (tabel hasil, grafik, narasi)
 tests/                       tes logika (node --test) + kesehatanKode.test.js
-e2e/                         Playwright
 ```
 
 Penamaan: berkas dan identifier domain memakai bahasa Indonesia (`KartuTabel`, `useDaftarTabel`, `kelasThead`);
@@ -124,10 +134,9 @@ Jujur apa adanya, urut dari yang paling berguna dibereskan:
 
 1. Berkas terlalu besar: `UserWorkspace.jsx` (811 baris, 46 pemanggilan hook), `GlobalKbManager.jsx`,
    `RolePerusahaanTab.jsx`, `api.js`, `AssistantAnswerCard.jsx`. Pecah per tanggung jawab, bukan per baris.
-2. Tidak ada tes render komponen; pengamannya hanya tes logika dan e2e.
-3. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
-4. Pemanggilan `api.` tersebar di komponen (lihat "Pola data").
-5. Modal lama masih memakai tombol X buatan sendiri.
-6. Empat peringatan lint "setState di dalam effect" belum dibereskan, dan batas lint 99 peringatan terlalu longgar.
-7. Akhir baris campur: sebagian berkas CRLF, sebagian LF. Jangan menyeragamkan dalam commit fitur; lakukan
-   dalam satu commit khusus agar riwayat diff tidak berisik.
+2. Tanpa tipe (TypeScript/PropTypes): props hanya terdokumentasi di komentar kepala berkas.
+3. Pemanggilan `api.` tersebar di komponen (lihat "Pola data").
+4. Modal lama masih memakai tombol X buatan sendiri.
+5. Bug kecil yang ditemukan saat menulis tes komponen dan belum diperbaiki: lihat tes `it.fails` dan daftar di
+   riwayat commit tes komponen (admin cabang satu cabang tidak bisa membuat pengguna, halaman Kategori terbongkar tiap
+   `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`).
