@@ -262,6 +262,16 @@ Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task
     masih lambat pada data besar; tautan antar-log membawa `period=all` secara eksplisit, jadi tidak terpotong
     bawaan ini. Aktivitas dan Tindakan Admin tetap Semua. Pengukuran ulang dengan periode Semua tetap perlu
     bila tab itu hendak dibuka tanpa batas.
+15. **Kategori log dibaca dari kolom turunan `audit_logs.kategori_log` (migrasi 055).** Filter Sumber (kelas log)
+    dan filter/urutan kategori sebelumnya menghitung kategori dari JSON `ai_json_filter` di setiap baris; itu
+    menambah sekitar 1 detik pada daftar Aktivitas bawaan di 20 ribu log (35-90 ms tanpa filter kelas, 0,96-1,5
+    detik dengan filter). Kolom `GENERATED ALWAYS AS (COALESCE(category, mode, 'data_query')) STORED` menyimpan
+    ekspresi yang sama; aturan kelas tetap di `services/audit_kelas.py`. Diukur di core DB lokal dengan migrasi
+    diterapkan dalam transaksi yang di-rollback: Aktivitas bawaan 1,0-1,5 detik -> 36 ms; LLM 7 hari ~60-80 ms;
+    SQL 7 hari ~100 ms; LLM/SQL periode Semua 1,1-1,3 detik (sebelumnya 2,7-18 detik); Tindakan Admin 15 ms.
+    Kode sesudah perubahan ini membutuhkan migrasi 055 sudah diterapkan; rollback `055_..._rollback.sql` tidak
+    menghapus data. Tes integrasi menerapkan 055 sendiri di transaksi uji bila core DB belum memilikinya.
+
 Belum tercatat di dokumen ini: pengecekan semua tab dan tautan di browser dengan data nyata (dilaporkan terpisah oleh pengendali). Unit test backend memakai pool tiruan
 (SQL diperiksa bentuknya dan di-parse); eksekusi di PostgreSQL hanya dicakup tes integrasi (butir 13), jadi
 perilaku pada data lama yang sebenarnya hanya terbukti lewat pengecekan hidup.

@@ -266,12 +266,45 @@ async def _admin(conn):
     return {**_ADMIN, "user_id": uid, "sub": str(uid)}
 
 
+_MIGRASI_055 = AKAR / "sql" / "migrations" / "055_audit_logs_kategori_log.sql"
+
+
+async def _pasang_055(conn):
+    """Terapkan migrasi 055 di transaksi uji bila core DB belum memilikinya (di-rollback bersama transaksi)."""
+    ada = await conn.fetchval("SELECT 1 FROM information_schema.columns "
+                              "WHERE table_name='audit_logs' AND column_name='kategori_log'")
+    if not ada:
+        await conn.execute(_MIGRASI_055.read_text(encoding="utf-8"))
+
+
+@pytest.mark.integration
+def test_kolom_kategori_log_sama_dengan_ekspresi_lama_pada_data_nyata():
+    from app.services import audit_kelas as k
+    from tests.test_fase1_integrasi import _jalan
+    lama = "COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')"
+    kelas_lama = (f"(CASE WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_ADMIN)}) THEN 'admin' "
+                  f"WHEN {lama} IN ({k._daftar_literal(k.KATEGORI_UJI)}) THEN 'uji' ELSE 'pengguna' END)")
+
+    async def uji(conn):
+        await _pasang_055(conn)
+        beda = await conn.fetchval(f"SELECT count(*) FROM audit_logs WHERE kategori_log IS DISTINCT FROM {lama}")
+        assert beda == 0
+        baru = {r["kelas"]: r["n"] for r in await conn.fetch(
+            f"SELECT {k.ekspresi_kelas_sql('audit_logs')} AS kelas, count(*) AS n FROM audit_logs GROUP BY 1")}
+        lama_hitung = {r["kelas"]: r["n"] for r in await conn.fetch(
+            f"SELECT {kelas_lama} AS kelas, count(*) AS n FROM audit_logs GROUP BY 1")}
+        assert baru == lama_hitung
+        assert await conn.fetchval("SELECT count(*) FROM audit_logs WHERE kategori_log IS NULL") == 0
+    _jalan(uji)
+
+
 @pytest.mark.integration
 def test_sql_dinamis_audit_logs_semua_filter_dan_urutan(monkeypatch):
     from app.routers.admin import audit_logs as modul
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
     async def uji(conn):
+        await _pasang_055(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -316,6 +349,7 @@ def test_sql_dinamis_audit_logs_llm(monkeypatch):
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
     async def uji(conn):
+        await _pasang_055(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -363,6 +397,7 @@ def test_sql_dinamis_audit_logs_sql(monkeypatch):
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
     async def uji(conn):
+        await _pasang_055(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)
@@ -413,6 +448,7 @@ def test_sql_dinamis_audit_logs_admin(monkeypatch):
     from tests.test_fase1_integrasi import _cabang_dan_sumber, _jalan
 
     async def uji(conn):
+        await _pasang_055(conn)
         _pasang_pool(monkeypatch, conn)
         cabang, _ = await _cabang_dan_sumber(conn)
         perusahaan = await conn.fetchval("SELECT company_code FROM branches WHERE code=$1", cabang)

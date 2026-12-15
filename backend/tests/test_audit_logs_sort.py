@@ -95,7 +95,7 @@ def test_get_audit_logs_filter_provider_and_category():
 
         count_args = mock_pool.fetchval.call_args[0]
         count_sql = count_args[0]
-        assert "COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') = ANY($1::text[])" in count_sql
+        assert "al.kategori_log = ANY($1::text[])" in count_sql
         assert "al.ai_json_filter->>'provider' ILIKE ANY($2::text[])" in count_sql
         assert count_args[1] == ["data_query"]
         assert count_args[2] == ["%groq%"]

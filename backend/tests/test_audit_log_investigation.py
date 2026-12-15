@@ -46,7 +46,7 @@ def test_multiple_filter_values_use_or_within_each_bound_filter(audit_client):
     assert 'al.status = ANY($1::text[])' in sql
     assert "(CASE" in sql or "status IN ('error','failed')" in sql
     assert '= ANY($2::text[])' in sql
-    assert "COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') = ANY($3::text[])" in sql
+    assert "al.kategori_log = ANY($3::text[])" in sql
     assert "al.ai_json_filter->>'provider' ILIKE ANY($4::text[])" in sql
     assert args==[['failed','success'],['partial','error'],['admin','data_query'],['%groq%','%OpenAI%']]
     assert client.get('/admin/audit-logs?result_status=partial&result_status=unknown').status_code==422
@@ -201,3 +201,12 @@ def test_cache_opsi_terikat_pada_pool_dan_bagian_cabang_tidak_mengisinya(monkeyp
     asyncio.run(svc.opsi_log(pool_a))
     asyncio.run(svc.opsi_log(pool_b))                                   # pool lain tidak memakai isi cache pool_a
     assert _jumlah_pindai(pool_a)==2 and _jumlah_pindai(pool_b)==2
+
+
+def test_detail_tidak_membocorkan_kolom_turunan_kategori_log(audit_client):
+    # `SELECT al.*` ikut membawa kolom turunan migrasi 055; bentuk respons detail tidak boleh berubah karenanya.
+    client,pool=audit_client
+    pool.fetchrow.side_effect=[{'id':5,'status':'success','ai_json_filter':{},'kategori_log':'data_query','log_category':'data_query'},None]
+    body=client.get('/admin/audit-logs/5').json()
+    assert body['id']==5 and body['log_category']=='data_query'
+    assert 'kategori_log' not in body

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from app.services.audit_kelas import klausa_sumber
+from app.services.audit_kelas import ekspresi_kategori_sql, klausa_sumber
 from app.services.audit_log_filter import susun_filter_dasar
 from app.services.audit_reporting import public_audit, result_state_sql
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
@@ -34,7 +34,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
         params.append(result_status)
         idx += 1
     if category:
-        where.append(f"COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') = ANY(${idx}::text[])")
+        where.append(f"{ekspresi_kategori_sql('al')} = ANY(${idx}::text[])")
         params.append(category)
         idx += 1
     else:
@@ -63,7 +63,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
         "execution_time_ms": "al.execution_time_ms",
         "status": "al.status",
         "ai_provider": "al.ai_json_filter->>'provider'",
-        "log_category": "COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query')",
+        "log_category": ekspresi_kategori_sql("al"),
     }
     col_sql = allowed_sorts.get(sort_by)
     if not col_sql:
@@ -81,7 +81,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
                u.username AS user_name,
                COALESCE(al.ai_json_filter->>'provider', '') AS ai_provider,
                COALESCE(al.ai_json_filter->>'model', '') AS ai_model,
-               COALESCE(al.ai_json_filter->>'category', al.ai_json_filter->>'mode', 'data_query') AS log_category
+               {ekspresi_kategori_sql('al')} AS log_category
         FROM audit_logs al
         LEFT JOIN users u ON u.id = al.user_id
         {where_clause}
@@ -141,6 +141,7 @@ async def detail_log(pool, audit_id: int) -> dict:
         FROM audit_logs al LEFT JOIN users u ON u.id=al.user_id WHERE al.id = $1""",audit_id)
     if row is None: raise TidakDitemukan('Log tidak ditemukan.')
     detail=public_audit(row)
+    detail.pop('kategori_log',None)  # kolom turunan migrasi 055; `log_category` sudah membawa nilai yang sama
     # satu pencarian lewat indeks idx_admin_error_incidents_last_audit; tanpa insiden -> None
     insiden=await pool.fetchrow("""SELECT id, status FROM admin_error_incidents WHERE last_audit_id = $1
         ORDER BY last_seen_at DESC LIMIT 1""",audit_id)

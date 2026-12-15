@@ -2,6 +2,9 @@
 
 Kelas dihitung dari kategori log. Ekspresi SQL dan `kelas_log` dibangun dari konstanta yang sama agar tidak
 bisa berbeda. Isi SQL hanya literal konstanta; input pengguna tidak pernah masuk ke teks SQL.
+
+Kategori dibaca dari kolom turunan `audit_logs.kategori_log` (migrasi 055), bukan dari JSON `ai_json_filter`: membuka
+JSON seluruh baris membuat filter Sumber sekitar 1 detik lebih lambat di 20 ribu log. Kode ini butuh migrasi 055.
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ def _daftar_literal(kategori: tuple[str, ...]) -> str:
 
 
 def ekspresi_kategori_sql(alias: str = "al") -> str:
-    return f"COALESCE({alias}.ai_json_filter->>'category', {alias}.ai_json_filter->>'mode', 'data_query')"
+    return f"{alias}.kategori_log"
 
 
 def ekspresi_kelas_sql(alias: str = "al") -> str:

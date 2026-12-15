@@ -38,7 +38,7 @@ def test_ekspresi_sql_memuat_setiap_kategori_konstanta():
     sql = k.ekspresi_kelas_sql("al")
     for kategori in (*k.KATEGORI_UJI, *k.KATEGORI_ADMIN):
         assert f"'{kategori}'" in sql
-    assert "al.ai_json_filter->>'category'" in sql and "'data_query'" in sql
+    assert "al.kategori_log" in sql
 
 
 def test_ekspresi_sql_dan_kelas_log_sepakat_per_kategori():
