@@ -59,6 +59,14 @@ def larik_aman(jalur: str) -> str:
     return f"(CASE WHEN jsonb_typeof({jalur}) = 'array' THEN {jalur} ELSE '[]'::jsonb END)"
 
 
+def larik_sekali(jalur: str) -> tuple[str, str]:
+    """(gabungan FROM, ekspresi larik) yang membaca `jalur` dari JSONB tepat sekali per baris log.
+
+    `larik_aman` menulis jalur tiga kali; tiap penulisan membuka (dekompresi) seluruh JSONB baris itu dari TOAST,
+    dan log uji bisa belasan KB. `OFFSET 0` mencegah planner memasukkan ulang ekspresi ke setiap pemakai."""
+    return f"CROSS JOIN LATERAL (SELECT {jalur} AS j OFFSET 0) a ", larik_aman("a.j")
+
+
 def json_aman(nilai):
     """Nilai kolom/ekspresi JSONB dari asyncpg (teks) menjadi objek Python; tidak sah -> None."""
     if isinstance(nilai, (str, bytes)):
@@ -135,8 +143,9 @@ async def cari_llm(pool, *, page, per_page, q=None, branch_code=None, branch_cod
         params.append([f"%{escape_like(v)}%" for v in provider])
         idx += 1
 
-    dari = (f"FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id "
-            f"CROSS JOIN LATERAL jsonb_array_elements({larik_aman(_JALUR_TRACE)}) WITH ORDINALITY AS t(elem, ord) "
+    gabung, larik = larik_sekali(_JALUR_TRACE)
+    dari = (f"FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id {gabung}"
+            f"CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
             f"WHERE {' AND '.join(where)}")
     total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)
 
@@ -216,15 +225,15 @@ async def cari_sql(pool, *, page, per_page, q=None, branch_code=None, branch_cod
         idx += 1
 
     syarat = "".join(f" AND {k}" for k in umum)
-    larik = larik_aman(JALUR_ATTEMPTS)
+    gabung, larik = larik_sekali(JALUR_ATTEMPTS)
     kolom_atp = _KOLOM_DASAR_SQL.format(indeks="(t.ord - 1)::int", tunggal="false", hasil=HASIL_ATTEMPT_SQL,
                                         gate=_GATE_ATTEMPT_SQL)
     kolom_tgl = _KOLOM_DASAR_SQL.format(indeks="0", tunggal="true", hasil=HASIL_TUNGGAL_SQL, gate="NULL::text")
     percobaan = (f"SELECT {kolom_atp} "
-                 f"{_DARI_LOG}CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
+                 f"{_DARI_LOG}{gabung}CROSS JOIN LATERAL jsonb_array_elements({larik}) WITH ORDINALITY AS t(elem, ord) "
                  f"WHERE jsonb_typeof(t.elem) = 'object'{syarat}")
     tunggal = (f"SELECT {kolom_tgl} "
-               f"{_DARI_LOG}CROSS JOIN LATERAL (SELECT jsonb_build_object('sql', al.generated_sql) AS elem) AS t "
+               f"{_DARI_LOG}{gabung}CROSS JOIN LATERAL (SELECT jsonb_build_object('sql', al.generated_sql) AS elem) AS t "
                f"WHERE jsonb_array_length({larik}) = 0 AND {SQL_TUNGGAL_ADA}{syarat}")
     dari = f"FROM ({percobaan} UNION ALL {tunggal}) b" + (f" WHERE {' AND '.join(luar)}" if luar else "")
     total = await pool.fetchval(f"SELECT COUNT(*) {dari}", *params)

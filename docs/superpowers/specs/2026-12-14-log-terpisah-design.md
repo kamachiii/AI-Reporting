@@ -272,6 +272,14 @@ Hanya yang benar-benar berbeda dari spec di atas; bukti ada di laporan tiap task
     Kode sesudah perubahan ini membutuhkan migrasi 055 sudah diterapkan; rollback `055_..._rollback.sql` tidak
     menghapus data. Tes integrasi menerapkan 055 sendiri di transaksi uji bila core DB belum memilikinya.
 
+16. **Jalur JSON dibaca sekali per baris pada tab LLM dan SQL.** `larik_aman` menulis jalur `sql_attempts` /
+    `llm_call_trace` tiga kali, dan tiap penulisan membuka ulang seluruh JSONB baris dari TOAST (log uji bisa
+    belasan KB). `larik_sekali` membacanya sekali lewat `LATERAL (SELECT jalur AS j OFFSET 0)`. Diukur di core DB
+    lokal, periode Semua: SQL Sumber=Semua 12,9 detik -> sekitar 3 detik, SQL Pengguna 1,0 -> 0,75 detik, LLM
+    Semua 4,2 -> 1,5 detik, LLM Pengguna 2,5 -> 0,4 detik; total baris sama. Sisa waktu adalah satu kali
+    pembacaan seluruh JSON untuk menghitung total; lebih cepat dari itu butuh kolom turunan jumlah elemen
+    (migrasi baru) dan belum dikerjakan.
+
 Belum tercatat di dokumen ini: pengecekan semua tab dan tautan di browser dengan data nyata (dilaporkan terpisah oleh pengendali). Unit test backend memakai pool tiruan
 (SQL diperiksa bentuknya dan di-parse); eksekusi di PostgreSQL hanya dicakup tes integrasi (butir 13), jadi
 perilaku pada data lama yang sebenarnya hanya terbukti lewat pengecekan hidup.

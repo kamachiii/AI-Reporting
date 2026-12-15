@@ -116,7 +116,7 @@ async def test_log_tanpa_sql_attempts_tetapi_ada_generated_sql_menjadi_satu_bari
     assert dua["hasil"] == "gagal_eksekusi" and dua["alasan"] is None
     sql = pool.fetch.call_args.args[0]
     cabang_tunggal = sql.split("UNION ALL", 1)[1]
-    assert f"jsonb_array_length({svc.larik_aman(svc.JALUR_ATTEMPTS)}) = 0" in cabang_tunggal
+    assert f"jsonb_array_length({svc.larik_aman('a.j')}) = 0" in cabang_tunggal
     assert svc.SQL_TUNGGAL_ADA in cabang_tunggal and "WITH ORDINALITY" not in cabang_tunggal
     assert svc.HASIL_TUNGGAL_SQL in cabang_tunggal
     assert svc.HASIL_ATTEMPT_SQL in sql.split("UNION ALL", 1)[0]
@@ -152,7 +152,9 @@ async def test_jumlah_baris_sama_dengan_panjang_sql_attempts_untuk_fixture():
     assert "meta" not in cabang_atp.split("WHERE", 1)[1] and "duplicate" not in cabang_atp.split("WHERE", 1)[1]
     hitung = pool.fetchval.call_args.args[0]
     assert sql.split(" FROM ", 1)[1].split(" ORDER BY")[0] == hitung.split(" FROM ", 1)[1]
-    assert svc.larik_aman(svc.JALUR_ATTEMPTS) in cabang_atp
+    assert svc.larik_aman("a.j") in cabang_atp
+    # jalur JSON ditulis sekali (di dalam LATERAL ... OFFSET 0), bukan tiga kali di dalam larik_aman
+    assert cabang_atp.count(svc.JALUR_ATTEMPTS) == 1 and "OFFSET 0) a" in cabang_atp
 
 
 @pytest.mark.anyio
