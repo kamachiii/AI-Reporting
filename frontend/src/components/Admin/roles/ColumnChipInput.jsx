@@ -109,9 +109,9 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <label className="text-xs font-medium text-ink flex flex-wrap items-center gap-1.5">
           <ShieldAlert size={14} className="text-primary" aria-hidden="true" />
-          <span>Kolom Sensitif Dibatasi (Deny List)</span>
+          <span>Kolom yang disembunyikan dari role ini</span>
           <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded bg-surface-soft text-muted border border-hairline">
-            {deniedColumns.length} dibatasi
+            {deniedColumns.length} kolom
           </span>
         </label>
         <div className="flex flex-wrap items-center gap-2">
@@ -123,18 +123,15 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
               title="Hapus semua batasan kolom"
             >
               <Trash2 size={12} />
-              <span>Hapus Semua</span>
+              <span>Kosongkan daftar</span>
             </button>
           )}
-          <span className="text-[11px] text-muted hidden sm:inline">
-            Format: <code className="font-mono">tabel.kolom</code> atau <code className="font-mono">prefix_*</code>
-          </span>
         </div>
       </div>
 
       {/* Preset Keamanan Bisnis Cepat */}
       <div className="space-y-1.5">
-        <div className="text-[11px] font-medium text-muted">Preset Keamanan 1-Klik:</div>
+        <div className="text-[11px] font-medium text-muted">Paket kolom siap pakai (klik untuk menambah atau melepas):</div>
         <div className="flex flex-wrap gap-1.5">
           {SECURITY_PRESETS.map((preset) => {
             const active = isPresetActive(preset);
@@ -231,11 +228,12 @@ export default function ColumnChipInput({ deniedColumns = [], onChange }) {
         </div>
       )}
 
-      {deniedColumns.length === 0 && (
-        <p className="text-[11px] text-muted italic">
-          Tidak ada batasan kolom aktif (seluruh kolom pada tabel diizinkan dapat diakses oleh role ini).
-        </p>
-      )}
+      <p className="text-[11px] text-muted">
+        {deniedColumns.length === 0
+          ? 'Belum ada kolom yang disembunyikan: semua kolom pada tabel yang diizinkan terlihat oleh role ini. '
+          : ''}
+        Tulis dengan format <code className="font-mono">tabel.kolom</code> atau <code className="font-mono">prefix_*</code>.
+      </p>
       {dialog}
     </div>
   );

@@ -16,6 +16,7 @@ import ResourceError from '../common/ResourceError';
 import PemilihData from '../common/PemilihData';
 import { TINGKAT, tingkatAdmin } from '../../../utils/aksesAdmin';
 import RolePerusahaanDaftar from './RolePerusahaanDaftar';
+import AlurAkses from './AlurAkses';
 import RolePerusahaanHakPanel from './RolePerusahaanHakPanel';
 import RolePerusahaanSimpanModal from './RolePerusahaanSimpanModal';
 import RolePerusahaanBuatModal from './RolePerusahaanBuatModal';
@@ -126,7 +127,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
       const tetap = daftar
         ? Math.round(el.getBoundingClientRect().height - daftar.getBoundingClientRect().height)
         : 0;
-      setBatasKartu(Math.max(380, ruang, tetap + 240));
+      setBatasKartu(Math.max(480, ruang, tetap + 240));
     };
     hitung();
     window.addEventListener('resize', hitung);
@@ -314,6 +315,14 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
       if (!ya) return;
     }
     aksi();
+  };
+
+  // Di layar sempit editor hak ada di bawah daftar role; sesudah memilih role, bawa pengguna ke sana.
+  const pilihRole = (nilai) => {
+    setRole(nilai);
+    if (!window.matchMedia('(max-width: 1023px)').matches) return;
+    const gerak = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    setTimeout(() => kartuRef.current?.scrollIntoView({ behavior: gerak, block: 'start' }), 50);
   };
 
   const toggleNode = (node) => {
@@ -536,11 +545,11 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
                   </button>
                 )}
               </div>
-              {!terbuka && punyaAnak && (
+              {!terbuka && punyaAnak && (ditolak.has(node.id) || status !== 'kosong') && (
                 <p className="pb-1 text-[11px] italic text-muted" style={{ paddingLeft: node.depth * 18 + 44 }}>
                   {ditolak.has(node.id)
                     ? 'Dicabut di cabang ini beserta turunannya.'
-                    : status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : `${status === 'sebagian' ? 'Sebagian' : 'Tidak ada'} sub-kategori dipilih.`}
+                    : status === 'penuh' ? 'Seluruh sub-kategori diberikan.' : 'Sebagian sub-kategori dipilih.'}
                 </p>
               )}
             </div>
@@ -558,6 +567,36 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
 
   return (
     <div className="space-y-6">
+      <AlurAkses
+        aktif="role"
+        kunciPanduan="role"
+        angka={{ kategori: datarKategori.length, role: roles.length }}
+        tautan={{
+          objek: adminSistem ? '/admin/katalog-data' : undefined,
+          kategori: adminSistem ? '/admin/kategori-akses' : undefined,
+          pengguna: '/admin/pengguna',
+        }}
+      >
+        <p className="max-w-3xl text-muted">
+          <strong className="font-medium text-ink">Role</strong> adalah peran pengguna, misalnya Sales Manager.
+          <strong className="font-medium text-ink"> Kategori</strong> adalah kelompok tabel dan view data
+          {adminSistem ? ' yang disusun di Kategori Akses' : ' yang disusun oleh admin sistem'}. Memberi satu kategori ke sebuah role
+          berarti role itu bisa membuka semua tabel di dalamnya, termasuk sub-kategorinya.
+        </p>
+        <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+          {[
+            ['Pilih role', 'Klik satu role di daftar kiri. Garis kecil di tiap role menunjukkan kelompok data yang sudah dibuka.'],
+            ['Centang kategori', 'Centang kategori yang boleh dibuka role itu. Induk yang dicentang membawa semua sub-kategorinya.'],
+            ['Simpan hak kategori', 'Perubahan baru berlaku setelah disimpan. Hak khusus satu cabang diatur lewat pilihan "Berlaku di".'],
+          ].map(([judul, isi], i) => (
+            <li key={judul} className="flex gap-2.5">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-hairline text-[11px] font-medium text-muted">{i + 1}</span>
+              <span><span className="block text-sm font-medium text-ink">{judul}</span><span className="block text-xs text-muted">{isi}</span></span>
+            </li>
+          ))}
+        </ol>
+      </AlurAkses>
+
       <section className={bilahHalaman}>
         <span className="text-xs text-muted">Perusahaan</span>
         <PemilihData
@@ -584,16 +623,16 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
 
       {/* Daftar role cukup sempit; sisa lebar untuk pohon hak kategori yang memuat nama, kode, dan hitungan. */}
       <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[18rem_minmax(0,1fr)]">
-        <RolePerusahaanDaftar batasKartu={batasKartu} roles={roles} kategori={kategori} role={role} kotor={kotor} branch={branch} totalDipilih={totalDipilih} pindahScope={pindahScope} setRole={setRole} />
+        <RolePerusahaanDaftar efektifLayar={efektif} batasKartu={batasKartu} roles={roles} kategori={kategori} role={role} kotor={kotor} branch={branch} totalDipilih={totalDipilih} pindahScope={pindahScope} setRole={pilihRole} />
 
-        <RolePerusahaanHakPanel kartuRef={kartuRef} batasKartu={batasKartu} roleAktif={roleAktif} role={role} adminSistem={adminSistem} bukaSetelan={bukaSetelan} branch={branch} cabang={cabang} pindahScope={pindahScope} setBranch={setBranch} cabangKhusus={cabangKhusus} totalEfektif={totalEfektif} cari={cari} setCari={setCari} setHanyaDiberikan={setHanyaDiberikan} hanyaDiberikan={hanyaDiberikan} dipilih={dipilih} tampilKategori={tampilKategori} datarKategori={datarKategori} hasilCari={hasilCari} pilihSemuaHasil={pilihSemuaHasil} kosongkanHasil={kosongkanHasil} galatGrant={galatGrant} muatGrant={muatGrant} company={company} daftarRef={daftarRef} memuatGrant={memuatGrant} renderKategoriNode={renderKategoriNode} kotor={kotor} setDipilih={setDipilih} awal={awal} setDitolak={setDitolak} awalTolak={awalTolak} mintaSimpan={mintaSimpan} sibuk={sibuk} />
+        <RolePerusahaanHakPanel kategori={kategori} efektifLayar={branch ? efektifCabang : efektif} kartuRef={kartuRef} batasKartu={batasKartu} roleAktif={roleAktif} role={role} adminSistem={adminSistem} bukaSetelan={bukaSetelan} branch={branch} cabang={cabang} pindahScope={pindahScope} setBranch={setBranch} cabangKhusus={cabangKhusus} totalEfektif={totalEfektif} cari={cari} setCari={setCari} setHanyaDiberikan={setHanyaDiberikan} hanyaDiberikan={hanyaDiberikan} dipilih={dipilih} tampilKategori={tampilKategori} datarKategori={datarKategori} hasilCari={hasilCari} pilihSemuaHasil={pilihSemuaHasil} kosongkanHasil={kosongkanHasil} galatGrant={galatGrant} muatGrant={muatGrant} company={company} daftarRef={daftarRef} memuatGrant={memuatGrant} renderKategoriNode={renderKategoriNode} kotor={kotor} setDipilih={setDipilih} awal={awal} setDitolak={setDitolak} awalTolak={awalTolak} mintaSimpan={mintaSimpan} sibuk={sibuk} />
       </div>
 
       <RolePerusahaanSimpanModal konfirmasi={konfirmasi} setKonfirmasi={setKonfirmasi} sibuk={sibuk} tampil={tampil} role={role} company={company} branch={branch} cabangKhusus={cabangKhusus} simpan={simpan} />
 
       <RolePerusahaanBuatModal buatTerbuka={buatTerbuka} setBuatTerbuka={setBuatTerbuka} sibuk={sibuk} buatRole={buatRole} form={form} setForm={setForm} />
 
-      <RolePerusahaanSetelanModal setelanTerbuka={setelanTerbuka} setSetelanTerbuka={setSetelanTerbuka} sibukSetelan={sibukSetelan} roleAktif={roleAktif} role={role} galatSetelan={galatSetelan} memuatSetelan={memuatSetelan} cakupan={cakupan} setCakupan={setCakupan} simpanSetelan={simpanSetelan} cakupanAwal={cakupanAwal} />
+      <RolePerusahaanSetelanModal kategoriBelumDisimpan={kotor} setelanTerbuka={setelanTerbuka} setSetelanTerbuka={setSetelanTerbuka} sibukSetelan={sibukSetelan} roleAktif={roleAktif} role={role} galatSetelan={galatSetelan} memuatSetelan={memuatSetelan} cakupan={cakupan} setCakupan={setCakupan} simpanSetelan={simpanSetelan} cakupanAwal={cakupanAwal} />
       {dialog}
     </div>
   );

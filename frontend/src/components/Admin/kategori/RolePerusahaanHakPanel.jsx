@@ -1,11 +1,13 @@
 // Bagian tab Role perusahaan (dipindah apa adanya dari RolePerusahaanTab.jsx, review 4.4).
-import { Loader2, MapPin, Save, Search, Settings2, ShieldCheck, X } from 'lucide-react';
+import { Loader2, MapPin, Save, Settings2, ShieldCheck } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import PemilihData from '../common/PemilihData';
 import { LABEL_BADGE } from './gayaKategori';
 import { tombolSekunderKecil, tombolUtamaKecil } from '../../../utils/adminUi';
+import KolomCari from '../common/KolomCari';
+import RolePerusahaanRingkasan from './RolePerusahaanRingkasan';
 
-export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif, role, adminSistem, bukaSetelan, branch, cabang, pindahScope, setBranch, cabangKhusus, totalEfektif, cari, setCari, setHanyaDiberikan, hanyaDiberikan, dipilih, tampilKategori, datarKategori, hasilCari, pilihSemuaHasil, kosongkanHasil, galatGrant, muatGrant, company, daftarRef, memuatGrant, renderKategoriNode, kotor, setDipilih, awal, setDitolak, awalTolak, mintaSimpan, sibuk }) {
+export default function RolePerusahaanHakPanel({ kategori, efektifLayar, kartuRef, batasKartu, roleAktif, role, adminSistem, bukaSetelan, branch, cabang, pindahScope, setBranch, cabangKhusus, totalEfektif, cari, setCari, setHanyaDiberikan, hanyaDiberikan, dipilih, tampilKategori, datarKategori, hasilCari, pilihSemuaHasil, kosongkanHasil, galatGrant, muatGrant, company, daftarRef, memuatGrant, renderKategoriNode, kotor, setDipilih, awal, setDitolak, awalTolak, mintaSimpan, sibuk }) {
   return (
         <section ref={kartuRef} className="flex min-h-0 flex-col rounded-xl border border-hairline bg-surface lg:max-h-(--batas-kartu)" style={batasKartu ? { '--batas-kartu': `${batasKartu}px` } : undefined}>
           <header className="flex flex-col gap-3 border-b border-hairline px-4 py-3">
@@ -33,17 +35,17 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
               <button
                 type="button"
                 onClick={bukaSetelan}
-                title="Cakupan cabang pengguna dan kolom yang selalu ditutup"
+                title="Cabang yang boleh dibuka pengguna dan kolom yang disembunyikan dari role ini"
                 className="inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-xs text-body hover:bg-surface-soft"
               >
                 <Settings2 size={13} aria-hidden="true" /> Setelan role
               </button>
             )}
             <div className="flex items-center gap-2">
-            <span className="text-xs text-muted">Cakupan</span>
+            <span className="text-xs text-muted">Berlaku di</span>
             <PemilihData
-              label="Cakupan"
-              judul="Pilih cakupan hak kategori"
+              label="Berlaku di"
+              judul="Pilih cabang tempat hak ini berlaku"
               nilai={branch}
               cadangan="Semua cabang"
               ikon={MapPin}
@@ -58,6 +60,8 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
             </div>
             </div>
           </header>
+
+          <RolePerusahaanRingkasan kategori={kategori} efektifLayar={efektifLayar} namaRole={roleAktif?.label || role} branch={branch} memuat={memuatGrant || !role} setCari={setCari} />
 
           {(branch || cabangKhusus.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface-soft/60 px-4 py-2 text-[11px] text-muted">
@@ -80,27 +84,7 @@ export default function RolePerusahaanHakPanel({ kartuRef, batasKartu, roleAktif
               bisa berisi 110 sub, jadi memeriksa satu role tidak lagi berarti
               menggulir seluruh katalog. */}
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-2">
-            <div className="relative min-w-48 flex-1">
-              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-              <input
-                type="search"
-                value={cari}
-                onChange={(e) => setCari(e.target.value)}
-                placeholder="Cari nama atau kode kategori"
-                aria-label="Cari kategori"
-                className="w-full rounded-md border border-hairline py-1.5 pl-8 pr-8 text-xs text-ink"
-              />
-              {cari && (
-                <button
-                  type="button"
-                  onClick={() => setCari('')}
-                  aria-label="Kosongkan pencarian"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:bg-surface-soft"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
+            <KolomCari ukuran="kecil" className="min-w-48 flex-1" nilai={cari} onUbah={setCari} onBersihkan={() => setCari('')} placeholder="Cari nama atau kode kategori" label="Cari kategori" />
             <button
               type="button"
               onClick={() => setHanyaDiberikan((sekarang) => !sekarang)}

@@ -2,8 +2,9 @@
 import { Loader2, Save } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
 import ColumnChipInput from '../roles/ColumnChipInput';
+import { kelasFooterForm, tombolSekunderKecil } from '../../../utils/adminUi';
 
-export default function RolePerusahaanSetelanModal({ setelanTerbuka, setSetelanTerbuka, sibukSetelan, roleAktif, role, galatSetelan, memuatSetelan, cakupan, setCakupan, simpanSetelan, cakupanAwal }) {
+export default function RolePerusahaanSetelanModal({ kategoriBelumDisimpan, setelanTerbuka, setSetelanTerbuka, sibukSetelan, roleAktif, role, galatSetelan, memuatSetelan, cakupan, setCakupan, simpanSetelan, cakupanAwal }) {
   return (
       <ModalFrame
         open={setelanTerbuka}
@@ -19,8 +20,12 @@ export default function RolePerusahaanSetelanModal({ setelanTerbuka, setSetelanT
                 Setelan role · {roleAktif?.label || role}
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Berlaku untuk role ini di semua perusahaan. Akses tabel tetap diatur
+                Berlaku di semua perusahaan yang memakai role ini. Akses tabel tetap diatur
                 lewat kategori di halaman ini, bukan di sini.
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Setelan ini disimpan sendiri dengan tombol di bawah, terpisah dari &quot;Simpan hak kategori&quot;.
+                {kategoriBelumDisimpan && ' Perubahan kategori yang belum disimpan tidak ikut tersimpan di sini.'}
               </p>
             </div>
 
@@ -37,7 +42,7 @@ export default function RolePerusahaanSetelanModal({ setelanTerbuka, setSetelanT
             ) : (
               <>
                 <fieldset>
-                  <legend className="mb-2 text-xs font-medium text-ink">Cabang yang bisa dibuka pengguna role ini</legend>
+                  <legend className="mb-2 text-xs font-medium text-ink">Cabang yang boleh dibuka pengguna role ini</legend>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {[
                       ['own', 'Cabang sendiri', 'Hanya cabang tempat pengguna ditugaskan.'],
@@ -72,9 +77,9 @@ export default function RolePerusahaanSetelanModal({ setelanTerbuka, setSetelanT
               </>
             )}
 
-            <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
+            <div className={kelasFooterForm}>
               <button type="button" onClick={() => setSetelanTerbuka(false)}
-                className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">
+                className={tombolSekunderKecil}>
                 Batal
               </button>
               <button type="button" onClick={simpanSetelan}

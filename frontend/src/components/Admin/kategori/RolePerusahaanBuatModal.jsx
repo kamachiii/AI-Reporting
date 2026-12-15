@@ -1,6 +1,7 @@
 // Bagian tab Role perusahaan (dipindah apa adanya dari RolePerusahaanTab.jsx, review 4.4).
 import { Plus } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
+import { tombolSekunderKecil } from '../../../utils/adminUi';
 
 export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, sibuk, buatRole, form, setForm }) {
   return (
@@ -47,7 +48,7 @@ export default function RolePerusahaanBuatModal({ buatTerbuka, setBuatTerbuka, s
               />
             </label>
             <div className="flex items-center justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setBuatTerbuka(false)} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface-soft">Batal</button>
+              <button type="button" onClick={() => setBuatTerbuka(false)} className={tombolSekunderKecil}>Batal</button>
               <button type="submit" disabled={sibuk || !form.role.trim() || !form.label.trim()} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">
                 <Plus size={13} /> Buat role
               </button>

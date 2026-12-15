@@ -169,3 +169,17 @@ export function saringDatar(datar, { kata = '', hanyaDiberikan = false, diberika
 export function formatAngka(nilai) {
   return new Intl.NumberFormat('id-ID').format(Number(nilai) || 0);
 }
+
+// Ringkasan akses per kelompok utama (akar pohon): berapa kategori di dalamnya yang
+// berlaku (`efektif` = hasil kategoriEfektif, sudah termasuk turunan dari induk yang dicentang).
+// Dipakai untuk menjawab "role ini bisa melihat apa dan tidak bisa apa" tanpa membuka pohon.
+export function ringkasAkses(pohon, efektif) {
+  return (pohon || []).map((akar) => {
+    const ids = idSubtree(akar);
+    const terpilih = ids.filter((id) => efektif.has(id)).length;
+    let status = 'sebagian';
+    if (terpilih === 0) status = 'kosong';
+    else if (terpilih === ids.length) status = 'penuh';
+    return { id: akar.id, nama: akar.nama, kode: akar.kode, deskripsi: akar.deskripsi || '', total: ids.length, terpilih, status };
+  });
+}
