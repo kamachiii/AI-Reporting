@@ -4,6 +4,10 @@ Fungsi murni tanpa I/O. Hasilnya harus sama persis dengan ekspresi SQL lama:
 - kategori: `COALESCE(ai_json_filter->>'category', ai_json_filter->>'mode', 'data_query')`;
 - hasil: `audit_reporting.RESULT_STATE_SQL` (lewat `audit_result_status`, aturannya tidak diduplikasi di sini);
 - kelas: `audit_kelas.kelas_log`.
+
+Kontrak: semua fungsi menerima `ai_json` yang SUDAH didecode (dict atau nilai JSON lain). String mentah diperlakukan
+sebagai skalar, sama dengan jsonb string di PostgreSQL; pemanggil yang membaca kolom teks dari asyncpg wajib
+`json.loads` lebih dulu.
 """
 from __future__ import annotations
 
@@ -16,7 +20,10 @@ from app.services.audit_reporting import audit_result_status
 
 
 def teks_jsonb(nilai) -> str | None:
-    """Meniru operator `->>` PostgreSQL pada nilai JSON hasil `json.loads`."""
+    """Meniru operator `->>` PostgreSQL pada nilai JSON hasil `json.loads`.
+
+    Untuk dict/list multi-kunci, urutan kunci dan normalisasi angka jsonb PostgreSQL bisa berbeda dari `json.dumps`.
+    """
     if nilai is None:
         return None
     if isinstance(nilai, str):
@@ -38,7 +45,8 @@ def kategori_log(ai_json) -> str:
 
 
 def hasil_log(status, ai_json) -> str:
-    return audit_result_status(status, ai_json)
+    # Hanya dict yang diteruskan: `audit_result_status` men-decode `str`, sedangkan jsonb string adalah skalar.
+    return audit_result_status(status, ai_json if isinstance(ai_json, dict) else None)
 
 
 @dataclass(frozen=True)

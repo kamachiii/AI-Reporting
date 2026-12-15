@@ -66,6 +66,13 @@ def test_hasil_error_rejected_other():
     assert hasil_log(None, "teks") == "other"
 
 
+def test_hasil_string_mentah_adalah_skalar_bukan_json_terdecode():
+    teks = '{"failure":{"code":"partial_result"}}'
+    assert hasil_log("success", teks) == "success"
+    assert hasil_log("pending", teks) == "other"
+    assert kategori_log('{"category":"admin"}') == "data_query"
+
+
 def test_aksi_dari_json_atau_kategori():
     assert tindakan_admin(ai_json={"aksi": "user-create"}, prompt_text="[user-create] budi",
                           kategori="admin")[0] == "user-create"

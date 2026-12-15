@@ -634,7 +634,6 @@ def test_jalur_cepat_tab_llm_dan_sql_sama_dengan_jalur_penuh_pada_json_ganjil(mo
     _jalan(uji)
 
 
-
 @pytest.mark.integration
 def test_kepala_python_sama_dengan_ekspresi_sql_lama():
     import json
@@ -655,6 +654,7 @@ def test_kepala_python_sama_dengan_ekspresi_sql_lama():
         {"failure": {"code": 5}}, {"failure": [1]}, {"trace": {"failure": {"code": "partial_result"}}},
         {"trace": "teks"}, {"trace": {"failure": None}}, {"trace": [1], "failure": {"code": "partial_result"}},
         {"category": "data_query", "provider": "openai", "model": "gpt-x", "jalur_jawaban": "vanna"},
+        '{"failure":{"code":"partial_result"}}', '{"category":"admin"}',
     ]
     status_uji = ("success", "partial", "error", "failed", "rejected", "pending")
 
