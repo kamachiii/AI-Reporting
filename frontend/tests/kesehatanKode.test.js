@@ -23,10 +23,9 @@ const SRC = join(AKAR, 'src');
 
 const BATAS_BERKAS_BARU = 400;
 
-// Berkas lama yang sudah melewati BATAS_BERKAS_BARU. Batas = ukuran saat diukur; hanya boleh turun.
-const BATAS_BERKAS_BESAR = {
-  'src/components/Admin/users/UserModal.jsx': 401,
-};
+// Berkas yang melewati BATAS_BERKAS_BARU. Sekarang kosong (berkas terbesar 378 baris); bila ada yang melewati, isi di sini
+// dengan ukuran saat diukur (hanya boleh turun) dan jadwalkan pemecahannya.
+const BATAS_BERKAS_BESAR = {};
 
 const BATAS_CLASSNAME_PANJANG = 44; // jumlah className="..." berisi >= 200 karakter
 const BATAS_KOMPONEN_PANGGIL_API = 0; // komponen .jsx yang memuat `api.` atau mengimpor services/api: nol, lewat hook
