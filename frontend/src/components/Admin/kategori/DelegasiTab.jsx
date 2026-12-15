@@ -1,65 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Building2, Loader2, ShieldCheck, ShieldPlus, Trash2, User, UserCog,
-} from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 import { notify } from '../../../utils/notification';
+import { pesanGalat } from '../../../utils/pesanGalat';
 import useKonfirmasi from '../../../hooks/useKonfirmasi';
+import {
+  idPengguna, idSaya as idPenggunaSaya, kandidatPerusahaan as saringKandidatPerusahaan,
+  kandidatPlatform as saringKandidatPlatform, kelompokPerPerusahaan, penggunaAktif as saringPenggunaAktif,
+  perusahaanAktif as saringPerusahaanAktif,
+} from '../../../utils/delegasi';
 import ResourceError from '../common/ResourceError';
-import ModalFrame from '../common/ModalFrame';
-import PemilihData from '../common/PemilihData';
-import { inisial, warnaAvatar } from '../../../utils/inisial';
-import Tombol from '../../ui/Tombol';
-import { kelasFooterForm } from '../../ui/gaya';
 import TombolMuatUlang from '../common/TombolMuatUlang';
-import TombolTutupModal from '../common/TombolTutupModal';
 import { KerangkaDelegasi } from '../common/KerangkaAdmin';
+import DelegasiPanelPlatform from './DelegasiPanelPlatform';
+import DelegasiPanelPerusahaan from './DelegasiPanelPerusahaan';
+import { ModalAngkatPlatform, ModalAngkatPerusahaan } from './DelegasiAngkatModal';
 import useDelegasi from './useDelegasi';
-import Lencana from '../../ui/Lencana';
-
-function pesanGalat(error, bawaan) {
-  return error?.response?.data?.detail || bawaan;
-}
-
-function BarisAdmin({ username, meta, badge, saya, onCabut, sibuk, labelCabut }) {
-  const awal = inisial(username);
-  return (
-    <li className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-canvas/50">
-      <span
-        aria-hidden="true"
-        style={warnaAvatar(username)}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold"
-      >
-        {awal}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate text-sm font-medium text-ink">{username}</p>
-          {saya && (
-            <Lencana nada="garis" className="border-primary/30 bg-primary/5 text-primary">Anda</Lencana>
-          )}
-          {badge && (
-            <Lencana nada="garis" className="border-hairline bg-surface-soft text-muted">{badge}</Lencana>
-          )}
-        </div>
-        <p className="mt-0.5 truncate text-xs text-muted">{meta}</p>
-      </div>
-      {onCabut && (
-        <button
-          type="button"
-          onClick={onCabut}
-          disabled={sibuk}
-          aria-label={labelCabut}
-          title={labelCabut}
-          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-hairline px-2 text-xs text-muted transition-colors hover:border-error/40 hover:bg-error/5 hover:text-error disabled:opacity-50 sm:px-2.5"
-        >
-          <Trash2 size={14} aria-hidden="true" />
-          <span className="hidden sm:inline">Cabut</span>
-        </button>
-      )}
-    </li>
-  );
-}
 
 export default function DelegasiTab({ user }) {
   // Pengangkatan/pencabutan admin platform hanya untuk akun admin utama.
@@ -110,35 +66,15 @@ export default function DelegasiTab({ user }) {
     }
   };
 
-  const penggunaAktif = useMemo(
-    () => users.filter((u) => u.is_active !== false && u.role !== 'admin'),
-    [users],
-  );
-  const idPlatform = useMemo(
-    () => new Set(platform.map((row) => row.user_id)), [platform],
-  );
-  const idAdminPerusahaan = useMemo(
-    () => new Set(companyAdmins.map((row) => row.user_id)), [companyAdmins],
-  );
+  const penggunaAktif = useMemo(() => saringPenggunaAktif(users), [users]);
+  const idPlatform = useMemo(() => idPengguna(platform), [platform]);
+  const idAdminPerusahaan = useMemo(() => idPengguna(companyAdmins), [companyAdmins]);
 
-  // Admin platform tidak boleh dirangkap admin perusahaan (backend menolak),
-  // jadi kandidat yang sudah memegang salah satunya tidak ditawarkan.
-  const kandidatPlatform = penggunaAktif.filter(
-    (u) => !idPlatform.has(u.id) && !idAdminPerusahaan.has(u.id),
-  );
-  const kandidatPerusahaan = penggunaAktif.filter((u) => !idPlatform.has(u.id));
-  const perusahaanAktif = companies.filter((k) => k.is_active !== false);
-  const idSaya = user?.id ?? user?.user_id ?? null;
-  const perPerusahaan = useMemo(() => {
-    const peta = new Map();
-    for (const row of companyAdmins) {
-      if (!peta.has(row.company_code)) {
-        peta.set(row.company_code, { kode: row.company_code, nama: row.company_name || row.company_code, baris: [] });
-      }
-      peta.get(row.company_code).baris.push(row);
-    }
-    return [...peta.values()];
-  }, [companyAdmins]);
+  const kandidatPlatform = saringKandidatPlatform(penggunaAktif, idPlatform, idAdminPerusahaan);
+  const kandidatPerusahaan = saringKandidatPerusahaan(penggunaAktif, idPlatform);
+  const perusahaanAktif = saringPerusahaanAktif(companies);
+  const idSaya = idPenggunaSaya(user);
+  const perPerusahaan = useMemo(() => kelompokPerPerusahaan(companyAdmins), [companyAdmins]);
 
   const angkatPlatform = async () => {
     if (!calonPlatform) return;
@@ -237,227 +173,26 @@ export default function DelegasiTab({ user }) {
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-surface">
-          <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
-              <ShieldCheck size={16} aria-hidden="true" />
-            </span>
-            <div className="min-w-[12rem] flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-ink">Admin sistem</h3>
-                <Lencana nada="garis" className="border-hairline text-muted">{platform.length} akun</Lencana>
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                Akses penuh ke semua perusahaan: kategori, pemetaan objek, dan delegasi.
-              </p>
-            </div>
-            {root && (
-              <Tombol
-                type="button"
-                onClick={() => setPlatformTerbuka(true)}
-                disabled={!kandidatPlatform.length}
-                title={kandidatPlatform.length ? 'Angkat admin sistem' : 'Semua akun aktif sudah menjadi admin'}
-                variasi="utama" ukuran="kecil" className="shrink-0"
-              >
-                <ShieldPlus size={13} aria-hidden="true" /> Angkat admin sistem
-              </Tombol>
-            )}
-          </header>
-          {platform.length ? (
-            <ul className="divide-y divide-hairline">
-              {platform.map((row) => (
-                <BarisAdmin
-                  key={row.user_id}
-                  username={row.username}
-                  saya={row.user_id === idSaya}
-                  meta="Akses penuh ke semua perusahaan"
-                  labelCabut={`Cabut ${row.username} dari admin sistem`}
-                  sibuk={sibuk}
-                  onCabut={root ? () => cabutPlatform(row) : undefined}
-                />
-              ))}
-            </ul>
-          ) : (
-            <div className="px-4 py-10 text-center">
-              <ShieldCheck size={20} className="mx-auto text-muted" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-ink">Belum ada admin sistem tambahan</p>
-              <p className="mt-1 text-xs text-muted">Akun admin utama tetap memegang akses ini.</p>
-            </div>
-          )}
-          {!root && (
-            <p className="border-t border-hairline px-4 py-3 text-xs text-muted">
-              Hanya akun admin utama yang bisa mengangkat atau mencabut admin sistem.
-            </p>
-          )}
-        </section>
-
-        <section className="flex min-w-0 flex-col rounded-xl border border-hairline bg-surface">
-          <header className="flex flex-wrap items-start gap-x-3 gap-y-3 border-b border-hairline px-4 py-4">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
-              <Building2 size={16} aria-hidden="true" />
-            </span>
-            <div className="min-w-[12rem] flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-ink">Admin perusahaan</h3>
-                <Lencana nada="garis" className="border-hairline text-muted">{companyAdmins.length} penugasan</Lencana>
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                Mengelola role dan kategori untuk perusahaannya; tidak melihat daftar objek.
-              </p>
-            </div>
-            <Tombol
-              type="button"
-              onClick={() => setCompanyTerbuka(true)}
-              disabled={!kandidatPerusahaan.length}
-              title={kandidatPerusahaan.length ? 'Angkat admin perusahaan' : 'Semua akun aktif sudah menjadi admin sistem'}
-              variasi="utama" ukuran="kecil" className="shrink-0"
-            >
-              <ShieldPlus size={13} aria-hidden="true" /> Angkat admin perusahaan
-            </Tombol>
-          </header>
-          {companyAdmins.length ? (
-            <div>
-              {perPerusahaan.map((grup) => (
-                <div key={grup.kode} className="border-b border-hairline last:border-b-0">
-                  <div className="flex items-center justify-between gap-2 bg-surface-soft/60 px-4 py-1.5 text-[11px] font-medium text-muted">
-                    <span className="truncate">{grup.nama} <span className="font-mono font-normal">({grup.kode})</span></span>
-                    <span className="shrink-0 tabular-nums">{grup.baris.length} admin</span>
-                  </div>
-                  <ul className="divide-y divide-hairline">
-                    {grup.baris.map((row) => {
-                      const cabangRow = row.branch_codes || [];
-                      return (
-                        <BarisAdmin
-                          key={`${row.user_id}-${row.company_code}`}
-                          username={row.username}
-                          saya={row.user_id === idSaya}
-                          badge={cabangRow.length ? `Cabang ${cabangRow.join(', ')}` : 'Seluruh perusahaan'}
-                          meta={cabangRow.length ? 'Hanya mengelola cabang tersebut' : 'Mengelola semua cabang perusahaan'}
-                          labelCabut={`Cabut ${row.username} dari ${row.company_code}`}
-                          sibuk={sibuk}
-                          onCabut={() => cabutCompany(row)}
-                        />
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="px-4 py-10 text-center">
-              <Building2 size={20} className="mx-auto text-muted" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-ink">Belum ada admin perusahaan</p>
-              <p className="mt-1 text-xs text-muted">Angkat satu akun untuk mengelola role perusahaannya.</p>
-            </div>
-          )}
-        </section>
+        <DelegasiPanelPlatform
+          platform={platform} root={root} adaKandidat={kandidatPlatform.length > 0} idSaya={idSaya} sibuk={sibuk}
+          onAngkat={() => setPlatformTerbuka(true)} onCabut={cabutPlatform}
+        />
+        <DelegasiPanelPerusahaan
+          companyAdmins={companyAdmins} perPerusahaan={perPerusahaan} adaKandidat={kandidatPerusahaan.length > 0}
+          idSaya={idSaya} sibuk={sibuk} onAngkat={() => setCompanyTerbuka(true)} onCabut={cabutCompany}
+        />
       </div>
 
-      <ModalFrame
-        open={platformTerbuka}
-        onClose={() => setPlatformTerbuka(false)}
-        sibuk={sibuk}
-        labelId="judul-angkat-platform"
-        panelClassName="max-w-md"
-      >
-        {platformTerbuka && (
-          <div className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-            <TombolTutupModal onClick={() => setPlatformTerbuka(false)} disabled={sibuk} />
-            <div className="pr-8">
-              <h3 id="judul-angkat-platform" className="text-sm font-semibold text-ink">Angkat admin sistem</h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Akun ini mendapat akses ke semua perusahaan. Akun yang sudah menjadi
-                admin perusahaan tidak bisa dirangkap.
-              </p>
-            </div>
-            <div className="text-xs text-muted">
-              <span className="mb-1 block">Pengguna</span>
-              <PemilihData
-                label="Pengguna"
-                judul="Pilih pengguna"
-                ikon={User}
-                nilai={calonPlatform}
-                pilihan={kandidatPlatform.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
-                onPilih={setCalonPlatform}
-                cariPlaceholder="Cari username atau role"
-                cadangan="Pilih pengguna..."
-                kelasTombol="w-full"
-              />
-            </div>
-            {!kandidatPlatform.length && (
-              <p className="rounded-md border border-hairline bg-surface-soft px-3 py-2 text-xs text-muted">
-                Semua akun aktif sudah menjadi admin sistem atau admin perusahaan.
-              </p>
-            )}
-            <div className={kelasFooterForm}>
-              <Tombol type="button" onClick={() => setPlatformTerbuka(false)} variasi="sekunder" ukuran="kecil">
-                Batal
-              </Tombol>
-              <Tombol type="button" onClick={angkatPlatform} disabled={sibuk || !calonPlatform}
-                variasi="utama" ukuran="kecil">
-                {sibuk ? <Loader2 size={13} className="animate-spin" /> : <ShieldPlus size={13} />} Angkat admin
-              </Tombol>
-            </div>
-          </div>
-        )}
-      </ModalFrame>
-
-      <ModalFrame
-        open={companyTerbuka}
-        onClose={() => setCompanyTerbuka(false)}
-        sibuk={sibuk}
-        labelId="judul-angkat-perusahaan"
-        panelClassName="max-w-md"
-      >
-        {companyTerbuka && (
-          <div className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-            <TombolTutupModal onClick={() => setCompanyTerbuka(false)} disabled={sibuk} />
-            <div className="pr-8">
-              <h3 id="judul-angkat-perusahaan" className="text-sm font-semibold text-ink">Angkat admin perusahaan</h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Wewenang berlaku untuk seluruh cabang perusahaan yang dipilih.
-              </p>
-            </div>
-            <div className="text-xs text-muted">
-              <span className="mb-1 block">Pengguna</span>
-              <PemilihData
-                label="Pengguna"
-                judul="Pilih pengguna"
-                ikon={User}
-                nilai={calonUser}
-                pilihan={kandidatPerusahaan.map((u) => ({ value: String(u.id), label: u.username, hint: u.role }))}
-                onPilih={setCalonUser}
-                cariPlaceholder="Cari username atau role"
-                cadangan="Pilih pengguna..."
-                kelasTombol="w-full"
-              />
-            </div>
-            <div className="text-xs text-muted">
-              <span className="mb-1 block">Perusahaan</span>
-              <PemilihData
-                label="Perusahaan"
-                judul="Pilih perusahaan"
-                ikon={Building2}
-                nilai={calonPerusahaan}
-                pilihan={perusahaanAktif.map((k) => ({ value: k.code, label: k.name, hint: k.code }))}
-                onPilih={setCalonPerusahaan}
-                cariPlaceholder="Cari nama atau kode perusahaan"
-                cadangan="Pilih perusahaan..."
-                kelasTombol="w-full"
-              />
-            </div>
-            <div className={kelasFooterForm}>
-              <Tombol type="button" onClick={() => setCompanyTerbuka(false)} variasi="sekunder" ukuran="kecil">
-                Batal
-              </Tombol>
-              <Tombol type="button" onClick={angkatCompany} disabled={sibuk || !calonUser || !calonPerusahaan}
-                variasi="utama" ukuran="kecil">
-                {sibuk ? <Loader2 size={13} className="animate-spin" /> : <UserCog size={13} />} Angkat admin
-              </Tombol>
-            </div>
-          </div>
-        )}
-      </ModalFrame>
+      <ModalAngkatPlatform
+        terbuka={platformTerbuka} onTutup={() => setPlatformTerbuka(false)} sibuk={sibuk}
+        kandidat={kandidatPlatform} calon={calonPlatform} setCalon={setCalonPlatform} onAngkat={angkatPlatform}
+      />
+      <ModalAngkatPerusahaan
+        terbuka={companyTerbuka} onTutup={() => setCompanyTerbuka(false)} sibuk={sibuk}
+        kandidat={kandidatPerusahaan} calon={calonUser} setCalon={setCalonUser}
+        perusahaan={perusahaanAktif} calonPerusahaan={calonPerusahaan} setCalonPerusahaan={setCalonPerusahaan}
+        onAngkat={angkatCompany}
+      />
       {dialog}
     </div>
   );
