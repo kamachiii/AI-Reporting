@@ -405,7 +405,6 @@ describe('KategoriTab: sumber data dan pemetaan', () => {
 
     pasangKatalog();
     await pengguna.click(within(modal).getByRole('button', { name: 'Coba lagi' }));
-    // Muat ulang membongkar halaman ke kerangka lalu memasangnya lagi, jadi modal dicari ulang tiap percobaan.
     await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Objek di sumber data' })).getByText('untt_servis')).toBeInTheDocument());
     expect(screen.queryByText('Katalog tidak tersedia.')).not.toBeInTheDocument();
   });
@@ -543,10 +542,8 @@ describe('KategoriTab: tinjau dampak aktivasi', () => {
   async function bukaPratinjau(pengguna) {
     const baris = (await screen.findByText('DB Siap')).closest('li');
     await pengguna.click(within(baris).getByRole('button', { name: 'Tinjau dampak & aktifkan' }));
-    // Dialog ini tidak punya nama aksesibel (lihat laporan), jadi dicari lewat judulnya. Judul hanya ada di dialog yang
-    // benar-benar baru, bukan di cangkang kosong modal sebelumnya yang masih memudar.
-    const judul = await screen.findByText('Pratinjau aktivasi · DB Siap');
-    return judul.closest('[role="dialog"]');
+    // Nama dialog = judulnya; cangkang kosong modal sebelumnya yang masih memudar tidak punya nama.
+    return screen.findByRole('dialog', { name: 'Pratinjau aktivasi · DB Siap' });
   }
 
   it('menampilkan dampak per role dan peringatan, lalu X dan Batal menutup tanpa PUT', async () => {

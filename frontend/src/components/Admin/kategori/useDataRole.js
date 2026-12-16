@@ -22,6 +22,8 @@ export default function useDataRole(layanan) {
   const [memuatGrant, setMemuatGrant] = useState(false);
   const [galat, setGalat] = useState('');
   const [galatGrant, setGalatGrant] = useState('');
+  // Naik tiap pengguna mencoba lagi sesudah galat muat: menjalankan ulang pemuatan awal lewat efek di bawah.
+  const [percobaan, setPercobaan] = useState(0);
 
   const muatPerusahaan = useCallback(async () => {
     const items = await ambilPerusahaan();
@@ -42,8 +44,11 @@ export default function useDataRole(layanan) {
 
   const muatCabang = useCallback(async (kode) => {
     if (!kode) return;
-    setCabang(await ambilCabang(kode));
-    setBranch('');
+    const items = await ambilCabang(kode);
+    setCabang(items);
+    // Cabang terpilih bertahan saat daftar dimuat ulang; hanya dikosongkan bila sudah tidak ada di daftar baru
+    // (mis. ganti perusahaan).
+    setBranch((sekarang) => (items.some((i) => i.code === sekarang) ? sekarang : ''));
   }, [ambilCabang]);
 
   // Permintaan yang datang belakangan harus menang, supaya klik cepat antar-role tidak ditimpa
@@ -87,7 +92,7 @@ export default function useDataRole(layanan) {
       }
     })();
     return () => { batal = true; };
-  }, [muatPerusahaan, muatKatalog]);
+  }, [muatPerusahaan, muatKatalog, percobaan]);
 
   useEffect(() => {
     if (!company) return undefined;
@@ -100,7 +105,18 @@ export default function useDataRole(layanan) {
       }
     })();
     return () => { batal = true; };
-  }, [company, muatRoles, muatCabang]);
+  }, [company, muatRoles, muatCabang, percobaan]);
+
+  // Perusahaan lain punya daftar cabang sendiri (kode yang sama bisa muncul di dua perusahaan), jadi pilihan cabang
+  // dikosongkan saat perusahaan berganti, bukan menunggu daftar cabang baru.
+  const [companyLama, setCompanyLama] = useState(company);
+  if (companyLama !== company) {
+    setCompanyLama(company);
+    setBranch('');
+  }
+
+  // Coba lagi sesudah galat muat: kembali ke kerangka memuat dan memuat ulang perusahaan, katalog, role, dan cabang.
+  const muatUlangAwal = useCallback(() => setPercobaan((n) => n + 1), []);
 
   // Ganti perusahaan/role: kosongkan grant lama saat render (bukan lewat effect) lalu ambil yang baru.
   const kunciGrant = `${company}\u0000${role}`;
@@ -117,7 +133,7 @@ export default function useDataRole(layanan) {
 
   return {
     perusahaan, company, setCompany, roles, role, setRole, kategori, cabang, branch, setBranch, grant,
-    memuat, memuatGrant, galat, setGalat, galatGrant,
-    muatPerusahaan, muatRoles, muatKatalog, muatCabang, muatGrant,
+    memuat, memuatGrant, galat, galatGrant,
+    muatUlangAwal, muatRoles, muatKatalog, muatCabang, muatGrant,
   };
 }

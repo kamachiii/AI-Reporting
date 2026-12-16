@@ -57,7 +57,7 @@ export default function KategoriTab() {
   const semuaHalamanDipilih = semuaBarisDipilih(barisKatalog, dipilih);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy={layanan.menyegarkan}>
       <KategoriPanduan totalObjek={totalObjekSumber(sumber)} jumlahKategori={edit.datar.length} jumlahSumber={sumber.length} sumberAktif={ringkasSumber(sumber).aktif} />
 
       <KategoriKatalog bukaTambah={edit.bukaTambah} segarkan={segarkan} sibuk={sibuk} cariPohon={edit.cariPohon} setCariPohon={edit.setCariPohon} pohonTampil={edit.pohonTampil} pohon={pohon} setUbah={edit.setUbah} hapusKategori={edit.hapusKategori} tambahSub={edit.tambahSub} bisaLihatObjek={sumber.length > 0} lihatObjekKategori={daftar.lihatObjekKategori} />
