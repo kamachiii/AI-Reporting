@@ -6,10 +6,20 @@ on:
   pull_request:
     branches: [master]
 
+# Izin minimal: CI hanya membaca kode.
+permissions:
+  contents: read
+
+# Satu run aktif per ref; run lama dibatalkan saat ada push baru.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend-lint-build:
     name: Frontend lint + build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -43,6 +53,7 @@ jobs:
   backend-syntax-check:
     name: Backend syntax + import check
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -52,6 +63,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-dev.txt
+            backend/constraints.txt
 
       - name: Install dependencies
         run: |
@@ -97,6 +112,7 @@ jobs:
   backend-integration:
     name: Backend integration (PostgreSQL nyata)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -128,6 +144,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-dev.txt
+            backend/constraints.txt
 
       - name: Install dependencies
         run: |
