@@ -8,7 +8,6 @@ import App from '../../../src/App';
 import { server, http, HttpResponse, API } from '../server.js';
 import { pasangBackendChat, kolomPertanyaan, tanya, tungguCabangSiap, streamLangsung, jawabanTabel } from './bantuChat.jsx';
 
-vi.mock('../../../src/components/User/AnalyticsChart', () => ({ default: () => null }));
 vi.mock('../../../src/components/User/blok/GrafikBlok', () => ({ default: () => null }));
 
 const PROFIL = { user_id: 7, username: 'pengguna-uji', role: 'user', allowed_branches: ['JKT_01'] };

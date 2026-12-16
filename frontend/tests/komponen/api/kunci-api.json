@@ -36,7 +36,6 @@
  "deleteTenant",
  "deleteUser",
  "executeTemplateItem",
- "explainChat",
  "exportExcel",
  "fetchProviderModels",
  "getAIConfigs",

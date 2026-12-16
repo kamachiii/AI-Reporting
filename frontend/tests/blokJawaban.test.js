@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { barisDisorot, blokDariJawaban, punyaBlok, ringkasanBermakna, teksJawaban } from '../src/utils/blokJawaban.js';
+import { barisDisorot, blokDariJawaban, blokTunggal, punyaBlok, ringkasanBermakna, teksJawaban } from '../src/utils/blokJawaban.js';
 import {
   angkaID, dataPerbandingan, kolomKonstan, kunciBlok, labelKunci, layakGrafik, nilaiBerjenis, persenTeks,
   selisihTeks, uangSingkat, ukuranAwal, ukuranBlok, ukuranPerbandingan,
@@ -146,4 +146,25 @@ test('teks jawaban untuk disalin memuat narasi tanpa penanda teknis dan tanpa da
   const teks = teksJawaban(jawaban);
   assert.equal(teks, 'Ringkasan:\n- Penjualan 2023: unit 1.032\n- Penjualan 2024: unit 952\n\nPenjualan 2023\nunit 1.032\n\nPenjualan 2024');
   assert.doesNotMatch(teks, /tersedia pada tabel|7777|8888|temuan/);
+});
+
+test('jawaban satu tabel menjadi satu blok tanpa judul; baris objek dijadikan larik', () => {
+  const blok = blokTunggal({ columns: ['dealer', 'unit'], rows: [{ dealer: 'A', unit: 5 }, ['B', 7]], row_count: 2, sql: 'S', query_id: 'q' });
+  assert.equal(blok.type, 'result');
+  assert.equal(blok.title, '');
+  assert.deepEqual(blok.rows, [['A', 5], ['B', 7]]);
+  assert.equal(blok.sql, 'S');
+  assert.equal(blok.tunggal, true);
+  assert.equal(blok.rincian, false);
+});
+
+test('blok tunggal membawa tab, total penuh, pemotongan dan tanda rincian transaksi', () => {
+  const tab = { id: 'servis', label: 'Servis', title: 'Rincian faktur', columns: ['nomor'], rows: [['F1']], total_full_count: 900, truncated: true, sql: 'T' };
+  const blok = blokTunggal({ sql: 'jawaban' }, tab);
+  assert.equal(blok.idTab, 'servis');
+  assert.equal(blok.namaTab, 'Servis');
+  assert.equal(blok.total_full_count, 900);
+  assert.equal(blok.truncated, true);
+  assert.equal(blok.sql, 'T');
+  assert.equal(blok.rincian, true);
 });

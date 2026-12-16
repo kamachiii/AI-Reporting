@@ -1,5 +1,6 @@
 // Jawaban beberapa blok. Fungsi murni agar bisa diuji tanpa DOM.
 import { validatedTabs } from './validatedTabs.js';
+import { deteksiRincianTransaksi } from './kartuJawaban.js';
 
 const BOILERPLATE = [
   /^query (final )?(sudah )?lolos verifi/i,
@@ -66,6 +67,30 @@ export function barisDisorot(blok) {
     for (const t of b.items || []) if (Number.isInteger(t.row)) baris.add(t.row);
   }
   return peta;
+}
+
+/**
+ * Jawaban satu tabel (atau satu-satunya tab berisi) dalam bentuk blok, supaya tampil sama dengan jawaban beberapa
+ * blok. Tanpa judul: pertanyaannya sudah ada tepat di atasnya.
+ */
+export function blokTunggal(answer, tab = answer) {
+  const columns = Array.isArray(tab.columns) ? tab.columns : [];
+  const rows = (Array.isArray(tab.rows) ? tab.rows : [])
+    .map((r) => (Array.isArray(r) ? r : columns.map((c) => r?.[c])));
+  return {
+    id: 'hasil', tunggal: true, idTab: tab.id, namaTab: tab.label || tab.title,
+    type: 'result', title: '',
+    columns, rows,
+    row_count: tab.row_count ?? rows.length,
+    truncated: Boolean(tab.truncated || tab.is_truncated || answer.truncated),
+    total_full_count: tab.total_full_count || null,
+    sql: tab.sql || answer.sql || '',
+    column_metadata: tab.column_metadata || answer.column_metadata || {},
+    ringkasan: '',
+    rincian: deteksiRincianTransaksi({
+      title: tab.title, label: tab.label, totalFullCount: tab.total_full_count, jumlahBaris: rows.length, columns,
+    }),
+  };
 }
 
 /**

@@ -4,11 +4,9 @@ import toast from 'react-hot-toast';
 import { RotateCcw, Copy, Check } from 'lucide-react';
 
 import AssistantAnswerCard from './AssistantAnswerCard';
-import BlokJawaban from './BlokJawaban';
-import CatatanData from './blok/CatatanData';
 import ClarificationCard from './ClarificationCard';
 import UsageSummary from './UsageSummary';
-import { blokDariJawaban, teksJawaban } from '../../utils/blokJawaban';
+import { teksJawaban } from '../../utils/blokJawaban';
 import { failureHeading } from '../../utils/errorChat';
 import { jamPesan } from '../../utils/jamPesan';
 
@@ -129,27 +127,13 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       ) : (
         <div className="w-full min-w-0">
-          {blokDariJawaban(message.answer) ? (
-            <BlokJawaban
-              answer={message.answer}
-              question={message.question}
-              branchCode={branchCode}
-              createdAt={message.createdAt}
-              onAsk={onAsk}
-            />
-          ) : (
-            <>
-              <AssistantAnswerCard
-                answer={message.answer}
-                question={message.question}
-                branchCode={branchCode}
-                createdAt={message.createdAt}
-                onAsk={onAsk}
-                onPilihKlarifikasi={bolehPilih ? onAsk : undefined}
-              />
-              <CatatanData temuan={message.answer?.temuan} />
-            </>
-          )}
+          <AssistantAnswerCard
+            answer={message.answer}
+            question={message.question}
+            branchCode={branchCode}
+            onAsk={onAsk}
+            onPilihKlarifikasi={bolehPilih ? onAsk : undefined}
+          />
         </div>
       )}
       {(message.status === 'error' || message.answer?.source === 'clarification') && <UsageSummary usage={message.usage || message.answer?.usage} />}

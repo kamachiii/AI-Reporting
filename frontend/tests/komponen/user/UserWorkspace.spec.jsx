@@ -10,7 +10,6 @@ import {
   jawabanTabel, jawabanDuaBlok, jawabanKlarifikasi, jawabanPercakapan,
 } from './bantuChat.jsx';
 
-vi.mock('../../../src/components/User/AnalyticsChart', () => ({ default: () => null }));
 vi.mock('../../../src/components/User/blok/GrafikBlok', () => ({ default: () => null }));
 
 const tombolKirim = () => screen.getByRole('button', { name: 'Kirim Pertanyaan' });
