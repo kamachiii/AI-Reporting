@@ -191,5 +191,6 @@ def ringkasan_aman(question: str, ringkasan: str,
     if date_range_errors:
         return (detail + 'Rentang tanggalnya menggabungkan beberapa periode, jadi angkanya '
                 'belum bisa dipastikan. Tabelnya tetap bisa dibaca.')
-    return (detail + 'Ringkasan angkanya belum bisa dipastikan dengan data, jadi tidak '
-            'saya tampilkan. Semua nilainya ada di tabel.')
+    # Narasi yang angkanya tak terbukti tidak ditampilkan; tidak perlu menjelaskan kegagalannya.
+    # Pengguna cukup melihat hasilnya apa adanya.
+    return detail.strip()

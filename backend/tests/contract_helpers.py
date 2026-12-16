@@ -39,7 +39,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable
 
-PESAN_PENOLAKAN_BAWAAN = "belum bisa dipastikan"
+# Narasi yang ditolak diganti kalimat netral yang menunjuk ke tabel (tanpa menyebut kegagalan).
+PESAN_PENOLAKAN_BAWAAN = "ada di tabel"
 
 
 class KontrakGuard:
