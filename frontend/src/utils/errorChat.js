@@ -18,6 +18,21 @@ export function failureChat(error) {
   return failure && typeof failure==='object' && typeof failure.code==='string' ? failure : null;
 }
 
+// Pesan yang dilempar layanan stream bila aliran ditutup server tanpa event `selesai`.
+const PESAN_ALIRAN_TANPA_AKHIR = 'stream berakhir tanpa jawaban akhir';
+
+/**
+ * Apakah galat stream menandakan koneksi yang SEMPAT tersambung lalu terputus sebelum jawaban selesai (bukan
+ * "tidak dapat terhubung"). Layanan stream tidak menandainya, jadi dikenali dari galatnya: aliran berakhir tanpa
+ * jawaban akhir, event berisi JSON rusak (SyntaxError), atau galat tanpa respons HTTP setelah sudah ada event yang
+ * diterima (`adaEvent`). Galat tanpa respons dan tanpa event tetap dibaca sebagai tidak dapat terhubung.
+ */
+export function aliranPutusSebelumSelesai(error, adaEvent) {
+  if (!error || typeof error !== 'object' || error.response || error.name === 'AbortError') return false;
+  if (error.message === PESAN_ALIRAN_TANPA_AKHIR || error instanceof SyntaxError) return true;
+  return Boolean(adaEvent);
+}
+
 export function failureHeading(failure) {
   return ({token_quota_exhausted:'Kuota Token Cabang Habis',access_denied:'Akses Data Ditolak',query_cost_exceeded:'Estimasi Beban Melebihi Batas',
     query_rows_estimate_exceeded:'Estimasi Baris Melebihi Batas',query_timeout:'Waktu Eksekusi Query Habis',
@@ -51,6 +66,9 @@ export function pesanErrorChat(error) {
   if(failure?.safe_reason)return failure.safe_reason;
   const status = error?.response?.status;
   const detail = error?.response?.data?.detail;
+  if (!status && error?.putusSebelumSelesai === true) {
+    return 'Jawaban terputus sebelum selesai. Periksa koneksi, lalu kirim ulang pertanyaan Anda.';
+  }
   if (!status) {
     return 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.';
   }

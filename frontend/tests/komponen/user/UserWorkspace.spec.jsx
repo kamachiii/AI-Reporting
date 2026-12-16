@@ -3,10 +3,9 @@
 // struktur internal komponen, supaya tetap berlaku bila UserWorkspace dipecah menjadi hook/komponen.
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
-import { delay } from 'msw';
 import { HttpResponse } from '../server.js';
 import {
-  PENGGUNA, aliranSse, balasanSse, streamLangsung, pasangBackendChat, renderWorkspace, kolomPertanyaan, tanya,
+  PENGGUNA, aliranSse, balasanSse, streamLangsung, renderWorkspace, kolomPertanyaan, tanya,
   tanyaDenganAliran, tungguCabangSiap, tungguSusulan,
   jawabanTabel, jawabanDuaBlok, jawabanKlarifikasi, jawabanPercakapan,
 } from './bantuChat.jsx';
@@ -159,7 +158,7 @@ describe('UserWorkspace: kirim pertanyaan dan jawaban utuh', () => {
   });
 
   it('jawaban membawa id percakapan: disimpan di sesi dan dipakai pertanyaan berikutnya', async () => {
-    const { pengguna, catatan, aliran } = await siapkan({
+    const { pengguna, catatan } = await siapkan({
       stream: [() => { const a = aliranSse(); a.selesai(jawabanTabel({ conversation_id: 55 })); return balasanSse(a); },
         () => { const a = aliranSse(); a.selesai(jawabanTabel({ conversation_id: 55, ringkasan: 'Jawaban kedua.' })); return balasanSse(a); }],
     });
@@ -393,17 +392,25 @@ describe('UserWorkspace: galat', () => {
     await tungguSusulan(catatan, { percakapan: 1, layanan: 2 });
   });
 
-  it('kegagalan penyedia AI memberi judul khusus dan memunculkan peringatan layanan seketika', async () => {
+  it('kegagalan penyedia AI memberi judul khusus, memunculkan peringatan layanan seketika, dan peringatan bertahan sampai ada pemeriksaan sehat sesudah kirim berikutnya', async () => {
     const { pengguna, catatan } = await siapkan({
-      // pemeriksaan kedua (setelah galat) dibuat lambat agar peringatan seketika bisa diamati sebelum jawabannya tiba
-      layanan: async (n) => { if (n >= 2) await delay(500); return { bermasalah: false }; },
-      stream: () => { const a = aliranSse(); a.galat({ status: 503, detail: 'x', failure: { code: 'provider_failure', safe_reason: 'Penyedia AI tidak merespons.' } }); return balasanSse(a); },
+      // Pemeriksaan sesudah galat bisa saja belum melihat insiden yang baru dicatat (balasan sehat): itu bukan bukti pulih.
+      layanan: { bermasalah: false },
+      stream: [() => { const a = aliranSse(); a.galat({ status: 503, detail: 'x', failure: { code: 'provider_failure', safe_reason: 'Penyedia AI tidak merespons.' } }); return balasanSse(a); },
+        streamLangsung(jawabanTabel({ conversation_id: 91, ringkasan: 'Jawaban sesudah penyedia pulih.' }))],
     });
     await tanya(pengguna, 'tanya');
     expect(await main().findByText('Layanan AI Bermasalah')).toBeInTheDocument();
     expect(await screen.findByText(/Layanan AI sedang bermasalah/)).toBeInTheDocument();
-    await tungguSusulan(catatan, { percakapan: 1, layanan: 2 });
+    await waitFor(() => expect(kolomPertanyaan()).toBeEnabled());
+    // Peringatan tetap ada: kegagalan nyata tidak dihapus oleh pemeriksaan yang menyusul kegagalan itu sendiri.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByText(/Layanan AI sedang bermasalah/)).toBeInTheDocument();
+    // Pertanyaan berikutnya berhasil; pemeriksaan sesudahnya menyatakan sehat dan baru menghapus peringatan.
+    await tanya(pengguna, 'tanya lagi');
+    await main().findByText('Jawaban sesudah penyedia pulih.');
     await waitFor(() => expect(screen.queryByText(/Layanan AI sedang bermasalah/)).not.toBeInTheDocument());
+    await tungguSusulan(catatan, { percakapan: 2, layanan: 2 });
   });
 
   it('galat yang membawa id percakapan: pertanyaan berikutnya melanjutkan percakapan itu', async () => {
@@ -460,14 +467,33 @@ describe('UserWorkspace: galat', () => {
     await tungguSusulan(catatan, { percakapan: 1, layanan: 2 });
   });
 
-  // Perilaku saat ini: koneksi yang putus atau data rusak tidak dibedakan dari "tidak ada jaringan".
+  // Koneksi yang sempat tersambung lalu putus (atau datanya rusak) bukan "tidak dapat terhubung": jawabannya belum
+  // selesai dan pengguna diajak mengirim ulang. Jalur cadangan tidak dipakai karena server mungkin sudah bekerja.
+  const PESAN_PUTUS = 'Jawaban terputus sebelum selesai. Periksa koneksi, lalu kirim ulang pertanyaan Anda.';
   it.each([
     ['stream ditutup sebelum ada jawaban akhir', (a) => { a.kirim({ jenis: 'status', pesan: 'Memahami' }); a.tutup(); }],
+    ['stream ditutup tanpa satu pun event', (a) => { a.tutup(); }],
     ['event berisi JSON rusak', (a) => { a.kirimMentah('data: {rusak\n\n'); a.tutup(); }],
-  ])('%s: pesan koneksi tampil dan jalur cadangan tidak dipakai', async (_nama, aksi) => {
+  ])('%s: pesan terputus (bukan "tidak dapat terhubung") tampil dan jalur cadangan tidak dipakai', async (_nama, aksi) => {
     const { pengguna, catatan } = await siapkan({ stream: () => { const a = aliranSse(); aksi(a); return balasanSse(a); } });
     await tanya(pengguna, 'tanya');
-    expect(await main().findByText('Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.')).toBeInTheDocument();
+    expect(await main().findByText(PESAN_PUTUS)).toBeInTheDocument();
+    expect(main().queryByText(/Tidak dapat terhubung/)).not.toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Coba Lagi' })).toBeInTheDocument();
+    expect(catatan.query).toHaveLength(0);
+    await waitFor(() => expect(kolomPertanyaan()).toBeEnabled());
+    await tungguSusulan(catatan, { percakapan: 1, layanan: 2 });
+  });
+
+  it('koneksi putus di tengah aliran setelah event pertama diterima: pesan terputus, bukan "tidak dapat terhubung"', async () => {
+    const { pengguna, catatan, aliran } = await siapkan();
+    await tanya(pengguna, 'tanya');
+    await waitFor(() => expect(catatan.stream).toHaveLength(1));
+    aliran.kirim({ jenis: 'status', pesan: 'Memahami pertanyaan' });
+    await main().findByText('Memahami pertanyaan'); // galat di pembaca membuang event yang belum terbaca: tunggu event sampai
+    aliran.putus();
+    expect(await main().findByText(PESAN_PUTUS)).toBeInTheDocument();
+    expect(main().queryByText(/Tidak dapat terhubung/)).not.toBeInTheDocument();
     expect(catatan.query).toHaveLength(0);
     await waitFor(() => expect(kolomPertanyaan()).toBeEnabled());
     await tungguSusulan(catatan, { percakapan: 1, layanan: 2 });

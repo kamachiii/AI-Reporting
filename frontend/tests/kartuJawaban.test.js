@@ -4,6 +4,7 @@ import {
   pilihTabAktif,
   deteksiRincianTransaksi,
   tampilanAktif,
+  grafikBermakna,
   labelJumlahTab,
   isDummySqlResponse,
   isJawabanPercakapan,
@@ -44,6 +45,22 @@ test('tampilan aktif: tanpa grafik cocok selalu tabel; pilihan pengguna menang; 
   assert.equal(tampilanAktif({ cocok: true, shouldDefaultChart: false }, null), 'table');
   assert.equal(tampilanAktif({ cocok: true, shouldDefaultChart: true }, 'table'), 'table');
   assert.equal(tampilanAktif({ cocok: true, shouldDefaultChart: false }, 'chart'), 'chart');
+});
+
+test('grafik bermakna: hasil satu baris dengan kurang dari dua titik data tidak ditawarkan grafik, selain itu tidak berubah', () => {
+  const satuTitik = { cocok: true, shouldDefaultChart: false, chartData: [{ dealer: 'A', unit: 5 }] };
+  assert.deepEqual(grafikBermakna(satuTitik, 1), { cocok: false, shouldDefaultChart: false });
+  assert.deepEqual(grafikBermakna({ cocok: true, shouldDefaultChart: true, chartData: [] }, 1), { cocok: false, shouldDefaultChart: false });
+  // satu baris yang menghasilkan beberapa titik (matriks bulan lebar) tetap ditawarkan
+  const duaTitik = { cocok: true, shouldDefaultChart: true, chartData: [{ b: 1 }, { b: 2 }] };
+  assert.equal(grafikBermakna(duaTitik, 1), duaTitik);
+  // beberapa baris yang diringkas menjadi satu titik dengan beberapa deret (mis. satu entitas, dua tahun) tetap ditawarkan
+  assert.equal(grafikBermakna(satuTitik, 2), satuTitik);
+  const tidakCocok = { cocok: false, shouldDefaultChart: false, reason: 'angka terlalu presisi' };
+  assert.equal(grafikBermakna(tidakCocok, 1), tidakCocok);
+  // bentuk tanpa chartData tidak diputuskan di sini
+  const tanpaData = { cocok: true, shouldDefaultChart: true };
+  assert.equal(grafikBermakna(tanpaData, 1), tanpaData);
 });
 
 test('label jumlah tab: angka biasa, atau "tampil / total" berformat Indonesia bila terpotong', () => {

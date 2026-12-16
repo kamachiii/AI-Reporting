@@ -28,7 +28,6 @@ export default function AssistantAnswerCard({
   onAsk,
   onPilihKlarifikasi,
 }) {
-  const [showExportExcel] = useState(true);
   const [showAuditSql, setShowAuditSql] = useState(false);
   const turunan = useTurunanJawaban(answer, question);
   const {
@@ -179,7 +178,7 @@ export default function AssistantAnswerCard({
             {/* Tabel Data (Tampil jika mode 'hybrid' atau 'table') */}
             {(activeTab === 'hybrid' || activeTab === 'table') && (
               <TabelHasil tabel={tabel} currentTab={currentTab} answer={answer} activeRows={activeRows} activeColumns={activeColumns}
-                showExportExcel={showExportExcel} handleExportExcel={handleExportExcel} isExporting={isExporting}
+                handleExportExcel={handleExportExcel} isExporting={isExporting}
                 handleCopyTable={handleCopyTable} isCopied={isCopied} />
             )}
       </div>

@@ -296,6 +296,24 @@ describe('UserWorkspace: header dan sidebar', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Template pertanyaan' })).not.toBeInTheDocument());
   });
 
+  it('daftar template gagal dimuat: galat tampil (bukan daftar kosong) dengan tombol Muat ulang yang memuat lagi', async () => {
+    const templates = [{ id: 1, name: 'Laporan bulanan dealer', questions: ['Total penjualan bulan ini'], settings: { period: { kind: 'last_month' } }, updated_at: new Date().toISOString() }];
+    const { pengguna, catatan } = renderWorkspace({ templates });
+    let gagal = true;
+    server.use(http.get(`${API}/chat/templates`, () => (gagal
+      ? HttpResponse.json({ detail: 'gagal' }, { status: 500 })
+      : HttpResponse.json({ data: templates, total: 1, page: 1, per_page: 10, total_pages: 1 }))));
+    await tungguCabangSiap(catatan);
+    await pengguna.click(within(screen.getByRole('navigation', { name: 'Alat laporan' })).getByRole('button', { name: 'Template' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Template pertanyaan' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Daftar template belum berhasil dimuat. Coba muat ulang.');
+    expect(within(dialog).queryByText('Belum ada template')).not.toBeInTheDocument();
+    gagal = false;
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Muat ulang' }));
+    expect(await within(dialog).findByRole('article', { name: 'Template Laporan bulanan dealer' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('Pemakaian membuka jendela yang meminta pemakaian untuk cabang aktif', async () => {
     const { pengguna, catatan } = renderWorkspace();
     await tungguCabangSiap(catatan);

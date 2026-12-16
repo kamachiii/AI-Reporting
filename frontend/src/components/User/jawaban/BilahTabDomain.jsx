@@ -31,7 +31,7 @@ export default function BilahTabDomain({ validTabs, activeDomainTab, onPilih }) 
                tab.icon === 'Table2' ? <Table2 size={13} /> :
                <Layers size={13} />}
               <span>{tab.title}</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+              <span className={`px-1.5 py-px rounded-full text-[10px] ${
                 isActive ? 'bg-primary/10 text-primary' : 'bg-surface-card text-muted'
               }`}>
                 {labelJumlahTab(tab)}

@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { pesanErrorChat, debugVerifierChat, kategoriErrorChat } from '../src/utils/errorChat.js';
+import { pesanErrorChat, debugVerifierChat, kategoriErrorChat, aliranPutusSebelumSelesai } from '../src/utils/errorChat.js';
 
 const detailHumanis = {
   message: "Sistem belum bisa memakai pencocokan pola lanjutan. Coba: 'data servis berkala 5.000 KM 2024'.",
@@ -84,4 +84,27 @@ test('whole-request deadline keeps its reason distinct from SQL timeout',()=>{
   const detail='Permintaan melebihi batas waktu keseluruhan (300 detik). Proses dihentikan.';
   assert.equal(pesanErrorChat({response:{status:504,data:{detail}}}),detail);
   assert.doesNotMatch(pesanErrorChat({response:{status:504,data:{detail}}}),/persempit/);
+});
+
+test('aliran putus: dibedakan dari tidak dapat terhubung', () => {
+  const tanpaAkhir = new Error('stream berakhir tanpa jawaban akhir');
+  assert.equal(aliranPutusSebelumSelesai(tanpaAkhir, false), true);
+  assert.equal(aliranPutusSebelumSelesai(new SyntaxError('Unexpected token'), false), true);
+  assert.equal(aliranPutusSebelumSelesai(new TypeError('network error'), true), true);
+  // tidak pernah ada event: fetch gagal tersambung
+  assert.equal(aliranPutusSebelumSelesai(new TypeError('Failed to fetch'), false), false);
+  // galat HTTP, pembatalan, dan nilai bukan objek bukan "putus"
+  assert.equal(aliranPutusSebelumSelesai({ response: { status: 500, data: {} } }, true), false);
+  assert.equal(aliranPutusSebelumSelesai(Object.assign(new Error('x'), { name: 'AbortError' }), true), false);
+  assert.equal(aliranPutusSebelumSelesai(null, true), false);
+  assert.equal(aliranPutusSebelumSelesai('teks', true), false);
+});
+
+test('pesanErrorChat: galat bertanda putus mengajak kirim ulang, tanpa tanda tetap tidak dapat terhubung', () => {
+  const putus = Object.assign(new Error('stream berakhir tanpa jawaban akhir'), { putusSebelumSelesai: true });
+  assert.match(pesanErrorChat(putus), /terputus sebelum selesai.*kirim ulang/);
+  assert.doesNotMatch(pesanErrorChat(putus), /Tidak dapat terhubung/);
+  assert.match(pesanErrorChat(new TypeError('Failed to fetch')), /Tidak dapat terhubung/);
+  // tanda tidak mengalahkan galat HTTP yang punya status
+  assert.match(pesanErrorChat({ response: { status: 409, data: { detail: 'Cabang belum siap.' } }, putusSebelumSelesai: true }), /Cabang belum siap/);
 });

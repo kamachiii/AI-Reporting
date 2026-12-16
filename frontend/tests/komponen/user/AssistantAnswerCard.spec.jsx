@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import toast from 'react-hot-toast';
 import AssistantAnswerCard from '../../../src/components/User/AssistantAnswerCard';
 import { server, http, HttpResponse, API, rekam } from '../server.js';
 import { jawabanTabel, jawabanPercakapan } from './bantuChat.jsx';
@@ -120,12 +121,35 @@ describe('AssistantAnswerCard: grafik', () => {
     expect(screen.queryByTestId('grafik-stub')).not.toBeInTheDocument();
   });
 
-  it('satu baris data tidak membuka grafik otomatis: tabel yang tampil', () => {
+  it('satu baris data: tabel saja, tanpa pemilih tampilan/grafik dan tanpa grafik satu titik', () => {
     grafikLangsungTerlihat();
     renderKartu(jawabanTabel({ rows: [['Dealer Utara', 50]], row_count: 1 }));
     expect(screen.getByRole('table')).toBeInTheDocument();
-    const grafik = screen.queryByTestId('grafik-stub');
-    if (grafik) expect(grafik.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kombinasi' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Grafik' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Grafik Batang (Bar)')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('grafik-stub')).not.toBeInTheDocument();
+  });
+
+  it('beberapa baris yang diringkas menjadi satu kelompok dengan dua deret (satu model, dua tahun) tetap punya pemilih dan grafik', async () => {
+    grafikLangsungTerlihat();
+    renderKartu(jawabanTabel({
+      columns: ['model', 'tahun', 'total_unit'], rows: [['HR-V', 2024, 5], ['HR-V', 2025, 7]], row_count: 2,
+      column_metadata: { model: { kind: 'dimension', dimension_role: 'entity_name' } },
+    }));
+    expect(screen.getByRole('button', { name: 'Kombinasi' })).toBeInTheDocument();
+    expect(await screen.findByTestId('grafik-stub')).toHaveTextContent('1 titik data');
+  });
+
+  it('satu baris lebar (satu entitas, beberapa bulan) tetap punya grafik karena titiknya lebih dari satu', async () => {
+    grafikLangsungTerlihat();
+    renderKartu(jawabanTabel({
+      columns: ['model', 'tahun', 'januari', 'februari'], rows: [['HR-V 1.5', 2025, 7, 3]], row_count: 1,
+      column_metadata: { model: { kind: 'dimension', dimension_role: 'entity_name' }, tahun: { kind: 'dimension', period_unit: 'year' },
+        januari: { kind: 'quantity', period_pivot: { month: 1, metric_key: 'unit' } }, februari: { kind: 'quantity', period_pivot: { month: 2, metric_key: 'unit' } } },
+    }));
+    expect(screen.getByRole('button', { name: 'Kombinasi' })).toBeInTheDocument();
+    expect(await screen.findByTestId('grafik-stub')).toHaveTextContent('2 titik data');
   });
 });
 
@@ -261,5 +285,48 @@ describe('AssistantAnswerCard: jawaban percakapan', () => {
     expect(screen.getByText('Pilihan yang ditawarkan:')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Penjualan unit', 'Servis bengkel']);
     expect(screen.queryByRole('button', { name: 'Penjualan unit' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AssistantAnswerCard: salin tabel', () => {
+  it('tanpa API papan klip (konteks tidak aman): pesan galat sopan, bukan TypeError, dan tidak ada tanda "Tersalin!"', async () => {
+    const galat = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const { pengguna } = renderKartu(jawabanTabel());
+    const asli = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    try {
+      await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
+    } finally {
+      if (asli) Object.defineProperty(navigator, 'clipboard', asli); else delete navigator.clipboard;
+    }
+    expect(galat).toHaveBeenCalledTimes(1);
+    expect(galat.mock.calls[0][0]).toMatch(/tidak mendukung penyalinan/);
+    expect(screen.queryByText('Tersalin!')).not.toBeInTheDocument();
+  });
+
+  it('penghitung waktu "Tersalin!" dibersihkan saat kartu dilepas', async () => {
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const pengguna = userEvent.setup();
+    const { unmount } = render(<AssistantAnswerCard answer={jawabanTabel()} question="q" branchCode="TST_01" onAsk={vi.fn()} />);
+    await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
+    expect(await screen.findByText('Tersalin!')).toBeInTheDocument();
+    const indeks = setSpy.mock.calls.findIndex((panggilan) => panggilan[1] === 2000);
+    expect(indeks).toBeGreaterThanOrEqual(0);
+    const idTimer = setSpy.mock.results[indeks].value;
+    unmount();
+    expect(clearSpy).toHaveBeenCalledWith(idTimer);
+  });
+
+  it('menyalin dua kali beruntun tidak meninggalkan penghitung waktu lama yang menimpa tanda yang baru', async () => {
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const { pengguna } = renderKartu(jawabanTabel());
+    await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
+    await screen.findByText('Tersalin!');
+    await pengguna.click(screen.getByTitle(/Salin seluruh data tabel/));
+    const id2000 = setSpy.mock.calls.map((c, i) => (c[1] === 2000 ? setSpy.mock.results[i].value : null)).filter((v) => v !== null);
+    expect(id2000).toHaveLength(2);
+    expect(clearSpy).toHaveBeenCalledWith(id2000[0]);
   });
 });
