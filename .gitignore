@@ -108,3 +108,6 @@ frontend/.playwright-cli/
 
 # Berkas env server (deploy/env.contoh adalah contoh yang di-commit)
 deploy/*.env
+
+# Keluaran graphify (graph pengetahuan proyek; dibuat ulang dengan /graphify)
+graphify-out/
