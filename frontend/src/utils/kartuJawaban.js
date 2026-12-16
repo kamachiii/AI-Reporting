@@ -1,13 +1,9 @@
 // Logika murni kartu jawaban asisten (AssistantAnswerCard): pemilihan tab, deteksi mode rincian transaksi, jawaban
-// percakapan, tampilan aktif, label jumlah baris, dan penyusunan teks TSV serta badan permintaan ekspor Excel.
-// Tanpa React dan tanpa pemanggilan backend.
+// percakapan, penyusunan teks TSV, dan pesan galat ekspor Excel. Tanpa React dan tanpa pemanggilan backend.
 import { periodLabelForRow } from './periodLabels.js';
 
-/** Tab yang sedang ditampilkan: tab pilihan pengguna bila >= 2 tab berisi, satu-satunya tab berisi, atau tab/jawaban mentah. */
-export function pilihTabAktif({ isMultiTab, validTabs, activeDomainTab, answer }) {
-  if (isMultiTab) {
-    return validTabs[activeDomainTab] || validTabs[0];
-  }
+/** Tab yang ditampilkan kartu satu hasil: satu-satunya tab berisi, tab pertama, atau jawaban mentahnya. */
+export function pilihTabAktif({ validTabs, answer }) {
   if (validTabs.length === 1) {
     return validTabs[0];
   }
@@ -31,37 +27,6 @@ export function deteksiRincianTransaksi({ title, label, totalFullCount, jumlahBa
   const hasTxIdentifier = /nomor|norangka|nopolisi|invoice|nomor_pesanan|nomor_wo/.test(colStr);
   const hasNoAggregateCol = !columns.some((c) => /total_|jumlah_|rata_|kontribusi/.test(String(c).toLowerCase()));
   return hasTxIdentifier && hasNoAggregateCol;
-}
-
-/**
- * Tampilan hasil yang berlaku: 'hybrid' | 'chart' | 'table'. Tanpa grafik yang cocok selalu 'table'; pilihan pengguna
- * (bila ada) menang atas bawaan, bawaannya 'hybrid' bila grafik layak jadi tampilan utama.
- */
-export function tampilanAktif(grafikConfig, userTabPreference) {
-  if (!grafikConfig.cocok) return 'table';
-  if (userTabPreference !== null) return userTabPreference;
-  return grafikConfig.shouldDefaultChart ? 'hybrid' : 'table';
-}
-
-/**
- * Hasil SATU baris yang hanya menghasilkan kurang dari dua titik grafik tidak ditawarkan grafik: grafik satu titik
- * tidak menambah apa pun dari tabel, dan pemilih tampilan/grafik di atasnya tidak bermakna. Hasil lebih dari satu
- * baris tidak disentuh (beberapa baris bisa diringkas menjadi satu titik dengan beberapa deret, itu perbandingan
- * sungguhan), begitu pula konfigurasi tanpa `chartData`. `jumlahBaris` adalah jumlah baris sumber yang tampil.
- */
-export function grafikBermakna(grafikConfig, jumlahBaris) {
-  if (jumlahBaris === 1 && grafikConfig.cocok && Array.isArray(grafikConfig.chartData) && grafikConfig.chartData.length < 2) {
-    return { cocok: false, shouldDefaultChart: false };
-  }
-  return grafikConfig;
-}
-
-/** Isi lencana jumlah baris pada tab domain: "tampil / total" bila hasil terpotong, selain itu jumlah baris tampil. */
-export function labelJumlahTab(tab) {
-  const tampil = tab.row_count ?? tab.rows?.length ?? 0;
-  return tab.total_full_count && tab.total_full_count > tampil
-    ? `${tampil} / ${tab.total_full_count.toLocaleString('id-ID')}`
-    : tampil;
 }
 
 /** Hasil SQL basa-basi: satu kolom bernama pesan/message/greeting (sapaan yang dibungkus sebagai tabel). */
@@ -123,44 +88,6 @@ export function susunTsvTabel(columns, rows, { formatHeader, formatTanggalWaktu 
     }).join('\t');
   });
   return [headerLine, ...rowLines].join('\n');
-}
-
-/** Badan ekspor Excel multi-sheet: satu lembar per tab berisi; baris/kolom/SQL utama dari tab aktif. */
-export function susunEksporMulti({ branchCode, question, answer, validTabs, activeRows, activeColumns, activeSql }) {
-  const tabsPayload = validTabs.map((t) => ({
-    tab_name: t.title || t.label,
-    rows: t.rows || [],
-    columns: t.columns || [],
-    sql: t.sql || '',
-    id: t.id,
-  }));
-  return {
-    branchCode,
-    question: question || answer.question || 'Laporan Multi-Divisi',
-    tabName: 'Multi-Divisi',
-    rows: activeRows,
-    columns: activeColumns,
-    sql: activeSql,
-    tabs: tabsPayload,
-    queryId: answer.query_id,
-    conversationId: answer.conversation_id,
-  };
-}
-
-/** Badan ekspor Excel satu lembar dari tab aktif. */
-export function susunEksporTunggal({ branchCode, question, answer, currentTab, activeRows, activeColumns, activeSql }) {
-  const tabLabel = currentTab ? (currentTab.label || currentTab.title) : null;
-  return {
-    branchCode,
-    question: question || answer.question || 'Laporan Data Dealer',
-    tabName: tabLabel,
-    tabId: currentTab?.id,
-    rows: activeRows,
-    columns: activeColumns,
-    sql: activeSql,
-    queryId: answer.query_id,
-    conversationId: answer.conversation_id,
-  };
 }
 
 /** Pesan galat dari respons API ekspor (termasuk respons bertipe Blob); bawaan "Gagal mengekspor file Excel". */

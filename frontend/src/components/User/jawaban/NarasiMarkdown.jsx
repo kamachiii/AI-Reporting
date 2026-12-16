@@ -345,9 +345,3 @@ export function MarkdownNarrativeContent({ content }) {
     </div>
   );
 }
-
-/** Format narasi analisis eksekutif agar terstruktur rapi menggunakan parser editorial terpadu. */
-export function FormattedExecutiveAnalysis({ text }) {
-  if (!text) return null;
-  return <MarkdownNarrativeContent content={text} />;
-}

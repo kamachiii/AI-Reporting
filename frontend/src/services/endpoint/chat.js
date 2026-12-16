@@ -95,16 +95,6 @@ export const apiChat = {
     });
     return response.data;
   },
-  // Server mengambil pertanyaan, SQL, dan baris dari jawaban tersimpan milik pengguna (query_id).
-  explainChat: async ({ branchCode, queryId, conversationId, tabId }) => {
-    const response = await apiClient.post('/chat/explain', {
-      branch_code: branchCode,
-      query_id: queryId,
-      conversation_id: conversationId ?? null,
-      tab_id: tabId != null ? String(tabId) : null,
-    });
-    return response.data;
-  },
   exportExcel: async ({ branchCode, question, tabName, tabId, rows, columns, sql, tabs, queryId, conversationId }) => {
     const payload = buildExportPayload({ branchCode, question, tabName, tabId, rows, columns, sql, tabs, queryId, conversationId });
     const response = await apiClient.post('/chat/export-excel', payload, {

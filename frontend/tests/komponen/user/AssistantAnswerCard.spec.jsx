@@ -1,20 +1,21 @@
-// Kartu jawaban data: narasi, KPI, grafik/tabel, ekspor, penjelasan naratif, jawaban parsial, dan jawaban percakapan.
-// Dirender langsung dengan fixture jawaban; hanya jaringan (ekspor/penjelasan) yang dipalsukan lewat MSW.
+// Kartu jawaban data: narasi, satu blok hasil (grafik/tabel), ekspor dan salin, jawaban beberapa hasil, jawaban parsial,
+// dan jawaban percakapan. Dirender langsung dengan fixture jawaban; hanya jaringan (ekspor) yang dipalsukan lewat MSW.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import toast from 'react-hot-toast';
 import AssistantAnswerCard from '../../../src/components/User/AssistantAnswerCard';
 import { server, http, HttpResponse, API, rekam } from '../server.js';
-import { jawabanTabel, jawabanPercakapan } from './bantuChat.jsx';
+import { jawabanTabel, jawabanPercakapan, jawabanDuaBlok } from './bantuChat.jsx';
 
-// Recharts berat di jsdom dan tidak menjadi bagian yang diuji di sini: cukup bukti kartu meneruskan data grafik.
-vi.mock('../../../src/components/User/AnalyticsChart', () => ({
-  default: ({ config, type }) => <div data-testid="grafik-stub" data-tipe={type}>{config.chartData.length} titik data</div>,
+// Recharts tidak diukur jsdom dan bukan bagian yang diuji di sini: cukup bukti kartu meneruskan data grafik.
+vi.mock('../../../src/components/User/blok/GrafikBlok', () => ({
+  default: ({ data, ringkasLabel }) => <div role="img" aria-label={ringkasLabel}>{data.length} titik data</div>,
 }));
 
+const METRIK = { total_unit: { kind: 'quantity', label: 'Total Unit' } };
 const tren = (tambahan = {}) => jawabanTabel({
-  columns: ['bulan', 'total_unit'], rows: [['2025-01', 10], ['2025-02', 12], ['2025-03', 9]], ...tambahan,
+  columns: ['bulan', 'total_unit'], rows: [['2025-01', 10], ['2025-02', 12], ['2025-03', 9]], column_metadata: METRIK, ...tambahan,
 });
 
 function renderKartu(answer, props = {}) {
@@ -24,37 +25,21 @@ function renderKartu(answer, props = {}) {
   return { pengguna, onAsk };
 }
 
-// Grafik baru dimuat saat bagiannya terlihat; di tes ini bagian itu dianggap langsung terlihat.
-function grafikLangsungTerlihat() {
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(panggil) { this.panggil = panggil; }
-    observe() { this.panggil([{ isIntersecting: true }]); }
-    disconnect() {} unobserve() {}
-  });
-}
-
 afterEach(() => { vi.unstubAllGlobals(); delete URL.createObjectURL; });
 
 describe('AssistantAnswerCard: jawaban data', () => {
-  it('menampilkan narasi (tanpa penanda markdown), KPI, tabel hasil, dan durasi', () => {
+  it('menampilkan narasi (tanpa penanda markdown), satu blok tabel tanpa judul, dan durasi', () => {
     renderKartu(jawabanTabel());
     expect(screen.getByText(/Total penjualan unit tahun 2025 adalah/)).toBeInTheDocument();
     expect(screen.getByText('120 unit').tagName).toBe('STRONG');
-    expect(screen.getByText('Indikator Kinerja Utama (KPI)')).toBeInTheDocument();
+    expect(screen.queryByText('Indikator Kinerja Utama (KPI)')).not.toBeInTheDocument();
     expect(screen.getByText('Dealer Utara', { selector: 'td' })).toBeInTheDocument();
     const tabel = screen.getByRole('table');
     expect(within(tabel).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Dealer', 'Total Unit']);
     expect(within(tabel).getAllByRole('row')).toHaveLength(4);
-    expect(screen.getByText('Menampilkan 1–3 dari 3 data')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Hasil' })).toBeInTheDocument();
     expect(screen.getByText('1,5 detik')).toBeInTheDocument();
-  });
-
-  it('mengurutkan tabel saat judul kolom diklik', async () => {
-    const { pengguna } = renderKartu(jawabanTabel());
-    const urutan = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
-    expect(urutan()).toEqual(['Dealer Utara', 'Dealer Selatan', 'Dealer Timur']);
-    await pengguna.click(screen.getByRole('button', { name: /Total Unit/ }));
-    expect(urutan()).toEqual(['Dealer Timur', 'Dealer Selatan', 'Dealer Utara']);
   });
 
   it('jawaban tanpa baris menampilkan keadaan kosong, bukan tabel', () => {
@@ -63,10 +48,24 @@ describe('AssistantAnswerCard: jawaban data', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('hasil terpotong diberi peringatan dan banner pratinjau', () => {
+  it('hasil terpotong diberi catatan batas baris', () => {
     renderKartu(jawabanTabel({ truncated: true, row_count: 500 }));
-    expect(screen.getByText(/Hasil dipotong pada 500 baris/)).toBeInTheDocument();
-    expect(screen.getByTestId('preview-alert-banner')).toHaveTextContent('Menampilkan pratinjau 3 data transaksi pertama');
+    expect(screen.getByText(/Hasil dibatasi 500 baris/)).toBeInTheDocument();
+  });
+
+  it('total penuh yang melebihi baris tampil dijelaskan sebagai pratinjau', () => {
+    renderKartu(jawabanTabel({ total_full_count: 1200 }));
+    expect(screen.getByTestId('catatan-pratinjau')).toHaveTextContent('Menampilkan 3 dari 1.200 data');
+  });
+
+  it('tanggal lengkap tampil sebagai tanggalnya, bukan bulannya', () => {
+    renderKartu(jawabanTabel({
+      columns: ['tanggal', 'nomor', 'omzet'], rows: [['2026-06-10', 'UF-1', 490000000], ['2026-06-29', 'UF-2', 175000000]],
+      column_metadata: { omzet: { kind: 'money', label: 'Omzet Penjualan' } },
+    }));
+    expect(screen.getByText('10 Jun 2026', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.getByText('29 Jun 2026', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.getByTitle('Rp 490.000.000')).toHaveTextContent('Rp 490 Juta');
   });
 
   it('ringkasan pemakaian AI tampil bila jawaban membawa usage', () => {
@@ -81,84 +80,54 @@ describe('AssistantAnswerCard: jawaban data', () => {
     }));
     expect(screen.getByRole('status')).toHaveTextContent('Data berhasil diambil, tetapi AI gagal menyelesaikan jawaban');
     expect(screen.queryByText(/Total penjualan unit tahun 2025 adalah/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Indikator Kinerja Utama (KPI)')).not.toBeInTheDocument();
+  });
+
+  it('tidak ada tombol analisis naratif, juga bila jawaban lama masih membawa allow_explain', () => {
+    renderKartu(jawabanTabel({ allow_explain: true }));
+    expect(screen.queryByRole('button', { name: /Analisis/ })).not.toBeInTheDocument();
   });
 });
 
-describe('AssistantAnswerCard: grafik', () => {
-  it('data tren bulanan dibuka sebagai kombinasi grafik dan tabel, bisa pindah ke grafik saja atau tabel saja', async () => {
-    grafikLangsungTerlihat();
-    const { pengguna } = renderKartu(tren());
-    expect(screen.getByText('Dinamika Tren Berdasarkan Bulan')).toBeInTheDocument();
-    expect(screen.getByText('3 data point')).toBeInTheDocument();
-    const grafik = await screen.findByTestId('grafik-stub');
-    expect(grafik).toHaveTextContent('3 titik data');
-    expect(screen.getByText('Januari 2025', { selector: 'td' })).toBeInTheDocument();
-
-    await pengguna.click(screen.getByRole('button', { name: 'Tabel' }));
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(grafik.closest('[aria-hidden="true"]')).not.toBeNull(); // grafik disembunyikan, tetap terpasang
-
-    await pengguna.click(screen.getByRole('button', { name: 'Grafik' }));
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(grafik.closest('[aria-hidden="true"]')).toBeNull();
-
-    await pengguna.click(screen.getByRole('button', { name: 'Kombinasi' }));
-    expect(screen.getByRole('table')).toBeInTheDocument();
-  });
-
-  it('grafik sederhana memakai batang bawaan dan bisa diganti ke garis', async () => {
-    grafikLangsungTerlihat();
-    const { pengguna } = renderKartu(tren());
-    expect(await screen.findByTestId('grafik-stub')).toHaveAttribute('data-tipe', 'bar');
-    await pengguna.click(screen.getByTitle('Grafik Garis Tren (Line)'));
-    expect(screen.getByTestId('grafik-stub')).toHaveAttribute('data-tipe', 'line');
-  });
-
-  it('sebelum bagian grafik terlihat hanya ada penanda, tanpa memuat grafik', () => {
+describe('AssistantAnswerCard: grafik dan hasil satu baris', () => {
+  it('data tren bulanan tampil sebagai grafik di samping tabelnya', async () => {
     renderKartu(tren());
-    expect(screen.getByText('Grafik tersedia saat bagian ini dibuka.')).toBeInTheDocument();
-    expect(screen.queryByTestId('grafik-stub')).not.toBeInTheDocument();
-  });
-
-  it('satu baris data: tabel saja, tanpa pemilih tampilan/grafik dan tanpa grafik satu titik', () => {
-    grafikLangsungTerlihat();
-    renderKartu(jawabanTabel({ rows: [['Dealer Utara', 50]], row_count: 1 }));
+    expect(await screen.findByRole('img', { name: /Grafik Total Unit per bulan/ })).toHaveTextContent('3 titik data');
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Kombinasi' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Grafik' })).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Grafik Batang (Bar)')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('grafik-stub')).not.toBeInTheDocument();
   });
 
-  it('beberapa baris yang diringkas menjadi satu kelompok dengan dua deret (satu model, dua tahun) tetap punya pemilih dan grafik', async () => {
-    grafikLangsungTerlihat();
-    renderKartu(jawabanTabel({
-      columns: ['model', 'tahun', 'total_unit'], rows: [['HR-V', 2024, 5], ['HR-V', 2025, 7]], row_count: 2,
-      column_metadata: { model: { kind: 'dimension', dimension_role: 'entity_name' } },
-    }));
-    expect(screen.getByRole('button', { name: 'Kombinasi' })).toBeInTheDocument();
-    expect(await screen.findByTestId('grafik-stub')).toHaveTextContent('1 titik data');
+  it('tidak ada pemilih tampilan lagi: grafik dan tabel selalu berdampingan', async () => {
+    renderKartu(tren());
+    await screen.findByRole('img');
+    for (const nama of ['Kombinasi', 'Grafik', 'Tabel']) {
+      expect(screen.queryByRole('button', { name: nama })).not.toBeInTheDocument();
+    }
   });
 
-  it('satu baris lebar (satu entitas, beberapa bulan) tetap punya grafik karena titiknya lebih dari satu', async () => {
-    grafikLangsungTerlihat();
+  it('satu baris data: kartu angka berlabel (termasuk nama dealernya), tanpa tabel dan tanpa grafik satu titik', () => {
+    renderKartu(jawabanTabel({ rows: [['Dealer Utara', 50]], row_count: 1, column_metadata: METRIK }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.getByText('Dealer')).toBeInTheDocument();
+    expect(screen.getByText('Dealer Utara')).toBeInTheDocument();
+    expect(screen.getByText('Total Unit')).toBeInTheDocument();
+    expect(screen.getByText('50')).toBeInTheDocument();
+  });
+
+  it('daftar transaksi (rincian) tidak digrafikkan walau punya angka', () => {
     renderKartu(jawabanTabel({
-      columns: ['model', 'tahun', 'januari', 'februari'], rows: [['HR-V 1.5', 2025, 7, 3]], row_count: 1,
-      column_metadata: { model: { kind: 'dimension', dimension_role: 'entity_name' }, tahun: { kind: 'dimension', period_unit: 'year' },
-        januari: { kind: 'quantity', period_pivot: { month: 1, metric_key: 'unit' } }, februari: { kind: 'quantity', period_pivot: { month: 2, metric_key: 'unit' } } },
+      columns: ['nomor', 'omzet'], rows: [['UF-1', 100], ['UF-2', 200]], row_count: 2, column_metadata: { omzet: { kind: 'money' } },
     }));
-    expect(screen.getByRole('button', { name: 'Kombinasi' })).toBeInTheDocument();
-    expect(await screen.findByTestId('grafik-stub')).toHaveTextContent('2 titik data');
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 });
 
 describe('AssistantAnswerCard: salin dan ekspor', () => {
-  it('Salin Tabel menaruh data tabel (tab-terpisah) di clipboard', async () => {
+  it('Salin menaruh data tabel (tab-terpisah) di clipboard', async () => {
     const { pengguna } = renderKartu(jawabanTabel());
-    await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
+    await pengguna.click(screen.getByRole('button', { name: 'Salin' }));
     expect(await navigator.clipboard.readText()).toBe('Dealer\tTotal Unit\nDealer Utara\t50\nDealer Selatan\t40\nDealer Timur\t30');
-    expect(screen.getByText('Tersalin!')).toBeInTheDocument();
+    expect(screen.getByText('Tersalin')).toBeInTheDocument();
   });
 
   it('Unduh Excel jawaban tersimpan hanya mengirim rujukan jawaban (server mengambil data auditnya)', async () => {
@@ -187,38 +156,38 @@ describe('AssistantAnswerCard: salin dan ekspor', () => {
     });
   });
 
-  it('galat server saat ekspor tidak merusak kartu', async () => {
+  it('galat server saat ekspor tampil sebagai pesan dari server dan tidak merusak kartu', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {}); // komponen mencatat galat ekspor ke konsol
+    const galat = vi.spyOn(toast, 'error').mockImplementation(() => '');
     server.use(http.post(`${API}/chat/export-excel`, () => HttpResponse.json({ detail: 'Ekspor ditolak' }, { status: 400 })));
     const { pengguna } = renderKartu(jawabanTabel());
     await pengguna.click(screen.getByRole('button', { name: /Unduh Excel/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /Unduh Excel/ })).toBeEnabled());
+    await waitFor(() => expect(galat).toHaveBeenCalledWith('Ekspor ditolak'));
+    expect(screen.getByRole('button', { name: /Unduh Excel/ })).toBeEnabled();
     expect(screen.getByRole('table')).toBeInTheDocument();
   });
 });
 
-describe('AssistantAnswerCard: analisis naratif sesuai permintaan', () => {
-  it('tombol hanya ada bila jawaban mengizinkan penjelasan, dan hasilnya menggantikan tombol', async () => {
-    renderKartu(jawabanTabel());
-    expect(screen.queryByRole('button', { name: 'Analisis Naratif Eksekutif' })).not.toBeInTheDocument();
+describe('AssistantAnswerCard: jawaban beberapa hasil', () => {
+  it('jawaban beberapa blok tampil berurutan sebagai blok bertumpuk', () => {
+    renderKartu(jawabanDuaBlok());
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Penjualan Mobil', 'Jasa Servis Bengkel']);
   });
 
-  it('meminta penjelasan dengan rujukan jawaban lalu menampilkan narasinya', async () => {
-    const dicatat = rekam('post', '/chat/explain', { narasi: 'Penjualan terkonsentrasi di Dealer Utara.' });
-    const { pengguna } = renderKartu(jawabanTabel({ allow_explain: true }));
-    await pengguna.click(screen.getByRole('button', { name: 'Analisis Naratif Eksekutif' }));
-    expect(await screen.findByText('Analisis Eksekutif Data')).toBeInTheDocument();
-    expect(screen.getByText('Penjualan terkonsentrasi di Dealer Utara.')).toBeInTheDocument();
-    expect(dicatat[0].badan).toEqual({ branch_code: 'TST_01', query_id: 'q-100', conversation_id: 55, tab_id: null });
-    expect(screen.queryByRole('button', { name: 'Analisis Naratif Eksekutif' })).not.toBeInTheDocument();
+  it('jawaban multi-domain lama (tab) tampil sebagai blok, bukan bilah tab', () => {
+    const tab = (id, title) => ({ id, title, columns: ['bulan', 'unit'], rows: [['2025-01', 1], ['2025-02', 2]], row_count: 2 });
+    renderKartu({ ringkasan: '', is_multi_tab: true, query_id: 'q-300', tabs: [tab('unit', 'Penjualan Mobil'), tab('servis', 'Jasa Servis Bengkel')] });
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Penjualan Mobil', 'Jasa Servis Bengkel']);
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('gagal meminta penjelasan: tombol kembali aktif untuk dicoba lagi', async () => {
-    server.use(http.post(`${API}/chat/explain`, () => HttpResponse.json({ detail: 'Layanan sibuk' }, { status: 503 })));
-    const { pengguna } = renderKartu(jawabanTabel({ allow_explain: true }));
-    await pengguna.click(screen.getByRole('button', { name: 'Analisis Naratif Eksekutif' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Analisis Naratif Eksekutif' })).toBeEnabled());
-    expect(screen.queryByText('Analisis Eksekutif Data')).not.toBeInTheDocument();
+  it('jawaban beberapa hasil yang parsial tetap membawa catatan statusnya', () => {
+    renderKartu({
+      ...jawabanDuaBlok(), is_partial: true, partial_reason: 'Sebagian laporan belum selesai.',
+      failure: { code: 'partial_result', parts: [{ id: 'servis', title: 'Servis', failure: { code: 'query_timeout', safe_reason: 'Waktu habis.' } }] },
+    });
+    expect(screen.getByRole('status', { name: 'Status hasil' })).toHaveTextContent('Servis: Waktu habis.');
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
   });
 });
 
@@ -289,28 +258,28 @@ describe('AssistantAnswerCard: jawaban percakapan', () => {
 });
 
 describe('AssistantAnswerCard: salin tabel', () => {
-  it('tanpa API papan klip (konteks tidak aman): pesan galat sopan, bukan TypeError, dan tidak ada tanda "Tersalin!"', async () => {
+  it('tanpa API papan klip (konteks tidak aman): pesan galat sopan, bukan TypeError, dan tidak ada tanda "Tersalin"', async () => {
     const galat = vi.spyOn(toast, 'error').mockImplementation(() => '');
     const { pengguna } = renderKartu(jawabanTabel());
     const asli = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     try {
-      await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
+      await pengguna.click(screen.getByRole('button', { name: 'Salin' }));
     } finally {
       if (asli) Object.defineProperty(navigator, 'clipboard', asli); else delete navigator.clipboard;
     }
     expect(galat).toHaveBeenCalledTimes(1);
     expect(galat.mock.calls[0][0]).toMatch(/tidak mendukung penyalinan/);
-    expect(screen.queryByText('Tersalin!')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tersalin')).not.toBeInTheDocument();
   });
 
-  it('penghitung waktu "Tersalin!" dibersihkan saat kartu dilepas', async () => {
+  it('penghitung waktu "Tersalin" dibersihkan saat kartu dilepas', async () => {
     const setSpy = vi.spyOn(globalThis, 'setTimeout');
     const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
     const pengguna = userEvent.setup();
     const { unmount } = render(<AssistantAnswerCard answer={jawabanTabel()} question="q" branchCode="TST_01" onAsk={vi.fn()} />);
-    await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
-    expect(await screen.findByText('Tersalin!')).toBeInTheDocument();
+    await pengguna.click(screen.getByRole('button', { name: 'Salin' }));
+    expect(await screen.findByText('Tersalin')).toBeInTheDocument();
     const indeks = setSpy.mock.calls.findIndex((panggilan) => panggilan[1] === 2000);
     expect(indeks).toBeGreaterThanOrEqual(0);
     const idTimer = setSpy.mock.results[indeks].value;
@@ -322,8 +291,8 @@ describe('AssistantAnswerCard: salin tabel', () => {
     const setSpy = vi.spyOn(globalThis, 'setTimeout');
     const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
     const { pengguna } = renderKartu(jawabanTabel());
-    await pengguna.click(screen.getByRole('button', { name: /Salin Tabel/ }));
-    await screen.findByText('Tersalin!');
+    await pengguna.click(screen.getByRole('button', { name: 'Salin' }));
+    await screen.findByText('Tersalin');
     await pengguna.click(screen.getByTitle(/Salin seluruh data tabel/));
     const id2000 = setSpy.mock.calls.map((c, i) => (c[1] === 2000 ? setSpy.mock.results[i].value : null)).filter((v) => v !== null);
     expect(id2000).toHaveLength(2);

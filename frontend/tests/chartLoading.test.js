@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 test('answer charts are a lazy boundary, not a static Recharts dependency', () => {
-  // Review 4.4: blok grafik dipindah ke jawaban/GrafikHasil.jsx; kartu jawaban hanya merendernya.
-  const answer = readFileSync(new URL('../src/components/User/AssistantAnswerCard.jsx', import.meta.url), 'utf8');
-  const grafik = readFileSync(new URL('../src/components/User/jawaban/GrafikHasil.jsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(answer, /from ['"]recharts['"]/);
-  assert.doesNotMatch(grafik, /from ['"]recharts['"]/);
-  assert.match(answer, /<GrafikHasil /);
-  assert.match(grafik, /lazy\(\(\) => import\('\.\.\/AnalyticsChart'\)\)/);
-  assert.match(grafik, /<ChartViewport[\s\S]*<Suspense[\s\S]*<AnalyticsChart/);
+  // Kartu jawaban hanya merender blok; grafik blok dimuat malas supaya Recharts tidak masuk bundel utama chat.
+  const baca = (nama) => readFileSync(new URL(`../src/components/User/${nama}`, import.meta.url), 'utf8');
+  const malas = baca('blok/GrafikMalas.jsx');
+  assert.match(malas, /lazy\(\(\) => import\('\.\/GrafikBlok'\)\)/);
+  assert.match(malas, /<Suspense[\s\S]*<GrafikBlok/);
+  for (const nama of ['AssistantAnswerCard.jsx', 'blok/BlokHasil.jsx', 'blok/BlokPerbandingan.jsx', 'blok/GrafikMalas.jsx']) {
+    const sumber = baca(nama);
+    assert.doesNotMatch(sumber, /from ['"]recharts['"]/, nama);
+    assert.doesNotMatch(sumber, /from '\.\/GrafikBlok'/, nama);
+  }
 });
 
 // Dashboard penjualan milik workspace pengguna sudah dihapus. Kalau ia kembali,

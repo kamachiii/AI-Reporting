@@ -56,7 +56,8 @@ src/
       common/                komponen bersama admin (daftar di bawah)
       <fitur>/               bagian dari satu halaman: kategori/, katalog/, tenants/, branch/, company/, kb/, audit/, ...
     User/                    ruang kerja chat: UserWorkspace, kartu jawaban, template laporan, cetak PDF
-      blok/, jawaban/        potongan kartu jawaban (tabel hasil, grafik, narasi)
+      blok/, jawaban/        kartu jawaban: semua jawaban data tampil sebagai blok (BlokHasil: judul opsional, grafik
+                             malas lewat GrafikMalas, tabel, Salin, Unduh Excel); jawaban/ memuat narasi dan catatan
 tests/                       tes logika (node --test) + kesehatanKode.test.js
 ```
 

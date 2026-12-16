@@ -37,14 +37,14 @@ function renderBlok(answer, props = {}) {
 afterEach(() => { delete URL.createObjectURL; });
 
 describe('BlokJawaban', () => {
-  it('menampilkan tiap blok berurutan dengan judul, ringkasan, grafik, dan tabelnya', () => {
+  it('menampilkan tiap blok berurutan dengan judul, ringkasan, grafik, dan tabelnya', async () => {
     renderBlok(jawabanBlok([blokHasil(), blokHasil({ id: 'b3', title: 'Jasa Servis Bengkel', ringkasan: '', columns: ['bulan', 'unit'], rows: [['2025-01', 1], ['2025-02', 2]] })]));
     const judul = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(judul).toEqual(['Penjualan Mobil', 'Jasa Servis Bengkel']);
     const blok = screen.getByRole('region', { name: 'Penjualan Mobil' });
     expect(within(blok).getByText('Naik tipis.')).toBeInTheDocument();
-    expect(within(blok).getByRole('img', { name: /Grafik Unit Terjual per bulan/ })).toHaveTextContent('3 kelompok');
-    expect(within(blok).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['bulan', 'Unit Terjual']);
+    expect(await within(blok).findByRole('img', { name: /Grafik Unit Terjual per bulan/ })).toHaveTextContent('3 kelompok');
+    expect(within(blok).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Bulan', 'Unit Terjual']);
     expect(within(blok).getAllByRole('row')).toHaveLength(4);
   });
 

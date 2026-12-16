@@ -7,7 +7,6 @@ import {
   streamLangsung, jawabanTabel, ringkasanPercakapan, riwayat,
 } from './bantuChat.jsx';
 
-vi.mock('../../../src/components/User/AnalyticsChart', () => ({ default: () => null }));
 vi.mock('../../../src/components/User/blok/GrafikBlok', () => ({ default: () => null }));
 
 const main = () => within(screen.getByRole('main'));

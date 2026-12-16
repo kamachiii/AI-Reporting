@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import GrafikBlok from './GrafikBlok';
+import GrafikBlok from './GrafikMalas';
 import UnduhBlok from './UnduhBlok';
 import PilihUkuran from './PilihUkuran';
 import {
