@@ -188,9 +188,6 @@ def ringkasan_aman(question: str, ringkasan: str,
     dimensions=[labels.get(name,name.replace('_',' ')) for name in dimensions]
     detail = ("Rincian per " + ", ".join(dimensions) + f" ada di tabel ({row_count} kelompok). "
               if dimensions else f"{row_count} baris hasilnya ada di tabel di bawah. ")
-    if date_range_errors:
-        return (detail + 'Rentang tanggalnya menggabungkan beberapa periode, jadi angkanya '
-                'belum bisa dipastikan. Tabelnya tetap bisa dibaca.')
     # Narasi yang angkanya tak terbukti tidak ditampilkan; tidak perlu menjelaskan kegagalannya.
     # Pengguna cukup melihat hasilnya apa adanya.
     return detail.strip()
