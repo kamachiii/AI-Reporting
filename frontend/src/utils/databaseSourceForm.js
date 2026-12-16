@@ -30,8 +30,10 @@ export function changeDatabaseEngine(form, next) {
   const previous = DATABASE_ENGINES.find(e => e.id === form.db_engine);
   const engine = DATABASE_ENGINES.find(e => e.id === next);
   if (!engine) return form;
+  // Mesin sebelumnya tidak dikenal: port bawaannya tak diketahui, jadi port isian dibiarkan.
+  const portBawaan = !previous ? [] : previous.id === 'clickhouse' ? [8123, 8443] : [previous.port];
   return { ...form, db_engine: next, schemas: engine.schema || '',
-    db_port: String((previous.id==='clickhouse' ? [8123,8443] : [previous.port]).includes(Number(form.db_port)) ? engine.port : form.db_port),
+    db_port: String(portBawaan.includes(Number(form.db_port)) ? engine.port : form.db_port),
     tls_mode: 'verify', ca_file: '', server_hostname: '' };
 }
 
@@ -48,7 +50,7 @@ export function databasePayload(form, id) {
   const engine = DATABASE_ENGINES.find(e => e.id === base.db_engine);
   return { ...base, id, db_port: Number(base.db_port),
     db_schemas: schemas.split(',').map(s => s.trim()).filter(Boolean).length
-      ? schemas.split(',').map(s => s.trim()).filter(Boolean) : [engine.schema || base.db_name],
+      ? schemas.split(',').map(s => s.trim()).filter(Boolean) : [engine?.schema || base.db_name],
     ...(tls_mode === 'legacy' ? {} : { connection_options: {
       tls_mode,
       ca_file: tls_mode === 'verify' && base.db_engine !== 'sqlserver' ? ca_file || null : null,

@@ -44,6 +44,7 @@ function monthParts(value) {
   return index === -1 ? null : { month: index + 1, year: named[2] };
 }
 
+/** @param {string|number|null} [year] */
 export function formatPeriodLabel(value, column, year = null) {
   if (isYearColumn(column) && /^\d{4}$/.test(String(value))) return String(value);
   if (!isMonthColumn(column)) return null;

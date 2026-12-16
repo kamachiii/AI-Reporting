@@ -173,6 +173,8 @@ export function idUntukSimpan(nodes, dipilih) {
 // - hanya-diberikan -> datar dan lipatan diabaikan, karena induk yang tidak
 //   diberikan justru akan menyembunyikan anak yang diberikan.
 // - tanpa keduanya  -> lipatan dihormati seperti biasa.
+/** @param {any[]} datar
+ * @param {{ kata?: string, hanyaDiberikan?: boolean, diberikan?: Set<any>|null, tertutup?: Set<any>|null }} [opsi] */
 export function saringDatar(datar, { kata = '', hanyaDiberikan = false, diberikan = null, tertutup = null } = {}) {
   const pola = (kata || '').trim().toLowerCase();
   const cocokPola = (node) => !pola

@@ -101,3 +101,27 @@ test('alasan hak akun: daftar dan kode SQL Server ditampilkan, akun SELECT-only 
   assert.deepEqual(alasanHakAkun({ permissions_ready: true }), []);
   assert.deepEqual(alasanHakAkun(undefined), []);
 });
+
+test('mesin sebelumnya tidak dikenal: port tidak diubah, mesin baru tetap diterapkan', () => {
+  const asal={...databaseForm(),db_engine:'oracle',db_port:'1521',schemas:'lama',ca_file:'/x.pem',server_hostname:'h'};
+  const hasil=changeDatabaseEngine(asal,'sqlserver');
+  assert.equal(hasil.db_engine,'sqlserver');
+  assert.equal(hasil.db_port,'1521');
+  assert.equal(hasil.schemas,'dbo');
+  assert.equal(hasil.tls_mode,'verify');
+  assert.equal(hasil.ca_file,'');
+  assert.equal(hasil.server_hostname,'');
+  const kosong=changeDatabaseEngine({...databaseForm(),db_engine:undefined,db_port:'5432'},'mysql');
+  assert.equal(kosong.db_engine,'mysql');
+  assert.equal(kosong.db_port,'5432');
+});
+
+test('mesin tujuan tidak dikenal: formulir dikembalikan apa adanya', () => {
+  const form=databaseForm();
+  assert.equal(changeDatabaseEngine(form,'oracle'),form);
+});
+
+test('payload dengan mesin tidak dikenal memakai nama database sebagai skema, tanpa galat', () => {
+  const form={...databaseForm(),db_engine:'oracle',db_name:'dealer',schemas:''};
+  assert.deepEqual(databasePayload(form).db_schemas,['dealer']);
+});
