@@ -136,9 +136,9 @@ async def opsi_log(pool, bagian: str = 'semua') -> dict:
 
 # Kolom `al.*` yang tidak boleh bocor ke respons detail: kolom kepala 057 yang sudah punya padanan di respons
 # (`log_category`, `ai_provider`, `ai_model`, `result_status`; `jalur_jawaban` ditangani `public_audit`) dan
-# `kategori_log` (055), kolom turunan yang masih ada di `al.*` sampai migrasi 061 membuangnya. Kuncinya dibuang
-# dengan `pop(..., None)`, jadi kolom itu tidak dibaca dan tidak wajib ada. `kategori_log` dapat dihapus dari daftar
-# ini setelah 061 diterapkan.
+# `kategori_log`. Kolom terakhir dibuang migrasi 061, tetapi sengaja tetap ada di daftar: bila 061 di-rollback
+# (kolomnya kembali) atau tes memasangnya ulang, responsnya tetap tidak berubah. Kuncinya dibuang dengan
+# `pop(..., None)`, jadi kolom yang tidak ada tidak masalah.
 _KOLOM_TURUNAN = ('kategori_log','kategori','kelas','provider','model','hasil')
 
 

@@ -1,10 +1,11 @@
 # Struktur ulang `audit_logs` (Fase B)
 
-Tanggal: 15 Des 2026. Status: rancangan, menunggu persetujuan. Lanjutan dari
+Tanggal: 15 Des 2026. Status: selesai (16 Des 2026). Lanjutan dari
 `2026-12-14-log-terpisah-design.md` (empat tab Log) dan migrasi 055/056.
 
-Status: B1 selesai (migrasi 057 terpasang, backfill dijalankan 15 Des 2026, kode pembaca digabung ke master).
-B2 dan B3 menunggu.
+Status: B1, B2, dan B3 selesai. Migrasi 057 (kepala dan tindakan admin), 059 (tabel anak), dan 061 (rapatkan, nomor
+060 dipakai cabang lain) terpasang di core dev; backfill dijalankan pemilik; keempat tab Log dan dashboard membaca kolom
+nyata dan tabel anak. Kolom turunan 055/056 sudah dibuang. Rujukan "migrasi 060/B3" di bawah berarti 061.
 
 ## 1. Maksud
 

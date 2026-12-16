@@ -70,7 +70,7 @@ The current main files are 001–015, 017–057, 059 and 061. There is no 016 fi
 | 054 | Readiness per domain |
 | 055 | Derived column `audit_logs.kategori_log` (log category without opening JSON) |
 | 056 | Derived columns `audit_logs.jumlah_baris_llm` / `jumlah_baris_sql` (row counts for the LLM and SQL log tabs) |
-| 057 | Header columns `audit_logs.kategori/kelas/provider/model/jalur_jawaban/hasil` (NULL, no default) and table `audit_tindakan_admin` (expand step; NOT NULL/CHECK come in 061) |
+| 057 | Header columns `audit_logs.kategori/kelas/provider/model/jalur_jawaban/hasil` (NULL, no default) and table `audit_tindakan_admin` (expand step; NOT NULL/CHECK came in 061) |
 | 059 | Child tables `audit_llm_panggilan` / `audit_sql_percobaan` (one row per element of `llm_call_trace` / `sql_attempts`, `ON DELETE CASCADE` to `audit_logs`; installs `pg_trgm` for ILIKE search; expand step, tables start empty) |
 | 061 | Tightens `audit_logs` (closing step): `kategori/kelas/hasil` NOT NULL, CHECK on `kelas` and `hasil`, drops derived columns `kategori_log` (055), `jumlah_baris_llm`/`jumlah_baris_sql` (056). A guard at the start raises an error (nothing changes) if any head column is NULL, a value is outside the allowed set, or a log's child rows (`tab=''`) differ from the 056 counts; fix with `scripts/isi_audit_log.py`, then rerun `init_db.py`. Rollback restores the three columns as `GENERATED` with the same expressions |
 

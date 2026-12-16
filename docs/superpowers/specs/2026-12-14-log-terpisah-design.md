@@ -1,6 +1,8 @@
 # Log admin dipisah per jenis, saling tertaut
 
 Tanggal: 2026-12-14. Status: dilaksanakan (lihat "Penyimpangan saat pelaksanaan" di bawah).
+Catatan 16 Des 2026: kolom turunan 055/056 yang dibahas di sini sudah digantikan kolom kepala dan tabel anak
+(`2026-12-15-audit-log-struktur-design.md`) dan dibuang oleh migrasi 061.
 
 ## Maksud
 

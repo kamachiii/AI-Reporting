@@ -4,7 +4,7 @@ Untuk setiap log, pengurai `app.services.audit_struktur` (yang sama dengan penul
 dijalankan atas `ai_json_filter`, `generated_sql`, dan `status`, lalu hasilnya dibandingkan dengan isi tabel anak:
 hitungan per `(audit_id, tab)`, dan isi tiap baris (`tab`, `indeks`, kolom kunci, dan `elemen`). Untuk `tab = ''`
 hitungan juga dibandingkan dengan kolom tersimpan `jumlah_baris_llm` / `jumlah_baris_sql` (migrasi 056) bila kolomnya
-masih ada.
+masih ada (dibuang migrasi 061, jadi pemeriksaan itu dilewati sesudahnya).
 
 Hanya SELECT, di dalam transaksi `READ ONLY` (tidak ada INSERT/UPDATE/DELETE/DDL). Aman dijalankan ke database dev
 atau produksi kapan saja, juga sementara aplikasi berjalan; tidak butuh argumen:
