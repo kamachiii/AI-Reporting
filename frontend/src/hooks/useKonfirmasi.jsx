@@ -18,6 +18,8 @@ export default function useKonfirmasi() {
   const jawab = useRef(null);
 
   const tanya = useCallback((opsi) => new Promise((resolve) => {
+    // Pertanyaan baru saat yang lama masih terbuka membatalkan yang lama: Promise-nya selesai (false), tidak menggantung.
+    jawab.current?.(false);
     jawab.current = resolve;
     setMinta({
       judul: 'Konfirmasi',

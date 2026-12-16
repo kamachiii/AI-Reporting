@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, Loader2, Building2 } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
@@ -7,6 +7,7 @@ import PemilihData from '../common/PemilihData';
 const KOSONG = { code: '', name: '', company_code: '', address: '', is_active: true };
 
 export default function BranchModal({ isOpen, onClose, onSave, branch, companies, isSaving }) {
+  const idDasar = useId();
   const [form, setForm] = useState(branch || KOSONG);
   // Lihat catatan di CompanyModal: modal selalu ter-mount demi animasi keluar.
   const [sumber, setSumber] = useState(branch);
@@ -51,8 +52,9 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Kode Cabang</label>
+                  <label htmlFor={`${idDasar}-code`} className="block text-sm font-medium text-ink mb-1">Kode Cabang</label>
                   <input
+                    id={`${idDasar}-code`}
                     required
                     value={form.code}
                     onChange={(e) => setForm({ ...form, code: e.target.value })}
@@ -65,8 +67,9 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Nama Cabang</label>
+                  <label htmlFor={`${idDasar}-name`} className="block text-sm font-medium text-ink mb-1">Nama Cabang</label>
                   <input
+                    id={`${idDasar}-name`}
                     required
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -99,8 +102,9 @@ export default function BranchModal({ isOpen, onClose, onSave, branch, companies
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Alamat</label>
+                  <label htmlFor={`${idDasar}-address`} className="block text-sm font-medium text-ink mb-1">Alamat</label>
                   <input
+                    id={`${idDasar}-address`}
                     value={form.address}
                     onChange={(e) => setForm({ ...form, address: e.target.value })}
                     className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30"

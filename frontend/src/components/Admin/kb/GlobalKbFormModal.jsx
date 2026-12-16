@@ -1,11 +1,18 @@
-import { Code2, FileText, Loader2, X } from 'lucide-react';
+import { useId } from 'react';
+import { Code2, FileText, Loader2 } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
+import TombolTutupModal from '../common/TombolTutupModal';
 
 // Modal form tambah/ubah item Global KB.
 // Props: open; onClose(); saving (true selama menyimpan: modal tidak bisa ditutup); editingItem (item yang diubah, null
 // untuk item baru); values {kind, content, question, sql_example}; onChange(nama, nilai) mengubah satu isian;
 // onSubmit(event) menyimpan.
 export default function GlobalKbFormModal({ open, onClose, saving, editingItem, values, onChange, onSubmit }) {
+  const idDasar = useId();
+  const idJenis = `${idDasar}-jenis`;
+  const idPertanyaan = `${idDasar}-pertanyaan`;
+  const idSql = `${idDasar}-sql`;
+  const idIsi = `${idDasar}-isi`;
   return (
     <ModalFrame
       open={open}
@@ -15,26 +22,19 @@ export default function GlobalKbFormModal({ open, onClose, saving, editingItem, 
       zClass="z-[60]"
       panelClassName="max-w-lg"
     >
-      <div className="flex w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
+      <div className="relative flex w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
         <div className="px-5 py-3.5 border-b border-hairline flex items-center justify-between bg-surface-soft/50">
-          <h3 id="kb-item-judul" className="text-sm font-semibold text-ink">
+          <h3 id="kb-item-judul" className="pr-8 text-sm font-semibold text-ink">
             {editingItem ? `Edit Item Global KB #${editingItem.id}` : 'Tambah Item Global KB Baru'}
           </h3>
-          <button
-            onClick={onClose}
-            disabled={saving}
-            aria-label="Tutup"
-            className="p-1 text-muted hover:text-ink rounded cursor-pointer"
-          >
-            <X size={16} />
-          </button>
+          <TombolTutupModal onClick={onClose} disabled={saving} className="absolute right-2 top-1.5" />
         </div>
 
         <form onSubmit={onSubmit} className="p-5 space-y-4 text-xs">
           {/* Jenis Item */}
           <div>
-            <label className="block font-medium text-ink mb-1">Jenis Item (Kind)</label>
-            <div className="grid grid-cols-2 gap-2">
+            <span id={idJenis} className="block font-medium text-ink mb-1">Jenis Item (Kind)</span>
+            <div role="group" aria-labelledby={idJenis} className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onChange('kind', 'text')}
@@ -64,10 +64,11 @@ export default function GlobalKbFormModal({ open, onClose, saving, editingItem, 
           {values.kind === 'example' && (
             <>
               <div>
-                <label className="block font-medium text-ink mb-1">
+                <label htmlFor={idPertanyaan} className="block font-medium text-ink mb-1">
                   Pertanyaan Pengguna (Question) <span className="text-danger-500">*</span>
                 </label>
                 <input
+                  id={idPertanyaan}
                   type="text"
                   placeholder="mis. Berapa total omzet dealer bulan ini?"
                   value={values.question}
@@ -78,10 +79,11 @@ export default function GlobalKbFormModal({ open, onClose, saving, editingItem, 
               </div>
 
               <div>
-                <label className="block font-medium text-ink mb-1">
+                <label htmlFor={idSql} className="block font-medium text-ink mb-1">
                   Contoh Query SQL <span className="text-danger-500">*</span>
                 </label>
                 <textarea
+                  id={idSql}
                   rows={4}
                   placeholder="SELECT SUM(total_harga) AS total_omzet FROM penjualan WHERE ..."
                   value={values.sql_example}
@@ -95,11 +97,12 @@ export default function GlobalKbFormModal({ open, onClose, saving, editingItem, 
 
           {/* Content (Deskripsi / Aturan) */}
           <div>
-            <label className="block font-medium text-ink mb-1">
+            <label htmlFor={idIsi} className="block font-medium text-ink mb-1">
               {values.kind === 'text' ? 'Isi Teks / Penjelasan Bisnis' : 'Keterangan Tambahan (Content)'}{' '}
               <span className="text-danger-500">*</span>
             </label>
             <textarea
+              id={idIsi}
               rows={values.kind === 'text' ? 5 : 2}
               placeholder={
                 values.kind === 'text'

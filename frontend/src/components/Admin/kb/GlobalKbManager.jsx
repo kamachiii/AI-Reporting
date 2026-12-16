@@ -18,7 +18,7 @@ export default function GlobalKbManager() {
   const [page, setPage] = useState(1);
 
   // Data list & stats (dimuat ulang tiap filter berubah)
-  const { items, total, stats, loading, statsLoading, muatUlang, buatItem, ubahItem, hapusItem } = useGlobalKb({
+  const { items, total, stats, galatStats, loading, statsLoading, muatUlang, buatItem, ubahItem, hapusItem } = useGlobalKb({
     kindFilter,
     search,
     page,
@@ -30,11 +30,13 @@ export default function GlobalKbManager() {
   const handleSort = (key) => setSortConfig((cfg) => urutBerikut(cfg, key));
   const sortedItems = useMemo(() => urutkanItemKb(items, sortConfig), [items, sortConfig]);
 
-  // Handle Search submit
+  // Kirim pencarian: kata kunci sudah ikut ke pemuatan lewat efek useGlobalKb, jadi dari halaman lain cukup kembali ke
+  // halaman 1 (efek memuatnya; memanggil muatUlang dengan halaman lama hanya menambah permintaan yang salah).
+  // Di halaman 1 tidak ada yang berubah, jadi muat ulang langsung.
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    setPage(1);
-    muatUlang();
+    if (page === 1) muatUlang();
+    else setPage(1);
   };
 
   const pilihJenis = (nilai) => {
@@ -56,6 +58,7 @@ export default function GlobalKbManager() {
         <GlobalKbToolbar
           stats={stats}
           statsLoading={statsLoading}
+          galatStats={galatStats}
           kindFilter={kindFilter}
           onJenis={pilihJenis}
           search={search}

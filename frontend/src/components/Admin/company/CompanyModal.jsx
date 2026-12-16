@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
@@ -6,6 +6,7 @@ import ModalFrame from '../common/ModalFrame';
 const KOSONG = { code: '', name: '', address: '', is_active: true };
 
 export default function CompanyModal({ isOpen, onClose, onSave, company, isSaving }) {
+  const idDasar = useId();
   const [form, setForm] = useState(company || KOSONG);
   // Modal kini selalu ter-mount agar animasi keluarnya sempat berjalan, jadi
   // formulir harus disegarkan sendiri ketika target edit berganti.
@@ -42,8 +43,9 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Kode Perusahaan</label>
+                  <label htmlFor={`${idDasar}-code`} className="block text-sm font-medium text-ink mb-1">Kode Perusahaan</label>
                   <input
+                    id={`${idDasar}-code`}
                     required
                     value={form.code}
                     onChange={(e) => setForm({ ...form, code: e.target.value })}
@@ -56,8 +58,9 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-1">Nama Perusahaan</label>
+                  <label htmlFor={`${idDasar}-name`} className="block text-sm font-medium text-ink mb-1">Nama Perusahaan</label>
                   <input
+                    id={`${idDasar}-name`}
                     required
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -67,8 +70,9 @@ export default function CompanyModal({ isOpen, onClose, onSave, company, isSavin
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-ink mb-1">Alamat</label>
+                <label htmlFor={`${idDasar}-address`} className="block text-sm font-medium text-ink mb-1">Alamat</label>
                 <input
+                  id={`${idDasar}-address`}
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                   className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30"

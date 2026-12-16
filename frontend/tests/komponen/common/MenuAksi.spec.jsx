@@ -90,4 +90,19 @@ describe('MenuAksi', () => {
     await userEvent.setup().click(pemicu);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('dua aksi berteks sama tetap tampil keduanya, tanpa peringatan kunci kembar, dan masing-masing memanggil onPilih sendiri', async () => {
+    const galat = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pertama = vi.fn();
+    const kedua = vi.fn();
+    render(<MenuAksi label="Aksi" item={[{ teks: 'Buka', onPilih: pertama }, { teks: 'Buka', onPilih: kedua }]} />);
+    const pengguna = userEvent.setup();
+    await pengguna.click(screen.getByRole('button', { name: 'Aksi' }));
+    const butir = screen.getAllByRole('menuitem', { name: 'Buka' });
+    expect(butir).toHaveLength(2);
+    expect(galat.mock.calls.map((c) => c.join(' ')).filter((t) => /same key|unique "key"/.test(t))).toEqual([]);
+    await pengguna.click(butir[1]);
+    expect(kedua).toHaveBeenCalledTimes(1);
+    expect(pertama).not.toHaveBeenCalled();
+  });
 });

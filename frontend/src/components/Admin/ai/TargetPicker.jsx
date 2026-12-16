@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useId } from 'react';
 import { Search, Check, ChevronDown } from 'lucide-react';
 
 /**
@@ -6,10 +6,12 @@ import { Search, Check, ChevronDown } from 'lucide-react';
  * - options: [{ value: 'JKT_01', label: 'JKT_01 — Jakarta', sub: 'Detail opsional' }]
  * - Ketik untuk menyaring (search-as-you-type); maks 8 saran ditampilkan.
  * - Nilai terkunci ke pilihan valid (tidak bisa submit nilai bebas).
+ * - `labelId`: id elemen label di luar; namanya digabung dengan nilai terpilih jadi nama aksesibel tombol.
  */
 const MAX_SUGGESTIONS = 8;
 
-export default function TargetPicker({ value, onChange, options, placeholder = 'Cari dan pilih...', id }) {
+export default function TargetPicker({ value, onChange, options, placeholder = 'Cari dan pilih...', id, labelId }) {
+  const idNilai = useId();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
@@ -44,9 +46,10 @@ export default function TargetPicker({ value, onChange, options, placeholder = '
   return (
     <div className="relative" ref={wrapRef}>
       <button type="button" id={id}
+        aria-labelledby={labelId ? `${labelId} ${idNilai}` : undefined}
         onClick={() => setOpen((v) => !v)}
         className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas text-sm text-left hover:bg-surface-soft transition-colors flex justify-between items-center">
-        <span className={selected ? 'text-ink truncate' : 'text-muted truncate'}>
+        <span id={idNilai} className={selected ? 'text-ink truncate' : 'text-muted truncate'}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown size={14} className="text-muted shrink-0" />

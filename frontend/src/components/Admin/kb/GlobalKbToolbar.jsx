@@ -7,25 +7,31 @@ const JENIS = [
 ];
 
 // Bilah statistik dan saring di atas daftar Global KB: tiga lencana jumlah, pil jenis, dan kolom cari.
-// Props: stats {total, text, example}; statsLoading; kindFilter ('' | 'text' | 'example'); search (teks kolom cari);
+// Props: stats {total, text, example}; statsLoading; galatStats (teks galat statistik, kosong bila baik: angka diganti
+// tanda hubung dan pesannya tampil di bawah lencana); kindFilter ('' | 'text' | 'example'); search (teks kolom cari);
 // onJenis(nilai) memilih jenis; onSearch(teks) mengubah teks; onCari(event) mengirim form cari; onBersihkan() mengosongkan cari.
-export default function GlobalKbToolbar({ stats, statsLoading, kindFilter, onJenis, search, onSearch, onCari, onBersihkan }) {
+export default function GlobalKbToolbar({ stats, statsLoading, galatStats = '', kindFilter, onJenis, search, onSearch, onCari, onBersihkan }) {
+  const angka = (nilai) => (statsLoading ? '...' : galatStats ? '-' : nilai?.toLocaleString('id-ID'));
+
   return (
     <div className="p-4 border-b border-hairline bg-canvas/60 flex flex-wrap items-center justify-between gap-3">
       {/* Stats Badges */}
-      <div className="flex items-center gap-2 text-xs">
+      <div className="flex flex-col gap-1 text-xs">
+        <div className="flex items-center gap-2">
         <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
           <Database size={13} className="text-primary" /> Total:{' '}
-          <strong className="text-ink">{statsLoading ? '...' : stats.total?.toLocaleString('id-ID')}</strong>
+          <strong className="text-ink">{angka(stats.total)}</strong>
         </span>
         <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
           <FileText size={13} className="text-info-600" /> Teks/Aturan:{' '}
-          <strong className="text-ink">{statsLoading ? '...' : stats.text?.toLocaleString('id-ID')}</strong>
+          <strong className="text-ink">{angka(stats.text)}</strong>
         </span>
         <span className="px-2.5 py-1 bg-surface border border-hairline rounded-md text-muted font-medium flex items-center gap-1.5">
           <Code2 size={13} className="text-positive-600" /> Contoh SQL:{' '}
-          <strong className="text-ink">{statsLoading ? '...' : stats.example?.toLocaleString('id-ID')}</strong>
+          <strong className="text-ink">{angka(stats.example)}</strong>
         </span>
+        </div>
+        {galatStats && <p role="alert" className="text-error">{galatStats}</p>}
       </div>
 
       {/* Search & Kind Filters */}

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { saringPilihan, inisial } from '../../../utils/pemilihData';
+import useFokusSaatTerbuka from '../../../hooks/useFokusSaatTerbuka';
 import Tombol from '../../ui/Tombol';
 import KolomCari from './KolomCari';
 
@@ -30,15 +31,12 @@ export default function PemilihBanyak({
   const [kata, setKata] = useState('');
   const [draf, setDraf] = useState(() => new Set(nilai));
   const inputRef = useRef(null);
+  const labelId = useId();
 
   const tampil = useMemo(() => saringPilihan(pilihan, kata), [pilihan, kata]);
   const peta = useMemo(() => new Map(pilihan.map((item) => [String(item.value), item])), [pilihan]);
 
-  useEffect(() => {
-    if (!terbuka) return undefined;
-    const tunda = window.setTimeout(() => inputRef.current?.focus(), 60);
-    return () => window.clearTimeout(tunda);
-  }, [terbuka]);
+  useFokusSaatTerbuka(terbuka, inputRef);
 
   const buka = () => {
     setDraf(new Set(nilai.map(String)));
@@ -88,11 +86,11 @@ export default function PemilihBanyak({
         <ChevronDown size={12} className="shrink-0 text-muted" aria-hidden="true" />
       </button>
 
-      <ModalFrame open={terbuka} onClose={() => setTerbuka(false)} labelId={`pemilih-banyak-${label}`} zClass="z-[70]">
+      <ModalFrame open={terbuka} onClose={() => setTerbuka(false)} labelId={labelId} zClass="z-[70]">
         <div className="mx-auto flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl">
           <header className="flex items-start justify-between gap-3 border-b border-hairline px-4 py-3">
             <div className="min-w-0">
-              <h2 id={`pemilih-banyak-${label}`} className="truncate text-sm font-semibold text-ink">{judul || label}</h2>
+              <h2 id={labelId} className="truncate text-sm font-semibold text-ink">{judul || label}</h2>
               <p className="mt-0.5 text-xs text-muted">Centang satu atau lebih. Tanpa centang berarti semua {satuan}.</p>
             </div>
             <button type="button" onClick={() => setTerbuka(false)} aria-label="Tutup" className="rounded p-1.5 text-muted hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/40">

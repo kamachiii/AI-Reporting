@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
 import ModalFrame from './ModalFrame';
 import { labelTerpilih, saringPilihan, inisial } from '../../../utils/pemilihData';
+import useFokusSaatTerbuka from '../../../hooks/useFokusSaatTerbuka';
 import Tombol from '../../ui/Tombol';
 import KolomCari from './KolomCari';
 import TombolTutupModal from './TombolTutupModal';
@@ -33,18 +34,13 @@ export default function PemilihData({
   const [terbuka, setTerbuka] = useState(false);
   const [kata, setKata] = useState('');
   const inputRef = useRef(null);
+  const labelId = useId();
 
   const terpilih = useMemo(
     () => labelTerpilih(pilihan, nilai, cadangan), [pilihan, nilai, cadangan]);
   const tampil = useMemo(() => saringPilihan(pilihan, kata), [pilihan, kata]);
 
-  useEffect(() => {
-    if (!terbuka) return undefined;
-    const tunda = window.setTimeout(() => {
-      if (autoFokus) inputRef.current?.focus();
-    }, 60);
-    return () => window.clearTimeout(tunda);
-  }, [terbuka, autoFokus]);
+  useFokusSaatTerbuka(terbuka, inputRef, autoFokus);
 
   const pilih = (item) => {
     onPilih?.(item.value, item);
@@ -77,7 +73,7 @@ export default function PemilihData({
       <ModalFrame
         open={terbuka}
         onClose={() => setTerbuka(false)}
-        labelId="pemilih-data-judul"
+        labelId={labelId}
         zClass="z-[70]"
       >
         {/* Lebar panel dipasang di kartu dalam, bukan lewat panelClassName:
@@ -85,7 +81,7 @@ export default function PemilihData({
             dari pemanggil, sehingga batas lebar di sana tidak pernah berlaku. */}
         <div className={`mx-auto flex max-h-[70vh] w-full flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-xl ${lebarDaftar}`}>
           <header className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
-            <h2 id="pemilih-data-judul" className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+            <h2 id={labelId} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
               {judul || label || 'Pilih'}
             </h2>
             <TombolTutupModal onClick={() => setTerbuka(false)} className="shrink-0" />
