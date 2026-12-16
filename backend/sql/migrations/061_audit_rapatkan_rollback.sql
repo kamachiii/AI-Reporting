@@ -1,4 +1,4 @@
--- Rollback 060: lepaskan CHECK dan NOT NULL, lalu pasang kembali tiga kolom turunan dengan ekspresi yang sama persis
+-- Rollback 061: lepaskan CHECK dan NOT NULL, lalu pasang kembali tiga kolom turunan dengan ekspresi yang sama persis
 -- seperti 055 dan 056 (nilainya dihitung ulang dari ai_json_filter dan generated_sql, jadi tidak ada data yang hilang).
 -- Kolom yang dipasang kembali memutar ulang tabel audit_logs satu kali (puluhan ribu baris: beberapa detik).
 ALTER TABLE audit_logs

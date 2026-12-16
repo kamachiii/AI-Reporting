@@ -1,4 +1,4 @@
-"""Bukti sebelum migrasi 060: aplikasi berjalan tanpa kolom turunan 055/056 di `audit_logs`.
+"""Bukti sebelum migrasi 061: aplikasi berjalan tanpa kolom turunan 055/056 di `audit_logs`.
 
 Tes membuang `kategori_log` (055) serta `jumlah_baris_llm` / `jumlah_baris_sql` (056) di dalam transaksi yang SELALU
 di-rollback (DDL PostgreSQL transaksional), lalu memanggil setiap pembaca dan penulis audit. Kolom itu tidak pernah

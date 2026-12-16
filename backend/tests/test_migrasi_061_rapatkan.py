@@ -1,12 +1,12 @@
-"""Migrasi 060: merapatkan audit_logs (kolom kepala wajib terisi dan sah, kolom turunan 055/056 dibuang) dengan penjaga."""
+"""Migrasi 061: merapatkan audit_logs (kolom kepala wajib terisi dan sah, kolom turunan 055/056 dibuang) dengan penjaga."""
 import json
 from pathlib import Path
 
 import pytest
 
 MIGRASI = Path(__file__).parents[1] / "sql" / "migrations"
-NAIK = MIGRASI / "060_audit_rapatkan.sql"
-TURUN = MIGRASI / "060_audit_rapatkan_rollback.sql"
+NAIK = MIGRASI / "061_audit_rapatkan.sql"
+TURUN = MIGRASI / "061_audit_rapatkan_rollback.sql"
 
 KOLOM_TURUNAN = ("kategori_log", "jumlah_baris_llm", "jumlah_baris_sql")
 KOLOM_WAJIB = ("kategori", "kelas", "hasil")
@@ -91,7 +91,7 @@ async def _terapkan(conn, path: Path):
 
 
 async def _siapkan(conn):
-    """Keadaan awal 'sebelum 060': bila core sudah memasang 060, kembalikan dulu (di transaksi yang di-rollback)."""
+    """Keadaan awal 'sebelum 061': bila core sudah memasang 061, kembalikan dulu (di transaksi yang di-rollback)."""
     await conn.execute("SET LOCAL lock_timeout = '5s'")
     if not set(KOLOM_TURUNAN) <= await _kolom_ada(conn):
         await _terapkan(conn, TURUN)
@@ -100,7 +100,7 @@ async def _siapkan(conn):
 async def _cabang(conn) -> str:
     cabang = await conn.fetchval("SELECT code FROM branches ORDER BY code LIMIT 1")
     if cabang is None:
-        cabang = "UJI060"
+        cabang = "UJI061"
         await conn.execute("INSERT INTO companies (code, name) VALUES ($1, $1)", cabang)
         await conn.execute("INSERT INTO branches (code, name, company_code) VALUES ($1, $1, $1)", cabang)
     return cabang
@@ -111,19 +111,19 @@ async def _log(conn, *, ai_json: dict | None = None, kepala=("data_query", "peng
     kategori, kelas, hasil = kepala
     return await conn.fetchval(
         "INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, generated_sql, status, kategori, kelas, hasil) "
-        "VALUES ($1, 'uji 060', $2::jsonb, $3, 'success', $4, $5, $6) RETURNING id",
+        "VALUES ($1, 'uji 061', $2::jsonb, $3, 'success', $4, $5, $6) RETURNING id",
         await _cabang(conn), json.dumps(ai_json) if ai_json is not None else None, generated_sql, kategori, kelas, hasil)
 
 
 async def _ditolak(conn) -> str:
-    """Terapkan 060 dan kembalikan pesan penjaga; galat harus berasal dari penjaga (RAISE EXCEPTION)."""
+    """Terapkan 061 dan kembalikan pesan penjaga; galat harus berasal dari penjaga (RAISE EXCEPTION)."""
     import asyncpg
     try:
         async with conn.transaction():
             await _terapkan(conn, NAIK)
     except asyncpg.RaiseError as e:
         return str(e)
-    raise AssertionError("penjaga seharusnya menolak migrasi 060")
+    raise AssertionError("penjaga seharusnya menolak migrasi 061")
 
 
 @pytest.mark.integration
@@ -135,7 +135,7 @@ def test_penjaga_menolak_bila_ada_kepala_kosong():
         await conn.execute("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'tanpa kepala')",
                            await _cabang(conn))
         pesan = await _ditolak(conn)
-        assert "060" in pesan and "belum punya kolom kepala" in pesan and "isi_audit_log.py" in pesan
+        assert "061" in pesan and "belum punya kolom kepala" in pesan and "isi_audit_log.py" in pesan
         assert set(KOLOM_TURUNAN) <= await _kolom_ada(conn)       # penolakan tidak mengubah apa pun
     _jalan(uji)
 
@@ -170,7 +170,7 @@ def test_penjaga_menolak_bila_anak_kurang(jenis):
 
 
 @pytest.mark.integration
-def test_penjaga_lolos_bila_anak_sama_dan_060_menetapkan_not_null_check_dan_membuang_kolom():
+def test_penjaga_lolos_bila_anak_sama_dan_061_menetapkan_not_null_check_dan_membuang_kolom():
     import asyncpg
     from tests.test_fase1_integrasi import _jalan
 
@@ -220,7 +220,7 @@ async def _sidik(conn) -> tuple:
 
 
 @pytest.mark.integration
-def test_rollback_060_mengembalikan_kolom_turunan_sama_nilainya():
+def test_rollback_061_mengembalikan_kolom_turunan_sama_nilainya():
     from tests.test_fase1_integrasi import _jalan
 
     async def uji(conn):

@@ -212,8 +212,8 @@ def test_cascade_menghapus_anak_saat_log_dihapus():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
-        lain = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059 lain') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text, kategori, kelas, hasil) VALUES ($1, 'uji 059', 'data_query', 'pengguna', 'success') RETURNING id", cabang)
+        lain = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text, kategori, kelas, hasil) VALUES ($1, 'uji 059 lain', 'data_query', 'pengguna', 'success') RETURNING id", cabang)
         for ke in (log, lain):
             await conn.execute(
                 "INSERT INTO audit_llm_panggilan (audit_id, tab, indeks, fase, hasil, provider_model, durasi_ms, "
@@ -248,7 +248,7 @@ def test_pk_menolak_duplikat_dan_fk_menolak_induk_tidak_ada():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text, kategori, kelas, hasil) VALUES ($1, 'uji 059', 'data_query', 'pengguna', 'success') RETURNING id", cabang)
         sisip = "INSERT INTO audit_sql_percobaan (audit_id, tab, indeks, hasil, elemen) VALUES ($1, '', 0, 'lolos', '{}'::jsonb)"
         await conn.execute(sisip, log)
         for galat, args in ((asyncpg.UniqueViolationError, (log,)), (asyncpg.ForeignKeyViolationError, (-1,))):
@@ -267,7 +267,7 @@ def test_pencarian_trigram_ilike_berjalan_di_kolom_provider_model_dan_sql():
         await _siapkan(conn)
         await _terapkan(conn, NAIK)
         cabang = await _cabang(conn)
-        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text) VALUES ($1, 'uji 059') RETURNING id", cabang)
+        log = await conn.fetchval("INSERT INTO audit_logs (branch_code, prompt_text, kategori, kelas, hasil) VALUES ($1, 'uji 059', 'data_query', 'pengguna', 'success') RETURNING id", cabang)
         await conn.execute(
             "INSERT INTO audit_llm_panggilan (audit_id, tab, indeks, provider_model, elemen) "
             "VALUES ($1, '', 0, 'Anthropic/Claude-Sonnet', '{}'::jsonb)", log)

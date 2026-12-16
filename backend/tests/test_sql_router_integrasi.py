@@ -649,8 +649,8 @@ def test_kepala_python_sama_dengan_ekspresi_sql_lama():
         for isi in ganjil:
             for status in status_uji:
                 await _semai_log(conn, cabang, isi, "", status)
-        await conn.execute("INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, status) "
-                           "VALUES ($1, 'uji semai', 'null'::jsonb, 'success')", cabang)
+        await conn.execute("INSERT INTO audit_logs (branch_code, prompt_text, ai_json_filter, status, kategori, kelas, hasil) "
+                           "VALUES ($1, 'uji semai', 'null'::jsonb, 'success', 'data_query', 'pengguna', 'success')", cabang)
         baris = await conn.fetch(
             f"SELECT id, status, ai_json_filter::text AS j, {lama} AS kategori, {kelas_lama} AS kelas, "
             f"{RESULT_STATE_SQL} AS hasil FROM audit_logs")

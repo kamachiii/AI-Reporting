@@ -1,6 +1,6 @@
 """Migrasi 056: kolom turunan jumlah baris tab LLM/SQL.
 
-Kolom ini tidak lagi dibaca tab (jalur cepat dihapus saat tab membaca tabel anak) dan dibuang migrasi 060; isinya
+Kolom ini tidak lagi dibaca tab (jalur cepat dihapus saat tab membaca tabel anak) dan dibuang migrasi 061; isinya
 masih dipakai tes ekuivalensi di `test_audit_log_turunan_integrasi.py`."""
 from pathlib import Path
 

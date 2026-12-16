@@ -33,6 +33,17 @@ async def _pasang_057(conn):
                               "WHERE table_name='audit_logs' AND column_name='hasil'")
     if not ada:
         await conn.execute(_MIGRASI_057.read_text(encoding="utf-8"))
+    await _longgarkan_061(conn)
+
+
+async def _longgarkan_061(conn):
+    """Setelah migrasi 061 kolom kepala wajib terisi, padahal tes ini menyemai baris berkepala NULL (keadaan sebelum
+    backfill). Kendur NOT NULL dan CHECK-nya di transaksi uji saja (di-rollback; `lock_timeout` agar tidak menggantung)."""
+    await conn.execute("SET LOCAL lock_timeout = '5s'")
+    await conn.execute("ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_kelas_cek, "
+                       "DROP CONSTRAINT IF EXISTS audit_logs_hasil_cek")
+    await conn.execute("ALTER TABLE audit_logs ALTER COLUMN kategori DROP NOT NULL, ALTER COLUMN kelas DROP NOT NULL, "
+                       "ALTER COLUMN hasil DROP NOT NULL")
 
 
 async def _pasang_059(conn):

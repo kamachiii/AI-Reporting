@@ -4,7 +4,7 @@
 
 **Goal:** Memberi `audit_logs` kolom kepala nyata, tabel anak `audit_llm_panggilan` / `audit_sql_percobaan`, dan `audit_tindakan_admin`, lalu membuang kolom turunan migrasi 055/056, dalam tiga tahap yang masing-masing bisa berhenti.
 
-**Architecture:** Pola perluas-lalu-rapatkan. B1 (migrasi 057) dan B2 (059) hanya menambah struktur NULL/baru yang kompatibel dengan kode lama; data lama diisi skrip Python idempoten yang memakai pengurai yang sama dengan `tulis_audit`; B3 (060) memasang NOT NULL/CHECK dan membuang kolom turunan setelah penjaga lolos. Satu modul murni `audit_struktur.py` memuat semua aturan turunan (kelas, hasil, aksi, baris anak) agar penulisan, backfill, dan tes memakai kode yang sama.
+**Architecture:** Pola perluas-lalu-rapatkan. B1 (migrasi 057) dan B2 (059) hanya menambah struktur NULL/baru yang kompatibel dengan kode lama; data lama diisi skrip Python idempoten yang memakai pengurai yang sama dengan `tulis_audit`; B3 (061) memasang NOT NULL/CHECK dan membuang kolom turunan setelah penjaga lolos. Satu modul murni `audit_struktur.py` memuat semua aturan turunan (kelas, hasil, aksi, baris anak) agar penulisan, backfill, dan tes memakai kode yang sama.
 
 **Tech Stack:** FastAPI, asyncpg, PostgreSQL 15 (core DB, `pg_trgm` tersedia), pytest, React/Vite (hanya penyandian id baris fan-out).
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Semua balasan, pesan commit, dan dokumen berbahasa Indonesia. Commit atas nama pengguna, **tanpa** baris atribusi (Co-Authored-By dan sejenisnya). Jangan push.
-- Migrasi: berkas baru `backend/sql/migrations/NNN_nama.sql` + `NNN_nama_rollback.sql`; jangan ubah migrasi yang sudah jalan (055/056 tetap utuh). Nomor: 057, 059, 060.
+- Migrasi: berkas baru `backend/sql/migrations/NNN_nama.sql` + `NNN_nama_rollback.sql`; jangan ubah migrasi yang sudah jalan (055/056 tetap utuh). Nomor: 057, 059, 061.
 - SQL aplikasi memakai parameter asyncpg (`$1`, `$2`), bukan f-string dari input pengguna; teks SQL dinamis hanya dari konstanta/whitelist dan terdaftar di `tests/test_sql_router_integrasi.py` (`DINAMIS_TERUJI`, docstring).
 - Jangan menerapkan migrasi atau menjalankan backfill ke database dev nyata; pemilik yang menjalankannya (`init_db.py`, `scripts/isi_audit_log.py`). Uji integrasi memasang migrasi di transaksi yang di-rollback (pola `_pasang_055/_pasang_056`).
 - Data tenant tidak disentuh; semua yang diubah ada di core DB. Tidak ada tes yang dihapus untuk meluluskan gate; tes disesuaikan.
@@ -219,21 +219,21 @@ Input/kondisi yang tidak disebut tugas mana pun secara eksplisit tetapi paling m
 - [ ] **Step 1:** `grep -rn "kategori_log\|jumlah_baris_llm\|jumlah_baris_sql" app scripts tests` dan pastikan kode aplikasi tidak lagi membacanya (hanya migrasi dan tes migrasi). Hapus rujukan sisa; jangan menghapus tes migrasi 055/056.
 - [ ] **Step 2: Jalankan suite penuh; harapan lulus.** Commit: `Audit: kode aplikasi tidak lagi bergantung pada kolom turunan 055 dan 056`. **[GERBANG PEMILIK]** Gabung kode ke `master` setelah Task 11 terpasang (pemilik sudah menjalankan backfill); pastikan backend yang berjalan memakai kode ini sebelum Task 14.
 
-### Task 14: Migrasi 060 (rapatkan) dengan penjaga
+### Task 14: Migrasi 061 (rapatkan) dengan penjaga
 
 **Files:**
-- Create: `backend/sql/migrations/060_audit_rapatkan.sql`, `060_audit_rapatkan_rollback.sql`, `backend/tests/test_migrasi_060_rapatkan.py`
+- Create: `backend/sql/migrations/061_audit_rapatkan.sql`, `061_audit_rapatkan_rollback.sql`, `backend/tests/test_migrasi_061_rapatkan.py`
 - Modify: `backend/sql/migrations/README.md`
 
 **Interfaces:** Migrasi (satu transaksi): blok `DO $$` penjaga yang `RAISE EXCEPTION` bila ada baris `audit_logs` dengan `kategori/kelas/hasil` NULL, atau bila untuk log mana pun `jumlah_baris_llm` / `jumlah_baris_sql` (kolom 056) berbeda dari `COUNT(*)` baris anak `tab=''` log itu; lalu `ALTER COLUMN kategori|kelas|hasil SET NOT NULL`, `ADD CONSTRAINT audit_logs_kelas_cek CHECK (kelas IN ('pengguna','uji','admin'))`, `ADD CONSTRAINT audit_logs_hasil_cek CHECK (hasil IN ('success','partial','error','rejected','other'))`, `DROP COLUMN kategori_log, jumlah_baris_llm, jumlah_baris_sql`. Rollback: membuang kedua CHECK dan NOT NULL, menambah kembali ketiga kolom `GENERATED ... STORED` dengan ekspresi yang sama persis seperti di 055/056 (salin dari berkas itu).
 
-- [ ] **Step 1: Tes gagal** (integrasi): `test_penjaga_menolak_bila_ada_kepala_kosong` (semai satu baris NULL di transaksi; migrasi memunculkan galat), `test_penjaga_menolak_bila_anak_kurang`, `test_060_menetapkan_not_null_check_dan_membuang_kolom`, `test_rollback_060_mengembalikan_kolom_turunan_sama_nilainya`, siklus naik-turun-naik pada DB sekali pakai.
+- [ ] **Step 1: Tes gagal** (integrasi): `test_penjaga_menolak_bila_ada_kepala_kosong` (semai satu baris NULL di transaksi; migrasi memunculkan galat), `test_penjaga_menolak_bila_anak_kurang`, `test_061_menetapkan_not_null_check_dan_membuang_kolom`, `test_rollback_061_mengembalikan_kolom_turunan_sama_nilainya`, siklus naik-turun-naik pada DB sekali pakai.
 - [ ] **Step 2: Tulis migrasi + rollback; jalankan tes dan `scripts/uji_siklus_migrasi.py`; harapan lulus.**
-- [ ] **Step 3: Commit hanya migrasi + tes + README** (`Audit: migrasi 060 merapatkan kolom kepala dan membuang kolom turunan 055/056`), gabung ke `master`.
+- [ ] **Step 3: Commit hanya migrasi + tes + README** (`Audit: migrasi 061 merapatkan kolom kepala dan membuang kolom turunan 055/056`), gabung ke `master`.
 - [ ] **Step 4: [GERBANG PEMILIK]** Pemilik menjalankan `init_db.py`; bila penjaga menolak, jalankan `scripts/isi_audit_log.py` lalu ulangi. Verifikasi baca-saja: kolom turunan hilang; browser: keempat tab dan dashboard tetap benar.
 
 ### Task 15: Dokumentasi dan penutup
 
-**Files:** Modify `backend/README.md`, `backend/sql/migrations/README.md` (tabel 057, 059, 060), `docs/superpowers/specs/2026-12-15-audit-log-struktur-design.md` (status "selesai"), `docs/superpowers/specs/2026-12-14-log-terpisah-design.md` (catatan: 055/056 digantikan).
+**Files:** Modify `backend/README.md`, `backend/sql/migrations/README.md` (tabel 057, 059, 061), `docs/superpowers/specs/2026-12-15-audit-log-struktur-design.md` (status "selesai"), `docs/superpowers/specs/2026-12-14-log-terpisah-design.md` (catatan: 055/056 digantikan).
 
 - [ ] **Step 1: Perbarui dokumen** (struktur tabel, perintah backfill, kebijakan penjaga migrasi penutup). **Step 2: Suite penuh + gate CI + `npm.cmd test/lint/build`; harapan lulus.** Commit: `Docs: struktur audit_logs Fase B selesai`.

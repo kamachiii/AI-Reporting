@@ -216,7 +216,7 @@ nyata. `kategori_log` (055) tetap ada sampai B3.
 termasuk fan-out. `tulis_audit` menulis baris anak; tab LLM dan SQL pindah membaca tabel anak. `jumlah_baris_*` (056)
 tetap ada sampai B3.
 
-**B3: penutup.** `vanna_audit` dan skrip (`korpus_gerbang`, `putar_ulang_audit`) membaca tabel anak. Migrasi 060
+**B3: penutup.** `vanna_audit` dan skrip (`korpus_gerbang`, `putar_ulang_audit`) membaca tabel anak. Migrasi 061
 (rapatkan), setelah penjaga lolos: `kategori`/`kelas`/`hasil` NOT NULL dan CHECK, buang `kategori_log`,
 `jumlah_baris_llm`, `jumlah_baris_sql`. JSON log tetap menyimpan `sql_attempts` dan `llm_call_trace` (tidak
 dihapus; menghemat ruang adalah pekerjaan terpisah yang opsional, dan JSON itulah pembanding untuk mendeteksi baris
