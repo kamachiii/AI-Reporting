@@ -29,11 +29,15 @@ export default function PenggunaModal({
     password: '',
     email: pengguna?.email || '',
     role: pengguna?.role_bisnis || 'user',
-    // Admin cabang tidak memilih: akun baru otomatis di cabangnya.
-    branch_codes: pengguna?.branch_codes || (satuCabang ? [wilayah[0]?.code].filter(Boolean) : []),
+    // Hanya pilihan yang diketik pengguna. Cabang tunggal tidak disimpan di sini: daftar cabang bisa
+    // baru termuat setelah modal terpasang, jadi nilainya diturunkan dari `wilayah` saat dipakai.
+    branch_codes: pengguna?.branch_codes || [],
   }));
   const [galat, setGalat] = useState('');
   const [tanyaTutup, setTanyaTutup] = useState(false);
+
+  // Akun baru milik admin yang terikat ke satu cabang otomatis ditempatkan di cabang itu (tanpa pemilih).
+  const kodeCabang = !pengguna && satuCabang ? [wilayah[0].code] : form.branch_codes;
 
   const kotor = form.password
     || (!pengguna && (form.username || form.email || form.branch_codes.length))
@@ -65,7 +69,7 @@ export default function PenggunaModal({
       setGalat('Sandi minimal 6 karakter.');
       return;
     }
-    if (!form.branch_codes.length) {
+    if (!kodeCabang.length) {
       setGalat('Pilih minimal satu cabang.');
       return;
     }
@@ -73,14 +77,16 @@ export default function PenggunaModal({
       company_code: company,
       email: form.email || null,
       role: form.role,
-      branch_codes: form.branch_codes,
+      branch_codes: kodeCabang,
     };
     if (form.password) payload.password = form.password;
     if (!pengguna) payload.username = form.username;
     try {
       await onSave(payload, pengguna);
     } catch (error) {
-      setGalat(error?.response?.data?.detail || 'Gagal menyimpan pengguna.');
+      // `detail` dari server bisa berupa daftar (422); hanya teks yang boleh dirender.
+      const detail = error?.response?.data?.detail;
+      setGalat(typeof detail === 'string' && detail ? detail : 'Gagal menyimpan pengguna.');
     }
   };
 

@@ -24,9 +24,13 @@ export default function PenggunaWilayahTab({ user }) {
   const [modalBuka, setModalBuka] = useState(false);
   const [disunting, setDisunting] = useState(null);
   const [menyimpan, setMenyimpan] = useState(false);
+  // Naik tiap modal dibuka: formulir dipasang baru dengan data yang ada saat itu, tanpa sisa isian sebelumnya.
+  const [bukaKe, setBukaKe] = useState(0);
   const [konfirmasi, setKonfirmasi] = useState(null);
 
-  const { perusahaan, company, sumber, simpanPengguna, setStatusPengguna } = usePenggunaWilayah(perusahaanPilih);
+  const {
+    perusahaan, company, sumber, memuat, galat, muatUlang, simpanPengguna, setStatusPengguna,
+  } = usePenggunaWilayah(perusahaanPilih);
   const data = sumber.data;
   const daftar = data?.pengguna || KOSONG;
   const semuaCabang = data?.cabang || KOSONG;
@@ -48,6 +52,9 @@ export default function PenggunaWilayahTab({ user }) {
   const namaCabang = useCallback(
     (kode) => cabang.find((c) => c.code === kode)?.name || kode, [cabang]);
 
+  const bukaModal = (baris) => { setDisunting(baris); setBukaKe((n) => n + 1); setModalBuka(true); };
+
+  // Galat simpan sengaja dilempar: PenggunaModal menangkapnya dan menampilkannya di dalam formulir (modal tetap terbuka).
   const simpan = async (payload, pengguna) => {
     setMenyimpan(true);
     try {
@@ -73,11 +80,11 @@ export default function PenggunaWilayahTab({ user }) {
     }
   };
 
-  if (sumber.error && !data) {
+  if (galat) {
     return (
       <ResourceError
-        message={sumber.error?.response?.data?.detail || 'Gagal memuat data wilayah.'}
-        onRetry={sumber.reload}
+        message={galat?.response?.data?.detail || 'Gagal memuat data wilayah.'}
+        onRetry={muatUlang}
       />
     );
   }
@@ -130,7 +137,7 @@ export default function PenggunaWilayahTab({ user }) {
         </label>
         <Tombol
           type="button"
-          onClick={() => { setDisunting(null); setModalBuka(true); }}
+          onClick={() => bukaModal(null)}
           disabled={Boolean(company) && wilayah !== null && wilayah.length === 0}
           variasi="utama"
         >
@@ -151,10 +158,10 @@ export default function PenggunaWilayahTab({ user }) {
             </tr>
           </thead>
           <tbody>
-            {sumber.loading && (
+            {memuat && (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-muted">Memuat pengguna…</td></tr>
             )}
-            {!sumber.loading && tersaring.map((baris) => (
+            {!memuat && tersaring.map((baris) => (
               <tr key={baris.id} className={baris.is_active ? '' : 'opacity-60'}>
                 <td className={SEL}>
                   <span className="font-medium text-ink">{baris.username}</span>
@@ -177,7 +184,7 @@ export default function PenggunaWilayahTab({ user }) {
                   <div className="flex items-center justify-end gap-1">
                     <button
                       type="button"
-                      onClick={() => { setDisunting(baris); setModalBuka(true); }}
+                      onClick={() => bukaModal(baris)}
                       aria-label={`Ubah ${baris.username}`}
                       className="rounded p-2 text-muted hover:bg-surface-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40"
                     >
@@ -199,7 +206,7 @@ export default function PenggunaWilayahTab({ user }) {
                 </td>
               </tr>
             ))}
-            {!sumber.loading && !tersaring.length && (
+            {!memuat && !tersaring.length && (
               <tr>
                 <td colSpan={5} className="px-4 py-10 text-center text-sm text-muted">
                   Tidak ada pengguna yang cocok.
@@ -216,7 +223,7 @@ export default function PenggunaWilayahTab({ user }) {
       </p>
 
       <PenggunaModal
-        key={`${company}:${disunting?.id ?? 'baru'}`}
+        key={`${company}:${disunting?.id ?? 'baru'}:${bukaKe}`}
         isOpen={modalBuka}
         onClose={() => { setModalBuka(false); setDisunting(null); }}
         onSave={simpan}

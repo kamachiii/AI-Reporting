@@ -271,11 +271,7 @@ describe('PenggunaTab: admin perusahaan (PenggunaWilayahTab)', () => {
 });
 
 describe('PenggunaTab: admin cabang', () => {
-  // BUG DIKETAHUI (src tidak diubah): PenggunaModal menginisialisasi branch_codes sekali saat dipasang, yaitu sebelum
-  // daftar cabang selesai dimuat (key hanya `${company}:baru`), sehingga admin cabang selalu ditolak dengan
-  // "Pilih minimal satu cabang." walau cabangnya tampil. it.fails menjaga tes hijau; saat bug diperbaiki tes ini
-  // akan merah dan it.fails cukup diganti it.
-  it.fails('hanya melihat cabang wilayahnya: pembuatan akun otomatis di cabang itu tanpa pemilih cabang', async () => {
+  it('hanya melihat cabang wilayahnya: pembuatan akun otomatis di cabang itu tanpa pemilih cabang', async () => {
     peladenWilayah();
     const post = rekam('post', '/admin/perusahaan/pengguna', { id: 9 });
     const { pengguna } = tampilkan(ADMIN_CABANG);
@@ -291,5 +287,124 @@ describe('PenggunaTab: admin cabang', () => {
     expect(post[0].badan).toEqual({
       company_code: 'C1', email: null, role: 'user', branch_codes: ['BR_01'], password: 'rahasia-uji-123', username: 'rina',
     });
+  });
+
+  it('modal dibuka selagi daftar cabang belum termuat: cabang tunggal tetap terpakai setelah termuat', async () => {
+    let lepas;
+    const tahan = new Promise((r) => { lepas = r; });
+    peladenWilayah();
+    // Daftar cabang tertahan; pengguna dan perusahaan sudah ada, jadi tombol "Pengguna baru" sudah bisa diklik.
+    server.use(http.get(`${API}/admin/perusahaan/cabang`, async () => { await tahan; return HttpResponse.json(CABANG); }));
+    const post = rekam('post', '/admin/perusahaan/pengguna', { id: 9 });
+    const { pengguna } = tampilkan(ADMIN_CABANG);
+    await pengguna.click(await screen.findByRole('button', { name: 'Pengguna baru' }));
+    const dialog = await screen.findByRole('dialog', { name: /Pengguna baru/ });
+    lepas();
+    await within(dialog).findByText('Cabang Jakarta');
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+    await pengguna.type(within(dialog).getByLabelText('Username'), 'rina');
+    await pengguna.type(within(dialog).getByLabelText('Sandi'), 'rahasia-uji-123');
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Buat pengguna' }));
+    await waitFor(() => expect(post).toHaveLength(1));
+    expect(post[0].badan.branch_codes).toEqual(['BR_01']);
+  });
+
+  it('membuka modal lalu menutupnya tanpa mengisi apa pun tidak meminta konfirmasi buang perubahan', async () => {
+    peladenWilayah();
+    const { pengguna } = tampilkan(ADMIN_CABANG);
+    await pengguna.click(await screen.findByRole('button', { name: 'Pengguna baru' }));
+    const dialog = await screen.findByRole('dialog', { name: /Pengguna baru/ });
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
+  });
+});
+
+describe('PenggunaTab: keadaan sebelum muat pertama', () => {
+  it('selagi daftar perusahaan belum datang menampilkan memuat, bukan "Tidak ada pengguna yang cocok."', async () => {
+    let lepas;
+    const tahan = new Promise((r) => { lepas = r; });
+    const catat = peladenWilayah();
+    server.use(http.get(`${API}/admin/perusahaan/ringkasan`, async () => { await tahan; return HttpResponse.json(PERUSAHAAN); }));
+    tampilkan(ADMIN_PERUSAHAAN);
+    expect(screen.getByText('Memuat pengguna…')).toBeInTheDocument();
+    expect(screen.queryByText('Tidak ada pengguna yang cocok.')).not.toBeInTheDocument();
+    // Beri kesempatan pada pemuatan awal (tanpa perusahaan) untuk selesai; daftar tetap tidak boleh tampil kosong.
+    await new Promise((r) => { setTimeout(r, 150); });
+    expect(screen.queryByText('Tidak ada pengguna yang cocok.')).not.toBeInTheDocument();
+    expect(screen.getByText('Memuat pengguna…')).toBeInTheDocument();
+    lepas();
+    expect(await screen.findByText('budi')).toBeInTheDocument();
+    expect(catat.pengguna).toContain('C1');
+  });
+
+  it('daftar perusahaan gagal dimuat: menampilkan galat dengan Coba lagi, bukan daftar kosong', async () => {
+    let gagal = true;
+    peladenWilayah();
+    server.use(http.get(`${API}/admin/perusahaan/ringkasan`, () => (
+      gagal ? HttpResponse.json({ detail: 'Gagal.' }, { status: 500 }) : HttpResponse.json(PERUSAHAAN))));
+    const { pengguna } = tampilkan(ADMIN_PERUSAHAAN);
+    expect(await screen.findByText(/Data belum berhasil dimuat/)).toBeInTheDocument();
+    expect(screen.queryByText('Tidak ada pengguna yang cocok.')).not.toBeInTheDocument();
+    gagal = false;
+    await pengguna.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByText('budi')).toBeInTheDocument();
+  });
+});
+
+describe('PenggunaTab: galat saat menyimpan', () => {
+  const isiDanKirim = async (pengguna) => {
+    await pengguna.click(await screen.findByRole('button', { name: 'Pengguna baru' }));
+    const dialog = await screen.findByRole('dialog', { name: /Pengguna baru/ });
+    await pengguna.type(within(dialog).getByLabelText('Username'), 'budi');
+    await pengguna.type(within(dialog).getByLabelText('Sandi'), 'rahasia-uji-123');
+    await pengguna.click(within(dialog).getByRole('checkbox', { name: /Cabang Jakarta/ }));
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Buat pengguna' }));
+    return dialog;
+  };
+
+  it('detail galat berupa daftar (422) tidak merusak modal: pesan umum tampil dan modal tetap terbuka', async () => {
+    peladenWilayah();
+    server.use(http.post(`${API}/admin/perusahaan/pengguna`, () => HttpResponse.json(
+      { detail: [{ loc: ['body', 'email'], msg: 'Email tidak valid.', type: 'value_error' }] }, { status: 422 })));
+    const { pengguna } = tampilkan(ADMIN_PERUSAHAAN);
+    const dialog = await isiDanKirim(pengguna);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gagal menyimpan pengguna.');
+    expect(screen.getByRole('dialog', { name: /Pengguna baru/ })).toBeInTheDocument();
+  });
+
+  it('galat jaringan (tanpa jawaban server) tampil sebagai pesan umum dan tidak menjadi penolakan tak tertangani', async () => {
+    peladenWilayah();
+    server.use(http.post(`${API}/admin/perusahaan/pengguna`, () => HttpResponse.error()));
+    const { pengguna } = tampilkan(ADMIN_PERUSAHAAN);
+    const dialog = await isiDanKirim(pengguna);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gagal menyimpan pengguna.');
+    // Setelah gagal, tombol simpan kembali aktif dan modal tetap bisa ditutup.
+    expect(within(dialog).getByRole('button', { name: 'Buat pengguna' })).toBeEnabled();
+  });
+
+  it('muat ulang setelah simpan yang berhasil gagal: modal tertutup dan tidak ada pesan "Gagal menyimpan"', async () => {
+    peladenWilayah();
+    rekam('post', '/admin/perusahaan/pengguna', { id: 9 });
+    const { pengguna } = tampilkan(ADMIN_PERUSAHAAN);
+    await screen.findByText('budi');
+    server.use(http.get(`${API}/admin/perusahaan/pengguna`, () => HttpResponse.json({ detail: 'x' }, { status: 500 })));
+    await isiDanKirim(pengguna);
+    expect(await screen.findByText('Pengguna dibuat.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(screen.queryByText('Gagal menyimpan pengguna.')).not.toBeInTheDocument();
+  });
+
+  it('membuka modal lagi setelah simpan berhasil memberi formulir kosong, bukan isian sebelumnya', async () => {
+    peladenWilayah();
+    rekam('post', '/admin/perusahaan/pengguna', { id: 9 });
+    const { pengguna } = tampilkan(ADMIN_PERUSAHAAN);
+    await isiDanKirim(pengguna);
+    expect(await screen.findByText('Pengguna dibuat.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
+    await pengguna.click(screen.getByRole('button', { name: 'Pengguna baru' }));
+    const dialog = await screen.findByRole('dialog', { name: /Pengguna baru/ });
+    expect(within(dialog).getByLabelText('Username')).toHaveValue('');
+    expect(within(dialog).getByLabelText('Sandi')).toHaveValue('');
+    expect(within(dialog).getByRole('checkbox', { name: /Cabang Jakarta/ })).not.toBeChecked();
   });
 });
