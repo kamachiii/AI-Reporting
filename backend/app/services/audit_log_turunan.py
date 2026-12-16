@@ -13,7 +13,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from app.services.audit_kelas import klausa_sumber
-from app.services.audit_log_filter import escape_like, susun_filter_dasar
+from app.services.audit_log_filter import IndeksQ, escape_like, susun_filter_dasar
 from app.services.audit_nilai import (  # noqa: F401 - aturan nilai dipindah ke audit_nilai (dipakai juga audit_struktur)
     GATE_EKSEKUSI, HASIL_DITOLAK, HASIL_GAGAL, HASIL_LOLOS, angka, hasil_sql, hasil_tunggal, teks)
 from app.services.galat_domain import PermintaanDitolak
@@ -121,7 +121,7 @@ async def cari_llm(pool, *, page, per_page, q=None, branch_code=None, branch_cod
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
-        q_ekstra=("COALESCE(a.provider_model, '')",))
+        indeks_q=IndeksQ(kunci="a.audit_id", ekstra_anak=("a.provider_model",)))
     kondisi, params, idx = _syarat_log(dasar, sumber, log)
     if fase:
         kondisi.append(f"a.fase = ANY(${idx}::text[])")
@@ -153,7 +153,7 @@ async def cari_sql(pool, *, page, per_page, q=None, branch_code=None, branch_cod
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
-        q_ekstra=("COALESCE(a.sql, '')",))
+        indeks_q=IndeksQ(kunci="a.audit_id", ekstra_anak=("a.sql",)))
     kondisi, params, idx = _syarat_log(dasar, sumber, log)
     if hasil:
         kondisi.append(f"a.hasil = ANY(${idx}::text[])")

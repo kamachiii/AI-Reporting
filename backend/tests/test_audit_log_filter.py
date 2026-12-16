@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.audit_log_filter import FilterSql, susun_filter_dasar
+from app.services.audit_log_filter import FilterSql, IndeksQ, susun_filter_dasar
 
 @pytest.fixture
 def anyio_backend():
@@ -125,3 +125,58 @@ async def test_alias_dipakai_pada_semua_klausa():
     gabung = ' '.join(hasil.where)
     assert 'x.branch_code' in gabung and 'pengguna.username' in gabung and 'x.created_at' in gabung
     assert 'al.' not in gabung and 'u.' not in gabung
+
+
+# ---- q lewat indeks (`IndeksQ`): kumpulan id log per cabang, bukan satu OR lintas tabel ----
+
+@pytest.mark.anyio
+async def test_indeks_q_menyusun_kumpulan_id_per_cabang_dengan_satu_parameter():
+    hasil = await _susun(q='50%_', indeks_q=IndeksQ(kunci='al.id'))
+    assert hasil.params == ['%50\\%\\_%'] and hasil.next_idx == 2 and len(hasil.where) == 1
+    klausa = hasil.where[0]
+    assert klausa.startswith('al.id = ANY(ARRAY(') and klausa.endswith('))')
+    assert 'al.prompt_text ILIKE $1' in klausa            # polos, cocok dengan indeks trigram prompt_text
+    assert 'COALESCE(al.prompt_text' not in klausa
+    assert 'al.branch_code ILIKE $1' in klausa
+    assert 'JOIN users u ON u.id = al.user_id WHERE u.username ILIKE $1' in klausa
+    assert klausa.count(' UNION ') == 2                    # tiga cabang dasar
+    assert '50' not in klausa and ' OR ' not in klausa
+
+
+@pytest.mark.anyio
+async def test_indeks_q_ekstra_log_menjadi_cabang_union_dengan_gabungannya():
+    hasil = await _susun(q='x', indeks_q=IndeksQ(
+        kunci='al.id', ekstra_log=("COALESCE(ta.aksi, al.kategori)",),
+        gabung_log="LEFT JOIN audit_tindakan_admin ta ON ta.audit_id = al.id"))
+    klausa = hasil.where[0]
+    assert ("FROM audit_logs al LEFT JOIN audit_tindakan_admin ta ON ta.audit_id = al.id "
+            "WHERE COALESCE(ta.aksi, al.kategori) ILIKE $1") in klausa
+    assert klausa.count(' UNION ') == 3 and ' OR ' not in klausa
+
+
+@pytest.mark.anyio
+async def test_indeks_q_ekstra_anak_menjadi_or_pada_kolom_anak_saja():
+    hasil = await _susun(q='x', indeks_q=IndeksQ(kunci='a.audit_id', ekstra_anak=('a.sql',)))
+    klausa = hasil.where[0]
+    assert klausa.startswith('(a.audit_id = ANY(ARRAY(') and klausa.endswith(' OR a.sql ILIKE $1)')
+    assert klausa.count(' OR ') == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('q', [None, ''])
+async def test_indeks_q_tanpa_q_tidak_menambah_klausa(q):
+    hasil = await _susun(q=q, indeks_q=IndeksQ(kunci='al.id', ekstra_anak=('a.sql',)))
+    assert hasil == FilterSql(where=[], params=[], next_idx=1)
+
+
+@pytest.mark.anyio
+async def test_indeks_q_menolak_dipakai_bersama_q_ekstra():
+    with pytest.raises(ValueError):
+        await _susun(q='x', q_ekstra=['al.provider'], indeks_q=IndeksQ(kunci='al.id'))
+
+
+@pytest.mark.anyio
+async def test_indeks_q_nomor_parameter_berlanjut_setelah_filter_cabang():
+    hasil = await _susun(branch_code='GLOBAL', q='x', indeks_q=IndeksQ(kunci='al.id'))
+    assert hasil.params == ['GLOBAL', '%x%'] and hasil.next_idx == 3
+    assert hasil.where[0] == 'al.branch_code = $1' and 'ILIKE $2' in hasil.where[1] and 'ILIKE $1' not in hasil.where[1]

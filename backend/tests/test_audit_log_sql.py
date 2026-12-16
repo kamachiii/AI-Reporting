@@ -196,7 +196,8 @@ async def test_filter_hasil_gerbang_dan_q_terikat_parameter():
     sql, *params = pool.fetchval.call_args.args
     assert params == ["%50\\%\\_%", ["lolos"], ["intent", "bentuk"]]
     assert "a.hasil = ANY($2::text[])" in sql and "a.gate = ANY($3::text[])" in sql
-    assert sql.count("COALESCE(a.sql, '') ILIKE $1") == 1  # q mencari di teks SQL
+    assert sql.count(" OR a.sql ILIKE $1)") == 1  # q mencari di teks SQL
+    assert "a.audit_id = ANY(ARRAY(SELECT al.id FROM audit_logs al WHERE al.prompt_text ILIKE $1" in sql  # q lewat indeks
     assert "50%" not in sql and "intent" not in sql and "'lolos'" not in sql
 
 

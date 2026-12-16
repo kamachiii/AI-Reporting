@@ -10,7 +10,7 @@ whitelist.
 from __future__ import annotations
 
 from app.services.audit_kelas import ekspresi_kategori_sql, ekspresi_kelas_sql
-from app.services.audit_log_filter import susun_filter_dasar
+from app.services.audit_log_filter import IndeksQ, susun_filter_dasar
 from app.services.audit_reporting import result_state_sql
 from app.services.audit_struktur import objek_dari  # noqa: F401 - dipindah ke audit_struktur (memutus siklus impor)
 from app.services.galat_domain import PermintaanDitolak
@@ -43,7 +43,8 @@ async def cari_admin(pool, *, page, per_page, q=None, branch_code=None, branch_c
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
-        q_ekstra=(aksi_sql,))
+        indeks_q=IndeksQ(kunci="al.id", ekstra_log=(aksi_sql,),
+                         gabung_log="LEFT JOIN audit_tindakan_admin ta ON ta.audit_id = al.id"))
     where = [f"{ekspresi_kelas_sql('al')} = 'admin'", *dasar.where]
     params = dasar.params
     idx = dasar.next_idx

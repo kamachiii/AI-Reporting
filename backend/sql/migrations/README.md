@@ -12,7 +12,7 @@ Rollback files are not executed by the runner. Review each rollback before relyi
 
 ## Current migration sequence
 
-The current main files are 001–015, 017–057, 059 and 061. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
+The current main files are 001–015, 017–057, 059, 061 and 062. There is no 016 file in this directory; the gap is not, by itself, evidence of a runner failure because the runner tracks filenames. Migrations 023–024 add tenant AI USD quota windows and subscription controls; 025 identifies Vanna versus legacy evaluation snapshots; 026 adds a deduplicated admin error inbox; 030 adds the role table-policy modes. Their presence here does not mean they have been applied to a database.
 
 | Migration | Purpose |
 | --- | --- |
@@ -73,6 +73,7 @@ The current main files are 001–015, 017–057, 059 and 061. There is no 016 fi
 | 057 | Header columns `audit_logs.kategori/kelas/provider/model/jalur_jawaban/hasil` (NULL, no default) and table `audit_tindakan_admin` (expand step; NOT NULL/CHECK came in 061) |
 | 059 | Child tables `audit_llm_panggilan` / `audit_sql_percobaan` (one row per element of `llm_call_trace` / `sql_attempts`, `ON DELETE CASCADE` to `audit_logs`; installs `pg_trgm` for ILIKE search; expand step, tables start empty) |
 | 061 | Tightens `audit_logs` (closing step): `kategori/kelas/hasil` NOT NULL, CHECK on `kelas` and `hasil`, drops derived columns `kategori_log` (055), `jumlah_baris_llm`/`jumlah_baris_sql` (056). A guard at the start raises an error (nothing changes) if any head column is NULL, a value is outside the allowed set, or a log's child rows (`tab=''`) differ from the 056 counts; fix with `scripts/isi_audit_log.py`, then rerun `init_db.py`. Rollback restores the three columns as `GENERATED` with the same expressions |
+| 062 | Trigram GIN index `idx_audit_logs_prompt_trgm` on `audit_logs.prompt_text` for the log-tab search `q` (`IndeksQ` in `audit_log_filter.py` splits `q` per branch into a set of log ids so this index is used). Code stays correct without it, only slower. Rollback drops the index |
 
 ## Historical migration-record discrepancy
 

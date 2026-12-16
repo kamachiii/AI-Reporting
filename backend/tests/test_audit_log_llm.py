@@ -152,7 +152,8 @@ async def test_filter_fase_hasil_provider_dan_q_terikat_parameter():
     assert params == ["%50\\%\\_%", ["initial"], ["error"], ["%gpt\\_\\%%"]]
     assert "a.fase = ANY($2::text[])" in sql and "a.hasil = ANY($3::text[])" in sql
     assert "a.provider_model ILIKE ANY($4::text[])" in sql
-    assert "COALESCE(a.provider_model, '') ILIKE $1" in sql  # q ikut mencari di provider_model
+    assert " OR a.provider_model ILIKE $1)" in sql  # q ikut mencari di provider_model
+    assert "a.audit_id = ANY(ARRAY(SELECT al.id FROM audit_logs al WHERE al.prompt_text ILIKE $1" in sql  # q lewat indeks
     assert "50%" not in sql and "gpt_" not in sql and "initial" not in sql
 
 

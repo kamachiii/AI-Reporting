@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 
 from app.services.audit_kelas import ekspresi_kategori_sql, klausa_sumber
-from app.services.audit_log_filter import susun_filter_dasar
+from app.services.audit_log_filter import IndeksQ, susun_filter_dasar
 from app.services.audit_reporting import public_audit, result_state_sql
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
 
@@ -20,7 +20,7 @@ async def cari_log(pool, *, page, per_page, status, result_status, category, pro
     dasar = await susun_filter_dasar(
         pool, alias="al", user_alias="u", company_code=company_code, branch_codes=branch_codes,
         branch_code=branch_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, q=q,
-        q_ekstra=("COALESCE(al.provider, '')", "COALESCE(al.model, '')"))
+        indeks_q=IndeksQ(kunci="al.id", ekstra_log=("COALESCE(al.provider, '')", "COALESCE(al.model, '')")))
     where = dasar.where
     params = dasar.params
     idx = dasar.next_idx
