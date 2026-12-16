@@ -54,9 +54,9 @@ export default function MenuAksi({ label, item, lebar = 176, disabled = false })
         <>
           <div className="fixed inset-0 z-[9998]" onMouseDown={tutup} aria-hidden="true" />
           <div role="menu" className="fixed z-[9999] rounded-md border border-hairline bg-surface py-1 shadow-lg" style={{ top: posisi.top, left: posisi.left, width: lebar }}>
-            {daftar.map(({ teks, ikon: Ikon, nada = 'biasa', nadaIkon, onPilih }) => (
+            {daftar.map(({ teks, ikon: Ikon, nada = 'biasa', nadaIkon, onPilih }, urutan) => (
               <button
-                key={teks}
+                key={`${urutan}-${teks}`}
                 type="button"
                 role="menuitem"
                 onClick={() => { tutup(); onPilih(); }}

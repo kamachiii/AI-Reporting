@@ -63,10 +63,11 @@ export function pemakaianKuota(used, limit) {
   const percentage = Number.isFinite(limitNumber) && limitNumber > 0
     ? Math.min(100, Math.max(0, usedNumber / limitNumber * 100))
     : null;
-  const thresholdLabel = percentage >= 100 ? 'Batas tercapai'
-    : percentage >= 95 ? 'Hampir habis'
-      : percentage >= 80 ? 'Mendekati batas'
-        : null;
+  const thresholdLabel = percentage === null ? null
+    : percentage >= 100 ? 'Batas tercapai'
+      : percentage >= 95 ? 'Hampir habis'
+        : percentage >= 80 ? 'Mendekati batas'
+          : null;
   return { percentage, thresholdLabel };
 }
 

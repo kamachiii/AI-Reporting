@@ -3,7 +3,7 @@
 // Argumen: answer, question, branchCode (props kartu) dan hasil useTurunanJawaban (isMultiTab, validTabs, currentTab,
 // activeRows, activeColumns, activeSql). Mengembalikan penjelasan, loadingExplain, isExporting, isCopied,
 // handleExplain, handleExportExcel, handleCopyTable.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import useAksiJawaban from '../useAksiJawaban';
 import { downloadExcel } from '../../../utils/excelDownload';
@@ -15,6 +15,9 @@ export default function useAksiKartu({ answer, question, branchCode, isMultiTab,
   const [loadingExplain, setLoadingExplain] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const timerSalin = useRef(null);
+  // Penghitung waktu "Tersalin!" tidak boleh hidup lebih lama dari kartu.
+  useEffect(() => () => clearTimeout(timerSalin.current), []);
   const { jelaskan, eksporExcel } = useAksiJawaban();
 
   const handleExplain = async () => {
@@ -78,11 +81,17 @@ export default function useAksiKartu({ answer, question, branchCode, isMultiTab,
 
   const handleCopyTable = () => {
     if (activeRows.length === 0) return;
+    // navigator.clipboard tidak ada di konteks tidak aman (HTTP biasa) atau peramban lama.
+    if (typeof navigator.clipboard?.writeText !== 'function') {
+      toast.error('Peramban ini tidak mendukung penyalinan otomatis. Pilih sel tabel lalu salin dengan Ctrl+C.');
+      return;
+    }
     const tsv = susunTsvTabel(activeColumns, activeRows, { formatHeader: formatHeaderKolom, formatTanggalWaktu });
     navigator.clipboard.writeText(tsv).then(() => {
       setIsCopied(true);
       toast.success('Data tabel disalin ke clipboard!');
-      setTimeout(() => setIsCopied(false), 2000);
+      clearTimeout(timerSalin.current);
+      timerSalin.current = setTimeout(() => setIsCopied(false), 2000);
     }).catch(() => {
       toast.error('Gagal menyalin tabel.');
     });

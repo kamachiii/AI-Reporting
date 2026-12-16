@@ -35,6 +35,8 @@ export function aliranSse() {
     kirimMentah(teks) { try { kontrol.enqueue(enc.encode(teks)); } catch { /* koneksi sudah ditutup klien */ } },
     selesai(jawaban) { this.kirim({ jenis: 'selesai', jawaban }); this.tutup(); },
     galat(ev) { this.kirim({ jenis: 'galat', ...ev }); this.tutup(); },
+    // Koneksi putus di tengah aliran: pembaca menerima galat jaringan, bukan akhir aliran yang wajar.
+    putus() { try { kontrol.error(new TypeError('network error')); } catch { /* sudah tertutup */ } keadaan.ditutup = true; },
     tutup() { try { kontrol.close(); } catch { /* sudah tertutup */ } keadaan.ditutup = true; },
   };
 }

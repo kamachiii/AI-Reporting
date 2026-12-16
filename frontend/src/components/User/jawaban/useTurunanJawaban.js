@@ -10,7 +10,7 @@ import { validatedTabs } from '../../../utils/validatedTabs';
 import { incompleteCurrentAnswer } from '../../../utils/answerCompletion';
 import { partialAnswerPresentation } from '../../../utils/partialPresentation';
 import { hitungSmartInsights, isPerbandinganTahunan } from '../../../utils/smartInsights';
-import { pilihTabAktif, deteksiRincianTransaksi, tampilanAktif } from '../../../utils/kartuJawaban';
+import { pilihTabAktif, deteksiRincianTransaksi, tampilanAktif, grafikBermakna } from '../../../utils/kartuJawaban';
 
 export default function useTurunanJawaban(answer, question) {
   const [userTabPreference, setUserTabPreference] = useState(null); // 'hybrid' | 'table' | 'chart' | null
@@ -58,7 +58,7 @@ export default function useTurunanJawaban(answer, question) {
   );
 
   const grafikConfig = useMemo(
-    () => (incompleteAnswer || isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata)),
+    () => (incompleteAnswer || isRincianTransaksi ? { cocok: false, shouldDefaultChart: false } : grafikBermakna(deteksiKecocokanGrafik(activeColumns, activeRows, currentTab.column_metadata || answer.column_metadata, currentTab.result_metadata || answer.result_metadata), activeRows.length)),
     [incompleteAnswer, isRincianTransaksi, activeColumns, activeRows, currentTab.column_metadata, answer.column_metadata, currentTab.result_metadata, answer.result_metadata]
   );
   const effectiveChartType = chartType || (grafikConfig.periodSeries ? 'line' : 'bar');

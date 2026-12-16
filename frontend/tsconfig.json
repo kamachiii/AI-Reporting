@@ -12,7 +12,9 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "types": ["vite/client"],
-    "strict": false
+    "strict": false,
+    // noImplicitAny masih mati (~1.600 parameter tanpa tipe); strictNullChecks sudah dinyalakan.
+    "strictNullChecks": true
   },
   "include": ["src/services/**/*", "src/utils/**/*", "src/types/**/*"]
 }

@@ -39,13 +39,21 @@ export function deteksiRincianTransaksi({ title, label, totalFullCount, jumlahBa
  */
 export function tampilanAktif(grafikConfig, userTabPreference) {
   if (!grafikConfig.cocok) return 'table';
-  if (userTabPreference !== null) {
-    if ((userTabPreference === 'chart' || userTabPreference === 'hybrid') && !grafikConfig.cocok) {
-      return 'table';
-    }
-    return userTabPreference;
-  }
+  if (userTabPreference !== null) return userTabPreference;
   return grafikConfig.shouldDefaultChart ? 'hybrid' : 'table';
+}
+
+/**
+ * Hasil SATU baris yang hanya menghasilkan kurang dari dua titik grafik tidak ditawarkan grafik: grafik satu titik
+ * tidak menambah apa pun dari tabel, dan pemilih tampilan/grafik di atasnya tidak bermakna. Hasil lebih dari satu
+ * baris tidak disentuh (beberapa baris bisa diringkas menjadi satu titik dengan beberapa deret, itu perbandingan
+ * sungguhan), begitu pula konfigurasi tanpa `chartData`. `jumlahBaris` adalah jumlah baris sumber yang tampil.
+ */
+export function grafikBermakna(grafikConfig, jumlahBaris) {
+  if (jumlahBaris === 1 && grafikConfig.cocok && Array.isArray(grafikConfig.chartData) && grafikConfig.chartData.length < 2) {
+    return { cocok: false, shouldDefaultChart: false };
+  }
+  return grafikConfig;
 }
 
 /** Isi lencana jumlah baris pada tab domain: "tampil / total" bila hasil terpotong, selain itu jumlah baris tampil. */

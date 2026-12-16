@@ -21,7 +21,9 @@ const FORM_KOSONG = { tahun: String(new Date().getFullYear() - 1), jumlah: '', n
 // Uji silang dataset dengan angka laporan resmi dealer (Fase 2.3). Angka dataset dihitung ulang setiap kali
 // disimpan; baris "Selisih" tanpa penjelasan menahan status Siap domain.
 export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) {
-  const { daftar, data, setData, galat, segarkan, simpan: simpanUjiSilang, hapus: hapusUjiSilang } = useUjiSilang(sumberId, datasetId);
+  const {
+    daftar, data, setData, galatDaftar, galat, segarkanDaftar, segarkan, simpan: simpanUjiSilang, hapus: hapusUjiSilang,
+  } = useUjiSilang(sumberId, datasetId);
   const [form, setForm] = useState(FORM_KOSONG);
   const [galatForm, setGalatForm] = useState([]);
   const [sibuk, setSibuk] = useState(false);
@@ -48,6 +50,7 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
     if (!(await tanya({ judul: 'Hapus uji silang', pesan: `Hapus angka pembanding tahun ${tahun}?`, teksYa: 'Hapus' }))) return;
     try {
       await hapusUjiSilang(tahun);
+      notify.success(`Uji silang ${tahun} dihapus.`);
     } catch (error) {
       notify.error(pesanGalatApi(error, 'Uji silang gagal dihapus.'));
     }
@@ -86,8 +89,9 @@ export default function UjiSilangPanel({ sumberId, datasetId, onPilihDataset }) 
         </div>
       </div>
 
+      {galatDaftar && <ResourceError title="Daftar dataset gagal dimuat" description={galatDaftar} onRetry={segarkanDaftar} />}
       {galat && <ResourceError title="Uji silang gagal dimuat" description={galat} onRetry={segarkan} />}
-      {!datasetId && !galat && <p className="py-6 text-center text-xs text-muted">Pilih dataset untuk diuji silang.</p>}
+      {!datasetId && !galatDaftar && <p className="py-6 text-center text-xs text-muted">Pilih dataset untuk diuji silang.</p>}
 
       {datasetId && data && (
         <>

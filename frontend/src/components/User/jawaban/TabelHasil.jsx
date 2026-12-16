@@ -2,7 +2,7 @@ import { Check, ChevronRight, ChevronLeft, X, Loader2, FileSpreadsheet, ArrowUpD
 import { periodLabelForRow, isMonthColumn } from '../../../utils/periodLabels';
 import { formatSel, formatHeaderKolom, formatTanggalWaktu } from './formatJawaban';
 
-export default function TabelHasil({ tabel, currentTab, answer, activeRows, activeColumns, showExportExcel, handleExportExcel, isExporting, handleCopyTable, isCopied }) {
+export default function TabelHasil({ tabel, currentTab, answer, activeRows, activeColumns, handleExportExcel, isExporting, handleCopyTable, isCopied }) {
   const { tableSearch, setTableSearch, sortCol, sortDir, tablePage, setTablePage, pageSize, setPageSize, handleSort, filteredRows, sortedRows, totalPages, paginatedRows } = tabel;
   return (
               <div className="space-y-2">
@@ -208,23 +208,21 @@ export default function TabelHasil({ tabel, currentTab, answer, activeRows, acti
               </div>
             )}
           <div className="flex items-center justify-end gap-1 -mt-1">
-        {/* Tombol Unduh Excel Format Akuntansi (Fitur di-hold sementara sesuai arahan user) */}
-              {showExportExcel && (
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  disabled={isExporting}
-                  title="Unduh Spreadsheet Excel (.xlsx) Lengkap dengan Format Akuntansi & Grafik Asli"
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {isExporting ? (
-                    <Loader2 size={12} className="animate-spin text-primary" />
-                  ) : (
-                    <FileSpreadsheet size={13} className="text-primary" />
-                  )}
-                  <span>{isExporting ? 'Mengekspor...' : 'Unduh Excel'}</span>
-                </button>
-              )}
+        {/* Tombol Unduh Excel Format Akuntansi */}
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                title="Unduh Spreadsheet Excel (.xlsx) Lengkap dengan Format Akuntansi & Grafik Asli"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-muted hover:text-ink hover:bg-surface-soft transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isExporting ? (
+                  <Loader2 size={12} className="animate-spin text-primary" />
+                ) : (
+                  <FileSpreadsheet size={13} className="text-primary" />
+                )}
+                <span>{isExporting ? 'Mengekspor...' : 'Unduh Excel'}</span>
+              </button>
               {/* Tombol Salin Tabel ke Clipboard */}
               <button
                 type="button"

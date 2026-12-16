@@ -28,6 +28,7 @@ async function muatWilayah(company, signal) {
 
 // Data dan aksi tab Pengguna per wilayah. `perusahaanPilih` adalah pilihan admin (kosong = perusahaan pertama).
 // Mengembalikan perusahaan, perusahaan aktif (`company`), sumber data wilayahnya (pengguna, cabang, roles),
+// `memuat`/`galat`/`muatUlang` gabungan kedua sumber,
 // serta aksi simpan dan ubah status yang melempar galat apa adanya; komponen yang menampilkannya.
 export default function usePenggunaWilayah(perusahaanPilih) {
   const sumberPerusahaan = useResource(muatPerusahaan);
@@ -46,5 +47,12 @@ export default function usePenggunaWilayah(perusahaanPilih) {
     company_code: company, is_active: !baris.is_active,
   }), [company]);
 
-  return { perusahaan, company, sumber, simpanPengguna, setStatusPengguna };
+  // Selama daftar perusahaan belum datang, `company` masih kosong dan `sumber` selesai seketika dengan daftar kosong;
+  // itu bukan hasil sungguhan, jadi memuat dan galat dihitung dari kedua sumber.
+  const memuat = sumberPerusahaan.loading || sumber.loading;
+  const galatPerusahaan = sumberPerusahaan.data ? null : sumberPerusahaan.error;
+  const galat = galatPerusahaan || (sumber.data ? null : sumber.error);
+  const muatUlang = galatPerusahaan ? sumberPerusahaan.reload : sumber.reload;
+
+  return { perusahaan, company, sumber, memuat, galat, muatUlang, simpanPengguna, setStatusPengguna };
 }

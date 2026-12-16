@@ -1,7 +1,7 @@
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function safeFilename(value) {
-  const basename = String(value || '').split(/[\\/]/).pop()
+  const basename = (String(value || '').split(/[\\/]/).pop() ?? '')
     .replace(/\p{Cc}/gu, '').replace(/[:*?"<>|]/g, '_')
     .replace(/^[.\s]+|[.\s]+$/g, '');
   if (!basename) return '';

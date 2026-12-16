@@ -177,9 +177,8 @@ Bertahap, dengan `allowJs` + `checkJs`. `tsconfig.json` memeriksa `src/services`
   PERMINTAAN. Tipe respons ditulis tangan di tempat pemakaian sampai backend mendeklarasikannya.
 - **PropTypes tidak dipakai**: React 19 menghapus pemeriksaannya. Props komponen didokumentasikan di komentar kepala dan, saat
   komponen dimigrasi ke `.tsx`, lewat tipe.
-- **Belum dinyalakan**: `strictNullChecks` (16 galat di `utils/`, beberapa mengarah ke bug laten, mis. `databaseSourceForm.js`
-  memakai `previous.id` saat mesin tidak dikenal) dan `noImplicitAny` (~1.600 parameter tanpa tipe). Nyalakan satu per satu
-  setelah galatnya dibereskan, jangan dengan `// @ts-ignore`.
+- **Sudah menyala**: `strictNullChecks`. **Belum dinyalakan**: `noImplicitAny` (~1.600 parameter tanpa tipe). Nyalakan setelah
+  galatnya dibereskan, jangan dengan `// @ts-ignore`. Parameter berbawaan `null`/`[]` perlu anotasi JSDoc agar tipenya benar.
 
 ## Bahasa antarmuka
 
@@ -206,13 +205,24 @@ untuk meluluskan perubahan; pecah kodenya.
 
 Jujur apa adanya, urut dari yang paling berguna dibereskan:
 
-1. TypeScript baru mencakup `services/`, `utils/`, `types/` dengan `strict` mati; komponen dan hook masih JavaScript tanpa
-   tipe props. Langkah berikutnya: `strictNullChecks`, lalu hook di `src/hooks`, lalu komponen satu per satu.
-2. Modal lama masih memakai tombol X buatan sendiri (`KategoriPratinjauAktivasi`, `KategoriPemetaanPanel`, `RiwayatVersi`,
-   modal form Global KB).
-3. Bug kecil yang ditemukan saat menulis tes komponen dan memecah berkas, belum diperbaiki: lihat tes `it.fails` (admin cabang
-   satu cabang tidak bisa membuat pengguna) dan daftar di riwayat commit tes komponen serta commit pemecahan berkas
-   (halaman Kategori terbongkar tiap `versi` naik, dialog tanpa nama aksesibel, label form tanpa `htmlFor`, aliran
-   chat yang tertutup tanpa `selesai` menampilkan pesan "tidak dapat terhubung", `useKonfirmasi` memanggil kedua `tanya()`
-   tanpa menyelesaikan yang pertama).
-4. Tampilan belum diuji secara visual otomatis (tata letak, 375 px): hanya lewat peramban oleh manusia.
+1. TypeScript baru mencakup `services/`, `utils/`, `types/` (dengan `strictNullChecks`, tanpa `noImplicitAny`); komponen dan
+   hook masih JavaScript tanpa tipe props. Langkah berikutnya: `noImplicitAny` di `utils/`, lalu hook di `src/hooks`, lalu
+   komponen satu per satu.
+2. Beberapa modal masih memakai tombol X buatan sendiri, bukan `TombolTutupModal`: `CompanyModal`, `BranchModal`,
+   `CompanyDetailModal`, `BranchDetailModal`, `ModelPickerModal`, `PemilihBanyak`, `ModalKasus`, `ModalJalankan`,
+   `ModalDetailRun`, dan panel detail audit. Ganti saat menyentuhnya; `ConnectDbModal`, `RiwayatVersi`, dan modal kategori
+   sudah memakainya.
+3. Celah yang diketahui, belum diperbaiki:
+   - `useSesiRiwayat.js` masih punya satu `eslint-disable react-hooks/set-state-in-effect`: menyusun ulang tanpa
+     menggeser urutan efek balapan riwayat belum ketemu caranya.
+   - `useCabangChat` menelan galat daftar cabang (jatuh ke kode cabang dari login). Tombol coba lagi tidak aman karena
+     urutan daftar menentukan cabang awal.
+   - Banner kegagalan penyedia AI masih bisa terhapus bila pemeriksaan berkala membalas `bermasalah: false` tepat sesudah
+     kegagalan nyata; backend belum ditelusuri apakah insiden sudah tercatat sebelum event `galat` terkirim.
+   - Admin cabang dengan `branch_codes` kosong tidak bisa menyimpan pengguna (keputusan kebijakan akses).
+   - `useGlobalKb` tidak membatalkan respons basi; mengetik di kolom cari dari halaman lain meminta halaman itu dengan kata
+     kunci baru sebelum kembali ke halaman 1.
+   - Pengenalan "aliran putus sebelum selesai" bergantung pada teks pesan `stream berakhir tanpa jawaban akhir` di
+     `services/endpoint/chat.js`; bersihnya service melempar galat bertanda.
+4. Tampilan belum diuji secara visual otomatis (tata letak, 375 px): hanya lewat peramban oleh manusia. Perbaikan modal
+   terakhir (posisi `TombolTutupModal`, `py-px` di tab domain, pemilih yang hilang pada satu baris) baru diuji di jsdom.

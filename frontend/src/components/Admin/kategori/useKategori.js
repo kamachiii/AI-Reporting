@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '../../../services/api';
+import { notify } from '../../../utils/notification';
 import { pesanGalat } from '../../../utils/pesanGalat';
 
 // Permintaan tab Kategori Akses. Fungsi di tingkat modul punya identitas tetap, jadi aman dipakai di dependensi effect.
@@ -26,13 +27,17 @@ function hitungSubtree(nodes) {
 
 // Pohon kategori dan daftar sumber data beserta pemuatnya, ditambah permintaan tulis/baca lain tab ini.
 // Juga memegang status muat awal (`memuat`, `galat`) dan `versi`: menaikkan versi memuat ulang pohon dan sumber
-// (dan daftar objek di useDaftarObjek).
+// (dan daftar objek di useDaftarObjek). `memuat` dan `galat` hanya untuk muat pertama yang belum pernah berhasil:
+// muat ulang sesudahnya menahan isi yang sudah tampil (`menyegarkan` menandai prosesnya) dan melaporkan galat
+// lewat notifikasi, supaya modal yang sedang terbuka tidak terbongkar.
 export default function useKategori() {
   const [pohon, setPohon] = useState([]);
   const [sumber, setSumber] = useState([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState('');
+  const [menyegarkan, setMenyegarkan] = useState(false);
   const [versi, setVersi] = useState(0);
+  const pernahMuat = useRef(false);
 
   const muatKategori = useCallback(async () => {
     const data = await api.getKategori();
@@ -47,21 +52,32 @@ export default function useKategori() {
   useEffect(() => {
     let batal = false;
     (async () => {
-      setMemuat(true);
-      setGalat('');
+      const muatAwal = !pernahMuat.current;
+      if (muatAwal) {
+        setMemuat(true);
+        setGalat('');
+      } else {
+        setMenyegarkan(true);
+      }
       try {
         await Promise.all([muatKategori(), muatSumber()]);
+        pernahMuat.current = true;
       } catch (error) {
-        if (!batal) setGalat(pesanGalat(error, 'Katalog kategori gagal dimuat.'));
+        if (batal) return;
+        if (muatAwal) setGalat(pesanGalat(error, 'Katalog kategori gagal dimuat.'));
+        else notify.error(pesanGalat(error, 'Katalog kategori gagal dimuat ulang.'));
       } finally {
-        if (!batal) setMemuat(false);
+        if (!batal) {
+          setMemuat(false);
+          setMenyegarkan(false);
+        }
       }
     })();
     return () => { batal = true; };
   }, [muatKategori, muatSumber, versi]);
 
   return {
-    pohon, sumber, memuat, galat, versi, setVersi, muatKategori, muatSumber,
+    pohon, sumber, memuat, menyegarkan, galat, versi, setVersi, muatKategori, muatSumber,
     ambilKatalog, ambilObjekTerpetakan, buatKategori, ubahKategori, hapusKategoriDiServer,
     petakanObjek, lepasPemetaan, ambilPratinjauAktivasi, setModeSumber,
   };

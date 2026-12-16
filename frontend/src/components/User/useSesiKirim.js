@@ -40,6 +40,7 @@ export default function useSesiKirim({
     const assistantId = nextMessageId();
     setMessages((prev) => [...prev, ...pesanKirim(trimmed, assistantId)]);
 
+    let gagalProvider = false;
     try {
       const answer = await tanyaAsisten({
         branchCode,
@@ -64,14 +65,16 @@ export default function useSesiKirim({
       loadConversations(branchCode);
     } catch (error) {
       if(controller.signal.aborted)return;
-      if(kegagalanProvider(failureChat(error)))tandaiLayananBermasalah();
+      if(kegagalanProvider(failureChat(error))){gagalProvider=true;tandaiLayananBermasalah();}
       // Bubble error ikut masuk riwayat lokal
       const failedId=error?.response?.data?.conversation_id;
       if(Number.isSafeInteger(failedId) && failedId>0){setActiveConversationId(failedId);saveActiveConversation(sessionStorage,userKey,branchCode,failedId);loadConversations(branchCode);}
       setMessages((prev) => tandaiGagal(prev, assistantId, trimmed, error));
     } finally {
       if(requestAbort.current===controller){requestAbort.current=null;setIsProcessing(false);}
-      if(!controller.signal.aborted)periksaLayanan();
+      // Sesudah kegagalan penyedia, pemeriksaan segera belum bisa menjadi bukti pulih (insiden bisa belum tercatat):
+      // peringatan menunggu pemeriksaan berkala atau pertanyaan berikutnya yang berhasil.
+      if(!controller.signal.aborted && !gagalProvider)periksaLayanan();
     }
   },[isProcessing,templateWorking,historyError,branchCode,activeConversationId,loadConversations,userKey,periksaLayanan,tandaiLayananBermasalah,tanyaAsisten,
     historyGate,isAtBottomRef,bottomRef,requestAbort,setIsProcessing,setMessages,setActiveConversationId]);

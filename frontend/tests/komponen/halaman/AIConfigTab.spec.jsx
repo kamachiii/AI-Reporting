@@ -182,7 +182,7 @@ describe('AIConfigTab: menambah dan mengubah konfigurasi', () => {
     await pengguna.click(screen.getByRole('button', { name: /Tambah konfigurasi/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Tambah Konfigurasi AI' });
     await pengguna.click(within(dialog).getByRole('button', { name: 'Tenant' }));
-    await pengguna.click(within(dialog).getByRole('button', { name: 'Pilih cabang...' }));
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Cabang Terhubung Pilih cabang...' }));
     expect(await within(dialog).findByText('BR_01: Branch 01')).toBeInTheDocument();
     expect(within(dialog).queryByText(/BR_OFF/)).not.toBeInTheDocument();
     await pengguna.click(within(dialog).getByText('BR_01: Branch 01'));

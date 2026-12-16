@@ -144,6 +144,7 @@ export default function RelasiPanel({ sumberId }) {
     setSibuk(r.id);
     try {
       await hapusRelasi(r.id);
+      notify.success(`Relasi ${r.asal} → ${r.tujuan} dihapus.`);
       segarkan();
     } catch (error) {
       notify.error(pesanGalatApi(error, 'Relasi gagal dihapus.'));

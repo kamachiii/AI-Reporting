@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import useKonfirmasi from '../../../src/hooks/useKonfirmasi';
 
@@ -84,6 +84,32 @@ describe('useKonfirmasi', () => {
     await pengguna.click(await screen.findByRole('button', { name: 'Batal' }));
     await waitFor(() => expect(onJawab).toHaveBeenCalledTimes(2));
     expect(onJawab.mock.calls.map((c) => c[0])).toEqual([true, false]);
+  });
+
+
+  it('tanya kedua saat yang pertama masih terbuka menyelesaikan yang pertama dengan false', async () => {
+    const jawaban = [];
+    function DuaKali() {
+      const { tanya, dialog } = useKonfirmasi();
+      return (
+        <>
+          <button type="button" onClick={async () => { jawaban.push(['pertama', await tanya({ judul: 'Satu', teksYa: 'Ya satu' })]); }}>Tanya satu</button>
+          <button type="button" onClick={async () => { jawaban.push(['kedua', await tanya({ judul: 'Dua', teksYa: 'Ya dua' })]); }}>Tanya dua</button>
+          {dialog}
+        </>
+      );
+    }
+    const pengguna = userEvent.setup();
+    render(<DuaKali />);
+    await pengguna.click(screen.getByRole('button', { name: 'Tanya satu' }));
+    await screen.findByRole('dialog', { name: 'Satu' });
+    // fireEvent: dialog modal menahan klik pengguna di belakangnya, tetapi kode pemanggil bisa memanggil tanya kapan saja.
+    fireEvent.click(screen.getByRole('button', { name: 'Tanya dua' }));
+    await screen.findByRole('dialog', { name: 'Dua' });
+    await waitFor(() => expect(jawaban).toEqual([['pertama', false]]));
+
+    await pengguna.click(screen.getByRole('button', { name: 'Ya dua' }));
+    await waitFor(() => expect(jawaban).toEqual([['pertama', false], ['kedua', true]]));
   });
 
   it('tanya stabil antar-render (aman dipakai sebagai dependensi)', () => {

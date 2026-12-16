@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import {
@@ -11,13 +11,19 @@ import { LABEL, kelasFooterForm } from '../../ui/gaya';
 import TombolTutupModal from '../common/TombolTutupModal';
 import useFormMetrik from './useFormMetrik';
 
-function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
+function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan, onSibuk }) {
   const ubah = Boolean(awal);
   const { simpan: simpanMetrik } = useFormMetrik(dataset, awal);
   const [form, setForm] = useState(() => (awal ? formDariMetrik(awal) : formMetrikKosong()));
   const [galat, setGalat] = useState([]);
   const [sibuk, setSibuk] = useState(false);
   const set = (kunci, nilai) => setForm((f) => ({ ...f, [kunci]: nilai }));
+
+  // Bingkai modal ada di luar isi ini: kabari dia agar Escape ikut terkunci selama simpan berjalan.
+  useEffect(() => {
+    onSibuk(sibuk);
+    return () => onSibuk(false);
+  }, [sibuk, onSibuk]);
 
   const simpan = async (event) => {
     event.preventDefault();
@@ -36,7 +42,7 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
 
   return (
     <form onSubmit={simpan} className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-      <TombolTutupModal onClick={onTutup} />
+      <TombolTutupModal onClick={onTutup} disabled={sibuk} />
       <div className="pr-8">
         <h3 id="judul-form-metrik" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah metrik · ${awal.kode}` : `Metrik baru · ${dataset.kode}`}
@@ -125,11 +131,12 @@ function IsiFormMetrik({ dataset, awal, onTutup, onTersimpan }) {
 }
 
 export default function FormMetrik({ open, dataset, awal, onTutup, onTersimpan }) {
+  const [sibuk, setSibuk] = useState(false);
   return (
-    <ModalFrame open={open} onClose={onTutup} labelId="judul-form-metrik" tutupDiLatar={false}
+    <ModalFrame open={open} onClose={onTutup} labelId="judul-form-metrik" tutupDiLatar={false} sibuk={sibuk}
       panelClassName="max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto">
       {open && dataset && <IsiFormMetrik key={awal?.id ?? 'baru'} dataset={dataset} awal={awal}
-        onTutup={onTutup} onTersimpan={onTersimpan} />}
+        onTutup={onTutup} onTersimpan={onTersimpan} onSibuk={setSibuk} />}
     </ModalFrame>
   );
 }

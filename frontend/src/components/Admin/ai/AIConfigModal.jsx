@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
-import { X, CheckCircle, XCircle, Eye, EyeOff, RefreshCw, Loader2, Info, Zap, Cpu, Wifi, ChevronDown } from 'lucide-react';
+import { useState, useEffect, useId } from 'react';
+import { CheckCircle, XCircle, Eye, EyeOff, RefreshCw, Loader2, Info, Zap, Cpu, Wifi, ChevronDown } from 'lucide-react';
 import ModalFrame from '../common/ModalFrame';
 import ModelPickerModal from './ModelPickerModal';
 import TargetPicker from './TargetPicker';
 import PemilihData from '../common/PemilihData';
+import TombolTutupModal from '../common/TombolTutupModal';
 import toast from 'react-hot-toast';
 import { formAwalAiConfig, kunciSesiAiConfig, placeholderBaseUrl, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
 import useAIConfigModal from './useAIConfigModal';
@@ -15,6 +16,8 @@ import useAIConfigModal from './useAIConfigModal';
  */
 export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
   const isEdit = !!editing;
+  const idDasar = useId();
+  const id = (nama) => `${idDasar}-${nama}`;
   const { muatOpsiTarget, ujiDraft, ambilModel } = useAIConfigModal();
 
   const [form, setForm] = useState(() => formAwalAiConfig(editing));
@@ -135,10 +138,8 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
       panelClassName="max-w-lg"
     >
       <div className="relative max-h-[90vh] overflow-y-auto rounded-xl border border-hairline bg-surface p-6 shadow-xl">
-        <button type="button" onClick={onClose} aria-label="Tutup" className="absolute right-4 top-4 text-muted hover:text-ink">
-          <X size={20} />
-        </button>
-        <h3 id="ai-config-judul" className="font-serif text-lg text-ink mb-4">
+        <TombolTutupModal onClick={onClose} className="absolute right-3 top-3" />
+        <h3 id="ai-config-judul" className="font-serif text-lg text-ink mb-4 pr-8">
           {isEdit ? 'Edit Konfigurasi AI' : 'Tambah Konfigurasi AI'}
         </h3>
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -153,8 +154,8 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           </fieldset>
           {/* Scope */}
           <div>
-            <label className="block text-sm font-medium text-ink mb-2">Scope</label>
-            <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
+            <span id={id('scope')} className="block text-sm font-medium text-ink mb-2">Scope</span>
+            <div role="group" aria-labelledby={id('scope')} className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
               {['global', 'tenant', 'user'].map((s) => (
                 <button key={s} type="button"
                   onClick={() => { setTargetOptions([]); setForm({ ...form, scope: s, target_id: '' }); }}
@@ -170,10 +171,12 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           {/* Target — autocomplete dari data nyata (bukan input bebas) */}
           {form.scope !== 'global' && (
             <div className="pt-1 pb-2">
-              <label className="block text-sm font-medium text-ink mb-1">
+              <label id={id('target-label')} htmlFor={id('target')} className="block text-sm font-medium text-ink mb-1">
                 {form.scope === 'tenant' ? 'Cabang Terhubung' : 'User (role user)'}
               </label>
               <TargetPicker
+                id={id('target')}
+                labelId={id('target-label')}
                 value={form.target_id}
                 onChange={(v) => setForm({ ...form, target_id: v })}
                 options={targetOptions}
@@ -192,14 +195,14 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           {/* Provider & API Type */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-ink mb-1">Nama Provider</label>
-              <input type="text" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}
+              <label htmlFor={id('provider')} className="block text-sm font-medium text-ink mb-1">Nama Provider</label>
+              <input id={id('provider')} type="text" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}
                 placeholder="OpenAI / AgentRouter"
                 className="w-full text-sm px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-ink mb-1">Tipe API</label>
-              <div className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
+              <span id={id('tipe-api')} className="block text-sm font-medium text-ink mb-1">Tipe API</span>
+              <div role="group" aria-labelledby={id('tipe-api')} className="flex gap-2 border border-hairline rounded-md p-1 bg-surface-soft">
                 <button type="button" onClick={() => setForm({ ...form, api_type: 'openai', model: '' })}
                   className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1 ${
                     form.api_type === 'openai' ? 'bg-primary text-on-primary shadow-sm' : 'text-muted hover:text-ink'
@@ -219,21 +222,21 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           {/* Base URL & API Key */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-ink mb-1">Base URL</label>
-              <input type="text" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })}
+              <label htmlFor={id('base-url')} className="block text-sm font-medium text-ink mb-1">Base URL</label>
+              <input id={id('base-url')} type="text" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })}
                 placeholder={placeholderBaseUrl(form.api_type)}
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 h-9 text-sm" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-ink mb-1">API Key</label>
+              <label htmlFor={id('api-key')} className="block text-sm font-medium text-ink mb-1">API Key</label>
               <div className="flex gap-1 items-center w-full">
                 <div className="relative flex-1 min-w-0">
-                  <input type={showPass ? 'text' : 'password'} value={form.api_key}
+                  <input id={id('api-key')} type={showPass ? 'text' : 'password'} value={form.api_key}
                     onChange={(e) => setForm({ ...form, api_key: e.target.value })}
                     className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas focus:ring-2 focus:ring-primary/30 text-sm h-9"
                     placeholder={'sk-...'}
                     title={isEdit ? 'Kosongkan jika tidak ingin mengubah' : null} />
-                  <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
+                  <button type="button" onClick={() => setShowPass(!showPass)} aria-label={showPass ? 'Sembunyikan API Key' : 'Tampilkan API Key'} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink">
                     {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
@@ -260,10 +263,10 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
           {/* Model & Temperature */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-ink mb-1">Model</label>
-              <button type="button" onClick={() => setIsModelPickerOpen(true)}
+              <label id={id('model-label')} htmlFor={id('model')} className="block text-sm font-medium text-ink mb-1">Model</label>
+              <button id={id('model')} type="button" aria-labelledby={`${id('model-label')} ${id('model-nilai')}`} onClick={() => setIsModelPickerOpen(true)}
                 className="w-full px-3 py-2 border border-hairline rounded-md bg-canvas text-sm text-left hover:bg-surface-soft transition-colors flex justify-between items-center">
-                <span className={`${form.model ? 'text-ink' : 'text-muted'}`}>
+                <span id={id('model-nilai')} className={`${form.model ? 'text-ink' : 'text-muted'}`}>
                   {form.model || 'Klik untuk pilih model'}
                 </span>
                 <ChevronDown size={14} className="text-muted" />
@@ -274,13 +277,13 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
             </div>
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <label className="block text-sm font-medium text-ink">Temperature</label>
+                <label htmlFor={id('temperature')} className="block text-sm font-medium text-ink">Temperature</label>
                 <span className="cursor-help text-muted hover:text-ink text-sm"
                   title="Semakin rendah (0.1-0.3), AI semakin logis dan presisi. Semakin tinggi (0.7+), AI semakin kreatif tapi kurang akurat. Disarankan 0.1-0.3.">
                   <Info size={14} />
                 </span>
               </div>
-              <input type="number" step="0.1" min="0" max="1" value={form.temperature}
+              <input id={id('temperature')} type="number" step="0.1" min="0" max="1" value={form.temperature}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
                   setForm({ ...form, temperature: Number.isNaN(v) ? 0 : Math.min(1, Math.max(0, v)) });

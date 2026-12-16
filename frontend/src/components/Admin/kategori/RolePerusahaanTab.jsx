@@ -32,8 +32,8 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   const { simpanGrantRole, buatRolePerusahaan } = layanan;
   const {
     perusahaan, company, setCompany, roles, role, setRole, kategori, cabang, branch, setBranch, grant,
-    memuat, memuatGrant, galat, setGalat, galatGrant,
-    muatPerusahaan, muatRoles, muatKatalog, muatCabang, muatGrant,
+    memuat, memuatGrant, galat, galatGrant,
+    muatUlangAwal, muatRoles, muatKatalog, muatCabang, muatGrant,
   } = useDataRole(layanan);
   const [sibuk, setSibuk] = useState(false);
   const [konfirmasi, setKonfirmasi] = useState(null);
@@ -104,6 +104,18 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
     }
   };
 
+  // Muat ulang manual: ditunggu dan galatnya dilaporkan, bukan dibiarkan jadi penolakan yang tak tertangkap.
+  const muatUlang = async () => {
+    setSibuk(true);
+    try {
+      await Promise.all([muatRoles(company), muatCabang(company), muatKatalog(), muatGrant(company, role)]);
+    } catch (error) {
+      notify.error(pesanGalat(error, 'Data gagal dimuat ulang.'));
+    } finally {
+      setSibuk(false);
+    }
+  };
+
   const buatRole = async (event) => {
     event.preventDefault();
     if (!form.role.trim() || !form.label.trim()) return;
@@ -123,7 +135,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   };
 
   if (memuat) return <KerangkaRolePerusahaan />;
-  if (galat) return <ResourceError title="Panel perusahaan belum bisa dimuat" description={galat} onRetry={() => { setGalat(''); muatPerusahaan(); muatKatalog(); }} busy={sibuk} />;
+  if (galat) return <ResourceError title="Panel perusahaan belum bisa dimuat" description={galat} onRetry={muatUlangAwal} busy={sibuk} />;
 
   if (!perusahaan.length) {
     return <Kartu as="p" className="p-4 text-sm text-muted">Akun ini belum ditugaskan sebagai admin perusahaan mana pun.</Kartu>;
@@ -144,7 +156,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
         perusahaan={perusahaan} company={company} jumlahRole={roles.length} jumlahCabang={cabang.length} sibuk={sibuk}
         onPilihPerusahaan={(nilai) => pindahScope(() => setCompany(nilai))}
         onBuatRole={() => setBuatTerbuka(true)}
-        onMuatUlang={() => { muatRoles(company); muatCabang(company); muatKatalog(); muatGrant(company, role); }}
+        onMuatUlang={muatUlang}
       />
 
       {/* Daftar role cukup sempit; sisa lebar untuk pohon hak kategori yang memuat nama, kode, dan hitungan. */}

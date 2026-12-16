@@ -43,6 +43,8 @@ export function kunciPerusahaan(tenant) {
 }
 
 // Kosong berarti "semua". Perusahaan dan cabang saling mempersempit.
+/** @param {any[]|null|undefined} tenants
+ * @param {{ perusahaan?: string[], cabang?: string[] }} [filter] */
 export function saringTenant(tenants, { perusahaan = [], cabang = [] } = {}) {
   const setPerusahaan = new Set(perusahaan);
   const setCabang = new Set(cabang);
@@ -64,6 +66,8 @@ export function opsiPerusahaan(tenants) {
 }
 
 // Cabang yang ditawarkan mengikuti perusahaan terpilih.
+/** @param {any[]|null|undefined} tenants
+ * @param {string[]} [perusahaan] */
 export function opsiCabang(tenants, perusahaan = []) {
   return saringTenant(tenants, { perusahaan })
     .slice()

@@ -1,6 +1,7 @@
 // Bagian tab Kategori (dipindah apa adanya dari KategoriTab.jsx, review 4.4).
 import { Filter, Loader2, Search, Undo2, X } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
+import TombolTutupModal from '../common/TombolTutupModal';
 import Tombol from '../../ui/Tombol';
 import Kartu from '../../ui/Kartu';
 import Lencana from '../../ui/Lencana';
@@ -23,7 +24,7 @@ export default function KategoriPemetaanPanel({ panelRef, sumberAktif, sumber, g
               <button type="button" onClick={() => { setSubTab('katalog'); setKategoriFilter(null); }} className={`rounded px-3 py-1.5 ${subTab === 'katalog' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Semua objek</button>
               <button type="button" onClick={() => setSubTab('terpetakan')} className={`rounded px-3 py-1.5 ${subTab === 'terpetakan' ? 'bg-primary/10 text-primary' : 'text-muted'}`}>Sudah berkategori</button>
             </div>
-            <button type="button" onClick={tutupPemetaan} className="rounded p-1.5 text-muted hover:bg-surface-soft" aria-label="Tutup detail sumber"><X size={15} /></button>
+            <TombolTutupModal onClick={tutupPemetaan} label="Tutup detail sumber" className="shrink-0" />
           </header>
 
           {kategoriFilter && (

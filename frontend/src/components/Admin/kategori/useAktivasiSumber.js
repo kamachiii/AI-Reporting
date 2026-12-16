@@ -84,7 +84,7 @@ export default function useAktivasiSumber({ layanan, muatSumber, setVersi, setSi
         + ' Objek yang belum dipetakan tidak lagi ditutup. Mode bisa diaktifkan lagi kapan saja.',
       teksYa: 'Kembalikan ke lama',
     });
-    if (ya) ubahMode(item, 'lama');
+    if (ya) await ubahMode(item, 'lama');
   };
 
   return {

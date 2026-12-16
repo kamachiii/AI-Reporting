@@ -1,15 +1,18 @@
 // Bagian tab Kategori (dipindah apa adanya dari KategoriTab.jsx, review 4.4).
-import { Download, X } from 'lucide-react';
+// Dirender di dalam ModalFrame berlabel `judul-pratinjau-aktivasi` (judul di bawah ber-id sama).
+import { Download } from 'lucide-react';
 import { formatAngka } from '../../../utils/kategoriIzin';
 import PemilihData from '../common/PemilihData';
+import TombolTutupModal from '../common/TombolTutupModal';
 import Tombol from '../../ui/Tombol';
 
 export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratinjau, sibuk, pratinjau, gantiCabangPratinjau, setPratinjau, setSumberAktivasi, setSetujuAktivasi, setCabangPratinjau, setBukaSemuaPratinjau, bukaSemuaPratinjau, unduhPratinjau, setujuAktivasi, ubahMode }) {
+  const tutup = () => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); };
   return (
-        <section className="rounded-lg border border-warning/40 bg-warning/5 p-4">
+        <section className="relative rounded-lg border border-warning/40 bg-warning/5 p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
+              <h3 id="judul-pratinjau-aktivasi" className="pr-8 text-sm font-semibold text-ink">Pratinjau aktivasi · {sumberAktivasi.name}</h3>
               <p className="text-xs text-muted">Aktivasi berlaku langsung untuk semua kueri. Role bisnis yang belum diberi kategori tidak bisa lagi membaca data sumber ini.</p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <span>Cabang</span>
@@ -32,7 +35,7 @@ export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratin
                 )}
               </div>
             </div>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded p-1 text-muted hover:bg-surface" aria-label="Tutup pratinjau"><X size={15} /></button>
+            <TombolTutupModal onClick={tutup} label="Tutup pratinjau" className="absolute right-2 top-2" />
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -140,7 +143,7 @@ export default function KategoriPratinjauAktivasi({ sumberAktivasi, cabangPratin
             <span className="mr-auto text-[11px] text-muted">
               {setujuAktivasi ? 'Langkah 2 dari 2 siap.' : 'Langkah 1 dari 2: baca pratinjau, lalu centang pernyataan.'}
             </span>
-            <button type="button" onClick={() => { setPratinjau(null); setSumberAktivasi(null); setSetujuAktivasi(false); setCabangPratinjau(''); }} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface">Batal</button>
+            <button type="button" onClick={tutup} className="rounded-md border border-hairline px-3 py-2 text-xs hover:bg-surface">Batal</button>
             <Tombol type="button" onClick={() => ubahMode(sumberAktivasi, 'kategori')} disabled={sibuk || !setujuAktivasi} title={setujuAktivasi ? 'Aktifkan mode kategori' : 'Centang pernyataan lebih dulu'} variasi="utama" ukuran="kecil">Aktifkan sekarang</Tombol>
           </div>
         </section>

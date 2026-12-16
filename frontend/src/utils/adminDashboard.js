@@ -83,7 +83,7 @@ export function dashboardBucketLabel(value,grain,stride=1) {
 
 function localDay(value) {
   const fields=new Intl.DateTimeFormat('en',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(value));
-  const get=type=>fields.find(field=>field.type===type).value;
+  const get=type=>fields.find(field=>field.type===type)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 

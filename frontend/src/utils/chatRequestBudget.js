@@ -18,7 +18,7 @@ function cancelled(status, detail) { return { response: { status, data: { detail
  */
 export async function withChatBudget(load, run, { signal, setTimer=setTimeout, clearTimer=clearTimeout }={}) {
   const controller=new AbortController();
-  const relay=()=>controller.abort(signal.reason);
+  const relay=()=>controller.abort(signal?.reason);
   if (signal?.aborted) throw cancelled(499,'Permintaan dibatalkan.');
   signal?.addEventListener('abort',relay,{once:true});
   let timer, rejectAbort, expired=false;

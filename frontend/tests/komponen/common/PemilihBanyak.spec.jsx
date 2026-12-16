@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PemilihBanyak from '../../../src/components/Admin/common/PemilihBanyak';
 
@@ -154,5 +154,42 @@ describe('PemilihBanyak', () => {
     expect(pemicu).toBeDisabled();
     await pengguna.click(pemicu);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('dialog bernama dan id judulnya valid walau label berisi spasi dan karakter khusus', async () => {
+    const pengguna = userEvent.setup();
+    render(
+      <>
+        <PemilihBanyak label="Cabang Utama (Jakarta) #1" satuan="cabang" nilai={[]} pilihan={pilihan} />
+        <PemilihBanyak label="Cabang Utama (Jakarta) #1" satuan="cabang" nilai={[]} pilihan={pilihan} />
+      </>,
+    );
+    const ids = [];
+    for (const pemicu of screen.getAllByRole('button', { name: /^Cabang Utama/ })) {
+      await pengguna.click(pemicu);
+      const dialog = await screen.findByRole('dialog', { name: 'Cabang Utama (Jakarta) #1' });
+      const id = dialog.getAttribute('aria-labelledby');
+      expect(id).not.toMatch(/\s/);
+      ids.push(id);
+      await pengguna.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('fokus awal lewat requestAnimationFrame, bukan timer 60 ms, dan frame yang menunggu dibatalkan saat unmount', async () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+    try {
+      const { unmount } = render(<PemilihBanyak label="Cabang" satuan="cabang" nilai={[]} pilihan={pilihan} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Cabang:/ }));
+      for (let i = 0; i < 20; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+      expect(setTimeoutSpy.mock.calls.filter(([, tunda]) => tunda === 60)).toEqual([]);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

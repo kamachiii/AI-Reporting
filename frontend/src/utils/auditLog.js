@@ -15,6 +15,11 @@ export const auditCategoryLabels={
 };
 export const auditCategoryLabel=value=>auditCategoryLabels[value] || (value ? String(value).replace(/[_-]+/g,' ').replace(/^./,letter=>letter.toUpperCase()) : 'Belum tercatat');
 // Display labels never replace stored filter values, including unknown historical codes.
+/** @param {string} kind
+ * @param {string[]} [values]
+ * @param {string|string[]|null} [selected]
+ * @param {string} [query]
+ * @param {((value:string)=>string)|null} [labelOf] */
 export function auditFilterOptions(kind,values=[],selected=[],query='',labelOf=null) {
   const selectedValues=Array.isArray(selected) ? selected : selected ? [selected] : [];
   const search=query.trim().toLocaleLowerCase('id-ID');
@@ -296,6 +301,7 @@ export function sqlTeksBukti(value) {
 // (`audit_admin`, `catat_admin`, `catat_admin_wajib`); tests/auditAdminPresentation.test.js mencocokkannya dengan sumber backend.
 // Aksi yang UI penyuntingnya tidak ada di tab mana pun (role-create/update/source-update) tanpa tujuan; tidak ditebak.
 // `company-admin-*` ada di Delegasi Admin, bukan Perusahaan & Cabang, jadi tidak boleh dicocokkan lewat awalan `company-`.
+/** @type {Array<[string|null, Record<string,string>]>} */
 const GRUP_AKSI=[
   ['ai-config',{'ai-config-create':'Buat konfigurasi AI','ai-config-update':'Ubah konfigurasi AI','ai-config-delete':'Hapus konfigurasi AI','ai-config-test':'Uji koneksi konfigurasi AI',
     'ai-config-test-draft':'Uji koneksi konfigurasi AI (draf)','ai-config-test-all':'Uji koneksi semua konfigurasi AI','ai-provider-models':'Muat daftar model provider'}],
@@ -326,7 +332,7 @@ export const AKSI_ADMIN=Object.fromEntries(GRUP_AKSI.flatMap(([tab,aksi])=>Objec
 const entriAksi=aksi=>typeof aksi==='string' && Object.hasOwn(AKSI_ADMIN,aksi) ? AKSI_ADMIN[aksi] : null;
 // Aksi tak dikenal (riwayat lama, aksi baru, kategori pengganti aksi) tampil apa adanya; kosong -> "Belum tercatat".
 export const auditAksiLabel=aksi=>entriAksi(aksi)?.[0] ?? teksAda(aksi) ?? 'Belum tercatat';
-export const auditAksiTujuan=aksi=>entriAksi(aksi)?.[1] ? `/admin/${entriAksi(aksi)[1]}` : null;
+export const auditAksiTujuan=aksi=>{const tab=entriAksi(aksi)?.[1];return tab ? `/admin/${tab}` : null;};
 export const auditAksiTab=aksi=>TAB_ADMIN.find(tab=>tab.path===entriAksi(aksi)?.[1])?.label ?? null;
 // Facet filter tab Tindakan Admin. Backend mencocokkan `aksi` persis (parameter, bukan LIKE): aksi lama yang tak ada di peta
 // hanya terjangkau lewat kotak pencarian (q) atau tautan. `hasil` memakai `result_status` dan auditStates yang sama dengan Aktivitas.

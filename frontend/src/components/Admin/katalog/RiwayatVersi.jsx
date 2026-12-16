@@ -1,7 +1,7 @@
-import { Loader2, X } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 import ModalFrame from '../common/ModalFrame';
-import { TOMBOL_IKON } from '../../ui/gaya';
+import TombolTutupModal from '../common/TombolTutupModal';
 import useRiwayatVersi from './useRiwayatVersi';
 
 function formatWaktu(iso) {
@@ -22,7 +22,7 @@ function IsiRiwayat({ entitas, id, judul, onTutup }) {
           <h3 id="judul-riwayat-katalog" className="text-sm font-semibold text-ink">Riwayat versi · {judul}</h3>
           <p className="mt-1 text-xs text-muted">Salinan definisi setiap versi. Tetap tersimpan walau entitasnya dihapus.</p>
         </div>
-        <button type="button" onClick={onTutup} className={TOMBOL_IKON} aria-label="Tutup riwayat"><X size={15} /></button>
+        <TombolTutupModal onClick={onTutup} label="Tutup riwayat" className="shrink-0" />
       </div>
       {galat && <p role="alert" className="text-xs text-error">{galat}</p>}
       {!galat && items === null && (

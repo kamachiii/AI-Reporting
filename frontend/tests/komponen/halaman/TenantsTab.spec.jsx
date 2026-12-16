@@ -503,8 +503,8 @@ describe('TenantsTab: pemetaan cabang', () => {
     await bukaTab(pengguna, /Pemetaan cabang/);
 
     await pengguna.click(await screen.findByRole('button', { name: /Hubungkan Cabang/ }));
-    // Dialog ini tanpa nama aksesibel: labelId "pilih-database-judul" tidak dipakai oleh judulnya (ConnectDbModal.jsx).
-    const dialog = await screen.findByRole('dialog');
+    // Dialog bernama lewat judulnya (labelId "pilih-database-judul" harus menunjuk ke judul itu).
+    const dialog = await screen.findByRole('dialog', { name: 'Hubungkan Database' });
     expect(within(dialog).getByRole('heading', { name: 'Hubungkan Database' })).toBeInTheDocument();
     await pengguna.click(within(dialog).getByRole('button', { name: /Cabang \(belum terhubung\)/ }));
     const pilihan = await screen.findAllByRole('option');
@@ -518,6 +518,45 @@ describe('TenantsTab: pemetaan cabang', () => {
     expect(post).toHaveLength(1);
     expect(post[0].badan).toEqual({ branch_code: 'BR_01', db_connection_id: 1 });
     expect(await screen.findByText('BR_01')).toBeInTheDocument();
+  });
+
+  it('selama "Hubungkan" berjalan, X dinonaktifkan dan Escape tidak menutup dialog', async () => {
+    const { dunia } = pasangDunia({ tenants: [] });
+    let lepas;
+    const gerbang = new Promise((selesai) => { lepas = selesai; });
+    const post = tulis('post', '/admin/tenants', async (badan) => {
+      await gerbang;
+      dunia.tenants = [{ ...TENANT, branch_code: badan.branch_code, db_connection_id: badan.db_connection_id }];
+    });
+    const { pengguna } = renderAdmin(<TenantsTab />);
+    await bukaTab(pengguna, /Pemetaan cabang/);
+
+    await pengguna.click(await screen.findByRole('button', { name: /Hubungkan Cabang/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hubungkan Database' });
+    await pengguna.click(within(dialog).getByRole('button', { name: /Cabang \(belum terhubung\)/ }));
+    await pengguna.click((await screen.findAllByRole('option'))[0]);
+    await pengguna.click(await within(dialog).findByRole('button', { name: /Shared DB/ }));
+    await pengguna.click(within(dialog).getByRole('button', { name: 'Hubungkan' }));
+    await waitFor(() => expect(post).toHaveLength(1));
+
+    expect(within(dialog).getByRole('button', { name: 'Tutup pemilih database' })).toBeDisabled();
+    await pengguna.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Hubungkan Database' })).toBeInTheDocument();
+
+    lepas();
+    expect(await screen.findByText('Database berhasil dihubungkan ke cabang')).toBeInTheDocument();
+  });
+
+  it('X penutup memakai tombol tutup bersama dan menutup dialog saat tidak sibuk', async () => {
+    pasangDunia({ tenants: [] });
+    const { pengguna } = renderAdmin(<TenantsTab />);
+    await bukaTab(pengguna, /Pemetaan cabang/);
+    await pengguna.click(await screen.findByRole('button', { name: /Hubungkan Cabang/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hubungkan Database' });
+    const tutup = within(dialog).getByRole('button', { name: 'Tutup pemilih database' });
+    expect(tutup).toHaveClass('size-9');
+    await pengguna.click(tutup);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hubungkan Database' })).not.toBeInTheDocument());
   });
 });
 

@@ -58,6 +58,8 @@ const LANGKAH = {
 
 // Langkah tindak lanjut untuk satu insiden: apa yang perlu dicek dan halaman mana yang menanganinya.
 // `tersedia` adalah path halaman yang boleh dibuka akun ini; tautan ke halaman lain tidak ditawarkan.
+/** @param {any} incident
+ * @param {string[]|null} [tersedia] */
 export function langkahInsiden(incident, tersedia = null) {
   let langkah;
   if (incident?.category === 'missing_definition') {
