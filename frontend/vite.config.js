@@ -13,6 +13,16 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    allowedHosts: [
+      'ai-reporting.kamachiii.web.id'
+    ],
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: false,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+    },
   },
 
   build: {
@@ -20,8 +30,6 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            // Recharts' shared geometry/state dependencies can be cached
-            // independently instead of one oversized BarChart shared chunk.
             { name: 'chart-data', test: /node_modules[\\/](?:d3-[^\\/]+|victory-vendor|@reduxjs|react-redux|redux|reselect|immer)[\\/]/ },
           ],
         },
