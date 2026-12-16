@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Loader2, Plus, ScanSearch, Trash2 } from 'lucide-react';
 
 import {
@@ -14,7 +14,7 @@ import useFormDataset from './useFormDataset';
 // Formulir buat/ubah dataset. Kode tetap setelah dibuat (dirujuk metrik dan audit).
 // "Periksa" memvalidasi ke backend tanpa menyimpan dan mengisi daftar kolom keluaran
 // untuk saran pilihan filter/tanggal/dimensi.
-function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
+function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan, onSibuk }) {
   const ubah = Boolean(awal);
   const { periksa: periksaDefinisi, simpan: simpanDataset } = useFormDataset(sumberId, awal);
   const idKolom = useId();
@@ -24,6 +24,12 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
   const [galat, setGalat] = useState([]);
   const [sibuk, setSibuk] = useState('');
   const disahkan = (awal?.metrik || []).filter((m) => m.status === 'disahkan').length;
+
+  // Bingkai modal ada di luar isi ini: kabari dia agar Escape ikut terkunci selama periksa/simpan berjalan.
+  useEffect(() => {
+    onSibuk(Boolean(sibuk));
+    return () => onSibuk(false);
+  }, [sibuk, onSibuk]);
 
   const set = (kunci, nilai) => setForm((f) => ({ ...f, [kunci]: nilai }));
   const setBaris = (daftar, i, ubahan) => setForm((f) => ({
@@ -65,7 +71,7 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
 
   return (
     <form onSubmit={simpan} className="relative w-full space-y-4 rounded-lg bg-surface p-5 shadow-lg">
-      <TombolTutupModal onClick={onTutup} />
+      <TombolTutupModal onClick={onTutup} disabled={Boolean(sibuk)} />
       <div className="pr-8">
         <h3 id="judul-form-dataset" className="text-sm font-semibold text-ink">
           {ubah ? `Ubah dataset · ${awal.kode}` : 'Dataset baru'}
@@ -210,11 +216,12 @@ function IsiFormDataset({ sumberId, awal, onTutup, onTersimpan }) {
 }
 
 export default function FormDataset({ open, sumberId, awal, onTutup, onTersimpan }) {
+  const [sibuk, setSibuk] = useState(false);
   return (
-    <ModalFrame open={open} onClose={onTutup} labelId="judul-form-dataset" tutupDiLatar={false}
+    <ModalFrame open={open} onClose={onTutup} labelId="judul-form-dataset" tutupDiLatar={false} sibuk={sibuk}
       panelClassName="max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto">
       {open && <IsiFormDataset key={awal?.id ?? 'baru'} sumberId={sumberId} awal={awal}
-        onTutup={onTutup} onTersimpan={onTersimpan} />}
+        onTutup={onTutup} onTersimpan={onTersimpan} onSibuk={setSibuk} />}
     </ModalFrame>
   );
 }

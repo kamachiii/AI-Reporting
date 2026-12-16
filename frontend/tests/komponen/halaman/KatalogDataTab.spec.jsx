@@ -368,6 +368,33 @@ describe('FormDataset: buat dataset', () => {
     expect(screen.getByRole('dialog', { name: 'Dataset baru' })).toBeInTheDocument();
   });
 
+  it('selama menyimpan, X dan Batal nonaktif dan Escape tidak menutup formulir', async () => {
+    pasangSumber();
+    pasangDataset();
+    let lepas;
+    const tahan = new Promise((r) => { lepas = r; });
+    server.use(http.post(`${API}/admin/katalog/sumber/1/dataset`, async () => {
+      await tahan;
+      return HttpResponse.json({ id: 12, kode: 'stok_unit', versi: 1 });
+    }));
+    const { pengguna } = tampilkan();
+    const modal = await bukaForm(pengguna);
+    await pengguna.type(within(modal).getByLabelText('Kode'), 'stok_unit');
+    await pengguna.type(within(modal).getByLabelText('Nama'), 'Stok unit');
+    await pengguna.type(within(modal).getByLabelText(/^Grain/), 'satu unit');
+    await pengguna.type(within(modal).getByLabelText(/^Sumber: FROM dan JOIN saja/), 'untt_stok s');
+    await pengguna.click(within(modal).getByRole('button', { name: 'Buat dataset' }));
+
+    await waitFor(() => expect(within(modal).getByRole('button', { name: 'Tutup' })).toBeDisabled());
+    expect(within(modal).getByRole('button', { name: 'Batal' })).toBeDisabled();
+    await pengguna.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Dataset baru' })).toBeInTheDocument();
+
+    lepas();
+    expect(await screen.findByText('Dataset stok_unit dibuat.')).toBeInTheDocument();
+    await tutupSelesai('Dataset baru');
+  });
+
   it('Periksa memvalidasi ke backend tanpa menyimpan dan menampilkan SQL tersusun', async () => {
     pasangSumber();
     pasangDataset();
@@ -457,6 +484,34 @@ describe('FormMetrik: buat dan ubah metrik', () => {
     await pengguna.click(within(lagi).getByRole('button', { name: 'Batal' }));
     await tutupSelesai('Metrik baru · penjualan_unit_valid');
     expect(catatan).toHaveLength(0);
+  });
+
+  it('selama menyimpan, X dan Batal nonaktif dan Escape tidak menutup formulir', async () => {
+    pasangSumber();
+    pasangDataset();
+    let lepas;
+    const tahan = new Promise((r) => { lepas = r; });
+    server.use(http.post(`${API}/admin/katalog/dataset/10/metrik`, async () => {
+      await tahan;
+      return HttpResponse.json({ id: 102, kode: 'omzet_total', versi: 1 });
+    }));
+    const { pengguna } = tampilkan();
+    const modal = await bukaMetrikBaru(pengguna);
+    await pengguna.type(within(modal).getByLabelText('Kode'), 'omzet_total');
+    await pengguna.type(within(modal).getByLabelText('Nama'), 'Omzet total');
+    await pengguna.type(within(modal).getByLabelText(/^Ekspresi agregat/), 'SUM(hjakhir)');
+    await pengguna.click(within(modal).getByRole('radio', { name: 'Ya (aditif)' }));
+    await pengguna.selectOptions(within(modal).getByLabelText(/^Satuan/), 'rupiah');
+    await pengguna.click(within(modal).getByRole('button', { name: 'Buat metrik' }));
+
+    await waitFor(() => expect(within(modal).getByRole('button', { name: 'Tutup' })).toBeDisabled());
+    expect(within(modal).getByRole('button', { name: 'Batal' })).toBeDisabled();
+    await pengguna.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Metrik baru · penjualan_unit_valid' })).toBeInTheDocument();
+
+    lepas();
+    expect(await screen.findByText('Metrik omzet_total dibuat sebagai draf.')).toBeInTheDocument();
+    await tutupSelesai('Metrik baru · penjualan_unit_valid');
   });
 
   it('formulir kosong menampilkan galat validasi (aditif dan satuan wajib dipilih)', async () => {
