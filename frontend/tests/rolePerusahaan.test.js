@@ -43,17 +43,22 @@ test('ubahIds dan balikId tidak mengubah set asal', () => {
   assert.deepEqual([...asal], [1, 2]);
 });
 
-test('hitungEfektifCabang: tanpa cabang = hak semua cabang; dengan cabang = tambah hak cabang, kurangi cabut', () => {
-  const dipilih = new Set([2]);
-  const efektif = kategoriEfektif(POHON, dipilih);
-  const grant = { per_cabang: { B1: { izin: [4] } } };
-  assert.equal(hitungEfektifCabang({ kategori: POHON, branch: '', ditolak: new Set(), efektif, grant }), efektif);
-  const gabung = hitungEfektifCabang({ kategori: POHON, branch: 'B1', ditolak: new Set(), efektif, grant });
+test('hitungEfektifCabang: tanpa cabang = hak sendiri; dengan cabang = hak semua cabang + hak cabang, dikurangi yang dicabut', () => {
+  const grant = { semua_cabang: { izin: [2] }, per_cabang: { B1: { izin: [4] } } };
+  const tanpaCabang = hitungEfektifCabang({ kategori: POHON, branch: '', dipilih: new Set([2]), ditolak: new Set(), grant });
+  assert.deepEqual([...tanpaCabang], [2]);
+  // Di mode cabang, `dipilih` adalah hak cabang itu (4 beserta turunannya 5); hak semua cabang (2) ikut terbuka.
+  const gabung = hitungEfektifCabang({ kategori: POHON, branch: 'B1', dipilih: new Set([4, 5]), ditolak: new Set(), grant });
   assert.deepEqual([...gabung].sort(), [2, 4, 5]);
-  const tolak = hitungEfektifCabang({ kategori: POHON, branch: 'B1', ditolak: new Set([4]), efektif, grant });
+  const tolak = hitungEfektifCabang({ kategori: POHON, branch: 'B1', dipilih: new Set([4, 5]), ditolak: new Set([4, 5]), grant });
   assert.deepEqual([...tolak], [2]);
-  const tanpaGrant = hitungEfektifCabang({ kategori: POHON, branch: 'B9', ditolak: new Set(), efektif, grant: null });
-  assert.deepEqual([...tanpaGrant], [2]);
+  // Cabut menang atas hak semua cabang juga.
+  const tolakSemua = hitungEfektifCabang({ kategori: POHON, branch: 'B1', dipilih: new Set(), ditolak: new Set([2]), grant });
+  assert.deepEqual([...tolakSemua], []);
+  const tanpaGrant = hitungEfektifCabang({ kategori: POHON, branch: 'B9', dipilih: new Set([4, 5]), ditolak: new Set(), grant: null });
+  assert.deepEqual([...tanpaGrant].sort(), [4, 5]);
+  const bentukLarik = hitungEfektifCabang({ kategori: POHON, branch: 'B1', dipilih: new Set(), ditolak: new Set(), grant: { semua_cabang: [3] } });
+  assert.deepEqual([...bentukLarik], [3]);
 });
 
 test('susunKonfirmasi untuk semua cabang: tanpa cabut', () => {
@@ -62,7 +67,7 @@ test('susunKonfirmasi untuk semua cabang: tanpa cabut', () => {
   const efektif = kategoriEfektif(POHON, dipilih);
   const hasil = susunKonfirmasi({
     kategori: POHON, branch: '', awal, awalTolak: new Set(), ditolak: new Set(),
-    simpanIds: idUntukSimpan(POHON, dipilih), efektif, efektifCabang: efektif,
+    simpanIds: idUntukSimpan(POHON, dipilih), grant: null,
   });
   assert.equal(hasil.scope, 'semua cabang');
   assert.deepEqual(hasil.ids, [2, 3]);
@@ -70,23 +75,24 @@ test('susunKonfirmasi untuk semua cabang: tanpa cabut', () => {
   assert.deepEqual(hasil.diff.tambah, [{ id: 3, nama: 'Jurnal' }]);
   assert.deepEqual(hasil.diff.kurang, []);
   assert.deepEqual(hasil.diffTolak, { tambah: [], kurang: [] });
-  assert.equal(hasil.efektifAwal, 2);
+  // Awal dihitung dari yang tersimpan (satu kategori), bukan dari pilihan yang sedang diubah.
+  assert.equal(hasil.efektifAwal, 1);
   assert.equal(hasil.efektifBaru, 2);
 });
 
-test('susunKonfirmasi untuk satu cabang: cabut ikut dikirim dan angka efektif dihitung ulang', () => {
-  const dipilih = new Set([2]);
-  const efektif = kategoriEfektif(POHON, dipilih);
+test('susunKonfirmasi untuk satu cabang: cabut ikut dikirim, angka efektif memasukkan hak semua cabang', () => {
+  const grant = { semua_cabang: { izin: [2] }, per_cabang: { B1: { izin: [4, 5] } } };
+  const dipilih = new Set([4, 5]);
   const ditolak = new Set([4, 5]);
   const hasil = susunKonfirmasi({
-    kategori: POHON, branch: 'B1', awal: new Set([2]), awalTolak: new Set(), ditolak,
-    simpanIds: idUntukSimpan(POHON, dipilih), efektif, efektifCabang: efektif,
+    kategori: POHON, branch: 'B1', awal: new Set([4, 5]), awalTolak: new Set(), ditolak,
+    simpanIds: idUntukSimpan(POHON, dipilih), grant,
   });
   assert.equal(hasil.scope, 'cabang B1');
   assert.deepEqual(hasil.tolakIds, [4]);
   assert.deepEqual(hasil.diffTolak.tambah, [{ id: 4, nama: 'Servis' }]);
-  assert.equal(hasil.efektifAwal, 1);
-  assert.equal(hasil.efektifBaru, 1);
+  assert.equal(hasil.efektifAwal, 3); // 2 dari semua cabang + 4 dan 5 dari cabang
+  assert.equal(hasil.efektifBaru, 1); // servis dicabut di cabang; tinggal 2
 });
 
 test('badanSimpanHak: cabang kosong menjadi null', () => {

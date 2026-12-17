@@ -36,13 +36,18 @@ describe('sinkron dari grant', () => {
     expect(result.current.kotor).toBe(false);
   });
 
-  it('efek cabang menutup kategori yang dicabut di cabang itu', () => {
-    // CATATAN: efektifCabang dihitung dari pilihan yang tampil (hak cabang), bukan dari hak semua cabang; apakah
-    // angka "efektif" cabang seharusnya ikut menjumlah hak semua cabang menunggu keputusan, jadi tidak dikunci di sini.
+  it('efek cabang = hak semua cabang + hak cabang, dikurangi yang dicabut di cabang itu', () => {
+    // semua cabang memberi 1,2,3; cabang menambah 5 dan mencabut 3.
     const { result } = pasang({ branch: 'JKT' });
-    expect(result.current.efektifCabang.has(5)).toBe(true);
-    expect(result.current.efektifCabang.has(3)).toBe(false);
-    expect(result.current.totalEfektif).toBe(result.current.efektifCabang.size);
+    expect(urut(result.current.efektifCabang)).toEqual([1, 2, 5]);
+    expect(result.current.totalEfektif).toBe(3);
+  });
+
+  it('angka efektif cabang ikut berubah saat hak cabang diubah di layar', () => {
+    const { result } = pasang({ branch: 'JKT' });
+    act(() => result.current.toggleNode(node(4)));
+    expect(urut(result.current.efektifCabang)).toEqual([1, 2, 4, 5]);
+    expect(result.current.totalEfektif).toBe(4);
   });
 
   it('memasang hook dengan grant yang sudah ada langsung memuat pilihannya (bukan kosong)', () => {

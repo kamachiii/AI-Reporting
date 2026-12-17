@@ -61,8 +61,8 @@ export default function useHakKategori({ kategori, grant, branch, tanya }) {
   // Efek gabungan untuk cabang terpilih: hak cabang ditambahkan di atas hak
   // semua cabang, lalu kategori yang dicabut di cabang itu ditutup.
   const efektifCabang = useMemo(
-    () => hitungEfektifCabang({ kategori, branch, ditolak, efektif, grant }),
-    [branch, ditolak, efektif, grant, kategori],
+    () => hitungEfektifCabang({ kategori, branch, dipilih, ditolak, grant }),
+    [branch, dipilih, ditolak, grant, kategori],
   );
 
   // Satu angka, bukan dua lapisan: sekarang kolom sensitif tampil di pohon yang

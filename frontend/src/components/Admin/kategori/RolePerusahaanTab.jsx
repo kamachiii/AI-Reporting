@@ -84,7 +84,7 @@ export default function RolePerusahaanTab({ user, onNavigationStateChange }) {
   const mintaSimpan = () => {
     if (!company || !role || !kotor) return;
     setKonfirmasi(susunKonfirmasi({
-      kategori, branch, awal, awalTolak, ditolak, simpanIds, efektif, efektifCabang,
+      kategori, branch, awal, awalTolak, ditolak, simpanIds, grant,
     }));
   };
 

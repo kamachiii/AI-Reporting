@@ -42,28 +42,34 @@ export function balikId(prev, id) {
   return next;
 }
 
-// Efek gabungan untuk satu cabang: hak cabang ditambahkan di atas hak semua cabang, lalu kategori yang
-// dicabut di cabang itu ditutup. Tanpa cabang, hasilnya hak semua cabang (`efektif`).
-export function hitungEfektifCabang({ kategori, branch, ditolak, efektif, grant }) {
-  if (!branch) return efektif;
-  const tolak = kategoriEfektif(kategori, ditolak);
-  const khusus = new Set([...((grant?.per_cabang?.[branch] || {}).izin || [])]);
-  return efektifDenganTolak(kategori, gabungScope(efektif, kategoriEfektif(kategori, khusus)), tolak);
+// Kategori yang benar-benar terbuka untuk satu cakupan. Semua cabang: izin itu sendiri (beserta turunannya).
+// Satu cabang: hak semua cabang yang tersimpan DITAMBAH hak cabang itu, lalu kategori yang dicabut di cabang itu
+// ditutup (cabut selalu menang). Sama dengan aturan backend; dipakai untuk angka "efektif" di layar dan dialog simpan.
+export function efektifCakupan({ kategori, branch, izin, tolak, grant }) {
+  const sendiri = kategoriEfektif(kategori, izin);
+  if (!branch) return sendiri;
+  const semuaCabang = grant?.semua_cabang;
+  const izinSemua = Array.isArray(semuaCabang) ? semuaCabang : (semuaCabang?.izin || []);
+  const semua = kategoriEfektif(kategori, new Set(izinSemua));
+  return efektifDenganTolak(kategori, gabungScope(semua, sendiri), kategoriEfektif(kategori, tolak || new Set()));
 }
 
-// Isi dialog konfirmasi simpan: selisih izin/cabut, angka efektif sebelum dan sesudah, dan id yang dikirim.
+// Efek gabungan untuk cabang terpilih dari pilihan yang sedang tampil (dipilih = hak cabang itu saat mode cabang).
+export function hitungEfektifCabang({ kategori, branch, dipilih, ditolak, grant }) {
+  return efektifCakupan({ kategori, branch, izin: dipilih, tolak: ditolak, grant });
+}
+
+// Isi dialog konfirmasi simpan: selisih izin/cabut, angka efektif sebelum (yang tersimpan) dan sesudah, dan id yang dikirim.
 export function susunKonfirmasi({
-  kategori, branch, awal, awalTolak, ditolak, simpanIds, efektif, efektifCabang,
+  kategori, branch, awal, awalTolak, ditolak, simpanIds, grant,
 }) {
   const tolakIds = branch ? idUntukSimpan(kategori, ditolak) : [];
   return {
     scope: branch ? `cabang ${branch}` : 'semua cabang',
     diff: diffKategori(kategori, new Set(idUntukSimpan(kategori, awal)), new Set(simpanIds)),
     diffTolak: diffKategori(kategori, new Set(branch ? idUntukSimpan(kategori, awalTolak) : []), new Set(tolakIds)),
-    efektifAwal: efektifCabang.size,
-    efektifBaru: branch
-      ? efektifDenganTolak(kategori, gabungScope(efektif, kategoriEfektif(kategori, new Set(simpanIds))), kategoriEfektif(kategori, ditolak)).size
-      : efektif.size,
+    efektifAwal: efektifCakupan({ kategori, branch, izin: awal, tolak: awalTolak, grant }).size,
+    efektifBaru: efektifCakupan({ kategori, branch, izin: new Set(simpanIds), tolak: ditolak, grant }).size,
     ids: simpanIds,
     tolakIds,
   };
