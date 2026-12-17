@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { notify } from '../../../utils/notification';
 import useTerakhir from '../../../hooks/useTerakhir';
 import { nilaiFormKosong, nilaiFormDariItem, galatFormKb, payloadItemKb } from '../../../utils/globalKb';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 // State dan aksi form tambah/ubah item Global KB serta dialog hapusnya. Tulis ke backend dilakukan fungsi
 // `buatItem`/`ubahItem`/`hapusItem` dari useGlobalKb (melempar galat aslinya); `muatUlang` memuat ulang daftar
@@ -57,7 +58,7 @@ export default function useFormItemKb({ buatItem, ubahItem, hapusItem, muatUlang
       setEditingItem(null);
       await muatUlang();
     } catch (err) {
-      notify.error(err.response?.data?.detail || 'Gagal menyimpan item Global KB');
+      notify.error(pesanGalat(err, 'Gagal menyimpan item Global KB'));
     } finally {
       setFormSaving(false);
     }
@@ -73,7 +74,7 @@ export default function useFormItemKb({ buatItem, ubahItem, hapusItem, muatUlang
       setDeletingId(null);
       await muatUlang();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menghapus item');
+      notify.error(pesanGalat(e, 'Gagal menghapus item'));
     }
   };
 

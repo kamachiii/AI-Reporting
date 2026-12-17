@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { notify } from '../../../utils/notification';
 import { api } from '../../../services/api';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 export const PAGE_SIZE = 15;
 
@@ -14,8 +15,6 @@ const paramItems = ({ kindFilter, search, page }) => ({
 const buatItem = (payload) => api.createGlobalKBItem(payload);
 const ubahItem = (id, payload) => api.updateGlobalKBItem(id, payload);
 const hapusItem = (id) => api.deleteGlobalKBItem(id);
-
-const pesanGalat = (e, cadangan) => e.response?.data?.detail || cadangan;
 
 // Daftar item Global KB (sesuai filter jenis, kata kunci, halaman) beserta statistiknya. `muatUlang` memuat ulang
 // dengan filter terkini; galat daftar ditampilkan sebagai toast. Statistik dimuat terpisah dari daftar: galatnya

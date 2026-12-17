@@ -23,3 +23,10 @@ test('pesanGalat hanya mengembalikan teks: detail 422 berupa array atau objek ja
   assert.equal(pesanGalat({ response: { data: { detail: 42 } } }, 'Gagal.'), 'Gagal.');
   assert.equal(typeof pesanGalat({ response: { data: { detail: unprocessable } } }, 'Gagal.'), 'string');
 });
+
+test('pesanGalat membaca bentuk objek yang dikenal: { message } dan { errors: [teks] }', () => {
+  assert.equal(pesanGalat({ response: { data: { detail: { message: 'Scope sudah ada.' } } } }, 'Gagal.'), 'Scope sudah ada.');
+  assert.equal(pesanGalat({ response: { data: { detail: { errors: ['Istilah ganda.'] } } } }, 'Gagal.'), 'Istilah ganda.');
+  assert.equal(pesanGalat({ response: { data: { detail: { errors: [{ x: 1 }] } } } }, 'Gagal.'), 'Gagal.');
+  assert.equal(pesanGalat({ response: { data: { detail: { message: '  ' } } } }, 'Gagal.'), 'Gagal.');
+});

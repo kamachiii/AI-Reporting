@@ -8,6 +8,7 @@ import TombolTutupModal from '../common/TombolTutupModal';
 import toast from 'react-hot-toast';
 import { formAwalAiConfig, kunciSesiAiConfig, placeholderBaseUrl, tarifAwalAiConfig } from '../../../utils/aiConfigForm';
 import useAIConfigModal from './useAIConfigModal';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 /**
  * Modal tambah/edit konfigurasi AI.
@@ -103,7 +104,7 @@ export default function AIConfigModal({ isOpen, onClose, onSave, editing }) {
         toast.error('Tidak ada model yang ditemukan untuk provider ini.');
       }
     } catch (e) {
-      toast.error(e.response?.data?.detail || 'Gagal mengambil model');
+      toast.error(pesanGalat(e, 'Gagal mengambil model'));
     } finally {
       setFetchingModels(false);
     }

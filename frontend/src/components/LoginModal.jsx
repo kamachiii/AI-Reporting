@@ -3,6 +3,7 @@ import { Bot, Eye, EyeOff } from 'lucide-react';
 import { useLogin } from '../hooks/useSesi';
 import { notify } from '../utils/notification';
 import { profilTanpaToken, simpanSesi } from '../utils/sesi';
+import { pesanGalat } from '../utils/pesanGalat';
 
 export default function LoginModal({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -23,7 +24,7 @@ export default function LoginModal({ onLoginSuccess }) {
       notify.success(`Selamat datang, ${data.username}!`);
       onLoginSuccess(profilTanpaToken(data));
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Login gagal. Periksa username & password.';
+      const msg = pesanGalat(err, 'Login gagal. Periksa username & password.');
       setError(msg);
     } finally {
       setIsLoading(false);

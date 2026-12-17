@@ -16,6 +16,7 @@ import TabGaris from './common/TabGaris';
 import BilahCari from './common/BilahCari';
 import TombolMuatUlang from './common/TombolMuatUlang';
 import Tombol from '../ui/Tombol';
+import { pesanGalat } from '../../utils/pesanGalat';
 
 const EMPTY = [];
 
@@ -133,7 +134,7 @@ export default function TenantsTab() {
           notify.success(`Database ${conn.name} berhasil ${nextActive ? 'diaktifkan' : 'dijeda'}`);
           setConfirmState(null);
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal mengubah status database');
+          notify.error(pesanGalat(e, 'Gagal mengubah status database'));
           setConfirmState(null);
         } finally {
           setProcessingKey(null);
@@ -154,7 +155,7 @@ export default function TenantsTab() {
           setConfirmState(null);
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal menghapus database');
+          notify.error(pesanGalat(e, 'Gagal menghapus database'));
           setConfirmState(null);
         } finally {
           setProcessingKey(null);
@@ -171,7 +172,7 @@ export default function TenantsTab() {
       const r = await segarkanSkema(t.branch_code);
       notify.success(r.message || `Skema ${t.branch_code} diperbarui`);
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal memperbarui skema');
+      notify.error(pesanGalat(e, 'Gagal memperbarui skema'));
     } finally {
       setIntrospecting(null);
     }
@@ -190,7 +191,7 @@ export default function TenantsTab() {
       setShowConnModal(false);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menghubungkan database');
+      notify.error(pesanGalat(e, 'Gagal menghubungkan database'));
     } finally {
       setSaving(false);
     }
@@ -216,7 +217,7 @@ export default function TenantsTab() {
           notify.success(`Pemetaan ${tenant.branch_code} berhasil ${nextActive ? 'diaktifkan' : 'dijeda'}`);
           setConfirmState(null);
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal mengubah status pemetaan');
+          notify.error(pesanGalat(e, 'Gagal mengubah status pemetaan'));
           setConfirmState(null);
         } finally {
           setProcessingKey(null);
@@ -236,7 +237,7 @@ export default function TenantsTab() {
       } : previous);
       notify.success(`Zona waktu data ${tenant.branch_code} menjadi ${zona}`);
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal mengubah zona waktu data');
+      notify.error(pesanGalat(e, 'Gagal mengubah zona waktu data'));
     } finally {
       setProcessingKey(null);
     }
@@ -256,7 +257,7 @@ export default function TenantsTab() {
           setConfirmState(null);
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal memutus koneksi');
+          notify.error(pesanGalat(e, 'Gagal memutus koneksi'));
           setConfirmState(null);
         } finally {
           setProcessingKey(null);

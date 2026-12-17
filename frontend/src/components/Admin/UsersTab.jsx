@@ -24,6 +24,7 @@ import useDaftarTabel from '../../hooks/useDaftarTabel';
 import { kelasBaris } from '../ui/gaya';
 import Pil from '../ui/Pil';
 import Tombol from '../ui/Tombol';
+import { pesanGalat } from '../../utils/pesanGalat';
 
 const EMPTY = [];
 const PAGE_SIZE = 8;
@@ -113,7 +114,7 @@ export default function UsersTab() {
       setEditingUser(null);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menyimpan user');
+      notify.error(pesanGalat(e, 'Gagal menyimpan user'));
     } finally {
       setSaving(false);
     }
@@ -134,7 +135,7 @@ export default function UsersTab() {
           notify.success(`User '${u.username}' berhasil ${u.is_active ? 'dinonaktifkan' : 'diaktifkan'}`);
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal mengubah status user');
+          notify.error(pesanGalat(e, 'Gagal mengubah status user'));
         } finally {
           setProcessingId(null);
           setConfirmState(null);
@@ -156,7 +157,7 @@ export default function UsersTab() {
           notify.success(`User '${u.username}' berhasil dihapus`);
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal menghapus user');
+          notify.error(pesanGalat(e, 'Gagal menghapus user'));
         } finally {
           setProcessingId(null);
           setConfirmState(null);

@@ -9,6 +9,7 @@ import Kartu from '../../ui/Kartu';
 import Tombol from '../../ui/Tombol';
 import { KerangkaPanelDaftar } from '../common/KerangkaAdmin';
 import useGlosariumPerusahaan from './useGlosariumPerusahaan';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 /**
  * Glosarium tingkat perusahaan: satu definisi untuk semua cabangnya.
@@ -113,10 +114,7 @@ export default function GlosariumPerusahaan({ onStateChange }) {
       setDraf(items);
       notify.success(`Glosarium perusahaan tersimpan (${items.length} istilah)`);
     } catch (error) {
-      const pesan = error?.response?.data?.detail?.errors?.[0]
-        || error?.response?.data?.detail
-        || 'Gagal menyimpan glosarium perusahaan';
-      notify.error(typeof pesan === 'string' ? pesan : 'Gagal menyimpan glosarium perusahaan');
+      notify.error(pesanGalat(error, 'Gagal menyimpan glosarium perusahaan'));
     } finally {
       setSibuk(false);
     }

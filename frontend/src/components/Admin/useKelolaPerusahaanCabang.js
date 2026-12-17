@@ -3,6 +3,7 @@ import { notify } from '../../utils/notification';
 import useAdminShortcuts from '../../hooks/useAdminShortcuts';
 import useCompanyBranchAksi from './useCompanyBranchAksi';
 import tampilkanToastTenant from './company/tampilkanToastTenant';
+import { pesanGalat } from '../../utils/pesanGalat';
 import {
   cabangUntukPutus, galatMenyebutTenant, konfirmasiHapusCabang, konfirmasiHapusCompany, konfirmasiPutusTenant,
   konfirmasiToggleCabang, konfirmasiToggleCompany, payloadToggleCompany, pesanToggleCabang, pesanToggleCompany,
@@ -60,7 +61,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
       setEditingCompany(null);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menyimpan perusahaan');
+      notify.error(pesanGalat(e, 'Gagal menyimpan perusahaan'));
     } finally {
       setSaving(false);
     }
@@ -76,7 +77,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
           notify.success(pesanToggleCompany(company));
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal mengubah status perusahaan');
+          notify.error(pesanGalat(e, 'Gagal mengubah status perusahaan'));
         } finally {
           setProcessingCode(null);
           setConfirmState(null);
@@ -95,7 +96,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
           notify.success('Perusahaan berhasil dihapus');
           await fetchData();
         } catch (e) {
-          const detail = e.response?.data?.detail || 'Gagal menghapus perusahaan';
+          const detail = pesanGalat(e, 'Gagal menghapus perusahaan');
           if (galatMenyebutTenant(detail)) tampilkanToastTenant(detail);
           else notify.error(detail);
         } finally {
@@ -123,7 +124,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
       setEditingBranch(null);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menyimpan cabang');
+      notify.error(pesanGalat(e, 'Gagal menyimpan cabang'));
     } finally {
       setSaving(false);
     }
@@ -139,7 +140,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
           notify.success('Cabang berhasil dihapus');
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal menghapus cabang');
+          notify.error(pesanGalat(e, 'Gagal menghapus cabang'));
         } finally {
           setProcessingCode(null);
           setConfirmState(null);
@@ -158,7 +159,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
           notify.success(pesanToggleCabang(b));
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal mengubah status cabang');
+          notify.error(pesanGalat(e, 'Gagal mengubah status cabang'));
         } finally {
           setProcessingCode(null);
           setConfirmState(null);
@@ -194,7 +195,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
       setConnectDbBranch(null);
       await fetchData();
     } catch (e) {
-      notify.error(e.response?.data?.detail || 'Gagal menghubungkan database');
+      notify.error(pesanGalat(e, 'Gagal menghubungkan database'));
     } finally {
       setSaving(false);
     }
@@ -214,7 +215,7 @@ export default function useKelolaPerusahaanCabang({ fetchData, branches, tenantD
           setConnectDbBranch(null);
           await fetchData();
         } catch (e) {
-          notify.error(e.response?.data?.detail || 'Gagal memutuskan koneksi database');
+          notify.error(pesanGalat(e, 'Gagal memutuskan koneksi database'));
         } finally {
           setProcessingCode(null);
           setConfirmState(null);

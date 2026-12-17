@@ -23,6 +23,7 @@ import ResourceError from './common/ResourceError';
 import useDaftarTabel from '../../hooks/useDaftarTabel';
 import { kelasBaris, kelasTombol } from '../ui/gaya';
 import Tombol from '../ui/Tombol';
+import { pesanGalat } from '../../utils/pesanGalat';
 
 const PAGE_SIZE = 10;
 
@@ -111,7 +112,7 @@ export default function AIConfigTab() {
       setEditing(null);
       await fetchConfigs();
     } catch (e) {
-      notify.error(e.response?.data?.detail?.message || e.response?.data?.detail || 'Gagal mengganti konfigurasi Global');
+      notify.error(pesanGalat(e, 'Gagal mengganti konfigurasi Global'));
     } finally {
       setSaving(false);
     }

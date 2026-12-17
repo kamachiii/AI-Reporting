@@ -9,6 +9,7 @@ import ResourceError from '../common/ResourceError';
 import PenggunaModal from './PenggunaModal';
 import usePenggunaWilayah from './usePenggunaWilayah';
 import Tombol from '../../ui/Tombol';
+import { pesanGalat } from '../../../utils/pesanGalat';
 
 const KARTU = 'rounded-xl border border-hairline bg-surface shadow-kartu';
 const KONTROL = 'rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-kartu';
@@ -74,7 +75,7 @@ export default function PenggunaWilayahTab({ user }) {
       notify.success(baris.is_active ? 'Pengguna dinonaktifkan.' : 'Pengguna diaktifkan.');
       await sumber.reload();
     } catch (error) {
-      notify.error(error?.response?.data?.detail || 'Gagal mengubah status.');
+      notify.error(pesanGalat(error, 'Gagal mengubah status.'));
     } finally {
       setKonfirmasi(null);
     }
@@ -83,7 +84,7 @@ export default function PenggunaWilayahTab({ user }) {
   if (galat) {
     return (
       <ResourceError
-        message={galat?.response?.data?.detail || 'Gagal memuat data wilayah.'}
+        message={pesanGalat(galat, 'Gagal memuat data wilayah.')}
         onRetry={muatUlang}
       />
     );

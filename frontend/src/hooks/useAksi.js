@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { notify } from '../utils/notification';
+import { pesanGalat } from '../utils/pesanGalat';
 
 // Pembantu aksi tulis (simpan, hapus, ubah status): memegang status `sedang`, menampilkan toast sukses/galat, dan
 // mengembalikan { ok, data } atau { ok: false, galat } supaya komponen tidak mengulang try/catch/finally yang sama.
@@ -14,7 +15,7 @@ export default function useAksi() {
       if (sukses) notify.success(typeof sukses === 'function' ? sukses(data) : sukses);
       return { ok: true, data };
     } catch (galat) {
-      const pesan = typeof gagal === 'function' ? gagal(galat) : (galat.response?.data?.detail || gagal);
+      const pesan = typeof gagal === 'function' ? gagal(galat) : pesanGalat(galat, gagal);
       if (pesan) notify.error(pesan);
       return { ok: false, galat };
     } finally {
