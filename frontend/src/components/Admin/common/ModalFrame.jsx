@@ -17,7 +17,7 @@ const DURASI = 180;
 // Letak panel. `tengah` mengecil/membesar halus di tengah layar; `kiri` dan `kanan` adalah panel samping setinggi layar
 // yang bergeser sedikit sambil memudar (laci riwayat, panel detail). Lebar panel samping diatur pemanggil lewat panelClassName.
 const POSISI = {
-  tengah: { wadah: 'items-center justify-center p-4', panel: 'w-full min-w-0 max-w-full', awal: 'scale(0.96)', akhir: 'scale(1)' },
+  tengah: { wadah: 'items-center justify-center p-4', panel: 'w-full min-w-0', awal: 'scale(0.96)', akhir: 'scale(1)' },
   kiri: { wadah: 'items-stretch justify-start', panel: 'h-dvh max-w-[calc(100vw-1rem)]', awal: 'translateX(-12px)', akhir: 'translateX(0)' },
   kanan: { wadah: 'items-stretch justify-end', panel: 'h-dvh max-w-full', awal: 'translateX(12px)', akhir: 'translateX(0)' },
 };
@@ -83,7 +83,10 @@ export default function ModalFrame({
   const panel = useRef(null);
   const pemicu = useRef(null);
   // Panel baru terpasang setelah effect pembuka berjalan, jadi dibaca saat dibutuhkan, bukan disalin di awal.
-  const panelSekarang = useCallback(() => panel.current, []);
+  // Panel terakhir yang pernah terpasang tetap diingat: pada StrictMode (dev) ref dilepas sesaat saat effect
+  // disimulasikan lepas-pasang, padahal fokus masih berada di dalam panel itu.
+  const panelTerakhir = useRef(null);
+  const panelSekarang = useCallback(() => panel.current || panelTerakhir.current, []);
 
   useEffect(() => {
     const batal = () => frames.current.forEach(cancelAnimationFrame);
@@ -128,6 +131,7 @@ export default function ModalFrame({
   // memegang fokus dan tidak direbut.
   useEffect(() => {
     if (!open || !tampil || !panel.current) return;
+    panelTerakhir.current = panel.current;
     if (panel.current.contains(document.activeElement)) return;
     // `fokusAwal` (selektor) memilih elemen pertama yang diinginkan pemanggil, mis. judul atau kolom isian utama.
     const pilihan = selektorFokus ? panel.current.querySelector(selektorFokus) : null;

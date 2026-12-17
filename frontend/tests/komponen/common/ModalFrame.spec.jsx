@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -227,6 +227,27 @@ describe('ModalFrame', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Aksi pertama' })).toHaveFocus());
       await pengguna.keyboard('{Escape}');
       await waitFor(() => expect(pemicu).toHaveFocus());
+    });
+
+    it('mengembalikan fokus ke pemicu juga saat dialog langsung terpasang dalam keadaan terbuka (StrictMode)', async () => {
+      anggapTerlihat();
+      const pengguna = userEvent.setup();
+      function Induk() {
+        const [dialog, setDialog] = useState(false);
+        return (
+          <>
+            <button type="button" onClick={() => setDialog(true)}>Pemicu langsung</button>
+            {dialog && <ModalFrame open onClose={() => setDialog(false)} labelId="j"><h2 id="j">J</h2><input aria-label="isian" /></ModalFrame>}
+          </>
+        );
+      }
+      render(<StrictMode><Induk /></StrictMode>);
+      const pemicu = screen.getByRole('button', { name: 'Pemicu langsung' });
+      await pengguna.click(pemicu);
+      await waitFor(() => expect(screen.getByLabelText('isian')).toHaveFocus());
+      await pengguna.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(pemicu).toHaveFocus();
     });
   });
 });

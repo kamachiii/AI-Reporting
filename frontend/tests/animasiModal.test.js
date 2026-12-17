@@ -7,7 +7,10 @@
 //   2. Modal dilepas lebih awal lewat `if (!isOpen) return null`, sehingga
 //      panel menghilang tanpa memudar.
 //   3. Dialog bawaan browser (`<dialog>` + showModal) muncul/hilang seketika
-//      karena tidak punya animasi sendiri.
+//      karena tidak punya animasi sendiri. (Sudah dilarang sepenuhnya oleh kesehatanKode.test.js.)
+//
+// Pengecualian bagi modal yang menunda sendiri penutupannya (`setTimeout(onClose, 180)`): modal itu memudarkan
+// ModalFrame lebih dulu, baru meminta pemanggil melepasnya, jadi pemasangan kondisional tidak mematikan animasinya.
 //
 // Tidak satu pun terlihat dari tes unit biasa: halamannya tetap berfungsi,
 // hanya kehilangan animasi. Karena itu diperiksa langsung dari kode sumber.
@@ -37,9 +40,11 @@ const SEMUA = berkasSumber(AKAR).map((jalur) => ({
   isi: readFileSync(jalur, 'utf8'),
 }));
 
-/** Nama komponen modal yang memakai wadah bersama ModalFrame. */
+const MENUNDA_SENDIRI = (isi) => /setTimeout\(onClose/.test(isi);
+
+/** Nama komponen modal yang memakai wadah bersama ModalFrame dan tidak menunda penutupannya sendiri. */
 const MODAL_FRAME = SEMUA.flatMap(({ nama, isi }) => {
-  if (!isi.includes('<ModalFrame')) return [];
+  if (!isi.includes('<ModalFrame') || MENUNDA_SENDIRI(isi)) return [];
   const cocok = isi.match(/export default function (\w+)/);
   return cocok ? [{ nama, komponen: cocok[1] }] : [];
 });
@@ -47,7 +52,7 @@ const MODAL_FRAME = SEMUA.flatMap(({ nama, isi }) => {
 test('modal tidak dilepas sendiri dengan if (!isOpen) return null', () => {
   const pelanggaran = [];
   for (const { nama, isi } of SEMUA) {
-    if (!isi.includes('<ModalFrame')) continue;
+    if (!isi.includes('<ModalFrame') || MENUNDA_SENDIRI(isi)) continue;
     isi.split('\n').forEach((baris, indeks) => {
       if (/if\s*\(\s*!isOpen\s*\)\s*return\s+null/.test(baris)) {
         pelanggaran.push(`${nama}:${indeks + 1}`);
@@ -98,5 +103,6 @@ test('modalFrame memakai transisi masuk dan keluar, bukan animasi sekali jalan',
   assert.match(isi, /transition: `opacity/, 'panel harus punya transisi opasitas');
   assert.match(isi, /scale\(0\.96\)/, 'panel harus menyusut saat keluar');
   // Review 4.9: warna scrim dari token tema; alfa tetap mengikuti `aktif` sehingga transisi warna latar berjalan.
-  assert.match(isi, /backgroundColor: `color-mix\(in srgb, var\(--color-scrim\) \$\{aktif \? 50 : 0\}%, transparent\)`/, 'latar harus menggelap bertahap');
+  assert.match(isi, /backgroundColor: `color-mix\(in srgb, var\(--color-scrim\) \$\{aktif \? latar : 0\}%, transparent\)`/, 'latar harus menggelap bertahap');
+  assert.match(isi, /latar = 50,/, 'kegelapan latar bawaan tetap 50%');
 });

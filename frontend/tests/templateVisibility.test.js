@@ -20,11 +20,12 @@ test('modal content pauses hidden subscriptions while the batch controller stays
   assert.doesNotMatch(templates, /if\s*\(!open\)\s*return\s+null/);
 });
 
-test('native dialog opens in layout before visible chart effects measure it', () => {
+test('workspace modal stays mounted (hidden) through ModalFrame and focuses its heading on open', () => {
   const source = readFileSync(new URL('../src/components/User/WorkspaceModal.jsx', import.meta.url), 'utf8');
-  assert.match(source, /useLayoutEffect\(\(\) => \{\s*const element = dialog\.current;/);
-  // Pembukaan tetap di layout effect (grafik mengukur induknya saat efek), tetapi
-  // bentuknya kini bertingkat karena penutupan ditunda untuk animasi keluar.
-  // showModal boleh berada di blok karena sesudahnya fokus awal dipindah ke judul.
-  assert.match(source, /if \(open\) \{[\s\S]{0,160}?if \(!element\.open\) \{?\s*element\.showModal\(\);/);
+  // Isi tetap terpasang saat tertutup (pertahankan) agar keadaan formulir dan langganan data tidak hilang;
+  // fokus awal ke judul supaya tombol tutup tidak menampilkan cincin fokus saat dibuka.
+  assert.match(source, /<ModalFrame[^>]*\bpertahankan\b/);
+  assert.match(source, /fokusAwal="\[data-judul-modal\]"/);
+  assert.match(source, /<h2 data-judul-modal tabIndex=\{-1\}/);
+  assert.doesNotMatch(source, /<dialog|showModal/);
 });
