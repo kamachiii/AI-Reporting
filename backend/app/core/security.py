@@ -20,11 +20,20 @@ def encrypt_credential(plain_text: str) -> str:
 def decrypt_credential(encrypted_text: str) -> str:
     return fernet_cipher.decrypt(encrypted_text.encode()).decode()
 
+# bcrypt hanya membaca 72 byte pertama dan pustaka versi baru menolak yang lebih panjang (ValueError).
+# Batas ini dicek di layanan pengguna supaya sandi panjang ditolak 400, bukan membuat server galat 500.
+BATAS_BYTE_SANDI = 72
+
+
+def sandi_terlalu_panjang(password: str) -> bool:
+    return len(password.encode('utf-8')) > BATAS_BYTE_SANDI
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    if not hashed_password:
+    if not hashed_password or sandi_terlalu_panjang(plain_password):
         return False
     try:
         return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
@@ -109,23 +118,7 @@ def require_roles(*roles):
     diizinkan = frozenset(roles)
 
     async def _guard(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
-        _tolak_tanpa_kredensial(credentials)
-        token = credentials.credentials
-        try:
-            payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-        except ExpiredSignatureError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token sudah kadaluarsa. Silakan login ulang."
-            )
-        except JWTError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token tidak valid. Silakan login ulang."
-            )
-        user_id = payload.get("user_id")
-        if user_id is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token tidak valid.")
+        payload, user_id = _klaim_token_terverifikasi(credentials)
         try:
             from app.core.database import get_core_pool
             pool = await get_core_pool()
@@ -237,28 +230,9 @@ def require_roles(*roles):
     return _guard
 
 async def require_admin_role(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
-    _tolak_tanpa_kredensial(credentials)
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-    except ExpiredSignatureError:
-        # Token sudah kadaluarsa
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token sudah kadaluarsa. Silakan login ulang."
-        )
-    except JWTError:
-        # Token tidak valid atau format salah
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token tidak valid. Silakan login ulang."
-        )
-
     # Validasi user masih ada di DB dan role-nya masih admin.
     # Tanpa ini, token lama tetap berlaku 24 jam setelah user dihapus/di-demote.
-    user_id = payload.get("user_id")
-    if user_id is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token tidak valid.")
+    payload, user_id = _klaim_token_terverifikasi(credentials)
     try:
         from app.core.database import get_core_pool
         pool = await get_core_pool()

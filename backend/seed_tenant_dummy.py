@@ -29,6 +29,7 @@ import asyncpg
 
 DB_NAME = os.getenv("TENANT_DUMMY_DB_NAME", "dealer_dummy")
 ADMIN_DB = "postgres"
+HOST_LOKAL = frozenset({"localhost", "127.0.0.1", "::1"})
 
 random.seed(42)  # hasil reproducible
 
@@ -175,6 +176,11 @@ async def main(reset: bool):
     port = int(os.getenv("CORE_DB_PORT", "5433"))
     user = os.getenv("CORE_DB_USER", "postgres")
     password = os.getenv("CORE_DB_PASSWORD", "postgres")
+
+    # --reset menjalankan DROP DATABASE: hanya boleh ke server lokal supaya salah arah .env tidak menghapus
+    # database di server lain (nama database bisa dibelokkan lewat TENANT_DUMMY_DB_NAME).
+    if reset and host not in HOST_LOKAL:
+        raise SystemExit(f"--reset ditolak: CORE_DB_HOST={host!r} bukan server lokal {sorted(HOST_LOKAL)}.")
 
     conn_admin = await asyncpg.connect(
         host=host, port=port, user=user, password=password, database=ADMIN_DB)

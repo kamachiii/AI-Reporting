@@ -34,3 +34,27 @@ def test_kosong_pendek_atau_berulang_ditolak(nilai):
 def test_secret_acak_lolos():
     import secrets
     assert periksa_secret_jwt(secrets.token_urlsafe(48)) == []
+
+
+# --- Sandi dan token: batas yang menjaga server dari 500 dan token tanpa kedaluwarsa ---
+
+def test_sandi_lebih_dari_72_byte_ditolak_400_bukan_500():
+    import pytest
+    from fastapi import HTTPException
+    from app.services.pengguna_admin import periksa_sandi
+
+    assert periksa_sandi("a" * 72, wajib=True) == "a" * 72
+    with pytest.raises(HTTPException) as galat:
+        periksa_sandi("a" * 73, wajib=True)
+    assert galat.value.status_code == 400
+    # 40 huruf berakar dua byte = 80 byte: panjang karakter lolos, panjang byte tidak.
+    with pytest.raises(HTTPException):
+        periksa_sandi("é" * 40, wajib=False)
+
+
+def test_verify_password_menolak_sandi_terlalu_panjang_tanpa_galat():
+    from app.core.security import hash_password, verify_password
+
+    hash_ = hash_password("rahasia123")
+    assert verify_password("rahasia123", hash_) is True
+    assert verify_password("x" * 500, hash_) is False

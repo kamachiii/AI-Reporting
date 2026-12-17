@@ -67,8 +67,10 @@ async def ubah_config(pool, config_id: int, *, scope, target_id, provider, model
             ganti_pricing, pricing_json)
 
 
-async def hapus_config(pool, config_id: int) -> None:
-    await pool.execute("DELETE FROM ai_configs WHERE id = $1", config_id)
+async def hapus_config(pool, config_id: int) -> bool:
+    """Hapus konfigurasi; True bila barisnya ada. Id yang tidak ada bukan keberhasilan."""
+    hasil = await pool.execute("DELETE FROM ai_configs WHERE id = $1", config_id)
+    return str(hasil).endswith(" 1")
 
 
 async def tenant_ada(pool, branch_code: str) -> bool:

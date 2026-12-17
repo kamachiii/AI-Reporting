@@ -17,12 +17,13 @@ keputusan tentang ISI akun — sandi, keunikan username, penjagaan admin terakhi
 — hanya ada di sini. Menambah pintu masuk ketiga nanti tidak boleh menambah
 aturan ketiga.
 """
+import asyncio
 import logging
 
 import asyncpg
 from fastapi import HTTPException
 
-from app.core.security import hash_password
+from app.core.security import BATAS_BYTE_SANDI, hash_password, sandi_terlalu_panjang
 from app.services.galat_domain import PermintaanDitolak, TidakDitemukan
 from app.services.role_guard import CHAT_ROLES
 
@@ -51,6 +52,10 @@ def periksa_sandi(sandi: str | None, *, wajib: bool) -> str | None:
         raise HTTPException(
             status_code=400,
             detail=f"Sandi minimal {SANDI_MINIMAL} karakter.")
+    if sandi_terlalu_panjang(sandi):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Sandi maksimal {BATAS_BYTE_SANDI} byte (sekitar {BATAS_BYTE_SANDI} karakter biasa).")
     return sandi
 
 
@@ -144,7 +149,7 @@ async def sisipkan_pengguna(conn, *, username: str, password: str,
     user_id = await conn.fetchval(
         "INSERT INTO users (username, password_hash, email, role) "
         "VALUES ($1, $2, $3, $4) RETURNING id",
-        username, hash_password(password), email, role)
+        username, await asyncio.to_thread(hash_password, password), email, role)
     await ganti_cabang_pengguna(conn, user_id, branch_codes)
     return user_id
 
@@ -173,7 +178,7 @@ async def perbarui_pengguna(conn, user_id: int, *, email=None, role=None,
     if password:
         n += 1
         set_.append(f"password_hash = ${n}")
-        args.append(hash_password(password))
+        args.append(await asyncio.to_thread(hash_password, password))
         # Token lama (mungkin dicuri) mati saat password diganti (migrasi 047).
         set_.append("token_version = token_version + 1")
     if not set_:

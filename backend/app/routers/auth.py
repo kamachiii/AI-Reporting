@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
@@ -188,7 +189,9 @@ async def login(req: LoginRequest, request: Request, response: Response = None):
     user = await akun_login_data.ambil_akun_login(pool, req.username)
     # bcrypt selalu dijalankan (hash tiruan untuk username tak dikenal) dan status nonaktif baru disebut
     # setelah password benar: waktu respons dan pesan tidak membocorkan username mana yang terdaftar/aktif.
-    password_benar = verify_password(req.password, user["password_hash"] if user else _hash_tiruan())
+    # bcrypt memakan puluhan milidetik CPU: dijalankan di thread supaya event loop tetap melayani permintaan lain.
+    password_benar = await asyncio.to_thread(
+        verify_password, req.password, user["password_hash"] if user else _hash_tiruan())
     if not user or not password_benar:
         await _catat_login_gagal(username_kunci, client_ip)
         raise HTTPException(status_code=401, detail="Username atau password salah")

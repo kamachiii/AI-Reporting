@@ -7,6 +7,7 @@ import asyncio
 import asyncpg
 import httpx
 import logging
+from urllib.parse import urlsplit
 
 from app.core.database import get_core_pool
 from app.services import ai_config_data  # SQL ai_configs (review 4.3)
@@ -16,6 +17,21 @@ from app.services.anthropic_llm import daftar_model_anthropic, uji_koneksi_anthr
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin - AI Configs"])
+
+
+def _periksa_base_url(value: str | None) -> str:
+    """Alamat provider harus http(s) dengan host. Kosong berarti alamat bawaan provider.
+
+    Skema lain (file:, ftp:, gopher:) tidak pernah sah untuk API model, dan alamat tanpa host hanya membuat
+    permintaan keluar dari server ini gagal dengan pesan yang membingungkan.
+    """
+    teks = (value or "").strip()
+    if not teks:
+        return ""
+    hasil = urlsplit(teks)
+    if hasil.scheme not in ("http", "https") or not hasil.hostname:
+        raise ValueError("Base URL harus berupa alamat http:// atau https:// yang lengkap")
+    return teks
 
 
 class ManualPricing(BaseModel):
@@ -45,6 +61,11 @@ class AIConfigCreate(BaseModel):
             raise ValueError("Model wajib dipilih")
         return value
 
+    @field_validator("base_url")
+    @classmethod
+    def _base_url_sah(cls, value: str) -> str:
+        return _periksa_base_url(value)
+
 class AIConfigUpdate(BaseModel):
     scope: str
     target_id: str = ""
@@ -65,11 +86,21 @@ class AIConfigUpdate(BaseModel):
             raise ValueError("Model wajib dipilih")
         return value
 
+    @field_validator("base_url")
+    @classmethod
+    def _base_url_sah(cls, value: str) -> str:
+        return _periksa_base_url(value)
+
 class AIConfigTestDraft(BaseModel):
     api_type: str
     base_url: str
     api_key: str = ""
     config_id: int | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _base_url_sah(cls, value: str) -> str:
+        return _periksa_base_url(value)
 
 class FetchModelsRequest(BaseModel):
     provider: str
@@ -77,6 +108,11 @@ class FetchModelsRequest(BaseModel):
     api_type: str = "openai"
     base_url: str = ""
     config_id: int | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _base_url_sah(cls, value: str) -> str:
+        return _periksa_base_url(value)
 
 
 def validate_scope_target_shape(scope: str, target_id: str | None) -> str:
@@ -293,7 +329,8 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
 @audit_admin("ai-config-delete", target="config_id")
 async def delete_ai_config(config_id: int, user: dict = Depends(require_platform_admin)):
     pool = await get_core_pool()
-    await ai_config_data.hapus_config(pool, config_id)
+    if not await ai_config_data.hapus_config(pool, config_id):
+        raise HTTPException(status_code=404, detail="Konfigurasi tidak ditemukan")
     return {"message": "Konfigurasi berhasil dihapus"}
 
 @router.post("/ai-configs/{config_id}/test")
