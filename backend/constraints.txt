@@ -42,7 +42,7 @@ numpy==2.5.4
 openai==3.62.2
 openpyxl==3.1.5
 opentelemetry-api==1.45.2
-packaging==26.3
+packaging==26.4
 pandas==3.1.1
 plotly==7.1.0
 pluggy==1.7.0
