@@ -2,17 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Loader2, Check, Database, Server, KeyRound, LockKeyhole, ShieldCheck, ArrowRight, ArrowLeft, Eye, EyeOff, ChevronDown, AlertCircle } from 'lucide-react';
 import useDbEngine from './useDbEngine';
 import ResourceError from '../common/ResourceError';
+import ConfirmationDialog from '../common/ConfirmationDialog';
 import { DATABASE_ENGINES, databaseForm, changeDatabaseEngine, changeDatabaseTls, databasePayload, databaseFormErrors } from '../../../utils/databaseSourceForm';
 import './dbConnection.css';
 
 const PROFILES={postgresql:{mark:'PG',short:'Postgres',detail:'SQL relasional',note:'Gunakan akun baca-saja pada skema yang dipilih.'},mysql:{mark:'MY',short:'MySQL',detail:'SQL relasional',note:'Cakupan mengikuti satu database yang dipilih.'},mariadb:{mark:'MA',short:'MariaDB',detail:'SQL relasional',note:'Cakupan mengikuti satu database yang dipilih.'},sqlserver:{mark:'SQL',short:'SQL Server',detail:'T-SQL',note:'Gunakan SQL login dengan SELECT dan SHOWPLAN. Windows/AD belum didukung.'},clickhouse:{mark:'CH',short:'ClickHouse',detail:'HTTP / HTTPS',note:'Gunakan endpoint HTTP/HTTPS, bukan port native 9000. Akun baca-saja memerlukan batas eksekusi.'}};
 const TLS=[{value:'verify',title:'Verifikasi sertifikat',detail:'Terenkripsi; sertifikat server diperiksa memakai CA tepercaya di server aplikasi.',icon:ShieldCheck},{value:'require',title:'Enkripsi tanpa verifikasi',detail:'Terenkripsi, tetapi identitas server tidak diperiksa. Gunakan hanya bila verifikasi sertifikat belum bisa dilakukan.',icon:LockKeyhole},{value:'disable',title:'Tanpa TLS',detail:'Tanpa enkripsi. Hanya untuk koneksi lokal atau jaringan uji terisolasi.',icon:Server}];
-
-function DiscardDialog({onClose,onDiscard}){
-  const ref=useRef(null);
-  useEffect(()=>{const node=ref.current,opener=document.activeElement;node.showModal();return ()=>{node.close();if(opener?.isConnected)opener.focus({preventScroll:true});};},[]);
-  return <dialog ref={ref} aria-labelledby="db-discard-title" className="db-discard-dialog" onCancel={e=>{e.preventDefault();e.stopPropagation();onClose();}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onClose();}}}><h3 id="db-discard-title">Tinggalkan pengaturan?</h3><p>Isian yang belum disimpan akan dibuang. Database terdaftar tidak berubah.</p><footer><button type="button" onClick={onClose} className="db-action">Lanjut mengisi</button><button type="button" onClick={onDiscard} className="db-action db-action-primary">Buang isian</button></footer></dialog>;
-}
 
 function InputField({label,id,value,onChange,error,help,type='text',required=false,children,...props}){
   return <div className="db-field"><label htmlFor={id}>{label}{required && <span aria-hidden="true"> *</span>}</label><div className="db-input-wrap"><input id={id} value={value} onChange={onChange} type={type} required={required} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined} {...props} />{children}</div>{error ? <p id={`${id}-error`} className="db-field-error">{error}</p> : help ? <p id={`${id}-help`} className="db-field-help">{help}</p> : null}</div>;
@@ -104,6 +99,6 @@ export default function DbConnectionModal({isOpen,onClose,onSave,editing,isSavin
       </div>
     </div>
     <footer className="db-setup-footer"><p><LockKeyhole size={14} aria-hidden="true" /><span>Kredensial disimpan terenkripsi.<br /><small>Pendaftaran belum membuktikan koneksi berhasil.</small></span></p><div><button type="button" disabled={busy} onClick={step===0?close:()=>goStep(0)} className="db-action">{step===0?'Batal':<><ArrowLeft size={14} aria-hidden="true" />Sebelumnya</>}</button><button type="submit" form="db-connection-form" disabled={busy || Boolean(engines.error) || engines.loading} className="db-action db-action-primary">{busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />:null}{step===0?<>Selanjutnya<ArrowRight size={15} aria-hidden="true" /></>:isEdit?'Simpan Perubahan':'Daftarkan'}</button></div></footer>
-    {discard && <DiscardDialog onClose={()=>setDiscard(false)} onDiscard={onClose} />}
+    <ConfirmationDialog isOpen={discard} title="Tinggalkan pengaturan?" message="Isian yang belum disimpan akan dibuang. Database terdaftar tidak berubah." confirmText="Buang isian" cancelText="Lanjut mengisi" confirmVariant="primary" onClose={()=>setDiscard(false)} onConfirm={onClose} />
   </dialog>;
 }

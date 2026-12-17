@@ -12,6 +12,7 @@ import TombolTutupModal from './TombolTutupModal';
  * @param {function} onConfirm
  * @param {string} title
  * @param {string} message
+ * @param {string} [cancelText] teks tombol batal (bawaan "Batal")
  * @param {boolean} isLoading
  */
 export default function ConfirmationDialog({
@@ -22,6 +23,7 @@ export default function ConfirmationDialog({
   title,
   message,
   confirmText = 'Hapus',
+  cancelText = 'Batal',
   confirmVariant,
   isLoading = false,
 }) {
@@ -61,7 +63,7 @@ export default function ConfirmationDialog({
           disabled={isLoading}
           className="px-4 py-2 border border-hairline rounded-md text-sm hover:bg-surface-soft disabled:opacity-50 transition-colors"
         >
-          Batal
+          {cancelText}
         </button>
         <button
           type="button"
