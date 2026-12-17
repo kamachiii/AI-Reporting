@@ -15,7 +15,6 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, field_validator
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 
 from app.services import tenant_admin_data as data
@@ -308,8 +307,7 @@ async def delete_tenant_permanen(branch_code: str, user: dict = Depends(require_
     if not user.get("is_root_admin"):
         raise HTTPException(status_code=403, detail="Hapus permanen tenant khusus admin root.")
     pool = await get_core_pool()
-    with galat_http():
-        row = await data.hapus_permanen(pool, user, branch_code)
+    row = await data.hapus_permanen(pool, user, branch_code)
     ekspor = {k: v for k, v in row.items() if k != "schema_config_json"}
     return {"message": f"Tenant cabang {branch_code} dihapus permanen.",
             "ekspor": jsonable_encoder(ekspor)}

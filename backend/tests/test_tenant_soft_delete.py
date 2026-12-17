@@ -7,6 +7,8 @@ import inspect
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from app.services.galat_domain import GalatDomain
 from fastapi import HTTPException
 
 from app.routers.admin import db_connections, tenants
@@ -120,7 +122,7 @@ def _pool_conn(conn):
 async def test_hapus_permanen_menolak_tenant_yang_belum_diputus():
     conn = _Conn({'branch_code': 'TST_01', 'diputus_pada': None})
     with patch.object(tenants, 'get_core_pool', AsyncMock(return_value=_pool_conn(conn))), \
-            pytest.raises(HTTPException) as e:
+            pytest.raises(GalatDomain) as e:
         await _panggil(tenants.delete_tenant_permanen, 'TST_01', user={'is_root_admin': True})
     assert e.value.status_code == 400 and conn.dieksekusi == []
 
@@ -157,7 +159,7 @@ def test_daftar_kuota_status_dan_registry_mengabaikan_tenant_diputus():
 async def test_registry_tidak_bisa_dihapus_selama_ada_tenant_diputus():
     pool = _pool(fetchrow=[{'aktif': 0, 'diputus': 1}])
     with patch.object(db_connections, 'get_core_pool', AsyncMock(return_value=pool)), \
-            pytest.raises(HTTPException) as e:
+            pytest.raises(GalatDomain) as e:
         await _panggil(db_connections.delete_db_connection, 5, user={'user_id': 1})
     assert e.value.status_code == 400 and 'hapus permanen' in e.value.detail.lower()
     pool.execute.assert_not_awaited()
@@ -169,7 +171,7 @@ async def test_fk_registry_saat_balapan_jadi_400_bukan_500():
     pool = _pool(fetchrow=[{'aktif': 0, 'diputus': 0}])
     pool.execute = AsyncMock(side_effect=asyncpg.exceptions.ForeignKeyViolationError('fk'))
     with patch.object(db_connections, 'get_core_pool', AsyncMock(return_value=pool)), \
-            pytest.raises(HTTPException) as e:
+            pytest.raises(GalatDomain) as e:
         await _panggil(db_connections.delete_db_connection, 5, user={'user_id': 1})
     assert e.value.status_code == 400
 

@@ -10,7 +10,6 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.services.knowledge_base import ambil_baris_kb_tenant, parse_stored_kb, simpan_kb_tenant, validate_kb
 from app.services.admin_audit import audit_admin
@@ -22,8 +21,7 @@ router = APIRouter(prefix="/admin", tags=["Admin - Knowledge Base"])
 
 async def _get_tenant_row(pool, branch_code: str):
     """Ambil baris tenant; 404 dengan pesan jelas bila cabang/belum terhubung."""
-    with galat_http():
-        return await ambil_baris_kb_tenant(pool, branch_code)
+    return await ambil_baris_kb_tenant(pool, branch_code)
 
 
 def _ringkas_kb(kb: dict) -> dict:

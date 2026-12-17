@@ -1,8 +1,9 @@
 """Galat domain lapisan service (review 4.3, TD-17).
 
 Service tidak mengenal HTTP: ia menolak dengan galat domain yang membawa status dan pesan untuk pengguna.
-Router memetakannya ke `HTTPException` yang sama persis lewat `app.core.galat_http.galat_http`, sehingga
-status dan detail respons tidak berubah ketika SQL dipindah dari router ke service.
+Penangan global (`app.core.galat_http.pasang_penangan_galat`) memetakannya ke respons dengan status dan detail
+yang sama persis dengan `HTTPException`, sehingga status dan detail tidak berubah ketika SQL dipindah dari router
+ke service. Router tidak perlu menangkapnya, kecuali yang harus mencatat audit dulu (`ke_http`).
 """
 from __future__ import annotations
 

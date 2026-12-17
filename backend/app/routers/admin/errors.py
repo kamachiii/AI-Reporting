@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.services import admin_error_incidents as svc
 from app.services.audit_tulis import tulis_audit
@@ -47,8 +46,7 @@ async def update_incident_status(
 ):
     pool = await get_core_pool()
     actor_id = (user or {}).get("user_id")
-    with galat_http():
-        hasil = await svc.ubah_status_insiden(pool, incident_id, payload.status, actor_id)
+    hasil = await svc.ubah_status_insiden(pool, incident_id, payload.status, actor_id)
 
     try:
         await tulis_audit(

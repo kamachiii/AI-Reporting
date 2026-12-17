@@ -7,6 +7,8 @@ import asyncio
 from contextlib import asynccontextmanager
 
 import pytest
+
+from app.services.galat_domain import GalatDomain
 from fastapi import HTTPException
 
 from app.routers.admin import ai_configs, db_connections
@@ -84,7 +86,7 @@ def _ubah(monkeypatch, pool, **ubah):
 
 def test_host_baru_tanpa_password_ditolak(monkeypatch, mock_admin_audit_pool):
     pool = PoolDB(dict(LAMA))
-    with pytest.raises(HTTPException) as galat:
+    with pytest.raises(GalatDomain) as galat:
         _ubah(monkeypatch, pool, db_host="penyerang.contoh")
     assert galat.value.status_code == 400 and pool.koneksi.update is None
 

@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.services import delegasi_admin as svc
 from app.services.admin_audit import catat_admin
@@ -56,8 +55,7 @@ async def angkat_platform_admin(payload: PlatformAdminBuat,
             status_code=403,
             detail="Hanya akun admin utama yang boleh mengangkat admin platform.")
     pool = await get_core_pool()
-    with galat_http():
-        username = await svc.angkat_platform_admin(pool, user, payload.user_id)
+    username = await svc.angkat_platform_admin(pool, user, payload.user_id)
     return {"user_id": payload.user_id, "username": username,
             "is_active": True}
 
@@ -69,8 +67,7 @@ async def cabut_platform_admin(user_id: int, user=Depends(require_platform_admin
             status_code=403,
             detail="Hanya akun admin utama yang boleh mencabut admin platform.")
     pool = await get_core_pool()
-    with galat_http():
-        await svc.cabut_platform_admin(pool, user, user_id)
+    await svc.cabut_platform_admin(pool, user, user_id)
     return {"user_id": user_id, "is_active": False}
 
 
@@ -86,9 +83,8 @@ async def daftar_company_admin(company_code: str | None = None,
 async def angkat_company_admin(payload: CompanyAdminBuat,
                                user=Depends(require_platform_admin)):
     pool = await get_core_pool()
-    with galat_http():
-        username, wilayah = await svc.angkat_company_admin(
-            pool, user, payload.user_id, payload.company_code, payload.branch_codes)
+    username, wilayah = await svc.angkat_company_admin(
+        pool, user, payload.user_id, payload.company_code, payload.branch_codes)
     return {"user_id": payload.user_id, "username": username,
             "company_code": payload.company_code, "is_active": True,
             "branch_codes": wilayah}
@@ -98,6 +94,5 @@ async def angkat_company_admin(payload: CompanyAdminBuat,
 async def cabut_company_admin(user_id: int, company_code: str,
                               user=Depends(require_platform_admin)):
     pool = await get_core_pool()
-    with galat_http():
-        await svc.cabut_company_admin(pool, user, user_id, company_code)
+    await svc.cabut_company_admin(pool, user, user_id, company_code)
     return {"user_id": user_id, "company_code": company_code, "is_active": False}

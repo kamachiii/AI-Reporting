@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from app.services.template_scope import TemplateSettings, resolve_items
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.services import template_data
 from app.core.security import require_user_role
 
@@ -218,9 +217,8 @@ async def execute_item(run_id: int, index: int, user=Depends(require_user_role))
         return _failure_response(error, 403, str(error), user)
     # Claim before paid work. Running/failed items never automatically replay
     # after a disconnect, refresh, duplicate click or backend restart.
-    with galat_http():
-        row, items, item = await template_data.klaim_item(pool, run_id, user['user_id'], index,
-                                                          user.get('allowed_branches'))
+    row, items, item = await template_data.klaim_item(pool, run_id, user['user_id'], index,
+                                                      user.get('allowed_branches'))
     payload = ChatQueryRequest(question=item['question'], branch_code=row['branch_code'], mode='vanna',template_scope=item.get('template_scope'))
     user = await _user_for_branch(user, row['branch_code'])
     try:

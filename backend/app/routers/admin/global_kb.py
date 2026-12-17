@@ -14,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import settings
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.services.vanna_sync import VannaSyncError, sync_dari_vanna
 from app.services import kb_global_data as svc
@@ -118,8 +117,7 @@ async def get_global_kb_item(item_id: int,
                              user: dict = Depends(require_platform_admin)):
     """Ambil detail satu item KB global berdasarkan ID."""
     pool = await get_core_pool()
-    with galat_http():
-        return await svc.ambil_item(pool, item_id)
+    return await svc.ambil_item(pool, item_id)
 
 
 @router.put("/global-kb/items/{item_id}")
@@ -129,8 +127,7 @@ async def update_global_kb_item(item_id: int,
                                 user: dict = Depends(require_platform_admin)):
     """Update item KB global existing."""
     pool = await get_core_pool()
-    with galat_http():
-        item = await svc.ubah_item(pool, item_id, payload)
+    item = await svc.ubah_item(pool, item_id, payload)
     return {"message": f"Item KB global #{item_id} berhasil diperbarui", "item": item}
 
 
@@ -140,6 +137,5 @@ async def delete_global_kb_item(item_id: int,
                                 user: dict = Depends(require_platform_admin)):
     """Hapus item KB global berdasarkan ID."""
     pool = await get_core_pool()
-    with galat_http():
-        await svc.hapus_item(pool, item_id)
+    await svc.hapus_item(pool, item_id)
     return {"message": f"Item KB global #{item_id} berhasil dihapus"}

@@ -11,7 +11,6 @@ import logging
 from app.services.database_source import SourceConfig, engine_catalog, validate_connection_options
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin, encrypt_credential
 from app.services import registry_database_data as svc
 from app.services.admin_audit import audit_admin
@@ -91,8 +90,7 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
     pool = await get_core_pool()
     encrypted = encrypt_credential(payload.db_password)
     await _tolak_akun_berhak_lebih({**payload.model_dump(), 'db_password': encrypted})
-    with galat_http():
-        new_id = await svc.buat_koneksi(pool, payload, encrypted)
+    new_id = await svc.buat_koneksi(pool, payload, encrypted)
     return {"message": f"Database '{payload.name}' berhasil didaftarkan", "id": new_id}
 
 
@@ -104,16 +102,14 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
     if not payload.name.strip():raise HTTPException(400,detail='Nama database wajib diisi')
     encrypted_baru = encrypt_credential(payload.db_password) if payload.db_password.strip() else None
     try:
-        with galat_http():
-            previous, _snapshot = await svc.ambil_untuk_tes(pool, conn_id)
+        previous, _snapshot = await svc.ambil_untuk_tes(pool, conn_id)
         calon = _calon_ubahan(dict(previous), payload, encrypted_baru)
     except ValidationError as exc:
         raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.') from exc
     if calon is not None:
         await _tolak_akun_berhak_lebih(calon)
     try:
-        with galat_http():
-            await svc.ubah_koneksi(pool, conn_id, payload, encrypted_baru)
+        await svc.ubah_koneksi(pool, conn_id, payload, encrypted_baru)
     except ValidationError as exc:
         raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.') from exc
     return {"message": "Database berhasil diperbarui"}
@@ -126,8 +122,7 @@ async def set_db_connection_status(
         user: dict = Depends(require_platform_admin)):
     """Toggle registry availability without probing or removing mappings."""
     pool = await get_core_pool()
-    with galat_http():
-        return await svc.ubah_status_koneksi(pool, conn_id, payload.is_active)
+    return await svc.ubah_status_koneksi(pool, conn_id, payload.is_active)
 
 
 @router.delete("/db-connections/{conn_id}")
@@ -135,8 +130,7 @@ async def set_db_connection_status(
 async def delete_db_connection(conn_id: int, user: dict = Depends(require_platform_admin)):
     """Hapus entri registry. Ditolak jika masih ada cabang yang memakainya."""
     pool = await get_core_pool()
-    with galat_http():
-        await svc.hapus_koneksi(pool, conn_id)
+    await svc.hapus_koneksi(pool, conn_id)
     return {"message": "Database berhasil dihapus dari registry"}
 
 
@@ -146,6 +140,5 @@ async def test_db_connection(conn_id: int, user: dict = Depends(require_platform
     """Tes koneksi nyata ke database yang terdaftar (dekripsi password)."""
     from app.services.source_probe import probe_source,current_schema_loaded
     pool=await get_core_pool()
-    with galat_http():
-        row, snapshots = await svc.ambil_untuk_tes(pool, conn_id)
+    row, snapshots = await svc.ambil_untuk_tes(pool, conn_id)
     return await probe_source(row,schema_loaded=current_schema_loaded(row,snapshots))

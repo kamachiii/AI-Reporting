@@ -7,7 +7,6 @@ akan menelan `/admin/audit-logs/llm`, `/sql`, dan `/admin` dan menjawab 422.
 from fastapi import APIRouter, Depends, Query
 
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.routers.admin._audit_param import PERIODE_POLA, bersihkan, nilai_sah, rentang
 from app.services import audit_log_admin as svc_admin
@@ -41,12 +40,11 @@ async def get_audit_logs_llm(
     fase = nilai_sah("fase", fase, svc.FASE_VALID)
     hasil = nilai_sah("hasil", hasil, svc.HASIL_VALID)
     pool = await get_core_pool()
-    with galat_http():
-        return await svc.cari_llm(
-            pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
-            company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
-            sumber=sumber, log=log, fase=fase, hasil=hasil, provider=bersihkan(provider),
-            sort_by=sort_by, sort_dir=sort_dir)
+    return await svc.cari_llm(
+        pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
+        company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
+        sumber=sumber, log=log, fase=fase, hasil=hasil, provider=bersihkan(provider),
+        sort_by=sort_by, sort_dir=sort_dir)
 
 
 @router.get("/audit-logs/sql")
@@ -72,11 +70,10 @@ async def get_audit_logs_sql(
     hasil = nilai_sah("hasil", hasil, svc.HASIL_SQL_VALID)
     gerbang = nilai_sah("gerbang", gerbang, svc.GERBANG_VALID)
     pool = await get_core_pool()
-    with galat_http():
-        return await svc.cari_sql(
-            pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
-            company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
-            sumber=sumber, log=log, hasil=hasil, gerbang=gerbang, sort_by=sort_by, sort_dir=sort_dir)
+    return await svc.cari_sql(
+        pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
+        company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
+        sumber=sumber, log=log, hasil=hasil, gerbang=gerbang, sort_by=sort_by, sort_dir=sort_dir)
 
 
 @router.get("/audit-logs/admin")
@@ -99,8 +96,7 @@ async def get_audit_logs_admin(
     bounds, parsed_from, parsed_to = rentang(period, date_from, date_to)
     result_status = nilai_sah("result_status", result_status, svc_admin.RESULT_STATUS_VALID)
     pool = await get_core_pool()
-    with galat_http():
-        return await svc_admin.cari_admin(
-            pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
-            company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
-            aksi=bersihkan(aksi), result_status=result_status, sort_by=sort_by, sort_dir=sort_dir)
+    return await svc_admin.cari_admin(
+        pool, page=page, per_page=per_page, q=q, branch_code=branch_code, branch_codes=branch_codes,
+        company_code=company_code, bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to,
+        aksi=bersihkan(aksi), result_status=result_status, sort_by=sort_by, sort_dir=sort_dir)

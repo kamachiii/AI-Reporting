@@ -5,7 +5,6 @@ SQL ada di `app.services.audit_log_data` (review 4.3); router memvalidasi filter
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from app.core.database import get_core_pool
-from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.routers.admin._audit_param import PERIODE_POLA, bersihkan, rentang
 from app.services import audit_log_data as svc
@@ -45,12 +44,11 @@ async def get_audit_logs(
         raise HTTPException(status_code=422,detail='Filter status hasil tidak valid.')
 
     pool = await get_core_pool()
-    with galat_http():
-        return await svc.cari_log(
-            pool, page=page, per_page=per_page, status=status, result_status=result_status, category=category,
-            provider=provider, q=q, branch_code=branch_code, branch_codes=branch_codes, company_code=company_code,
-            bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, sort_by=sort_by, sort_dir=sort_dir,
-            sumber=sumber)
+    return await svc.cari_log(
+        pool, page=page, per_page=per_page, status=status, result_status=result_status, category=category,
+        provider=provider, q=q, branch_code=branch_code, branch_codes=branch_codes, company_code=company_code,
+        bounds=bounds, parsed_from=parsed_from, parsed_to=parsed_to, sort_by=sort_by, sort_dir=sort_dir,
+        sumber=sumber)
 
 
 @router.get('/audit-logs/options')
@@ -62,5 +60,4 @@ async def audit_log_options(bagian: str=Query('semua',pattern='^(semua|cabang)$'
 @router.get('/audit-logs/{audit_id}')
 async def audit_log_detail(audit_id: int=Path(...,ge=1,le=ID_LOG_MAKS),user: dict=Depends(require_platform_admin)):
     pool=await get_core_pool()
-    with galat_http():
-        return await svc.detail_log(pool, audit_id)
+    return await svc.detail_log(pool, audit_id)

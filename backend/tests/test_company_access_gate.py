@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from app.services.galat_domain import GalatDomain
 from fastapi import HTTPException
 
 
@@ -238,7 +240,7 @@ def test_create_branch_rejects_inactive_company(monkeypatch):
     monkeypatch.setattr(companies, "get_core_pool", AsyncMock(return_value=pool))
     monkeypatch.setattr(admin_audit, "get_core_pool", AsyncMock(return_value=pool))
     monkeypatch.setattr(admin_audit, "tulis_audit", AsyncMock())
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(GalatDomain) as error:
         asyncio.run(companies.create_branch(
             companies.BranchCreate(code="B3", name="Branch", company_code="CO"),
             user={}))

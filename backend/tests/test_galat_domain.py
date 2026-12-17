@@ -3,28 +3,68 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from app.core.galat_http import galat_http
-from app.services.galat_domain import Bentrok, PermintaanDitolak, Terlarang, TidakDitemukan, TidakValid
+from app.core.galat_http import pasang_penangan_galat
+from app.services.galat_domain import Bentrok, GalatDomain, PermintaanDitolak, Terlarang, TidakDitemukan, TidakValid
+
+
+def _aplikasi(galat):
+    app = FastAPI()
+    pasang_penangan_galat(app)
+
+    @app.get("/uji")
+    async def uji():
+        raise galat
+
+    return app
 
 
 @pytest.mark.parametrize("kelas,status", [(TidakDitemukan, 404), (PermintaanDitolak, 400), (Bentrok, 409),
                                           (TidakValid, 422), (Terlarang, 403)])
-def test_galat_domain_jadi_http_yang_sama(kelas, status):
-    with pytest.raises(HTTPException) as e, galat_http():
-        raise kelas("pesan untuk pengguna")
-    assert (e.value.status_code, e.value.detail) == (status, "pesan untuk pengguna")
-    assert isinstance(e.value.__cause__, kelas)
+def test_galat_domain_dijawab_dengan_status_dan_detail_yang_sama(kelas, status):
+    respons = TestClient(_aplikasi(kelas("pesan untuk pengguna"))).get("/uji")
+    assert respons.status_code == status
+    assert respons.json() == {"detail": "pesan untuk pengguna"}
 
 
 def test_galat_lain_tidak_disentuh():
-    with pytest.raises(KeyError), galat_http():
-        raise KeyError("x")
+    with pytest.raises(KeyError):
+        TestClient(_aplikasi(KeyError("x"))).get("/uji")
 
 
-def test_galat_dalam_transaksi_service_tetap_404_di_router(monkeypatch):
-    """Penolakan di dalam transaksi service tetap sampai ke klien sebagai 404 dengan pesan lama."""
+def test_aplikasi_asli_memasang_penangan():
+    from app.main import app
+    assert GalatDomain in app.exception_handlers
+
+
+def test_galat_domain_lewat_susunan_middleware_asli_tetap_membawa_header_cors():
+    """Penangan global dan middleware galat terpusat/CORS aplikasi asli saling kompatibel."""
+    from app.main import app
+
+    async def uji():
+        raise Bentrok("sudah dipakai")
+
+    app.add_api_route("/__uji_galat_domain", uji, methods=["GET"])
+    try:
+        respons = TestClient(app).get("/__uji_galat_domain", headers={"Origin": "http://localhost:5173"})
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/__uji_galat_domain"]
+    assert respons.status_code == 409
+    assert respons.json() == {"detail": "sudah dipakai"}
+    assert respons.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_router_tidak_lagi_membungkus_dengan_galat_http():
+    from pathlib import Path
+    router = Path(__file__).resolve().parents[1] / "app" / "routers"
+    masih = [f.name for f in router.rglob("*.py") if "galat_http()" in f.read_text(encoding="utf-8")]
+    assert not masih, f"Biarkan GalatDomain naik ke penangan global: {masih}"
+
+
+def test_galat_dalam_transaksi_service_naik_sebagai_404_dari_router(monkeypatch):
+    """Penolakan di dalam transaksi service tetap berstatus 404 dengan pesan lama (dijawab penangan global)."""
     from contextlib import asynccontextmanager
 
     from app.routers.admin import companies
@@ -46,7 +86,7 @@ def test_galat_dalam_transaksi_service_tetap_404_di_router(monkeypatch):
     monkeypatch.setattr(companies, "get_core_pool", AsyncMock(return_value=Pool()))
     monkeypatch.setattr(admin_audit, "get_core_pool", AsyncMock(return_value=Pool()))
     monkeypatch.setattr(admin_audit, "tulis_audit", AsyncMock())
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(TidakDitemukan) as e:
         asyncio.run(companies.delete_company("TIDAK_ADA", user={"user_id": 1, "role": "admin"}))
     assert (e.value.status_code, e.value.detail) == (404, "Perusahaan tidak ditemukan")
     Conn.execute.assert_not_awaited()
