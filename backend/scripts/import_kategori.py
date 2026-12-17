@@ -1,7 +1,9 @@
 """Impor katalog kategori + pemetaan objek keluarga Otobitz.
 
-Sumber data: data/kategori/pemetaan-otobitz.json (hasil panen skema 3
-database + aturan first-match). Sifat impor IDEMPOTENT:
+Sumber data: berkas JSON pemetaan (hasil panen skema 3 database + aturan
+first-match). Berkas ini tidak dilacak git (memuat struktur skema sumber): taruh
+di data/kategori/pemetaan-otobitz.json (diabaikan git) atau tunjuk lewat
+`--file` / env `PEMETAAN_KATEGORI_FILE`. Sifat impor IDEMPOTENT:
   - kategori dicocokkan lewat `kode` (yang sudah ada tidak diubah),
   - objek/kolom memakai ON CONFLICT sehingga impor ulang tidak menggandakan.
 
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -25,7 +28,8 @@ sys.path.insert(0, str(BASE))
 from app.core.database import get_core_pool  # noqa: E402
 from app.services import kategori_akses as svc  # noqa: E402
 
-DATA = BASE / "data" / "kategori" / "pemetaan-otobitz.json"
+DATA = Path(os.environ.get("PEMETAAN_KATEGORI_FILE")
+            or BASE / "data" / "kategori" / "pemetaan-otobitz.json")
 CHUNK = 1500
 
 
@@ -114,6 +118,9 @@ async def main() -> int:
                         help="id admin sistem untuk kolom created_by")
     args = parser.parse_args()
 
+    if not args.file.is_file():
+        raise SystemExit(f"Berkas pemetaan tidak ditemukan: {args.file}. Tunjuk lewat --file atau env "
+                         "PEMETAAN_KATEGORI_FILE (berkas ini tidak dilacak git).")
     data = muat_data(args.file)
     pool = await get_core_pool()
     peta, dibuat = await pastikan_kategori(

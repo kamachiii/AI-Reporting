@@ -12,6 +12,9 @@ venv/
 backend/backups/
 backend/backups/*.sql
 
+# Pemetaan skema sumber pelanggan: tidak dilacak git (impor lewat scripts/import_kategori.py --file)
+backend/data/kategori/pemetaan-otobitz.json
+
 # POC Vanna (isolated) — artefak besar & rahasia, JANGAN di-commit
 backend/.venv-vanna/
 backend/poc_vanna/dump.sql
