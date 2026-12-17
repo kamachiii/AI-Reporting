@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from collections import defaultdict
 from app.services.database_source import SourceConfig, source_fingerprint
 from app.services.database_adapters import set_query_timeout
-from app.services.schema_introspector import _json_safe
 
 
 async def introspect_source(pool,row):
@@ -59,14 +58,6 @@ async def introspect_source(pool,row):
                         'constraint':r['constraint_name'],'ordinal':r['ordinal_position']})
             for (name,_),columns in uniques.items():
                 if columns not in tables[name]['unique_keys']:tables[name]['unique_keys'].append(columns)
-            if len(tables)<=50:
-                for info in tables.values():
-                    sql=profil.contoh_baris(profil.kutip(info['schema'])+'.'+profil.kutip(info['name']),2)
-                    # A failed sample must not abort a PostgreSQL read transaction.
-                    # Sampling is optional and deferred when its source is a view.
-                    if info['object_type']=='VIEW':continue
-                    rows=await conn.fetch(sql)
-                    info['sample_rows']=[{k:_json_safe(v) for k,v in dict(r).items()} for r in rows]
     if not tables:raise ValueError('Tidak ada objek yang terlihat dalam cakupan skema; snapshot lama dipertahankan')
     return {'version':2,'introspected_at':datetime.now(timezone.utc).isoformat(),
         'source':{'db_engine':engine,'database':config.db_name,'schemas':config.db_schemas,

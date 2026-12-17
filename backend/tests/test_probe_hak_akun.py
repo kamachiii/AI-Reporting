@@ -36,9 +36,27 @@ def test_kueri_hak_memakai_skema_terkonfigurasi_tanpa_interpolasi():
 
 
 
-def test_sampel_introspeksi_mengutip_nama_tabel():
-    src = inspect.getsource(schema_introspector)
-    assert 'SELECT * FROM "{t}"' not in src
-    assert 'quote_identifier(t, "postgresql")' in src
+def test_introspeksi_tidak_menyalin_isi_data_tenant():
+    """Introspeksi hanya membaca metadata: tidak ada SELECT ke tabel tenant, `sample_rows` selalu kosong."""
+    import asyncio
+
+    class SambunganPalsu:
+        def __init__(self):
+            self.sql = []
+
+        async def fetch(self, sql, *args, **kwargs):
+            self.sql.append(sql)
+            if 'information_schema.columns' in sql:
+                return [{'table_name': 'faktur', 'column_name': 'id', 'data_type': 'integer',
+                         'is_nullable': 'NO', 'column_default': None}]
+            return []
+
+    conn = SambunganPalsu()
+    hasil = asyncio.run(schema_introspector.introspect_schema(conn))
+    assert hasil['tables']['faktur']['sample_rows'] == []
+    assert not any('SELECT *' in sql.upper() for sql in conn.sql)
+
+
+def test_kutip_identifier_postgres_menetralkan_kutip_ganda():
     from app.services.database_adapters import quote_identifier
     assert quote_identifier('a"; DROP TABLE x; --', 'postgresql') == '"a""; DROP TABLE x; --"'

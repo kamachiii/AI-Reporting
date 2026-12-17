@@ -25,9 +25,6 @@ class SqlServer(Dialek):
     sintaks_prompt = ('TOP or OFFSET/FETCH, YEAR/MONTH/CAST AS date, square-bracket identifiers, bit=0/1; no ILIKE, '
                       'LIMIT, :: casts, DATE_TRUNC, EXTRACT or GENERATE_SERIES')
 
-    def contoh_baris(self, tabel, n):
-        return f'SELECT TOP {int(n)} * FROM {tabel}'
-
     def nomor_galat(self, error, args, errno):
         if len(args) > 1:
             kode = re.findall(r'\((\d+)\)', str(args[1]))

@@ -54,9 +54,6 @@ class Dialek:
             raise ValueError('Identifier tidak valid')
         return self.kutip_buka + nama.replace(self.kutip_tutup, self.kutip_tutup * 2) + self.kutip_tutup
 
-    def contoh_baris(self, tabel: str, n: int) -> str:
-        return f'SELECT * FROM {tabel} LIMIT {int(n)}'
-
     def profil(self) -> dict:
         """Bentuk lama ENGINES[engine] (katalog engine admin)."""
         return {'name': self.nama, 'port': self.port, 'dialect': self.sqlglot, 'driver': self.driver,

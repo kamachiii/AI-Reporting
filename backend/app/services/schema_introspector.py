@@ -12,40 +12,21 @@ dokumentasi skema yang tersimpan di tenants.schema_config_json:
       "columns":   [{"name", "type", "nullable", "default"}],
       "primary_key": ["id"],
       "foreign_keys": [{"column", "references_table", "references_column"}],
-      "sample_rows": [ {kolom: nilai}, ... ]   # maksimal 2 baris
+      "sample_rows": []   # selalu kosong: data asli tenant tidak disalin ke DB inti (migrasi 063)
     }
   }
 }
 
-Semua nilai sample dikonversi JSON-safe (date/datetime -> ISO, Decimal -> float).
 """
 import logging
-import uuid
-from datetime import date, datetime, time, timezone
-from decimal import Decimal
+from datetime import datetime, timezone
 
 import asyncpg
 
-from app.services.database_adapters import quote_identifier
-
 logger = logging.getLogger(__name__)
 
-_SAMPLE_ROWS = 2
 # Skema yang diperiksa: 'public' saja — tenant DB milik aplikasi, bukan katalog sistem
 _SCHEMA = "public"
-
-
-def _json_safe(v):
-    from app.services.result_numbers import json_number
-    if v is None or isinstance(v, (str, int, float, bool, Decimal)):
-        return json_number(v)
-    if isinstance(v, (date, datetime, time)):
-        return v.isoformat()
-    if isinstance(v, uuid.UUID):
-        return str(v)
-    if isinstance(v, bytes):
-        return v.decode("utf-8", "replace")
-    return str(v)
 
 
 def _nama_tabel_aman(nama: str) -> bool:
@@ -54,7 +35,7 @@ def _nama_tabel_aman(nama: str) -> bool:
 
 
 async def introspect_schema(conn: asyncpg.Connection) -> dict:
-    """Baca struktur + sample dari seluruh tabel public pada koneksi tenant."""
+    """Baca struktur (tanpa isi data) dari seluruh tabel public pada koneksi tenant."""
     kolom_rows = await conn.fetch(
         """
         SELECT table_name, column_name, data_type, is_nullable, column_default
@@ -116,23 +97,6 @@ async def introspect_schema(conn: asyncpg.Connection) -> dict:
                 "references_table": r["ref_table"],
                 "references_column": r["ref_column"],
             })
-
-    # sample rows: 2 baris per tabel, nilai JSON-safe.
-    # PENTING: Untuk skema besar (>50 tabel seperti ERP Otobitz 2.387 tabel),
-    # sampling ribuan tabel/views secara sekuensial menghabiskan waktu menit di jaringan WAN/remote
-    # dan tidak dibutuhkan oleh query planner. Hanya ambil sample rows bila total tabel <= 50.
-    if len(tables) <= 50:
-        for t, info in tables.items():
-            try:
-                # Nama tabel berasal dari katalog tenant: kutip dengan escape, jangan sisipkan mentah.
-                rows = await conn.fetch(f'SELECT * FROM {quote_identifier(t, "postgresql")} LIMIT {_SAMPLE_ROWS}',
-                                        timeout=1.0)
-                info["sample_rows"] = [
-                    {k: _json_safe(v) for k, v in dict(row).items()} for row in rows
-                ]
-            except Exception as e:
-                logger.debug(f"Sample rows tabel '{t}' dilewati: {e}")
-                info["sample_rows"] = []
 
     return {
         "introspected_at": datetime.now(timezone.utc).isoformat(),
