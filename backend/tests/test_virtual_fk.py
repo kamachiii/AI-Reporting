@@ -1,6 +1,5 @@
 """Tests untuk Virtual Foreign Keys (relasi_tabel) pada Knowledge Base."""
-import pytest
-from app.services.knowledge_base import validate_kb, suntikkan_relasi_ke_skema, parse_stored_kb
+from app.services.knowledge_base import validate_kb, suntikkan_relasi_ke_skema
 
 
 class TestVirtualForeignKey:

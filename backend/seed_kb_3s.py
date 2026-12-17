@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Reviewed templates share the same source as the KB correction package.
 from app.services.kb_query_examples import (EXAMPLE_CORRECTIONS, MONTHLY_SALES,
-    PARTS_RANKING, CUSTOMER_UNITS, PURCHASE_COMPARISON, current_stock)
+    PARTS_RANKING, CUSTOMER_UNITS, PURCHASE_COMPARISON)
 from app.services.kb_corrections import review_metadata, correct_tenant_kb
 
 ANNUAL_OPERATIONAL = """SELECT EXTRACT(YEAR FROM tanggal)::int AS tahun,'Penjualan unit valid' AS metrik,

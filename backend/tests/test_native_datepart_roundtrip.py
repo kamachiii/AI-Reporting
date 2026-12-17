@@ -1,4 +1,4 @@
-from app.services.database_source import source_scope, SourceConfig
+from app.services.database_source import SourceConfig
 from app.services.internal_sql import compile_internal_sql
 from app.services.sql_guard import verify_sql
 

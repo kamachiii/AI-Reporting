@@ -214,7 +214,7 @@ async def main(reset: bool):
         # --- pelanggan ---
         hari_ini = date.today()
         pelanggan = []
-        for i in range(80):
+        for _ in range(80):
             nama = f"{random.choice(NAMA_DEPAN)} {random.choice(NAMA_BELAKANG)}"
             kota = random.choice(KOTA)
             pelanggan.append((

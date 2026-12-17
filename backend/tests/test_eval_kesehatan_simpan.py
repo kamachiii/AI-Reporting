@@ -1,7 +1,6 @@
 """Status kesehatan run eval disimpan dan ditampilkan lewat API (migrasi 040)."""
 import asyncio
 import datetime
-from types import SimpleNamespace
 
 import asyncpg
 import pytest

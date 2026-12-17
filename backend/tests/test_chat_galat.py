@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, patch
 
-from app.core.security import require_platform_admin, require_user_role
+from app.core.security import require_user_role
 from app.main import app
 from app.services.sql_guard import SqlGuardError
 from app.services.conversation_intent import VannaOutputError

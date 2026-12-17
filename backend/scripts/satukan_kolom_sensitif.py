@@ -24,7 +24,6 @@ from pathlib import Path
 import asyncpg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.core.config import settings  # noqa: E402
 
 KOLOM = ("SELECT ko.id, ko.objek_tabel, k.kode FROM kategori_objek ko "
          "JOIN kategori k ON k.id = ko.kategori_id "

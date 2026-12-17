@@ -10,24 +10,14 @@ Strategi:
   self-heal (UPDATE kolom), dan fail-open saat presenter melempar exception.
 """
 import asyncio
-import copy
 import json
-from collections import defaultdict, deque
-from datetime import datetime
 from decimal import Decimal
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core.security import require_user_role
 from app.services.presenter import (
     angka_lolos, angka_melanggar, buat_ringkasan, ekstrak_angka,
     kumpulkan_angka_diizinkan)
-from conftest import SCHEMA_CONFIG_DEALER
-from test_chat_api import (
-    FakeCorePool, FakeTenantConn, FakeTenantPoolManager, NOW_TETAP,
-    PAYLOAD_USER, RENCANA)
-from test_chat_api import normalisasi_pertanyaan  # re-export helper pipeline
 
 AI_CFG = {"api_type": "openai", "model": "m", "api_key": "sk-x",
          "temperature": 0.1}

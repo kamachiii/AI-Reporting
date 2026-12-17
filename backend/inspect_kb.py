@@ -1,5 +1,4 @@
 import asyncio
-import json
 import asyncpg
 from app.core.config import settings
 from app.services.tenant_pool import get_tenant_pool_manager

@@ -93,14 +93,12 @@ def ringkasan_aman(question: str, ringkasan: str,
     previous_tabs = [t for t in ((previous_result or {}).get('tabs') or [])
                      if isinstance(t, dict) and not t.get('error')]
     previous_numbers = []
-    previous_money, previous_quantity = [], []
     delta_qty = delta_money = None
     if previous_tabs:
         # Angka dari putaran sebelumnya adalah bukti percakapan, bukan karangan.
         # Hanya relevan bila narasi memang membandingkan dengan putaran itu.
         from app.services.narrative_comparisons import (
-            previous_result_evidence, _comparison_marker_present,
-            _single_period_buckets)
+            previous_result_evidence, _comparison_marker_present)
         if _comparison_marker_present(ringkasan):
             previous_numbers, previous_years = previous_result_evidence(previous_result)
             diizinkan.extend(previous_numbers)

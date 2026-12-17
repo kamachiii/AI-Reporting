@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from app.routers.auth import _muat_akses_admin
 from app.services.wilayah_admin import (
-    pastikan_cabang_tertulis, pastikan_wilayah, sempitkan, wilayah_admin,
+    pastikan_cabang_tertulis, sempitkan, wilayah_admin,
 )
 
 

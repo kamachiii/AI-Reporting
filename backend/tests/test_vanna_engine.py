@@ -1,6 +1,5 @@
 import json
 import asyncio
-import time
 import re
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch

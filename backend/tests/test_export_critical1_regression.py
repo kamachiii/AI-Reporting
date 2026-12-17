@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 import app.routers.chat as chat_router
 from app.core.security import require_user_role
 from app.main import app
-from app.services.query_executor import verify_and_execute
 from app.services.sql_guard import SqlGuardError, verify_sql
 
 

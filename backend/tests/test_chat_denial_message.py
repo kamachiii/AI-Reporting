@@ -1,6 +1,5 @@
 """Pesan penolakan chat harus menjelaskan peran admin tanpa cabang."""
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException

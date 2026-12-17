@@ -49,8 +49,8 @@ date/datetime -> ISO string, time/timedelta/UUID/bytes -> string, sisanya
 diteruskan apa adanya (None/bool/int/float/str). Konversi rekursif untuk
 list/dict (tipe array/composite asyncpg).
 """
-from app.services.database_source import current_dialect, schema_dialect
-from app.services.database_adapters import set_query_timeout, timeout_ms, AdapterConnection
+from app.services.database_source import schema_dialect
+from app.services.database_adapters import set_query_timeout, AdapterConnection
 import logging
 import time
 import uuid

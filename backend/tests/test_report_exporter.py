@@ -211,7 +211,7 @@ def test_generate_excel_netralisasi_formula_di_sel():
     wb = openpyxl.load_workbook(io.BytesIO(excel_bytes))
     ws = wb.active
     vals = [c.value for row in ws.iter_rows(min_row=6, max_row=6) for c in row][:2]
-    assert all(isinstance(v, str) and not v[:1] in ("=", "+", "-", "@") for v in vals)
+    assert all(isinstance(v, str) and v[:1] not in ("=", "+", "-", "@") for v in vals)
 
 
 def test_endpoint_export_excel(monkeypatch):

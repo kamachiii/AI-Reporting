@@ -6,7 +6,6 @@ generik — detail asli ("quota habis", "timeout") harus sampai ke client.
 Gateway AI di-mock dengan HTTP server lokal.
 """
 import asyncio
-import json
 import threading
 import pytest
 from http.server import BaseHTTPRequestHandler, HTTPServer

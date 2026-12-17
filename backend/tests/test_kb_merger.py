@@ -8,7 +8,6 @@ Memastikan:
 - Graceful degradation saat query global_knowledge_base gagal/tabel tidak ada.
 """
 import asyncio
-import pytest
 
 from app.services.knowledge_base import muat_kb_gabungan
 

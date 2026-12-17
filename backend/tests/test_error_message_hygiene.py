@@ -72,7 +72,7 @@ class TestErrorMessageHygiene:
                     for pat in FORBIDDEN:
                         if re.search(pat, line) and "logger" not in line:
                             bad.append(f"{rel}:{line_no}: {line.strip()[:100]}")
-        assert not bad, f"Body provider mentah bocor ke detail user-facing:\n" + "\n".join(bad)
+        assert not bad, "Body provider mentah bocor ke detail user-facing:\n" + "\n".join(bad)
 
     def test_exception_details_are_short_or_structured(self):
         """B. detail string literal > 160 chars = mencurigakan (popup panjang)."""

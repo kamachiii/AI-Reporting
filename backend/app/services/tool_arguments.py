@@ -5,6 +5,7 @@ transport failures, not evidence that the model omitted a SQL statement. Never
 extract, close, move or execute fields from the raw text.
 """
 import json
+import re as _re
 
 
 def argument_audit(issue):
@@ -55,7 +56,6 @@ def argument_feedback(name,issue):
 
 
 # --- Ringkasan penolakan validasi untuk audit (tanpa nilai argumen) ---------
-import re as _re
 
 _VALIDATOR_CODES = (
     ('Kind data_answer wajib memilih result_id', 'data_answer_requires_result_id'),

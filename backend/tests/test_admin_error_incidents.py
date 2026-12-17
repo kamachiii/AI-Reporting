@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.security import require_platform_admin
-from app.services.admin_error_incidents import incident_fields, record_admin_error_incident
+from app.services.admin_error_incidents import incident_fields
 from app.services.chat_pipeline import tulis_audit
 
 

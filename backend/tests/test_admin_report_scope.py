@@ -29,7 +29,7 @@ async def test_company_and_subset_are_intersected_and_duplicates_not_counted():
     with pytest.raises(HTTPException): await resolve_branches(conn,'C',['OUTSIDE'])
     conn.fetch.return_value=[]
     assert await resolve_branches(conn,'C')==[]
-    assert await resolve_branches(conn)==None
+    assert await resolve_branches(conn) is None
     conn.fetchval.return_value=None
     with pytest.raises(HTTPException): await resolve_branches(conn,'missing')
 

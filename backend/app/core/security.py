@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.security.utils import get_authorization_scheme_param
 from app.core.config import settings
+from app.services.role_guard import CHAT_ROLES as _CHAT_ROLES
 
 # Inisialisasi Fernet Cipher
 fernet_cipher = Fernet(settings.fernet_key.encode())
@@ -367,6 +368,5 @@ async def require_company_admin(credentials: HTTPAuthorizationCredentials | None
 # TIDAK punya akses chat (keputusan domain 2026-08-31: admin = pengatur
 # sistem, tanpa cabang). Dibangun di atas factory generik — pola
 # Depends(require_user_role) di seluruh router tetap jalan tanpa ubahan.
-from app.services.role_guard import CHAT_ROLES as _CHAT_ROLES
 
 require_user_role = require_roles(*_CHAT_ROLES)

@@ -7,7 +7,6 @@ cdn.jsdelivr.net dan inline <script> inisialisasi.
 Perbaikan: CSP terpisah untuk path dokumentasi saja. CSP global untuk endpoint
 API tetap ketat — itu yang dikunci oleh test di file ini.
 """
-import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings

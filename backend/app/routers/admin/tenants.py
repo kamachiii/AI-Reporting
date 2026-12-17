@@ -23,6 +23,16 @@ from app.services.admin_audit import audit_admin
 
 
 logger = logging.getLogger(__name__)
+
+# Task latar harus dipegang referensinya: event loop hanya menyimpan referensi lemah, jadi task yang tak dipegang
+# bisa dibuang pemulung memori sebelum selesai.
+_TUGAS_LATAR: set[asyncio.Task] = set()
+
+
+def _jalankan_di_latar(coro) -> None:
+    tugas = asyncio.create_task(coro)
+    _TUGAS_LATAR.add(tugas)
+    tugas.add_done_callback(_TUGAS_LATAR.discard)
 router = APIRouter(prefix="/admin", tags=["Admin - Tenants"])
 
 
@@ -87,7 +97,7 @@ async def _introspect_dan_simpan(pool, branch_code: str) -> int | None:
         status=await data.simpan_skema(pool,branch_code,json.dumps(schema),row['id'],row['source_revision'])
         if status=='UPDATE 0':raise RuntimeError('Sumber berubah selama introspeksi')
         # Di latar: introspeksi dibungkus wait_for 4 detik; hitung ulang tidak boleh memicu introspeksi ganda.
-        asyncio.create_task(_hitung_ulang_kesiapan(pool,row['id']))
+        _jalankan_di_latar(_hitung_ulang_kesiapan(pool,row['id']))
         return len(schema['tables'])
     except Exception as error:
         logger.warning('Introspeksi cabang %s gagal: %s',branch_code,type(error).__name__)
@@ -155,7 +165,7 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_plat
             n_tabel = await asyncio.wait_for(_introspect_dan_simpan(pool, payload.branch_code), timeout=4.0)
         except TimeoutError:
             logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", payload.branch_code)
-            asyncio.create_task(_introspect_dan_simpan(pool, payload.branch_code))
+            _jalankan_di_latar(_introspect_dan_simpan(pool, payload.branch_code))
         except Exception as e_intro:
             logger.warning("Auto-introspeksi cabang %s gagal: %s", payload.branch_code, e_intro)
 
@@ -192,7 +202,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
         try:
             await asyncio.wait_for(_introspect_dan_simpan(pool, branch_code), timeout=4.0)
         except TimeoutError:
-            asyncio.create_task(_introspect_dan_simpan(pool, branch_code))
+            _jalankan_di_latar(_introspect_dan_simpan(pool, branch_code))
         except Exception as e_intro:
             logger.warning("Auto-introspeksi cabang %s gagal: %s", branch_code, e_intro)
         return {"message": f"Database berhasil dihubungkan kembali ke cabang {branch_code}"}
@@ -203,7 +213,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
             await asyncio.wait_for(_introspect_dan_simpan(pool, branch_code), timeout=4.0)
         except TimeoutError:
             logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", branch_code)
-            asyncio.create_task(_introspect_dan_simpan(pool, branch_code))
+            _jalankan_di_latar(_introspect_dan_simpan(pool, branch_code))
         except Exception as e_intro:
             logger.warning("Auto-introspeksi cabang %s gagal: %s", branch_code, e_intro)
         return {"message": f"Database berhasil dihubungkan ke cabang {branch_code}"}
@@ -214,7 +224,7 @@ async def update_tenant(branch_code: str, payload: TenantCreate, user: dict = De
             await asyncio.wait_for(_introspect_dan_simpan(pool, branch_code), timeout=4.0)
         except TimeoutError:
             logger.info("Auto-introspeksi cabang %s memakan waktu >4 detik, dilanjutkan di background task...", branch_code)
-            asyncio.create_task(_introspect_dan_simpan(pool, branch_code))
+            _jalankan_di_latar(_introspect_dan_simpan(pool, branch_code))
         except Exception as e_intro:
             logger.warning("Auto-introspeksi cabang %s gagal: %s", branch_code, e_intro)
     return {"message": f"Database cabang {branch_code} berhasil diganti"}

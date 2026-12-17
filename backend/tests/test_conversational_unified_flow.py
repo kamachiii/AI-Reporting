@@ -7,7 +7,6 @@ Tests:
 4. Explanatory context ('data apa ini', 'tadi lu kasih apa').
 5. Number check verification.
 """
-import pytest
 from app.services.vanna_engine import _bersihkan_emoji_teks
 from app.services.presenter import kumpulkan_angka_diizinkan, angka_lolos
 

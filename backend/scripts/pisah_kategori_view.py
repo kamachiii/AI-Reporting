@@ -19,7 +19,6 @@ import asyncpg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.config import settings  # noqa: E402
 from app.services.kategori_view_domain import jalur_baru  # noqa: E402
 
 NAMA = {

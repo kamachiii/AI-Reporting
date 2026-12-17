@@ -111,7 +111,7 @@ async def panggil_llm_default(system: str, user: str, ai_config: dict, response_
                 err_msg = data["error"].get("message") if isinstance(data["error"], dict) else str(data["error"])
                 raise PlanningError(f"Provider AI: {err_msg}")
             if "choices" not in data or not data["choices"]:
-                raise PlanningError(f"Respons AI tidak memuat pilihan jawaban (choices)")
+                raise PlanningError("Respons AI tidak memuat pilihan jawaban (choices)")
             msg = data["choices"][0]["message"]
             content = msg.get("content")
             if (not content or not str(content).strip()) and msg.get("reasoning_content"):

@@ -1,7 +1,5 @@
 """Portable global policies must survive merge, relevance and prompt injection."""
 import asyncio
-import sys
-from pathlib import Path
 
 from app.services.kb_scope import GLOBAL_POLICIES, global_policy_rows
 from app.services.knowledge_base import muat_kb_gabungan

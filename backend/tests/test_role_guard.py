@@ -1,6 +1,5 @@
 """Test role_guard Fase C (komposisi izin tanpa DB nyata)."""
 import pytest
-from unittest.mock import AsyncMock
 
 from app.services.role_guard import (
     BISNIS_ROLES,

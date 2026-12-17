@@ -1,0 +1,76 @@
+# Konfigurasi alat pengembangan backend. Satu-satunya isi saat ini: ruff (lint).
+# Gaya penulisan sengaja tidak diformat otomatis (kode memakai gaya ringkas satu-baris di banyak tempat);
+# yang dijaga adalah kelas kesalahan nyata: impor/nama tak terpakai atau tak terdefinisi, jebakan async,
+# jebakan Python umum (flake8-bugbear).
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["poc_vanna", "backups", "data"]
+
+[tool.ruff.lint]
+select = [
+  "E4", "E7", "E9",  # pycodestyle: impor, pernyataan, sintaks
+  "F",               # pyflakes
+  "B",               # flake8-bugbear
+  "PLE",             # pylint: error
+  "ASYNC",           # flake8-async
+  "RUF006",          # task asyncio tanpa referensi (bisa dibuang pemulung memori)
+]
+ignore = [
+  "E701", "E702",    # gaya satu-baris dipakai luas di basis kode ini
+  "E731", "E741",    # lambda yang diberi nama, nama variabel `l`
+  "B008",            # Depends(...) di nilai bawaan parameter adalah pola FastAPI
+  "B904", "B905",    # raise ... from, zip(strict=): perlu penelaahan per kasus, belum dikerjakan
+  "ASYNC240",        # pathlib/os.path di fungsi async: terlalu berisik untuk skrip dan init_db
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Skrip dan peluncur menyisipkan sys.path sebelum impor, dan boleh memakai I/O blocking.
+"scripts/**" = ["E402", "ASYNC230", "ASYNC109"]
+"seed_*.py" = ["E402"]
+"inspect_kb.py" = ["E402"]
+# Tes: fixture diimpor lalu dipakai sebagai nama parameter (F811 semu), `pytest.raises(Exception)` dipakai
+# untuk dataclass beku dan galat lintas-versi, impor setelah patch lingkungan, dan polling di tes async.
+"tests/**" = ["F811", "B017", "B023", "E402", "ASYNC110"]
+# Closure yang dibuat di dalam putaran dan dipakai langsung di putaran yang sama (bukan disimpan): B023 semu.
+"app/services/internal_sql.py" = ["B023"]
+"app/services/kategori_grant.py" = ["B023"]
+"app/services/result_semantics.py" = ["B023"]
+"app/services/source_introspection.py" = ["B023"]
+# Berkas di bawah ini sedang dikerjakan sesi lain (cabang claude/architecture-recovery-64708d); temuan lamanya
+# ditahan di sini supaya tidak bentrok. Hapus barisnya satu per satu saat berkas itu selesai dirapikan.
+"app/routers/chat.py" = ["B009", "E402", "F401", "F841"]
+"app/services/agen/hasil_agen.py" = ["F401", "F841"]
+"app/services/agen/jawaban_agen.py" = ["F401"]
+"app/services/agen/vanna_agen.py" = ["E402", "F401", "F841"]
+"app/services/calendar_evidence.py" = ["B023"]
+"app/services/dimensi_permintaan.py" = ["B033"]
+"app/services/fanout_engine.py" = ["F401"]
+"app/services/katalog_tanya.py" = ["F841"]
+"app/services/previous_result_context.py" = ["F401"]
+"app/services/public_result_scope.py" = ["F401"]
+"app/services/result_normalizer.py" = ["F401"]
+"app/services/result_shape_guard.py" = ["B023", "F401", "F841"]
+"app/services/scope_resolver.py" = ["F401"]
+"app/services/sql_guard.py" = ["B007", "F401"]
+"app/services/summary_evidence.py" = ["B007", "B023", "F401"]
+"app/services/vanna_engine.py" = ["F401", "F841"]
+"app/services/vanna_perbandingan.py" = ["F401", "F811"]
+"app/services/vanna_request_state.py" = ["B023"]
+"scripts/korpus_gerbang.py" = ["B007", "F821"]
+"scripts/semai_eval_berkategori.py" = ["B007"]
+"scripts/semai_eval_cases.py" = ["F401"]
+"tests/test_bypass_deterministik_native.py" = ["F401"]
+"tests/test_canonical_result_contract.py" = ["F401"]
+"tests/test_common_chat_contract.py" = ["E401"]
+"tests/test_cross_turn_comparison_summary.py" = ["E401"]
+"tests/test_fanout_engine.py" = ["F401"]
+"tests/test_katalog_role_kontradiksi.py" = ["F401"]
+"tests/test_katalog_runtime.py" = ["F401"]
+"tests/test_question_templates.py" = ["B023"]
+"tests/test_sisa_waktu_agen.py" = ["F401"]
+"tests/test_tanya_katalog_wajib.py" = ["F541"]
+"tests/test_vanna_accuracy.py" = ["F401"]
+"tests/test_vanna_answer_check_switch.py" = ["F401"]
+"tests/test_vanna_conversation.py" = ["F401"]
+"tests/test_vanna_request_contract.py" = ["F841"]

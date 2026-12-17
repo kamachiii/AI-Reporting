@@ -1,6 +1,4 @@
 """Kalimat jawaban deterministik yang natural dan hanya memuat data terverifikasi."""
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -9,7 +7,7 @@ from app.services.jawaban_natural import (
     label_kolom, periode_kalimat)
 
 from app.services.agen.jawaban_agen import (  # noqa: E402
-    jawaban_agregat_satu_baris, jawaban_agregat_scalar, jawaban_rincian_bulanan)
+    jawaban_agregat_satu_baris, jawaban_agregat_scalar)
 
 
 # --- periode -------------------------------------------------------------------

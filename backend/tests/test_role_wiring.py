@@ -2,7 +2,6 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.services.role_guard import RoleDitolak
 
 
 def _tenant_dua_tabel():
@@ -182,7 +181,6 @@ async def test_sc_berperan_role_explicit_allows_schema_over_150_tables():
 
 @pytest.mark.anyio
 async def test_sc_berperan_role_rusak_fail_closed():
-    from app.services.sql_guard import SqlGuardError
     from app.services.vanna_engine import _sc_berperan
     with patch("app.services.vanna_engine.muat_kb_gabungan",
                return_value={"tabel_dilarang": []}), \

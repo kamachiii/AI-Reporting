@@ -270,7 +270,7 @@ class AdapterConnection:
             self.broken=True
             raise TenantDatabaseError(self.engine,error,executed=True) from error
 
-    async def fetch(self,sql,*params,timeout=None):
+    async def fetch(self,sql,*params,timeout=None):  # noqa: ASYNC109 - batas waktu diteruskan ke asyncio.timeout di bawah
         if timeout is not None:
             async with asyncio.timeout(timeout):return await self.query(sql,params)
         return await self.query(sql,params)

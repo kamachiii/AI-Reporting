@@ -1,7 +1,5 @@
 """Physical name casing must not hide schema or expand unrelated column hits."""
 import asyncio
-import sys
-from pathlib import Path
 
 from app.services.vanna_context import runtime_kb_items, retrieve_runtime_items
 from app.services.database_source import source_scope

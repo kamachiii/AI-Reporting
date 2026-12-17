@@ -86,8 +86,8 @@ async def impor_sumber(pool, sumber: dict, peta: dict[str, int],
     ringkas = {"kunci": sumber["kunci"], "db_connection_id": db_id,
                "objek": len(sumber["objek"]), "kolom": len(sumber["kolom"]),
                "diminta": 0, "masuk": 0}
-    for label, kelompok in (("objek", kelompok_objek),
-                            ("kolom", kelompok_kolom)):
+    for _label, kelompok in (("objek", kelompok_objek),
+                             ("kolom", kelompok_kolom)):
         for kode, daftar in sorted(kelompok.items()):
             kategori_id = peta.get(kode)
             if kategori_id is None:

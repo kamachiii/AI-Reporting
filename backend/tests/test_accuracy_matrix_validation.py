@@ -1,5 +1,5 @@
 import pytest
-from scripts.accuracy_matrix_validation import compare_table,compare_response,canonical
+from scripts.accuracy_matrix_validation import compare_table,compare_response
 
 
 def oracle(columns,rows):return {'verdict':{'ok':True},'result':{'columns':columns,'rows':rows}}

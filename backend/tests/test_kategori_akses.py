@@ -166,7 +166,7 @@ async def test_ubah_kategori_mencegah_siklus():
 
 @pytest.mark.anyio
 async def test_hapus_kategori_menolak_bila_masih_dipakai():
-    for pola, pesan_jenis in [("SELECT 1 FROM kategori WHERE parent_id", "anak"),
+    for pola, _pesan_jenis in [("SELECT 1 FROM kategori WHERE parent_id", "anak"),
                               ("SELECT 1 FROM kategori_objek", "pemetaan"),
                               ("SELECT 1 FROM role_kategori", "grant")]:
         pool = PoolPeta(

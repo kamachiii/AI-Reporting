@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock,Mock
 import pytest
 from fastapi.testclient import TestClient
-from app.services.chat_deadline import run_chat_operation, ChatRequestTimeout, ChatClientDisconnected,track_request_context,request_state
+from app.services.chat_deadline import run_chat_operation, ChatRequestTimeout, ChatClientDisconnected,track_request_context
 
 
 def test_fast_result_cancels_disconnect_listener_without_hanging():
@@ -35,7 +35,6 @@ def test_aborted_work_is_cancelled_and_cleanup_is_awaited(kind):
     asyncio.run(scenario())
 
 def test_failed_cleanup_is_not_reported_as_completed_cancellation():
-    from app.services import chat_deadline
     async def scenario():
         async def work():
             try:await asyncio.sleep(30)
@@ -65,7 +64,6 @@ def test_sse_disconnect_awaits_async_cleanup_before_audit(monkeypatch):
     import json
     from app.main import app
     from app.routers import chat
-    from app.services import chat_anggaran
     from app.core.security import require_user_role
     from app.services import vanna_engine,chat_pipeline
     done=[];audit=AsyncMock();save=AsyncMock()
@@ -144,7 +142,6 @@ def test_timeout_retains_resolved_request_context_and_writes_audit(monkeypatch):
 def test_rest_and_sse_deadlines_return_error_after_cleanup_and_audit(monkeypatch,stream):
     from app.main import app
     from app.routers import chat
-    from app.services import chat_anggaran
     from app.core.security import require_user_role
     from app.services import vanna_engine,chat_pipeline
     done=[];core=object();audit=AsyncMock();save=AsyncMock()

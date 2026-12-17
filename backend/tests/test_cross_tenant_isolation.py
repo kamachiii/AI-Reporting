@@ -8,12 +8,11 @@ Memastikan isolasi mutlak antar-tenant:
 5. Penegakan daily_token_quota (429 saat habis, tapi memory HIT tetap jalan).
 """
 import asyncio
-import json
 import pytest
 from unittest.mock import patch, AsyncMock, ANY
 from fastapi.testclient import TestClient
 
-from app.core.security import encrypt_credential, require_user_role
+from app.core.security import require_user_role
 from app.main import app
 from app.services.chat_pipeline import (
     KuotaTokenHabis,
@@ -24,8 +23,6 @@ from test_chat_api import (
     FakeCorePool,
     FakeTenantConn,
     FakeTenantPoolManager,
-    RENCANA,
-    SCHEMA_CONFIG_DEALER,
 )
 
 

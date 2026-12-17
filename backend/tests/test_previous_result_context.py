@@ -321,7 +321,6 @@ def test_engine_menampilkan_penjelasan_ai_tanpa_query_wo_yang_tidak_terkait(monk
 def test_sdk_asli_menjelaskan_hasil_kosong_satu_panggilan_ai(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
 
     module = vanna_engine._muat_agent_vanna_sdk()
     monkeypatch.setattr(module, "PAKAI_KB", False)
@@ -351,7 +350,6 @@ def test_sdk_asli_menjelaskan_hasil_kosong_satu_panggilan_ai(monkeypatch):
 def test_sdk_diagnosis_tetap_menolak_hitung_seluruh_wo(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
     module = vanna_engine._muat_agent_vanna_sdk()
     monkeypatch.setattr(module, "PAKAI_KB", False)
     calls = []
@@ -378,7 +376,6 @@ def test_sdk_diagnosis_tetap_menolak_hitung_seluruh_wo(monkeypatch):
 def test_sdk_boleh_memperbaiki_pilihan_tool_setelah_penolakan_intent(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
     module = vanna_engine._muat_agent_vanna_sdk()
     monkeypatch.setattr(module, "PAKAI_KB", False)
     calls = []
@@ -408,7 +405,6 @@ def test_sdk_boleh_memperbaiki_pilihan_tool_setelah_penolakan_intent(monkeypatch
 def test_native_empty_explanation_arguments_receive_actionable_schema_and_audit(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
     module=vanna_engine._muat_agent_vanna_sdk()
     calls=[]
     async def provider(_self,request):
@@ -499,7 +495,6 @@ def test_provider_gagal_tidak_kembali_ke_sql_memory(monkeypatch):
 def test_sdk_asli_menjelaskan_hasil_kosong_satu_panggilan_ai_ulang(monkeypatch):
     from vanna.core.llm.models import LlmResponse
     from vanna.core.tool.models import ToolCall
-    from vanna.integrations.openai import OpenAILlmService
 
     module = vanna_engine._muat_agent_vanna_sdk()
     monkeypatch.setattr(module, "PAKAI_KB", False)

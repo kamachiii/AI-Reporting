@@ -25,11 +25,6 @@ import jwt
 
 from app.core.config import settings
 from app.core.security import encrypt_credential, require_user_role
-from app.services.chat_pipeline import (
-    _siapkan_skema_efektif,
-    normalisasi_pertanyaan,
-)
-from app.services.knowledge_base import validate_kb
 
 PAYLOAD_USER = {"user_id": 7, "username": "user_jkt", "role": "user",
                 "allowed_branches": ["JKT_01"]}
@@ -389,7 +384,6 @@ class Lingkungan:
 def lingkungan(monkeypatch):
     from app.main import app
     from app.routers import chat as chat_router
-    from app.services import chat_pipeline, vanna_engine
 
     fake_core = FakeCorePool()
     fake_core.seed_tenant()

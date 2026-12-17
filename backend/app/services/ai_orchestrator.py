@@ -31,7 +31,6 @@ async def generate_json_filter(user_prompt: str, schema: dict, ai_config: dict):
     ai_config berisi: provider, model, api_key, temperature, api_type, base_url
     """
     api_type = ai_config.get("api_type", "openai")
-    base_url = ai_config.get("base_url", "")
     api_key = ai_config.get("api_key")
     model = ai_config.get("model")
     temperature = ai_config.get("temperature", 0.7)

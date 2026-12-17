@@ -21,9 +21,6 @@ def _additive_group_totals(tab):
     from app.services.answer_completion import incomplete_current_data
     if incomplete_current_data(tab) or not tab.get('sample_complete') or tab.get('truncated') or not tab.get('rows'):
         return []
-    from decimal import Decimal
-    from app.services.result_semantics import result_column_metadata
-    import sqlglot
     from sqlglot import exp
     try:
         tree=parse_analysis(tab.get('sql') or '',read=current_dialect())
@@ -71,7 +68,7 @@ def _additive_group_totals(tab):
 
 def _explanation_dates(tab):
     """Dates from returned cells or reachable, constraining period predicates."""
-    from datetime import date,datetime
+    from datetime import datetime
     dates=set()
     def parse(value):
         if isinstance(value,(date,datetime)):return value.date() if isinstance(value,datetime) else value
