@@ -12,7 +12,7 @@ from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
 from app.core.security import require_platform_admin
 from app.services import admin_error_incidents as svc
-from app.services.chat_pipeline import tulis_audit
+from app.services.audit_tulis import tulis_audit
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/errors", tags=["Admin - Error Center"])

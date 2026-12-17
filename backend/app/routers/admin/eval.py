@@ -32,8 +32,8 @@ from pydantic import BaseModel
 from app.core.database import get_core_pool
 from app.core.security import require_platform_admin
 from app.services import eval_data
-from app.services.chat_pipeline import TenantTidakAda, VerifierDitolak, resolve_tenant, \
-    tulis_audit
+from app.services.audit_tulis import tulis_audit
+from app.services.chat_pipeline import TenantTidakAda, VerifierDitolak, resolve_tenant
 from app.services.eval_runner import (
     _MAX_ROWS, _eksekusi_bandingkan, ambil_pengguna_eval, jalankan_eval,
     verifikasi_sql_harapan)

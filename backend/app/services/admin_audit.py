@@ -15,7 +15,7 @@ import logging
 from fastapi import HTTPException
 
 from app.core.database import get_core_pool
-from app.services.chat_pipeline import tulis_audit
+from app.services.audit_tulis import tulis_audit
 
 logger = logging.getLogger(__name__)
 
