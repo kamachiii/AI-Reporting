@@ -68,3 +68,13 @@ test('tidak ada lagi rumus ringkas tersendiri di kartu jawaban, grafik blok, dan
   assert.doesNotMatch(insight, /toFixed\(2\)\.replace/);
   assert.match(readFileSync(join(AKAR, 'components/User/blok/GrafikBlok.jsx'), 'utf8'), /nominalRingkas\(/);
 });
+
+test('angkaPersis mempertahankan bilangan bulat panjang dan memakai teks pengganti untuk nilai kosong', async () => {
+  const { angkaPersis, angkaKompak } = await import('../src/utils/formatAngka.js');
+  assert.equal(angkaPersis('9007199254740993'), '9.007.199.254.740.993');
+  assert.equal(angkaPersis(1234.6), '1.235');
+  assert.equal(angkaPersis(null), '—');
+  assert.equal(angkaPersis('abc', 'Belum tersedia'), 'Belum tersedia');
+  assert.equal(angkaKompak(null), '0');
+  assert.match(angkaKompak(1500000), /1,5/);
+});

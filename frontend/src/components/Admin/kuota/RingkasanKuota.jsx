@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { AlertTriangle, ArrowRight, CalendarClock } from 'lucide-react';
 
 import { formatBiayaRingkas, formatQuotaUSD } from '../../../utils/aiQuotaFormat';
+import { angkaKompak, angkaPersis } from '../../../utils/formatAngka';
 import {
   persenPakai, ringkasTenant, sisaHari, tingkatPakai, URUTAN_STATUS,
 } from '../../../utils/aiQuotaOverview';
@@ -25,14 +26,8 @@ const LEVEL_META = {
   'tanpa-batas': { bar: 'bg-primary', label: null },
 };
 
-const angka = (nilai) => {
-  if (nilai === null || nilai === undefined || nilai === '') return '—';
-  const teks = String(nilai).trim();
-  if (/^-?\d+$/.test(teks)) return new Intl.NumberFormat('id-ID').format(BigInt(teks));
-  const n = Number(teks);
-  return Number.isFinite(n) ? new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(n) : '—';
-};
-const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
+const angka = (nilai) => angkaPersis(nilai);
+const kompak = angkaKompak;
 const persenTeks = (nilai) => (nilai === null ? '—' : `${nilai < 1 && nilai > 0 ? '<1' : Math.round(nilai)}%`);
 
 function tanggal(nilai, zona) {

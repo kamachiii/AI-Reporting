@@ -13,6 +13,23 @@ export function angkaID(nilai, maksPecahan = 2) {
   return new Intl.NumberFormat('id-ID', { maximumFractionDigits: maksPecahan }).format(n);
 }
 
+/**
+ * Angka utuh id-ID dari teks atau angka. Bilangan bulat panjang (kuota token) dipertahankan persis lewat BigInt;
+ * selain itu dibulatkan tanpa desimal. Nilai kosong atau bukan angka memakai `kosong`.
+ */
+export function angkaPersis(nilai, kosong = '—') {
+  if (nilai === null || nilai === undefined || nilai === '') return kosong;
+  const teks = String(nilai).trim();
+  if (/^-?\d+$/.test(teks)) return new Intl.NumberFormat('id-ID').format(BigInt(teks));
+  const n = Number(teks);
+  return Number.isFinite(n) ? new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(n) : kosong;
+}
+
+/** Angka kompak id-ID untuk sumbu dan kartu ringkas (1,2 jt, 3 rb). Nilai kosong dibaca 0. */
+export function angkaKompak(nilai) {
+  return new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
+}
+
 const SATUAN = {
   pendek: [[1e12, 'T'], [1e9, 'M'], [1e6, 'jt']],
   panjang: [[1e12, 'Triliun'], [1e9, 'Miliar'], [1e6, 'Juta']],

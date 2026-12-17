@@ -1,6 +1,7 @@
 // Logika murni halaman Kuota AI: teks galat, format angka/tanggal, nada status, persentase pemakaian,
 // dan susunan payload per seksi formulir. Tanpa React.
 import { buildQuotaPayload, createQuotaDraft } from './aiQuotaForm.js';
+import { angkaPersis } from './formatAngka.js';
 
 export const PERIOD_LABELS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
 export const STATE_LABELS = {
@@ -27,11 +28,7 @@ export function errorMessage(error, fallback) {
 }
 
 export function numberText(value) {
-  if (value === null || value === undefined || value === '') return 'Belum tersedia';
-  const text = String(value).trim();
-  if (/^-?\d+$/.test(text)) return new Intl.NumberFormat('id-ID').format(BigInt(text));
-  const number = Number(text);
-  return Number.isFinite(number) ? new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(number) : 'Belum tersedia';
+  return angkaPersis(value, 'Belum tersedia');
 }
 
 export function dateText(value, timezone, emptyLabel = 'Tidak ditetapkan') {

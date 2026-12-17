@@ -8,6 +8,7 @@ import {
   dashboardBucketLabel, dashboardNumber, dashboardParams, dashboardPeriods, dashboardRangeLabel,
 } from '../../../utils/adminDashboard';
 import { formatBiaya } from '../../../utils/aiQuotaFormat';
+import { angkaKompak } from '../../../utils/formatAngka';
 import DashboardDateRangeModal from '../dashboard/DashboardDateRangeModal';
 import Pil from '../../ui/Pil';
 import TombolMuatUlang from '../common/TombolMuatUlang';
@@ -15,7 +16,7 @@ import { KerangkaRiwayatKuota } from '../common/KerangkaAdmin';
 import useKuotaAI from './useKuotaAI';
 
 const tooltipStyle = { border: '1px solid var(--color-hairline)', borderRadius: 8, fontSize: 12, backgroundColor: 'var(--color-surface)' };
-const kompak = (nilai) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(nilai || 0));
+const kompak = angkaKompak;
 
 // Riwayat pemakaian per rentang waktu. Sumbernya endpoint dashboard (yang
 // sudah mendukung periode dan banyak cabang), bukan endpoint kuota: kuota

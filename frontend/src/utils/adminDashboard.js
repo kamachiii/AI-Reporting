@@ -1,3 +1,4 @@
+import { angkaKompak } from './formatAngka.js';
 export const dashboardPeriods=[['today','Hari ini'],['month','Bulan ini'],['year','Tahun ini'],['all','Semua'],['custom','Rentang lain']];
 export const dashboardStates=[['success','Sukses','var(--color-chart-sage)'],['partial','Parsial','var(--color-chart-ochre)'],['error','Gagal','var(--color-chart-brick)'],['rejected','Ditolak','var(--color-primary)'],['other','Status lain','var(--color-chart-stone)']];
 export const dashboardNumber=value=>(value ?? 0).toLocaleString('id-ID');
@@ -107,7 +108,7 @@ export function dashboardTokenParts(summary) {
 }
 
 // Angka besar diringkas ("141,7 jt") supaya terbaca sekilas dan tidak patah di HP; angka persis ada di title.
-export const dashboardCompact=value=>new Intl.NumberFormat('id-ID',{notation:'compact',maximumFractionDigits:1}).format(Number(value ?? 0));
+export const dashboardCompact=angkaKompak;
 
 const tandaSelisih=nilai=>nilai>0 ? '+' : nilai<0 ? '−' : '±';
 
