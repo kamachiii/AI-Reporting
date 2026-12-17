@@ -4,14 +4,12 @@ import logging
 
 from app.core.database import get_core_pool
 from app.core.galat_http import galat_http
-from app.core.security import require_platform_admin, hash_password
+from app.core.security import require_platform_admin
 from app.services import pengguna_admin as svc
 from app.services.admin_audit import audit_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/users", tags=["Admin - Users"])
-
-from app.services.role_guard import CHAT_ROLES
 
 VALID_ROLES = svc.VALID_ROLES
 SANDI_MINIMAL = svc.SANDI_MINIMAL
@@ -51,12 +49,6 @@ class UserStatusUpdate(BaseModel):
 async def _validate_role_and_branches(pool, role: str, branch_codes: list[str]):
     """Nama lama, aturannya sekarang satu di app.services.pengguna_admin."""
     await svc.validasi_role_dan_cabang(pool, role, branch_codes)
-
-async def _replace_user_branches(conn, user_id: int, branch_codes: list[str]):
-    await svc.ganti_cabang_pengguna(conn, user_id, branch_codes)
-
-async def _count_active_admins(pool) -> int:
-    return await svc.hitung_admin_aktif(pool)
 
 
 def _penugasan(company_roles):

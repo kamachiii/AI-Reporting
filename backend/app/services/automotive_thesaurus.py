@@ -5,7 +5,6 @@ pemetaan sinonim ke skema tabel fisik database Otobitz (2.387 tabel), serta pene
 aturan bisnis baku (misal: filter batal = 0 AND retur = 0).
 """
 import re
-from typing import Optional
 
 
 # Kamus aturan domain otomotif terstruktur

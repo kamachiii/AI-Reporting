@@ -7,11 +7,10 @@ bagi browser maupun backend.
 import asyncio
 
 from fastapi import APIRouter, Depends
-import asyncpg
 import logging
 
 from app.core.database import get_core_pool
-from app.core.security import require_platform_admin, decrypt_credential
+from app.core.security import require_platform_admin
 from app.services import registry_database_data
 
 logger = logging.getLogger(__name__)

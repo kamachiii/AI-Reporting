@@ -300,27 +300,6 @@ def _klaim_token_terverifikasi(
     return payload, user_id
 
 
-_SQL_DELEGASI_ADMIN = (
-    "SELECT u.role, u.is_active, "
-    "       (pa.user_id IS NOT NULL) AS platform_admin, "
-    "       (SELECT array_agg(ca.company_code ORDER BY ca.company_code) "
-    "        FROM company_admin_assignments ca "
-    "        WHERE ca.user_id = u.id AND ca.is_active = TRUE) AS companies "
-    "FROM users u LEFT JOIN platform_admins pa "
-    "  ON pa.user_id = u.id AND pa.is_active = TRUE "
-    "WHERE u.id = $1")
-
-
-async def _muat_delegasi_admin(user_id: int) -> dict | None:
-    from app.core.database import get_core_pool
-    try:
-        pool = await get_core_pool()
-        return await pool.fetchrow(_SQL_DELEGASI_ADMIN, user_id)
-    except Exception:
-        raise HTTPException(status_code=503,
-                            detail="Layanan verifikasi sedang tidak tersedia.")
-
-
 async def require_platform_admin(credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme)):
     """Admin sistem: role 'admin' (root) ATAU delegasi platform_admins.
 

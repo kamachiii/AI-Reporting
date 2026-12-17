@@ -19,7 +19,6 @@ dokumentasi skema yang tersimpan di tenants.schema_config_json:
 
 Semua nilai sample dikonversi JSON-safe (date/datetime -> ISO, Decimal -> float).
 """
-import json
 import logging
 import uuid
 from datetime import date, datetime, time, timezone

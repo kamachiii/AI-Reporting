@@ -1,7 +1,6 @@
 """Display types derived from verified SQL lineage, never from result numbers."""
 from app.services.database_source import current_dialect
 from app.services.sql_analysis import parse_analysis
-import sqlglot
 from sqlglot import exp
 from app.services.sqlglot_kompat import lineage
 import re

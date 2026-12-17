@@ -6,7 +6,7 @@ Satu cabang = satu database; satu database boleh dipakai banyak cabang.
 SQL dan transaksi ada di `app.services.registry_database_data` (review 4.3).
 """
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 import logging
 from app.services.database_source import SourceConfig, engine_catalog, validate_connection_options
 
