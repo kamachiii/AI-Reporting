@@ -80,7 +80,9 @@ export default function useHakKategori({ kategori, grant, branch, tanya }) {
   // Muat pilihan dari server lalu kembangkan warisan: menyimpan induk berarti seluruh turunannya efektif,
   // jadi tampilan harus mencentang turunannya juga. Disinkronkan saat render ketika grant, cabang, atau
   // katalog berganti (pola React untuk state turunan; effect akan menambah satu render berantai).
-  const [sumberPilihan, setSumberPilihan] = useState(() => ({ grant, branch, kategori }));
+  // Nilai awal sengaja `undefined`: render pertama juga menyinkronkan, jadi memasang hook dengan grant yang sudah
+  // ada tidak menghasilkan pilihan kosong (yang bila disimpan akan mencabut semua hak).
+  const [sumberPilihan, setSumberPilihan] = useState(() => ({ grant: undefined, branch: undefined, kategori: undefined }));
   if (sumberPilihan.grant !== grant || sumberPilihan.branch !== branch || sumberPilihan.kategori !== kategori) {
     setSumberPilihan({ grant, branch, kategori });
     if (grant && kategori.length) {

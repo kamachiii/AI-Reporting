@@ -118,7 +118,7 @@ export const SECURITY_PRESETS = [
 
 // Regex validasi sesuai backend: `backend/app/routers/admin/roles.py`
 const NAMA_TABEL_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const NAMA_KOLOM_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
+const NAMA_KOLOM_RE = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Validasi sintaks kolom ditolak (bisa 'tabel.kolom' atau 'prefix_*').
