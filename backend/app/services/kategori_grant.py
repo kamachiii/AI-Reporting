@@ -242,8 +242,13 @@ async def _efek_per_kategori(pool, *, role: str, company_code: str,
 
 async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
                               company_code: str,
-                              branch_code: str | None) -> dict | None:
+                              branch_code: str | None,
+                              memo: dict | None = None) -> dict | None:
     """Izin efektif sisi kategori untuk satu (role, sumber, perusahaan, cabang).
+
+    `memo` (opsional) dipakai pemanggil yang menghitung banyak kombinasi dalam satu permintaan baca-saja
+    (pratinjau aktivasi): pohon kategori dan daftar objek per himpunan kategori dibaca sekali. Tanpa `memo`
+    perilakunya sama seperti dulu (jalur chat tidak memakainya).
 
     Bentuk hasil = bentuk `role_guard.ambil_izin_role` agar dapat langsung
     dikomposisikan. `None` bila tidak ada satu pun baris pemberian kategori
@@ -257,13 +262,24 @@ async def ambil_izin_kategori(pool, *, role: str, db_connection_id: int,
         pool, role=role, company_code=company_code, branch_code=branch_code)
     if efek is None:
         return None
-    pohon = await muat_pohon(pool, hanya_aktif=True)
+    if memo is not None and "pohon" in memo:
+        pohon = memo["pohon"]
+    else:
+        pohon = await muat_pohon(pool, hanya_aktif=True)
+        if memo is not None:
+            memo["pohon"] = pohon
     anak = _peta_anak(pohon)
     izin_ids = _subtree([k for k, v in efek.items() if v == "izin"], anak)
     tolak_ids = _subtree([k for k, v in efek.items() if v == "tolak"], anak)
     izin_ids -= tolak_ids
-    baris = await pool.fetch(_SQL_OBJEK_EFEKTIF, db_connection_id,
-                             sorted(izin_ids))
+    kunci_objek = (db_connection_id, tuple(sorted(izin_ids)))
+    if memo is not None and kunci_objek in memo.setdefault("objek", {}):
+        baris = memo["objek"][kunci_objek]
+    else:
+        baris = await pool.fetch(_SQL_OBJEK_EFEKTIF, db_connection_id,
+                                 sorted(izin_ids))
+        if memo is not None:
+            memo["objek"][kunci_objek] = baris
     allowed: set[str] = set()
     ditutup: set[str] = set()
     for row in baris:
@@ -354,6 +370,7 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
     for row in cabang_rows:
         cabang_per_perusahaan.setdefault(row["company_code"], []).append(dict(row))
     batas_teks = 50
+    memo: dict = {}
     skema_tabel_lower = {k.lower() for k in skema_tabel}
     items = []
     semua_pengguna: set[int] = set()
@@ -390,7 +407,7 @@ async def pratinjau_aktivasi(pool, *, db_connection_id: int,
             for kode in perusahaan:
                 izin_new = await ambil_izin_kategori(
                     pool, role=role, db_connection_id=db_connection_id,
-                    company_code=kode, branch_code=cabang)
+                    company_code=kode, branch_code=cabang, memo=memo)
                 if izin_new is None:
                     continue
                 kumpulan.update(izin_new["allowed_tables"])
