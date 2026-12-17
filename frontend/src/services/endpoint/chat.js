@@ -63,7 +63,10 @@ export const apiChat = {
       if (ev.jenis === 'selesai') {
         final = ev.jawaban;
       } else if (ev.jenis === 'galat') {
-        throw { response: { status: ev.status || 500, data: { detail: ev.detail, failure:ev.failure, conversation_id:ev.conversation_id, usage:ev.usage } } };
+        // Bentuk `response` meniru galat axios supaya penerjemah galat chat memperlakukannya sama.
+        throw Object.assign(new Error(typeof ev.detail === 'string' ? ev.detail : 'Galat aliran chat'), {
+          response: { status: ev.status || 500, data: { detail: ev.detail, failure: ev.failure, conversation_id: ev.conversation_id, usage: ev.usage } },
+        });
       } else if (onEvent) {
         onEvent(ev);
       }

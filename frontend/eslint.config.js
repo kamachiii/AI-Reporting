@@ -35,6 +35,12 @@ export default defineConfig([
       'react-hooks/immutability': 'error',
       'react-hooks/globals': 'error',
       'react-hooks/refs': 'error',
+
+      // Konsistensi dan kebenaran dasar. Console dibatasi ke warn/error; throw hanya objek Error.
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
+      'prefer-const': 'error',
+      'no-console': ['error', { allow: ['warn', 'error'] }],
+      'no-throw-literal': 'error',
     },
   },
   {
