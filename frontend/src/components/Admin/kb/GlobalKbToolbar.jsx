@@ -53,9 +53,10 @@ export default function GlobalKbToolbar({ stats, statsLoading, galatStats = '', 
 
         {/* Search Bar */}
         <form onSubmit={onCari} className="relative w-56">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" size={14} />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" size={14} aria-hidden="true" />
           <input
             type="text"
+            aria-label="Cari kata kunci"
             placeholder="Cari kata kunci..."
             value={search}
             onChange={(e) => onSearch(e.target.value)}
@@ -65,9 +66,10 @@ export default function GlobalKbToolbar({ stats, statsLoading, galatStats = '', 
             <button
               type="button"
               onClick={onBersihkan}
+              aria-label="Bersihkan pencarian"
               className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink cursor-pointer"
             >
-              <X size={12} />
+              <X size={12} aria-hidden="true" />
             </button>
           )}
         </form>

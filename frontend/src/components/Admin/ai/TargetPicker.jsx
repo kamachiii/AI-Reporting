@@ -63,6 +63,7 @@ export default function TargetPicker({ value, onChange, options, placeholder = '
               <input
                 type="text"
                 autoFocus
+                aria-label="Saring pilihan"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Ketik untuk menyaring..."

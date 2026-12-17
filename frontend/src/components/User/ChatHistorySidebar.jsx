@@ -156,9 +156,10 @@ export default function ChatHistorySidebar({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
+                aria-label="Bersihkan pencarian"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink cursor-pointer"
               >
-                <X size={12} />
+                <X size={12} aria-hidden="true" />
               </button>
             )}
           </div>
