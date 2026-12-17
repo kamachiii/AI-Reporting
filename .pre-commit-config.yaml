@@ -1,0 +1,40 @@
+# Pemeriksaan lokal sebelum commit. Pasang sekali per klon:
+#   pip install pre-commit
+#   pre-commit install
+# Jalankan manual di semua berkas: pre-commit run --all-files
+# Perintah yang sama dijalankan di CI (job "Pre-commit"), jadi yang lolos di sini lolos di sana.
+minimum_pre_commit_version: "3.5.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+      - id: check-json
+        exclude: ^frontend/(tsconfig.*\.json)$
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7  # samakan dengan ruff di backend/requirements-dev.txt
+    hooks:
+      - id: ruff-check
+        files: ^backend/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Aturan keras AGENTS.md: berkas ini tidak boleh masuk commit.
+  - repo: local
+    hooks:
+      - id: larang-berkas-rahasia-dan-keluaran
+        name: Larang .env, test-results, output eval/Playwright, dan .claude/
+        language: fail
+        entry: "Berkas ini tidak boleh di-commit (rahasia atau keluaran uji). Keluarkan dari staging: git restore --staged <berkas>"
+        files: (^|/)(\.env(\..*)?|test-results/|\.claude/|playwright-report/)
+        exclude: (^|/)(\.env\.example|env\.contoh)$

@@ -1,0 +1,53 @@
+# Temuan gitleaks lama yang sudah ditelaah dan tidak berbahaya. Satu sidik jari per baris (berkas:aturan:baris@commit).
+# Tambahkan baris baru hanya setelah memeriksa bahwa temuannya bukan rahasia sungguhan; rahasia sungguhan harus diputar (rotate).
+
+# backend/.venv pernah ikut ter-commit di riwayat (22 Agu 2026) dan sudah dilepas dari pelacakan: isinya berkas uji pustaka pihak ketiga (kunci uji ecdsa/passlib/rsa).
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/keys.py:private-key:972
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_ecdh.py:generic-api-key:152
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_ecdh.py:generic-api-key:326
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_ecdh.py:private-key:305
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:1031
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:1132
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:144
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:527
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:536
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:545
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:566
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:591
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:658
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:754
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:774
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:789
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:820
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:846
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_keys.py:private-key:919
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_pyecdsa.py:private-key:245
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_pyecdsa.py:private-key:258
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/ecdsa/test_pyecdsa.py:private-key:272
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/jose/jws.py:generic-api-key:69
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:1044
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:405
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:412
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:453
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:460
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:467
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:728
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers.py:generic-api-key:966
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_handlers_cisco.py:generic-api-key:82
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_totp.py:generic-api-key:40
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_totp.py:generic-api-key:481
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_totp.py:generic-api-key:491
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_totp.py:generic-api-key:501
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_totp.py:generic-api-key:588
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/passlib/tests/test_utils_handlers.py:generic-api-key:847
+4709964cfa8ebecebad0a73facbec44497e77216:backend/.venv/Lib/site-packages/rsa/pem.py:private-key:88
+
+# Positif palsu / nilai contoh di riwayat: kunci React `key=>`, password uji, contoh curl di panduan yang sudah dihapus, JWT_SECRET_KEY placeholder CI lama (kini acak per run).
+# .github/workflows/ci.yml
+3a105a4518f9c59fa2d4e28b00f37f38d0f341ed:.github/workflows/ci.yml:generic-api-key:61
+# backend/tests/test_fase1_integrasi.py
+dce56722553f6ac39a2b17127603db2034b3687e:backend/tests/test_fase1_integrasi.py:generic-api-key:114
+# docs/VANNA-DEMO-GUIDE.md
+37709b530aabcd9d73eec1581bc462282ff38ddd:docs/VANNA-DEMO-GUIDE.md:curl-auth-user:205
+# frontend/src/components/Admin/audit/LogTurunanList.jsx
+cdb4b1776f9c6ed6ec97d49ab528c30b96a7e77f:frontend/src/components/Admin/audit/LogTurunanList.jsx:generic-api-key:16
