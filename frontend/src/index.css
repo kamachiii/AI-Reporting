@@ -128,8 +128,8 @@
   --color-series-20: #84657e;
 
   /* Typography Stacks */
-  --font-serif: "Copernicus", "Tiempos Headline", "Cormorant Garamond", Garamond, serif;
-  --font-sans: "StyreneB", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Cormorant Garamond", Garamond, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 

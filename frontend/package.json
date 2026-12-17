@@ -18,6 +18,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "axios": "^1.19.0",
     "framer-motion": "^13.1.0",
     "lucide-react": "^1.33.0",
