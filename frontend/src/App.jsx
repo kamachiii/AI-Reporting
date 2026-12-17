@@ -1,5 +1,5 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LoginModal from './components/LoginModal';
 import useSesi from './hooks/useSesi';
@@ -16,6 +16,7 @@ function WorkspaceLoading() {
 }
 
 function App() {
+  const { pathname } = useLocation();
   // Token sesi ada di cookie HttpOnly (review 4.5); localStorage hanya profil tampilan tanpa token.
   const [user,setUser]=useState(()=>bacaProfilTersimpan(localStorage));
   useEffect(()=>{
@@ -53,7 +54,7 @@ function App() {
       {!user ? (
         <Routes>
           <Route path="*" element={
-            <ErrorBoundary>
+            <ErrorBoundary resetKeys={[pathname]}>
               <LoginModal onLoginSuccess={handleLogin} />
             </ErrorBoundary>
           } />
@@ -65,14 +66,14 @@ function App() {
               tetap tersedia, cakupannya diputuskan guard chat di server. */}
           {bolehChat(user) && (
             <Route path="/chat" element={
-              <ErrorBoundary>
+              <ErrorBoundary resetKeys={[pathname]}>
                 <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} /></Suspense>
               </ErrorBoundary>
             } />
           )}
           <Route path="/" element={<Navigate to={`/admin/${beranda}`} replace />} />
           <Route path="/admin/:tabSlug/*" element={
-            <ErrorBoundary>
+            <ErrorBoundary resetKeys={[pathname]}>
               <Suspense fallback={<WorkspaceLoading />}><AdminLayout user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>
           } />
@@ -82,7 +83,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={
-            <ErrorBoundary>
+            <ErrorBoundary resetKeys={[pathname]}>
               <Suspense fallback={<WorkspaceLoading />}><UserWorkspace user={user} onLogout={handleLogout} /></Suspense>
             </ErrorBoundary>
           } />
