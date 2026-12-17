@@ -122,7 +122,8 @@ Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)
 
 ### Aturan modal
 
-- Semua modal lewat `ModalFrame`. Tes menolak `role="dialog"` atau `fixed inset-0` di tempat lain.
+- Modal baru lewat `ModalFrame`. Tes menolak `role="dialog"` atau `fixed inset-0` di tempat lain, tetapi tidak melihat elemen `<dialog>`
+  bawaan: tujuh berkas lama memakainya langsung (lihat utang teknis nomor 2).
 - Modal yang selalu ter-mount memakai `useTerakhir` untuk isinya; jaga isi dengan `{terbuka && ...}` bila perlu.
 - Setiap header modal memakai `TombolTutupModal` di pojok kanan atas (kartu `relative`, judul `pr-8`).
   Modal lama punya tombol X buatan sendiri dengan ukuran berbeda; saat menyentuhnya, ganti ke komponen bersama.
@@ -137,9 +138,9 @@ Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)
   - Hook khusus satu fitur diletakkan di sebelah fiturnya (`components/Admin/katalog/useKesiapan.js`,
     `components/User/useRiwayatPercakapan.js`, ...); hook yang dipakai lintas fitur ada di `src/hooks/`.
   - Membaca data: bungkus `useResource(loader)` (loader harus stabil). Aksi tulis: fungsi bernama di hook
-    (`simpan`, `hapus`, `ubahStatus`). `useAksi` (`src/hooks/useAksi.js`) memegang status `sedang` dan toast
-    sukses/galat untuk aksi yang polanya sederhana; aksi dengan penanganan khusus (dialog tetap terbuka saat gagal,
-    pesan berbeda) cukup meneruskan ke `api.x` dan membiarkan komponen memutuskan tampilannya.
+    (`simpan`, `hapus`, `ubahStatus`). Pesan galat dari server selalu lewat `pesanGalat(error, bawaan)`
+    (`utils/pesanGalat.js`), jangan membaca `response.data.detail` langsung. `src/hooks/useAksi.js` (status `sedang` + toast)
+    ada dan diuji, tetapi belum dipakai kode produksi: hook fitur memegang status dan toastnya sendiri.
   - Tes komponen bekerja di tingkat HTTP (MSW), jadi memindahkan panggilan ke hook tidak mengubah tesnya.
 - Logika yang bisa ditulis tanpa React (hitung, urut, format, aturan bisnis tampilan) masuk `utils/` dan diuji.
 - Izin dan tingkat admin: `utils/aksesAdmin.js` (`tingkatAdmin`, `bolehTab`). Jangan menyembunyikan tautan atau
@@ -209,7 +210,10 @@ Jujur apa adanya, urut dari yang paling berguna dibereskan:
 1. TypeScript baru mencakup `services/`, `utils/`, `types/` (dengan `strictNullChecks`, tanpa `noImplicitAny`); komponen dan
    hook masih JavaScript tanpa tipe props. Langkah berikutnya: `noImplicitAny` di `utils/`, lalu hook di `src/hooks`, lalu
    komponen satu per satu.
-2. Beberapa modal masih memakai tombol X buatan sendiri, bukan `TombolTutupModal`: `CompanyModal`, `BranchModal`,
+2. Tujuh berkas memakai `<dialog>` bawaan di luar `ModalFrame` (`AuditDialogFrame`, `TenantKbConfirm`,
+   `TenantKbEntryDialog`, `DialogResetKuota`, `DbConnectionModal`, `HistoryDrawer`, `WorkspaceModal`); penjaga belum
+   menangkapnya. Satukan ke `ModalFrame` lalu tambahkan `<dialog` ke penjaga.
+   Beberapa modal juga masih memakai tombol X buatan sendiri, bukan `TombolTutupModal`: `CompanyModal`, `BranchModal`,
    `CompanyDetailModal`, `BranchDetailModal`, `ModelPickerModal`, `PemilihBanyak`, `ModalKasus`, `ModalJalankan`,
    `ModalDetailRun`, dan panel detail audit. Ganti saat menyentuhnya; `ConnectDbModal`, `RiwayatVersi`, dan modal kategori
    sudah memakainya.
