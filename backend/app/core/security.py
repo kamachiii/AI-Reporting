@@ -124,8 +124,8 @@ def require_roles(*roles):
             from app.core.database import get_core_pool
             pool = await get_core_pool()
             row = await pool.fetchrow("SELECT role, is_active, username, token_version FROM users WHERE id = $1", user_id)
-        except Exception:
-            raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.") from exc
         _tolak_versi_token_basi(payload, row)
         role_allowed = bool(row and row["role"] in diizinkan)
         if (row and not role_allowed and diizinkan == frozenset(_CHAT_ROLES)
@@ -135,9 +135,9 @@ def require_roles(*roles):
                     "SELECT 1 FROM role_registry WHERE role = $1 AND is_active = TRUE",
                     row["role"])
                 role_allowed = bool(registered)
-            except Exception:
+            except Exception as exc:
                 raise HTTPException(status_code=503,
-                                    detail="Layanan verifikasi role sedang tidak tersedia.")
+                                    detail="Layanan verifikasi role sedang tidak tersedia.") from exc
         if not row or not row["is_active"] or not role_allowed:
             pesan = "Akses ditolak: role Anda tidak diizinkan untuk fitur ini."
             if (row and row["is_active"] and row["role"] == "admin"
@@ -166,7 +166,7 @@ def require_roles(*roles):
                 error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
             raise HTTPException(
                 status_code=503,
-                detail="Izin role belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+                detail="Izin role belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.") from error
 
         allowed_branches = []
         try:
@@ -201,7 +201,7 @@ def require_roles(*roles):
                     error_type=type(scope_error.__cause__).__name__ if scope_error.__cause__ else type(scope_error).__name__)
                 raise HTTPException(
                     status_code=503,
-                    detail="Cakupan perusahaan belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+                    detail="Cakupan perusahaan belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.") from scope_error
             if company_scope is not None:
                 allowed_branches = company_scope["allowed_branches"]
         except HTTPException:
@@ -213,7 +213,7 @@ def require_roles(*roles):
                 error_type=type(error).__name__)
             raise HTTPException(
                 status_code=503,
-                detail="Cakupan cabang belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.")
+                detail="Cakupan cabang belum dapat diverifikasi. Permintaan dihentikan dan admin diberi catatan.") from error
 
         segar = dict(payload)
         segar["role"] = row["role"]
@@ -238,9 +238,9 @@ async def require_admin_role(credentials: HTTPAuthorizationCredentials | None = 
         from app.core.database import get_core_pool
         pool = await get_core_pool()
         row = await pool.fetchrow("SELECT role, is_active, token_version FROM users WHERE id = $1", user_id)
-    except Exception:
+    except Exception as exc:
         # DB bermasalah: jangan biarkan request lewat hanya berdasarkan klaim token
-        raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.")
+        raise HTTPException(status_code=503, detail="Layanan verifikasi sedang tidak tersedia.") from exc
     _tolak_versi_token_basi(payload, row)
     if not row or not row["is_active"] or row["role"] != "admin":
         raise HTTPException(
@@ -262,12 +262,12 @@ def _klaim_token_terverifikasi(
     try:
         payload = jwt.decode(credentials.credentials, settings.secret_key,
                              algorithms=[settings.algorithm])
-    except ExpiredSignatureError:
+    except ExpiredSignatureError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Token sudah kadaluarsa. Silakan login ulang.")
-    except JWTError:
+                            detail="Token sudah kadaluarsa. Silakan login ulang.") from exc
+    except JWTError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Token tidak valid. Silakan login ulang.")
+                            detail="Token tidak valid. Silakan login ulang.") from exc
     user_id = payload.get("user_id")
     if user_id is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
@@ -291,10 +291,10 @@ async def require_platform_admin(credentials: HTTPAuthorizationCredentials | Non
     from app.core.database import get_core_pool  # noqa: PLC0415
     try:
         pool = await get_core_pool()
-    except Exception:
+    except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail="Layanan verifikasi sedang tidak tersedia.")
+            detail="Layanan verifikasi sedang tidak tersedia.") from exc
     row = await pool.fetchrow(
         "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
     _tolak_versi_token_basi(payload, row)
@@ -335,10 +335,10 @@ async def require_company_admin(credentials: HTTPAuthorizationCredentials | None
     from app.core.database import get_core_pool  # noqa: PLC0415
     try:
         pool = await get_core_pool()
-    except Exception:
+    except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail="Layanan verifikasi sedang tidak tersedia.")
+            detail="Layanan verifikasi sedang tidak tersedia.") from exc
     row = await pool.fetchrow(
         "SELECT id, username, role, is_active, token_version FROM users WHERE id = $1", user_id)
     _tolak_versi_token_basi(payload, row)

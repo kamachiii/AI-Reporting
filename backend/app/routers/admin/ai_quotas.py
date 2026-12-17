@@ -46,8 +46,8 @@ class QuotaUpdate(BaseModel):
         if value is not None:
             try:
                 ZoneInfo(value)
-            except (ZoneInfoNotFoundError, ValueError):
-                raise ValueError('quota_timezone must be a valid IANA timezone')
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError('quota_timezone must be a valid IANA timezone') from exc
         return value
 
     @field_validator('subscription_starts_at', 'subscription_ends_at')

@@ -109,12 +109,12 @@ async def generate_json_filter(user_prompt: str, schema: dict, ai_config: dict):
         # Jangan telan error yang sengaja kita raise di atas
         # (detail asli seperti "quota habis" harus sampai ke client)
         raise
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
         logger.error(f"AI returned invalid JSON: {content[:500]}")
-        raise HTTPException(status_code=500, detail="AI mengembalikan format JSON yang tidak valid.")
+        raise HTTPException(status_code=500, detail="AI mengembalikan format JSON yang tidak valid.") from exc
     except (httpx.TimeoutException, httpx.ConnectError) as e:
         logger.error(f"AI gateway unreachable: {e}")
-        raise HTTPException(status_code=503, detail="Layanan AI tidak dapat dihubungi (timeout/koneksi).")
+        raise HTTPException(status_code=503, detail="Layanan AI tidak dapat dihubungi (timeout/koneksi).") from e
     except Exception as e:
         logger.error(f"AI Orchestrator Error: {e}")
-        raise HTTPException(status_code=503, detail="Layanan AI sedang tidak tersedia.")
+        raise HTTPException(status_code=503, detail="Layanan AI sedang tidak tersedia.") from e

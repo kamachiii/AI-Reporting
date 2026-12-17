@@ -406,7 +406,7 @@ def _populate_worksheet(
         observed_count=sum(r.get(c_name) is not None for r in rows)
         metric=kind in {'money','quantity'} or is_curr or any(re.search(p,c_name,re.I) for p in QUANTITY_PATTERNS)
         if metric and any(r.get(c_name) is not None and not isinstance(r.get(c_name),bool) and not parsed[0]
-                          for r,parsed in zip(rows,parsed_values)):
+                          for r,parsed in zip(rows,parsed_values,strict=True)):
             precision_text_metric=True
         # NULL is missing evidence, not a non-numeric competing value. A sparse
         # metric must keep its real zeros/numbers as numeric Excel cells.

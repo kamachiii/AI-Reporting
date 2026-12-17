@@ -75,8 +75,8 @@ def resolve_period(choice, today=None):
                 start=date(year,month+1,1)
                 end=today.replace(day=1) if choice.complete else today+timedelta(days=1)
             return start,end
-        except (ValueError,OverflowError):
-            raise HTTPException(422,'Rentang berkala berada di luar batas tanggal yang didukung.')
+        except (ValueError,OverflowError) as exc:
+            raise HTTPException(422,'Rentang berkala berada di luar batas tanggal yang didukung.') from exc
     if choice.kind == 'today': start = today
     else:
         months = {'month':1,'3_months':3,'6_months':6,'12_months':12}[choice.kind]

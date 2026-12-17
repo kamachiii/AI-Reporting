@@ -145,7 +145,7 @@ class ClickHouseConnection(AdapterConnection):
             async with stream:
                 self._columns = list(stream.source.column_names)
                 async for row in stream:
-                    rows.append(dict(zip(self._columns, row)))
+                    rows.append(dict(zip(self._columns, row, strict=True)))
                     if len(rows) >= max_rows:
                         break
             if not self._columns:

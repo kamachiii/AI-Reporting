@@ -59,7 +59,7 @@ def _additive_group_totals(tab):
                 values=[r[i] for r in bucket if r[i] is not None]
                 if values and all(isinstance(v,(int,float,Decimal)) and not isinstance(v,bool) for v in values):
                     totals[c]=float(sum(Decimal(str(v)) for v in values))
-            if totals:output.append({'period':dict(zip((columns[i] for i in year_indexes),key)),
+            if totals:output.append({'period':dict(zip((columns[i] for i in year_indexes),key,strict=True)),
                                      'totals':totals,'group_count':len(bucket),'coverage':'returned_groups'})
         return output
     except Exception:

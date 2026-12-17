@@ -64,7 +64,7 @@ def _angka_jawaban(body: dict) -> dict:
     rows = tab.get("rows") or body.get("rows") or []
     if not rows:
         return {}
-    return dict(zip(columns, rows[0]))
+    return dict(zip(columns, rows[0], strict=False))
 
 
 def _pilih_kolom(nilai: dict) -> tuple[str | None, str | None]:

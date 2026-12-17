@@ -127,7 +127,7 @@ async def _resolve_tenant_atau_404(pool, branch_code: str) -> dict:
     try:
         return await resolve_tenant(pool, branch_code)
     except TenantTidakAda as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 # ===========================================================================
@@ -210,7 +210,7 @@ async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
             raise HTTPException(status_code=422, detail={
                 "gate": "eksekusi",
                 "reason": "SQL lolos verifier tetapi gagal dijalankan di database cabang "
-                          f"({type(e).__name__}). Periksa sintaks atau tipe data."})
+                          f"({type(e).__name__}). Periksa sintaks atau tipe data."}) from e
         finally:
             await pool_tenant.release(conn)
         await _audit(pool, user, branch_code, "case-preview", "success",
@@ -220,9 +220,9 @@ async def pratinjau_sql_harapan(branch_code: str, payload: EvalSqlPreview,
     except HTTPException:
         raise
     except TenantTidakAda as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except VerifierDitolak as e:
-        raise _tolak_skema(e)
+        raise _tolak_skema(e) from e
 
 
 @router.post("/tenants/{branch_code}/eval-cases")
@@ -260,15 +260,15 @@ async def create_eval_case(branch_code: str, payload: EvalCaseCreate,
     except HTTPException:
         raise
     except VerifierDitolak as e:
-        raise _tolak_skema(e)
+        raise _tolak_skema(e) from e
     except Exception as e:
         if "duplicate key" in str(e).lower():
             raise HTTPException(
                 status_code=400,
                 detail=f"Pertanyaan emas ini sudah ada untuk cabang "
-                       f"{branch_code} (UNIQUE tenant+pertanyaan).")
+                       f"{branch_code} (UNIQUE tenant+pertanyaan).") from e
         logger.error(f"Error creating eval case {branch_code}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.put("/tenants/{branch_code}/eval-cases/{case_id}")
@@ -350,15 +350,15 @@ async def update_eval_case(branch_code: str, case_id: int,
     except HTTPException:
         raise
     except VerifierDitolak as e:
-        raise _tolak_skema(e)
+        raise _tolak_skema(e) from e
     except Exception as e:
         if "duplicate key" in str(e).lower():
             raise HTTPException(
                 status_code=400,
                 detail="Pertanyaan emas baru bertabrakan dengan kasus lain "
-                       "(UNIQUE tenant+pertanyaan).")
+                       "(UNIQUE tenant+pertanyaan).") from e
         logger.error(f"Error updating eval case {case_id}: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.delete("/tenants/{branch_code}/eval-cases/{case_id}")
@@ -423,9 +423,9 @@ async def run_eval(branch_code: str,
             if safe is None:
                 logger.error("eval router: unsupported entitlement failure identity")
                 raise HTTPException(
-                    status_code=500, detail="Internal server error")
+                    status_code=500, detail="Internal server error") from error
             raise HTTPException(status_code=403, detail={
-                'message': safe['safe_reason'], 'failure': safe})
+                'message': safe['safe_reason'], 'failure': safe}) from error
         tester = await ambil_pengguna_eval(
             pool, tester_user_id, branch_code)
         username = (user or {}).get("username") or "admin"
@@ -459,24 +459,24 @@ async def run_eval(branch_code: str,
     except RunSedangBerjalan as e:
         raise HTTPException(status_code=409, detail={
             "message": "Run evaluasi lain untuk cabang ini masih berjalan. Tunggu sampai selesai.",
-            "run_id": e.run_id})
+            "run_id": e.run_id}) from e
     except TenantTidakAda as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except VerifierDitolak as e:
-        raise _tolak_skema(e)
+        raise _tolak_skema(e) from e
     except PermissionError as e:
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",
                          pesan="tester_access_denied",
                          extra={"tester_user_id": tester_user_id})
-        raise HTTPException(status_code=403, detail=str(e))
+        raise HTTPException(status_code=403, detail=str(e)) from e
     except Exception as e:
         logger.error("Vanna eval start failed for branch %s: %s",
                      branch_code, type(e).__name__)
         if pool is not None:
             await _audit(pool, user, branch_code, "run", "error",
                          pesan=type(e).__name__)
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 def _status_run(r) -> dict:

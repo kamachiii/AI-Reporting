@@ -26,8 +26,8 @@ def rentang(period, date_from, date_to):
     try:
         parsed_from = date.fromisoformat(date_from) if date_from else None
         parsed_to = date.fromisoformat(date_to) if date_to else None
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Filter tanggal harus format YYYY-MM-DD")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Filter tanggal harus format YYYY-MM-DD") from exc
     if parsed_from and parsed_to and parsed_from > parsed_to:
         raise HTTPException(status_code=400, detail="Tanggal mulai harus sebelum atau sama dengan tanggal akhir")
     if parsed_to and parsed_to.year == 9999:

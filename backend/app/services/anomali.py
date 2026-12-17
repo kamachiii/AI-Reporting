@@ -101,7 +101,7 @@ def deteksi_anomali(kolom: list[str], baris: list[dict], metadata: dict, *, hany
         pusat, skor = hitung
         kind, nama_ukur = info.get('kind'), (info.get('label') or _kapital(_label(m)))
         per_metrik = []
-        for (i, v), z in zip(titik, skor):
+        for (i, v), z in zip(titik, skor, strict=True):
             if v == 0 and pusat > 0:
                 jenis = 'nol'
             elif abs(z) >= Decimal(str(AMBANG_Z)):

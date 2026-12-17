@@ -155,7 +155,7 @@ async def buat_role(payload: RoleBuat, user=Depends(require_company_admin)):
     except _GALAT as e:
         await _audit(pool, user, "role-perusahaan-create", payload.role,
                      "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "role-perusahaan-create",
                  f"{payload.company_code}:{hasil['role']}")
     return hasil
@@ -209,7 +209,7 @@ async def atur_grant_role(role: str, payload: GrantKategori,
         await _audit(pool, user, "role-kategori-set",
                      f"{payload.company_code}:{role}:" 
                      f"{payload.branch_code or '*'}", "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     target = (f"{payload.company_code}:{role}:"
               f"{payload.branch_code or '*'} "
               f"izin={len(hasil.get('izin_ids') or [])} "

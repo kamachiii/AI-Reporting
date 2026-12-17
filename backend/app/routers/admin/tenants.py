@@ -175,10 +175,10 @@ async def create_tenant(payload: TenantCreate, user: dict = Depends(require_plat
         return {"message": pesan}
     except HTTPException:
         raise
-    except asyncpg.exceptions.UniqueViolationError:
-        raise HTTPException(status_code=400, detail="Cabang ini sudah memiliki database")
-    except asyncpg.exceptions.ForeignKeyViolationError:
-        raise HTTPException(status_code=400, detail="Cabang atau database tidak valid")
+    except asyncpg.exceptions.UniqueViolationError as exc:
+        raise HTTPException(status_code=400, detail="Cabang ini sudah memiliki database") from exc
+    except asyncpg.exceptions.ForeignKeyViolationError as exc:
+        raise HTTPException(status_code=400, detail="Cabang atau database tidak valid") from exc
 
 
 @router.put("/tenants/{branch_code}")
@@ -272,9 +272,9 @@ async def set_tenant_zona_waktu(branch_code: str, payload: TenantZonaWaktuUpdate
     pool = await get_core_pool()
     try:
         ada = await data.ubah_zona_waktu(pool, branch_code, payload.zona_waktu_data)
-    except data.MigrasiBelumDiterapkan:
+    except data.MigrasiBelumDiterapkan as exc:
         raise HTTPException(status_code=409, detail=(
-            "Kolom zona waktu belum tersedia: migrasi 051_zona_waktu_data belum diterapkan."))
+            "Kolom zona waktu belum tersedia: migrasi 051_zona_waktu_data belum diterapkan.")) from exc
     if not ada:
         raise HTTPException(status_code=404, detail="Tenant tidak ditemukan")
     return {"branch_code": branch_code, "zona_waktu_data": payload.zona_waktu_data,

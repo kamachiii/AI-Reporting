@@ -87,7 +87,7 @@ async def create_db_connection(payload: DbConnectionCreate, user: dict = Depends
     try:
         validate_connection_options(payload.db_engine,payload.connection_options)
     except ValueError as error:
-        raise HTTPException(status_code=422,detail=str(error))
+        raise HTTPException(status_code=422,detail=str(error)) from error
     pool = await get_core_pool()
     encrypted = encrypt_credential(payload.db_password)
     await _tolak_akun_berhak_lebih({**payload.model_dump(), 'db_password': encrypted})
@@ -107,15 +107,15 @@ async def update_db_connection(conn_id: int, payload: DbConnectionCreate, user: 
         with galat_http():
             previous, _snapshot = await svc.ambil_untuk_tes(pool, conn_id)
         calon = _calon_ubahan(dict(previous), payload, encrypted_baru)
-    except ValidationError:
-        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.')
+    except ValidationError as exc:
+        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.') from exc
     if calon is not None:
         await _tolak_akun_berhak_lebih(calon)
     try:
         with galat_http():
             await svc.ubah_koneksi(pool, conn_id, payload, encrypted_baru)
-    except ValidationError:
-        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.')
+    except ValidationError as exc:
+        raise HTTPException(422,detail='Konfigurasi engine, skema, atau koneksi tidak valid.') from exc
     return {"message": "Database berhasil diperbarui"}
 
 

@@ -107,7 +107,7 @@ def _bandingkan_jenis(jenis: str, parser, db_rows, kunci, kolom) -> list[str]:
             alasan.append(f"{jenis} tab {tab!r}: pengurai {n_harap} baris, tabel anak {n_ada}")
     for kunci_baris in sorted(harap.keys() & ada.keys()):
         if harap[kunci_baris] != ada[kunci_baris]:
-            beda = [kolom[n] for n, (x, y) in enumerate(zip(harap[kunci_baris], ada[kunci_baris])) if x != y
+            beda = [kolom[n] for n, (x, y) in enumerate(zip(harap[kunci_baris], ada[kunci_baris], strict=False)) if x != y
                     and n < len(kolom)]
             alasan.append(f"{jenis} tab {kunci_baris[0]!r} indeks {kunci_baris[1]}: isi berbeda "
                           f"({', '.join(beda) or 'elemen'})")

@@ -92,7 +92,7 @@ async def buat_kategori(payload: KategoriBuat,
             user_id=user.get("user_id"))
     except _GALAT as e:
         await _audit(pool, user, "kategori-create", payload.nama, "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-create", hasil["kode"])
     return hasil
 
@@ -110,7 +110,7 @@ async def ubah_kategori(kategori_id: int, payload: KategoriUbah,
     except _GALAT as e:
         await _audit(pool, user, "kategori-update", str(kategori_id),
                      "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-update", hasil.get("kode", str(kategori_id)))
     return hasil
 
@@ -123,7 +123,7 @@ async def hapus_kategori(kategori_id: int, user=Depends(require_platform_admin))
     except _GALAT as e:
         await _audit(pool, user, "kategori-delete", str(kategori_id),
                      "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-delete", str(kategori_id))
     return {"deleted": kategori_id}
 
@@ -161,7 +161,7 @@ async def katalog_objek(db_connection_id: int, cari: str | None = None,
             pool, db_connection_id=db_connection_id, cari=cari,
             hanya_belum=hanya_belum, tipe=tipe, limit=limit, offset=offset)
     except _GALAT as e:
-        raise ke_http(e)
+        raise ke_http(e) from e
 
 
 @router.get("/sumber/{db_connection_id}/objek")
@@ -178,9 +178,9 @@ async def cari_objek(db_connection_id: int, cari: str | None = None,
     if kategori_ids:
         try:
             ids = [int(bagian) for bagian in kategori_ids.split(",") if bagian.strip()]
-        except ValueError:
+        except ValueError as exc:
             raise HTTPException(status_code=400,
-                                detail="kategori_ids harus berupa daftar angka dipisah koma.")
+                                detail="kategori_ids harus berupa daftar angka dipisah koma.") from exc
         if len(ids) > 500:
             raise HTTPException(status_code=400,
                                 detail="Maksimal 500 kategori per permintaan.")
@@ -190,7 +190,7 @@ async def cari_objek(db_connection_id: int, cari: str | None = None,
             kategori_id=kategori_id, kategori_ids=ids,
             tipe=tipe, limit=limit, offset=offset)
     except _GALAT as e:
-        raise ke_http(e)
+        raise ke_http(e) from e
 
 
 @router.post("/sumber/{db_connection_id}/pemetaan")
@@ -207,7 +207,7 @@ async def petakan_objek(db_connection_id: int, payload: PemetaanBulk,
         await _audit(pool, user, "kategori-peta-objek",
                      f"sumber={db_connection_id} n={len(payload.objek)}",
                      "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-peta-objek",
                  f"sumber={db_connection_id} kategori={payload.kategori_id} "
                  f"n={len(payload.objek)}")
@@ -223,7 +223,7 @@ async def lepas_pemetaan(db_connection_id: int, payload: PemetaanHapus,
             pool, db_connection_id=db_connection_id,
             objek_list=[o.model_dump() for o in payload.objek])
     except _GALAT as e:
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-lepas-objek",
                  f"sumber={db_connection_id} n={len(payload.objek)} dilepas={total}")
     return {"diminta": len(payload.objek), "dilepas": total}
@@ -260,7 +260,7 @@ async def ubah_mode(db_connection_id: int, payload: ModeSumber,
     except _GALAT as e:
         await _audit(pool, user, "kategori-mode-sumber",
                      f"sumber={db_connection_id}->{payload.mode}", "error", str(e))
-        raise ke_http(e)
+        raise ke_http(e) from e
     await _audit(pool, user, "kategori-mode-sumber",
                  f"sumber={db_connection_id}->{payload.mode}")
     return hasil

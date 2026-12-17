@@ -167,7 +167,7 @@ def susun_sql_profil(struktur: dict, dialect: str) -> list[tuple[str, str | None
 
 def _baris_dict(hasil: dict) -> list[dict]:
     kolom = hasil.get("columns") or []
-    return [dict(zip(kolom, baris)) for baris in hasil.get("rows") or []]
+    return [dict(zip(kolom, baris, strict=True)) for baris in hasil.get("rows") or []]
 
 
 def _angka(nilai):

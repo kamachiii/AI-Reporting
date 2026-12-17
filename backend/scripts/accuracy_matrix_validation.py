@@ -44,7 +44,7 @@ def canonical(value,column,*,year=None):
         if isinstance(value,bool):raise AssertionError('Boolean substituted for a numeric metric')
         try:
             number=Decimal(str(value))
-        except (InvalidOperation,ValueError):raise AssertionError(f'Non-numeric value in {column}: {value!r}')
+        except (InvalidOperation,ValueError) as exc:raise AssertionError(f'Non-numeric value in {column}: {value!r}') from exc
         if not number.is_finite():raise AssertionError('Non-finite numeric result')
         return number
     return value
@@ -68,14 +68,14 @@ def compare_table(actual,reference):
         years=_sql_period_years(reference.get('sql') or '')
         assert len(years)==1 and len(extras)==1 and extras[0].casefold() in {'tahun','year'},f'Unexpected/missing dimensions: {provided}'
         for row in actual.get('rows') or []:
-            record=dict(zip(provided,row)) if isinstance(row,(list,tuple)) else row
+            record=dict(zip(provided,row,strict=False)) if isinstance(row,(list,tuple)) else row
             if isinstance(row,(list,tuple)):assert len(row)==len(provided),'Row shape differs from columns'
             assert canonical(record[extras[0]],'tahun')==Decimal(years[0]),'Context year differs from the source oracle'
     assert len(provided)==len(columns)+len(extras),f'Unexpected/missing dimensions: {provided}'
     def rows(values,names,expected_names=False):
         output=[]
         for row in values:
-            record=dict(zip(names,row)) if isinstance(row,(list,tuple)) else row
+            record=dict(zip(names,row,strict=False)) if isinstance(row,(list,tuple)) else row
             if isinstance(row,(list,tuple)):assert len(row)==len(names),'Row shape differs from columns'
             selected={c:record[c if expected_names else mapping[c]] for c in columns}
             output.append(tuple(canonical(selected[c],c,year=selected.get('tahun')) for c in columns))

@@ -184,7 +184,7 @@ async def login(req: LoginRequest, request: Request, response: Response = None):
         pool = await get_core_pool()
     except Exception as e:
         logger.error(f"Database connection failed: {e}")
-        raise HTTPException(status_code=500, detail="Database connection error")
+        raise HTTPException(status_code=500, detail="Database connection error") from e
 
     user = await akun_login_data.ambil_akun_login(pool, req.username)
     # bcrypt selalu dijalankan (hash tiruan untuk username tak dikenal) dan status nonaktif baru disebut
@@ -219,7 +219,7 @@ async def login(req: LoginRequest, request: Request, response: Response = None):
             error_type=type(error.__cause__).__name__ if error.__cause__ else type(error).__name__)
         raise HTTPException(
             status_code=503,
-            detail="Izin role belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
+            detail="Izin role belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.") from error
 
     try:
         if role_perms and role_perms["allowed_branches_mode"] == "all":
@@ -238,7 +238,7 @@ async def login(req: LoginRequest, request: Request, response: Response = None):
                 error_type=type(scope_error.__cause__).__name__ if scope_error.__cause__ else type(scope_error).__name__)
             raise HTTPException(
                 status_code=503,
-                detail="Cakupan perusahaan belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
+                detail="Cakupan perusahaan belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.") from scope_error
         if company_scope is not None:
             allowed_branches = company_scope["allowed_branches"]
             branch_roles = company_scope["branch_roles"]
@@ -253,7 +253,7 @@ async def login(req: LoginRequest, request: Request, response: Response = None):
             error_type=type(error).__name__)
         raise HTTPException(
             status_code=503,
-            detail="Cakupan cabang belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.")
+            detail="Cakupan cabang belum dapat diverifikasi. Login dihentikan dan admin diberi catatan.") from error
 
     payload = {
         "sub": str(user["id"]),

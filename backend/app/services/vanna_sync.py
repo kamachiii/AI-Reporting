@@ -36,7 +36,7 @@ async def _login_vanna(client: httpx.AsyncClient, base_url: str,
             raise VannaSyncError(f"Login failed with status {response.status_code}")
     except httpx.HTTPError as e:
         logger.error(f"Gagal login ke Vanna API: {e}")
-        raise VannaSyncError(f"Login failed: {e}")
+        raise VannaSyncError(f"Login failed: {e}") from e
 
 
 async def _fetch_semua_items(client: httpx.AsyncClient, 
@@ -61,10 +61,10 @@ async def _fetch_semua_items(client: httpx.AsyncClient,
             offset += _PAGE_SIZE
         except httpx.HTTPError as e:
             logger.error(f"Gagal fetch items dari Vanna API: {e}")
-            raise VannaSyncError(f"Fetch failed at offset {offset}: {e}")
+            raise VannaSyncError(f"Fetch failed at offset {offset}: {e}") from e
         except ValueError as e:
             logger.error(f"Response bukan JSON valid: {e}")
-            raise VannaSyncError(f"Invalid JSON response: {e}")
+            raise VannaSyncError(f"Invalid JSON response: {e}") from e
 
     return all_items
 

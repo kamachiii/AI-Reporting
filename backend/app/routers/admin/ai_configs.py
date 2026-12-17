@@ -181,8 +181,8 @@ async def _kunci_tersimpan(pool, config_id: int, base_url: str | None, api_type:
         raise HTTPException(status_code=400, detail=_PESAN_KUNCI_ULANG)
     try:
         return decrypt_credential(row["api_key"])
-    except Exception:
-        raise HTTPException(status_code=500, detail="Kredensial tersimpan tidak dapat didekripsi (periksa FERNET_KEY)")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Kredensial tersimpan tidak dapat didekripsi (periksa FERNET_KEY)") from exc
 
 
 async def _probe_openai_endpoint(client: httpx.AsyncClient, base_url: str | None, headers: dict) -> httpx.Response:
@@ -285,8 +285,8 @@ async def create_ai_config(payload: AIConfigCreate, user: dict = Depends(require
         return {"message": "Konfigurasi AI berhasil disimpan"}
     except HTTPException:
         raise
-    except asyncpg.exceptions.UniqueViolationError:
-        raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada")
+    except asyncpg.exceptions.UniqueViolationError as exc:
+        raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada") from exc
 
 @router.put("/ai-configs/{config_id}")
 @audit_admin("ai-config-update", target="config_id")
@@ -322,8 +322,8 @@ async def update_ai_config(config_id: int, payload: AIConfigUpdate, user: dict =
         return {"message": "Konfigurasi berhasil diperbarui"}
     except HTTPException:
         raise
-    except asyncpg.exceptions.UniqueViolationError:
-        raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada")
+    except asyncpg.exceptions.UniqueViolationError as exc:
+        raise HTTPException(status_code=400, detail="Konfigurasi dengan scope & target ini sudah ada") from exc
 
 @router.delete("/ai-configs/{config_id}")
 @audit_admin("ai-config-delete", target="config_id")
@@ -387,9 +387,9 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
                        404: "Base URL salah (endpoint models tidak ditemukan)",
                        429: "Rate limit provider — coba lagi nanti"}.get(
                 error.status_code, f"Provider merespons HTTP {error.status_code}")
-            raise HTTPException(status_code=502, detail=_reason)
-        except anthropic.APIConnectionError:
-            raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI")
+            raise HTTPException(status_code=502, detail=_reason) from error
+        except anthropic.APIConnectionError as exc:
+            raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI") from exc
         return {"provider": payload.provider, "models": [
             {"id": m, "label": m.replace("-", " ").title(),
              "provider": get_provider_label(m, payload.provider)} for m in raw_models]}
@@ -426,7 +426,7 @@ async def fetch_models_from_provider(payload: FetchModelsRequest, user: dict = D
         raise  # jangan telan status code asli dari provider (mis. 401/403) — dulu jadi 500
     except Exception as e:
         logger.error(f"Error fetching models: {e}")
-        raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI")
+        raise HTTPException(status_code=502, detail="Gagal menghubungi provider AI") from e
 
 @router.post("/ai-configs/test-draft")
 @audit_admin("ai-config-test-draft")

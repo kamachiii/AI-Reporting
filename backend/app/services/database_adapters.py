@@ -260,7 +260,7 @@ class AdapterConnection:
                     raise
             self._last_sql=sql
             if len(set(self._columns))!=len(self._columns):raise ValueError('Nama kolom hasil harus unik')
-            return [dict(zip(self._columns,row)) for row in rows]
+            return [dict(zip(self._columns,row,strict=True)) for row in rows]
         except asyncio.CancelledError:
             self.broken=True
             if not self.odbc:self.raw.close()
