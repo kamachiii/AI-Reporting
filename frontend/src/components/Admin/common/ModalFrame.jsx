@@ -14,6 +14,14 @@ import { bolehKembalikanFokus, elemenFokus, fokusAwal, tujuanTab } from '../../.
 // setState sinkron di dalam effect memicu render berantai.
 const DURASI = 180;
 
+// Letak panel. `tengah` mengecil/membesar halus di tengah layar; `kiri` dan `kanan` adalah panel samping setinggi layar
+// yang bergeser sedikit sambil memudar (laci riwayat, panel detail). Lebar panel samping diatur pemanggil lewat panelClassName.
+const POSISI = {
+  tengah: { wadah: 'items-center justify-center p-4', panel: 'w-full min-w-0 max-w-full', awal: 'scale(0.96)', akhir: 'scale(1)' },
+  kiri: { wadah: 'items-stretch justify-start', panel: 'h-dvh max-w-[calc(100vw-1rem)]', awal: 'translateX(-12px)', akhir: 'translateX(0)' },
+  kanan: { wadah: 'items-stretch justify-end', panel: 'h-dvh max-w-full', awal: 'translateX(12px)', akhir: 'translateX(0)' },
+};
+
 // Kunci gulir halaman selama ada modal terbuka.
 //
 // Tanpa ini roda tetikus di atas latar modal tetap menggulir halaman di
@@ -59,7 +67,13 @@ export default function ModalFrame({
   panelClassName = '',
   sibuk = false,
   tutupDiLatar = true,
+  posisi = 'tengah',
+  fokusAwal: selektorFokus = null,
+  pertahankan = false,
+  latar = 50,
+  label,
 }) {
+  const letak = POSISI[posisi] || POSISI.tengah;
   const [tampil, setTampil] = useState(open);
   const [aktif, setAktif] = useState(false);
   const timer = useRef(null);
@@ -115,8 +129,10 @@ export default function ModalFrame({
   useEffect(() => {
     if (!open || !tampil || !panel.current) return;
     if (panel.current.contains(document.activeElement)) return;
-    fokusAwal(panel.current)?.focus({ preventScroll: true });
-  }, [open, tampil]);
+    // `fokusAwal` (selektor) memilih elemen pertama yang diinginkan pemanggil, mis. judul atau kolom isian utama.
+    const pilihan = selektorFokus ? panel.current.querySelector(selektorFokus) : null;
+    (pilihan || fokusAwal(panel.current))?.focus({ preventScroll: true });
+  }, [open, tampil, selektorFokus]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -161,7 +177,9 @@ export default function ModalFrame({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, sibuk, onClose]);
 
-  if (!tampil) return null;
+  // `pertahankan`: isi tetap terpasang (disembunyikan) selagi tertutup, untuk modal yang harus menyimpan keadaan
+  // isinya antar pembukaan. Tanpa itu isi dilepas begitu animasi keluar selesai.
+  if (!tampil && !pertahankan) return null;
 
   // <dialog> bawaan yang dibuka sebagai modal berada di lapisan teratas browser;
   // z-index berapa pun tidak bisa menembusnya. Bila ada yang terbuka, modal ini ikut
@@ -177,10 +195,11 @@ export default function ModalFrame({
       onClick={(event) => {
         if (tutupDiLatar && !sibuk && event.target === event.currentTarget) onClose?.();
       }}
-      className={`fixed inset-0 flex items-center justify-center p-4 ${zClass}`}
+      className={`fixed inset-0 flex ${letak.wadah} ${zClass}`}
       style={{
-        backgroundColor: `color-mix(in srgb, var(--color-scrim) ${aktif ? 50 : 0}%, transparent)`,
+        backgroundColor: `color-mix(in srgb, var(--color-scrim) ${aktif ? latar : 0}%, transparent)`,
         transition: `background-color ${DURASI}ms ease`,
+        display: tampil ? undefined : 'none',
       }}
     >
       <div
@@ -188,11 +207,12 @@ export default function ModalFrame({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelId}
+        aria-label={labelId ? undefined : label}
         tabIndex={-1}
-        className={`w-full min-w-0 max-w-full outline-none ${panelClassName}`}
+        className={`${letak.panel} outline-none ${panelClassName}`}
         style={{
           opacity: aktif ? 1 : 0,
-          transform: aktif ? 'scale(1)' : 'scale(0.96)',
+          transform: aktif ? letak.akhir : letak.awal,
           transition: `opacity ${DURASI}ms ease, transform ${DURASI}ms ease`,
         }}
       >

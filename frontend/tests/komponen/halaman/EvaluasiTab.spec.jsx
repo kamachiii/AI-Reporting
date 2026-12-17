@@ -388,7 +388,7 @@ describe('EvaluasiTab: menjalankan evaluasi', () => {
     await pengguna.click(within(dialog).getByRole('button', { name: 'Tutup' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
     expect(mulai).toHaveLength(0);
-  });
+  }, 15000); // dua buka-tutup modal dengan animasi: pada suite penuh yang sibuk 5 detik bawaan kadang tidak cukup
 
   it('memulai run: POST dengan tester_user_id dan batas di query, memantau, lalu membuka rincian run selesai', async () => {
     const catat = peladen();

@@ -3,6 +3,7 @@ import { X, Loader2, Check, Database, Server, KeyRound, LockKeyhole, ShieldCheck
 import useDbEngine from './useDbEngine';
 import ResourceError from '../common/ResourceError';
 import ConfirmationDialog from '../common/ConfirmationDialog';
+import ModalFrame from '../common/ModalFrame';
 import { DATABASE_ENGINES, databaseForm, changeDatabaseEngine, changeDatabaseTls, databasePayload, databaseFormErrors } from '../../../utils/databaseSourceForm';
 import './dbConnection.css';
 
@@ -28,20 +29,21 @@ export default function DbConnectionModal({isOpen,onClose,onSave,editing,isSavin
   const engine=DATABASE_ENGINES.find(e=>e.id===form.db_engine);
   const profile=PROFILES[form.db_engine];
   const installed=engines.data?.find(e=>e.id===form.db_engine);
-  const dialog=useRef(null),pendingRef=useRef(false);
+  const pendingRef=useRef(false);
   const busy=isSaving || pending;
   const dirty=JSON.stringify(form)!==JSON.stringify(initial);
   const legacyAvailable=isEdit && initial.tls_mode==='legacy' && form.db_engine===initial.db_engine;
+  // Fokus kembali ke pemicu yang diberikan pemanggil (returnFocusRef) saat modal ditutup. Bila tak ada, ModalFrame
+  // sendiri mengembalikannya ke elemen yang aktif saat dibuka.
   useEffect(()=>{
-    const node=dialog.current,opener=returnFocusRef?.current || document.activeElement;
-    if(isOpen && node && !node.open){node.showModal();node.querySelector('#db-label')?.focus();}
-    return ()=>{if(node?.open)node.close();requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});});};
+    if(!isOpen || !returnFocusRef?.current) return undefined;
+    const opener=returnFocusRef.current;
+    return ()=>{requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});});};
   },[isOpen,returnFocusRef]);
   useEffect(()=>{const guard=e=>{if(dirty || busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',guard);return ()=>window.removeEventListener('beforeunload',guard);},[dirty,busy]);
   if(!isOpen)return null;
   const change=(key,value)=>{setForm(previous=>({...previous,[key]:value}));setErrors(previous=>({...previous,[key]:undefined}));setSaveError('');};
-  // Dialog bawaan browser hilang seketika saat close(); kelas .dialog-keluar
-  // menahan panelnya 180 ms lebih lama supaya animasinya sempat berjalan.
+  // Menutup: ModalFrame dimemudarkan lebih dulu (open=false); onClose ditunda 180 ms supaya animasinya sempat berjalan.
   const close=()=>{
     if(busy || pendingRef.current || menutup)return;
     if(dirty){setDiscard(true);return;}
@@ -68,7 +70,7 @@ export default function DbConnectionModal({isOpen,onClose,onSave,editing,isSavin
     finally{pendingRef.current=false;setPending(false);}
   };
   const input=(key,id,label,props={})=><InputField key={id} id={id} label={label} value={form[key]} error={errors[key]} onChange={e=>change(key,e.target.value)} {...props} />;
-  return <dialog ref={dialog} aria-labelledby="db-connection-title" aria-busy={Boolean(busy)} className={`db-setup-dialog dialog-animasi${menutup ? ' dialog-keluar' : ''}`} onCancel={e=>{e.preventDefault();e.stopPropagation();close();}} onKeyDownCapture={e=>{if(e.key==='Escape' && e.target.closest('dialog')===dialog.current){e.preventDefault();e.stopPropagation();close();}}}>
+  return <ModalFrame open={!menutup} onClose={close} sibuk={Boolean(busy)} tutupDiLatar={false} labelId="db-connection-title" panelClassName="db-setup-dialog" fokusAwal="#db-label">
     <header className="db-setup-header"><div><p className="db-kicker">REGISTRY / SUMBER DATA</p><h3 id="db-connection-title">{isEdit ? 'Edit Database Terdaftar' : 'Daftarkan Database'}</h3><p>Simpan satu koneksi, lalu gunakan untuk cabang yang sesuai.</p></div><button type="button" onClick={close} disabled={busy} aria-label="Tutup" title="Tutup" className="db-icon-action"><X size={20} aria-hidden="true" /></button></header>
     <div className="db-setup-body">
       <aside className="db-engine-panel"><fieldset disabled={busy}><legend>Jenis database</legend><div className="db-engine-list">{DATABASE_ENGINES.map(item=><label key={item.id} className={`db-engine-choice ${form.db_engine===item.id ? 'is-selected' : ''}`}><input type="radio" name="db-engine" aria-label={item.name} checked={form.db_engine===item.id} onChange={()=>{setForm(changeDatabaseEngine(form,item.id));setErrors({});setSaveError('');}} /><span className="db-engine-mark" aria-hidden="true">{PROFILES[item.id].mark}</span><span className="db-engine-copy"><strong>{item.name}</strong><small>{PROFILES[item.id].detail}</small></span><Check className="db-engine-check" size={15} aria-hidden="true" /></label>)}</div></fieldset>
@@ -100,5 +102,5 @@ export default function DbConnectionModal({isOpen,onClose,onSave,editing,isSavin
     </div>
     <footer className="db-setup-footer"><p><LockKeyhole size={14} aria-hidden="true" /><span>Kredensial disimpan terenkripsi.<br /><small>Pendaftaran belum membuktikan koneksi berhasil.</small></span></p><div><button type="button" disabled={busy} onClick={step===0?close:()=>goStep(0)} className="db-action">{step===0?'Batal':<><ArrowLeft size={14} aria-hidden="true" />Sebelumnya</>}</button><button type="submit" form="db-connection-form" disabled={busy || Boolean(engines.error) || engines.loading} className="db-action db-action-primary">{busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />:null}{step===0?<>Selanjutnya<ArrowRight size={15} aria-hidden="true" /></>:isEdit?'Simpan Perubahan':'Daftarkan'}</button></div></footer>
     <ConfirmationDialog isOpen={discard} title="Tinggalkan pengaturan?" message="Isian yang belum disimpan akan dibuang. Database terdaftar tidak berubah." confirmText="Buang isian" cancelText="Lanjut mengisi" confirmVariant="primary" onClose={()=>setDiscard(false)} onConfirm={onClose} />
-  </dialog>;
+  </ModalFrame>;
 }

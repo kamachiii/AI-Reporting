@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import AuditLogTab from '../../../src/components/Admin/AuditLogTab';
 import { HttpResponse } from '../server.js';
@@ -244,13 +244,14 @@ describe('AuditLogTab (Aktivitas)', () => {
       expect(await within(dialog).findByRole('link', { name: 'Insiden #8 · Belum ditangani' })).toHaveAttribute('href', '/admin/error-alert?insiden=8');
     });
 
-    it('Escape (peristiwa cancel pada dialog) menutup panel', async () => {
+    it('tombol Escape menutup panel', async () => {
       peladenAudit({ aktivitas: () => halamanDua(1) });
       const { pengguna } = tampilkan();
       await muncul();
       await pengguna.click(pembuka(1));
       const dialog = await screen.findByRole('dialog', { name: 'Log #1' });
-      fireEvent(dialog, new Event('cancel', { cancelable: true }));
+      expect(dialog).toBeInTheDocument();
+    await pengguna.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
     });
   });

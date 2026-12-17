@@ -1,5 +1,5 @@
 .db-setup-dialog{width:min(980px,calc(100% - 32px));max-height:92dvh;margin:auto;padding:0;border:1px solid var(--color-hairline);border-radius:14px;overflow:hidden;background:var(--color-surface);color:var(--color-ink);box-shadow:0 18px 60px color-mix(in srgb, var(--color-ink) 13%, transparent)}
-.db-setup-dialog[open]{display:flex;flex-direction:column}.db-setup-dialog::backdrop{background:color-mix(in srgb, var(--color-ink) 38%, transparent)}
+.db-setup-dialog{display:flex;flex-direction:column}
 .db-setup-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 26px 20px;border-bottom:1px solid var(--color-hairline);flex-shrink:0}
 .db-kicker{font-size:10px;letter-spacing:.12em;line-height:1.6;color:var(--color-muted);font-weight:500}
 .db-setup-header h3{font-family:var(--font-serif);font-size:29px;line-height:1.3;margin:5px 0 4px}.db-setup-header p:not(.db-kicker){font-size:12px;color:var(--color-muted);line-height:1.7}

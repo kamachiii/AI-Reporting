@@ -122,8 +122,9 @@ Elemen yang bukan `<button>` (mis. `Link`) memakai `kelasTombol(variasi, ukuran)
 
 ### Aturan modal
 
-- Modal baru lewat `ModalFrame`; konfirmasi lewat `ConfirmationDialog`. Tes menolak `role="dialog"`, `fixed inset-0`, dan
-  elemen `<dialog>` baru di luar daftar lama `DIALOG_BAWAAN_LAMA` (lima berkas, lihat utang teknis nomor 2).
+- Semua modal lewat `ModalFrame` (`posisi` tengah, kiri, atau kanan untuk laci dan panel samping); konfirmasi lewat
+  `ConfirmationDialog`. Tes menolak `role="dialog"`, `fixed inset-0`, dan elemen `<dialog>` bawaan di tempat lain.
+  `pertahankan` menjaga isi tetap terpasang (tersembunyi) selagi tertutup, `fokusAwal` memilih elemen yang pertama difokuskan.
 - Modal yang selalu ter-mount memakai `useTerakhir` untuk isinya; jaga isi dengan `{terbuka && ...}` bila perlu.
 - Setiap header modal memakai `TombolTutupModal` di pojok kanan atas (kartu `relative`, judul `pr-8`).
   Modal lama punya tombol X buatan sendiri dengan ukuran berbeda; saat menyentuhnya, ganti ke komponen bersama.
@@ -210,10 +211,7 @@ Jujur apa adanya, urut dari yang paling berguna dibereskan:
 1. TypeScript baru mencakup `services/`, `utils/`, `types/` (dengan `strictNullChecks`, tanpa `noImplicitAny`); komponen dan
    hook masih JavaScript tanpa tipe props. Langkah berikutnya: `noImplicitAny` di `utils/`, lalu hook di `src/hooks`, lalu
    komponen satu per satu.
-2. Lima berkas memakai `<dialog>` bawaan di luar `ModalFrame` (`AuditDialogFrame`, `TenantKbEntryDialog`, `DbConnectionModal`,
-   `HistoryDrawer`, `WorkspaceModal`): panel samping, laci, dan wizard besar. Penjaga menahannya agar tidak bertambah. Memindahkannya
-   ke `ModalFrame` (dengan varian panel samping) perlu diperiksa langsung di peramban: tata letak, animasi, fokus.
-   Beberapa modal juga masih memakai tombol X buatan sendiri, bukan `TombolTutupModal`: `CompanyModal`, `BranchModal`,
+2. Beberapa modal masih memakai tombol X buatan sendiri, bukan `TombolTutupModal`: `CompanyModal`, `BranchModal`,
    `CompanyDetailModal`, `BranchDetailModal`, `ModelPickerModal`, `PemilihBanyak`, `ModalKasus`, `ModalJalankan`,
    `ModalDetailRun`, dan panel detail audit. Ganti saat menyentuhnya; `ConnectDbModal`, `RiwayatVersi`, dan modal kategori
    sudah memakainya.

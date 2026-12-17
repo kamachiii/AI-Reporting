@@ -34,18 +34,9 @@ const PEMILIK_LAPISAN_PENUH = new Set([
   'src/components/Admin/common/MenuAksi.jsx', // lapisan transparan penangkap klik luar menu
 ]);
 
-// <dialog> bawaan di luar ModalFrame: panel samping, laci, dan wizard besar yang lahir sebelum ModalFrame. Daftar ini hanya
-// boleh menyusut. Konfirmasi dan dialog kecil baru memakai ConfirmationDialog / ModalFrame. Memindahkan kelimanya perlu
-// diperiksa langsung di peramban (tata letak panel, animasi, fokus), jadi dijadwalkan terpisah.
-const DIALOG_BAWAAN_LAMA = new Set([
-  'src/components/Admin/common/ModalFrame.jsx', // hanya menyebut <dialog> di komentar
-
-  'src/components/Admin/audit/AuditDialogFrame.jsx',
-  'src/components/Admin/kb/TenantKbEntryDialog.jsx',
-  'src/components/Admin/tenants/DbConnectionModal.jsx',
-  'src/components/User/HistoryDrawer.jsx',
-  'src/components/User/WorkspaceModal.jsx',
-]);
+// <dialog> bawaan dilarang: semua modal, konfirmasi, laci, dan panel samping lewat ModalFrame (posisi tengah/kiri/kanan).
+// ModalFrame sendiri hanya menyebut elemen itu di komentar.
+const PEMILIK_DIALOG_BAWAAN = new Set(['src/components/Admin/common/ModalFrame.jsx']);
 
 function kumpulkan(dir, hasil = []) {
   for (const entri of readdirSync(dir, { withFileTypes: true })) {
@@ -89,12 +80,10 @@ test('modal hanya lewat ModalFrame', () => {
   assert.deepEqual(asing, [], 'Lapisan layar penuh hanya boleh di ModalFrame dan MenuAksi.');
 });
 
-test('elemen <dialog> bawaan tidak bertambah di luar daftar lama', () => {
+test('tanpa elemen <dialog> bawaan: semua modal lewat ModalFrame', () => {
   const dipakai = berkas.filter(({ teks }) => /<dialog[\s>]/.test(teks)).map(({ rel: nama }) => nama);
-  const baru = dipakai.filter((nama) => !DIALOG_BAWAAN_LAMA.has(nama));
+  const baru = dipakai.filter((nama) => !PEMILIK_DIALOG_BAWAAN.has(nama));
   assert.deepEqual(baru, [], 'Pakai <ModalFrame> atau ConfirmationDialog, jangan membuat <dialog> baru.');
-  const basi = [...DIALOG_BAWAAN_LAMA].filter((nama) => !dipakai.includes(nama));
-  assert.deepEqual(basi, [], 'Berkas ini tidak lagi memakai <dialog>: hapus dari DIALOG_BAWAAN_LAMA.');
 });
 
 test('tanpa dialog bawaan peramban', () => {

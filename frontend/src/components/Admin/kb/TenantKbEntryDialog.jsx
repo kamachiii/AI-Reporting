@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { X, Plus, Trash2, ArrowRight } from 'lucide-react';
 import { entryValues } from '../../../utils/tenantKb';
 import TenantKbConfirm from './TenantKbConfirm';
 import PemilihData from '../common/PemilihData';
+import ModalFrame from '../common/ModalFrame';
 
 const DIALEK_SQL = [['postgresql','PostgreSQL'],['mysql','MySQL'],['mariadb','MariaDB'],['sqlserver','SQL Server'],['clickhouse','ClickHouse']].map(([value,label])=>({value,label,hint:value}));
 
@@ -31,16 +32,9 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
   const [error,setError]=useState('');
   const [discard,setDiscard]=useState(false);
   const content=CONTENT[section.key];
-  const dialog=useRef(null);
   const dirty=JSON.stringify(values)!==JSON.stringify(initial);
-  useEffect(()=>{
-    const element=dialog.current,opener=document.activeElement;
-    element.showModal();
-    element.querySelector('input:not([type="radio"]),textarea')?.focus();
-    return ()=>{element.close();if(opener?.isConnected)opener.focus({preventScroll:true});};
-  },[]);
-  // Dialog bawaan browser hilang seketika saat close(); saat menutup, kelas
-  // .dialog-keluar dipasang lebih dulu dan onClose ditunda selama animasinya.
+  // Dialog dipasang oleh pemanggil hanya saat dibuka: untuk menutup, ModalFrame dimemudarkan dulu (open=false)
+  // dan onClose ditunda selama animasinya supaya pemanggil baru melepasnya sesudahnya.
   const [menutup,setMenutup]=useState(false);
   const tutupDialog=()=>{
     if(menutup)return;
@@ -53,8 +47,7 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
     try{onApply(values);tutupDialog();}catch(problem){setError(problem.message);}
   };
   const field=props=><Field {...props} values={values} setValues={setValues} />;
-  return <dialog ref={dialog} aria-labelledby="kb-entry-title" onCancel={e=>{e.preventDefault();e.stopPropagation();close();}}
-    className={`kb-entry-dialog dialog-animasi${menutup ? ' dialog-keluar' : ''}`}>
+  return <ModalFrame open={!menutup} onClose={close} labelId="kb-entry-title" panelClassName="kb-entry-dialog" fokusAwal='input:not([type="radio"]),textarea'>
     <header className="kb-dialog-head">
       <div><p className="kb-eyebrow">{branch} <span aria-hidden="true">/</span> {section.label}</p>
         <h3 id="kb-entry-title">{record ? 'Edit' : 'Tambah'} {content.title}</h3></div>
@@ -114,5 +107,5 @@ export default function TenantKbEntryDialog({section,record,branch,engine,onClos
       <div className="flex gap-2"><button type="button" onClick={close} className="kb-button">Batal</button><button type="submit" form="kb-entry-form" aria-label="Terapkan ke rancangan" className="kb-button kb-button-primary">{record ? 'Terapkan perubahan' : 'Tambahkan'}</button></div>
     </footer>
     {discard && <TenantKbConfirm title="Batalkan edit entri?" message="Isian yang belum diterapkan pada entri ini akan dibuang. Entri lain dalam rancangan tetap tersedia." confirmLabel="Buang isian" destructive={false} onClose={()=>setDiscard(false)} onConfirm={onClose} />}
-  </dialog>;
+  </ModalFrame>;
 }

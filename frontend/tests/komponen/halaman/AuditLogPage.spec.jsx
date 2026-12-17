@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { HttpResponse } from '../server.js';
 import { renderDenganRouter } from '../bantu.jsx';
@@ -170,13 +170,14 @@ describe.each(TAB)('Tab $nama', (t) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
   });
 
-  it('peristiwa cancel (Escape) menutup panel detail', async () => {
+  it('tombol Escape menutup panel detail', async () => {
     muatTab(t, halaman(t, 1));
     const { pengguna } = tampilkan(rute);
     await screen.findAllByText(t.tampil, { exact: false });
     await pengguna.click(pembuka(t, 1));
     const dialog = await screen.findByRole('dialog', { name: t.judulDetail });
-    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(dialog).toBeInTheDocument();
+    await pengguna.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 3000 });
   });
 });
