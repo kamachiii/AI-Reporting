@@ -1,9 +1,6 @@
 // Pemformat tampilan kartu jawaban (dipindah apa adanya dari AssistantAnswerCard.jsx, review 4.4).
 import { formatDurationMs } from '../../../utils/formatDuration';
-import { formatPeriodLabel, periodHeader } from '../../../utils/periodLabels';
-import { isKolomUang } from '../../../utils/smartInsights';
-import { precisionSensitive, formatExactNumber, formatNumericCell } from '../../../utils/exactNumbers';
-import { tampilSebagaiKode } from '../../../utils/kolomKode';
+import { periodHeader } from '../../../utils/periodLabels';
 import { nominalRingkas } from '../../../utils/formatAngka';
 
 export function formatDurasi(ms) {
@@ -64,15 +61,6 @@ export function formatHeaderKolom(colName) {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
-
-const KUANTITAS_KEYWORDS = [
-  'jumlah', 'qty', 'count', 'cnt', 'banyak', 'total_unit', 'unit_terjual',
-  'frekuensi', 'freq', 'banyaknya', 'nomor', 'kode',
-  'kuantiti', 'kuantitas', 'quantity', 'transaksi', 'total_transaksi',
-  'jumlah_transaksi', 'pkb', 'total_pkb', 'unit', 'total_item',
-  'item_terjual', 'part_terjual', 'terjual_unit', 'pcs', 'lembar',
-  'orang', 'pelanggan', 'customer', 'antrean',
-];
 
 export function bersihkanRingkasan(teks) {
   if (!teks) return '';
@@ -153,46 +141,6 @@ export function formatTanggalWaktu(nilai) {
   }
 
   return null;
-}
-
-/** Sel tabel: null/undefined tampil sebagai garis, tanggal/waktu, angka dan uang diformat id-ID rapi. */
-export function formatSel(nilai, colName = '', kind = undefined) {
-  if (nilai === null || nilai === undefined) return '—';
-  if (tampilSebagaiKode(nilai, colName, kind)) return String(nilai).trim();
-  if (precisionSensitive(nilai)) return formatExactNumber(nilai);
-  const period = formatPeriodLabel(nilai, colName);
-  if (period !== null) return period;
-
-  // Format otomatis tanggal dan waktu (cerdas: tanggal saja, waktu saja, atau keduanya)
-  const tglWaktu = formatTanggalWaktu(nilai);
-  if (tglWaktu !== null) return tglWaktu;
-
-  const isAngka = typeof nilai === 'number'
-    || (typeof nilai === 'string' && nilai.trim() !== '' && !Number.isNaN(Number(nilai)));
-
-  if (isAngka) {
-    const num = Number(nilai);
-    const colStr = String(colName || '').toLowerCase();
-    // Kolom tahun (mis. 2025 atau 2026): tampilkan apa adanya tanpa Rp dan tanpa pemisah ribuan
-    if (Number.isInteger(num) && num >= 1900 && num <= 2100 && (colStr.includes('tahun') || colStr.includes('thn') || colStr === '')) {
-      return String(num);
-    }
-    // Deteksi musiman / periode finansial: semester_..., kuartal_..., q1_..., q2_...
-    const isPeriodeMusiman = /^(semester|kuartal|triwulan|q[1-4]|s[1-2])(_|\b)/i.test(colStr);
-    const isNominalBesar = Math.abs(num) >= 100000;
-    const isKuantitas = kind === 'quantity' || (kind !== 'money' && KUANTITAS_KEYWORDS.some((k) => colStr.includes(k)));
-    const isUang = kind === 'money' || (!isKuantitas && (isKolomUang(colName) || (isPeriodeMusiman && isNominalBesar)));
-
-    if (isUang) {
-      return formatNumericCell(nilai, { money: true });
-    }
-    const isPersen = colStr.includes('persen') || colStr.includes('percent') || colStr.includes('pct');
-    if (isPersen) {
-      return formatNumericCell(nilai, { percent: true });
-    }
-    return formatNumericCell(nilai);
-  }
-  return String(nilai);
 }
 
 /** Formatter sumbu Y ringkas (cth: 500 rb, 1,25 jt, 69,8 M, 10 T). */

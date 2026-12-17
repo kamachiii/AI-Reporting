@@ -62,95 +62,6 @@ export const ROLE_METADATA = {
   },
 };
 
-export const DEPARTMENT_FILTERS = [
-  { id: 'all', label: 'Semua Departemen' },
-  { id: 'sales', label: 'Penjualan Unit' },
-  { id: 'service', label: 'Bengkel & Servis' },
-  { id: 'finance', label: 'Keuangan & Akunting' },
-  { id: 'admin', label: 'Administrasi & Gudang' },
-  { id: 'executive', label: 'Eksekutif / BOD' },
-];
-
-/**
- * Katalog tabel standar DMS dealer per kategori modul bisnis.
- */
-export const STANDARD_MODULES = [
-  {
-    id: 'unit',
-    name: 'Penjualan & Unit Kendaraan',
-    prefix: 'untt_',
-    tables: [
-      { name: 'untt_penjualan', label: 'Faktur Penjualan Kendaraan' },
-      { name: 'untt_pesanankendaraan', label: 'Surat Pesanan Kendaraan (SPK)' },
-      { name: 'untt_pembelian', label: 'Faktur Pembelian / Kulakan Unit' },
-      { name: 'untt_aplikasikredit', label: 'Pengajuan Aplikasi Kredit Leasing' },
-      { name: 'untt_historyaplikasikredit', label: 'Riwayat Persetujuan Leasing' },
-      { name: 'untt_datakendaraan', label: 'Data Fisik Unit (No Rangka/Mesin)' },
-      { name: 'spk_belummatching_dashboard', label: 'Antrean Matching Alokasi Unit' },
-      { name: 'cari_listdataregistrasispk', label: 'Registrasi Dokumen SPK' },
-      { name: 'untm_model', label: 'Master Model Kendaraan' },
-      { name: 'untm_tipe', label: 'Master Varian & Tipe Kendaraan' },
-      { name: 'untm_karyawan', label: 'Master Wiraniaga / Sales' },
-      { name: 'api_salesmandata', label: 'Katalog Tenaga Penjual' },
-    ],
-  },
-  {
-    id: 'service',
-    name: 'Bengkel & Layanan Servis',
-    prefix: 'srvt_',
-    tables: [
-      { name: 'srvt_wo', label: 'Perintah Kerja Bengkel (Work Order / PKB)' },
-      { name: 'srvt_wodetail', label: 'Rincian Jasa & Part Perintah Kerja' },
-      { name: 'srvt_stockparts', label: 'Inventori Stok Suku Cadang' },
-      { name: 'srvm_mechanic', label: 'Master Teknisi / Mekanik' },
-      { name: 'srvm_foreman', label: 'Master Kepala Regu (Foreman)' },
-      { name: 'cari_dataclosewo', label: 'Riwayat WO Selesai & Tutup Kasir' },
-      { name: 'srv_vw_laporanservicephonesurvey', label: 'Survey Kepuasan Pelanggan (CSI)' },
-      { name: 'srvm_komposisibahanbody', label: 'Standar Bahan Body & Cat' },
-    ],
-  },
-  {
-    id: 'finance',
-    name: 'Keuangan & Akuntansi',
-    prefix: 'acctt_',
-    tables: [
-      { name: 'acctt_entrydatajournal', label: 'Buku Jurnal Umum (General Ledger)' },
-      { name: 'acctt_entrydatajournaldetail', label: 'Rincian Baris Transaksi Debit/Kredit' },
-      { name: 'acctt_trialbalancedepartemen', label: 'Neraca Saldo per Departemen' },
-      { name: 'TaxInvoice', label: 'Faktur Pajak Standar PPN' },
-      { name: 'TaxInvoice_ori', label: 'Arsip Faktur Pajak Original' },
-      { name: 'acctm_interfacejournal', label: 'Aturan Mapping Akun Otomatis' },
-      { name: 'cari_daftarumurpiutangsemuajenis', label: 'Aging Schedule Piutang Usaha' },
-      { name: 'cari_daftarumurhutangsemuajenis', label: 'Aging Schedule Hutang Dealer' },
-      { name: 'cari_tagihanleasing', label: 'Daftar Tagihan Pencairan Leasing' },
-      { name: 'srv_vw_pelunasanleasing', label: 'Monitoring Pelunasan Piutang Leasing' },
-    ],
-  },
-  {
-    id: 'admin_master',
-    name: 'Administrasi, Dokumen & Master',
-    prefix: 'glbm_',
-    tables: [
-      { name: 'srv_vw_cetak_orderpengajuanstnkbpkb', label: 'Order Pengajuan STNK & BPKB' },
-      { name: 'srv_vw_bpkbselesaileasing', label: 'Penerimaan BPKB dari Leasing' },
-      { name: 'srv_vw_cetak_suratjalangudangout', label: 'Surat Jalan Pengeluaran Unit' },
-      { name: 'srv_vw_cetak_permohonanrevisispk', label: 'Permohonan Revisi Dokumen SPK' },
-      { name: 'glbm_customer', label: 'Master Data Pelanggan (Customer)' },
-      { name: 'glbm_cabang', label: 'Master Data Cabang Dealer' },
-    ],
-  },
-];
-
-/**
- * Peta cepat nama tabel -> label bahasa Indonesia.
- */
-export const TABLE_LABEL_MAP = STANDARD_MODULES.reduce((acc, mod) => {
-  mod.tables.forEach((t) => {
-    acc[t.name] = t.label;
-  });
-  return acc;
-}, {});
-
 /**
  * Preset Keamanan Data Sensitif (Kolom Ditolak / Deny List).
  * Tombol preset memudahkan admin memproteksi data tanpa perlu menghafal syntax.
@@ -208,21 +119,6 @@ export const SECURITY_PRESETS = [
 // Regex validasi sesuai backend: `backend/app/routers/admin/roles.py`
 const NAMA_TABEL_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NAMA_KOLOM_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
-
-/**
- * Validasi sintaks nama tabel.
- */
-export function validateTableName(name) {
-  const clean = (name || '').trim();
-  if (!clean) return { valid: false, error: 'Nama tabel tidak boleh kosong.' };
-  if (!NAMA_TABEL_RE.test(clean)) {
-    return {
-      valid: false,
-      error: `Nama tabel '${clean}' tidak valid. Hanya huruf, angka, dan underscore (_).`,
-    };
-  }
-  return { valid: true, error: null };
-}
 
 /**
  * Validasi sintaks kolom ditolak (bisa 'tabel.kolom' atau 'prefix_*').

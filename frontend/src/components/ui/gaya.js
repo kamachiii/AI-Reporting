@@ -24,7 +24,6 @@ export function kelasTab(aktif) {
   return `inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${aktif ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-ink'}`;
 }
 
-export const kepalaTabel = 'bg-surface-soft text-sm font-medium text-muted';
 
 // Pemilih cabang/sumber di kepala halaman (KB, Katalog, Evaluasi).
 export const kelasPemilihHalaman = 'min-h-10 w-full sm:w-72';
@@ -79,7 +78,6 @@ export const INPUT = `mt-1 w-full ${INPUT_DASAR}`;
 export const INPUT_MONO = `${INPUT} font-mono text-xs`;
 export const INPUT_MONO_DASAR = `${INPUT_DASAR} font-mono text-xs`;
 export const LABEL = 'block text-[11px] font-medium text-muted';
-export const TOMBOL = tombolSekunderKecil;
 export const TOMBOL_UTAMA = tombolUtamaKecil;
 export const TOMBOL_IKON = 'rounded p-1.5 text-muted hover:bg-surface-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-30';
 export const BADGE = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium';

@@ -1,5 +1,5 @@
 // Pintu tunggal ke backend. Fungsi per domain ada di `endpoint/`; objek `api` tetap satu agar pemanggil tidak berubah.
-// Klien HTTP, CSRF, dan penanganan 401 ada di `endpoint/http.js`. Daftar kunci `api` dikunci oleh tests/komponen/api.
+// Klien HTTP, CSRF, dan penanganan 401 ada di `endpoint/http.ts`. Daftar kunci `api` dikunci oleh tests/komponen/api.
 import { apiAuth } from './endpoint/auth';
 import { apiPerusahaan } from './endpoint/perusahaan';
 import { apiEvaluasi } from './endpoint/evaluasi';
